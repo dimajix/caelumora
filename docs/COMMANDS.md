@@ -71,9 +71,24 @@ A line beginning with `!` is `/workspace run` with the rest of it, in the termin
 writes a `/`. Nothing after `!` is completed. The terminal runs the command beside the channels it
 follows, so that the user talks on until it ends - in another channel too, where how it ended and
 the call are told as of the channel it ran in; one at a time. How it ended may be told before the
-call. Ctrl-C ends the command under way rather than the program, and nothing is sent of it; a
-switch to another session ends it too. `/help` tells of `!` after the terminal's commands, also
-where the channel does not offer `/workspace run`, which `!` then says.
+call. Ctrl-C ends the command under way (below), and nothing is sent of it; a switch to another
+session ends it too. `/help` tells of `!` after the terminal's commands, also where the channel
+does not offer `/workspace run`, which `!` then says.
+
+Two keys of the terminal end what is under way (issue
+[627](../issues/627-no-key-of-the-terminal-ends-a-turn.md), `Talk::interrupt`). Ctrl-C ends the
+first that applies of: the command run by `!`; the turns under way in the thread followed, as
+`/agent cancel` issued there ends them; the line typed, which it clears; and the program, but only
+at the press after a warning. A press in a row - no key pressed and nothing pasted since the one
+before - goes on after the stage the one before reached, so that a cancel refused or finding nothing
+does not hold the user there. The terminal issues `/agent cancel` only where it knows of an answer
+under way in the thread followed: issued without one, the command is announced all the same and
+keeps the channel quiet. The line-by-line screen has no stage for the line typed, since its editor
+drops the line as Ctrl-C is pressed, and tells nothing of the keys before. Esc, in the full screen
+alone, ends the turns as Ctrl-C does, keeping the line typed, as the rule above the line tells while
+an answer is under way - but where an approval or questions are asked of the user, shown or put
+aside, it keeps putting them aside and taking them up, and where the candidates of a completion are
+shown, it puts them away.
 
 ### Names
 

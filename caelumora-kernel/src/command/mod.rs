@@ -20,6 +20,7 @@ pub mod help;
 pub(crate) mod participant;
 pub(crate) mod workspace;
 
+pub use agent::CANCEL_COMMAND_NAME;
 pub use workspace::{RUN_COMMAND_NAME, SHELL_KIND};
 
 use crate::actor::user::UserActor;

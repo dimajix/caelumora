@@ -111,6 +111,9 @@ impl Screen for LineScreen {
         self.completing.offer(typeable);
     }
 
+    /// Nothing: the editor drops the line typed itself as Ctrl-C is pressed.
+    fn clear_input(&mut self) {}
+
     async fn next_input(&mut self) -> Typed {
         if let Some(start) = self.start.take() {
             // Fails only where the thread ended already, which the input then tells.
@@ -118,7 +121,10 @@ impl Screen for LineScreen {
         }
         match self.input.recv().await {
             Some(Ok(line)) => Typed::Line(line),
-            Some(Err(ReadlineError::Interrupted)) => Typed::Interrupted,
+            // The editor dropped the line typed already, and tells nothing of the keys before.
+            Some(Err(ReadlineError::Interrupted)) => {
+                Typed::Interrupted { typed: false, in_a_row: true }
+            }
             Some(Err(err)) => Typed::Failed(format!("{err:?}")),
             None => Typed::Ended,
         }

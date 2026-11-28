@@ -413,7 +413,7 @@ pub(crate) mod testing {
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::workspace::WorkspaceId;
     use caelumora_kernel::kernel::Kernel;
-    use caelumora_kernel::testing::TestKernel;
+    use caelumora_kernel::testing::{Script, ScriptedAgents, TestKernel};
     use caelumora_kernel::view::Viewer;
     use caelumora_notes::plugin::NotesPlugin;
     use caelumora_security::SecurityContext;
@@ -438,18 +438,22 @@ pub(crate) mod testing {
     /// The sessions of a new directory the program works in: its storage `here` is a `local` one in
     /// it, its project and workspace found or made as the program finds them (`place_of`).
     pub(crate) async fn in_directory() -> InDirectory {
-        in_directory_where(false, default_commands()).await
+        in_directory_where(false, default_commands(), Script::Answers("ok".to_string())).await
     }
 
     /// The same, its storage running commands, and a session with the program's commands, as it
     /// has them by default (`home::commands`, issue 587).
     pub(crate) async fn in_directory_running_commands() -> InDirectory {
-        in_directory_where(true, home::commands()).await
+        in_directory_where(true, home::commands(), Script::Answers("ok".to_string())).await
     }
 
     /// The sessions of a new directory the program works in, its storage running commands if it
-    /// has a `shell`, a session with `commands`.
-    pub(crate) async fn in_directory_where(shell: bool, commands: ComponentConfig) -> InDirectory {
+    /// has a `shell`, a session with `commands`, its agents scripted by `agents`.
+    pub(crate) async fn in_directory_where(
+        shell: bool,
+        commands: ComponentConfig,
+        agents: Script,
+    ) -> InDirectory {
         let directory = tempfile::tempdir().unwrap();
         let params = json!({
             "root": directory.path(),
@@ -461,8 +465,14 @@ pub(crate) mod testing {
         };
         let config = AppConfig { workspaces, commands, ..Default::default() };
         // The notes bring `/channel notes`, which the program's commands name (`home::commands`).
-        let kernel =
-            TestKernel { config, plugins: vec![&NotesPlugin], ..Default::default() }.build();
+        let agents = ScriptedAgents(agents);
+        let kernel = TestKernel {
+            config,
+            plugins: vec![&NotesPlugin],
+            libraries: vec![&agents],
+            ..Default::default()
+        }
+        .build();
         let user = make_user("owner");
         record_users(kernel.entity_stores(), &[&user]).await;
         let owner =

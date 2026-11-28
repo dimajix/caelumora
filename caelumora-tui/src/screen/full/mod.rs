@@ -35,7 +35,7 @@ use crossterm::{execute, terminal};
 use futures::StreamExt;
 use input::InputLine;
 use ratatui::buffer::Buffer;
-use ratatui::layout::{Constraint, Layout, Position, Rect};
+use ratatui::layout::{Constraint, Layout, Position, Rect, Size};
 use ratatui::text::Line;
 use ratatui::widgets::{Paragraph, Wrap};
 use ratatui::{DefaultTerminal, Frame};
@@ -43,6 +43,7 @@ use scrollback::Scrollback;
 use selection::Selection;
 use std::env;
 use std::io;
+use std::mem;
 use std::panic;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -138,6 +139,9 @@ struct Window {
     colouring: Colouring,
     /// How the terminal tells the keys pressed.
     keyboard: Keyboard,
+    /// Whether the last key was Ctrl-C, with nothing pasted since: the next Ctrl-C follows it in a
+    /// row (issue 627).
+    after_interrupt: bool,
 }
 
 /// How the terminal tells the keys pressed (issue 615): as terminals always have, Ctrl+Tab as Tab;
@@ -276,6 +280,11 @@ impl Screen for FullScreen {
         self.changed |= self.window.ask(asked);
     }
 
+    fn clear_input(&mut self) {
+        self.window.clear_input();
+        self.changed = true;
+    }
+
     async fn next_input(&mut self) -> Typed {
         loop {
             self.draw();
@@ -283,10 +292,8 @@ impl Screen for FullScreen {
                 event = self.events.next() => match event {
                     Some(Ok(event)) => {
                         self.changed = true;
-                        let height = self.terminal.size().map_or(20, |size| size.height);
-                        if let Some(typed) =
-                            self.window.take_event(event, usize::from(height / 2))
-                        {
+                        let size = self.terminal.size().unwrap_or(Size::new(80, 20));
+                        if let Some(typed) = self.window.take_event(event, size) {
                             self.draw();
                             return typed;
                         }
@@ -323,6 +330,11 @@ impl Window {
         self.typeable = typeable;
     }
 
+    /// Clears the line typed, kept among those typed before, so that Up brings it back (issue 627).
+    fn clear_input(&mut self) {
+        self.input.take();
+    }
+
     /// Shows what goes on, `activity`: what the answers of the thread followed streamed after what
     /// was printed, in the status line where they stand, and in the footer where the user is and
     /// where else agents are at work or something waits for them (issues 572, 615).
@@ -346,18 +358,19 @@ impl Window {
         true
     }
 
-    /// Takes in `event`, a page being `page` rows, and answers what the user typed if it ends a
+    /// Takes in `event`, the window being of `size`, and answers what the user typed if it ends a
     /// line or the input.
-    fn take_event(&mut self, event: Event, page: usize) -> Option<Typed> {
+    fn take_event(&mut self, event: Event, size: Size) -> Option<Typed> {
         match event {
             Event::Key(key) if key.kind != KeyEventKind::Release => {
                 self.selection = None;
-                self.take_key(&key, page)
+                self.take_key(&key, size)
             }
             Event::Mouse(mouse) => self.take_mouse(&mouse),
             Event::Paste(text) => {
                 self.selection = None;
                 self.candidates.clear();
+                self.after_interrupt = false;
                 self.input.paste(&text);
                 None
             }
@@ -431,17 +444,24 @@ impl Window {
         self.selection.as_mut()?.take_released(buffer)
     }
 
-    /// Takes in `key`, a page being `page` rows: what ends the program or the input, scrolls,
-    /// goes to the next thread (Shift+Tab) or channel (Ctrl+Tab, `next_place`), chooses among
-    /// what is asked while nothing is typed (`Choosing::take_key`), completes the line typed (Tab,
-    /// `InputLine::complete`) - showing the candidates where there are several, until another key
-    /// is pressed -, or edits it - and answers the line where it ends it, shown as sent and the
-    /// end of what was printed followed.
-    fn take_key(&mut self, key: &KeyEvent, page: usize) -> Option<Typed> {
+    /// Takes in `key`, the window being of `size` and a page half its height: Ctrl-C - telling
+    /// whether a line is typed and whether it follows the Ctrl-C before in a row - and Esc where
+    /// nothing is asked and no candidates of a completion are shown, which the talk takes to end
+    /// what is under way (issue 627); what ends the input, scrolls, goes to the next thread
+    /// (Shift+Tab) or channel (Ctrl+Tab, `next_place`), chooses among what is asked while nothing
+    /// is typed (`Choosing::take_key`), completes the line typed (Tab, `InputLine::complete`) -
+    /// showing the candidates where there are several, until another key is pressed -, or edits
+    /// it - and answers the line where it ends it, shown as sent and the end of what was printed
+    /// followed.
+    fn take_key(&mut self, key: &KeyEvent, size: Size) -> Option<Typed> {
+        let in_a_row = mem::take(&mut self.after_interrupt);
+        let page = usize::from(size.height / 2);
         if key.code == KeyCode::Tab && key.modifiers.is_empty() {
             self.candidates = self.input.complete(&self.typeable);
             return None;
         }
+        // Esc puts away the candidates of a completion first, as it does what is asked.
+        let completing = !self.candidates.is_empty();
         self.candidates.clear();
         let control = key.modifiers.contains(KeyModifiers::CONTROL);
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
@@ -455,7 +475,16 @@ impl Window {
             }
         }
         match key.code {
-            KeyCode::Char('c') if control => return Some(Typed::Interrupted),
+            // The line typed is left for the talk to decide on (issue 627).
+            KeyCode::Char('c') if control => {
+                self.after_interrupt = true;
+                return Some(Typed::Interrupted { typed: !self.input.is_empty(), in_a_row });
+            }
+            // Where something is asked, Esc puts it aside or takes it up, as above - with a line
+            // typed too, where it does nothing (issue 627).
+            KeyCode::Esc if self.choosing.is_none() && !completing => {
+                return Some(Typed::Cancelled);
+            }
             KeyCode::Char('d') if control && self.input.is_empty() => return Some(Typed::Ended),
             KeyCode::PageUp => self.scrollback.scroll_up(page),
             KeyCode::PageDown => self.scrollback.scroll_down(page),
@@ -470,7 +499,7 @@ impl Window {
                 return next_place(&self.activity.channels).map(Typed::Moved)
             }
             _ => {
-                let line = self.input.take_key(key)?;
+                let line = self.input.take_key(key, size.width)?;
                 self.scrollback.push(typed_line(&line));
                 self.scrollback.follow_end();
                 return Some(Typed::Line(line));
@@ -487,7 +516,7 @@ impl Window {
     /// fits; and over all, what the user marks - in colour, or without as its `colouring` asks.
     fn draw(&mut self, frame: &mut Frame, now: Instant) {
         let area = frame.area();
-        let (rows, cursor) = self.input.rows(PROMPT, area.width);
+        let (rows, cursor) = self.input.rows(area.width);
         let input_rows = u16::try_from(rows.len()).unwrap_or(u16::MAX).min(INPUT_ROWS);
         let status_rows = u16::from(!self.activity.here.is_empty());
         let asked_rows = self.choosing.as_ref().map_or(0, |choosing| choosing.height(area.width));
@@ -530,8 +559,16 @@ impl Window {
         let status_line = status_line(&self.activity.here, now, &mut self.voices);
         frame.render_widget(status_line, status);
         frame.render_widget(Paragraph::new(candidates), offered);
-        let waits = self.choosing.as_ref().and_then(Choosing::waiting);
-        frame.render_widget(rule_line(self.scrollback.below(), waits, rule), rule);
+        // What Esc does: take up what waits, put aside, or end the answers under way (issue 627).
+        let esc = match &self.choosing {
+            Some(choosing) => choosing.waiting(),
+            None => match self.activity.here.len() {
+                0 => None,
+                1 => Some("Esc ends the turn".to_string()),
+                _ => Some("Esc ends the turns".to_string()),
+            },
+        };
+        frame.render_widget(rule_line(self.scrollback.below(), esc, rule), rule);
         frame.render_widget(rule_line(0, None, below), below);
         frame.render_widget(Paragraph::new(footer), footed);
 
@@ -579,11 +616,10 @@ fn candidate_rows(candidates: &[String], width: u16, most: usize) -> Vec<Line<'s
 }
 
 /// The rule between what was printed and the line typed, across `area`: how many rows lie
-/// `below` where the user scrolled up, and how to follow the end again; and what `waits`, put
-/// aside.
-fn rule_line(below: usize, waits: Option<String>, area: Rect) -> Line<'static> {
+/// `below` where the user scrolled up, and how to follow the end again; and what Esc does, `esc`.
+fn rule_line(below: usize, esc: Option<String>, area: Rect) -> Line<'static> {
     let scrolled = (below > 0).then(|| format!("↓ {below} rows below · Ctrl+End follows the end"));
-    let told: Vec<String> = scrolled.into_iter().chain(waits).collect();
+    let told: Vec<String> = scrolled.into_iter().chain(esc).collect();
     let told = match told.is_empty() {
         true => String::new(),
         false => format!(" {} ", told.join(" · ")),
@@ -620,6 +656,9 @@ mod tests {
     use ratatui::Terminal;
     use serde_json::json;
 
+    /// The window keys and events are taken in, its page five rows.
+    const SIZE: Size = Size::new(80, 10);
+
     /// `window` drawn on a terminal of `width` and `height`: its rows, and where the cursor
     /// stands.
     fn drawn(window: &mut Window, width: u16, height: u16) -> (Vec<String>, Position) {
@@ -639,9 +678,24 @@ mod tests {
 
     fn typed(window: &mut Window, text: &str) -> Option<Typed> {
         for c in text.chars() {
-            window.take_key(&key(KeyCode::Char(c)), 5);
+            window.take_key(&key(KeyCode::Char(c)), SIZE);
         }
-        window.take_key(&key(KeyCode::Enter), 5)
+        window.take_key(&key(KeyCode::Enter), SIZE)
+    }
+
+    /// Issue 629: Up moves in the line typed by the rows it is drawn in at the window's width -
+    /// where it is one row in a wider window, it would go back to the line sent before.
+    #[test]
+    fn up_moves_by_the_rows_of_the_window_s_width() {
+        let mut window = Window::default();
+        typed(&mut window, "earlier");
+        for c in "abcdefghijkl".chars() {
+            window.take_key(&key(KeyCode::Char(c)), SIZE);
+        }
+        window.take_key(&key(KeyCode::Up), Size::new(10, 10));
+        let (rows, cursor) = drawn(&mut window, 10, 10);
+        assert_eq!(rows[usize::from(cursor.y)], "> abcdefgh", "{rows:?}");
+        assert_eq!(cursor.x, 4);
     }
 
     /// Issue 579: Tab completes the line typed from what was offered; where several candidates
@@ -653,25 +707,25 @@ mod tests {
         typeable.add_named(ParameterKind::Participant, ["@alice", "@bob"].map(String::from));
         window.offer(Arc::new(typeable));
         for c in "hi @".chars() {
-            window.take_key(&key(KeyCode::Char(c)), 5);
+            window.take_key(&key(KeyCode::Char(c)), SIZE);
         }
-        window.take_key(&key(KeyCode::Tab), 5);
+        window.take_key(&key(KeyCode::Tab), SIZE);
         let (rows, _) = drawn(&mut window, 40, 5);
         assert_eq!(rows[2], "@alice   @all   @bob   @channel", "{rows:?}");
         assert_eq!(rows[3], "─".repeat(40));
         assert_eq!(rows[4], "> hi @");
-        window.take_key(&key(KeyCode::Char('b')), 5);
+        window.take_key(&key(KeyCode::Char('b')), SIZE);
         let (rows, _) = drawn(&mut window, 40, 5);
         assert_eq!(rows[2], "", "another key ends them: {rows:?}");
-        window.take_key(&key(KeyCode::Tab), 5);
+        window.take_key(&key(KeyCode::Tab), SIZE);
         let (rows, cursor) = drawn(&mut window, 40, 5);
         assert_eq!(rows[3], "─".repeat(40), "none shown for one: {rows:?}");
         assert_eq!(rows[4], "> hi @bob");
         assert_eq!(cursor, Position::new(9, 4));
-        window.take_key(&key(KeyCode::Char(' ')), 5);
-        window.take_key(&key(KeyCode::Char('@')), 5);
-        window.take_key(&key(KeyCode::Tab), 5);
-        window.take_event(Event::Paste("x".to_string()), 5);
+        window.take_key(&key(KeyCode::Char(' ')), SIZE);
+        window.take_key(&key(KeyCode::Char('@')), SIZE);
+        window.take_key(&key(KeyCode::Tab), SIZE);
+        window.take_event(Event::Paste("x".to_string()), SIZE);
         assert!(window.candidates.is_empty(), "text pasted ends them");
     }
 
@@ -697,15 +751,16 @@ mod tests {
         let mut typeable = Typeable::default();
         typeable.add_named(ParameterKind::Participant, ["@alice", "@bob"].map(String::from));
         window.offer(Arc::new(typeable));
-        window.take_key(&key(KeyCode::Char('@')), 5);
-        window.take_key(&key(KeyCode::Tab), 5);
+        window.take_key(&key(KeyCode::Char('@')), SIZE);
+        window.take_key(&key(KeyCode::Tab), SIZE);
         let (rows, cursor) = drawn(&mut window, 8, 4);
         assert_eq!(rows[3], "> @", "the line typed keeps its row: {rows:?}");
         assert_eq!(cursor, Position::new(3, 3));
     }
 
-    /// The window shows what was printed above, the status line of an answer under way, the rule,
-    /// and the line typed with the cursor after it.
+    /// The window shows what was printed above, the status line of an answer under way, the rule -
+    /// telling that Esc ends the turn, where nothing is asked (issue 627) -, and the line typed
+    /// with the cursor after it.
     #[test]
     fn the_window_shows_what_was_printed_the_status_and_the_line_typed() {
         let mut window = Window::default();
@@ -715,14 +770,17 @@ mod tests {
         let answer = UnderWay::began(agent, "helper".to_string(), thread, TurnId::new(), None);
         window.show_activity(&Activity { here: vec![answer], ..Activity::default() });
         for c in "hi".chars() {
-            window.take_key(&key(KeyCode::Char(c)), 5);
+            window.take_key(&key(KeyCode::Char(c)), SIZE);
         }
         let (rows, cursor) = drawn(&mut window, 30, 6);
         assert_eq!(rows[0], "Talking in main now");
         assert!(rows[3].ends_with("helper is answering · 0s"), "{rows:?}");
-        assert_eq!(rows[4], "─".repeat(30));
+        assert_eq!(rows[4], format!("── Esc ends the turn {}", "─".repeat(9)));
         assert_eq!(rows[5], "> hi");
         assert_eq!(cursor, Position::new(4, 5));
+        window.ask(Some(&Asked::Shown(approval())));
+        let (rows, _) = drawn(&mut window, 30, 8);
+        assert!(!rows.concat().contains("Esc ends"), "Esc puts what is asked aside: {rows:?}");
     }
 
     /// Issue 578: where the user asks for no colour, the window is drawn without, its attributes
@@ -864,19 +922,19 @@ mod tests {
             channels: vec![place(main, "main", false), place(side, "side", true)],
             threads: vec![place(line, "line", true), place(helper, "helper", false)],
         });
-        window.take_key(&key(KeyCode::Char('h')), 5);
+        window.take_key(&key(KeyCode::Char('h')), SIZE);
         let shift_tab = KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT);
-        assert_eq!(window.take_key(&shift_tab, 5), Some(Typed::Moved(helper)));
+        assert_eq!(window.take_key(&shift_tab, SIZE), Some(Typed::Moved(helper)));
         let ctrl_tab = KeyEvent::new(KeyCode::Tab, KeyModifiers::CONTROL);
-        assert_eq!(window.take_key(&ctrl_tab, 5), Some(Typed::Moved(main)), "after the last");
+        assert_eq!(window.take_key(&ctrl_tab, SIZE), Some(Typed::Moved(main)), "after the last");
 
         let (rows, _) = drawn(&mut window, 40, FOOTER_HEIGHT);
         assert_eq!(rows[6], "> h", "the line typed kept: {rows:?}");
         assert_eq!(rows[8], " main · side  │  line · helper");
         let left = MouseButton::Left;
         let mut click = |column, row| {
-            window.take_event(mouse(MouseEventKind::Down(left), column, row), 5);
-            window.take_event(mouse(MouseEventKind::Up(left), column, row), 5)
+            window.take_event(mouse(MouseEventKind::Down(left), column, row), SIZE);
+            window.take_event(mouse(MouseEventKind::Up(left), column, row), SIZE)
         };
         assert_eq!(click(26, 8), Some(Typed::Moved(helper)), "on its name");
         assert_eq!(click(1, 8), Some(Typed::Moved(main)));
@@ -890,8 +948,8 @@ mod tests {
             channels: vec![place(main, "main", true)],
             threads: vec![place(line, "line", true)],
         });
-        assert_eq!(window.take_key(&shift_tab, 5), None, "no other thread");
-        assert_eq!(window.take_key(&ctrl_tab, 5), None, "no other channel");
+        assert_eq!(window.take_key(&shift_tab, SIZE), None, "no other thread");
+        assert_eq!(window.take_key(&ctrl_tab, SIZE), None, "no other channel");
     }
 
     /// A line typed is answered as it ends, and shown as sent; scrolled up, the rule tells how
@@ -901,7 +959,7 @@ mod tests {
         let mut window = Window::default();
         let printed = (0..10).map(|n| Printed::Plain(format!("line {n}")));
         printed.for_each(|printed| window.print(&printed));
-        window.take_key(&key(KeyCode::PageUp), 5);
+        window.take_key(&key(KeyCode::PageUp), SIZE);
         let (rows, _) = drawn(&mut window, 40, 6);
         assert_eq!(rows[3], "line 4", "five rows up from line 9: {rows:?}");
         assert!(rows[4].contains("5 rows below"), "{rows:?}");
@@ -932,10 +990,10 @@ mod tests {
         assert_eq!(&rows[2..6], ["Approve? Run ls", "❯ 1. Yes", "  2. No", rows[5].as_str()]);
         assert!(rows[5].starts_with("↑↓ choose · Enter answers · Esc puts it aside"), "{rows:?}");
 
-        assert_eq!(window.take_key(&key(KeyCode::Down), 5), None);
-        assert_eq!(window.take_key(&key(KeyCode::Enter), 5), Some(Typed::Chosen(vec![1])));
-        assert_eq!(window.take_key(&key(KeyCode::Char('1')), 5), Some(Typed::Chosen(vec![0])));
-        window.take_key(&key(KeyCode::Char('x')), 5);
+        assert_eq!(window.take_key(&key(KeyCode::Down), SIZE), None);
+        assert_eq!(window.take_key(&key(KeyCode::Enter), SIZE), Some(Typed::Chosen(vec![1])));
+        assert_eq!(window.take_key(&key(KeyCode::Char('1')), SIZE), Some(Typed::Chosen(vec![0])));
+        window.take_key(&key(KeyCode::Char('x')), SIZE);
         assert_eq!(typed(&mut window, "1"), Some(Typed::Line("x1".to_string())), "typed on");
     }
 
@@ -945,13 +1003,13 @@ mod tests {
         let mut window = Window::default();
         let asking = approval();
         window.ask(Some(&Asked::Shown(asking.clone())));
-        assert_eq!(window.take_key(&key(KeyCode::Esc), 5), Some(Typed::PutAside));
+        assert_eq!(window.take_key(&key(KeyCode::Esc), SIZE), Some(Typed::PutAside));
         window.ask(Some(&Asked::Aside(asking.clone())));
         let (rows, _) = drawn(&mut window, 60, 4);
         assert!(rows[2].contains("an approval waits · Esc shows it"), "{rows:?}");
-        assert_eq!(window.take_key(&key(KeyCode::Char('1')), 5), None, "typed, not chosen");
-        window.take_key(&key(KeyCode::Backspace), 5);
-        assert_eq!(window.take_key(&key(KeyCode::Esc), 5), Some(Typed::TakenUp));
+        assert_eq!(window.take_key(&key(KeyCode::Char('1')), SIZE), None, "typed, not chosen");
+        window.take_key(&key(KeyCode::Backspace), SIZE);
+        assert_eq!(window.take_key(&key(KeyCode::Esc), SIZE), Some(Typed::TakenUp));
     }
 
     /// A question of which several of the choices `labels` may be taken, the choice `b`
@@ -982,26 +1040,72 @@ mod tests {
         window.ask(Some(&Asked::Shown(several(&["a", "b", "c"]))));
         let (rows, _) = drawn(&mut window, 60, 10);
         assert!(rows.contains(&"❯ [ ] 2. b (recommended)".to_string()), "{rows:?}");
-        window.take_key(&key(KeyCode::Char('3')), 5);
-        window.take_key(&key(KeyCode::Up), 5);
-        window.take_key(&key(KeyCode::Up), 5);
-        window.take_key(&key(KeyCode::Char(' ')), 5);
+        window.take_key(&key(KeyCode::Char('3')), SIZE);
+        window.take_key(&key(KeyCode::Up), SIZE);
+        window.take_key(&key(KeyCode::Up), SIZE);
+        window.take_key(&key(KeyCode::Char(' ')), SIZE);
         let (rows, _) = drawn(&mut window, 60, 10);
         assert!(rows.contains(&"❯ [x] 1. a".to_string()), "{rows:?}");
-        assert_eq!(window.take_key(&key(KeyCode::Enter), 5), Some(Typed::Chosen(vec![0, 2])));
+        assert_eq!(window.take_key(&key(KeyCode::Enter), SIZE), Some(Typed::Chosen(vec![0, 2])));
     }
 
-    /// Ctrl+C interrupts - a command under way, else the program -, Ctrl+D ends the input where
-    /// nothing is typed.
+    /// Ctrl+C interrupts, telling whether a line is typed, which it leaves for the talk to decide
+    /// on, and whether it follows the Ctrl+C before with no key pressed or text pasted between
+    /// (issue 627); Ctrl+D ends the input where nothing is typed.
     #[test]
-    fn control_keys_end_the_program_or_the_input() {
+    fn control_keys_interrupt_or_end_the_input() {
         let mut window = Window::default();
         let control = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
-        assert_eq!(window.take_key(&control('c'), 5), Some(Typed::Interrupted));
-        window.take_key(&key(KeyCode::Char('x')), 5);
-        assert_eq!(window.take_key(&control('d'), 5), None, "something typed");
-        window.take_key(&key(KeyCode::Backspace), 5);
-        assert_eq!(window.take_key(&control('d'), 5), Some(Typed::Ended));
+        let interrupted = |typed, in_a_row| Some(Typed::Interrupted { typed, in_a_row });
+        assert_eq!(window.take_key(&control('c'), SIZE), interrupted(false, false));
+        assert_eq!(window.take_key(&control('c'), SIZE), interrupted(false, true));
+        window.take_key(&key(KeyCode::Char('x')), SIZE);
+        assert_eq!(window.take_key(&control('c'), SIZE), interrupted(true, false), "a key between");
+        window.take_event(Event::Paste("y".to_string()), SIZE);
+        assert_eq!(window.take_key(&control('c'), SIZE), interrupted(true, false), "text pasted");
+        assert_eq!(window.take_key(&control('d'), SIZE), None, "something typed, left as it is");
+        window.take_key(&key(KeyCode::Backspace), SIZE);
+        window.take_key(&key(KeyCode::Backspace), SIZE);
+        assert_eq!(window.take_key(&control('d'), SIZE), Some(Typed::Ended));
+    }
+
+    /// Issue 627: the line typed is cleared and kept among those typed before, so that Up brings
+    /// it back.
+    #[test]
+    fn a_line_cleared_is_brought_back_by_up() {
+        let mut window = Window::default();
+        window.take_key(&key(KeyCode::Char('x')), SIZE);
+        window.clear_input();
+        assert_eq!(typed(&mut window, ""), Some(Typed::Line(String::new())), "cleared");
+        window.take_key(&key(KeyCode::Up), SIZE);
+        assert_eq!(typed(&mut window, ""), Some(Typed::Line("x".to_string())), "brought back");
+    }
+
+    /// Issue 627: Esc ends the turns under way where nothing is asked - a line typed kept -; where
+    /// something is asked, shown or put aside, it puts it aside or takes it up, and with a line
+    /// typed it does nothing; where the candidates of a completion are shown, it puts them away.
+    #[test]
+    fn esc_cancels_where_nothing_is_asked() {
+        let mut window = Window::default();
+        assert_eq!(window.take_key(&key(KeyCode::Esc), SIZE), Some(Typed::Cancelled));
+        window.take_key(&key(KeyCode::Char('x')), SIZE);
+        assert_eq!(window.take_key(&key(KeyCode::Esc), SIZE), Some(Typed::Cancelled), "typed");
+        assert_eq!(typed(&mut window, ""), Some(Typed::Line("x".to_string())), "kept");
+
+        let mut typeable = Typeable::default();
+        typeable.add_named(ParameterKind::Participant, ["@alice", "@bob"].map(String::from));
+        window.offer(Arc::new(typeable));
+        window.take_key(&key(KeyCode::Char('@')), SIZE);
+        window.take_key(&key(KeyCode::Tab), SIZE);
+        assert_eq!(window.take_key(&key(KeyCode::Esc), SIZE), None, "the candidates put away");
+        assert_eq!(window.take_key(&key(KeyCode::Esc), SIZE), Some(Typed::Cancelled), "then");
+
+        for asked in [Asked::Shown(approval()), Asked::Aside(approval())] {
+            window.ask(Some(&asked));
+            assert_eq!(window.take_key(&key(KeyCode::Esc), SIZE), None, "{asked:?}, typed");
+        }
+        window.take_key(&key(KeyCode::Backspace), SIZE);
+        assert_eq!(window.take_key(&key(KeyCode::Esc), SIZE), Some(Typed::TakenUp), "put aside");
     }
 
     /// `window` drawn on `terminal` as `FullScreen` draws it: whether a cell shows a marking, and
@@ -1029,9 +1133,9 @@ mod tests {
         printed.iter().for_each(|printed| window.print(printed));
         let mut terminal = Terminal::new(TestBackend::new(20, 5)).expect("a test terminal");
         let left = MouseButton::Left;
-        window.take_event(mouse(MouseEventKind::Down(left), 6, 0), 5);
-        window.take_event(mouse(MouseEventKind::Drag(left), 2, 1), 5);
-        window.take_event(mouse(MouseEventKind::Up(left), 5, 1), 5);
+        window.take_event(mouse(MouseEventKind::Down(left), 6, 0), SIZE);
+        window.take_event(mouse(MouseEventKind::Drag(left), 2, 1), SIZE);
+        window.take_event(mouse(MouseEventKind::Up(left), 5, 1), SIZE);
         let drawn = terminal.draw(|frame| window.draw(frame, Instant::now())).expect("drawn");
         assert!(Look::Selected.shown_in(drawn.buffer[(6, 0)].style()));
         assert!(!Look::Selected.shown_in(drawn.buffer[(5, 0)].style()));
@@ -1041,32 +1145,32 @@ mod tests {
 
         let mut marks = |window: &mut Window| drawn_marking(&mut terminal, window);
         assert!(marks(&mut window).0, "shown until dropped");
-        window.take_event(Event::Key(key(KeyCode::Char('x'))), 5);
+        window.take_event(Event::Key(key(KeyCode::Char('x'))), SIZE);
         assert!(!marks(&mut window).0, "a key drops it");
 
-        window.take_event(mouse(MouseEventKind::Down(left), 0, 0), 5);
-        window.take_event(mouse(MouseEventKind::Up(left), 4, 0), 5);
+        window.take_event(mouse(MouseEventKind::Down(left), 0, 0), SIZE);
+        window.take_event(mouse(MouseEventKind::Up(left), 4, 0), SIZE);
         assert!(marks(&mut window).0, "marked again");
-        window.take_event(mouse(MouseEventKind::Down(left), 2, 1), 5);
+        window.take_event(mouse(MouseEventKind::Down(left), 2, 1), SIZE);
         assert!(!marks(&mut window).0, "a new press drops it, and marks nothing until dragged");
-        window.take_event(mouse(MouseEventKind::Up(left), 2, 1), 5);
+        window.take_event(mouse(MouseEventKind::Up(left), 2, 1), SIZE);
         assert_eq!(marks(&mut window), (false, None), "a click copies nothing");
 
-        window.take_event(mouse(MouseEventKind::Down(left), 0, 0), 5);
-        window.take_event(mouse(MouseEventKind::Drag(left), 4, 0), 5);
+        window.take_event(mouse(MouseEventKind::Down(left), 0, 0), SIZE);
+        window.take_event(mouse(MouseEventKind::Drag(left), 4, 0), SIZE);
         assert!(marks(&mut window).0, "shown while dragged");
-        window.take_event(mouse(MouseEventKind::ScrollUp, 4, 0), 5);
+        window.take_event(mouse(MouseEventKind::ScrollUp, 4, 0), SIZE);
         assert!(!marks(&mut window).0, "the wheel drops it");
-        window.take_event(mouse(MouseEventKind::Down(left), 3, 0), 5);
-        window.take_event(mouse(MouseEventKind::Up(left), 3, 0), 5);
+        window.take_event(mouse(MouseEventKind::Down(left), 3, 0), SIZE);
+        window.take_event(mouse(MouseEventKind::Up(left), 3, 0), SIZE);
         assert!(!marks(&mut window).0, "a click marks nothing");
     }
 
     /// The left button pressed and released at `column` and `row` of `window`: what that answered.
     fn clicked(window: &mut Window, column: u16, row: u16) -> Option<Typed> {
         let left = MouseButton::Left;
-        window.take_event(mouse(MouseEventKind::Down(left), column, row), 5);
-        window.take_event(mouse(MouseEventKind::Up(left), column, row), 5)
+        window.take_event(mouse(MouseEventKind::Down(left), column, row), SIZE);
+        window.take_event(mouse(MouseEventKind::Up(left), column, row), SIZE)
     }
 
     /// A click on a choice chooses it, also while something is typed; one on the question or the
@@ -1081,13 +1185,13 @@ mod tests {
         assert_eq!(clicked(&mut window, 4, 2), None, "the question");
         assert_eq!(clicked(&mut window, 4, 5), None, "the keys");
         assert_eq!(clicked(&mut window, 30, 0), None, "what was printed");
-        window.take_key(&key(KeyCode::Char('x')), 5);
+        window.take_key(&key(KeyCode::Char('x')), SIZE);
         assert_eq!(clicked(&mut window, 40, 3), Some(Typed::Chosen(vec![0])), "beside its words");
 
         let left = MouseButton::Left;
-        window.take_event(mouse(MouseEventKind::Down(left), 2, 3), 5);
-        window.take_event(mouse(MouseEventKind::Drag(left), 5, 4), 5);
-        assert_eq!(window.take_event(mouse(MouseEventKind::Up(left), 5, 4), 5), None);
+        window.take_event(mouse(MouseEventKind::Down(left), 2, 3), SIZE);
+        window.take_event(mouse(MouseEventKind::Drag(left), 5, 4), SIZE);
+        assert_eq!(window.take_event(mouse(MouseEventKind::Up(left), 5, 4), SIZE), None);
         let mut terminal = Terminal::new(TestBackend::new(60, 8)).expect("a test terminal");
         let marking = drawn_marking(&mut terminal, &mut window);
         assert_eq!(marking, (true, Some("1. Yes\n  2. N".to_string())), "marked, not chosen");
@@ -1109,7 +1213,7 @@ mod tests {
         assert_eq!(clicked(&mut window, 2, long), None);
         let (rows, _) = drawn(&mut window, 30, 20);
         assert!(rows[usize::from(long)].starts_with("❯ [ ] 2. a long"), "{rows:?}");
-        assert_eq!(window.take_key(&key(KeyCode::Enter), 5), Some(Typed::Chosen(vec![0])));
+        assert_eq!(window.take_key(&key(KeyCode::Enter), SIZE), Some(Typed::Chosen(vec![0])));
     }
 
     /// A tool call stands with its result, folded - also one told of another channel, whose
@@ -1148,17 +1252,17 @@ mod tests {
         assert!(rows[0].starts_with('▸'), "folded again: {rows:?}");
 
         let control = KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL);
-        assert_eq!(window.take_event(Event::Key(control), 5), None);
+        assert_eq!(window.take_event(Event::Key(control), SIZE), None);
         let (rows, _) = drawn(&mut window, 60, 12);
         assert!(rows[0].starts_with('▾'), "every call unfolded: {rows:?}");
-        window.take_event(Event::Key(control), 5);
+        window.take_event(Event::Key(control), SIZE);
         let (rows, _) = drawn(&mut window, 60, 12);
         assert!(rows[0].starts_with('▸'), "every call folded: {rows:?}");
 
         let left = MouseButton::Left;
-        window.take_event(mouse(MouseEventKind::Down(left), 2, 0), 5);
-        window.take_event(mouse(MouseEventKind::Drag(left), 9, 0), 5);
-        window.take_event(mouse(MouseEventKind::Up(left), 9, 0), 5);
+        window.take_event(mouse(MouseEventKind::Down(left), 2, 0), SIZE);
+        window.take_event(mouse(MouseEventKind::Drag(left), 9, 0), SIZE);
+        window.take_event(mouse(MouseEventKind::Up(left), 9, 0), SIZE);
         let (rows, _) = drawn(&mut window, 60, 12);
         assert!(rows[0].starts_with('▸'), "dragged over, its head is marked, not unfolded");
         assert!(window.selection.is_some(), "marked");
