@@ -3,7 +3,7 @@
 
 import {describe, expect, it} from 'vitest';
 import type {Message, ToolCall, ToolPresentation, ToolResult, ToolResultStatus} from './types';
-import {isSaidInLine, isShownInLine, isShownInThread, mergeToolResults, withoutQuietCalls} from './messages';
+import {isOwnersReasoningAlone, isSaidInLine, isShownInLine, isShownInThread, mergeToolResults, withoutQuietCalls} from './messages';
 import {AGENT, CHANNEL, ME, OTHER_AGENT, THREAD, envelope, message} from './testing';
 
 describe('isShownInLine', () => {
@@ -45,6 +45,16 @@ describe('isSaidInLine', () => {
     expect(isSaidInLine(said, ME)).toBe(true);
     expect(isSaidInLine({...said, thread: THREAD}, ME)).toBe(false);
     expect(isSaidInLine({...said, thread: THREAD, message: {...said.message, addressees: [ME]}}, ME)).toBe(true);
+  });
+});
+
+describe('isOwnersReasoningAlone', () => {
+  it('tells a message of nothing but the owner\'s reasoning (issue 630)', () => {
+    const thought: Message = {...message('m1'), content: null, reasoning: 'weighing', reasoning_visibility: 'owner'};
+    expect(isOwnersReasoningAlone(thought)).toBe(true);
+    expect(isOwnersReasoningAlone({...thought, content: 'and said'})).toBe(false);
+    expect(isOwnersReasoningAlone({...thought, reasoning_visibility: 'channel'})).toBe(false);
+    expect(isOwnersReasoningAlone({...thought, reasoning: undefined})).toBe(false);
   });
 });
 

@@ -38,7 +38,7 @@ use caelumora_api::component::{ComponentFacets, ComponentKind, Params};
 use caelumora_api::model::{LanguageModelClient, ModelProfileProvider, ModelResult};
 use caelumora_api::reader::ViewError;
 use caelumora_api::workspace::WorkspaceError;
-use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, Rejection};
+use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, Rejection};
 use caelumora_domain::agent::{
     Agent, AgentId, HearsDuringTurn, HearsFrom, OthersWords, Personality, PersonalityKind,
 };
@@ -356,7 +356,7 @@ async fn what_only_an_agents_owner_sees_is_recorded_and_reaches_nobody_else() {
     let recorded = time::timeout(Duration::from_secs(5), async {
         loop {
             if let Some((_, item)) = histories
-                .said(key, &Reader::Participant(ActorId::Agent(helper)), answered.id)
+                .said(key, &Reader::participant(ActorId::Agent(helper)), answered.id)
                 .await
                 .unwrap()
             {
@@ -441,40 +441,8 @@ async fn a_call_whose_arguments_are_the_owners_withholds_them_not_the_reasoning(
 /// tool `keep`, of `visibility`, with reasoning: the reasoning it streamed,
 /// and the answer as it is complete.
 async fn shown_of_a_call_of(visibility: ToolVisibility) -> (Option<String>, Message) {
-    let call = Message {
-        reasoning: Some("weighing".to_string()),
-        ..calling("keep", serde_json::json!({ "what": "teal" }))
-    };
-    let world = World::with(&[], &[&AgentsLibrary], |registry| {
-        register_scripted(registry, ONCE_MODEL_KIND, vec![call]);
-        let tools = ComponentKind::new("keeping").provides::<dyn ToolProvider>();
-        registry.register(tools, move |_, _| {
-            let mut facets = ComponentFacets::empty();
-            facets.insert::<dyn ToolProvider>(Arc::new(Keeping::tools(visibility)));
-            Ok(facets)
-        });
-    })
-    .await;
-    let mut keeping = Personality {
-        components: ComponentConfig {
-            component_nodes: vec![
-                ComponentDescriptor::new("model", ONCE_MODEL_KIND),
-                ComponentDescriptor::new("keeping", "keeping"),
-            ],
-        },
-        ..world.personality("keeping", None, &[]).await
-    };
-    world
-        .kernel
-        .entity_stores()
-        .personalities
-        .update(&World::system(), &mut keeping)
-        .await
-        .unwrap();
-    let helper = world.agent("helper", world.alice, &keeping).await;
-    let session = world.shared_session(&[helper], &[]).await;
+    let (world, session, helper) = asked_to_keep(visibility, Visibility::Channel).await;
     let main = Arc::clone(&session.channels()[0]);
-    world.kernel.open_session(&World::as_user(world.bob), session.id()).await.expect("he opens it");
     let mut his = main.user_actor(world.bob).expect("he takes part").watch();
 
     main.user_actor(world.alice)
@@ -499,6 +467,50 @@ async fn shown_of_a_call_of(visibility: ToolVisibility) -> (Option<String>, Mess
     };
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
     (part.reasoning, called)
+}
+
+/// A world of alice and bob in a session of its own, which bob opened, with alice's agent
+/// `helper`, whose model calls its tool `keep`, of `visibility`, once, with reasoning of
+/// `reasoning_visibility`: the world, the session and the agent.
+async fn asked_to_keep(
+    visibility: ToolVisibility,
+    reasoning_visibility: Visibility,
+) -> (World, Arc<SessionLoop>, AgentId) {
+    let call = Message {
+        reasoning: Some("weighing".to_string()),
+        ..calling("keep", serde_json::json!({ "what": "teal" }))
+    };
+    let world = World::with(&[], &[&AgentsLibrary], |registry| {
+        register_scripted(registry, ONCE_MODEL_KIND, vec![call]);
+        let tools = ComponentKind::new("keeping").provides::<dyn ToolProvider>();
+        registry.register(tools, move |_, _| {
+            let mut facets = ComponentFacets::empty();
+            facets.insert::<dyn ToolProvider>(Arc::new(Keeping::tools(visibility)));
+            Ok(facets)
+        });
+    })
+    .await;
+    let mut keeping = Personality {
+        components: ComponentConfig {
+            component_nodes: vec![
+                ComponentDescriptor::new("model", ONCE_MODEL_KIND),
+                ComponentDescriptor::new("keeping", "keeping"),
+            ],
+        },
+        reasoning_visibility,
+        ..world.personality("keeping", None, &[]).await
+    };
+    world
+        .kernel
+        .entity_stores()
+        .personalities
+        .update(&World::system(), &mut keeping)
+        .await
+        .unwrap();
+    let helper = world.agent("helper", world.alice, &keeping).await;
+    let session = world.shared_session(&[helper], &[]).await;
+    world.kernel.open_session(&World::as_user(world.bob), session.id()).await.expect("he opens it");
+    (world, session, helper)
 }
 
 /// C3 (issue 628): reasoning that is the owner's streams through the
@@ -599,6 +611,109 @@ async fn who_is_given_the_owners_reasoning_is_asked_anew_in_each_turn() {
         let given: Vec<Option<&str>> = streamed.iter().map(|m| m.reasoning.as_deref()).collect();
         assert_eq!(given, [Some(reasoning)], "alice is given it");
         assert_eq!(asked_for_context(asked), both, "asked as {said:?} is answered");
+    }
+    world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+}
+
+/// C5 (issue 630): whoever may read an agent's context is given its reasoning that is the owner's
+/// with the complete message too, and every read of the history gives them the same - also of a
+/// message of which nothing else is published, its call the owner's whole: alice, helper's owner,
+/// is given it live, on a page and by its id, marked as hers, without the call; bob, who takes
+/// part as well, is given nothing of that message, live or from the history.
+#[tokio::test]
+async fn the_owners_reasoning_reaches_whoever_may_read_the_agents_context_in_the_history_too() {
+    use caelumora_domain::history::HistoryEntry;
+    let (world, session, helper) = asked_to_keep(ToolVisibility::HIDDEN, Visibility::Owner).await;
+    let main = Arc::clone(&session.channels()[0]);
+    let alice = main.user_actor(world.alice).expect("she takes part");
+    let mut hers = alice.watch();
+    let mut his = main.user_actor(world.bob).expect("he takes part").watch();
+
+    alice.send_message(None, Some("@helper keep it".to_string()), None, Vec::new()).await.unwrap();
+    let thought = loop {
+        let ActorEvent::CompleteMessageGenerated(thought) =
+            shown(&mut hers, "CompleteMessageGenerated").await
+        else {
+            unreachable!()
+        };
+        if thought.sender_id == ActorId::Agent(helper) {
+            break thought;
+        }
+    };
+    let as_given = |m: &Message| (m.reasoning.clone(), m.reasoning_visibility, m.tool_calls.len());
+    let hers_live = as_given(&thought);
+    assert_eq!(
+        hers_live,
+        (Some("weighing".to_string()), Visibility::Owner, 0),
+        "alice, live, marked as hers, without the call"
+    );
+    // What the channel delivered of the call goes before what helper tells of its state after:
+    // that it carried out the call, and plans again.
+    let given_him = time::timeout(Duration::from_secs(5), async {
+        let mut given = Vec::new();
+        let mut called = false;
+        loop {
+            let envelope = his.recv().await.expect("the channel runs");
+            if envelope.context.sender_id != ActorId::Agent(helper) {
+                continue;
+            }
+            match envelope.event {
+                ActorEvent::StateChanged(ActorState::ExecutingTools) => called = true,
+                ActorEvent::StateChanged(ActorState::Planning) if called => break given,
+                ActorEvent::PartialMessageGenerated(m)
+                | ActorEvent::CompleteMessageGenerated(m) => {
+                    given.push(m);
+                }
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("helper carries out the call");
+    assert!(
+        given_him.iter().all(|m| m.id != thought.id && m.reasoning.is_none()),
+        "nothing of it for bob, live: {given_him:?}"
+    );
+
+    let (key, line) = (session.id(), main.id());
+    let views_of = |user| world.kernel.views(Viewer::new(World::as_user(user)));
+    let for_alice = views_of(world.alice).channel(key, line).await.unwrap();
+    let page = for_alice.history_page(None, 10).await.unwrap();
+    let on_her_page = page.entries().filter_map(HistoryEntry::said).find(|m| m.id == thought.id);
+    assert_eq!(on_her_page.map(as_given), Some(hers_live.clone()), "alice, on a page");
+    let by_id = for_alice.message(thought.id).await.unwrap();
+    assert_eq!(as_given(&by_id), hers_live, "alice, read by its id");
+
+    let for_bob = views_of(world.bob).channel(key, line).await.unwrap();
+    let page = for_bob.history_page(None, 10).await.unwrap();
+    assert!(
+        page.entries().filter_map(HistoryEntry::said).all(|m| m.id != thought.id),
+        "not on bob's page"
+    );
+    assert!(
+        matches!(for_bob.message(thought.id).await, Err(ViewError::MessageNotFound { .. })),
+        "nor read by its id"
+    );
+    world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+}
+
+/// C6 (issue 630): whose context a reader of the history may read is asked of the policy at the
+/// read, in the reader's own name, with the rights as they are then: alice, helper's owner, may
+/// read its context, bob may not - each asked as they read a page.
+#[tokio::test]
+async fn whose_context_a_reader_of_the_history_may_read_is_asked_at_the_read() {
+    let (world, session, _) = asked_to_keep(ToolVisibility::HIDDEN, Visibility::Owner).await;
+    let main = session.channels()[0].id();
+    for (user, asked) in [
+        (world.alice, "alice: ReadAgentContext(alice's) yes"),
+        (world.bob, "bob: ReadAgentContext(alice's) no"),
+    ] {
+        let view = world.kernel.views(Viewer::new(World::as_user(user)));
+        let channel = view.channel(session.id(), main).await.unwrap();
+        let (_, checked) = world.asked(channel.history_page(None, 10)).await;
+        let read_context: Vec<String> =
+            checked.into_iter().filter(|line| line.contains("ReadAgentContext")).collect();
+        assert_eq!(read_context, checks(&[asked]), "asked as {user} reads a page");
     }
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }

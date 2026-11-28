@@ -438,7 +438,7 @@ impl ChannelLoop {
     /// reads them: who joined or left among them (issue 408).
     pub async fn visible_entries(&self, participant: ActorId) -> Vec<HistoryEntry> {
         self.history_store
-            .page(self.id, &Reader::Participant(participant), Position::START, None, 10_000, None)
+            .page(self.id, &Reader::participant(participant), Position::START, None, 10_000, None)
             .await
             .expect("the history is read")
             .entries()

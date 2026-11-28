@@ -5,6 +5,7 @@
 
 use super::{Attended, HistoryEntry, Reader, EVERY_POSITION};
 use crate::actor::{ActorId, Envelope, EventContext};
+use crate::agent::AgentId;
 use crate::chain::Position;
 use crate::channel::ThreadId;
 use chrono::{DateTime, Utc};
@@ -237,23 +238,33 @@ impl Recorded {
         self.entry.is_of_thread().then_some(self.context.thread_id)
     }
 
+    /// Whether its sender is one of the agents of `contexts`, whose context a reader may read
+    /// (issue 630).
+    fn of_context_in(&self, contexts: &BTreeSet<AgentId>) -> bool {
+        matches!(self.sender, ActorId::Agent(agent) if contexts.contains(&agent))
+    }
+
     /// Whether `reader` is given anything of the entry at the position `seq` (issue 417),
     /// `attended` being where the reader took part as a participant - where it was given what went
     /// to every participant (`Attendance`): the channel everything; a participant what it sent,
-    /// and, if anything of it is published, what went to it by name or what went to every
-    /// participant of its kind while and where it was one (`Recipients::reaches`, issue 557); an
-    /// outsider what was published to every participant. The one rule by which a history is read,
-    /// a predicate over what a store keeps of the entry - its sender, its recipients, whether it is
-    /// published, its position, its thread - and where the reader took part, so that a database
-    /// answers it as a `WHERE`: the model gives it as a filter too (`Filter::seen_by`, issue 451),
-    /// which decides the same.
+    /// and, if anything of it is published - or, sent by an agent whose context it may read, if
+    /// anything is with its reasoning (`HistoryEntry::published_with_reasoning`, issue 630) -, what
+    /// went to it by name or what went to every participant of its kind while and where it was one
+    /// (`Recipients::reaches`, issue 557); an outsider what was published to every participant.
+    /// The one rule by which a history is read, a predicate over what a store keeps of the entry -
+    /// its sender, its recipients, whether it is published, its position, its thread - and where
+    /// the reader took part, so that a database answers it as a `WHERE`: the model gives it as a
+    /// filter too (`Filter::seen_by`, issue 451), which decides the same.
     pub fn seen_by(&self, seq: Position, reader: &Reader, attended: &[Attended]) -> bool {
         match reader {
             Reader::Channel => true,
-            Reader::Participant(actor) if *actor == self.sender => true,
-            Reader::Participant(actor) => {
-                self.entry.is_published()
-                    && self.recipients.reaches(*actor, seq, self.thread(), attended)
+            Reader::Participant { actor, .. } if *actor == self.sender => true,
+            Reader::Participant { actor, contexts } => {
+                let shown = match self.of_context_in(contexts) {
+                    true => self.entry.is_published_with_reasoning(),
+                    false => self.entry.is_published(),
+                };
+                shown && self.recipients.reaches(*actor, seq, self.thread(), attended)
             }
             Reader::Outsider => self.entry.is_published() && self.recipients.users,
         }
@@ -261,8 +272,10 @@ impl Recorded {
 
     /// What `reader` may see of the entry at the position `seq`, with `attended` as `seen_by` takes
     /// it: nothing unless it sees it; then the entry as it was recorded for its sender and the
-    /// channel, and as everybody was given it for anyone else (`HistoryEntry::published`), with
-    /// what else was recorded of it - its context among it, which names its thread.
+    /// channel, with its reasoning that is the owner's for a participant that may read its
+    /// sender's context (`HistoryEntry::published_with_reasoning`, issue 630), and as everybody
+    /// was given it for anyone else (`HistoryEntry::published`), with what else was recorded of
+    /// it - its context among it, which names its thread.
     pub fn as_seen_by(
         &self,
         seq: Position,
@@ -274,8 +287,11 @@ impl Recorded {
         }
         let entry = match reader {
             Reader::Channel => self.entry.clone(),
-            Reader::Participant(actor) if *actor == self.sender => self.entry.clone(),
-            Reader::Participant(_) | Reader::Outsider => self.entry.published()?,
+            Reader::Participant { actor, .. } if *actor == self.sender => self.entry.clone(),
+            Reader::Participant { contexts, .. } if self.of_context_in(contexts) => {
+                self.entry.published_with_reasoning()?
+            }
+            Reader::Participant { .. } | Reader::Outsider => self.entry.published()?,
         };
         Some(Self {
             entry,
@@ -403,17 +419,17 @@ mod tests {
         };
 
         assert_eq!(
-            calls(said.as_seen_by(Position::START, &Reader::Participant(agent), all)),
+            calls(said.as_seen_by(Position::START, &Reader::participant(agent), all)),
             Some((1, Some("found it".to_string()))),
             "its sender, in full"
         );
         assert!(
-            said.as_seen_by(Position::START, &Reader::Participant(agent), all)
+            said.as_seen_by(Position::START, &Reader::participant(agent), all)
                 .and_then(|seen| seen.entry.context().map(|_| ()))
                 .is_some(),
             "with what it was produced from"
         );
-        for reader in [Reader::Participant(user), Reader::Participant(other), Reader::Outsider] {
+        for reader in [Reader::participant(user), Reader::participant(other), Reader::Outsider] {
             let seen = said.as_seen_by(Position::START, &reader, all);
             assert_eq!(
                 calls(seen.clone()),
@@ -426,7 +442,7 @@ mod tests {
             );
         }
         assert!(
-            said.as_seen_by(Position::START, &Reader::Participant(approver), all).is_none(),
+            said.as_seen_by(Position::START, &Reader::participant(approver), all).is_none(),
             "it concerns no approver"
         );
         assert_eq!(
@@ -444,8 +460,8 @@ mod tests {
             &context,
         );
         assert!(
-            step.as_seen_by(Position::START, &Reader::Participant(user), all).is_some()
-                && step.as_seen_by(Position::START, &Reader::Participant(other), all).is_none(),
+            step.as_seen_by(Position::START, &Reader::participant(user), all).is_some()
+                && step.as_seen_by(Position::START, &Reader::participant(other), all).is_none(),
             "a step of a plan: the users', no other agent's"
         );
         let ended = Recorded::new(
@@ -460,8 +476,8 @@ mod tests {
             &context,
         );
         assert!(
-            ended.as_seen_by(Position::START, &Reader::Participant(agent), all).is_some()
-                && ended.as_seen_by(Position::START, &Reader::Participant(other), all).is_none(),
+            ended.as_seen_by(Position::START, &Reader::participant(agent), all).is_some()
+                && ended.as_seen_by(Position::START, &Reader::participant(other), all).is_none(),
             "a turn's end: its own and the users'"
         );
 
@@ -472,14 +488,14 @@ mod tests {
             &context,
         );
         assert!(
-            to_one.as_seen_by(Position::START, &Reader::Participant(user), all).is_some(),
+            to_one.as_seen_by(Position::START, &Reader::participant(user), all).is_some(),
             "whom it went to"
         );
         assert!(
             to_one
                 .as_seen_by(
                     Position::START,
-                    &Reader::Participant(ActorId::User(UserId::new())),
+                    &Reader::participant(ActorId::User(UserId::new())),
                     all
                 )
                 .is_none(),
@@ -496,9 +512,77 @@ mod tests {
             &context,
         );
         assert!(
-            to_nobody.as_seen_by(Position::START, &Reader::Participant(agent), all).is_some()
-                && to_nobody.as_seen_by(Position::START, &Reader::Participant(user), all).is_none(),
+            to_nobody.as_seen_by(Position::START, &Reader::participant(agent), all).is_some()
+                && to_nobody.as_seen_by(Position::START, &Reader::participant(user), all).is_none(),
             "to nobody: its sender alone"
+        );
+    }
+
+    /// Issue 630: whoever may read an agent's context is given its entries as published with its
+    /// reasoning that is the owner's, marked so - its hidden calls and what it was produced from
+    /// left out -, also where nothing else of it is published, but only where it went; nobody
+    /// else is given that reasoning.
+    #[test]
+    fn a_reader_of_an_agents_context_is_given_its_reasoning_besides_what_is_published() {
+        use crate::confidentiality::Visibility;
+        use crate::tool::{ToolCall, ToolVisibility};
+        let context = context_in(ChannelId::new());
+        let all = &[Attended { thread: context.thread_id, range: EVERY_POSITION }];
+        let agent_id = AgentId::new();
+        let agent = ActorId::Agent(agent_id);
+        let user = ActorId::User(UserId::new());
+        let hidden = ToolCall {
+            id: Some("1".to_string()),
+            arguments: serde_json::json!({}),
+            visibility: ToolVisibility::HIDDEN,
+            ..make_tool_call("recall")
+        };
+        let thinking = |content: Option<&str>| {
+            Message {
+                sender_id: agent,
+                role: MessageRole::Assistant,
+                content: content.map(str::to_string),
+                reasoning: Some("weighing".to_string()),
+                reasoning_visibility: Visibility::Owner,
+                tool_calls: vec![hidden.clone()],
+                turn_id: Some(TurnId::new()),
+                ..make_message(id(1))
+            }
+            .produced_from_context(None, digest::frame(&FrameRef::default()))
+        };
+        let recorded = |content, audience| {
+            let entry = HistoryEntry::Said { message: thinking(content) };
+            Recorded::new(entry, agent, audience, &context)
+        };
+        let reader = Reader::Participant { actor: user, contexts: BTreeSet::from([agent_id]) };
+        let said = |seen: Option<Recorded>| seen.and_then(|seen| seen.entry.said().cloned());
+        for content in [Some("found it"), None] {
+            let item = recorded(content, Audience::Everybody);
+            let seen = item.as_seen_by(Position::START, &reader, all);
+            assert!(
+                seen.as_ref().is_some_and(|seen| seen.entry.context().is_none()),
+                "without what it was produced from"
+            );
+            let given = said(seen).expect("given to the reader of its context");
+            assert_eq!(
+                (given.reasoning.as_deref(), given.content.as_deref(), given.tool_calls.len()),
+                (Some("weighing"), content, 0),
+                "with its reasoning, without its hidden call"
+            );
+            assert_eq!(given.reasoning_visibility, Visibility::Owner, "marked as the owner's");
+            for other in [Reader::participant(user), Reader::Outsider] {
+                let given = said(item.as_seen_by(Position::START, &other, all));
+                assert_eq!(
+                    given.map(|given| given.reasoning),
+                    content.map(|_| None),
+                    "{other:?}: what is published alone"
+                );
+            }
+        }
+        let to_nobody = recorded(None, Audience::Only(Vec::new()));
+        assert!(
+            to_nobody.as_seen_by(Position::START, &reader, all).is_none(),
+            "only where it went"
         );
     }
 
@@ -719,7 +803,7 @@ mod tests {
                 assert_eq!(
                     recorded.seen_by(
                         Position::START,
-                        &Reader::Participant(participant),
+                        &Reader::participant(participant),
                         &taking_part_all_along
                     ),
                     envelope.recipients().goes_to(

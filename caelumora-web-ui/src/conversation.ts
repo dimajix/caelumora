@@ -43,6 +43,11 @@ export interface Answer {
    */
   turnId: string | null;
   reasoning: string;
+  /**
+   * Whether its reasoning is the agent's owner's (issue 630): given only to whoever may read the
+   * agent's context, and marked as the owner's, as a complete message's is.
+   */
+  ownerReasoning: boolean;
   content: string;
   /** Whether what streams in is a step of a plan (issue 263), shown in the step's block. */
   internal: boolean;
@@ -70,7 +75,7 @@ type NameOf = (actor: ActorId) => string | undefined;
 
 /** The answer of `sender`, called `name`, as it begins: nothing of it streamed yet. */
 function begun(sender: string, name: string | null, turnId: string | null): Answer {
-  return {sender, name, turnId, reasoning: '', content: '', internal: false};
+  return {sender, name, turnId, reasoning: '', ownerReasoning: false, content: '', internal: false};
 }
 
 /** `answers` with the answer of `sender` changed by `change` - added at the end if it has none. */
@@ -217,6 +222,7 @@ export function withEvent(conversation: Conversation, envelope: Envelope): Conve
       turnId: a.turnId ?? partial.turn_id ?? null,
       internal,
       reasoning: a.reasoning + (partial.reasoning ?? ''),
+      ownerReasoning: a.ownerReasoning || (!!partial.reasoning && partial.reasoning_visibility === 'owner'),
       content: a.content + (partial.content ?? ''),
     })));
   }
@@ -230,7 +236,7 @@ export function withEvent(conversation: Conversation, envelope: Envelope): Conve
     return as(
       said.id && messages.some(m => m.id === said.id) ? messages : [...messages, said],
       // Its sender may go on: what streams in next is its next message.
-      going ? answers.map(a => a.sender === answerer ? {...a, turnId: a.turnId ?? turnId, reasoning: '', content: ''} : a) : answers,
+      going ? answers.map(a => a.sender === answerer ? {...a, turnId: a.turnId ?? turnId, reasoning: '', ownerReasoning: false, content: ''} : a) : answers,
     );
   }
   if (event.MessageModified) {

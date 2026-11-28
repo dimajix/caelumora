@@ -494,7 +494,7 @@ asks what, in whose name and by which reason is mapped, check by check, in
     in the turn's context.
 5.  **Offering is not permitting.** The views, a snapshot's flags, the filters of lists, the
     approver's choice of whom to wait for, the visible commands, the event bus and the channel's
-    choice of whom it gives an agent's reasoning that is the owner's as it streams (issue 628) ask
+    choice of whom it gives an agent's reasoning that is the owner's (issues 628, 630) ask
     to decide what to show or whom to wait for, never to permit; the act asks again when it is
     done, and that is no double. The form tells them apart: enforcing asks with
     `Enforcement::require` and `ConfidentialityQuestions::require_*`, offering with

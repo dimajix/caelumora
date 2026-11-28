@@ -20,6 +20,7 @@ pub use thread::{
 };
 
 use crate::actor::ActorId;
+use crate::agent::AgentId;
 use crate::approval::ApprovalRule;
 use crate::component::{ComponentConfig, ComponentDescriptor};
 use crate::confidentiality::Classification;
@@ -303,6 +304,17 @@ impl Channel {
     /// Whether `actor` is among the channel's participants - resting in it included.
     pub fn lists(&self, actor: ActorId) -> bool {
         self.participants.iter().any(|p| p.actor_id() == actor)
+    }
+
+    /// Every agent that takes part in the channel or took part and left - resting in it included:
+    /// those whose messages its history may hold (issue 630).
+    pub fn agents(&self) -> impl Iterator<Item = AgentId> + '_ {
+        let listed = self.participants.iter();
+        let former = self.former.iter().map(|left| &left.participant);
+        listed.chain(former).filter_map(|participant| match participant {
+            Participant::Agent(agent) => Some(*agent),
+            Participant::User(_) => None,
+        })
     }
 
     /// A new channel `id`, owned by `owner`, as every channel is built - from a

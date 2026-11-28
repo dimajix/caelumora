@@ -1273,6 +1273,7 @@ mod tests {
     use caelumora_domain::approval::{ApprovalRuleId, ApprovalVerdict, ApproverId};
     use caelumora_domain::chain::Position;
     use caelumora_domain::channel::{HistoryAccess, ThreadOrigin};
+    use caelumora_domain::confidentiality::Visibility;
     use caelumora_domain::content::testing::make_content_ref;
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::MessageRole;
@@ -1954,7 +1955,8 @@ mod tests {
     }
 
     /// An answer under way keeps where its agent stands and what it streamed of the message it
-    /// writes, until the message is complete (issue 569).
+    /// writes - whether its reasoning is the owner's too (issue 630) -, until the message is
+    /// complete (issue 569).
     #[tokio::test]
     async fn an_answer_under_way_keeps_its_state_and_what_it_streamed() {
         let (mut followed, channel, _) = followed().await;
@@ -1964,19 +1966,25 @@ mod tests {
         followed.take_in(&shown(ActorEvent::ResponseStarted { turn_id })).await;
         followed.take_in(&shown(ActorEvent::StateChanged(ActorState::ExecutingTools))).await;
         for chunk in ["Hel", "lo"] {
-            let partial = Message { reasoning: Some("hm".to_string()), ..message(agent, chunk) };
+            let partial = Message {
+                reasoning: Some("hm".to_string()),
+                reasoning_visibility: Visibility::Owner,
+                ..message(agent, chunk)
+            };
             let partial = shown(ActorEvent::PartialMessageGenerated(partial));
             assert!(followed.take_in(&partial).await.is_empty());
         }
         let answer = &followed.under_way()[0];
         assert_eq!((answer.turn, answer.state), (turn_id, Some(ActorState::ExecutingTools)));
         assert_eq!((answer.content.as_str(), answer.reasoning.as_str()), ("Hello", "hmhm"));
+        assert!(answer.owner_reasoning, "the owner's");
 
         followed
             .take_in(&shown(ActorEvent::CompleteMessageGenerated(message(agent, "Hello"))))
             .await;
         let answer = &followed.under_way()[0];
         assert!(answer.content.is_empty() && answer.reasoning.is_empty(), "complete");
+        assert!(!answer.owner_reasoning, "nobody's once complete");
     }
 
     /// Issue 572: the answers under way of every thread are kept, each with its thread and what it

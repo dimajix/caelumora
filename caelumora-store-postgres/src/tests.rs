@@ -15,7 +15,7 @@ use caelumora_domain::approval::ApproverId;
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::channel::{ChannelId, ChannelState};
-use caelumora_domain::confidentiality::Classification;
+use caelumora_domain::confidentiality::{Classification, Visibility};
 use caelumora_domain::config::{AppConfig, BackendConfig};
 use caelumora_domain::context::PromptAt;
 use caelumora_domain::digest;
@@ -46,6 +46,7 @@ use caelumora_store::memory::MemoryStore;
 use caelumora_store::{suite, EntityStores, Persistence, Presence};
 use chrono::Utc;
 use serde_json::json;
+use std::collections::BTreeSet;
 use std::env;
 use uuid::Uuid;
 
@@ -434,14 +435,24 @@ fn said(by: ActorId, content: Option<&str>) -> HistoryEntry {
 /// (issue 451): what they sent, what went to them by name, what went to
 /// every participant while they were one, an approver what went to the
 /// approvers, an outsider what went to every user - each only if anything
-/// of it is published.
+/// of it is published; a reader of an agent's context also what is
+/// published of the agent's with the owner's reasoning (issue 630).
 #[tokio::test]
 async fn the_database_gives_a_reader_what_the_model_gives_them() {
     let Some(database) = Database::new() else { return };
     let store = database.backend();
     let channel = ChannelId::new();
     let (alice, bob) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
-    let (agent, approver) = (ActorId::Agent(AgentId::new()), ActorId::Approver(ApproverId::new()));
+    let agent_id = AgentId::new();
+    let (agent, approver) = (ActorId::Agent(agent_id), ActorId::Approver(ApproverId::new()));
+    let thought = HistoryEntry::Said {
+        message: Message {
+            content: None,
+            reasoning: Some("weighing".to_string()),
+            reasoning_visibility: Visibility::Owner,
+            ..make_message(MessageId::new())
+        },
+    };
     let mut state = ChannelState::new(channel);
     let context = context_in(channel);
     for (entry, sender, audience) in [
@@ -476,6 +487,7 @@ async fn the_database_gives_a_reader_what_the_model_gives_them() {
             Audience::Everybody,
         ),
         (said(bob, Some("after her")), bob, Audience::Everybody),
+        (thought, agent, Audience::Everybody),
     ] {
         state.history.enter(Recorded::new(entry, sender, audience, &context));
     }
@@ -488,10 +500,11 @@ async fn the_database_gives_a_reader_what_the_model_gives_them() {
     for reader in [
         Reader::Channel,
         Reader::Outsider,
-        Reader::Participant(alice),
-        Reader::Participant(bob),
-        Reader::Participant(agent),
-        Reader::Participant(approver),
+        Reader::participant(alice),
+        Reader::participant(bob),
+        Reader::Participant { actor: bob, contexts: BTreeSet::from([agent_id]) },
+        Reader::participant(agent),
+        Reader::participant(approver),
     ] {
         let ranges = attendance.of_reader(&reader);
         let given: Vec<i64> = state

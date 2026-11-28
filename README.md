@@ -97,8 +97,9 @@ The TUI writes its log to `~/.local/state/caelumora/tui.log`.
 The TUI is drawn in one of two ways, chosen with `--screen` (issue 569). `full`, the default, takes
 the whole window, as Claude Code does: what the channel shows above - scrolled with Page Up and
 Page Down, Shift and the arrows, or the mouse wheel, and following its end again with Ctrl+End -,
-the answers of agents as they stream at its end, a status line that tells who answers there and
-where they stand, and the line typed below. Below that, set apart by a rule, a footer tells where
+the answers of agents as they stream at its end - reasoning that is an agent's owner's told by
+`thinks (owner only)` (issue 630) -, a status line that tells who answers there and where they
+stand, and the line typed below. Below that, set apart by a rule, a footer tells where
 the user is (issue 615): the channels they take part in, and the line and the threads of the
 channel talked in, a thread by the sub-agent it was delegated to, as many as fit, and the
 session's name. Where the user is stands in bold, a cyan `●` marks where an agent is at work, a

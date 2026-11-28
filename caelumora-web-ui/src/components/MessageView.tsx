@@ -38,10 +38,10 @@ const UsageInfo: React.FC<{message: Message}> = ({message}) => {
 };
 
 /**
- * A message's reasoning (issue 216), folded under a "Thought" toggle that the
- * user opens - it is often longer than the answer. `thinking` while it is
- * still streaming in and nothing of the answer has followed; `ownerOnly` if
- * only the agent's owner sees it, which only the context panel shows.
+ * A message's reasoning (issue 216), folded under a "Thought" toggle that the user opens - it is
+ * often longer than the answer. `thinking` while it is still streaming in and nothing of the answer
+ * has followed; `ownerOnly` if it is the agent's owner's, which only whoever may read the agent's
+ * context is given (issue 630) - while it streams and once complete alike.
  */
 export const Reasoning: React.FC<{text: string; thinking?: boolean; ownerOnly?: boolean}> = ({text, thinking, ownerOnly}) => {
   const [open, setOpen] = useState(false);

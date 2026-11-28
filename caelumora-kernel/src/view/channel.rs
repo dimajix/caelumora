@@ -12,7 +12,7 @@ use caelumora_api::error::AttachmentError;
 use caelumora_api::reader::{ViewError, ViewResult};
 use caelumora_api::terminal::ByteStream;
 use caelumora_domain::actor::{ActorDescription, ActorId, ActorState};
-use caelumora_domain::agent::PersonalityKind;
+use caelumora_domain::agent::{AgentId, PersonalityKind};
 use caelumora_domain::approval::ApprovalRequest;
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::{Channel, ChannelId, Participant, ThreadId};
@@ -36,7 +36,7 @@ use caelumora_domain::value::text::{Briefing, Introduction, Summary};
 use caelumora_domain::work::TurnId;
 use caelumora_domain::workspace::WorkspaceId;
 use caelumora_security::{AccessQuestions, ActionType, Enforcement};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use tracing::warn;
 
@@ -383,7 +383,7 @@ impl ChannelView {
             .histories()
             .page(
                 self.channel.id,
-                &self.reading_as(),
+                &self.reading_as().await,
                 Position::START,
                 before,
                 limit,
@@ -408,7 +408,7 @@ impl ChannelView {
         let said = self
             .views()
             .histories()
-            .said(self.channel.id, &self.reading_as(), id)
+            .said(self.channel.id, &self.reading_as().await, id)
             .await
             .map_err(|e| self.failed_reading(e))?;
         let seen = said.and_then(|(_, item)| item.entry.said().cloned());
@@ -472,17 +472,40 @@ impl ChannelView {
     }
 
     /// As whom the viewer reads the history (issue 417): as the participant
-    /// they are or were, given what went to them and what they sent; as an
-    /// outsider, given what went to everybody, if they take no part in the
-    /// channel or read it from elsewhere, entry by entry.
-    fn reading_as(&self) -> Reader {
+    /// they are or were, given what went to them and what they sent - and of
+    /// the agents whose context they may read, their reasoning that is the
+    /// owner's (`contexts_read`, issue 630); as an outsider, given what went
+    /// to everybody, if they take no part in the channel or read it from
+    /// elsewhere, entry by entry.
+    async fn reading_as(&self) -> Reader {
         let reader = self.reader();
         let took_part = self.lists(reader)
             || self.channel.former.iter().any(|left| left.participant.actor_id() == reader);
         match self.reading {
-            Reading::Whole if took_part => Reader::Participant(reader),
+            Reading::Whole if took_part => {
+                Reader::Participant { actor: reader, contexts: self.contexts_read().await }
+            }
             _ => Reader::Outsider,
         }
+    }
+
+    /// The agents that take or took part in the channel whose context the viewer may read
+    /// (`may_read_agent_context`, issue 630), with the rights as they are now. None for a viewer
+    /// that is no user, and none of an agent that is gone, whose context nobody reads.
+    async fn contexts_read(&self) -> BTreeSet<AgentId> {
+        let mut contexts = BTreeSet::new();
+        if !matches!(self.reader(), ActorId::User(_)) {
+            return contexts;
+        }
+        let views = self.views();
+        for id in self.channel.agents() {
+            let Some(agent) = views.agent_of(id).await else { continue };
+            let attributes = &agent.security_attributes;
+            if views.access_policy().may_read_agent_context(views.context(), attributes).await {
+                contexts.insert(id);
+            }
+        }
+        contexts
     }
 
     /// That the history could not be read: `error`, logged.
@@ -658,7 +681,7 @@ impl ChannelView {
             Filter::addressing(viewer),
         ])));
         let key = self.channel.id;
-        let reader = Reader::Participant(viewer);
+        let reader = Reader::participant(viewer);
         let counted = self
             .views()
             .histories()

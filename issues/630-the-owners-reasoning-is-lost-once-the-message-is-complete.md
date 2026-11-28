@@ -1,6 +1,6 @@
 # 630 — The owner's reasoning is lost once the message is complete
 
-**Status:** open
+**Status:** done
 **Type:** feature
 **Priority:** low
 **Area:** Context and knowledge
@@ -31,7 +31,7 @@ read the agent's context (`AccessQuestions::may_read_agent_context`) is given th
 with the owner's reasoning added - hidden calls stay hidden.
 
 - **`Reader` names whom it reads as.** `Reader::Participant` names besides the participant the
-  agents whose context it may read (`reads_as`), and `Recorded::as_seen_by` gives an entry of
+  agents whose context it may read (`contexts`), and `Recorded::as_seen_by` gives an entry of
   theirs as published with its reasoning. `Reader` is used by the three history stores, and the
   rule is a condition a database answers (`Filter::seen_by`, over the stored `Published`): an entry
   whose published form is empty is filtered out before `as_seen_by` sees it.
@@ -64,3 +64,21 @@ with the owner's reasoning added - hidden calls stay hidden.
   delivers the reasoning while it streams, this the rest.
 - **2026-11-28** — The mark of reasoning that is the owner's, in the web UI and the terminal, added
   by the maintainer's decision, found in the review of issue 628, step 2a.
+- **2026-11-28** — Decided by the maintainer: whether someone may read an agent's context is asked
+  at every read of the history, with the rights as they are then, not recorded with the entry -
+  rights recorded would let one whose right was taken away read on what the context panel refuses
+  them. Three steps: the marks in the web UI and the terminal (step 1, done); `Reader::Participant`
+  naming the agents whose context it may read (`contexts`), without a change in behaviour (step
+  2, done); complete messages live and in the history (step 3).
+- **2026-11-28** — Step 3 done: the channel gives whoever may read an agent's context every message
+  of the agent's that carries reasoning that is the owner's - streaming, complete, the answer of a
+  turn that finished - with that reasoning, and records one of which nothing else is published
+  where the rule sends it (`Audience::Everybody`) instead of to nobody. `Recorded::seen_by`,
+  `as_seen_by` and `Filter::seen_by` give a participant's `contexts` their entries as published
+  with their reasoning (`HistoryEntry::published_with_reasoning`, kept as
+  `KeptItem::published_with_reasoning`); the history view and an inbox that reads on from the
+  history fill `contexts`, asking at every read - the inbox of the agents that sent something of
+  what it reads alone, so that reading on from a join asks nothing. The unread count, the read
+  mark and the opening of a thread at a message read without them: a message of nothing but such
+  reasoning is no new one, and the web UI marks nothing read and opens no thread at it
+  (`isOwnersReasoningAlone`), as decided by the maintainer.

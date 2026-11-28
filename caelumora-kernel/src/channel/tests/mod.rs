@@ -45,7 +45,7 @@ pub(super) async fn channel_with(
 }
 
 /// A channel of `participants`, whose actors are read from `store`.
-async fn channel_of(
+pub(super) async fn channel_of(
     store: Persistence,
     participants: Vec<Participant>,
     access_policy: Arc<dyn AccessPolicy>,

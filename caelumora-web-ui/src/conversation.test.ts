@@ -45,6 +45,23 @@ describe('withEvent', () => {
     expect(said.answers).toMatchObject([{turnId: 'turn-1', content: '', reasoning: ''}]);
   });
 
+  it('marks the reasoning streaming in as the owner\'s where it is, until its message is complete', () => {
+    const thinking = after(
+      NO_CONVERSATION,
+      envelope({ResponseStarted: {turn_id: 'turn-1'}}),
+      envelope({PartialMessageGenerated: {role: 'Assistant', content: null, reasoning: 'hm'}}),
+    );
+    expect(thinking.answers).toMatchObject([{reasoning: 'hm', ownerReasoning: false}]);
+
+    const theirs = withEvent(thinking, envelope({PartialMessageGenerated: {role: 'Assistant', content: null, reasoning: '!', reasoning_visibility: 'owner'}}));
+    expect(theirs.answers).toMatchObject([{reasoning: 'hm!', ownerReasoning: true}]);
+    const writing = withEvent(theirs, envelope({PartialMessageGenerated: {role: 'Assistant', content: 'so'}}));
+    expect(writing.answers).toMatchObject([{ownerReasoning: true}]);
+
+    const said = withEvent(writing, envelope({CompleteMessageGenerated: message('m1')}));
+    expect(said.answers).toMatchObject([{reasoning: '', ownerReasoning: false}]);
+  });
+
   it('keeps the answers of several agents apart, in the order they began', () => {
     const both = after(
       NO_CONVERSATION,
@@ -194,8 +211,8 @@ describe('withAnswersUnderWay', () => {
   it('adds the answers a fetch found, but where their senders answer already', () => {
     const answering = after(NO_CONVERSATION, envelope({ResponseStarted: {turn_id: 'turn-new'}}));
     const found = [
-      {sender: 'Agent:agent-1', name: 'agent', turnId: 'turn-old', reasoning: '', content: '', internal: false},
-      {sender: 'Agent:agent-2', name: 'other', turnId: 'turn-2', reasoning: '', content: '', internal: false},
+      {sender: 'Agent:agent-1', name: 'agent', turnId: 'turn-old', reasoning: '', ownerReasoning: false, content: '', internal: false},
+      {sender: 'Agent:agent-2', name: 'other', turnId: 'turn-2', reasoning: '', ownerReasoning: false, content: '', internal: false},
     ];
     expect(withAnswersUnderWay(answering, found).answers.map(a => a.turnId)).toEqual(['turn-new', 'turn-2']);
     expect(withAnswersUnderWay(answering, found.slice(0, 1))).toBe(answering);
@@ -207,7 +224,7 @@ describe('answersUnderWay', () => {
     const answering = {...participant(AGENT, 'agent'), turns_under_way: {[CHANNEL]: 'turn-1'}};
     const elsewhere = {...participant(OTHER_AGENT, 'other'), turns_under_way: {[THREAD]: 'turn-2'}};
     expect(answersUnderWay([answering, elsewhere, participant(ME, 'me')], CHANNEL)).toEqual([
-      {sender: 'Agent:agent-1', name: 'agent', turnId: 'turn-1', reasoning: '', content: '', internal: false},
+      {sender: 'Agent:agent-1', name: 'agent', turnId: 'turn-1', reasoning: '', ownerReasoning: false, content: '', internal: false},
     ]);
     expect(answersUnderWay([answering, elsewhere], THREAD).map(a => a.turnId)).toEqual(['turn-2']);
   });

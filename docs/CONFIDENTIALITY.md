@@ -328,8 +328,8 @@ Beside the classification there is a second axis: whether anyone but the agent's
 something at all. That is ownership, not sensitivity, and a flag of its own (`Visibility`):
 `channel` - published to the channel - or `owner` - never published; the agent sees it, and its
 owner in the context panel. The channel records it, and gives it to nobody else (issue 417) - but
-reasoning that is the owner's as it streams, which it gives whoever may read the agent's context
-(see [Reasoning](#reasoning)).
+reasoning that is the owner's, which it gives whoever may read the agent's context, live and from
+the history (see [Reasoning](#reasoning)).
 
 ### Tool calls
 
@@ -404,14 +404,18 @@ agent derives does. Knowledge read from other channels adds nothing: a channel r
 flow into it. The answer text itself carries no flag.
 
 Reasoning that is the owner's reaches, through the channel, whoever may read the agent's context
-(`may_read_agent_context`, the rule of the context panel) and takes part, while it streams: the
-channel gives them each piece of the answer under way as published with that reasoning, marked as
-the owner's (`Envelope::for_context_readers`), also a piece of which nothing else is published, and
-everybody else the piece as published (issue 628). Who that is the channel asks at the first such
-piece of a turn of the agent, in each user's own context, and keeps for the turn: a right withdrawn
-holds from the next turn on. The complete message, and every read of the
-history, give them what everybody is given; the reasoning they saw stream is gone once the message
-is complete ([630](../issues/630-the-owners-reasoning-is-lost-once-the-message-is-complete.md)).
+(`may_read_agent_context`, the rule of the context panel) and takes part: the channel gives them
+each message of the agent's that carries such reasoning - a piece streaming, the complete message,
+the answer of a turn that finished - as published with that reasoning, marked as the owner's
+(`Envelope::for_context_readers`), also one of which nothing else is published, and everybody else
+the message as published (issues 628, 630). Who that is the channel asks at the first such message
+of a turn of the agent, in each user's own context, and keeps for the turn: a right withdrawn holds
+from the next turn on. Every read of the history gives them the same, by the one rule of what a
+reader is given (`Recorded::as_seen_by`): a participant reads with the agents whose context it may
+read (`Reader::Participant`), asked as it reads, with the rights as they are then - a right
+withdrawn holds for the history at once, as it does for the context panel. A message of which
+nothing but such reasoning is published is recorded to whom the rule sends it, without a moderator,
+so that its readers find it there; everybody else is given nothing of it.
 
 What a model is given of reasoning is a separate question from who may read it (see
 [AGENT-TURN.md](AGENT-TURN.md#reasoning-given-back)).
@@ -430,13 +434,16 @@ it whole (issue 417). What anyone else is given of it is redacted by one rule
 *   reasoning that is the owner's is dropped;
 *   what its tools read or wrote (`ToolCallResult::knowledge`) is dropped whatever is shown of them,
     as what the message was produced from is: whoever may read what the agent saw reads it;
-*   of a message with nothing left, nothing is given: it is recorded as gone to nobody.
+*   of a message with nothing left, nothing is given: it is recorded as gone to nobody - but where
+    reasoning that is the owner's is left, recorded where the rule sends it for whoever may read
+    the agent's context (see [Reasoning](#reasoning)).
 
 The channel applies it as the event enters: the moderator decides on the published form, and that
 is what is delivered and announced. Every read of the history applies it too, for a reader who is
 not the sender (`Recorded::as_seen_by`, see [STORAGE.md](STORAGE.md#histories)): REST, the
-snapshot, `read_history` and an agent catching up are given the published form. The context panel
-(`ReadAgentContext`) shows the agent's own, full view.
+snapshot, `read_history` and an agent catching up are given the published form - with reasoning
+that is the owner's for a user who may read the agent's context (see [Reasoning](#reasoning)). The
+context panel (`ReadAgentContext`) shows the agent's own, full view.
 
 Approval requests are not redacted: the approvers see the arguments of a call they are asked to
 decide.

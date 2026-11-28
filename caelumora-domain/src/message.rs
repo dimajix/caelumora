@@ -259,13 +259,20 @@ impl Message {
     }
 
     /// The message as published (`published`), its reasoning kept also where it is the owner's,
-    /// and marked as theirs still: what whoever may read its sender's context is given of a piece
-    /// of it as it streams (issue 628). `None` if nothing is left to show.
+    /// and marked as theirs still: what whoever may read its sender's context is given of it, live
+    /// and from the history (issues 628, 630). `None` if nothing is left to show.
     pub(crate) fn published_with_reasoning(&self) -> Option<Message> {
         let reasoning_visibility = Visibility::Channel;
         let mut message = Message { reasoning_visibility, ..self.clone() }.published()?;
         message.reasoning_visibility = self.reasoning_visibility;
         Some(message)
+    }
+
+    /// Whether it carries reasoning that is its owner's (issue 628): reasoning that is not empty,
+    /// which only whoever may read its sender's context is given.
+    pub fn has_owners_reasoning(&self) -> bool {
+        let reasoning = self.reasoning.as_deref().is_some_and(|r| !r.is_empty());
+        reasoning && !self.reasoning_visibility.is_channel()
     }
 
     /// What a model is given of the message where what it said may not be given (issue 258): which

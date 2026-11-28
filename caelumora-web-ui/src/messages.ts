@@ -44,6 +44,18 @@ export function ownerOnly(visibility: ToolVisibility | undefined): string | null
 }
 
 /**
+ * Whether nothing of `msg` but its reasoning that is the agent's owner's is shown (issue 630): what
+ * only whoever may read the agent's context is given of a message of which nothing else is
+ * published. The server reads the history for a read mark or a thread without it, so that such a
+ * message marks nothing read and opens no thread.
+ */
+export function isOwnersReasoningAlone(msg: Message): boolean {
+  return !!msg.reasoning && msg.reasoning_visibility === 'owner' && !msg.content
+    && (msg.attachments ?? []).length === 0 && (msg.tool_calls ?? []).length === 0
+    && (msg.tool_results ?? []).length === 0;
+}
+
+/**
  * `messages` with every tool result put with the message holding the call it answers - found by
  * the call's id, the last before it with that call, wherever it stands -, so that a call and its
  * result are shown together; a result moved keeps the id of the message that carries it
