@@ -513,9 +513,10 @@ impl fmt::Display for RetryTarget {
 
 impl ActorEvent {
     /// What whoever may read its sender's context is given of the event apart from everybody
-    /// (issue 628): of a piece of a message as it streams whose reasoning is the owner's, the piece
-    /// as published with that reasoning (`Message::published_with_reasoning`); `None` for anything
-    /// else, of which they are given what everybody is (`published`).
+    /// (issues 628, 630): of a message whose reasoning is the owner's - streaming, complete, or
+    /// among the answer of a turn that finished -, the message as published with that reasoning
+    /// (`Message::published_with_reasoning`); `None` for anything else, of which they are given
+    /// what everybody is (`published`).
     pub fn for_context_readers(&self) -> Option<ActorEvent> {
         let theirs = |message: &Message, wrap: fn(Message) -> ActorEvent| {
             let owners = message.has_owners_reasoning();
@@ -525,8 +526,25 @@ impl ActorEvent {
             ActorEvent::PartialMessageGenerated(m) => {
                 theirs(m, ActorEvent::PartialMessageGenerated)
             }
+            ActorEvent::CompleteMessageGenerated(m) => {
+                theirs(m, ActorEvent::CompleteMessageGenerated)
+            }
             ActorEvent::IntermediatePartialGenerated(m) => {
                 theirs(m, ActorEvent::IntermediatePartialGenerated)
+            }
+            ActorEvent::IntermediateMessageGenerated(m) => {
+                theirs(m, ActorEvent::IntermediateMessageGenerated)
+            }
+            ActorEvent::TurnFinished { turn_id, messages, deferred } => {
+                let owners = messages.iter().any(Message::has_owners_reasoning);
+                owners.then(|| ActorEvent::TurnFinished {
+                    turn_id: *turn_id,
+                    messages: messages
+                        .iter()
+                        .filter_map(Message::published_with_reasoning)
+                        .collect(),
+                    deferred: *deferred,
+                })
             }
             _ => None,
         }

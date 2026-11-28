@@ -1,6 +1,6 @@
 # 630 — The owner's reasoning is lost once the message is complete
 
-**Status:** in progress
+**Status:** done
 **Type:** feature
 **Priority:** low
 **Area:** Context and knowledge
@@ -70,3 +70,15 @@ with the owner's reasoning added - hidden calls stay hidden.
   them. Three steps: the marks in the web UI and the terminal (step 1, done); `Reader::Participant`
   naming the agents whose context it may read (`contexts`), without a change in behaviour (step
   2, done); complete messages live and in the history (step 3).
+- **2026-11-28** — Step 3 done: the channel gives whoever may read an agent's context every message
+  of the agent's that carries reasoning that is the owner's - streaming, complete, the answer of a
+  turn that finished - with that reasoning, and records one of which nothing else is published
+  where the rule sends it (`Audience::Everybody`) instead of to nobody. `Recorded::seen_by`,
+  `as_seen_by` and `Filter::seen_by` give a participant's `contexts` their entries as published
+  with their reasoning (`HistoryEntry::published_with_reasoning`, kept as
+  `KeptItem::published_with_reasoning`); the history view and an inbox that reads on from the
+  history fill `contexts`, asking at every read - the inbox of the agents that sent something of
+  what it reads alone, so that reading on from a join asks nothing. The unread count, the read
+  mark and the opening of a thread at a message read without them: a message of nothing but such
+  reasoning is no new one, and the web UI marks nothing read and opens no thread at it
+  (`isOwnersReasoningAlone`), as decided by the maintainer.

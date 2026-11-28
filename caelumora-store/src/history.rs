@@ -848,16 +848,21 @@ mod tests {
     /// Issue 451: the rule of what a reader is given, as a filter over an
     /// item as it is kept, decides as `Recorded::seen_by` does - for every
     /// reader, sender, audience, kind of entry and position, in a
-    /// participant's ranges or out of them.
+    /// participant's ranges or out of them; a reader of an agent's context
+    /// among them, and a message of nothing but its owner's reasoning
+    /// (issue 630).
     #[test]
     fn what_a_reader_is_given_is_the_same_as_a_filter() {
         use caelumora_domain::actor::EventContext;
         use caelumora_domain::agent::AgentId;
         use caelumora_domain::approval::ApproverId;
+        use caelumora_domain::confidentiality::Visibility;
         use caelumora_domain::history::Recipients;
+        use std::collections::BTreeSet;
         let alice = ActorId::User(UserId::new());
         let bob = ActorId::User(UserId::new());
-        let agent = ActorId::Agent(AgentId::new());
+        let agent_id = AgentId::new();
+        let agent = ActorId::Agent(agent_id);
         let approver = ActorId::Approver(ApproverId::new());
         let (here, elsewhere) = (ThreadId::new(), ThreadId::new());
         // The delegate of a thread, given what goes to the users there (issue 557).
@@ -866,6 +871,14 @@ mod tests {
         let entries = [
             HistoryEntry::Said { message: make_message(id(1)) },
             HistoryEntry::Said { message: Message { content: None, ..make_message(id(2)) } },
+            HistoryEntry::Said {
+                message: Message {
+                    content: None,
+                    reasoning: Some("weighing".to_string()),
+                    reasoning_visibility: Visibility::Owner,
+                    ..make_message(id(3))
+                },
+            },
             HistoryEntry::ResponseRequested {
                 by: ActorId::System,
                 reason: RequestReason::Chosen,
@@ -895,6 +908,8 @@ mod tests {
         ];
         let mut readers = vec![Reader::Channel, Reader::Outsider];
         readers.extend(actors.iter().map(|actor| Reader::participant(*actor)));
+        let contexts = BTreeSet::from([agent_id]);
+        readers.push(Reader::Participant { actor: alice, contexts });
         let mut decided = [0, 0];
         for entry in &entries {
             for sender in actors {

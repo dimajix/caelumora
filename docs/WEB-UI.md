@@ -331,9 +331,11 @@ A channel that does not run, its components unreadable, says so and why above th
 *   **What was read.** The chat marks the line read up to the newest message of someone else it
     shows, while the tab is visible - as the channel is opened, as messages arrive and as the tab
     comes back. Never up to one of the user's own, which is shown before the channel takes it in,
-    nor to a notice of the UI's. A line marks where the new messages began as the channel was
-    opened, and stays there while the user reads; where the message last read lies before the pages
-    shown, or nothing was read, it stands at the top.
+    nor to a notice of the UI's, nor to a message of nothing but reasoning that is the agent's
+    owner's, which the server reads no mark by - nor is a thread opened at it (issue 630). A line
+    marks where the new messages began as the channel was opened, and stays there while the user
+    reads; where the message last read lies before the pages shown, or nothing was read, it stands
+    at the top.
 
 *   **Following the conversation.** A channel opens at its end, and the chat follows what is said
     while the user is there; one who scrolled up to read stays where they are, until they scroll
@@ -375,8 +377,8 @@ A channel that does not run, its components unreadable, says so and why above th
     message: a message joins the history when it is complete, so an answer that ends first moves up
     past those still under way - as a reload shows the history. Each answer under way knows its
     turn, from its start or from the snapshot. Reasoning that is the owner's reaches the chat of
-    whoever may read the agent's context while it streams, and nobody else's, marked "owner only"
-    as a complete message's is; it is gone once the message is complete (issue 630, see
+    whoever may read the agent's context, and nobody else's, marked "owner only" - while it streams
+    and once the message is complete, live and from the history alike (issue 630, see
     [CONFIDENTIALITY.md](CONFIDENTIALITY.md#reasoning)).
 *   **What ends without an answer.** A turn given up is shown with why: a failure as an alert naming
     what failed, any other reason as a notice. A command an agent carries out is shown to the issuer

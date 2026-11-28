@@ -11,6 +11,7 @@ use async_trait::async_trait;
 use caelumora_api::actor::Answering;
 use caelumora_api::logging::envelope_span;
 use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, Rejection, RetryTarget};
+use caelumora_domain::agent::AgentId;
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::{ChannelState, Circle, Said, ThreadId, ThreadState};
 use caelumora_domain::confidentiality::Classification;
@@ -611,9 +612,10 @@ impl ChannelLoop {
     /// admission made sure the channel has - dropped, unrecorded, if it has not. What its sender's
     /// owner alone sees is recorded with it, and given to nobody else (issue 417): the moderator
     /// decides on what everybody may see of it, and that is what is delivered; of an event with
-    /// nothing left to show, nothing is, and its entry went to nobody - but the reasoning that is
-    /// the owner's of a piece streaming, which whoever may read the sender's context is given
-    /// (`route_event`, issue 628).
+    /// nothing left to show, nothing is, and its entry went to nobody - but where it carries
+    /// reasoning that is the owner's, which whoever may read the sender's context is given
+    /// (`route_event`, issues 628, 630): then it went where the rule sends it, no moderator asked,
+    /// so that a read of the history gives them what was delivered live (`Recorded::seen_by`).
     ///
     /// An answer under way asked for again (issue 235) has its turn ended
     /// first, so that the agent finds it given up as it takes the request
@@ -654,15 +656,18 @@ impl ChannelLoop {
             }
             None => None,
         };
-        let audience = decided
-            .as_ref()
-            .map_or_else(|| Audience::Only(Vec::new()), |(_, routing)| routing.audience.clone());
+        let piece = event.for_context_readers();
+        let audience = match (&decided, &piece) {
+            (Some((_, routing)), _) => routing.audience.clone(),
+            (None, Some(_)) => Routing::default().audience,
+            (None, None) => Audience::Only(Vec::new()),
+        };
         let position = self.append_history(&event, audience).await;
-        self.route_event(running, event, decided, position).await;
+        self.route_event(running, event, decided, piece, position).await;
     }
 
-    /// The users taking part who may read the context of the sender of `piece`, a piece of its
-    /// answer streaming (`may_read_agent_context`, issue 628), each asked in their own context as
+    /// The users taking part who may read the context of the sender of `piece`, a message of its
+    /// answer (`may_read_agent_context`, issues 628, 630), each asked in their own context as
     /// the channel knows it: as asked at the first such piece of the same turn (`context_readers`),
     /// else asked now and kept for the turn. None for a sender that is no agent, or not read.
     async fn context_readers_of(&self, piece: &Envelope) -> HashSet<ActorId> {
@@ -694,6 +699,33 @@ impl ChannelLoop {
             known
         });
         readers
+    }
+
+    /// The agents among `agents` whose context the user `reader` may read
+    /// (`may_read_agent_context`, issue 630), asked in its context as the channel knows it, with
+    /// the rights as they are now: what it reads the history with (`Reader::Participant`). None of
+    /// an agent whose attributes cannot be read - a deleted one among them.
+    async fn contexts_read_by(
+        &self,
+        reader: ActorId,
+        agents: BTreeSet<AgentId>,
+    ) -> BTreeSet<AgentId> {
+        let mut contexts = BTreeSet::new();
+        let context = self.context_of(reader);
+        let policy = self.policies.access_policy();
+        for agent in agents {
+            let attributes = match self.controllers.agent_attributes(agent).await {
+                Ok(attributes) => attributes,
+                Err(e) => {
+                    debug!("Whether the context of agent {agent} is read could not be asked: {e}");
+                    continue;
+                }
+            };
+            if policy.may_read_agent_context(&context, &attributes).await {
+                contexts.insert(agent);
+            }
+        }
+        contexts
     }
 
     /// Where the inbox of an actor opens (issue 223) in a history that ended
@@ -1204,15 +1236,16 @@ impl ChannelLoop {
     /// Delivers `event`, recorded at `position`, as `decided`: the event as published and the
     /// moderator's routing of it, `None` where nothing of it is published (`route_event_impl`).
     /// Everybody is given the event as published, but whoever may read its sender's context, who
-    /// is given a piece of a message streaming with its reasoning that is the owner's
-    /// (`Envelope::for_context_readers`, issue 628) - also where nothing else of it is published:
-    /// then where the rule sends it (`Envelope::recipients`), no moderator asked, which decides on
-    /// what everybody may see alone.
+    /// is given `piece`, a message with its reasoning that is the owner's
+    /// (`Envelope::for_context_readers`, issues 628, 630) - also where nothing else of it is
+    /// published: then where the rule sends it (`Routing::default`, `Envelope::recipients`), no
+    /// moderator asked, which decides on what everybody may see alone.
     async fn route_event(
         &self,
         running: &HashMap<ActorId, RunningActor>,
         event: Envelope,
         decided: Option<(Envelope, Routing)>,
+        piece: Option<Envelope>,
         position: Option<Position>,
     ) {
         // Asked for by an actor - a user's actor asks with every message it
@@ -1230,7 +1263,7 @@ impl ChannelLoop {
             self.end_quiet(event.context.thread_id);
         }
 
-        let readers = match event.for_context_readers() {
+        let readers = match piece {
             Some(piece) => {
                 let readers = self.context_readers_of(&piece).await;
                 Some((piece, readers))
@@ -1489,13 +1522,14 @@ impl ChannelLoop {
     }
 }
 
-/// What an actor is delivered of the channel's history where its inbox fell
-/// short (issue 223): read as the actor, so that it is given what went to
-/// it, as it went to it; without what it sent itself, as `route_event_impl`
-/// delivers nothing back to its sender but what the channel announced in its
-/// name; a command asked of the actor admitted again, with the issuer's
-/// rights as they are now (issue 516), a turn's end with its answer, stamped
-/// as what is delivered live.
+/// What an actor is delivered of the channel's history where its inbox fell short (issue 223): read
+/// as the actor, so that it is given what went to it, as it went to it - a user with the reasoning
+/// that is the owner's of the agents whose context it may read now (`contexts_read_by`, issue
+/// 630), asked of those that sent something of what it reads alone, so that reading on from its
+/// own join asks nothing; without what it sent itself, as `route_event_impl` delivers nothing back
+/// to its sender but what the channel announced in its name; a command asked of the actor admitted
+/// again, with the issuer's rights as they are now (issue 516), a turn's end with its answer,
+/// stamped as what is delivered live.
 #[async_trait]
 impl Behind for ChannelLoop {
     async fn recorded_for(
@@ -1508,7 +1542,18 @@ impl Behind for ChannelLoop {
         if from >= to {
             return Ok((Vec::new(), from));
         }
-        let reader = Reader::participant(actor);
+        let reader = match actor {
+            ActorId::User(_) => {
+                let range = self.history_store.entries(self.id, &Reader::Channel, from..to).await?;
+                let senders = range.iter().filter_map(|node| match node.entry.sender {
+                    ActorId::Agent(agent) => Some(agent),
+                    _ => None,
+                });
+                let contexts = self.contexts_read_by(actor, senders.collect()).await;
+                Reader::Participant { actor, contexts }
+            }
+            _ => Reader::participant(actor),
+        };
         let mut delivered = Vec::new();
         for node in self.history_store.entries(self.id, &reader, from..to).await? {
             let Some(mut envelope) = node.entry.envelope(node.seq) else { continue };
@@ -1627,7 +1672,8 @@ mod tests {
             }
             None => None,
         };
-        channel.route_event(running, event, decided, None).await;
+        let piece = event.for_context_readers();
+        channel.route_event(running, event, decided, piece, None).await;
     }
 
     #[tokio::test]
@@ -1898,6 +1944,74 @@ mod tests {
             kinds.contains(&"CompleteMessageGenerated") && !kinds.contains(&"CommandRequested"),
             "the message delivered, the command it does not carry out left out: {kinds:?}"
         );
+    }
+
+    /// Issue 630: a user's inbox that reads on from the history is given an agent's message with
+    /// its reasoning that is the owner's where the user may read the agent's context now - also one
+    /// of which nothing else is published, its hidden call left out -; a user who may not, and the
+    /// agent's own inbox, which is given nothing of what it sent, are given nothing of it.
+    #[tokio::test]
+    async fn an_inbox_reading_on_from_the_history_is_given_the_owners_reasoning_by_its_rights() {
+        use caelumora_domain::agent::testing::make_personality;
+        use caelumora_domain::channel::Participant;
+        use caelumora_domain::confidentiality::Visibility;
+        use caelumora_domain::tool::ToolVisibility;
+        use caelumora_security::{OwnershipPolicy, Policies};
+        use caelumora_store::testing::{record_users, stored_agent};
+        use caelumora_store::{EntityStores, Persistence};
+        let store = Persistence::in_memory();
+        let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
+        let (alice, bob) = (make_user("alice"), make_user("bob"));
+        let mut participants = record_users(&stores, &[&alice, &bob]).await;
+        let her = ActorId::User(alice.id);
+        let agent = stored_agent(&stores, "helper", make_personality("plain"), her).await.id;
+        participants.push(Participant::Agent(agent));
+        let channel = channel_of(store, participants, Arc::new(OwnershipPolicy::new())).await;
+        let its = ActorId::Agent(agent);
+        let hidden = ToolCall {
+            id: Some("1".to_string()),
+            arguments: serde_json::json!({}),
+            visibility: ToolVisibility::HIDDEN,
+            ..make_tool_call("recall")
+        };
+        let thinking = Message {
+            sender_id: its,
+            role: MessageRole::Assistant,
+            content: None,
+            reasoning: Some("weighing".to_string()),
+            reasoning_visibility: Visibility::Owner,
+            tool_calls: vec![hidden],
+            ..make_message(MessageId::new())
+        };
+        let from_it = Envelope::new(
+            EventContext { sender_id: its, ..channel.event_context() },
+            ActorEvent::CompleteMessageGenerated(thinking.clone()),
+        );
+        channel.let_in(from_it, &HashMap::new()).await;
+
+        let said_by_it = |delivered: Vec<Envelope>| -> Vec<Message> {
+            delivered
+                .into_iter()
+                .filter_map(|envelope| match envelope.event {
+                    ActorEvent::CompleteMessageGenerated(m) if m.id == thinking.id => Some(m),
+                    _ => None,
+                })
+                .collect()
+        };
+        let (delivered, _) = channel.recorded_for(her, Position::START).await.unwrap();
+        let given: Vec<_> = said_by_it(delivered)
+            .iter()
+            .map(|m| (m.reasoning.clone(), m.reasoning_visibility, m.tool_calls.len()))
+            .collect();
+        assert_eq!(
+            given,
+            [(Some("weighing".to_string()), Visibility::Owner, 0)],
+            "alice, who may read its context: its reasoning, marked as hers, without the call"
+        );
+        for (reader, who) in [(ActorId::User(bob.id), "bob, who may not"), (its, "the agent")] {
+            let (delivered, _) = channel.recorded_for(reader, Position::START).await.unwrap();
+            assert!(said_by_it(delivered).is_empty(), "nothing of it for {who}");
+        }
     }
 
     #[tokio::test]
@@ -3952,7 +4066,9 @@ mod tests {
     /// Issue 417: what only its sender's owner sees enters the channel and is
     /// recorded with it, and reaches nobody else - neither the moderator,
     /// which decides on what everybody may see, nor a participant; a message
-    /// of which nothing is left to show is recorded as gone to nobody.
+    /// of which nothing is left to show is recorded as gone to nobody - but
+    /// where it carries reasoning that is the owner's, which whoever may read
+    /// its sender's context finds where the rule sends it (issue 630).
     #[tokio::test]
     async fn what_only_its_owner_sees_is_recorded_and_given_to_nobody_else() {
         use caelumora_domain::confidentiality::Visibility;
@@ -4039,13 +4155,22 @@ mod tests {
             "the channel records it whole"
         );
 
-        channel.let_in(said(thinking), &running).await;
+        channel.let_in(said(Message { reasoning: None, ..thinking.clone() }), &running).await;
         assert!(rx.try_recv().await.is_none(), "nothing of it is left to show");
         assert_eq!(told.0.lock().unwrap().len(), 1, "nor to decide on");
         assert_eq!(
             recorded().await,
-            (Some((None, Some("weighing".to_string()), 1)), Recipients::NOBODY),
+            (Some((None, None, 1)), Recipients::NOBODY),
             "recorded whole, as gone to nobody"
+        );
+
+        channel.let_in(said(thinking), &running).await;
+        assert!(rx.try_recv().await.is_none(), "nothing of it for alice, who may not read it");
+        assert_eq!(told.0.lock().unwrap().len(), 1, "nor for the moderator");
+        assert_eq!(
+            recorded().await,
+            (Some((None, Some("weighing".to_string()), 1)), Recipients::participants(false)),
+            "recorded whole, where the rule sends it, for whoever may read its sender's context"
         );
     }
 

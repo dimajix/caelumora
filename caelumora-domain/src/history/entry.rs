@@ -834,6 +834,26 @@ impl HistoryEntry {
         self.published().is_some()
     }
 
+    /// Whether anything of the entry is for whoever may read its sender's context
+    /// (`published_with_reasoning`, issue 630): what a store keeps of it as it stands, and
+    /// filters by.
+    pub(crate) fn is_published_with_reasoning(&self) -> bool {
+        self.published_with_reasoning().is_some()
+    }
+
+    /// The entry as whoever may read its sender's context sees it (issue 630): a message said as
+    /// it is published with its reasoning that is the owner's
+    /// (`Message::published_with_reasoning`), `None` if nothing of it is left to show; every other
+    /// entry as everybody sees it (`published`).
+    pub(crate) fn published_with_reasoning(&self) -> Option<HistoryEntry> {
+        match self {
+            HistoryEntry::Said { message } => {
+                message.published_with_reasoning().map(|message| HistoryEntry::Said { message })
+            }
+            _ => self.published(),
+        }
+    }
+
     /// The entry as everybody but its sender may see it (issue 417): a
     /// message, said or modified, as it is published (`Message::published`),
     /// `None` if nothing of it is left to show, and so is a message given to read; nothing of what

@@ -487,8 +487,8 @@ impl Envelope {
     }
 
     /// What whoever may read its sender's context is given of the envelope apart from everybody
-    /// (`ActorEvent::for_context_readers`, issue 628); `None` where they are given what everybody
-    /// is (`published`).
+    /// (`ActorEvent::for_context_readers`, issues 628, 630); `None` where they are given what
+    /// everybody is (`published`).
     pub fn for_context_readers(&self) -> Option<Envelope> {
         let event = self.event.for_context_readers()?;
         Some(Envelope { event, ..self.clone() })
@@ -818,11 +818,12 @@ mod tests {
     use crate::work::TurnId;
     use std::collections::{BTreeSet, HashSet};
 
-    /// Issue 628: of a piece of a message streaming whose reasoning is the owner's, whoever may
-    /// read its sender's context is given the piece with that reasoning; of anything else, of a
-    /// piece whose reasoning is published or of a complete message, nothing apart from everybody.
+    /// Issues 628, 630: of a message whose reasoning is the owner's - a piece streaming, a complete
+    /// message, the answer of a turn that finished -, whoever may read its sender's context is
+    /// given it with that reasoning; of anything else, of a message whose reasoning is published,
+    /// nothing apart from everybody.
     #[test]
-    fn whoever_may_read_the_senders_context_is_given_a_piece_with_its_reasoning() {
+    fn whoever_may_read_the_senders_context_is_given_a_message_with_its_reasoning() {
         let helper = ActorId::Agent(AgentId::new());
         let context = EventContext::new(SessionId::new(), ChannelId::new(), helper, "helper");
         let piece = |reasoning_visibility| Message {
@@ -844,8 +845,31 @@ mod tests {
 
         assert!(streaming(piece(Visibility::Channel)).for_context_readers().is_none());
         let complete =
-            Envelope::new(context, ActorEvent::CompleteMessageGenerated(piece(Visibility::Owner)));
-        assert!(complete.for_context_readers().is_none(), "a complete message: issue 630");
+            |message| Envelope::new(context.clone(), ActorEvent::CompleteMessageGenerated(message));
+        let theirs = complete(piece(Visibility::Owner)).for_context_readers();
+        assert!(
+            matches!(
+                theirs.map(|theirs| theirs.event),
+                Some(ActorEvent::CompleteMessageGenerated(given))
+                    if given.reasoning.as_deref() == Some("weighing")
+            ),
+            "a complete message"
+        );
+        assert!(complete(piece(Visibility::Channel)).for_context_readers().is_none());
+        let finished = |messages| {
+            let event =
+                ActorEvent::TurnFinished { turn_id: TurnId::new(), messages, deferred: false };
+            Envelope::new(context.clone(), event)
+        };
+        let words = make_message(MessageId::new());
+        let theirs = finished(vec![piece(Visibility::Owner), words.clone()]).for_context_readers();
+        let Some(ActorEvent::TurnFinished { messages, .. }) = theirs.map(|theirs| theirs.event)
+        else {
+            panic!("the answer of a turn that finished, for them")
+        };
+        let given: Vec<_> = messages.iter().map(|m| m.reasoning.as_deref()).collect();
+        assert_eq!(given, [Some("weighing"), None], "each message as they are given it");
+        assert!(finished(vec![words]).for_context_readers().is_none(), "nothing of the owner's");
     }
 
     /// Issue 557: an event made for a channel happens in its line, and what follows it in the

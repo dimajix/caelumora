@@ -14,6 +14,7 @@ use crate::confidentiality::{Classification, Compartments, Confidentiality, Read
 use crate::message::MessageRole;
 use crate::query::{Field, Filter};
 use serde::{Deserialize, Serialize};
+use std::ops::Not;
 
 /// What a page of a history may be filtered by (`HistoryStore::page`,
 /// issue 421): where it lies in an item as it is kept (`KeptItem`) - the
@@ -55,6 +56,9 @@ pub enum HistoryField {
     /// Whether anything of it is for others than its sender
     /// (`HistoryEntry::is_published`).
     Published,
+    /// Whether anything of it is for whoever may read its sender's context
+    /// (`HistoryEntry::is_published_with_reasoning`, issue 630).
+    PublishedWithReasoning,
     /// The thread it happened in (`Recorded::thread`, issue 557); absent for what happened in the
     /// whole channel.
     Thread,
@@ -84,6 +88,7 @@ impl Field for HistoryField {
             HistoryField::Named => &["recipients", "named"],
             HistoryField::Position => &["seq"],
             HistoryField::Published => &["published"],
+            HistoryField::PublishedWithReasoning => &["published_with_reasoning"],
             HistoryField::Thread => &["thread"],
         }
     }
@@ -200,9 +205,9 @@ impl Filter<HistoryField> {
     }
 
     /// What `reader`, with `attended` as where it took part (`Attendance::of_reader`), is given of
-    /// a history (issues 451, 557): the rule of `Recorded::seen_by` as a condition over an item as
-    /// it is kept (`KeptItem`), which a database adds to the `WHERE` of a page; no condition for
-    /// the channel, which is given everything. `seen_by` decides the same in memory.
+    /// a history (issues 451, 557, 630): the rule of `Recorded::seen_by` as a condition over an
+    /// item as it is kept (`KeptItem`), which a database adds to the `WHERE` of a page; no
+    /// condition for the channel, which is given everything. `seen_by` decides the same in memory.
     pub fn seen_by(reader: &Reader, attended: &[Attended]) -> Option<Self> {
         let published = Filter::eq(HistoryField::Published, true);
         match reader {
@@ -210,7 +215,7 @@ impl Filter<HistoryField> {
             Reader::Outsider => {
                 Some(Filter::all_of([published, Filter::eq(HistoryField::ToUsers, true)]))
             }
-            Reader::Participant { actor, .. } => {
+            Reader::Participant { actor, contexts } => {
                 // What went to every participant of `kind`, and `where_it_took_part` of the
                 // reader's: a user while it took part, an agent while and where - in that thread,
                 // or in the whole channel (`Attended::holds`).
@@ -240,9 +245,19 @@ impl Filter<HistoryField> {
                     Filter::any(HistoryField::Named, Filter::eq(HistoryField::Element, *actor)),
                     of_kind,
                 ]);
+                // Of an agent whose context the reader may read, what is published with its
+                // reasoning that is the owner's.
+                let of_contexts = contexts.iter().map(|agent| ActorId::Agent(*agent));
+                let shown = Filter::any_of([
+                    published,
+                    Filter::all_of([
+                        Filter::is_in(HistoryField::Origin, of_contexts),
+                        Filter::eq(HistoryField::PublishedWithReasoning, true),
+                    ]),
+                ]);
                 Some(Filter::Or(vec![
                     Filter::eq(HistoryField::Origin, *actor),
-                    Filter::all_of([published, reaching]),
+                    Filter::all_of([shown, reaching]),
                 ]))
             }
         }
@@ -270,13 +285,16 @@ impl Filter<HistoryField> {
 }
 
 /// An item as it is kept to be judged (issue 451): the item as it is recorded, with its position,
-/// whether it is published and the thread it happened in (issue 557) - derived as it is made, as
-/// the item is from the chain -, so that a filter of a page names them (`HistoryField`). What a
-/// database keeps of an item, and what a store in memory judges a filter on.
+/// whether it is published - to everybody, and to whoever may read its sender's context (issue
+/// 630) - and the thread it happened in (issue 557) - derived as it is made, as the item is from
+/// the chain -, so that a filter of a page names them (`HistoryField`). What a database keeps of an
+/// item, and what a store in memory judges a filter on.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct KeptItem {
     pub seq: Position,
     pub published: bool,
+    #[serde(default, skip_serializing_if = "Not::not")]
+    pub published_with_reasoning: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread: Option<ThreadId>,
     #[serde(flatten)]
@@ -286,6 +304,12 @@ pub struct KeptItem {
 impl KeptItem {
     /// `item`, at the position `seq`, as it is kept.
     pub fn of(seq: Position, item: Recorded) -> Self {
-        Self { seq, published: item.entry.is_published(), thread: item.thread(), item }
+        Self {
+            seq,
+            published: item.entry.is_published(),
+            published_with_reasoning: item.entry.is_published_with_reasoning(),
+            thread: item.thread(),
+            item,
+        }
     }
 }

@@ -30,7 +30,7 @@ import {MessageView, Reasoning} from './MessageView';
 import {Notice} from './Notice';
 import {Timestamp} from './Timestamp';
 import {PlanSteps} from './PlanSteps';
-import {attachedByTurn, chatRows, endedCommands, formatTimestamp, isOwn, joinsSteps, mayBeAnsweredAgain, mergeToolResults, rowTurn, turnGroups, withoutQuietCalls, type ChatRow} from '../messages';
+import {attachedByTurn, chatRows, endedCommands, formatTimestamp, isOwn, isOwnersReasoningAlone, joinsSteps, mayBeAnsweredAgain, mergeToolResults, rowTurn, turnGroups, withoutQuietCalls, type ChatRow} from '../messages';
 import {actorKey, sameActor} from '../actor';
 import type {Answer, Conversation} from '../conversation';
 import {ShownChannelContext, useShownChannel, type ShownChannel} from '../shownChannel';
@@ -189,10 +189,11 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   // The newest message of someone else shown is what the user read (issue 404), marked while the
   // tab is visible: as the conversation is opened, as messages arrive and as the tab comes back.
   // Never one of their own, which is shown before the channel takes it in; nor a notice of the
-  // UI's, which is in no history.
+  // UI's, which is in no history; nor the owner's reasoning alone, which marks nothing (issue 630).
   const newestOfOthers = useMemo(() => shown.findLast(m =>
     m.id && (m.role === 'User' || m.role === 'Assistant') && isOthers(m, me)
     && !m.givenUp && !m.commandOutput && !m.activity && !m.chainCutOff && !m.nudged
+    && !isOwnersReasoningAlone(m)
   )?.id ?? null, [shown, me]);
   // Read through a ref, so that a caller's new function on every render marks nothing again.
   const read = useRef(onRead);
@@ -319,11 +320,13 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
   /**
    * Whether the user may open a thread at `msg` (issue 595): a stored message said in the line -
-   * not one of another thread that addresses them -, not taken back.
+   * not one of another thread that addresses them -, not taken back, nor the owner's reasoning
+   * alone (issue 630).
    */
   const mayThreadAt = (msg: Message) =>
     !!onThreadAt && takesPart && !!msg.id && !msg.revoked && !msg.internal
-    && (msg.role === 'User' || msg.role === 'Assistant') && msg.thread === channel?.id;
+    && (msg.role === 'User' || msg.role === 'Assistant') && msg.thread === channel?.id
+    && !isOwnersReasoningAlone(msg);
 
   /**
    * Whether the user may see the context of `msg`: a stored message of an agent they may read

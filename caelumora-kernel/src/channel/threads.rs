@@ -63,9 +63,11 @@ impl ChannelLoop {
     }
 
     /// That the message a person opens a thread at was said where it is to hang, as far as their
-    /// view of the history reaches (issue 595); asked by `procedure::thread::open` beside
-    /// `require_opening`. Not of an agent: a tool opens a thread while the message with its call
-    /// may still be on its way. A store that cannot be read is logged, and the message not found.
+    /// view of the history reaches (issue 595) - but for the reasoning that is an agent's owner's,
+    /// which a message of nothing else does not hang a thread at (issue 630); asked by
+    /// `procedure::thread::open` beside `require_opening`. Not of an agent: a tool opens a thread
+    /// while the message with its call may still be on its way. A store that cannot be read is
+    /// logged, and the message not found.
     ///
     /// # Errors
     /// `ChannelError::MessageNotFound`.

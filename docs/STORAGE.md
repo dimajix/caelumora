@@ -594,12 +594,15 @@ participant (issue 417), and is kept apart from the channel state's document (is
     Whether a reader is given an entry is one predicate (`Recorded::seen_by`) over what the store
     keeps of it - its sender, its recipients, whether anything of it is published, its position,
     the thread it happened in - and where the reader took part: the channel everything; a
-    participant what it sent, and what went to it by name or to every participant of its kind while
+    participant what it sent, and of what is published - or, of an agent whose context it may read
+    (`Reader::Participant`, issue 630), of what is published with the owner's reasoning - what went
+    to it by name or to every participant of its kind while
     it was one - an agent only what happened in its thread or in the whole channel (see
     [CHANNELS.md](CHANNELS.md#its-threads)); an outsider what went to every user. The domain gives
     the same rule as data (`Filter::seen_by`, issue
     [451](../issues/451-history-reader-judged-after-reading.md)), over an item as it is kept
-    (`KeptItem`: the item as recorded, its position, whether it is published, its thread), which a
+    (`KeptItem`: the item as recorded, its position, whether it is published - to everybody, and
+    to whoever may read its sender's context -, its thread), which a
     test holds to `seen_by`; a database adds it to the `WHERE` of a page. A page counts what its
     reader sees.
     The filter is data too (issue 421): a `Filter` of the entity stores' queries over the fields of
@@ -608,7 +611,9 @@ participant (issue 417), and is kept apart from the channel state's document (is
     (`Filter::said_by`, `heard`, `containing`, `with_attachments`, `readable` for what a reader from
     another channel may read) and judged on the item before its form is chosen, so that a database
     adds it to the same `WHERE`. In which form is `Recorded::as_seen_by`: as it was recorded for its
-    sender, as everybody was given it (`Message::published`) for anyone else. Whatever reads a
+    sender, with the owner's reasoning for a participant that reads with its sender among the
+    agents whose context it may read (`Reader::Participant`, issue 630), as everybody was given it
+    (`Message::published`) for anyone else. Whatever reads a
     history without holding it reads there, whether the channel runs or not: the views - a page over
     REST, a message, what an agent saw -, the checks before a change, an actor's inbox that fell
     behind, the tool that reads another channel. The answer of a turn, what its end carried as it
