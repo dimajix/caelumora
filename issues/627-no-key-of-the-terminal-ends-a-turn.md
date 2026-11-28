@@ -122,3 +122,7 @@ prints what it answers and ends the program at stage 4.
   brings it back. The tests of the talk hold the stages against an agent that hangs in its turn, the
   turn ended, and that nothing is issued where no answer is under way; those of the window, Esc with
   and without something asked, a press in a row, and the line cleared and brought back.
+- **2026-11-28** — After trying it, the maintainer asked that the full screen tell what Esc does.
+  The rule above the line typed tells "Esc ends the turn" - "the turns", for several - while an
+  answer is under way in the thread followed and nothing is asked, as it tells "Esc shows it" of
+  what is put aside; the status line keeps the answers alone (issue 615, D2).

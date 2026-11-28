@@ -487,8 +487,16 @@ impl Window {
         let status_line = status_line(&self.activity.here, now, &mut self.voices);
         frame.render_widget(status_line, status);
         frame.render_widget(Paragraph::new(candidates), offered);
-        let waits = self.choosing.as_ref().and_then(Choosing::waiting);
-        frame.render_widget(rule_line(self.scrollback.below(), waits, rule), rule);
+        // What Esc does: take up what waits, put aside, or end the answers under way (issue 627).
+        let esc = match &self.choosing {
+            Some(choosing) => choosing.waiting(),
+            None => match self.activity.here.len() {
+                0 => None,
+                1 => Some("Esc ends the turn".to_string()),
+                _ => Some("Esc ends the turns".to_string()),
+            },
+        };
+        frame.render_widget(rule_line(self.scrollback.below(), esc, rule), rule);
         frame.render_widget(rule_line(0, None, below), below);
         frame.render_widget(Paragraph::new(footer), footed);
 
@@ -536,11 +544,10 @@ fn candidate_rows(candidates: &[String], width: u16, most: usize) -> Vec<Line<'s
 }
 
 /// The rule between what was printed and the line typed, across `area`: how many rows lie
-/// `below` where the user scrolled up, and how to follow the end again; and what `waits`, put
-/// aside.
-fn rule_line(below: usize, waits: Option<String>, area: Rect) -> Line<'static> {
+/// `below` where the user scrolled up, and how to follow the end again; and what Esc does, `esc`.
+fn rule_line(below: usize, esc: Option<String>, area: Rect) -> Line<'static> {
     let scrolled = (below > 0).then(|| format!("↓ {below} rows below · Ctrl+End follows the end"));
-    let told: Vec<String> = scrolled.into_iter().chain(waits).collect();
+    let told: Vec<String> = scrolled.into_iter().chain(esc).collect();
     let told = match told.is_empty() {
         true => String::new(),
         false => format!(" {} ", told.join(" · ")),
@@ -661,8 +668,9 @@ mod tests {
         assert_eq!(cursor, Position::new(3, 3));
     }
 
-    /// The window shows what was printed above, the status line of an answer under way, the rule,
-    /// and the line typed with the cursor after it.
+    /// The window shows what was printed above, the status line of an answer under way, the rule -
+    /// telling that Esc ends the turn, where nothing is asked (issue 627) -, and the line typed
+    /// with the cursor after it.
     #[test]
     fn the_window_shows_what_was_printed_the_status_and_the_line_typed() {
         let mut window = Window::default();
@@ -677,9 +685,12 @@ mod tests {
         let (rows, cursor) = drawn(&mut window, 30, 6);
         assert_eq!(rows[0], "Talking in main now");
         assert!(rows[3].ends_with("helper is answering · 0s"), "{rows:?}");
-        assert_eq!(rows[4], "─".repeat(30));
+        assert_eq!(rows[4], format!("── Esc ends the turn {}", "─".repeat(9)));
         assert_eq!(rows[5], "> hi");
         assert_eq!(cursor, Position::new(4, 5));
+        window.ask(Some(&Asked::Shown(approval())));
+        let (rows, _) = drawn(&mut window, 30, 8);
+        assert!(!rows.concat().contains("Esc ends"), "Esc puts what is asked aside: {rows:?}");
     }
 
     /// Issue 578: where the user asks for no colour, the window is drawn without, its attributes

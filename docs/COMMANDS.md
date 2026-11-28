@@ -80,15 +80,15 @@ Two keys of the terminal end what is under way (issue
 first that applies of: the command run by `!`; the turns under way in the thread followed, as
 `/agent cancel` issued there ends them; the line typed, which it clears; and the program, but only
 at the press after a warning. A press in a row - no key pressed and nothing pasted since the one
-before - goes on after the stage the one before reached, so that a cancel refused or finding
-nothing does not hold the user there. The terminal issues
-`/agent cancel` only where it knows of an answer under way in the thread followed: issued without
-one, the command is announced all the same and keeps the channel quiet. The line-by-line screen
-has no stage for the line typed, since its editor drops the line as Ctrl-C is pressed, and tells
-nothing of the keys before. Esc, in the full screen alone, ends the turns as Ctrl-C does, keeping
-the line typed - but where an approval or questions are asked of the user, shown or put aside, it
-keeps putting them aside and taking them up, and where the candidates of a completion are shown,
-it puts them away.
+before - goes on after the stage the one before reached, so that a cancel refused or finding nothing
+does not hold the user there. The terminal issues `/agent cancel` only where it knows of an answer
+under way in the thread followed: issued without one, the command is announced all the same and
+keeps the channel quiet. The line-by-line screen has no stage for the line typed, since its editor
+drops the line as Ctrl-C is pressed, and tells nothing of the keys before. Esc, in the full screen
+alone, ends the turns as Ctrl-C does, keeping the line typed, as the rule above the line tells while
+an answer is under way - but where an approval or questions are asked of the user, shown or put
+aside, it keeps putting them aside and taking them up, and where the candidates of a completion are
+shown, it puts them away.
 
 ### Names
 
