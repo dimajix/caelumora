@@ -255,6 +255,7 @@ fn rows(lines: &[Line<'static>], width: u16) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::screen::full::styled::Voice;
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::tool::{ToolCall, ToolResultStatus};
     use serde_json::json;
@@ -351,7 +352,7 @@ mod tests {
             "r1\nr2".to_string(),
             Default::default(),
         );
-        (ShownCall::new(channel_id, None, "helper".to_string(), call), result)
+        (ShownCall::new(channel_id, None, "helper".to_string(), Voice::Other(0), call), result)
     }
 
     /// Scrolled up, what is seen stays as a call below it is joined by its result and unfolded;

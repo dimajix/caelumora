@@ -2,7 +2,7 @@
 //! channel shows, and what the user's commands there need of it (issues 561, 615).
 
 use crate::activity::Place;
-use crate::printed::{beginning, ErrorKind, Printed, Said, Saying, Words};
+use crate::printed::{beginning, ErrorKind, Printed, Said, Saying, Sender, Words};
 use crate::typeable::Typeable;
 use crate::under_way::UnderWay;
 use anyhow::Result;
@@ -694,7 +694,7 @@ impl Followed {
             }
             // What another changed of what was said (issue 234).
             ActorEvent::MessageModified(message) => {
-                said_printed(message, &self.channel.mentions(), Saying::Edited)
+                said_printed(message, self.me(), &self.channel.mentions(), Saying::Edited)
                     .into_iter()
                     .collect()
             }
@@ -963,11 +963,12 @@ impl Followed {
     /// `quiet` that succeeded, which are left out; a result of a quiet call that is not left out is
     /// printed with its call, as the web UI shows them.
     fn message_printed(&mut self, message: &Message, saying: Saying) -> Vec<Printed> {
+        let me = self.me();
         let mut printed: Vec<Printed> =
-            said_printed(message, &self.channel.mentions(), saying).into_iter().collect();
+            said_printed(message, me, &self.channel.mentions(), saying).into_iter().collect();
         let channel_id = self.channel_id();
         for call in &message.tool_calls {
-            let sender = message.sender_name.clone();
+            let sender = Sender::of(message, me);
             let called = Printed::ToolCall { channel_id, sender, call: Box::new(call.clone()) };
             match (&call.id, call.presentation == ToolPresentation::QUIET) {
                 (Some(id), true) => {
@@ -1097,15 +1098,17 @@ fn questions_printed(request: &QuestionRequest, me: ActorId) -> Printed {
     Printed::Questions { request: Box::new(request.clone()), put_to_user }
 }
 
-/// What `message` says, in a message of the kind `saying`, with where it mentions participants
-/// by the handles of the channel's (`directory`); `None` if it says nothing (`said`).
+/// What `message` says, sent by the user `me` or another, in a message of the kind `saying`, with
+/// where it mentions participants by the handles of the channel's (`directory`); `None` if it says
+/// nothing (`said`).
 fn said_printed(
     message: &Message,
+    me: ActorId,
     directory: &MentionDirectory,
     saying: Saying,
 ) -> Option<Printed> {
     let said = said(message, directory)?;
-    Some(Printed::Said { sender: message.sender_name.clone(), said, saying })
+    Some(Printed::Said { sender: Sender::of(message, me), said, saying })
 }
 
 /// What `message` says: its words, with where they mention whom it mentions by the handles of the
@@ -2256,8 +2259,26 @@ mod tests {
             entry: HistoryEntry::Said { message },
         });
         let page = HistoryPage { items: items.collect(), earlier: None, digest: None };
+        let printed = followed.history_printed(&page);
+        let users = printed.iter().filter_map(|printed| match printed {
+            Printed::Said { sender, .. } | Printed::ToolCall { sender, .. } => {
+                Some((sender.name.as_str(), sender.user))
+            }
+            _ => None,
+        });
         assert_eq!(
-            lines(&followed.history_printed(&page)),
+            users.collect::<Vec<_>>(),
+            [
+                ("owner", true),
+                ("other", false),
+                ("other", false),
+                ("other", false),
+                ("other", false)
+            ],
+            "the user's own words told apart (issue 578)"
+        );
+        assert_eq!(
+            lines(&printed),
             [
                 "Earlier in main",
                 "owner: look",

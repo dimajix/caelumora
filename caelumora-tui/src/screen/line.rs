@@ -10,7 +10,7 @@ use super::words::{
 use super::{Screen, Typed};
 use crate::activity::Activity;
 use crate::asking::{Asked, Asking};
-use crate::printed::{Printed, Said, Saying};
+use crate::printed::{Printed, Said, Saying, Sender};
 use crate::typeable::Typeable;
 use async_trait::async_trait;
 use caelumora_domain::approval::ApprovalRequest;
@@ -210,7 +210,7 @@ impl Helper for Completing {}
 /// reader reads as they are or not at all.
 fn lines_of(printed: &Printed) -> Vec<String> {
     match printed {
-        Printed::Said { sender, said, saying } => {
+        Printed::Said { sender: Sender { name: sender, .. }, said, saying } => {
             let said = said_line(said);
             let line = match saying {
                 Saying::Complete => format!("{sender}: {said}"),
@@ -220,7 +220,7 @@ fn lines_of(printed: &Printed) -> Vec<String> {
             vec![line]
         }
         Printed::Answering { sender } => vec![format!("{sender} is answering.")],
-        Printed::ToolCall { sender, call, .. } => vec![call_line(sender, call)],
+        Printed::ToolCall { sender, call, .. } => vec![call_line(&sender.name, call)],
         Printed::ToolResult { result, .. } => vec![result_line(result)],
         Printed::Approval(request) => approval_lines(request),
         Printed::Questions { request, put_to_user } => questions_lines(request, *put_to_user),
@@ -357,7 +357,8 @@ mod tests {
     fn said(words: Option<&str>, attachments: Vec<ContentRef>, saying: Saying) -> Printed {
         let words = words.map(|text| Words { text: text.to_string(), mentions: Vec::new() });
         let said = Said { words, attachments };
-        Printed::Said { sender: "helper".to_string(), said, saying }
+        let sender = Sender { name: "helper".to_string(), user: false };
+        Printed::Said { sender, said, saying }
     }
 
     /// What was said is written after its sender, a step of a plan and a change told as such, in

@@ -6,11 +6,16 @@
 //! looks, so that what it tells keeps one look wherever it is drawn, and a way of styling it
 //! changes in one place. Where the user asks for no colour, the view is drawn without, its
 //! attributes kept (`Colouring`).
+//!
+//! Each participant's name is drawn in a colour of their own, their `Voice`: the user's in one
+//! kept for them, the others' in the colours left, given in the order they appear and kept for as
+//! long as the view runs (`Voices`). Only the name is coloured; it is bold where they speak, so
+//! that no colour is the only mark.
 
 use super::call::{ending_line, ShownCall};
 use super::PROMPT;
 use crate::activity::{Activity, Place};
-use crate::printed::{Printed, Said, Saying, Words};
+use crate::printed::{Printed, Said, Saying, Sender, Words};
 use crate::screen::words::{
     attachment, error_word, how_to_answer, how_to_approve, missed, question_rows, to_decide,
     EXPLICIT,
@@ -31,6 +36,14 @@ use std::time::Instant;
 /// The frames the status of an answer under way turns through, one each tenth of a second.
 const SPINNER: [char; 10] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
 
+/// The colour of the user's name: one no other participant is drawn in.
+const USER_COLOUR: Color = Color::Green;
+
+/// The colours of the other participants' names, given in turn: those of the terminal's sixteen
+/// that carry no meaning already - cyan, yellow and red do - and hold on light terminals as on
+/// dark ones.
+const OTHERS_COLOURS: [Color; 2] = [Color::Blue, Color::Magenta];
+
 /// How a piece of the full-screen view looks, named by what it tells; the one thing its callers
 /// style by, which only this module turns into a `Style`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,16 +51,18 @@ pub(super) enum Look {
     /// Text as it is.
     Plain,
     /// What ranks below what is around it, such as which channel a line is of, how long an answer
-    /// takes, what was left out, how to answer, a tool call's caller and how it ended, the rules
+    /// takes, what was left out, how to answer, what leads a tool call and how it ended, the rules
     /// and separators.
     Secondary,
-    /// Who said something, leading what they said, and who answers.
-    Sender,
-    /// The prompt before a line the user sent.
-    Prompt,
+    /// Who said something, leading what they said, and who answers, in their voice; the user by
+    /// the prompt too.
+    Sender(Voice),
+    /// Who works at something besides what they say - who calls a tool, takes a step of a plan,
+    /// thinks -, in their voice.
+    Worker(Voice),
     /// What an agent thinks while it answers.
     Thinking,
-    /// A step of a plan under way, and who works at it.
+    /// A step of a plan under way.
     Step,
     /// What the terminal tells of itself.
     Notice,
@@ -81,9 +96,9 @@ impl From<Look> for Style {
         match look {
             Look::Plain => style,
             Look::Secondary | Look::Step => style.add_modifier(Modifier::DIM),
-            Look::Sender | Look::Prompt | Look::Asking | Look::Tool | Look::Here => {
-                style.add_modifier(Modifier::BOLD)
-            }
+            Look::Sender(voice) => style.fg(voice.colour()).add_modifier(Modifier::BOLD),
+            Look::Worker(voice) => style.fg(voice.colour()).add_modifier(Modifier::DIM),
+            Look::Asking | Look::Tool | Look::Here => style.add_modifier(Modifier::BOLD),
             Look::Thinking | Look::Notice => style.add_modifier(Modifier::DIM | Modifier::ITALIC),
             Look::Mention => style.fg(Color::Cyan).add_modifier(Modifier::BOLD),
             Look::Request => style.fg(Color::Yellow).add_modifier(Modifier::BOLD),
@@ -92,6 +107,60 @@ impl From<Look> for Style {
             Look::Failed => style.fg(Color::Red),
             Look::Selected => style.add_modifier(Modifier::REVERSED),
         }
+    }
+}
+
+/// Whose colour a participant's name is drawn in: the user's, or that of the participant who
+/// appeared as the given one among the others, counted from 0.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Voice {
+    User,
+    Other(usize),
+}
+
+impl Voice {
+    /// The colour of its names.
+    fn colour(self) -> Color {
+        match self {
+            Self::User => USER_COLOUR,
+            Self::Other(at) => OTHERS_COLOURS[at % OTHERS_COLOURS.len()],
+        }
+    }
+}
+
+/// The voices given so far to the participants other than the user, by their names, kept for as
+/// long as the view runs (issue 578, D2).
+///
+/// A name is matched as it is written, not as a `Name`: it only chooses a colour, and a name
+/// written otherwise - a participant renamed, one known by its id where it has no name - costs no
+/// more than a second voice.
+#[derive(Debug, Default)]
+pub(super) struct Voices {
+    /// The names of the participants given a voice, in the order they appeared.
+    names: Vec<String>,
+}
+
+impl Voices {
+    /// The voice of `sender`: the user's, else that of another participant by their name
+    /// (`of_named`).
+    pub(super) fn of(&mut self, sender: &Sender) -> Voice {
+        match sender.user {
+            true => Voice::User,
+            false => self.of_named(&sender.name),
+        }
+    }
+
+    /// The voice of the participant `name`, not the user: the one given to them, or the next one
+    /// where they appear for the first time.
+    pub(super) fn of_named(&mut self, name: &str) -> Voice {
+        let at = match self.names.iter().position(|known| known == name) {
+            Some(at) => at,
+            None => {
+                self.names.push(name.to_string());
+                self.names.len() - 1
+            }
+        };
+        Voice::Other(at)
     }
 }
 
@@ -157,15 +226,18 @@ pub(super) enum Kept {
 }
 
 /// What the full-screen view keeps of `printed`, told of the channel `elsewhere` where the user
-/// talks in another.
-pub(super) fn kept(printed: &Printed, elsewhere: Option<&Name>) -> Kept {
+/// talks in another, its participants in their `voices`.
+pub(super) fn kept(printed: &Printed, elsewhere: Option<&Name>, voices: &mut Voices) -> Kept {
     let lines = match printed {
-        Printed::Said { sender, said, saying } => said_lines(sender, said, *saying),
+        Printed::Said { sender, said, saying } => {
+            said_lines(&sender.name, voices.of(sender), said, *saying)
+        }
         // The status line shows it as long as the answer is under way.
         Printed::Answering { .. } => Vec::new(),
         Printed::ToolCall { channel_id, sender, call } => {
             let channel = elsewhere.cloned();
-            let call = ShownCall::new(*channel_id, channel, sender.clone(), (**call).clone());
+            let (name, voice) = (sender.name.clone(), voices.of(sender));
+            let call = ShownCall::new(*channel_id, channel, name, voice, (**call).clone());
             return Kept::Call(Box::new(call));
         }
         Printed::ToolResult { channel_id, result } => {
@@ -181,7 +253,7 @@ pub(super) fn kept(printed: &Printed, elsewhere: Option<&Name>) -> Kept {
         }
         Printed::Missed { events } => vec![Line::styled(missed(*events), Look::Warning)],
         Printed::Plain(text) => text_lines(text, Look::Plain),
-        Printed::Elsewhere { channel, printed } => return kept(printed, Some(channel)),
+        Printed::Elsewhere { channel, printed } => return kept(printed, Some(channel), voices),
     };
     Kept::Lines(told_of(elsewhere, lines))
 }
@@ -204,7 +276,7 @@ pub(super) fn of_channel(channel: &Name, lines: Vec<Line<'static>>) -> Vec<Line<
     lines.into_iter().map(told).collect()
 }
 
-/// The line typed by the user, as it is drawn once sent.
+/// The line typed by the user, as it is drawn once sent: led by the prompt, in their voice.
 pub(super) fn typed_line(line: &str) -> Vec<Line<'static>> {
     let mut lines = vec![Line::default()];
     for (index, row) in line.split('\n').enumerate() {
@@ -212,36 +284,59 @@ pub(super) fn typed_line(line: &str) -> Vec<Line<'static>> {
             0 => PROMPT.to_string(),
             _ => " ".repeat(PROMPT.chars().count()),
         };
-        lines.push(Line::from(vec![Span::styled(lead, Look::Prompt), Span::raw(row.to_string())]));
+        lines.push(Line::from(vec![prompt(lead), Span::raw(row.to_string())]));
     }
     lines
 }
 
-/// The lines the answers `under_way` are drawn as at the end of what was printed: what each
-/// streamed so far of the message it writes - its reasoning as `Look::Thinking`, then its words.
-pub(super) fn live_lines(under_way: &[UnderWay]) -> Vec<Line<'static>> {
+/// The lines the rows of the line being typed, `rows`, are drawn as from the row `first` on: the
+/// prompt the first row begins with in the user's voice, as once the line is sent.
+pub(super) fn typing_lines(rows: Vec<String>, first: usize) -> Vec<Line<'static>> {
+    let line = |(index, row): (usize, String)| match (index, row.strip_prefix(PROMPT)) {
+        (0, Some(typed)) => {
+            Line::from(vec![prompt(PROMPT.to_string()), Span::raw(typed.to_string())])
+        }
+        _ => Line::from(row),
+    };
+    rows.into_iter().enumerate().skip(first).map(line).collect()
+}
+
+/// `lead`, standing for the user before a line they type, in their voice.
+fn prompt(lead: String) -> Span<'static> {
+    Span::styled(lead, Look::Sender(Voice::User))
+}
+
+/// The lines the answers `under_way` are drawn as at the end of what was printed, each agent in
+/// its voice of `voices`: what each streamed so far of the message it writes - its reasoning as
+/// `Look::Thinking`, then its words.
+pub(super) fn live_lines(under_way: &[UnderWay], voices: &mut Voices) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
     for answer in under_way {
         if answer.reasoning.is_empty() && answer.content.is_empty() {
             continue;
         }
+        let voice = voices.of_named(&answer.name);
         lines.push(Line::default());
         for (index, row) in answer.reasoning.split('\n').enumerate() {
             if answer.reasoning.is_empty() {
                 break;
             }
-            let lead = if index == 0 { format!("{} thinks: ", answer.name) } else { "  ".into() };
-            lines.push(Line::from(vec![
-                Span::styled(lead, Look::Thinking),
-                Span::styled(row.to_string(), Look::Thinking),
-            ]));
+            let lead = match index {
+                0 => vec![
+                    Span::styled(answer.name.clone(), Look::Worker(voice)),
+                    Span::styled(" thinks: ", Look::Thinking),
+                ],
+                _ => vec![Span::styled("  ", Look::Thinking)],
+            };
+            let row = Span::styled(row.to_string(), Look::Thinking);
+            lines.push(Line::from([lead, vec![row]].concat()));
         }
         for (index, row) in answer.content.split('\n').enumerate() {
             if answer.content.is_empty() {
                 break;
             }
             let lead = match index {
-                0 => Span::styled(format!("{}: ", answer.name), Look::Sender),
+                0 => Span::styled(format!("{}: ", answer.name), Look::Sender(voice)),
                 _ => Span::raw("  "),
             };
             lines.push(Line::from(vec![lead, Span::raw(row.to_string())]));
@@ -251,8 +346,9 @@ pub(super) fn live_lines(under_way: &[UnderWay]) -> Vec<Line<'static>> {
 }
 
 /// The status line of the answers under way in the thread followed, `here`, at `now`: of each,
-/// who answers, where they stand, and for how long; empty where none is.
-pub(super) fn status_line(here: &[UnderWay], now: Instant) -> Line<'static> {
+/// who answers - in its voice of `voices` -, where they stand, and for how long; empty where none
+/// is.
+pub(super) fn status_line(here: &[UnderWay], now: Instant, voices: &mut Voices) -> Line<'static> {
     let mut spans = Vec::new();
     for answer in here {
         if !spans.is_empty() {
@@ -262,7 +358,7 @@ pub(super) fn status_line(here: &[UnderWay], now: Instant) -> Line<'static> {
         let tenths = usize::try_from(elapsed.as_millis() / 100).unwrap_or(0);
         let spinner = SPINNER[tenths % SPINNER.len()];
         spans.push(Span::styled(format!("{spinner} "), Look::AtWork));
-        spans.push(Span::styled(answer.name.clone(), Look::Sender));
+        spans.push(Span::styled(answer.name.clone(), Look::Sender(voices.of_named(&answer.name))));
         let state = state_words(answer.state);
         spans.push(Span::styled(format!(" {state} · {}s", elapsed.as_secs()), Look::Secondary));
     }
@@ -378,10 +474,10 @@ fn state_words(state: Option<ActorState>) -> &'static str {
     }
 }
 
-/// The lines of what `sender` said in a message of the kind `saying`: a message complete set
-/// apart and led by its sender, a step of a plan as `Look::Step`, a change marked; what it carries
-/// after its words.
-fn said_lines(sender: &str, said: &Said, saying: Saying) -> Vec<Line<'static>> {
+/// The lines of what `sender` said in a message of the kind `saying`, in their `voice`: a message
+/// complete set apart and led by its sender, a step of a plan as `Look::Step`, a change marked;
+/// what it carries after its words.
+fn said_lines(sender: &str, voice: Voice, said: &Said, saying: Saying) -> Vec<Line<'static>> {
     let text_look = match saying {
         Saying::Step => Look::Step,
         Saying::Complete | Saying::Edited => Look::Plain,
@@ -401,16 +497,21 @@ fn said_lines(sender: &str, said: &Said, saying: Saying) -> Vec<Line<'static>> {
         }
     }
     let lead = match saying {
-        Saying::Step => Span::styled(format!("{sender} (working): "), Look::Step),
-        Saying::Complete | Saying::Edited => Span::styled(format!("{sender}: "), Look::Sender),
+        Saying::Step => vec![
+            Span::styled(sender.to_string(), Look::Worker(voice)),
+            Span::styled(" (working): ", Look::Step),
+        ],
+        Saying::Complete | Saying::Edited => {
+            vec![Span::styled(format!("{sender}: "), Look::Sender(voice))]
+        }
     };
     let mut lines = match saying {
         Saying::Complete => vec![Line::default()],
         Saying::Step | Saying::Edited => Vec::new(),
     };
     for (index, row) in rows.into_iter().enumerate() {
-        let first = if index == 0 { lead.clone() } else { Span::raw("  ") };
-        lines.push(Line::from([vec![first], row].concat()));
+        let first = if index == 0 { lead.clone() } else { vec![Span::raw("  ")] };
+        lines.push(Line::from([first, row].concat()));
     }
     lines
 }
@@ -500,13 +601,29 @@ mod tests {
         lines.iter().map(|line| line.to_string()).collect()
     }
 
-    /// The lines `printed` is drawn as, whatever the view keeps it as.
-    fn styled(printed: &Printed) -> Vec<Line<'static>> {
-        match kept(printed, None) {
+    /// The lines `printed` is drawn as, whatever the view keeps it as, its participants in their
+    /// `voices`.
+    fn drawn(printed: &Printed, voices: &mut Voices) -> Vec<Line<'static>> {
+        match kept(printed, None, voices) {
             Kept::Lines(lines) => lines,
             Kept::Call(call) => call.lines().to_vec(),
             Kept::Ending { alone, .. } => alone,
         }
+    }
+
+    /// The lines `printed` is drawn as, the first it is drawn.
+    fn styled(printed: &Printed) -> Vec<Line<'static>> {
+        drawn(printed, &mut Voices::default())
+    }
+
+    /// The style of the span `text` of `line`.
+    fn style_in(line: &Line<'static>, text: &str) -> Style {
+        let span = line.spans.iter().find(|span| span.content == text);
+        span.map(|span| span.style).unwrap_or_else(|| panic!("{text} in {line:?}"))
+    }
+
+    fn helper() -> Sender {
+        Sender { name: "helper".to_string(), user: false }
     }
 
     /// A message complete is set apart and led by its sender, broken where it has line breaks; a
@@ -515,7 +632,7 @@ mod tests {
     fn what_was_said_is_led_by_its_sender() {
         // Both mentions stand on the first line: "hi @kaya @lou".
         let said = |text: &str, saying| Printed::Said {
-            sender: "helper".to_string(),
+            sender: helper(),
             said: Said {
                 words: Some(Words { text: text.to_string(), mentions: vec![3..8, 9..13] }),
                 attachments: Vec::new(),
@@ -545,7 +662,7 @@ mod tests {
         let channel_id = ChannelId::new();
         let printed = |call: &ToolCall| Printed::ToolCall {
             channel_id,
-            sender: "helper".to_string(),
+            sender: helper(),
             call: Box::new(call.clone()),
         };
         let called = printed(&call);
@@ -600,7 +717,7 @@ mod tests {
         helper.reasoning = "hm".to_string();
         helper.content = "one\ntwo".to_string();
         assert_eq!(
-            texts(&live_lines(&[quiet, helper])),
+            texts(&live_lines(&[quiet, helper], &mut Voices::default())),
             ["", "helper thinks: hm", "helper: one", "  two"]
         );
     }
@@ -615,9 +732,68 @@ mod tests {
         let state = Some(ActorState::ExecutingTools);
         let (thread, turn) = (ThreadId::new(), TurnId::new());
         let answer = UnderWay::began(agent, "helper".to_string(), thread, turn, state);
-        let told = status_line(&[UnderWay { since, ..answer }], now).to_string();
+        let voices = &mut Voices::default();
+        let told = status_line(&[UnderWay { since, ..answer }], now, voices).to_string();
         assert!(told.ends_with("helper is running tools · 12s"), "{told}");
-        assert!(status_line(&[], now).to_string().is_empty());
+        assert!(status_line(&[], now, voices).to_string().is_empty());
+    }
+
+    /// Issue 578: each participant's name is drawn in a voice of their own, given as they appear
+    /// and kept wherever they are drawn - in what they say, the tools they call, what they stream
+    /// and the status line -; the user's in theirs, the prompt too. Where there are more
+    /// participants than colours, the colours are given again.
+    #[test]
+    fn participants_are_drawn_in_voices_of_their_own() {
+        let voices = &mut Voices::default();
+        let researcher = Sender { name: "researcher".to_string(), user: false };
+        let me = Sender { name: "kaya".to_string(), user: true };
+        let said = |sender: &Sender| Printed::Said {
+            sender: sender.clone(),
+            said: Said {
+                words: Some(Words { text: "hi".to_string(), mentions: Vec::new() }),
+                attachments: Vec::new(),
+            },
+            saying: Saying::Complete,
+        };
+        let called = |sender: &Sender| Printed::ToolCall {
+            channel_id: ChannelId::new(),
+            sender: sender.clone(),
+            call: Box::new(make_tool_call("terminal")),
+        };
+        let helper_said = drawn(&said(&helper()), voices);
+        assert_eq!(style_in(&helper_said[1], "helper: "), Look::Sender(Voice::Other(0)).into());
+        let researcher_called = drawn(&called(&researcher), voices);
+        let researcher_look = Look::Worker(Voice::Other(1)).into();
+        assert_eq!(style_in(&researcher_called[0], "researcher"), researcher_look);
+        let mine = drawn(&said(&me), voices);
+        assert_eq!(style_in(&mine[1], "kaya: "), Look::Sender(Voice::User).into());
+        let my_call = drawn(&called(&me), voices);
+        assert_eq!(style_in(&my_call[0], "kaya"), Look::Worker(Voice::User).into());
+
+        let agent = ActorId::Agent(AgentId::new());
+        let (thread, turn) = (ThreadId::new(), TurnId::new());
+        let mut answer = UnderWay::began(agent, "helper".to_string(), thread, turn, None);
+        answer.content = "one".to_string();
+        let streamed = live_lines(&[answer.clone()], voices);
+        assert_eq!(style_in(&streamed[1], "helper: "), Look::Sender(Voice::Other(0)).into());
+        let status = status_line(&[answer], Instant::now(), voices);
+        assert_eq!(style_in(&status, "helper"), Look::Sender(Voice::Other(0)).into());
+
+        let user = Style::from(Look::Sender(Voice::User));
+        assert_eq!(style_in(&typed_line("hi")[1], PROMPT), user, "the prompt, sent");
+        let typing = typing_lines(vec!["> hi".to_string(), "> on".to_string()], 0);
+        assert_eq!(style_in(&typing[0], PROMPT), user, "the prompt, typed");
+        assert_eq!(typing[1].spans.len(), 1, "what is typed alike, not: {typing:?}");
+        let scrolled = typing_lines(vec!["> hi".to_string(), "> on".to_string()], 1);
+        assert_eq!(texts(&scrolled), ["> on"], "the first row scrolled away");
+        assert_eq!(scrolled[0].spans.len(), 1, "no prompt: {scrolled:?}");
+
+        let third = voices.of_named("third");
+        assert_eq!(third, Voice::Other(2));
+        let colour = |voice| Style::from(Look::Sender(voice));
+        assert_ne!(colour(Voice::Other(0)), colour(Voice::Other(1)));
+        assert_eq!(colour(third), colour(Voice::Other(0)), "the colours given again");
+        assert!([Voice::Other(0), Voice::Other(1)].iter().all(|other| colour(*other) != user));
     }
 
     /// Issue 615: the footer shows the channels and, set apart, the threads of the channel talked

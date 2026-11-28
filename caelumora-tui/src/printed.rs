@@ -1,9 +1,11 @@
 //! What the terminal prints of the channels it follows and of itself, by its meaning, which each
 //! way of drawing shows its own way (issue 569).
 
+use caelumora_domain::actor::ActorId;
 use caelumora_domain::approval::ApprovalRequest;
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::content::ContentRef;
+use caelumora_domain::message::Message;
 use caelumora_domain::question::QuestionRequest;
 use caelumora_domain::text::shortened;
 use caelumora_domain::tool::{ToolCall, ToolCallResult};
@@ -16,8 +18,8 @@ use std::ops::Range;
 pub(crate) enum Printed {
     /// What a participant said.
     Said {
-        /// Who said it, by name.
-        sender: String,
+        /// Who said it.
+        sender: Sender,
         /// What they said.
         said: Said,
         /// In which kind of message.
@@ -32,8 +34,8 @@ pub(crate) enum Printed {
     ToolCall {
         /// The channel it is called in, whose result it is joined by.
         channel_id: ChannelId,
-        /// Who calls it, by name.
-        sender: String,
+        /// Who calls it.
+        sender: Sender,
         /// The call.
         call: Box<ToolCall>,
     },
@@ -78,6 +80,23 @@ pub(crate) enum Printed {
         /// What is told of it.
         printed: Box<Printed>,
     },
+}
+
+/// Whose something printed is: a participant, by name, and whether that is the user - whose own
+/// lines a way of drawing may set apart from the others' (issue 578).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Sender {
+    /// The participant's name.
+    pub(crate) name: String,
+    /// Whether the participant is the user.
+    pub(crate) user: bool,
+}
+
+impl Sender {
+    /// Who sent `message`, the user being `me`.
+    pub(crate) fn of(message: &Message, me: ActorId) -> Self {
+        Self { name: message.sender_name.clone(), user: message.sender_id == me }
+    }
 }
 
 /// What a message says: its words and what it carries.

@@ -44,7 +44,10 @@ use std::io;
 use std::panic;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use styled::{footer_rows, kept, live_lines, status_line, typed_line, Colouring, Kept, Look};
+use styled::{
+    footer_rows, kept, live_lines, status_line, typed_line, typing_lines, Colouring, Kept, Look,
+    Voices,
+};
 use tokio::time::{self, Interval, MissedTickBehavior};
 use tracing::warn;
 
@@ -124,6 +127,8 @@ struct Window {
     /// The candidates of the last completion where there were several, shown above the line typed
     /// until another key is pressed or text pasted.
     candidates: Vec<String>,
+    /// The voices of the participants drawn so far.
+    voices: Voices,
     /// Whether it is drawn in colour.
     colouring: Colouring,
 }
@@ -244,7 +249,7 @@ impl Window {
     /// Shows `printed` as the view keeps it (`kept`): lines, a tool call as an entry of its own,
     /// or how one ended - joining its call where that is shown.
     fn print(&mut self, printed: &Printed) {
-        match kept(printed, None) {
+        match kept(printed, None, &mut self.voices) {
             Kept::Lines(lines) => self.scrollback.push(lines),
             Kept::Call(call) => self.scrollback.push_call(*call),
             Kept::Ending { channel_id, result, alone } => {
@@ -264,7 +269,7 @@ impl Window {
     /// was printed, in the status line where they stand, and in the footer where the user is and
     /// where else agents are at work or something waits for them (issues 572, 615).
     fn show_activity(&mut self, activity: &Activity) {
-        self.scrollback.set_live(live_lines(&activity.here));
+        self.scrollback.set_live(live_lines(&activity.here, &mut self.voices));
         self.activity = activity.clone();
     }
 
@@ -450,7 +455,8 @@ impl Window {
         if let Some(choosing) = &self.choosing {
             frame.render_widget(Paragraph::new(choosing.rows()).wrap(Wrap { trim: false }), asking);
         }
-        frame.render_widget(status_line(&self.activity.here, now), status);
+        let status_line = status_line(&self.activity.here, now, &mut self.voices);
+        frame.render_widget(status_line, status);
         frame.render_widget(Paragraph::new(candidates), offered);
         let waits = self.choosing.as_ref().and_then(Choosing::waiting);
         frame.render_widget(rule_line(self.scrollback.below(), waits, rule), rule);
@@ -459,8 +465,7 @@ impl Window {
 
         // The rows about the cursor, where the line takes more than are shown.
         let first = cursor.y.saturating_sub(input_rows.saturating_sub(1));
-        let shown: Vec<Line> = rows.into_iter().skip(usize::from(first)).map(Line::from).collect();
-        frame.render_widget(Paragraph::new(shown), typed);
+        frame.render_widget(Paragraph::new(typing_lines(rows, usize::from(first))), typed);
         frame.set_cursor_position(Position::new(typed.x + cursor.x, typed.y + cursor.y - first));
         if let Some(selection) = &self.selection {
             selection.highlight(frame.buffer_mut());
@@ -522,6 +527,7 @@ mod tests {
     use super::*;
     use crate::activity::Place;
     use crate::asking::Asking;
+    use crate::printed::Sender;
     use crate::under_way::UnderWay;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::AgentId;
@@ -657,7 +663,7 @@ mod tests {
         // "@lou" stands at the columns 11 to 14 of "helper: hi @lou @kaya".
         let words = Words { text: "hi @lou @kaya".to_string(), mentions: vec![3..7, 8..13] };
         let said = Printed::Said {
-            sender: "helper".to_string(),
+            sender: Sender { name: "helper".to_string(), user: false },
             said: Said { words: Some(words), attachments: Vec::new() },
             saying: Saying::Complete,
         };
@@ -676,6 +682,49 @@ mod tests {
         assert!(colourless.content.iter().all(uncoloured), "{colourless:?}");
         let attributes = Style::from(Look::Mention).add_modifier;
         assert!(colourless[(11, 1)].modifier.contains(attributes), "{colourless:?}");
+    }
+
+    /// Issue 578: the window keeps one voice per participant - in what was printed and on the
+    /// status line alike -, and draws the prompt in the user's.
+    #[test]
+    fn the_window_keeps_each_participants_voice() {
+        use crate::printed::{Said, Saying, Words};
+        use styled::Voice;
+
+        let mut window = Window::default();
+        for name in ["helper", "researcher"] {
+            window.print(&Printed::Said {
+                sender: Sender { name: name.to_string(), user: false },
+                said: Said {
+                    words: Some(Words { text: "hi".to_string(), mentions: Vec::new() }),
+                    attachments: Vec::new(),
+                },
+                saying: Saying::Complete,
+            });
+        }
+        let agent = ActorId::Agent(AgentId::new());
+        let thread = ThreadId::line(ChannelId::new());
+        let answer = UnderWay::began(agent, "researcher".to_string(), thread, TurnId::new(), None);
+        window.show_activity(&Activity { here: vec![answer], ..Activity::default() });
+        let mut terminal = Terminal::new(TestBackend::new(40, 8)).expect("a test terminal");
+        let drawn = terminal.draw(|frame| window.draw(frame, Instant::now())).expect("drawn");
+        let buffer = drawn.buffer;
+        let row = |y: u16| (0..40).map(|x| buffer[(x, y)].symbol()).collect::<String>();
+        // The row that holds `text`, and the column it begins at.
+        let at = |text: &str| -> (u16, u16) {
+            let found = (0..8).find_map(|y| {
+                let cells: Vec<char> = row(y).chars().collect();
+                let text: Vec<char> = text.chars().collect();
+                let x = cells.windows(text.len()).position(|cells| cells == text.as_slice())?;
+                Some((u16::try_from(x).ok()?, y))
+            });
+            found.unwrap_or_else(|| panic!("a row with {text}: {buffer:?}"))
+        };
+        let in_voice = |at: (u16, u16), voice| Look::Sender(voice).shown_in(buffer[at].style());
+        assert!(in_voice(at("helper:"), Voice::Other(0)), "{buffer:?}");
+        assert!(in_voice(at("researcher:"), Voice::Other(1)), "{buffer:?}");
+        assert!(in_voice(at("researcher is"), Voice::Other(1)), "the status line: {buffer:?}");
+        assert!(in_voice((0, 7), Voice::User), "the prompt of the line typed: {buffer:?}");
     }
 
     /// Issue 615: below the line typed, set apart by a rule, the footer tells where the user is,
@@ -947,7 +996,7 @@ mod tests {
         let call = ToolCall { arguments: json!({ "command": "ls" }), ..make_tool_call("run") };
         let called = Printed::ToolCall {
             channel_id,
-            sender: "helper".to_string(),
+            sender: Sender { name: "helper".to_string(), user: false },
             call: Box::new(call.clone()),
         };
         window.print(&called);

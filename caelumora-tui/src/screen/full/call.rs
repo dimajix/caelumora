@@ -6,7 +6,7 @@
 //! tool gave its model; every other is shown as `default` - and so is a call before its result
 //! came, and one of `shell` whose result is no such state, one that failed or was refused.
 
-use super::styled::{of_channel, Look};
+use super::styled::{of_channel, Look, Voice};
 use crate::screen::words::{arguments, outcome, Called};
 use caelumora_api::terminal::{command_state, SHELL_PRESENTATION};
 use caelumora_domain::channel::ChannelId;
@@ -27,6 +27,8 @@ pub(super) struct ShownCall {
     elsewhere: Option<Name>,
     /// Who calls it, by name.
     sender: String,
+    /// The voice its caller is drawn in.
+    voice: Voice,
     call: ToolCall,
     /// How it ended, once it did.
     result: Option<ToolCallResult>,
@@ -37,18 +39,20 @@ pub(super) struct ShownCall {
 }
 
 impl ShownCall {
-    /// `call` of the channel `channel_id`, called by `sender` and told of as `elsewhere` where the
-    /// user talks in another; folded, without a result yet.
+    /// `call` of the channel `channel_id`, called by `sender` in their `voice` and told of as
+    /// `elsewhere` where the user talks in another; folded, without a result yet.
     pub(super) fn new(
         channel_id: ChannelId,
         elsewhere: Option<Name>,
         sender: String,
+        voice: Voice,
         call: ToolCall,
     ) -> Self {
         let mut shown = Self {
             channel_id,
             elsewhere,
             sender,
+            voice,
             call,
             result: None,
             unfolded: false,
@@ -119,11 +123,13 @@ impl ShownCall {
         }
     }
 
-    /// The line that tells that its sender calls its tool - by what the tool says the call does,
-    /// else by what it is called with -, led by `marker`.
+    /// The line that tells that its sender, in their voice, calls its tool - by what the tool says
+    /// the call does, else by what it is called with -, led by `marker`.
     fn head(&self, marker: &str) -> Line<'static> {
         let mut spans = vec![
-            Span::styled(format!("{marker}{} → ", self.sender), Look::Secondary),
+            Span::styled(marker.to_string(), Look::Secondary),
+            Span::styled(self.sender.clone(), Look::Worker(self.voice)),
+            Span::styled(" → ", Look::Secondary),
             Span::styled(self.call.function_name.clone(), Look::Tool),
         ];
         match Called::of(&self.call).on_one_line() {
@@ -217,6 +223,11 @@ mod tests {
     use caelumora_domain::workspace::{CommandState, CommandStatus};
     use serde_json::json;
 
+    /// `call` of the channel `channel_id`, called by "helper".
+    fn called(channel_id: ChannelId, call: ToolCall) -> ShownCall {
+        ShownCall::new(channel_id, None, "helper".to_string(), Voice::Other(0), call)
+    }
+
     fn texts(lines: &[Line<'static>]) -> Vec<String> {
         lines.iter().map(|line| line.to_string()).collect()
     }
@@ -241,7 +252,7 @@ mod tests {
     #[test]
     fn a_shell_call_unfolds_to_what_its_command_printed() {
         let call = running_ls();
-        let mut shown = ShownCall::new(ChannelId::new(), None, "helper".to_string(), call.clone());
+        let mut shown = called(ChannelId::new(), call.clone());
         assert_eq!(
             texts(shown.lines()),
             ["▸ helper → run_command Run in the workspace:⏎ls -la"],
@@ -284,7 +295,7 @@ mod tests {
     #[test]
     fn what_is_no_command_s_state_is_shown_as_default() {
         let call = running_ls();
-        let mut shown = ShownCall::new(ChannelId::new(), None, "helper".to_string(), call.clone());
+        let mut shown = called(ChannelId::new(), call.clone());
         shown.end(ended(&call, ToolResultStatus::Failed, "no shell here"));
         assert!(shown.unfold(true));
         assert_eq!(
@@ -306,7 +317,7 @@ mod tests {
             presentation: ToolPresentation::DEFAULT,
             ..ended(&call, ToolResultStatus::Ok, &state)
         };
-        let mut shown = ShownCall::new(ChannelId::new(), None, "helper".to_string(), call.clone());
+        let mut shown = called(ChannelId::new(), call.clone());
         shown.end(presented_otherwise);
         assert!(shown.unfold(true));
         assert_eq!(
@@ -316,7 +327,7 @@ mod tests {
         );
 
         let bare = ToolCall { arguments: json!({}), ..make_tool_call("stop") };
-        let mut shown = ShownCall::new(ChannelId::new(), None, "helper".to_string(), bare.clone());
+        let mut shown = called(ChannelId::new(), bare.clone());
         shown.end(ended(&bare, ToolResultStatus::Ok, ""));
         assert!(!shown.unfold(true), "nothing to unfold");
         assert_eq!(texts(shown.lines()), ["  helper → stop", "    ⎿ stop answered"]);
@@ -327,7 +338,7 @@ mod tests {
     fn a_call_is_ended_by_the_result_of_its_channel_and_id() {
         let (channel, other) = (ChannelId::new(), ChannelId::new());
         let call = make_tool_call("look");
-        let mut shown = ShownCall::new(channel, None, "helper".to_string(), call.clone());
+        let mut shown = called(channel, call.clone());
         let result = ended(&call, ToolResultStatus::Ok, "seen");
         assert!(!shown.is_ended_by(other, &result), "another channel's");
         let another = ToolCallResult { id: Some("call_9".to_string()), ..result.clone() };
@@ -345,6 +356,7 @@ mod tests {
             ChannelId::new(),
             Some(side),
             "helper".to_string(),
+            Voice::Other(0),
             ToolCall { arguments: json!({}), ..make_tool_call("stop") },
         );
         assert_eq!(texts(shown.lines()), ["[side]   helper → stop"]);

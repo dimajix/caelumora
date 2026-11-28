@@ -1,6 +1,6 @@
 # 578 — The full-screen terminal is drawn in few colours
 
-**Status:** in progress
+**Status:** done
 **Type:** feature
 **Priority:** low
 **Area:** User interaction
@@ -76,3 +76,10 @@ of the full-screen view styles what it draws by a `Look` of `styled.rs`.
 
 **2026-11-28** - Step 2: the full-screen view draws without colours where `NO_COLOR` is set and
 not empty, its attributes kept (`Colouring` of `styled.rs`, D6); documented in README.md.
+
+**2026-11-28** - Step 3: each participant's name in a voice of their own (`Voice`, `Voices` of
+`styled.rs`), the user's and the prompt's in theirs, in what they say, the tools they call, what
+they stream and the status line; `Printed::Said` and `Printed::ToolCall` tell by their `Sender`
+whether the user is theirs - a tool call too, as the user's own calls carry their name (D5).
+`Look::Prompt` gave way to the user's voice. Documented in README.md. Every step of the issue
+is done.
