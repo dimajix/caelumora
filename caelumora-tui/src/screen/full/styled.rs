@@ -17,8 +17,8 @@
 //! of the help as what other commands answer is (`Look::Output`).
 
 use super::call::{ending_line, ShownCall};
-use super::PROMPT;
-use crate::activity::{Activity, Place};
+use super::{Keyboard, PROMPT};
+use crate::activity::{next_place, Activity, Place, PlaceId};
 use crate::printed::{Printed, Said, Saying, Sender, Words};
 use crate::screen::words::{
     attachment, error_word, how_to_answer, how_to_approve, missed, question_rows, to_decide,
@@ -404,18 +404,40 @@ pub(super) fn status_line(here: &[UnderWay], now: Instant, voices: &mut Voices) 
 }
 
 /// The rows of the footer below the line typed, of `activity`, in `width` columns (issue 615):
-/// the places the user can be (`places_row`), and the session.
-pub(super) fn footer_rows(activity: &Activity, width: u16) -> Vec<Line<'static>> {
-    let places = places_row([&activity.channels, &activity.threads], usize::from(width));
-    let session = Line::styled(format!(" session {}", activity.session), Look::Secondary);
-    vec![places, session]
+/// the places the user can be (`fitted`), and the session with the keys that go to the next place
+/// (`session_row`), as the terminal tells them, `keyboard`.
+pub(super) fn footer_rows(
+    activity: &Activity,
+    width: u16,
+    keyboard: Keyboard,
+) -> Vec<Line<'static>> {
+    let width = usize::from(width);
+    let lists = [activity.channels.as_slice(), activity.threads.as_slice()];
+    let places = places_spans(lists, &fitted(lists, width)).into_iter().map(|(span, _)| span);
+    vec![Line::from(places.collect::<Vec<_>>()), session_row(activity, width, keyboard)]
 }
 
-/// The row of the places the user can be, `lists` - the channels followed, then, set apart, the
-/// line and the threads of the channel talked in -, in `width` columns: as many as fit, where the
-/// user is first, then the places marked, then the rest, each list in its order and telling how
-/// many of it were left out.
-fn places_row(lists: [&[Place]; 2], width: usize) -> Line<'static> {
+/// The place the footer of `activity`, in `width` columns, draws at `column` of its first row,
+/// which a click there goes to (issue 615); `None` where it draws none there, or where the user is
+/// already - going there again would print what was said there anew, and forget what streams.
+pub(super) fn footer_place_at(activity: &Activity, width: u16, column: u16) -> Option<PlaceId> {
+    let lists = [activity.channels.as_slice(), activity.threads.as_slice()];
+    let column = usize::from(column);
+    let mut from = 0;
+    for (span, place) in places_spans(lists, &fitted(lists, usize::from(width))) {
+        let to = from + span.width();
+        if (from..to).contains(&column) {
+            return place.filter(|place| !place.current).map(|place| place.id);
+        }
+        from = to;
+    }
+    None
+}
+
+/// Which of the places the user can be, `lists` - the channels followed, then the line and the
+/// threads of the channel talked in -, are shown in `width` columns: as many as fit, where the
+/// user is first, then the places marked, then the rest, each list in its order.
+fn fitted(lists: [&[Place]; 2], width: usize) -> [Vec<bool>; 2] {
     let mut shown = lists.map(|list| vec![false; list.len()]);
     for standing in [Standing::Here, Standing::Marked, Standing::Quiet] {
         for (of, list) in lists.iter().enumerate() {
@@ -425,13 +447,36 @@ fn places_row(lists: [&[Place]; 2], width: usize) -> Line<'static> {
                 }
                 shown[of][at] = true;
                 // Where the user is stands even where it does not fit.
-                if standing != Standing::Here && places_line(lists, &shown).width() > width {
+                let drawn: usize =
+                    places_spans(lists, &shown).iter().map(|(span, _)| span.width()).sum();
+                if standing != Standing::Here && drawn > width {
                     shown[of][at] = false;
                 }
             }
         }
     }
-    places_line(lists, &shown)
+    shown
+}
+
+/// The row below the places: the session of `activity`, and after it, as many as fit in `width`
+/// columns, the keys that go to the next place of a list where there is another - Shift+Tab to
+/// the next thread, Ctrl+Tab to the next channel where the terminal tells it from Tab, `keyboard`.
+fn session_row(activity: &Activity, width: usize, keyboard: Keyboard) -> Line<'static> {
+    let keys = [
+        (next_place(&activity.threads).is_some(), "Shift+Tab next thread"),
+        (
+            keyboard == Keyboard::Disambiguated && next_place(&activity.channels).is_some(),
+            "Ctrl+Tab next channel",
+        ),
+    ];
+    let mut told = format!(" session {}", activity.session);
+    for (offered, key) in keys {
+        let more = format!(" · {key}");
+        if offered && Span::raw(format!("{told}{more}")).width() <= width {
+            told.push_str(&more);
+        }
+    }
+    Line::styled(told, Look::Secondary)
 }
 
 /// How a place stands in the footer, which says how early it is given room and how it is drawn:
@@ -454,27 +499,30 @@ impl Standing {
     }
 }
 
-/// The places of `lists` that are `shown`, each list's set apart from the other's, and of each
-/// list how many were left out.
-fn places_line(lists: [&[Place]; 2], shown: &[Vec<bool>; 2]) -> Line<'static> {
-    let mut spans = vec![Span::raw(" ")];
+/// The spans of the places of `lists` that are `shown`, each list's set apart from the other's,
+/// and of each list how many were left out; each with the place it draws, if any.
+fn places_spans<'a>(
+    lists: [&'a [Place]; 2],
+    shown: &[Vec<bool>; 2],
+) -> Vec<(Span<'static>, Option<&'a Place>)> {
+    let mut spans = vec![(Span::raw(" "), None)];
     for (list, shown) in lists.iter().zip(shown).filter(|(list, _)| !list.is_empty()) {
         if spans.len() > 1 {
-            spans.push(Span::styled("  │  ", Look::Secondary));
+            spans.push((Span::styled("  │  ", Look::Secondary), None));
         }
         let places = list.iter().zip(shown).filter(|(_, shown)| **shown);
         for (at, (place, _)) in places.enumerate() {
             if at > 0 {
-                spans.push(Span::styled(" · ", Look::Secondary));
+                spans.push((Span::styled(" · ", Look::Secondary), None));
             }
-            spans.extend(place_spans(place));
+            spans.extend(place_spans(place).into_iter().map(|span| (span, Some(place))));
         }
         let left_out = shown.iter().filter(|shown| !**shown).count();
         if left_out > 0 {
-            spans.push(Span::styled(format!(" +{left_out}"), Look::Secondary));
+            spans.push((Span::styled(format!(" +{left_out}"), Look::Secondary), None));
         }
     }
-    Line::from(spans)
+    spans
 }
 
 /// `place` as the footer shows it (issue 615, D7): a `!` where something waits for the user, a `●`
@@ -861,6 +909,7 @@ mod tests {
     #[test]
     fn the_footer_shows_where_the_user_is_and_marks_the_other_places() {
         let place = |name: &str, current, at_work, waits| Place {
+            id: PlaceId::Channel(ChannelId::new()),
             name: name.to_string(),
             current,
             at_work,
@@ -880,10 +929,13 @@ mod tests {
                 place("researcher", false, true, false),
             ],
         };
-        let rows = footer_rows(&activity, 80);
+        let rows = footer_rows(&activity, 80, Keyboard::Legacy);
         assert_eq!(
             texts(&rows),
-            [" main · ●side · !ops · dev  │  line · ●researcher", " session here-3f2a91c0"]
+            [
+                " main · ●side · !ops · dev  │  line · ●researcher",
+                " session here-3f2a91c0 · Shift+Tab next thread"
+            ]
         );
         let style_of = |text: &str| -> Style {
             let span = rows[0].spans.iter().find(|span| span.content == text);
@@ -896,18 +948,78 @@ mod tests {
         assert_eq!(style_of("dev"), Look::Secondary.into(), "nothing goes on there");
         assert_eq!(rows[1].style, Look::Secondary.into(), "the session");
 
-        let narrow = texts(&footer_rows(&activity, 36));
+        let narrow = texts(&footer_rows(&activity, 36, Keyboard::Legacy));
         assert_eq!(narrow[0], " main · ●side · !ops +1  │  line +1", "the marked first");
-        let narrower = texts(&footer_rows(&activity, 20));
+        let narrower = texts(&footer_rows(&activity, 20, Keyboard::Legacy));
         assert_eq!(narrower[0], " main +3  │  line +1");
-        let narrowest = texts(&footer_rows(&activity, 12));
+        let narrowest = texts(&footer_rows(&activity, 12, Keyboard::Legacy));
         assert_eq!(
             narrowest[0], " main +3  │  line +1",
             "where the user is, even where it does not fit"
         );
         let alone = Activity { threads: Vec::new(), ..activity };
-        let alone = texts(&footer_rows(&alone, 80));
+        let alone = texts(&footer_rows(&alone, 80, Keyboard::Legacy));
         assert_eq!(alone[0], " main · ●side · !ops · dev", "no channel talked in, no threads");
+    }
+
+    /// Issue 615: after the session, the footer tells the keys that go to the next place of a list
+    /// where there is another - Ctrl+Tab only where the terminal tells it from Tab -, as many as
+    /// fit; a click goes to the place drawn where it is, its mark included, but where the user is
+    /// already.
+    #[test]
+    fn the_footer_tells_the_keys_to_the_next_place_and_where_a_click_goes() {
+        let place = |id, name: &str, current| Place {
+            id,
+            name: name.to_string(),
+            current,
+            at_work: name == "researcher",
+            waits: false,
+        };
+        let [main, side] = [(); 2].map(|()| PlaceId::Channel(ChannelId::new()));
+        let line = PlaceId::Thread(ThreadId::new());
+        let activity = Activity {
+            session: "here".to_string(),
+            here: Vec::new(),
+            channels: vec![place(main, "main", true), place(side, "side", false)],
+            threads: vec![place(line, "line", true)],
+        };
+        let session_row = |activity: &Activity, width, keyboard| {
+            texts(&footer_rows(activity, width, keyboard)).swap_remove(1)
+        };
+        assert_eq!(
+            session_row(&activity, 80, Keyboard::Legacy),
+            " session here",
+            "no other thread"
+        );
+        assert_eq!(
+            session_row(&activity, 80, Keyboard::Disambiguated),
+            " session here · Ctrl+Tab next channel"
+        );
+        let researcher = PlaceId::Thread(ThreadId::new());
+        let threads = vec![place(line, "line", true), place(researcher, "researcher", false)];
+        let activity = Activity { threads, ..activity };
+        assert_eq!(
+            session_row(&activity, 80, Keyboard::Disambiguated),
+            " session here · Shift+Tab next thread · Ctrl+Tab next channel"
+        );
+        assert_eq!(
+            session_row(&activity, 40, Keyboard::Disambiguated),
+            " session here · Shift+Tab next thread",
+            "as many as fit"
+        );
+        assert_eq!(session_row(&activity, 10, Keyboard::Legacy), " session here", "the session");
+
+        let drawn = texts(&footer_rows(&activity, 80, Keyboard::Legacy)).swap_remove(0);
+        assert_eq!(drawn, " main · side  │  line · ●researcher");
+        let at = |column| footer_place_at(&activity, 80, column);
+        assert_eq!(at(0), None, "before the places");
+        assert_eq!([at(1), at(4)], [None, None], "where the user is already");
+        assert_eq!(at(5), None, "between them");
+        assert_eq!([at(8), at(11)], [Some(side), Some(side)]);
+        assert_eq!(at(14), None, "between the lists");
+        assert_eq!(at(17), None, "the thread followed");
+        assert_eq!([at(24), at(34)], [Some(researcher), Some(researcher)], "its mark included");
+        assert_eq!(at(35), None, "after the places");
     }
 
     /// Colour is left out where `NO_COLOR` is set and not empty, as no-color.org asks.

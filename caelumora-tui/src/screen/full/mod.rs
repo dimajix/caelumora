@@ -3,7 +3,8 @@
 //! be typed, showing what remains above the line (issue 579). A tool call stands with its result,
 //! folded: a click on its head unfolds it and folds it again, Ctrl+O every call at once (issue
 //! 586). Below the line typed, a footer tells where the user is and what goes on elsewhere (issue
-//! 615).
+//! 615); Shift+Tab goes to the next thread, Ctrl+Tab to the next channel - where the terminal
+//! tells it from Tab (`Keyboard`) -, a click on a place in the footer to that place.
 //!
 //! Its parts style what they draw by a `Look` of `styled`, never by a colour or an attribute of
 //! their own (issue 578).
@@ -17,7 +18,7 @@ mod selection;
 mod styled;
 
 use super::{Screen, Typed};
-use crate::activity::Activity;
+use crate::activity::{next_place, Activity};
 use crate::asking::Asked;
 use crate::printed::Printed;
 use crate::typeable::Typeable;
@@ -26,10 +27,11 @@ use choosing::{Choosing, Taken};
 use clipboard::Clipboard;
 use crossterm::event::{
     DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture, Event,
-    EventStream, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
-    MouseEventKind,
+    EventStream, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, KeyboardEnhancementFlags,
+    MouseButton, MouseEvent, MouseEventKind, PopKeyboardEnhancementFlags,
+    PushKeyboardEnhancementFlags,
 };
-use crossterm::execute;
+use crossterm::{execute, terminal};
 use futures::StreamExt;
 use input::InputLine;
 use ratatui::buffer::Buffer;
@@ -45,8 +47,8 @@ use std::panic;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use styled::{
-    footer_rows, kept, live_lines, status_line, typed_line, typing_lines, Colouring, Kept, Look,
-    Voices,
+    footer_place_at, footer_rows, kept, live_lines, status_line, typed_line, typing_lines,
+    Colouring, Kept, Look, Voices,
 };
 use tokio::time::{self, Interval, MissedTickBehavior};
 use tracing::warn;
@@ -102,8 +104,9 @@ pub(crate) struct FullScreen {
 /// printed and what streams, scrolled by the user alone, its tool calls unfolded and folded by a
 /// click on their heads or Ctrl+O; what is asked of the user; the status line of the answers under
 /// way; the candidates of a completion; the line typed, which Tab completes; the footer of where
-/// the user is; and what the user marks with the mouse, and the choice they click. All of it in
-/// colour, or without where the user asks for none.
+/// the user is, whose places Shift+Tab, Ctrl+Tab and a click go to; and what the user marks with
+/// the mouse, and the choice they click. All of it in colour, or without where the user asks for
+/// none.
 #[derive(Debug, Default)]
 struct Window {
     /// What was printed, and what streams after it.
@@ -117,6 +120,8 @@ struct Window {
     asked_area: Rect,
     /// Where what was printed was drawn last, where a click on a tool call's head unfolds it.
     printed_area: Rect,
+    /// Where the footer was drawn last, where a click on a place goes to it.
+    footer_area: Rect,
     /// The line being typed.
     input: InputLine,
     /// What the user marks with the mouse, until a key or the left button is pressed, text pasted,
@@ -131,23 +136,74 @@ struct Window {
     voices: Voices,
     /// Whether it is drawn in colour.
     colouring: Colouring,
+    /// How the terminal tells the keys pressed.
+    keyboard: Keyboard,
+}
+
+/// How the terminal tells the keys pressed (issue 615): as terminals always have, Ctrl+Tab as Tab;
+/// or each apart, as the kitty keyboard protocol does where the terminal speaks it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Keyboard {
+    #[default]
+    Legacy,
+    Disambiguated,
+}
+
+impl Keyboard {
+    /// How the terminal can tell the keys, as it answers when asked - before anything else reads
+    /// what it sends.
+    fn of_terminal() -> Self {
+        match terminal::supports_keyboard_enhancement() {
+            Ok(true) => Self::Disambiguated,
+            Ok(false) | Err(_) => Self::Legacy,
+        }
+    }
+
+    /// Asks the terminal to tell the keys apart, where it can.
+    ///
+    /// # Errors
+    /// If it cannot be asked.
+    fn take_over(self) -> io::Result<()> {
+        match self {
+            Self::Legacy => Ok(()),
+            Self::Disambiguated => execute!(
+                io::stdout(),
+                PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
+            ),
+        }
+    }
+
+    /// Lets the terminal tell the keys as it did before `take_over`.
+    fn give_back(self) {
+        if self == Self::Disambiguated {
+            let _ = execute!(io::stdout(), PopKeyboardEnhancementFlags);
+        }
+    }
 }
 
 impl FullScreen {
-    /// Takes the window over: raw input, the alternate screen, the mouse and pasted text - given
-    /// back as it is dropped, or as the program panics.
+    /// Takes the window over: raw input, the alternate screen, the mouse, pasted text and how
+    /// keys are told (`Keyboard`) - given back as it is dropped, or as the program panics.
     ///
     /// # Errors
     /// If the terminal cannot be taken over; what was taken over by then is given back.
     pub(crate) fn new() -> io::Result<Self> {
-        // Before ratatui's own hook, which gives the terminal back and then calls this one.
+        let keyboard = Keyboard::of_terminal();
+        // Before ratatui's own hook, which gives the terminal back and then calls this one: the
+        // keys are given back after the alternate screen is left, where a terminal that keeps
+        // their flags per screen has dropped them already, and one that does not still needs it.
         let hook = panic::take_hook();
         panic::set_hook(Box::new(move |info| {
+            keyboard.give_back();
             let _ = execute!(io::stdout(), DisableMouseCapture, DisableBracketedPaste);
             hook(info);
         }));
         let terminal = ratatui::try_init()?;
-        if let Err(error) = execute!(io::stdout(), EnableMouseCapture, EnableBracketedPaste) {
+        let taken = execute!(io::stdout(), EnableMouseCapture, EnableBracketedPaste)
+            .and_then(|()| keyboard.take_over());
+        if let Err(error) = taken {
+            keyboard.give_back();
+            let _ = execute!(io::stdout(), DisableMouseCapture, DisableBracketedPaste);
             ratatui::restore();
             return Err(error);
         }
@@ -158,6 +214,7 @@ impl FullScreen {
             events: EventStream::new(),
             window: Window {
                 colouring: Colouring::of(env::var_os("NO_COLOR")),
+                keyboard,
                 ..Window::default()
             },
             clipboard: Clipboard::new(),
@@ -190,6 +247,7 @@ impl FullScreen {
 
 impl Drop for FullScreen {
     fn drop(&mut self) {
+        self.window.keyboard.give_back();
         let _ = execute!(io::stdout(), DisableMouseCapture, DisableBracketedPaste);
         ratatui::restore();
     }
@@ -312,8 +370,8 @@ impl Window {
     }
 
     /// Takes in `mouse`: the wheel scrolls, and drops what is marked; the left button marks what it
-    /// is dragged over, and a click with it unfolds or chooses what it is on
-    /// (`Window::take_click`) - answered where that ends what is asked.
+    /// is dragged over, and a click with it unfolds, chooses or goes to what it is on
+    /// (`Window::take_click`) - answered where that ends what is asked, or goes to a place.
     fn take_mouse(&mut self, mouse: &MouseEvent) -> Option<Typed> {
         let at = Position::new(mouse.column, mouse.row);
         match mouse.kind {
@@ -345,9 +403,15 @@ impl Window {
 
     /// Takes in a click at `at`: one on the head of a tool call unfolds or folds it
     /// (`Scrollback::unfold_at`), one on a choice of what is asked chooses it
-    /// (`Choosing::take_click`) - answered where that ends what is asked. Unlike a digit, which is
-    /// typed where something is, a click chooses also then: it is no text.
+    /// (`Choosing::take_click`) - answered where that ends what is asked -, one on a place in the
+    /// footer goes there (`footer_place_at`). Unlike a digit, which is typed where something is, a
+    /// click chooses also then: it is no text.
     fn take_click(&mut self, at: Position) -> Option<Typed> {
+        let footer = self.footer_area;
+        if footer.contains(at) && at.y == footer.y {
+            return footer_place_at(&self.activity, footer.width, at.x - footer.x)
+                .map(Typed::Moved);
+        }
         let printed = self.printed_area;
         if printed.contains(at) {
             self.scrollback.unfold_at(at.y - printed.y);
@@ -368,10 +432,11 @@ impl Window {
     }
 
     /// Takes in `key`, a page being `page` rows: what ends the program or the input, scrolls,
-    /// chooses among what is asked while nothing is typed (`Choosing::take_key`), completes the
-    /// line typed (Tab, `InputLine::complete`) - showing the candidates where there are several,
-    /// until another key is pressed -, or edits it - and answers the line where it ends it, shown
-    /// as sent and the end of what was printed followed.
+    /// goes to the next thread (Shift+Tab) or channel (Ctrl+Tab, `next_place`), chooses among
+    /// what is asked while nothing is typed (`Choosing::take_key`), completes the line typed (Tab,
+    /// `InputLine::complete`) - showing the candidates where there are several, until another key
+    /// is pressed -, or edits it - and answers the line where it ends it, shown as sent and the
+    /// end of what was printed followed.
     fn take_key(&mut self, key: &KeyEvent, page: usize) -> Option<Typed> {
         if key.code == KeyCode::Tab && key.modifiers.is_empty() {
             self.candidates = self.input.complete(&self.typeable);
@@ -398,6 +463,12 @@ impl Window {
             KeyCode::Down if shift => self.scrollback.scroll_down(1),
             KeyCode::End if control => self.scrollback.follow_end(),
             KeyCode::Char('o') if control => self.scrollback.unfold_all(),
+            KeyCode::BackTab if !control => {
+                return next_place(&self.activity.threads).map(Typed::Moved);
+            }
+            KeyCode::Tab if control => {
+                return next_place(&self.activity.channels).map(Typed::Moved)
+            }
             _ => {
                 let line = self.input.take_key(key)?;
                 self.scrollback.push(typed_line(&line));
@@ -411,9 +482,9 @@ impl Window {
     /// Draws the window on `frame` at `now`: what was printed and what streams; what is asked; the
     /// status line where answers are under way; the candidates of a completion, in the room left
     /// (`candidate_rows`); a rule, which tells where the user scrolled up; the line typed, with
-    /// the cursor in it; below a rule of its own the footer, in a window of `FOOTER_HEIGHT` rows
-    /// at least, where everything else still fits; and over all, what the user marks - in colour,
-    /// or without as its `colouring` asks.
+    /// the cursor in it; below a rule of its own the footer, with the keys the terminal tells
+    /// (`keyboard`), in a window of `FOOTER_HEIGHT` rows at least, where everything else still
+    /// fits; and over all, what the user marks - in colour, or without as its `colouring` asks.
     fn draw(&mut self, frame: &mut Frame, now: Instant) {
         let area = frame.area();
         let (rows, cursor) = self.input.rows(PROMPT, area.width);
@@ -424,7 +495,7 @@ impl Window {
         // The line typed, its rule, what is asked, the status line and a row of what was printed.
         let taken = input_rows + 1 + asked_rows + status_rows + 1;
         // The footer gives way where it would push any of them out of the window.
-        let footer = footer_rows(&self.activity, area.width);
+        let footer = footer_rows(&self.activity, area.width, self.keyboard);
         let footer_taken = u16::try_from(footer.len() + 1).unwrap_or(u16::MAX);
         let fits = area.height >= FOOTER_HEIGHT && taken + footer_taken <= area.height;
         let footer = if fits { footer } else { Vec::new() };
@@ -448,6 +519,7 @@ impl Window {
         .areas(area);
         self.asked_area = asking;
         self.printed_area = printed;
+        self.footer_area = footed;
 
         let (seen, above) = self.scrollback.visible(printed.width, printed.height);
         let seen = Paragraph::new(seen).wrap(Wrap { trim: false }).scroll((above, 0));
@@ -526,7 +598,7 @@ fn rule_line(below: usize, waits: Option<String>, area: Rect) -> Line<'static> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::activity::Place;
+    use crate::activity::{Place, PlaceId};
     use crate::asking::Asking;
     use crate::printed::Sender;
     use crate::under_way::UnderWay;
@@ -736,6 +808,7 @@ mod tests {
         let mut window = Window::default();
         window.print(&Printed::Notice("Talking in main now".to_string()));
         let place = |name: &str, current, at_work| Place {
+            id: PlaceId::Channel(ChannelId::new()),
             name: name.to_string(),
             current,
             at_work,
@@ -767,6 +840,58 @@ mod tests {
         assert_eq!(rows[last], ">", "the line typed last: {rows:?}");
         assert!(!rows.iter().any(|row| row.contains("session here")), "{rows:?}");
         assert_eq!(cursor, Position::new(2, FOOTER_HEIGHT - 1));
+    }
+
+    /// Issue 615: Shift+Tab goes to the next thread of the channel talked in, Ctrl+Tab to the next
+    /// channel - the first after the last -, the line typed kept; a click on a place in the
+    /// footer goes there, one beside the places nowhere. Where there is no other place, the keys
+    /// go nowhere.
+    #[test]
+    fn the_keys_and_a_click_on_the_footer_go_to_another_place() {
+        let [main, side] = [(); 2].map(|()| PlaceId::Channel(ChannelId::new()));
+        let [line, helper] = [(); 2].map(|()| PlaceId::Thread(ThreadId::new()));
+        let place = |id, name: &str, current| Place {
+            id,
+            name: name.to_string(),
+            current,
+            at_work: false,
+            waits: false,
+        };
+        let mut window = Window::default();
+        window.show_activity(&Activity {
+            session: "here".to_string(),
+            here: Vec::new(),
+            channels: vec![place(main, "main", false), place(side, "side", true)],
+            threads: vec![place(line, "line", true), place(helper, "helper", false)],
+        });
+        window.take_key(&key(KeyCode::Char('h')), 5);
+        let shift_tab = KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT);
+        assert_eq!(window.take_key(&shift_tab, 5), Some(Typed::Moved(helper)));
+        let ctrl_tab = KeyEvent::new(KeyCode::Tab, KeyModifiers::CONTROL);
+        assert_eq!(window.take_key(&ctrl_tab, 5), Some(Typed::Moved(main)), "after the last");
+
+        let (rows, _) = drawn(&mut window, 40, FOOTER_HEIGHT);
+        assert_eq!(rows[6], "> h", "the line typed kept: {rows:?}");
+        assert_eq!(rows[8], " main · side  │  line · helper");
+        let left = MouseButton::Left;
+        let mut click = |column, row| {
+            window.take_event(mouse(MouseEventKind::Down(left), column, row), 5);
+            window.take_event(mouse(MouseEventKind::Up(left), column, row), 5)
+        };
+        assert_eq!(click(26, 8), Some(Typed::Moved(helper)), "on its name");
+        assert_eq!(click(1, 8), Some(Typed::Moved(main)));
+        assert_eq!(click(10, 8), None, "where the user is already");
+        assert_eq!(click(14, 8), None, "between the lists");
+        assert_eq!(click(10, 9), None, "the session's row");
+
+        window.show_activity(&Activity {
+            session: "here".to_string(),
+            here: Vec::new(),
+            channels: vec![place(main, "main", true)],
+            threads: vec![place(line, "line", true)],
+        });
+        assert_eq!(window.take_key(&shift_tab, 5), None, "no other thread");
+        assert_eq!(window.take_key(&ctrl_tab, 5), None, "no other channel");
     }
 
     /// A line typed is answered as it ends, and shown as sent; scrolled up, the rule tells how

@@ -14,7 +14,7 @@ mod words;
 pub(crate) use full::FullScreen;
 pub(crate) use line::LineScreen;
 
-use crate::activity::Activity;
+use crate::activity::{Activity, PlaceId};
 use crate::asking::Asked;
 use crate::printed::Printed;
 use crate::typeable::Typeable;
@@ -54,6 +54,8 @@ pub(crate) enum Typed {
     PutAside,
     /// What was put aside taken up again.
     TakenUp,
+    /// A place gone to, by a key or a click on the footer (issue 615).
+    Moved(PlaceId),
     /// Ctrl-C.
     Interrupted,
     /// The input cannot be read any longer, for the reason given.
