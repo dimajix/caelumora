@@ -1169,8 +1169,12 @@ thread's circle is closed (`OpenCircle` otherwise, issue 602); the recipient run
 the giver where it was opened. What a thread was delegated is the
 thread's part of the channel's state (`Delegation`): the giver, the recipient, the root of the
 chain that delegated, and the briefs, the first the one open - a further brief waits behind it; a
-thread delegated into takes no other giver nor recipient (`DelegatedOtherwise`). The channel alone
-writes it, one change after the other in `run`: a brief recorded as it is delegated - dropped,
+thread delegated into takes no other giver nor recipient (`DelegatedOtherwise`). Whom it was
+delegated to is announced in the line once, in the giver's name, as its first brief is recorded
+and before its delegate gives it (`ThreadDelegated`, issue 621): of the whole channel and told to
+its users, as the opening of a thread is, so that a frontend that keeps the threads from the
+stream need not guess it. The channel alone writes the delegation, one change after the other in
+`run`: a brief recorded as it is delegated - dropped,
 logged, and refused to the giver, if the thread is no longer open by then, or its delegation was
 let go meanwhile -, given as the channel records it, answered as the channel records what came of
 it (`Delegation::follow`), dropped with what came of it if that cannot reach the giver, gone from

@@ -174,6 +174,16 @@ pub enum HistoryEntry {
     /// The thread `thread` was closed at `at`, by `by`, called `by_name` then (issue 557): nothing
     /// more is said in it.
     ThreadClosed { thread: ThreadId, by: ActorId, by_name: String, at: DateTime<Utc> },
+    /// The thread `thread` was delegated at `at` to `recipient`, called `recipient_name` then, by
+    /// `by`, its giver, called `by_name` then (issues 558, 621): the sub-agent's thread.
+    ThreadDelegated {
+        thread: ThreadId,
+        recipient: ActorId,
+        recipient_name: String,
+        by: ActorId,
+        by_name: String,
+        at: DateTime<Utc>,
+    },
     /// `actor`, an agent, did not carry out the command `command` asked by
     /// `to`, for `reason` (issues 269, 417), told to `to` alone at `at`;
     /// `turn_id` if it had begun it. Nothing it did stays.
@@ -325,6 +335,7 @@ impl HistoryEntry {
             | HistoryEntry::HistoryShared { .. }
             | HistoryEntry::ThreadOpened { .. }
             | HistoryEntry::ThreadClosed { .. }
+            | HistoryEntry::ThreadDelegated { .. }
             | HistoryEntry::CommandFailed { .. }
             | HistoryEntry::RetryAccepted { .. }
             | HistoryEntry::RetryRefused { .. }
@@ -391,6 +402,7 @@ impl HistoryEntry {
             | HistoryEntry::HistoryShared { .. } => true,
             HistoryEntry::ThreadOpened { .. }
             | HistoryEntry::ThreadClosed { .. }
+            | HistoryEntry::ThreadDelegated { .. }
             | HistoryEntry::Fitted { .. }
             | HistoryEntry::Modified { .. }
             | HistoryEntry::Revoked { .. }
@@ -424,6 +436,7 @@ impl HistoryEntry {
             HistoryEntry::HistoryShared { .. }
             | HistoryEntry::ThreadOpened { .. }
             | HistoryEntry::ThreadClosed { .. }
+            | HistoryEntry::ThreadDelegated { .. }
             | HistoryEntry::CommandFailed { .. }
             | HistoryEntry::RetryAccepted { .. }
             | HistoryEntry::RetryRefused { .. }
@@ -476,6 +489,7 @@ impl HistoryEntry {
             | HistoryEntry::HistoryShared { .. }
             | HistoryEntry::ThreadOpened { .. }
             | HistoryEntry::ThreadClosed { .. }
+            | HistoryEntry::ThreadDelegated { .. }
             | HistoryEntry::CommandFailed { .. }
             | HistoryEntry::RetryAccepted { .. }
             | HistoryEntry::RetryRefused { .. }
@@ -533,6 +547,7 @@ impl HistoryEntry {
             | HistoryEntry::HistoryShared { .. }
             | HistoryEntry::ThreadOpened { .. }
             | HistoryEntry::ThreadClosed { .. }
+            | HistoryEntry::ThreadDelegated { .. }
             | HistoryEntry::CommandFailed { .. }
             | HistoryEntry::RetryAccepted { .. }
             | HistoryEntry::RetryRefused { .. }
@@ -576,6 +591,7 @@ impl HistoryEntry {
             | HistoryEntry::HistoryShared { .. }
             | HistoryEntry::ThreadOpened { .. }
             | HistoryEntry::ThreadClosed { .. }
+            | HistoryEntry::ThreadDelegated { .. }
             | HistoryEntry::CommandFailed { .. }
             | HistoryEntry::RetryAccepted { .. }
             | HistoryEntry::RetryRefused { .. }
@@ -651,7 +667,8 @@ impl HistoryEntry {
             | HistoryEntry::RetryAccepted { .. }
             | HistoryEntry::RetryRefused { .. }
             | HistoryEntry::ThreadOpened { .. }
-            | HistoryEntry::ThreadClosed { .. } => Recipients::participants(false),
+            | HistoryEntry::ThreadClosed { .. }
+            | HistoryEntry::ThreadDelegated { .. } => Recipients::participants(false),
             HistoryEntry::Compacted { .. }
             | HistoryEntry::Given { .. }
             | HistoryEntry::Withdrawn { .. }
@@ -755,6 +772,9 @@ impl HistoryEntry {
                 ActorEvent::ThreadOpened { thread, origin }
             }
             Self::ThreadClosed { thread, .. } => ActorEvent::ThreadClosed { thread },
+            Self::ThreadDelegated { thread, recipient, recipient_name, .. } => {
+                ActorEvent::ThreadDelegated { thread, recipient, recipient_name }
+            }
             Self::CommandFailed { turn_id, command, reason, to, .. } => {
                 ActorEvent::CommandFailed { command, reason, to, turn_id }
             }
@@ -849,6 +869,7 @@ impl HistoryEntry {
             | HistoryEntry::HistoryShared { .. }
             | HistoryEntry::ThreadOpened { .. }
             | HistoryEntry::ThreadClosed { .. }
+            | HistoryEntry::ThreadDelegated { .. }
             | HistoryEntry::CommandFailed { .. }
             | HistoryEntry::RetryAccepted { .. }
             | HistoryEntry::RetryRefused { .. }
@@ -893,6 +914,7 @@ impl HistoryEntry {
             | HistoryEntry::HistoryShared { by, .. }
             | HistoryEntry::ThreadOpened { by, .. }
             | HistoryEntry::ThreadClosed { by, .. }
+            | HistoryEntry::ThreadDelegated { by, .. }
             | HistoryEntry::GivenToRead { by, .. }
             | HistoryEntry::CommandRequested { by, .. }
             | HistoryEntry::RetryRequested { by, .. }
@@ -943,6 +965,7 @@ impl HistoryEntry {
             | HistoryEntry::HistoryShared { .. }
             | HistoryEntry::ThreadOpened { .. }
             | HistoryEntry::ThreadClosed { .. }
+            | HistoryEntry::ThreadDelegated { .. }
             | HistoryEntry::CommandFailed { .. }
             | HistoryEntry::RetryAccepted { .. }
             | HistoryEntry::RetryRefused { .. }
@@ -980,19 +1003,30 @@ mod tests {
     use crate::user::UserId;
     use std::collections::BTreeSet;
 
-    /// Issue 557: a thread opened or closed is of the whole channel, an item of its history told to
-    /// its users - not to its agents, which take no note of it - and delivered again as it was.
+    /// Issues 557, 621: a thread opened, closed or delegated is of the whole channel, an item of
+    /// its history told to its users - not to its agents, which take no note of it - and delivered
+    /// again as it was.
     #[test]
-    fn a_thread_opened_or_closed_is_the_whole_channels_and_told_to_its_users() {
+    fn a_thread_opened_closed_or_delegated_is_the_whole_channels_and_told_to_its_users() {
         let thread = ThreadId::new();
         let by = ActorId::System;
         let at = Utc::now();
         let origin = ThreadOrigin { thread: ThreadId::new(), message: id(1) };
         let by_name = "system".to_string();
+        let recipient = ActorId::Agent(AgentId::new());
+        let recipient_name = "helper".to_string();
         let opened =
             HistoryEntry::ThreadOpened { thread, origin, by, by_name: by_name.clone(), at };
-        let closed = HistoryEntry::ThreadClosed { thread, by, by_name, at };
-        for entry in [opened, closed] {
+        let closed = HistoryEntry::ThreadClosed { thread, by, by_name: by_name.clone(), at };
+        let delegated = HistoryEntry::ThreadDelegated {
+            thread,
+            recipient,
+            recipient_name: recipient_name.clone(),
+            by,
+            by_name,
+            at,
+        };
+        for entry in [opened, closed, delegated.clone()] {
             assert!(!entry.is_of_thread(), "of the whole channel: {entry:?}");
             assert!(entry.is_item(), "an item: {entry:?}");
             assert_eq!(entry.recipients(), Recipients::participants(false), "the users: {entry:?}");
@@ -1003,6 +1037,14 @@ mod tests {
                 opened.event(),
                 Some(ActorEvent::ThreadOpened { thread: t, origin: o })
                     if t == thread && o == origin
+            ),
+            "delivered again as it was"
+        );
+        assert!(
+            matches!(
+                delegated.event(),
+                Some(ActorEvent::ThreadDelegated { thread: t, recipient: r, recipient_name: n })
+                    if t == thread && r == recipient && n == recipient_name
             ),
             "delivered again as it was"
         );

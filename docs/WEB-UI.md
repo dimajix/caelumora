@@ -400,8 +400,9 @@ A channel that does not run, its components unreadable, says so and why above th
     user. Left out of the chat alone: the participants, what calls used and the workspace follow
     every thread. The unread count and the chat of a reader who takes no part follow what is
     announced as said, as far as the view of the line shows it (`isSaidInLine`). That a thread was
-    opened or closed is a line of its own ("@lead has opened a thread"); what comes back from a
-    thread to read stands where it came, under "Given back to read from a thread:".
+    opened, closed or delegated is a line of its own ("@lead has opened a thread", "@lead has
+    delegated a thread to @helper"); what comes back from a thread to read stands where it came,
+    under "Given back to read from a thread:".
 *   **A thread's pane** (issue 595). A thread is marked at the message it hangs at - one started
     by `/subagent` at none shown, since it hangs at what its agent was given (issue 596) -, and
     listed in the channel's panel: whose sub-agent's it is, who takes part, whether someone
@@ -415,9 +416,10 @@ A channel that does not run, its components unreadable, says so and why above th
     is open - a sub-agent's is closed, and its pane says whom to tell instead. The stop button of
     the pane stops that thread alone (`…/threads/{tid}/cancel`), that of the line the whole
     channel. Who takes part and where an agent answers are kept up by the stream (`StateChanged`
-    in the turn's thread, the channel fetched again as a thread opens or someone joins or leaves
-    one); a thread closed closes its pane. Each thread is read on its own: its mark tells how many
-    messages of others came there since the user last read it, and whether one addresses them -
+    in the turn's thread, the channel fetched again as a thread opens or is delegated or someone
+    joins or leaves one); a thread closed closes its pane. Each thread is read on its own: its
+    mark tells how many messages of others came there since the user last read it, and whether
+    one addresses them -
     from the snapshot, counted on from the stream (`withChannelEvent`) -, and its pane marks it
     read as the line marks the channel (`…/threads/{tid}/read`), with a line where its new
     messages began as it was opened. The sidebar counts the line alone.

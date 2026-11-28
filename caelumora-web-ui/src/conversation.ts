@@ -13,6 +13,7 @@ import {
   chatMessages,
   commandFailedNotice,
   commandNotice,
+  delegationNotice,
   eventRefusedNotice,
   eventRejectedNotice,
   givenBack,
@@ -363,6 +364,10 @@ export function withEvent(conversation: Conversation, envelope: Envelope): Conve
     const change = event.ThreadOpened ? 'opened' : 'closed';
     const thread = (event.ThreadOpened ?? event.ThreadClosed)!.thread;
     return chat(prev => once(prev, threadNotice(change, thread, sender, envelope.context.sender_name, at)));
+  }
+  if (event.ThreadDelegated) {
+    const {thread, recipient_name} = event.ThreadDelegated;
+    return chat(prev => once(prev, delegationNotice(thread, recipient_name, sender, envelope.context.sender_name, at)));
   }
   if (event.ChainCutOff) {
     const {max_agent_hops, not_asked} = event.ChainCutOff;

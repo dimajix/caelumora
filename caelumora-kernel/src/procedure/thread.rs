@@ -360,6 +360,52 @@ mod tests {
         assert_eq!(answer.addressees, [other], "who takes part in the thread, not alice or bob");
     }
 
+    /// Issue 621: a delegation is announced once, in the giver's name, before the brief its
+    /// delegate gives - not again for a further brief into the thread.
+    #[tokio::test]
+    async fn a_delegation_is_announced_once_before_its_first_brief() {
+        let answering = ScriptedAgents(Script::Answers("found it".to_string()));
+        let world = World::with(&[], &[&answering], |_| {}).await;
+        let personality = world.personality("helper", Some(world.alice), &[]).await;
+        let helper = ActorId::Agent(world.agent("helper", world.alice, &personality).await);
+        let alice = World::as_user(world.alice);
+        let hers = ActorId::User(world.alice);
+        let session = world.session_of(&[], &[], &[]).await;
+        let main = Arc::clone(&session.channels()[0]);
+        let spec = ThreadSpec {
+            circle: Circle::Closed,
+            founders: vec![helper],
+            ..ThreadSpec::new(at_the_line(&main, world.alice).await)
+        };
+        let thread = session.open_thread(&alice, main.id(), spec).await.expect("opened");
+
+        let given_to = |to: ActorId| {
+            move |e: &HistoryEntry| {
+                matches!(
+                    e,
+                    HistoryEntry::GivenToRead { recipient, .. } if *recipient == to
+                )
+            }
+        };
+        main.delegate(&alice, thread, helper, "look it up".to_string()).await.expect("delegated");
+        main.history_once(|entries| entries.iter().any(given_to(hers))).await;
+        main.delegate(&alice, thread, helper, "and this".to_string()).await.expect("again");
+        let answered =
+            |entries: &[HistoryEntry]| entries.iter().filter(|e| given_to(hers)(e)).count();
+        let entries = main.history_once(|entries| answered(entries) == 2).await;
+        let delegated = |e: &HistoryEntry| match e {
+            HistoryEntry::ThreadDelegated { thread, recipient, recipient_name, by, .. } => {
+                Some((*thread, *recipient, recipient_name.clone(), *by))
+            }
+            _ => None,
+        };
+        let announced: Vec<_> = entries.iter().filter_map(delegated).collect();
+        assert_eq!(announced, [(thread, helper, "helper".to_string(), hers)], "once, by alice");
+        let at = entries.iter().position(|e| delegated(e).is_some()).expect("found above");
+        let brief = entries.iter().position(given_to(helper)).expect("a brief given to the helper");
+        assert!(at < brief, "announced before the brief");
+    }
+
     /// Issue 598: a thread that owns the agents it is founded with is closed with them - each let
     /// go from the session, deleted, and the thread closed last -, one let go already too; closing
     /// it again finds it closed and fails in nothing; one of a session that does not run starts it

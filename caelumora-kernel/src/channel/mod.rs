@@ -337,10 +337,11 @@ enum ActorChange {
     /// since closing it was asked (issue 602): `run` answers all the same, and whoever asked finds
     /// it open.
     Close(ThreadId, SecurityContext),
-    /// What is delegated into the thread (issue 557): `run` records its briefs behind those of the
-    /// thread's delegation, starting the delegation with it if the thread has none, and hands them
-    /// to the thread's delegate - starting it if it does not run.
-    Delegate(ThreadId, Delegation),
+    /// What is delegated into the thread (issue 557), on whose behalf: `run` records its briefs
+    /// behind those of the thread's delegation, starting the delegation with it if the thread has
+    /// none - announced in their caller's name (`ThreadDelegated`, issue 621) -, and hands them to
+    /// the thread's delegate - starting it if it does not run.
+    Delegate(ThreadId, Delegation, SecurityContext),
     /// Every actor of the channel told to end, as the channel stops or is deleted
     /// (`ChannelLoop::end_actors`): `run` answers once their tasks have ended - what they sent
     /// until then routed - or were aborted after `STOP_GRACE` (issue 593). Nobody is taken out of

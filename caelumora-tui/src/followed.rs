@@ -346,21 +346,6 @@ impl Followed {
             .collect();
     }
 
-    /// Whether `envelope` changes the threads open as they were read last (issue 615): a thread
-    /// opened or closed, or the first brief its delegate gives in a thread - sent by the delegate
-    /// of that thread -, which tells that it was delegated, as nothing else does.
-    fn changes_threads(&self, envelope: &Envelope) -> bool {
-        let thread = envelope.context.thread_id;
-        match envelope.event {
-            ActorEvent::ThreadOpened { .. } | ActorEvent::ThreadClosed { .. } => true,
-            ActorEvent::GivenToRead { .. } => {
-                envelope.context.sender_id == ActorId::Delegate(thread)
-                    && !self.threads.iter().any(|t| t.id == thread && t.delegated_to.is_some())
-            }
-            _ => false,
-        }
-    }
-
     /// What tells each thread open in `/thread list` (issue 595), in their order: its title, who
     /// takes part in it now, and the beginning of the message it hangs at; nothing more than its
     /// title where the channel cannot be read.
@@ -550,7 +535,7 @@ impl Followed {
                 printed.push(self.back_to_the_line());
             }
         }
-        if self.changes_threads(envelope) {
+        if changes_threads(&envelope.event) {
             self.read_threads().await;
         }
         self.keep_under_way(envelope);
@@ -1052,9 +1037,23 @@ fn shown(envelope: &Envelope) -> Vec<Printed> {
         // A thread of the channel (issue 557): what is said in it is left out of the line.
         ActorEvent::ThreadOpened { .. } => plain(format!("{sender} opened a thread")),
         ActorEvent::ThreadClosed { .. } => plain(format!("{sender} closed a thread")),
+        ActorEvent::ThreadDelegated { recipient_name, .. } => {
+            plain(format!("{sender} delegated a thread to {recipient_name}"))
+        }
         _ => None,
     };
     printed.into_iter().collect()
+}
+
+/// Whether `event` changes the threads open as they were read last (issue 615): a thread opened,
+/// closed or delegated (issue 621).
+fn changes_threads(event: &ActorEvent) -> bool {
+    matches!(
+        event,
+        ActorEvent::ThreadOpened { .. }
+            | ActorEvent::ThreadClosed { .. }
+            | ActorEvent::ThreadDelegated { .. }
+    )
 }
 
 /// What tells that `given`, printed of a message, came back from a thread to read (issue 557):
@@ -1468,6 +1467,11 @@ mod tests {
         let printed = lines(&followed.take_in(&from(&channel, agent, opened)).await);
         assert_eq!(printed, [format!("{agent} opened a thread")]);
         let recipient = ActorId::Agent(AgentId::new());
+        let recipient_name = "helper".to_string();
+        let delegated =
+            ActorEvent::ThreadDelegated { thread: thread_id, recipient, recipient_name };
+        let printed = lines(&followed.take_in(&from(&channel, agent, delegated)).await);
+        assert_eq!(printed, [format!("{agent} delegated a thread to helper")], "issue 621");
         let given = ActorEvent::GivenToRead { recipient, message: message(agent, "found it") };
         let delegate = ActorId::Delegate(thread_id);
         assert_eq!(

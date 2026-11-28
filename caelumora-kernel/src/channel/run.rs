@@ -300,8 +300,8 @@ impl ChannelLoop {
                 let _ = carried_out.send(());
             }
             // Answered only if the brief was taken (issue 598): the delegating caller asks why not.
-            ActorChange::Delegate(thread, delegation) => {
-                if self.hand_to_delegate(thread, delegation).await {
+            ActorChange::Delegate(thread, delegation, by) => {
+                if self.hand_to_delegate(thread, delegation, by, running).await {
                     let _ = carried_out.send(());
                 }
             }
@@ -513,10 +513,10 @@ impl ChannelLoop {
 
     /// Announces `event` in the channel in the name of `by`'s caller, in the thread `thread`: a
     /// change of who takes part (issue 408) in a thread the participant takes part in (issues 557,
-    /// 602) - which makes its attendance there -, a thread opened or closed in the line. The
-    /// channel's own word, which enters it without `admission` - that lets no actor say it -, is
-    /// recorded in its history and told to whom it goes.
-    async fn announce(
+    /// 602) - which makes its attendance there -, a thread opened, closed or delegated (issue 621)
+    /// in the line. The channel's own word, which enters it without `admission` - that lets no
+    /// actor say it -, is recorded in its history and told to whom it goes.
+    pub(super) async fn announce(
         &self,
         event: ActorEvent,
         by: SecurityContext,
@@ -1858,7 +1858,7 @@ mod tests {
                 &actors,
             )
             .await;
-        // Nor a thread opened or closed (issue 557).
+        // Nor a thread opened, closed (issue 557) or delegated (issue 621).
         let line = ThreadId::line(channel.id);
         let origin = ThreadOrigin { thread: line, message: MessageId::new() };
         let thread = ThreadId::new();
@@ -1868,6 +1868,9 @@ mod tests {
         channel
             .process_envelope(from_her(ActorEvent::ThreadClosed { thread: line }), &actors)
             .await;
+        let recipient_name = "her".to_string();
+        let delegated = ActorEvent::ThreadDelegated { thread, recipient: her, recipient_name };
+        channel.process_envelope(from_her(delegated), &actors).await;
 
         let recorded = channel.history_entries().await;
         assert!(
@@ -1875,6 +1878,7 @@ mod tests {
                 recorded.as_slice(),
                 [
                     HistoryEntry::ParticipantJoined { .. },
+                    HistoryEntry::EventRejected { .. },
                     HistoryEntry::EventRejected { .. },
                     HistoryEntry::EventRejected { .. },
                     HistoryEntry::EventRejected { .. },
@@ -1905,7 +1909,8 @@ mod tests {
                 ("ParticipantJoined".to_string(), Rejection::Invalid),
                 ("ParticipantLeft".to_string(), Rejection::Invalid),
                 ("ThreadOpened".to_string(), Rejection::Invalid),
-                ("ThreadClosed".to_string(), Rejection::Invalid)
+                ("ThreadClosed".to_string(), Rejection::Invalid),
+                ("ThreadDelegated".to_string(), Rejection::Invalid)
             ],
             "and she is told so"
         );
@@ -2830,7 +2835,8 @@ mod tests {
             briefs,
             word: Word::NotDue,
         };
-        let delegated = channel.request(ActorChange::Delegate(thread, delegation));
+        let delegating = ActorChange::Delegate(thread, delegation, system.clone());
+        let delegated = channel.request(delegating);
         let mut running = HashMap::new();
         carry_out_requests(&channel, &mut running, &event_tx, &mut join_set).await;
         assert!(left.carried_out().await, "a leave without an actor, announced at once");

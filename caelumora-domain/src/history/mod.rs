@@ -204,6 +204,7 @@ impl Chain<Recorded> {
             | HistoryEntry::HistoryShared { .. }
             | HistoryEntry::ThreadOpened { .. }
             | HistoryEntry::ThreadClosed { .. }
+            | HistoryEntry::ThreadDelegated { .. }
             | HistoryEntry::CommandFailed { .. }
             | HistoryEntry::RetryAccepted { .. }
             | HistoryEntry::RetryRefused { .. }

@@ -79,23 +79,26 @@ impl ThreadState {
             .is_none_or(|held| (held.giver, held.recipient) == (giver, recipient))
     }
 
-    /// Takes `delegation` in: its briefs behind those of the delegation held - its giver's word on
-    /// what came of the last one given so (issue 598) -, or as its delegation if it has none.
-    /// `false`, and nothing taken, if it is delegated otherwise (`delegates_alike`), or its
-    /// delegation was let go.
-    pub fn delegate(&mut self, delegation: Delegation) -> bool {
+    /// Takes `delegation` in: as its delegation if it has none (`Delegated::Begun`), or its briefs
+    /// behind those of the delegation held (`Delegated::Queued`) - its giver's word on what came of
+    /// the last one given so (issue 598). Nothing is taken (`Delegated::Refused`) if it is
+    /// delegated otherwise (`delegates_alike`), or its delegation was let go.
+    pub fn delegate(&mut self, delegation: Delegation) -> Delegated {
         if !self.delegates_alike(delegation.giver, delegation.recipient) {
-            return false;
+            return Delegated::Refused;
         }
         match &mut self.delegation {
-            Some(held) if held.is_let_go() => return false,
+            Some(held) if held.is_let_go() => Delegated::Refused,
             Some(held) => {
                 held.briefs.extend(delegation.briefs);
                 held.word = Word::NotDue;
+                Delegated::Queued
             }
-            None => self.delegation = Some(delegation),
+            None => {
+                self.delegation = Some(delegation);
+                Delegated::Begun
+            }
         }
-        true
     }
 
     /// Whether its delegation is to an agent it owns (issue 598, `Opening::owned`): one its giver's
@@ -122,6 +125,17 @@ pub struct Delegation {
     pub briefs: VecDeque<Brief>,
     /// Its giver's word on what came of the last brief (issue 598).
     pub word: Word,
+}
+
+/// What a thread took of a delegation (`ThreadState::delegate`, issue 621).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Delegated {
+    /// It began the thread's delegation: to whom the thread is delegated is fixed from here on.
+    Begun,
+    /// Its briefs wait behind those of the delegation the thread holds.
+    Queued,
+    /// Nothing: the thread is delegated otherwise, or its delegation was let go.
+    Refused,
 }
 
 /// A giver's word on what came of its delegation's last brief (issue 598): due once it is given
@@ -352,13 +366,15 @@ mod tests {
             word: Word::NotDue,
         };
         let mut thread = ThreadState { opening: None, closed: false, delegation: None };
-        assert!(thread.delegate(briefed(giver, recipient)), "the first");
-        assert!(
+        assert_eq!(thread.delegate(briefed(giver, recipient)), Delegated::Begun, "the first");
+        assert_eq!(
             thread.delegate(briefed(giver, recipient)),
+            Delegated::Queued,
             "the same giver, to the same recipient"
         );
         let other = ActorId::User(UserId::new());
-        assert!(!thread.delegate(briefed(other, recipient)), "not another giver");
+        let refused = thread.delegate(briefed(other, recipient));
+        assert_eq!(refused, Delegated::Refused, "not another giver");
         assert!(!thread.delegates_alike(giver, other), "nor to another recipient");
         assert_eq!(thread.delegation.map(|held| held.briefs.len()), Some(2), "behind each other");
     }
@@ -408,14 +424,16 @@ mod tests {
         assert!(delegation.follow_turn_end(giver), "its giver's turn after, without a word");
         assert!(delegation.is_let_go(), "let go");
         let mut thread = ThreadState { opening: None, closed: false, delegation: Some(delegation) };
-        assert!(!thread.delegate(delegated(1)), "let go, it takes no brief");
+        let refused = thread.delegate(delegated(1));
+        assert_eq!(refused, Delegated::Refused, "let go, it takes no brief");
 
         let mut asked = delegated(1);
         let back = answer();
         asked.follow(giver, &back, at(4));
         asked.follow_read(giver, back.id);
         let mut thread = ThreadState { opening: None, closed: false, delegation: Some(asked) };
-        assert!(thread.delegate(delegated(1)), "a brief before the turn's end: its word");
+        let queued = thread.delegate(delegated(1));
+        assert_eq!(queued, Delegated::Queued, "a brief before the turn's end: its word");
         let held = thread.delegation.as_mut().expect("delegated");
         assert_eq!(held.word, Word::NotDue, "no word due any more");
         assert!(!held.follow_turn_end(giver), "and its turn's end lets nothing go");

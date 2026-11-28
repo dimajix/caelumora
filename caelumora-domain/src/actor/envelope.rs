@@ -385,6 +385,16 @@ impl Envelope {
                 by_name: self.context.sender_name.clone(),
                 at,
             },
+            ActorEvent::ThreadDelegated { thread, recipient, recipient_name } => {
+                HistoryEntry::ThreadDelegated {
+                    thread: *thread,
+                    recipient: *recipient,
+                    recipient_name: recipient_name.clone(),
+                    by: actor,
+                    by_name: self.context.sender_name.clone(),
+                    at,
+                }
+            }
             ActorEvent::MessageModified(modified) => {
                 HistoryEntry::Modified { message: modified.clone() }
             }
@@ -696,6 +706,12 @@ impl Envelope {
                 format!(
                     "ThreadClosed(sender_id={}, sender_name={}, thread={})",
                     ctx.sender_id, ctx.sender_name, thread
+                )
+            }
+            ActorEvent::ThreadDelegated { thread, recipient, .. } => {
+                format!(
+                    "ThreadDelegated(sender_id={}, sender_name={}, thread={}, recipient={})",
+                    ctx.sender_id, ctx.sender_name, thread, recipient
                 )
             }
             ActorEvent::GivenToRead { recipient, message } => {

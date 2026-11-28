@@ -4,7 +4,7 @@
 import {describe, expect, it} from 'vitest';
 import type {Message, ToolCall, ToolPresentation, ToolResult, ToolResultStatus} from './types';
 import {isSaidInLine, isShownInLine, isShownInThread, mergeToolResults, withoutQuietCalls} from './messages';
-import {AGENT, CHANNEL, ME, THREAD, envelope, message} from './testing';
+import {AGENT, CHANNEL, ME, OTHER_AGENT, THREAD, envelope, message} from './testing';
 
 describe('isShownInLine', () => {
   it('shows what happens in the line', () => {
@@ -25,6 +25,8 @@ describe('isShownInLine', () => {
     expect(isShownInLine(envelope(asked, AGENT, THREAD), ME)).toBe(true);
     const opened = {ThreadOpened: {thread: THREAD, origin: {thread: CHANNEL, message: 'm1'}}};
     expect(isShownInLine(envelope(opened, AGENT, THREAD), ME)).toBe(true);
+    const delegated = {ThreadDelegated: {thread: THREAD, recipient: OTHER_AGENT, recipient_name: 'helper'}};
+    expect(isShownInThread(envelope(delegated), THREAD)).toBe(true);
   });
 });
 

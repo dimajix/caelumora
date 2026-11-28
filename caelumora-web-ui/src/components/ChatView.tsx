@@ -690,8 +690,9 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
       } else if (actorEvent.ActivityFinished) {
         // The context may have shrunk: what the agent uses is read again.
         readUsage();
-      } else if (actorEvent.ThreadOpened) {
-        // A thread opened (issue 595): how, and who took part in it, the channel says.
+      } else if (actorEvent.ThreadOpened || actorEvent.ThreadDelegated) {
+        // A thread opened (issue 595) or delegated (issue 621): how, who takes part in it and to
+        // whom it was delegated, the channel says.
         refetch();
       } else if (actorEvent.ThreadClosed) {
         // Nothing more is said in it: its pane closes.

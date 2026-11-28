@@ -183,8 +183,8 @@ pub struct ChannelResponse {
     pub unread: Option<UnreadResponse>,
     /// Its threads that are open, its line not among them (issue 595): given by the snapshot of
     /// the channel's stream and where it is asked for alone, not where channels are listed, and
-    /// none in a channel that does not run. Kept up on the stream by `ThreadOpened` and
-    /// `ThreadClosed`.
+    /// none in a channel that does not run. Kept up on the stream by `ThreadOpened`,
+    /// `ThreadDelegated` (issue 621) and `ThreadClosed`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub threads: Vec<ThreadResponse>,
     /// What waits in it for the requesting user (issue 594), where channels are listed and where

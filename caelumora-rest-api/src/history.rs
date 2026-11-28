@@ -20,10 +20,11 @@ use serde::{Deserialize, Serialize};
 /// `{"said": …}`, `{"plan_step_started": {…}}`, `{"turn_finished": {…}}`, `{"turn_given_up": {…}}`,
 /// `{"command_executed": {…}}`, `{"compacted": {…}}`, `{"withdrawn": {…}}`,
 /// `{"participant_joined": {…}}`, `{"participant_left": {…}}`, `{"given_to_read": {…}}`,
-/// `{"thread_opened": {…}}`, `{"thread_closed": {…}}`, and the notices a reader was given
-/// (issue 417): `{"command_failed": {…}}`, `{"retry_accepted": {…}}`, `{"retry_refused": {…}}`,
-/// `{"chain_cut_off": {…}}`, `{"responder_undecided": {…}}`, `{"not_drawn_in": {…}}`,
-/// `{"event_rejected": {…}}`, `{"event_refused": {…}}`, `{"response_requested": {…}}`.
+/// `{"thread_opened": {…}}`, `{"thread_closed": {…}}`, `{"thread_delegated": {…}}`, and the
+/// notices a reader was given (issue 417): `{"command_failed": {…}}`, `{"retry_accepted": {…}}`,
+/// `{"retry_refused": {…}}`, `{"chain_cut_off": {…}}`, `{"responder_undecided": {…}}`,
+/// `{"not_drawn_in": {…}}`, `{"event_rejected": {…}}`, `{"event_refused": {…}}`,
+/// `{"response_requested": {…}}`.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HistoryItemResponse<M> {
@@ -121,6 +122,16 @@ pub enum HistoryItemResponse<M> {
     /// The thread `thread` was closed by `by`, called `by_name` then (issue 557).
     ThreadClosed {
         thread: ThreadId,
+        by: ActorId,
+        by_name: String,
+        at: DateTime<Utc>,
+    },
+    /// The thread `thread` was delegated to `recipient`, called `recipient_name` then, by `by`,
+    /// its giver, called `by_name` then (issue 621).
+    ThreadDelegated {
+        thread: ThreadId,
+        recipient: ActorId,
+        recipient_name: String,
         by: ActorId,
         by_name: String,
         at: DateTime<Utc>,
@@ -266,7 +277,8 @@ impl<M> HistoryItemResponse<M> {
             | HistoryEntry::ParticipantLeft { .. }
             | HistoryEntry::GivenToRead { .. }
             | HistoryEntry::ThreadOpened { .. }
-            | HistoryEntry::ThreadClosed { .. }) => Self::told(told, said),
+            | HistoryEntry::ThreadClosed { .. }
+            | HistoryEntry::ThreadDelegated { .. }) => Self::told(told, said),
             HistoryEntry::CommandFailed { turn_id, actor, command, reason, to, at } => {
                 Some(Self::CommandFailed { turn_id, actor, command, reason, to, at })
             }
@@ -315,7 +327,7 @@ impl<M> HistoryItemResponse<M> {
 
     /// The item of `entry`, one the channel tells of who took part and what was given to read in
     /// it (`of`): who joined or left (issue 408), what a thread's delegate gave to read, a thread
-    /// opened or closed (issue 557); its message given as `said` makes it.
+    /// opened or closed (issue 557) or delegated (issue 621); its message given as `said` makes it.
     fn told(entry: HistoryEntry, said: impl FnOnce(Message) -> M) -> Option<Self> {
         match entry {
             HistoryEntry::ParticipantJoined { participant, name, by, by_name, at, .. } => {
@@ -333,6 +345,14 @@ impl<M> HistoryItemResponse<M> {
             HistoryEntry::ThreadClosed { thread, by, by_name, at } => {
                 Some(Self::ThreadClosed { thread, by, by_name, at })
             }
+            HistoryEntry::ThreadDelegated {
+                thread,
+                recipient,
+                recipient_name,
+                by,
+                by_name,
+                at,
+            } => Some(Self::ThreadDelegated { thread, recipient, recipient_name, by, by_name, at }),
             // `of` hands the entries above alone.
             _ => None,
         }
@@ -445,10 +465,10 @@ mod tests {
         );
     }
 
-    /// Issue 557: what came back from a thread and which threads were opened and closed are items,
-    /// named by their kind.
+    /// Issue 557: what came back from a thread and which threads were opened, closed and
+    /// delegated (issue 621) are items, named by their kind.
     #[test]
-    fn what_came_back_from_a_thread_and_its_opening_and_closing_are_items() {
+    fn what_came_back_from_a_thread_and_its_opening_closing_and_delegation_are_items() {
         let thread = ThreadId::new();
         let by = ActorId::Delegate(ThreadId::new());
         let at = Utc::now();
@@ -467,9 +487,13 @@ mod tests {
             HistoryEntry::ThreadOpened { thread, origin, by, by_name: by_name.clone(), at };
         assert_eq!(kind_of(opened), "thread_opened");
         assert_eq!(
-            kind_of(HistoryEntry::ThreadClosed { thread, by, by_name, at }),
+            kind_of(HistoryEntry::ThreadClosed { thread, by, by_name: by_name.clone(), at }),
             "thread_closed"
         );
+        let recipient_name = "helper".to_string();
+        let delegated =
+            HistoryEntry::ThreadDelegated { thread, recipient, recipient_name, by, by_name, at };
+        assert_eq!(kind_of(delegated), "thread_delegated");
         // Issue 602: whom a message mentioned by name but its thread did not draw in.
         let mentioned = vec![ActorId::default()];
         let not_drawn_in = HistoryEntry::NotDrawnIn { message: MessageId::new(), mentioned, at };

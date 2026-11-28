@@ -1,6 +1,6 @@
 # 621 — A delegation is announced to nobody
 
-**Status:** open
+**Status:** done
 **Type:** feature
 **Priority:** low
 **Area:** Sessions and channels
@@ -63,3 +63,16 @@ learn when to read:
 
 - **2026-11-27** — Opened from the review of issue 615, step 1: the terminal infers a delegation
   from the delegate's first brief, the web UI does not learn it until it fetches the channel again.
+- **2026-11-28** — Decided: an event of its own. `ActorEvent::ThreadDelegated { thread,
+  recipient, recipient_name }`, with `HistoryEntry::ThreadDelegated` and its REST item
+  `thread_delegated`, is announced by `run` in the line, in the giver's name, once for each
+  thread - as its first brief is taken (`hand_to_delegate`), before its delegate gives it; a
+  further brief announces nothing, since to whom a thread is delegated does not change
+  (`ThreadState::delegates_alike`). Whether a brief began the delegation is answered by
+  `ThreadState::delegate` itself (`Delegated`: begun, queued or refused), not worked out again by
+  the kernel. Both frontends follow one rule: they read the threads anew at
+  `ThreadOpened`, `ThreadDelegated` and `ThreadClosed` - the terminal no longer infers the
+  delegation from the delegate's first brief, the web UI fetches the channel at a delegation as
+  at an opening -, and both tell it in the line. Who leaves a thread is left as it was: the
+  snapshot keeps naming the recipient after it left, and only the terminal loses its name, where
+  it reads the threads anew without the recipient among the participants.
