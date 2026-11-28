@@ -9,7 +9,8 @@ use caelumora_domain::command::{
 };
 use caelumora_domain::value::command_name::CommandName;
 
-const CANCEL_COMMAND_NAME: &str = "agent cancel";
+/// The name of `/agent cancel`, by which a frontend issues it for a key of its own (issue 627).
+pub const CANCEL_COMMAND_NAME: &str = "agent cancel";
 
 /// `/agent cancel [agent]`: ends the turns of the agents of the channel - of the thread it is
 /// issued in, where that is not the line -, or the turn of one of them, leaving them in the

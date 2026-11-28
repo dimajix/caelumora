@@ -133,7 +133,10 @@ and those the terminal carries out itself: `/session list`, `/session new`, `/se
 `/session delete` reach the sessions of the directory while the program runs, `/exit` ends it. A
 line beginning with `!` runs the rest of it as a shell command in the directory (issue 587), as
 `/workspace run` does: once it ended, the command with its output goes into the channel as the
-user's, for the agents to see; Ctrl-C ends it before, and `!!` begins a message with `!`.
+user's, for the agents to see; Ctrl-C ends it before, and `!!` begins a message with `!`. Ctrl-C
+ends, press by press, the turns under way in the thread followed (as `/cancel` does), then the line
+typed, and ends the program only at the press after a warning; in `full`, Esc ends the turns too,
+where nothing is asked (issue 627).
 Tab completes what is typed (issue 579): a command by its name or short form - the channel's, its
 agents', the terminal's -, after an agent's command the agent, after a command its argument where
 it names someone, a channel, a personality, a command, a session or a template, and a handle after

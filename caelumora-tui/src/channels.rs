@@ -124,8 +124,7 @@ impl Channels {
         for followed in &self.followed {
             let talked_in = self.talked_in == Some(followed.channel_id());
             if talked_in {
-                let here = followed.under_way().iter().filter(|a| a.thread == followed.thread());
-                activity.here = here.cloned().collect();
+                activity.here = followed.under_way_here().cloned().collect();
                 activity.threads = followed.thread_places();
             }
             activity.channels.push(followed.place(talked_in));

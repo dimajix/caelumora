@@ -1,6 +1,6 @@
 # 627 — No key of the terminal ends an agent's turn
 
-**Status:** open
+**Status:** done
 **Type:** feature
 **Priority:** medium
 **Area:** User interaction
@@ -104,3 +104,25 @@ prints what it answers and ends the program at stage 4.
 - **2026-11-28** — Opened after `/cancel` (issue 611) turned out too slow to type to stop an agent
   at once, while Ctrl+C ends the terminal and Esc does nothing to a turn. The maintainer asked for
   Ctrl+C as a sequence of stages and for Esc to end the turn, as in Claude Code.
+- **2026-11-28** — Done by options 1 and 2, as the maintainer decided, with two differences the code
+  called for and the maintainer agreed to before it was built. "A second press in a row" is one with
+  no key pressed and nothing pasted since the press before, with no time limit: each press of a
+  series goes on after the stage the one before reached (`Stage`, `Talk::interrupt`), so that no
+  stage is reached twice in a row and a cancel refused, or an answer still shown as under way,
+  cannot hold the user from the end; the full screen tells whether a press is in a row
+  (`Typed::Interrupted { in_a_row }`), any other input ends the series. And the line-by-line screen
+  has no stage for the line typed: `rustyline` drops the line itself as Ctrl-C is pressed, so that
+  it tells no line typed, and nothing of the keys before. Both keys issue `/agent cancel` - its name
+  now exported by the kernel as `CANCEL_COMMAND_NAME`, as `RUN_COMMAND_NAME` is - only where an
+  answer is under way in the thread followed (`Followed::under_way_here`, which the status line's
+  answers are read by too), since the command issued without one is announced all the same and keeps
+  the channel quiet. Esc is taken by `Window::take_key` only where nothing is asked, shown or put
+  aside, also with a line typed, and where no candidates of a completion are shown, which it puts
+  away first; the line clearing of the full screen keeps it among the lines typed before, so that Up
+  brings it back. The tests of the talk hold the stages against an agent that hangs in its turn, the
+  turn ended, and that nothing is issued where no answer is under way; those of the window, Esc with
+  and without something asked, a press in a row, and the line cleared and brought back.
+- **2026-11-28** — After trying it, the maintainer asked that the full screen tell what Esc does.
+  The rule above the line typed tells "Esc ends the turn" - "the turns", for several - while an
+  answer is under way in the thread followed and nothing is asked, as it tells "Esc shows it" of
+  what is put aside; the status line keeps the answers alone (issue 615, D2).

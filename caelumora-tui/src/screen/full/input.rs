@@ -155,7 +155,7 @@ impl InputLine {
 
     /// Ends the line typed: answers it, keeps it among those typed before unless it is empty or
     /// the last again, and begins a new one.
-    fn take(&mut self) -> String {
+    pub(super) fn take(&mut self) -> String {
         let line: String = self.chars.drain(..).collect();
         self.cursor = 0;
         self.browsing = None;
