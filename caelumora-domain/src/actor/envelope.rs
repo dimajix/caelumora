@@ -486,6 +486,14 @@ impl Envelope {
         self.event.clone().published().map(|event| Envelope { event, ..self.clone() })
     }
 
+    /// What whoever may read its sender's context is given of the envelope apart from everybody
+    /// (`ActorEvent::for_context_readers`, issue 628); `None` where they are given what everybody
+    /// is (`published`).
+    pub fn for_context_readers(&self) -> Option<Envelope> {
+        let event = self.event.for_context_readers()?;
+        Some(Envelope { event, ..self.clone() })
+    }
+
     /// Whether it was sent in the authority of `initiator` - of the chain they began
     /// (`EventContext::initiator_id`, issues 255, 435): what a turn in their authority hears and
     /// answers.
@@ -798,7 +806,7 @@ mod tests {
     use crate::approval::testing::make_approval_request;
     use crate::approval::ApproverId;
     use crate::channel::ThreadOrigin;
-    use crate::confidentiality::Classification;
+    use crate::confidentiality::{Classification, Visibility};
     use crate::history::{Audience, KeptItem, Recorded};
     use crate::message::testing::{id, make_message};
     use crate::message::{Message, MessageId, MessageRole};
@@ -809,6 +817,36 @@ mod tests {
     use crate::user::UserId;
     use crate::work::TurnId;
     use std::collections::{BTreeSet, HashSet};
+
+    /// Issue 628: of a piece of a message streaming whose reasoning is the owner's, whoever may
+    /// read its sender's context is given the piece with that reasoning; of anything else, of a
+    /// piece whose reasoning is published or of a complete message, nothing apart from everybody.
+    #[test]
+    fn whoever_may_read_the_senders_context_is_given_a_piece_with_its_reasoning() {
+        let helper = ActorId::Agent(AgentId::new());
+        let context = EventContext::new(SessionId::new(), ChannelId::new(), helper, "helper");
+        let piece = |reasoning_visibility| Message {
+            content: None,
+            reasoning: Some("weighing".to_string()),
+            reasoning_visibility,
+            ..make_message(MessageId::new())
+        };
+        let streaming =
+            |message| Envelope::new(context.clone(), ActorEvent::PartialMessageGenerated(message));
+        let owners = streaming(piece(Visibility::Owner));
+        assert!(owners.published().is_none(), "nothing for everybody");
+        let theirs = owners.for_context_readers().expect("its reasoning for them");
+        let ActorEvent::PartialMessageGenerated(given) = theirs.event else {
+            panic!("a piece: {theirs:?}")
+        };
+        assert_eq!(given.reasoning.as_deref(), Some("weighing"));
+        assert_eq!(theirs.context, context, "in the context it was sent in");
+
+        assert!(streaming(piece(Visibility::Channel)).for_context_readers().is_none());
+        let complete =
+            Envelope::new(context, ActorEvent::CompleteMessageGenerated(piece(Visibility::Owner)));
+        assert!(complete.for_context_readers().is_none(), "a complete message: issue 630");
+    }
 
     /// Issue 557: an event made for a channel happens in its line, and what follows it in the
     /// thread it happened in.

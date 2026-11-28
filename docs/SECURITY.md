@@ -493,11 +493,12 @@ asks what, in whose name and by which reason is mapped, check by check, in
     the service, which decides as its writer commits it, and asks a reclassification of its writer
     in the turn's context.
 5.  **Offering is not permitting.** The views, a snapshot's flags, the filters of lists, the
-    approver's choice of whom to wait for, the visible commands and the event bus ask to decide what
-    to show or whom to wait for, never to permit; the act asks again when it is done, and that is no
-    double. The form tells them apart: enforcing asks with `Enforcement::require` and
-    `ConfidentialityQuestions::require_*`, offering with `AccessQuestions::may_*` and
-    `ConfidentialityQuestions::may_*`.
+    approver's choice of whom to wait for, the visible commands, the event bus and the channel's
+    choice of whom it gives an agent's reasoning that is the owner's as it streams (issue 628) ask
+    to decide what to show or whom to wait for, never to permit; the act asks again when it is
+    done, and that is no double. The form tells them apart: enforcing asks with
+    `Enforcement::require` and `ConfidentialityQuestions::require_*`, offering with
+    `AccessQuestions::may_*` and `ConfidentialityQuestions::may_*`.
 
 Who enforces is who acts; one place decides (issue 593). What an object does itself it enforces
 itself, in the method that does it: a channel its `cancel`, opening and closing a thread,

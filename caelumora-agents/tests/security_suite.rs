@@ -501,6 +501,128 @@ async fn shown_of_a_call_of(visibility: ToolVisibility) -> (Option<String>, Mess
     (part.reasoning, called)
 }
 
+/// C3 (issue 628): reasoning that is the owner's streams through the
+/// channel to whoever may read the agent's context, and to nobody else:
+/// alice, helper's owner, is given it as it streams, marked as hers; bob,
+/// who takes part as well, is given nothing of it.
+#[tokio::test]
+async fn the_owners_reasoning_streams_to_whoever_may_read_the_agents_context_alone() {
+    use caelumora_domain::message::MessageRole;
+    let answer = Message {
+        role: MessageRole::Assistant,
+        content: Some("an answer".to_string()),
+        reasoning: Some("weighing".to_string()),
+        classification: Classification::PUBLIC,
+        ..make_message(MessageId::new())
+    };
+    let world = World::with(&[], &[&AgentsLibrary], |registry| {
+        register_scripted(registry, "answering", vec![answer])
+    })
+    .await;
+    let mut owners = Personality {
+        components: ComponentConfig {
+            component_nodes: vec![ComponentDescriptor::new("model", "answering")],
+        },
+        reasoning_visibility: Visibility::Owner,
+        ..world.personality("answering", None, &[]).await
+    };
+    world.kernel.entity_stores().personalities.update(&World::system(), &mut owners).await.unwrap();
+    let helper = world.agent("helper", world.alice, &owners).await;
+    let session = world.shared_session(&[helper], &[]).await;
+    let main = Arc::clone(&session.channels()[0]);
+    world.kernel.open_session(&World::as_user(world.bob), session.id()).await.expect("he opens it");
+    let mut hers = main.user_actor(world.alice).expect("she takes part").watch();
+    let mut his = main.user_actor(world.bob).expect("he takes part").watch();
+
+    main.user_actor(world.alice)
+        .expect("she takes part")
+        .send_message(None, Some("@helper hello".to_string()), None, Vec::new())
+        .await
+        .expect("sent");
+    let given_her = streamed_by(&mut hers, helper).await;
+    let reasoning: Vec<_> =
+        given_her.iter().map(|m| (m.reasoning.as_deref(), m.reasoning_visibility)).collect();
+    assert_eq!(reasoning, [(Some("weighing"), Visibility::Owner)], "alice, marked as hers");
+    let given_him = streamed_by(&mut his, helper).await;
+    assert!(given_him.is_empty(), "nothing for bob: {given_him:?}");
+    world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+}
+
+/// C4 (issue 628): who is given an agent's reasoning that is the owner's as
+/// it streams is asked of the policy anew in each of its turns, in each
+/// user's own name: alice, helper's owner, may read its context, bob may
+/// not - asked as its first answer streams, and again as its second does.
+#[tokio::test]
+async fn who_is_given_the_owners_reasoning_is_asked_anew_in_each_turn() {
+    use caelumora_domain::message::MessageRole;
+    let answer = |reasoning: &str| Message {
+        role: MessageRole::Assistant,
+        content: Some("an answer".to_string()),
+        reasoning: Some(reasoning.to_string()),
+        classification: Classification::PUBLIC,
+        ..make_message(MessageId::new())
+    };
+    let world = World::with(&[], &[&AgentsLibrary], |registry| {
+        register_scripted(registry, "answering", vec![answer("first"), answer("second")])
+    })
+    .await;
+    let mut owners = Personality {
+        components: ComponentConfig {
+            component_nodes: vec![ComponentDescriptor::new("model", "answering")],
+        },
+        reasoning_visibility: Visibility::Owner,
+        ..world.personality("answering", None, &[]).await
+    };
+    world.kernel.entity_stores().personalities.update(&World::system(), &mut owners).await.unwrap();
+    let helper = world.agent("helper", world.alice, &owners).await;
+    let session = world.shared_session(&[helper], &[]).await;
+    let main = Arc::clone(&session.channels()[0]);
+    world.kernel.open_session(&World::as_user(world.bob), session.id()).await.expect("he opens it");
+    let alice = main.user_actor(world.alice).expect("she takes part");
+    let mut hers = alice.watch();
+    let asked_for_context = |asked: Vec<String>| -> Vec<String> {
+        let mut asked: Vec<String> =
+            asked.into_iter().filter(|line| line.contains("ReadAgentContext")).collect();
+        asked.sort();
+        asked
+    };
+    let both =
+        checks(&["alice: ReadAgentContext(alice's) yes", "bob: ReadAgentContext(alice's) no"]);
+
+    for (said, reasoning) in [("@helper hello", "first"), ("@helper again", "second")] {
+        let (streamed, asked) = world
+            .asked(async {
+                alice.send_message(None, Some(said.to_string()), None, Vec::new()).await.unwrap();
+                streamed_by(&mut hers, helper).await
+            })
+            .await;
+        let given: Vec<Option<&str>> = streamed.iter().map(|m| m.reasoning.as_deref()).collect();
+        assert_eq!(given, [Some(reasoning)], "alice is given it");
+        assert_eq!(asked_for_context(asked), both, "asked as {said:?} is answered");
+    }
+    world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+}
+
+/// What `watch` is given of the next answer of `agent` as it streams, until it is complete.
+async fn streamed_by(watch: &mut ChannelWatch, agent: AgentId) -> Vec<Message> {
+    let mut pieces = Vec::new();
+    time::timeout(Duration::from_secs(5), async {
+        loop {
+            let envelope = watch.recv().await.expect("the channel runs");
+            if envelope.context.sender_id != ActorId::Agent(agent) {
+                continue;
+            }
+            match envelope.event {
+                ActorEvent::PartialMessageGenerated(piece) => pieces.push(piece),
+                ActorEvent::CompleteMessageGenerated(_) => break pieces,
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("the answer is complete")
+}
+
 /// A tool of which its agent's owner alone sees what its visibility says.
 #[derive(Debug)]
 struct Keeping {

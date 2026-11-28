@@ -1,6 +1,6 @@
 # 628 — Reasoning is held back for a tool that is not called
 
-**Status:** in progress
+**Status:** done
 **Type:** feature
 **Priority:** medium
 **Area:** Context and knowledge
@@ -143,3 +143,22 @@ Decided by the maintainer on 2026-11-28, step by step, each a commit of its own:
   reasoning as it streams.
 - **2026-11-28** — Decided by the maintainer: a result that is the owner's does not count for the
   second rule; reasoning after it is guarded as the answer text is.
+- **2026-11-28** — Step 2 cut by the maintainer: 2a, the pieces of an answer as they stream, here;
+  2b, the complete message and the history - `Reader`, the three stores and their condition, a
+  message of which nothing is published -, issue
+  [630](630-the-owners-reasoning-is-lost-once-the-message-is-complete.md).
+- **2026-11-28** — Step 2a done: `ChannelLoop::route_event` gives every user taking part who may
+  read the sender's context (`ChannelLoop::context_readers_of`) a piece of an answer streaming
+  with its reasoning that is the owner's (`ActorEvent::for_context_readers`,
+  `Message::published_with_reasoning`), in place of the piece as published (`deliveries`), and
+  also where nothing else of it is published, without a moderator, where the rule sends it. Unlike
+  *Plan*, the policy is asked neither as someone joins nor as every answer begins, but at the
+  first piece of a turn that streams such reasoning, and kept for the turn: asked as a user's
+  actor started, the question ran beside whatever the channel did then and showed in every check
+  of a session's making; asked at every answer, in every turn of every agent, also where nothing
+  of the owner's streams. A user who joins during a turn is given it from the next turn on, as a
+  right withdrawn holds from then; so is one let go and taken in again within a turn, who is not
+  asked again. Agreed by the maintainer. The security suite holds that alice, the owner, is given
+  it and bob is not, and that both are asked anew in each turn
+  (`the_owners_reasoning_streams_to_whoever_may_read_the_agents_context_alone`,
+  `who_is_given_the_owners_reasoning_is_asked_anew_in_each_turn`).
