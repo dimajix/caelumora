@@ -15,7 +15,8 @@ pub use history_access::{HistoryAccess, HistoryStart};
 pub use participant::{FormerParticipant, InternalActor, Participant};
 pub use state::{ChannelState, ChannelStateChange};
 pub use thread::{
-    Brief, BriefStage, Circle, Delegation, Opening, ThreadId, ThreadOrigin, ThreadState, Word,
+    Brief, BriefStage, Circle, Delegated, Delegation, Opening, ThreadId, ThreadOrigin, ThreadState,
+    Word,
 };
 
 use crate::actor::ActorId;

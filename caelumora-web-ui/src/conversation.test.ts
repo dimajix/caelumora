@@ -155,6 +155,17 @@ describe('pages of the history', () => {
     expect(reloaded.answers).toBe(answering.answers);
   });
 
+  it('tells of a thread delegated once, live and from the history alike (issue 621)', () => {
+    const delegated = {thread: THREAD, recipient: OTHER_AGENT, recipient_name: 'helper'};
+    const live = withEvent(NO_CONVERSATION, envelope({ThreadDelegated: delegated}));
+    expect(live.messages.map(m => m.content)).toEqual(['@agent has delegated a thread to @helper']);
+    const told = {...delegated, by: AGENT, by_name: 'agent', at: '2026-11-23T12:00:00Z'};
+    const history: HistoryPage<Message> = {items: [{seq: 0, thread_delegated: told}], earlier: null};
+    const reloaded = conversationOf(history, nameOf);
+    expect(reloaded.messages).toEqual(live.messages);
+    expect(withEvent(reloaded, envelope({ThreadDelegated: delegated})).messages).toHaveLength(1);
+  });
+
   it('puts an earlier page in front of what is shown, each message once', () => {
     const shown = conversationOf(page([message('m2'), message('m3')], 4), nameOf);
     const earlier = withEarlierPage(shown, page([message('m1'), message('m2')]), nameOf);

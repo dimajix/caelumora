@@ -309,6 +309,15 @@ pub enum ActorEvent {
     ThreadClosed {
         thread: ThreadId,
     },
+    /// The thread `thread` was delegated to `recipient`, called `recipient_name` (issues 558,
+    /// 621): it is the sub-agent's thread from here on. The envelope's sender is the giver. Sent,
+    /// recorded and told as `ThreadOpened` is, once for each thread, as its first brief is taken:
+    /// to whom a thread is delegated does not change.
+    ThreadDelegated {
+        thread: ThreadId,
+        recipient: ActorId,
+        recipient_name: String,
+    },
     /// A chain between agents reached its limit (issue 200): the response
     /// ending in `message` was delivered, but it made nobody respond, since
     /// that would have been more than `max_agent_hops` hops since the last
@@ -582,6 +591,7 @@ impl ActorEvent {
             | ActorEvent::HistoryShared { .. }
             | ActorEvent::ThreadOpened { .. }
             | ActorEvent::ThreadClosed { .. }
+            | ActorEvent::ThreadDelegated { .. }
             | ActorEvent::MessageModified(_)
             | ActorEvent::MessageRevoked { .. }
             | ActorEvent::MessageReclassified { .. }
@@ -642,6 +652,7 @@ impl ActorEvent {
             | ActorEvent::HistoryShared { .. }
             | ActorEvent::ThreadOpened { .. }
             | ActorEvent::ThreadClosed { .. }
+            | ActorEvent::ThreadDelegated { .. }
             | ActorEvent::MessageModified(_)
             | ActorEvent::MessageRevoked { .. }
             | ActorEvent::MessageReclassified { .. }
@@ -695,10 +706,10 @@ impl ActorEvent {
         }
     }
 
-    /// Whether it is the channel's own word, which no actor sends: who
-    /// joined or left (issue 408), what a newcomer was given of the history
-    /// (issue 417), a thread opened or closed (issue 557). It reaches whose name it is told in,
-    /// too - nothing of theirs is echoed back to them.
+    /// Whether it is the channel's own word, which no actor sends: who joined or left (issue 408),
+    /// what a newcomer was given of the history (issue 417), a thread opened, closed (issue 557) or
+    /// delegated (issue 621). It reaches whose name it is told in, too - nothing of theirs is
+    /// echoed back to them.
     pub fn is_announcement(&self) -> bool {
         matches!(
             self,
@@ -707,6 +718,7 @@ impl ActorEvent {
                 | ActorEvent::HistoryShared { .. }
                 | ActorEvent::ThreadOpened { .. }
                 | ActorEvent::ThreadClosed { .. }
+                | ActorEvent::ThreadDelegated { .. }
         )
     }
 
@@ -757,6 +769,7 @@ impl ActorEvent {
             ActorEvent::HistoryShared { .. } => "HistoryShared",
             ActorEvent::ThreadOpened { .. } => "ThreadOpened",
             ActorEvent::ThreadClosed { .. } => "ThreadClosed",
+            ActorEvent::ThreadDelegated { .. } => "ThreadDelegated",
             ActorEvent::ChainCutOff { .. } => "ChainCutOff",
             ActorEvent::ResponderUndecided { .. } => "ResponderUndecided",
             ActorEvent::NotDrawnIn { .. } => "NotDrawnIn",

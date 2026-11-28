@@ -1022,6 +1022,12 @@ export interface ActorEvent {
    */
   ThreadClosed?: { thread: string };
   /**
+   * The thread `thread` was delegated to `recipient`, called `recipient_name` (issue 621), by the
+   * act of the envelope's sender, its giver: it is that sub-agent's thread. Once for each thread,
+   * of the whole channel, shown in the line.
+   */
+  ThreadDelegated?: { thread: string; recipient: ActorId; recipient_name: string };
+  /**
    * The delegate of a thread gave `recipient` `message` to read and asked it to respond (issue
    * 557): the message's sender is whoever gave it. In the line, what came back from a thread.
    */
@@ -1558,6 +1564,11 @@ export type HistoryItemKind<M> =
   | {thread_opened: {thread: string; origin: {thread: string; message: string}; by: ActorId; by_name: string; at: string}}
   /** The thread `thread` was closed by `by`, called `by_name` then (issue 557). */
   | {thread_closed: {thread: string; by: ActorId; by_name: string; at: string}}
+  /**
+   * The thread `thread` was delegated to `recipient`, called `recipient_name` then, by `by`, its
+   * giver, called `by_name` then (issue 621).
+   */
+  | {thread_delegated: {thread: string; recipient: ActorId; recipient_name: string; by: ActorId; by_name: string; at: string}}
   /** An agent did not carry out a command of `to`'s (issue 269). */
   | {command_failed: {turn_id: string | null; actor: ActorId; command: string; reason: string; to: ActorId; at: string}}
   /** An agent answers again instead of `target` (issue 234). */

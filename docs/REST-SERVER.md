@@ -343,11 +343,12 @@ but its thread did not draw in (`not_drawn_in`, issue 602), something of theirs 
 (`event_rejected`) or not taken (`event_refused`), a request to respond (`response_requested`) -,
 what a thread's delegate gave to read (`given_to_read`, in the channel's history alone - an agent's
 holds it as what it was given), threads opened and closed (`thread_opened`, `thread_closed`, issue
-557), and - in an agent's history only - compactions of its context, what it was given to read, as
-said items, and where it stopped reading a prompt part given (`withdrawn`), an item of its own,
-since what it read stays as it read it. A reader is given what went to them: a private answer, a
-rejection or a refusal, a request to the one it went to. Read from another channel, a history holds
-only the messages released, and neither a turn's end nor the start of a step.
+557) and delegated (`thread_delegated`, issue 621), and - in an agent's history only - compactions
+of its context, what it was given to read, as said items, and where it stopped reading a prompt part
+given (`withdrawn`), an item of its own, since what it read stays as it read it. A reader is given
+what went to them: a private answer, a rejection or a refusal, a request to the one it went to. Read
+from another channel, a history holds only the messages released, and neither a turn's end nor the
+start of a step.
 
 Both histories are read in pages, alike (issue 218): `?limit=` items (50 unless asked, at most 200)
 before `?before=`, the last ones without it, as `{"items": […], "earlier": …}`. `earlier` is the

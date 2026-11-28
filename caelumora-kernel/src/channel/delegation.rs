@@ -7,8 +7,10 @@ use super::ResolvedParticipant;
 use super::{ActorChange, ChannelActor, ChannelError, ChannelLoop};
 use crate::actor::delegate::DelegateActor;
 use anyhow::{anyhow, Result};
-use caelumora_domain::actor::ActorId;
-use caelumora_domain::channel::{Brief, BriefStage, Channel, Circle, Delegation, ThreadId, Word};
+use caelumora_domain::actor::{ActorEvent, ActorId};
+use caelumora_domain::channel::{
+    Brief, BriefStage, Channel, Circle, Delegated, Delegation, ThreadId, Word,
+};
 use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::store::Stored;
 use caelumora_security::{ActionType, SecurityContext};
@@ -93,7 +95,8 @@ impl ChannelLoop {
             briefs,
             word: Word::NotDue,
         };
-        if !self.request(ActorChange::Delegate(thread, delegation)).carried_out().await {
+        let delegating = ActorChange::Delegate(thread, delegation, context.clone());
+        if !self.request(delegating).carried_out().await {
             return Err(self.not_taken(thread).await.into());
         }
         debug!("{} delegates into thread {} of channel {}", giver, thread, self.id);
@@ -136,30 +139,45 @@ impl ChannelLoop {
     }
 
     /// Records `delegation`'s briefs behind those of the delegation of `thread`, or as its
-    /// delegation if it has none (`ThreadState::delegate`), and stores them; then has its delegate
-    /// follow - starting it if it does not run, built from what was just stored. For `run` alone,
-    /// which carries out what `delegate` asked, one change after the other. Whether it was taken: a
-    /// thread no longer open, delegated otherwise since, or whose delegation was let go since
-    /// (issue 598), takes nothing - the brief is dropped, logged.
-    pub(super) async fn hand_to_delegate(&self, thread: ThreadId, delegation: Delegation) -> bool {
-        let held = {
+    /// delegation if it has none (`ThreadState::delegate`), and stores them; a delegation begun so
+    /// (`Delegated::Begun`) is announced in the line in the name of `by`'s caller, the giver
+    /// (`ThreadDelegated`, issue 621). Then has its delegate follow - starting it if it does not
+    /// run, built from what was just stored -, so that the brief it gives comes after the
+    /// announcement. For `run` alone, which carries out what `delegate` asked, one change after
+    /// the other. Whether it was taken: a thread no longer open, delegated otherwise since, or
+    /// whose delegation was let go since (issue 598), takes nothing - the brief is dropped, logged.
+    pub(super) async fn hand_to_delegate(
+        &self,
+        thread: ThreadId,
+        delegation: Delegation,
+        by: SecurityContext,
+        running: &HashMap<ActorId, RunningActor>,
+    ) -> bool {
+        let (held, delegated) = {
             let mut state = self.state.lock().await;
             let open = self.is_open(thread);
             let mut taken = None;
             if let Some(held) = state.threads.get_mut(&thread).filter(|_| open) {
-                if held.delegate(delegation) {
-                    taken = held.delegation.clone();
+                let delegated = held.delegate(delegation);
+                if delegated != Delegated::Refused {
+                    taken = held.delegation.clone().map(|delegation| (delegation, delegated));
                 }
             }
-            let Some(held) = taken else {
+            let Some(taken) = taken else {
                 warn!("A brief into thread {} of channel {} is dropped", thread, self.id);
                 return false;
             };
             if let Err(e) = self.store_state(&mut state).await {
                 warn!("Cannot store the delegation into thread {}: {}", thread, e);
             }
-            held
+            taken
         };
+        if delegated == Delegated::Begun {
+            let recipient = held.recipient;
+            let recipient_name = self.name_of(recipient).await;
+            let delegated = ActorEvent::ThreadDelegated { thread, recipient, recipient_name };
+            self.announce(delegated, by, ThreadId::line(self.id), running).await;
+        }
         match self.delegate_of(thread) {
             Some(delegate) => delegate.sync(held),
             None => self.start_delegate(thread).await,

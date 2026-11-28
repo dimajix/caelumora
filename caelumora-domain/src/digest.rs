@@ -655,6 +655,18 @@ fn history_entry(previous: Option<&Digest>, entry: &HistoryEntry) -> Digest {
             e.str(by_name);
             e.finish()
         }
+        HistoryEntry::ThreadDelegated {
+            thread, recipient, recipient_name, by, by_name, ..
+        } => {
+            let mut e = Encoder::new("caelumora.history-thread-delegated.v1");
+            e.opt_digest(previous);
+            e.json(&to_json(thread));
+            e.json(&to_json(recipient));
+            e.str(recipient_name);
+            e.json(&to_json(by));
+            e.str(by_name);
+            e.finish()
+        }
     }
 }
 

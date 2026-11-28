@@ -418,6 +418,22 @@ export function threadNotice(change: 'opened' | 'closed', thread: string, by: Ac
 }
 
 /**
+ * The notice that `byName` delegated the thread `thread` to `recipientName` (issue 621), as the
+ * chat shows it - live and from the history alike, named for the thread, which is delegated once,
+ * so that it is shown once.
+ */
+export function delegationNotice(thread: string, recipientName: string, by: ActorId, byName: string, at: string): Message {
+  return {
+    id: `thread-delegated:${thread}`,
+    role: 'System',
+    content: `${named(byName)} has delegated a thread to ${named(recipientName)}`,
+    sender_id: by,
+    sender_name: byName,
+    timestamp: at,
+  };
+}
+
+/**
  * The chat's messages for `message`, given back to read from a thread (issue 557): a notice that
  * it came back, and the message itself - both kept once by the message's id.
  */
@@ -451,14 +467,14 @@ export function isShownInLine(envelope: Envelope, me: ActorId): boolean {
 
 /**
  * Whether `envelope` tells of what happens in the whole channel rather than in the thread its
- * context names (issue 557), known by its kind: a thread opened or closed, a change of a message,
- * which reaches whoever shows the message.
+ * context names (issue 557), known by its kind: a thread opened, closed or delegated (issue 621), a
+ * change of a message, which reaches whoever shows the message.
  */
 export function isOfWholeChannel(envelope: Envelope): boolean {
   const event = envelope.event;
   if (typeof event === 'string') return false;
-  return Boolean(event.ThreadOpened || event.ThreadClosed || event.MessageModified || event.MessageRevoked
-    || event.MessageReclassified);
+  return Boolean(event.ThreadOpened || event.ThreadClosed || event.ThreadDelegated || event.MessageModified
+    || event.MessageRevoked || event.MessageReclassified);
 }
 
 /**
@@ -556,6 +572,10 @@ export function chatMessages(items: HistoryItem<Message>[], nameOf: (actor: Acto
     if ('thread_closed' in item) {
       const {thread, by, by_name, at} = item.thread_closed;
       return [threadNotice('closed', thread, by, by_name, at)];
+    }
+    if ('thread_delegated' in item) {
+      const {thread, recipient_name, by, by_name, at} = item.thread_delegated;
+      return [delegationNotice(thread, recipient_name, by, by_name, at)];
     }
     return [];
   });
