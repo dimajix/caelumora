@@ -1522,6 +1522,14 @@ which for what the history records is the rule its entry is read by (`HistoryEnt
     happens in the whole channel (see [Its threads](#its-threads)); a user is given it wherever it
     happens.
 
+Everybody is given an event as published (`Envelope::published`, see
+[CONFIDENTIALITY.md](CONFIDENTIALITY.md#redaction)), and so is the moderator, which decides on that
+alone. The one exception: a piece of an agent's answer streaming whose reasoning is the owner's,
+which the users who may read the agent's context are given with that reasoning, in place of the
+piece as published - and also where nothing else of it is published, without a moderator, where
+the rule sends it (`ChannelLoop::route_event`, issue 628; see
+[CONFIDENTIALITY.md](CONFIDENTIALITY.md#reasoning)).
+
 A moderator answers each event with a `Routing`: whether it goes where the rule sends it or to some
 participants alone, whom to ask to respond, and which of its own notices to tell whom - of a fixed
 few (`Notice`): a chain cut off, that it could not be decided who responds, and whom a message

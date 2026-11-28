@@ -512,6 +512,26 @@ impl fmt::Display for RetryTarget {
 }
 
 impl ActorEvent {
+    /// What whoever may read its sender's context is given of the event apart from everybody
+    /// (issue 628): of a piece of a message as it streams whose reasoning is the owner's, the piece
+    /// as published with that reasoning (`Message::published_with_reasoning`); `None` for anything
+    /// else, of which they are given what everybody is (`published`).
+    pub fn for_context_readers(&self) -> Option<ActorEvent> {
+        let theirs = |message: &Message, wrap: fn(Message) -> ActorEvent| {
+            let owners = message.reasoning.is_some() && !message.reasoning_visibility.is_channel();
+            owners.then(|| message.published_with_reasoning().map(wrap)).flatten()
+        };
+        match self {
+            ActorEvent::PartialMessageGenerated(m) => {
+                theirs(m, ActorEvent::PartialMessageGenerated)
+            }
+            ActorEvent::IntermediatePartialGenerated(m) => {
+                theirs(m, ActorEvent::IntermediatePartialGenerated)
+            }
+            _ => None,
+        }
+    }
+
     /// The event as it leaves its sender for the channel (issues 54, 133):
     /// the messages it carries without what only their owner sees
     /// (`Message::published`). `None` if it carried a single message of which

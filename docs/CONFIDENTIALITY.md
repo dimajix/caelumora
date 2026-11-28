@@ -327,7 +327,9 @@ one that lets fewer takes back what it let go. How an agent reads other channels
 Beside the classification there is a second axis: whether anyone but the agent's owner sees
 something at all. That is ownership, not sensitivity, and a flag of its own (`Visibility`):
 `channel` - published to the channel - or `owner` - never published; the agent sees it, and its
-owner in the context panel. The channel records it, and gives it to nobody else (issue 417).
+owner in the context panel. The channel records it, and gives it to nobody else (issue 417) - but
+reasoning that is the owner's as it streams, which it gives whoever may read the agent's context
+(see [Reasoning](#reasoning)).
 
 ### Tool calls
 
@@ -387,16 +389,29 @@ a channel raised during it re-judges them at the next turn.
 
 `Message::reasoning_visibility` says who sees a message's reasoning. It is `owner` if
 
-*   the personality's `reasoning_visibility` is `owner` (default `channel`),
-*   the turn has seen the agent's private knowledge - its private notes or its agent memory, or
-*   a call the reasoning leads to has `owner` arguments: of the message's own calls once it is
-    complete, and, while it streams, of every tool the agent could still call - because reasoning
-    comes before the call and may hold what goes into it. A result that is the owner's does not
-    count: the reasoning cannot hold what comes back after it.
+*   the personality's `reasoning_visibility` is `owner` (default `channel`), or
+*   the turn has seen the agent's private knowledge - its private notes or its agent memory.
+
+A call the reasoning leads to decides nothing, whatever of it is the owner's, nor does a tool the
+agent could call: such a tool would hold back the reasoning of every turn of the agent, whether it
+calls it or not (issue 628). Reasoning may so announce a call whose arguments, or which as a whole,
+the channel is not given. A result that is the owner's, which the turn saw, is not judged by the
+second rule either: as for the answer text, the model is told that only it sees it (see
+[What the model is told](#what-the-model-is-told)).
 
 Otherwise the reasoning is published and carries the channel's classification, as everything the
 agent derives does. Knowledge read from other channels adds nothing: a channel reads only what may
 flow into it. The answer text itself carries no flag.
+
+Reasoning that is the owner's reaches, through the channel, whoever may read the agent's context
+(`may_read_agent_context`, the rule of the context panel) and takes part, while it streams: the
+channel gives them each piece of the answer under way as published with that reasoning, marked as
+the owner's (`Envelope::for_context_readers`), also a piece of which nothing else is published, and
+everybody else the piece as published (issue 628). Who that is the channel asks at the first such
+piece of a turn of the agent, in each user's own context, and keeps for the turn: a right withdrawn
+holds from the next turn on. The complete message, and every read of the
+history, give them what everybody is given; the reasoning they saw stream is gone once the message
+is complete ([630](../issues/630-the-owners-reasoning-is-lost-once-the-message-is-complete.md)).
 
 What a model is given of reasoning is a separate question from who may read it (see
 [AGENT-TURN.md](AGENT-TURN.md#reasoning-given-back)).

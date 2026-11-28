@@ -61,7 +61,7 @@ use caelumora_store::history::HistoryStore;
 use caelumora_store::StateStore;
 use futures::future;
 use std::any::Any;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync;
 use std::sync::Arc;
 use std::time::Duration;
@@ -367,6 +367,10 @@ pub(crate) enum Ending {
     Leave,
 }
 
+/// Of each agent, the users taking part who may read its context, with the turn of the agent they
+/// were asked in (`ChannelLoop::context_readers_of`, issue 628).
+type ContextReaders = HashMap<ActorId, (Option<TurnId>, HashSet<ActorId>)>;
+
 #[derive(Debug)]
 pub struct ChannelLoop {
     id: ChannelId,
@@ -394,6 +398,12 @@ pub struct ChannelLoop {
     /// when one is opened or closed, as `actors` is.
     threads: ArcSwap<HashMap<ThreadId, Arc<Thread>>>,
     mentions: ArcSwap<MentionDirectory>,
+    /// The users taking part who may read the context of each agent (issue 628), with the turn of
+    /// the agent they were asked in: at the first piece of that turn's answer that streamed
+    /// reasoning that is the owner's - whom such pieces are given with that reasoning. Asked anew
+    /// in each turn, so that a right withdrawn holds from the next one on, and a user who joins
+    /// during a turn is given it from the next one on.
+    context_readers: ArcSwap<ContextReaders>,
     /// Held while `mentions` is built and stored, so that a build from older actors - a join and
     /// a rename at once - does not replace a newer one (issue 585).
     building_mentions: sync::Mutex<()>,
@@ -456,6 +466,7 @@ impl ChannelLoop {
             actors: ArcSwap::from_pointee(HashMap::new()),
             threads: ArcSwap::from_pointee(HashMap::new()),
             mentions: ArcSwap::from_pointee(MentionDirectory::default()),
+            context_readers: ArcSwap::from_pointee(HashMap::new()),
             building_mentions: sync::Mutex::new(()),
             requests_tx,
             requests_rx: sync::Mutex::new(Some(requests_rx)),

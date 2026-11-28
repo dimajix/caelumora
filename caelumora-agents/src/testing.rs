@@ -305,7 +305,9 @@ pub fn with_agent_kinds(registry: &mut ComponentRegistry) {
 pub type Answer = Box<dyn Fn(&[Message]) -> Message + Send>;
 
 /// A model that gives the answers it was given, one per call, and then
-/// none: a call after the last is never answered.
+/// none: a call after the last is never answered. The reasoning of an
+/// answer streams before it, as a part of its own, as a reasoning model's
+/// does.
 pub struct Scripted(Mutex<VecDeque<Answer>>);
 
 impl Scripted {
@@ -341,11 +343,21 @@ impl LanguageModelClient for Scripted {
         messages: &[Message],
         _: &[ToolDescription],
     ) -> BoxStream<'static, ModelResult<MessageEvent>> {
-        let answer = self.0.lock().unwrap().pop_front().map(|answer| answer(messages));
-        match answer {
-            Some(answer) => stream::iter([Ok(MessageEvent::Complete(answer))]).boxed(),
-            None => stream::pending().boxed(),
-        }
+        let Some(answer) = self.0.lock().unwrap().pop_front().map(|answer| answer(messages)) else {
+            return stream::pending().boxed();
+        };
+        let reasoning = answer.reasoning.clone().map(|reasoning| {
+            let part = Message {
+                content: None,
+                reasoning: Some(reasoning),
+                tool_calls: Vec::new(),
+                tool_results: Vec::new(),
+                attachments: Vec::new(),
+                ..answer.clone()
+            };
+            Ok(MessageEvent::Partial(part))
+        });
+        stream::iter(reasoning.into_iter().chain([Ok(MessageEvent::Complete(answer))])).boxed()
     }
 }
 

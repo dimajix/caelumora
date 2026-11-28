@@ -43,14 +43,24 @@ with the owner's reasoning added - hidden calls stay hidden.
 - Who reads which agent's context the channel asks as someone joins and as every answer of an
   agent begins (issue 628); a read of the history asks the policy itself, as the views do.
 
+- **Marked as the owner's.** Neither frontend tells reasoning that is the owner's as it streams
+  from reasoning everybody is given: the web UI marks it on a complete message alone
+  (`MessageView`, `ownerOnly`), not on the answer under way (`conversation.ts`,
+  `ConversationView`), and the terminal reads no `reasoning_visibility` at all (`live_lines`).
+  Decided by the maintainer on 2026-11-28 to belong here: both mark it wherever they show it.
+
 ## Done when
 
 - Whoever may read an agent's context is given its reasoning that is the owner's with the complete
   message, live and in every read of the history alike, also of a message of which nothing else is
   published.
 - The security suite holds that nobody else is.
+- The web UI and the terminal mark reasoning that is the owner's wherever they show it, while it
+  streams and once complete.
 
 ## History
 
 - **2026-11-28** — Opened as part 2b of issue 628, which the maintainer split off: step 2a
   delivers the reasoning while it streams, this the rest.
+- **2026-11-28** — The mark of reasoning that is the owner's, in the web UI and the terminal, added
+  by the maintainer's decision, found in the review of issue 628, step 2a.

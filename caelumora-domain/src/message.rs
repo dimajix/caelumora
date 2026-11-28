@@ -258,6 +258,16 @@ impl Message {
         (!empty).then_some(message)
     }
 
+    /// The message as published (`published`), its reasoning kept also where it is the owner's,
+    /// and marked as theirs still: what whoever may read its sender's context is given of a piece
+    /// of it as it streams (issue 628). `None` if nothing is left to show.
+    pub(crate) fn published_with_reasoning(&self) -> Option<Message> {
+        let reasoning_visibility = Visibility::Channel;
+        let mut message = Message { reasoning_visibility, ..self.clone() }.published()?;
+        message.reasoning_visibility = self.reasoning_visibility;
+        Some(message)
+    }
+
     /// What a model is given of the message where what it said may not be given (issue 258): which
     /// tools it called and how they ended - a result's status as its content
     /// (`ToolResultStatus::as_content`) -, without its content, reasoning, attachments, arguments
@@ -1169,6 +1179,26 @@ pub(crate) mod tests {
         let published = with_text.published().expect("the text is left");
         assert!(published.tool_calls.is_empty());
         assert_eq!(published.content.as_deref(), Some("hello"));
+    }
+
+    /// Issue 628: whoever may read its sender's context is given a message as published with its
+    /// reasoning that is the owner's, marked as theirs still - also one of which nothing else is
+    /// left to show; a call that is the owner's stays withheld.
+    #[test]
+    fn the_owners_reasoning_is_kept_for_whoever_may_read_its_senders_context() {
+        let private_reasoning = Message {
+            content: None,
+            reasoning: Some("the note says teal".to_string()),
+            reasoning_visibility: Visibility::Owner,
+            tool_calls: vec![call("1", ToolVisibility::HIDDEN)],
+            ..make_message(MessageId::new())
+        };
+        let theirs = private_reasoning.published_with_reasoning().expect("its reasoning to show");
+        assert_eq!(theirs.reasoning.as_deref(), Some("the note says teal"));
+        assert_eq!(theirs.reasoning_visibility, Visibility::Owner, "marked as the owner's");
+        assert!(theirs.tool_calls.is_empty(), "a call that is the owner's stays withheld");
+        let nothing = Message { content: None, ..make_message(MessageId::new()) };
+        assert!(nothing.published_with_reasoning().is_none(), "nothing to show");
     }
 
     #[test]

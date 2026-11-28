@@ -756,13 +756,13 @@ impl AgentActor {
 
             match event {
                 MessageEvent::Partial(mut message) => {
-                    stamp(&mut message, turn, self.body.reasoning_visibility(), false);
+                    stamp(&mut message, turn, self.body.reasoning_visibility());
                     if let Some(msg) = self.respond(message).await? {
                         turn.show(msg, output).await?;
                     }
                 }
                 MessageEvent::Complete(mut message) => {
-                    stamp(&mut message, turn, self.body.reasoning_visibility(), true);
+                    stamp(&mut message, turn, self.body.reasoning_visibility());
                     // A message the emit processors drop is not said, and its calls are not run:
                     // a call runs only with the message that carries it (issue 557).
                     // Labelled again as it left them, so that the calls that run carry what their
@@ -770,7 +770,7 @@ impl AgentActor {
                     let processed = self.respond(message).await?;
                     let converged = processed.as_ref().is_none_or(|m| m.tool_calls.is_empty());
                     if let Some(mut message) = processed {
-                        label(&mut message, turn, self.body.reasoning_visibility(), true);
+                        label(&mut message, turn, self.body.reasoning_visibility());
                         self.request_approvals(&mut message.tool_calls, turn, output).await?;
                         turn.say(message, output).await?;
                     }
@@ -975,13 +975,13 @@ async fn withdraw_requests(
 /// (issue 235) - partial ones too, which the turn never keeps - its labels
 /// (`label`), and whether it is internal - part of executing a plan
 /// (`Turn::in_plan_step`); the final answer after the last step is
-/// not, and must reach the user live. `reasoning_visibility` and
-/// `complete` as for `label`.
-fn stamp(message: &mut Message, turn: &Turn, reasoning_visibility: Visibility, complete: bool) {
+/// not, and must reach the user live. `reasoning_visibility` as for
+/// `label`.
+fn stamp(message: &mut Message, turn: &Turn, reasoning_visibility: Visibility) {
     message.sender_name = turn.agent_name().to_string();
     message.sender_id = ActorId::Agent(turn.situation().agent_id());
     message.turn_id = Some(turn.turn_id());
-    label(message, turn, reasoning_visibility, complete);
+    label(message, turn, reasoning_visibility);
     message.internal = turn.in_plan_step();
 }
 
@@ -993,18 +993,14 @@ fn stamp(message: &mut Message, turn: &Turn, reasoning_visibility: Visibility, c
 /// call of an unknown tool is public: it fails, and its failure hides
 /// nothing.
 ///
-/// The reasoning is the owner's (`Visibility::Owner`) if the personality
-/// says so (`reasoning_visibility`), once the turn saw the agent's private
-/// knowledge, or if the arguments of a call it leads to are - those of
-/// the message once it is `complete`, and while it streams those of every
-/// tool the agent could still call, since reasoning comes before the
-/// call it leads to and may hold what goes into it, but never what comes
-/// back (issue 281). The message carries the turn's label, as
-/// everything the agent derives does (issues 133, 168): the join of what
-/// the turn has seen, knowledge read from other channels included, at
-/// most the channel's classification. The tools are those the turn began
-/// with, which the model was offered (issue 137).
-fn label(message: &mut Message, turn: &Turn, reasoning_visibility: Visibility, complete: bool) {
+/// The reasoning is the owner's (`Visibility::Owner`) if the personality says so
+/// (`reasoning_visibility`), or once the turn saw the agent's private knowledge - not because of a
+/// call it leads to, or a tool the agent could call, whose arguments are the owner's (issue 628).
+/// The message carries the turn's label, as everything the agent derives does (issues 133, 168):
+/// the join of what the turn has seen, knowledge read from other channels included, at most the
+/// channel's classification. The tools are those the turn began with, which the model was offered
+/// (issue 137).
+fn label(message: &mut Message, turn: &Turn, reasoning_visibility: Visibility) {
     for call in &mut message.tool_calls {
         let declared = turn.tools().find(|t| t.name == call.function_name);
         call.visibility = declared.map(|t| t.visibility).unwrap_or_default();
@@ -1015,12 +1011,7 @@ fn label(message: &mut Message, turn: &Turn, reasoning_visibility: Visibility, c
     // the turn began with it (issue 168).
     message.classification = turn.situation().label();
 
-    let owners_call = if complete {
-        message.tool_calls.iter().any(|c| !c.visibility.arguments.is_channel())
-    } else {
-        turn.tools().any(|t| !t.visibility.arguments.is_channel())
-    };
-    let owners = !reasoning_visibility.is_channel() || turn.saw_private_knowledge() || owners_call;
+    let owners = !reasoning_visibility.is_channel() || turn.saw_private_knowledge();
     message.reasoning_visibility = if owners { Visibility::Owner } else { Visibility::Channel };
 }
 
@@ -1424,14 +1415,14 @@ mod tests {
         let mut turn = Turn::under_way(agent, &mut agent_channel_state);
 
         let mut partial = answer(&[]);
-        stamp(&mut partial, &turn, Visibility::Channel, false);
+        stamp(&mut partial, &turn, Visibility::Channel);
         assert_eq!(
             partial.turn_id,
             Some(turn.turn_id()),
             "a partial message too, which the turn never keeps"
         );
         let mut message = answer(&["shown", "call_only", "unknown"]);
-        stamp(&mut message, &turn, Visibility::Channel, true);
+        stamp(&mut message, &turn, Visibility::Channel);
 
         assert_eq!(
             (message.sender_id, message.sender_name.as_str()),
@@ -1441,14 +1432,14 @@ mod tests {
         assert!(!message.internal, "no plan under way");
         assert_eq!(message.classification, Classification::PUBLIC, "the turn has seen nothing yet");
         turn.see(&Classification::general(Confidentiality::Internal));
-        stamp(&mut message, &turn, Visibility::Channel, true);
+        stamp(&mut message, &turn, Visibility::Channel);
         assert_eq!(
             message.classification,
             Classification::general(Confidentiality::Internal),
             "as what it has seen"
         );
         turn.see(&Classification::general(Confidentiality::StrictlyConfidential));
-        stamp(&mut message, &turn, Visibility::Channel, true);
+        stamp(&mut message, &turn, Visibility::Channel);
         assert_eq!(message.classification, channel, "never above the channel the turn began in");
         let labels: Vec<_> = message.tool_calls.iter().map(|c| c.visibility).collect();
         assert_eq!(
@@ -1458,22 +1449,13 @@ mod tests {
         );
     }
 
+    /// Issues 61, 628: the reasoning is the owner's where the personality or what the turn saw
+    /// says so; a call it leads to, or a tool the agent could call, whose arguments are the
+    /// owner's, decides nothing.
     #[test]
-    fn the_reasoning_is_the_owner_s_where_the_personality_what_the_turn_saw_or_the_call_it_leads_to_says_so(
-    ) {
+    fn the_reasoning_is_the_owner_s_where_the_personality_or_what_the_turn_saw_says_so() {
         let agent = AgentId::new();
-        let both = || {
-            vec![
-                tool("shown", ToolVisibility::SHOWN),
-                tool("call_only", ToolVisibility::CALL_ONLY),
-                tool("without_result", ToolVisibility::WITHOUT_RESULT),
-            ]
-        };
-        let reasoning = |tools: Vec<ToolDescription>,
-                         personality: Visibility,
-                         private_knowledge: bool,
-                         calls: &[&str],
-                         complete: bool| {
+        let reasoning = |personality: Visibility, private_knowledge: bool, calls: &[&str]| {
             let mut agent_channel_state = AgentChannelState::default();
             agent_channel_state.begin_turn(
                 ThreadId::default(),
@@ -1484,6 +1466,11 @@ mod tests {
                     Default::default(),
                 ),
             );
+            let tools = vec![
+                tool("shown", ToolVisibility::SHOWN),
+                tool("call_only", ToolVisibility::CALL_ONLY),
+                tool("hidden", ToolVisibility::HIDDEN),
+            ];
             agent_channel_state
                 .offer_tools(ThreadId::default(), vec![ToolSet::new("tools", "some tools", tools)]);
             let mut turn = Turn::under_way(agent, &mut agent_channel_state);
@@ -1502,53 +1489,30 @@ mod tests {
                 });
             }
             let mut message = answer(calls);
-            label(&mut message, &turn, personality, complete);
+            label(&mut message, &turn, personality);
             message.reasoning_visibility
         };
 
         assert_eq!(
-            reasoning(both(), Visibility::Channel, false, &["shown"], true),
+            reasoning(Visibility::Channel, false, &[]),
             Visibility::Channel,
-            "nothing says otherwise"
+            "nothing says otherwise, though the agent could call tools whose arguments are the \
+             owner's"
         );
         assert_eq!(
-            reasoning(both(), Visibility::Owner, false, &["shown"], true),
+            reasoning(Visibility::Channel, false, &["call_only", "hidden"]),
+            Visibility::Channel,
+            "nor calls them"
+        );
+        assert_eq!(
+            reasoning(Visibility::Owner, false, &["shown"]),
             Visibility::Owner,
             "the personality says so"
         );
         assert_eq!(
-            reasoning(both(), Visibility::Channel, true, &["shown"], true),
+            reasoning(Visibility::Channel, true, &["shown"]),
             Visibility::Owner,
             "the turn saw private notes"
-        );
-        assert_eq!(
-            reasoning(both(), Visibility::Channel, false, &["call_only"], true),
-            Visibility::Owner,
-            "it leads to a call whose arguments are the owner's"
-        );
-        assert_eq!(
-            reasoning(both(), Visibility::Channel, false, &["without_result"], true),
-            Visibility::Channel,
-            "a result the owner's alone comes after the reasoning"
-        );
-        assert_eq!(
-            reasoning(both(), Visibility::Channel, false, &["shown"], false),
-            Visibility::Owner,
-            "while it streams, the agent could still call a tool whose arguments are the owner's"
-        );
-        assert_eq!(
-            reasoning(
-                vec![
-                    tool("shown", ToolVisibility::SHOWN),
-                    tool("without_result", ToolVisibility::WITHOUT_RESULT)
-                ],
-                Visibility::Channel,
-                false,
-                &[],
-                false
-            ),
-            Visibility::Channel,
-            "but not if it has no such tool"
         );
     }
 }
