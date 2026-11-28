@@ -263,7 +263,7 @@ impl UserController {
         let not_seen = || StoreError::NotFound { entity: "message", id: message_id.to_string() };
         let (position, said) = self
             .histories
-            .said(channel_id, &Reader::Participant(reader), message_id)
+            .said(channel_id, &Reader::participant(reader), message_id)
             .await?
             .ok_or_else(not_seen)?;
         // The line's view shows messages of other threads too; another thread's, its own alone.

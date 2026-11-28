@@ -356,7 +356,7 @@ async fn what_only_an_agents_owner_sees_is_recorded_and_reaches_nobody_else() {
     let recorded = time::timeout(Duration::from_secs(5), async {
         loop {
             if let Some((_, item)) = histories
-                .said(key, &Reader::Participant(ActorId::Agent(helper)), answered.id)
+                .said(key, &Reader::participant(ActorId::Agent(helper)), answered.id)
                 .await
                 .unwrap()
             {

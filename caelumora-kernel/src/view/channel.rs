@@ -480,7 +480,7 @@ impl ChannelView {
         let took_part = self.lists(reader)
             || self.channel.former.iter().any(|left| left.participant.actor_id() == reader);
         match self.reading {
-            Reading::Whole if took_part => Reader::Participant(reader),
+            Reading::Whole if took_part => Reader::participant(reader),
             _ => Reader::Outsider,
         }
     }
@@ -658,7 +658,7 @@ impl ChannelView {
             Filter::addressing(viewer),
         ])));
         let key = self.channel.id;
-        let reader = Reader::Participant(viewer);
+        let reader = Reader::participant(viewer);
         let counted = self
             .views()
             .histories()

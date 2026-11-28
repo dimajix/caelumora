@@ -210,7 +210,7 @@ impl Filter<HistoryField> {
             Reader::Outsider => {
                 Some(Filter::all_of([published, Filter::eq(HistoryField::ToUsers, true)]))
             }
-            Reader::Participant(actor) => {
+            Reader::Participant { actor, .. } => {
                 // What went to every participant of `kind`, and `where_it_took_part` of the
                 // reader's: a user while it took part, an agent while and where - in that thread,
                 // or in the whole channel (`Attended::holds`).

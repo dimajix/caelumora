@@ -3,9 +3,11 @@
 //! took part (`Attended`, issue 557).
 
 use crate::actor::ActorId;
+use crate::agent::AgentId;
 use crate::chain::Position;
 use crate::channel::ThreadId;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::ops::Range;
 
 /// Every position of a history: the range of a participant from its start on.
@@ -92,10 +94,10 @@ impl Heard {
 /// without one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reader {
-    /// A participant, now or formerly - or whom may read what an agent saw,
-    /// reading as that agent: what went to them and what they sent, the
-    /// latter in full.
-    Participant(ActorId),
+    /// A participant, now or formerly - or whom may read what an agent saw, reading as that agent:
+    /// what went to them and what they sent, the latter in full. `contexts` are the agents whose
+    /// context it may read (`ReadAgentContext`, issue 630).
+    Participant { actor: ActorId, contexts: BTreeSet<AgentId> },
     /// Someone who may read the channel but takes no part in it - its
     /// session's owner, a reader from another channel: what went to
     /// everybody, as everybody was given it.
@@ -103,6 +105,13 @@ pub enum Reader {
     /// The channel itself, for its own checks - whether a message can be
     /// changed: everything, as it was recorded.
     Channel,
+}
+
+impl Reader {
+    /// `actor`, reading as itself, of no agent's context.
+    pub fn participant(actor: ActorId) -> Self {
+        Self::Participant { actor, contexts: BTreeSet::new() }
+    }
 }
 
 #[cfg(test)]

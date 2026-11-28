@@ -212,7 +212,7 @@ impl Attendance {
     /// nowhere for anyone else.
     pub fn of_reader(&self, reader: &Reader) -> Vec<Attended> {
         match reader {
-            Reader::Participant(participant) => self.of_participant(*participant),
+            Reader::Participant { actor, .. } => self.of_participant(*actor),
             Reader::Outsider | Reader::Channel => Vec::new(),
         }
     }
@@ -894,7 +894,7 @@ mod tests {
             ],
         ];
         let mut readers = vec![Reader::Channel, Reader::Outsider];
-        readers.extend(actors.iter().map(|actor| Reader::Participant(*actor)));
+        readers.extend(actors.iter().map(|actor| Reader::participant(*actor)));
         let mut decided = [0, 0];
         for entry in &entries {
             for sender in actors {
@@ -1033,7 +1033,7 @@ mod tests {
             "from what was shared with him, a participant still"
         );
         let seen = |reader: ActorId| -> Vec<u64> {
-            let reading = Reader::Participant(reader);
+            let reading = Reader::participant(reader);
             let attended = attendance.of_reader(&reading);
             history
                 .entries()

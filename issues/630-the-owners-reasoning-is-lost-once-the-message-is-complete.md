@@ -1,6 +1,6 @@
 # 630 — The owner's reasoning is lost once the message is complete
 
-**Status:** open
+**Status:** in progress
 **Type:** feature
 **Priority:** low
 **Area:** Context and knowledge
@@ -31,7 +31,7 @@ read the agent's context (`AccessQuestions::may_read_agent_context`) is given th
 with the owner's reasoning added - hidden calls stay hidden.
 
 - **`Reader` names whom it reads as.** `Reader::Participant` names besides the participant the
-  agents whose context it may read (`reads_as`), and `Recorded::as_seen_by` gives an entry of
+  agents whose context it may read (`contexts`), and `Recorded::as_seen_by` gives an entry of
   theirs as published with its reasoning. `Reader` is used by the three history stores, and the
   rule is a condition a database answers (`Filter::seen_by`, over the stored `Published`): an entry
   whose published form is empty is filtered out before `as_seen_by` sees it.
@@ -64,3 +64,9 @@ with the owner's reasoning added - hidden calls stay hidden.
   delivers the reasoning while it streams, this the rest.
 - **2026-11-28** — The mark of reasoning that is the owner's, in the web UI and the terminal, added
   by the maintainer's decision, found in the review of issue 628, step 2a.
+- **2026-11-28** — Decided by the maintainer: whether someone may read an agent's context is asked
+  at every read of the history, with the rights as they are then, not recorded with the entry -
+  rights recorded would let one whose right was taken away read on what the context panel refuses
+  them. Three steps: the marks in the web UI and the terminal (step 1, done); `Reader::Participant`
+  naming the agents whose context it may read (`contexts`), without a change in behaviour (step
+  2, done); complete messages live and in the history (step 3).

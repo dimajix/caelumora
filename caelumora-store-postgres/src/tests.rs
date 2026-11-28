@@ -488,10 +488,10 @@ async fn the_database_gives_a_reader_what_the_model_gives_them() {
     for reader in [
         Reader::Channel,
         Reader::Outsider,
-        Reader::Participant(alice),
-        Reader::Participant(bob),
-        Reader::Participant(agent),
-        Reader::Participant(approver),
+        Reader::participant(alice),
+        Reader::participant(bob),
+        Reader::participant(agent),
+        Reader::participant(approver),
     ] {
         let ranges = attendance.of_reader(&reader);
         let given: Vec<i64> = state

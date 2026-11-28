@@ -75,7 +75,7 @@ impl ChannelLoop {
         origin: ThreadOrigin,
     ) -> Result<()> {
         let person @ ActorId::User(_) = context.caller_id else { return Ok(()) };
-        let reader = Reader::Participant(person);
+        let reader = Reader::participant(person);
         let said = match self.history_store.said(self.id, &reader, origin.message).await {
             Ok(said) => said,
             Err(e) => {

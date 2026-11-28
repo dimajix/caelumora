@@ -1508,7 +1508,7 @@ impl Behind for ChannelLoop {
         if from >= to {
             return Ok((Vec::new(), from));
         }
-        let reader = Reader::Participant(actor);
+        let reader = Reader::participant(actor);
         let mut delivered = Vec::new();
         for node in self.history_store.entries(self.id, &reader, from..to).await? {
             let Some(mut envelope) = node.entry.envelope(node.seq) else { continue };

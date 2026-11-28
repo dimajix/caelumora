@@ -125,7 +125,7 @@ impl AgentContextView {
     /// viewer may read its context, so it is given what the agent was, and
     /// what it said in full.
     fn reading_as(&self) -> Reader {
-        Reader::Participant(self.actor())
+        Reader::participant(self.actor())
     }
 
     /// What the agent is given of the conversation as its state holds it:

@@ -250,8 +250,8 @@ impl Recorded {
     pub fn seen_by(&self, seq: Position, reader: &Reader, attended: &[Attended]) -> bool {
         match reader {
             Reader::Channel => true,
-            Reader::Participant(actor) if *actor == self.sender => true,
-            Reader::Participant(actor) => {
+            Reader::Participant { actor, .. } if *actor == self.sender => true,
+            Reader::Participant { actor, .. } => {
                 self.entry.is_published()
                     && self.recipients.reaches(*actor, seq, self.thread(), attended)
             }
@@ -274,8 +274,8 @@ impl Recorded {
         }
         let entry = match reader {
             Reader::Channel => self.entry.clone(),
-            Reader::Participant(actor) if *actor == self.sender => self.entry.clone(),
-            Reader::Participant(_) | Reader::Outsider => self.entry.published()?,
+            Reader::Participant { actor, .. } if *actor == self.sender => self.entry.clone(),
+            Reader::Participant { .. } | Reader::Outsider => self.entry.published()?,
         };
         Some(Self {
             entry,
@@ -403,17 +403,17 @@ mod tests {
         };
 
         assert_eq!(
-            calls(said.as_seen_by(Position::START, &Reader::Participant(agent), all)),
+            calls(said.as_seen_by(Position::START, &Reader::participant(agent), all)),
             Some((1, Some("found it".to_string()))),
             "its sender, in full"
         );
         assert!(
-            said.as_seen_by(Position::START, &Reader::Participant(agent), all)
+            said.as_seen_by(Position::START, &Reader::participant(agent), all)
                 .and_then(|seen| seen.entry.context().map(|_| ()))
                 .is_some(),
             "with what it was produced from"
         );
-        for reader in [Reader::Participant(user), Reader::Participant(other), Reader::Outsider] {
+        for reader in [Reader::participant(user), Reader::participant(other), Reader::Outsider] {
             let seen = said.as_seen_by(Position::START, &reader, all);
             assert_eq!(
                 calls(seen.clone()),
@@ -426,7 +426,7 @@ mod tests {
             );
         }
         assert!(
-            said.as_seen_by(Position::START, &Reader::Participant(approver), all).is_none(),
+            said.as_seen_by(Position::START, &Reader::participant(approver), all).is_none(),
             "it concerns no approver"
         );
         assert_eq!(
@@ -444,8 +444,8 @@ mod tests {
             &context,
         );
         assert!(
-            step.as_seen_by(Position::START, &Reader::Participant(user), all).is_some()
-                && step.as_seen_by(Position::START, &Reader::Participant(other), all).is_none(),
+            step.as_seen_by(Position::START, &Reader::participant(user), all).is_some()
+                && step.as_seen_by(Position::START, &Reader::participant(other), all).is_none(),
             "a step of a plan: the users', no other agent's"
         );
         let ended = Recorded::new(
@@ -460,8 +460,8 @@ mod tests {
             &context,
         );
         assert!(
-            ended.as_seen_by(Position::START, &Reader::Participant(agent), all).is_some()
-                && ended.as_seen_by(Position::START, &Reader::Participant(other), all).is_none(),
+            ended.as_seen_by(Position::START, &Reader::participant(agent), all).is_some()
+                && ended.as_seen_by(Position::START, &Reader::participant(other), all).is_none(),
             "a turn's end: its own and the users'"
         );
 
@@ -472,14 +472,14 @@ mod tests {
             &context,
         );
         assert!(
-            to_one.as_seen_by(Position::START, &Reader::Participant(user), all).is_some(),
+            to_one.as_seen_by(Position::START, &Reader::participant(user), all).is_some(),
             "whom it went to"
         );
         assert!(
             to_one
                 .as_seen_by(
                     Position::START,
-                    &Reader::Participant(ActorId::User(UserId::new())),
+                    &Reader::participant(ActorId::User(UserId::new())),
                     all
                 )
                 .is_none(),
@@ -496,8 +496,8 @@ mod tests {
             &context,
         );
         assert!(
-            to_nobody.as_seen_by(Position::START, &Reader::Participant(agent), all).is_some()
-                && to_nobody.as_seen_by(Position::START, &Reader::Participant(user), all).is_none(),
+            to_nobody.as_seen_by(Position::START, &Reader::participant(agent), all).is_some()
+                && to_nobody.as_seen_by(Position::START, &Reader::participant(user), all).is_none(),
             "to nobody: its sender alone"
         );
     }
@@ -719,7 +719,7 @@ mod tests {
                 assert_eq!(
                     recorded.seen_by(
                         Position::START,
-                        &Reader::Participant(participant),
+                        &Reader::participant(participant),
                         &taking_part_all_along
                     ),
                     envelope.recipients().goes_to(
