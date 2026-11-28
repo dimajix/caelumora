@@ -73,3 +73,6 @@ never as the only mark. The status line and the rest stay this issue's.
 
 **2026-11-28** - Decided as above, from the maintainer's review of the plan. Step 1: every part
 of the full-screen view styles what it draws by a `Look` of `styled.rs`.
+
+**2026-11-28** - Step 2: the full-screen view draws without colours where `NO_COLOR` is set and
+not empty, its attributes kept (`Colouring` of `styled.rs`, D6); documented in README.md.

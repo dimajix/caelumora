@@ -39,11 +39,12 @@ use ratatui::widgets::{Paragraph, Wrap};
 use ratatui::{DefaultTerminal, Frame};
 use scrollback::Scrollback;
 use selection::Selection;
+use std::env;
 use std::io;
 use std::panic;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use styled::{footer_rows, kept, live_lines, status_line, typed_line, Kept, Look};
+use styled::{footer_rows, kept, live_lines, status_line, typed_line, Colouring, Kept, Look};
 use tokio::time::{self, Interval, MissedTickBehavior};
 use tracing::warn;
 
@@ -98,7 +99,8 @@ pub(crate) struct FullScreen {
 /// printed and what streams, scrolled by the user alone, its tool calls unfolded and folded by a
 /// click on their heads or Ctrl+O; what is asked of the user; the status line of the answers under
 /// way; the candidates of a completion; the line typed, which Tab completes; the footer of where
-/// the user is; and what the user marks with the mouse, and the choice they click.
+/// the user is; and what the user marks with the mouse, and the choice they click. All of it in
+/// colour, or without where the user asks for none.
 #[derive(Debug, Default)]
 struct Window {
     /// What was printed, and what streams after it.
@@ -122,6 +124,8 @@ struct Window {
     /// The candidates of the last completion where there were several, shown above the line typed
     /// until another key is pressed or text pasted.
     candidates: Vec<String>,
+    /// Whether it is drawn in colour.
+    colouring: Colouring,
 }
 
 impl FullScreen {
@@ -147,7 +151,10 @@ impl FullScreen {
         Ok(Self {
             terminal,
             events: EventStream::new(),
-            window: Window::default(),
+            window: Window {
+                colouring: Colouring::of(env::var_os("NO_COLOR")),
+                ..Window::default()
+            },
             clipboard: Clipboard::new(),
             frames,
             changed: true,
@@ -400,7 +407,8 @@ impl Window {
     /// status line where answers are under way; the candidates of a completion, in the room left
     /// (`candidate_rows`); a rule, which tells where the user scrolled up; the line typed, with
     /// the cursor in it; below a rule of its own the footer, in a window of `FOOTER_HEIGHT` rows
-    /// at least, where everything else still fits; and over all, what the user marks.
+    /// at least, where everything else still fits; and over all, what the user marks - in colour,
+    /// or without as its `colouring` asks.
     fn draw(&mut self, frame: &mut Frame, now: Instant) {
         let area = frame.area();
         let (rows, cursor) = self.input.rows(PROMPT, area.width);
@@ -457,6 +465,7 @@ impl Window {
         if let Some(selection) = &self.selection {
             selection.highlight(frame.buffer_mut());
         }
+        self.colouring.apply(frame.buffer_mut());
     }
 }
 
@@ -635,6 +644,38 @@ mod tests {
         assert_eq!(rows[4], "─".repeat(30));
         assert_eq!(rows[5], "> hi");
         assert_eq!(cursor, Position::new(4, 5));
+    }
+
+    /// Issue 578: where the user asks for no colour, the window is drawn without, its attributes
+    /// kept: a participant mentioned, in colour and bold, stays bold.
+    #[test]
+    fn without_colour_the_window_keeps_its_attributes() {
+        use crate::printed::{Said, Saying, Words};
+        use ratatui::buffer::{Buffer, Cell};
+        use ratatui::style::{Color, Style};
+
+        // "@lou" stands at the columns 11 to 14 of "helper: hi @lou @kaya".
+        let words = Words { text: "hi @lou @kaya".to_string(), mentions: vec![3..7, 8..13] };
+        let said = Printed::Said {
+            sender: "helper".to_string(),
+            said: Said { words: Some(words), attachments: Vec::new() },
+            saying: Saying::Complete,
+        };
+        let draw = |colouring| -> Buffer {
+            let mut window = Window { colouring, ..Window::default() };
+            window.print(&said);
+            let mut terminal = Terminal::new(TestBackend::new(30, 5)).expect("a test terminal");
+            terminal.draw(|frame| window.draw(frame, Instant::now())).expect("drawn");
+            terminal.backend().buffer().clone()
+        };
+        let uncoloured = |cell: &Cell| cell.fg == Color::Reset && cell.bg == Color::Reset;
+        let coloured = draw(Colouring::Coloured);
+        assert!(Look::Mention.shown_in(coloured[(11, 1)].style()), "{coloured:?}");
+        assert!(!uncoloured(&coloured[(11, 1)]), "a mention has a colour");
+        let colourless = draw(Colouring::Colourless);
+        assert!(colourless.content.iter().all(uncoloured), "{colourless:?}");
+        let attributes = Style::from(Look::Mention).add_modifier;
+        assert!(colourless[(11, 1)].modifier.contains(attributes), "{colourless:?}");
     }
 
     /// Issue 615: below the line typed, set apart by a rule, the footer tells where the user is,

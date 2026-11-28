@@ -4,7 +4,8 @@
 //! What each piece of the window tells is named as a [`Look`], which this module alone turns into
 //! colours and attributes (issue 578): nothing else in the full-screen view decides how something
 //! looks, so that what it tells keeps one look wherever it is drawn, and a way of styling it
-//! changes in one place.
+//! changes in one place. Where the user asks for no colour, the view is drawn without, its
+//! attributes kept (`Colouring`).
 
 use super::call::{ending_line, ShownCall};
 use super::PROMPT;
@@ -21,8 +22,10 @@ use caelumora_domain::channel::ChannelId;
 use caelumora_domain::question::QuestionRequest;
 use caelumora_domain::tool::ToolCallResult;
 use caelumora_domain::value::name::Name;
+use ratatui::buffer::Buffer;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
+use std::ffi::OsString;
 use std::time::Instant;
 
 /// The frames the status of an answer under way turns through, one each tenth of a second.
@@ -88,6 +91,42 @@ impl From<Look> for Style {
             Look::Waiting | Look::Warning => style.fg(Color::Yellow),
             Look::Failed => style.fg(Color::Red),
             Look::Selected => style.add_modifier(Modifier::REVERSED),
+        }
+    }
+}
+
+/// Whether the view is drawn in colour - not where the user asks for none, by `NO_COLOR`
+/// (<https://no-color.org>).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum Colouring {
+    /// In the colours of the looks.
+    #[default]
+    Coloured,
+    /// Without colours, the attributes of the looks kept.
+    Colourless,
+}
+
+impl Colouring {
+    /// As the value of `NO_COLOR`, `no_color`, asks: colourless where it is set and not empty.
+    pub(super) fn of(no_color: Option<OsString>) -> Self {
+        match no_color.is_some_and(|value| !value.is_empty()) {
+            true => Self::Colourless,
+            false => Self::Coloured,
+        }
+    }
+
+    /// Applies it to what was drawn, `buffer`: takes its colours away where it is colourless.
+    ///
+    /// The view does so itself, rather than leaving `NO_COLOR` to crossterm: where it is set,
+    /// crossterm writes every change of colour as an empty sequence, which the terminal takes for a
+    /// reset of all attributes - what is bold or dimmed would lose it at the next change of colour.
+    /// A buffer without colours asks crossterm for none.
+    pub(super) fn apply(self, buffer: &mut Buffer) {
+        if self == Self::Coloured {
+            return;
+        }
+        for cell in &mut buffer.content {
+            cell.set_fg(Color::Reset).set_bg(Color::Reset);
         }
     }
 }
@@ -636,6 +675,14 @@ mod tests {
         let alone = Activity { threads: Vec::new(), ..activity };
         let alone = texts(&footer_rows(&alone, 80));
         assert_eq!(alone[0], " main · ●side · !ops · dev", "no channel talked in, no threads");
+    }
+
+    /// Colour is left out where `NO_COLOR` is set and not empty, as no-color.org asks.
+    #[test]
+    fn no_color_set_and_not_empty_leaves_colour_out() {
+        assert_eq!(Colouring::of(None), Colouring::Coloured);
+        assert_eq!(Colouring::of(Some(OsString::new())), Colouring::Coloured);
+        assert_eq!(Colouring::of(Some(OsString::from("1"))), Colouring::Colourless);
     }
 
     /// The parts of words are told apart by whether they mention a participant, empty ones left
