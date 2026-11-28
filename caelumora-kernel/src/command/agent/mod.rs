@@ -10,6 +10,8 @@ mod list;
 mod usage;
 mod wakeup;
 
+pub use cancel::CANCEL_COMMAND_NAME;
+
 use crate::agent::AgentManager;
 use crate::command::{command_error, ChannelCommand, CommandContext};
 use crate::component::ComponentRegistry;

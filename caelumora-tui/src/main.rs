@@ -80,7 +80,7 @@ use std::future::{self, Future};
 use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use talk::{Handled, Talk};
+use talk::{Handled, Stage, Talk};
 use tokio::signal::unix::{signal, Signal, SignalKind};
 
 #[derive(Parser, Debug)]
@@ -391,6 +391,8 @@ async fn talk(
     screen.show_activity(&talk.activity());
     screen.ask(talk.asked());
     screen.offer(talk.typeable());
+    // The stage the last Ctrl-C reached, while no other input followed it (issue 627).
+    let mut interrupted: Option<Stage> = None;
     loop {
         let printed = tokio::select! {
             // A signal ends the talk as `/exit` does, so that the session is shut down in order
@@ -400,35 +402,44 @@ async fn talk(
                 break;
             }
             occurred = talk.next() => talk.take_in(occurred).await,
-            typed = screen.next_input() => match typed {
-                Typed::Line(line) => match talk.take_line(line.trim()).await? {
-                    Handled::Printed(printed) => printed,
-                    Handled::Exit => break,
-                },
-                Typed::Chosen(chosen) => talk.choose(&chosen).await,
-                Typed::PutAside => {
-                    talk.put_aside();
-                    Vec::new()
-                }
-                Typed::TakenUp => {
-                    talk.take_up();
-                    Vec::new()
-                }
-                // Ctrl-C ends the command run in the workspace, where one is under way (issue 587),
-                // else the program.
-                Typed::Interrupted => match talk.end_shell_command() {
-                    Some(ended) => vec![ended],
-                    None => {
-                        screen.print(vec![Printed::Plain("CTRL-C".to_string())]);
+            typed = screen.next_input() => {
+                // Any input ends a series of Ctrl-C; a Ctrl-C goes on after it (issue 627).
+                let after = interrupted.take();
+                match typed {
+                    Typed::Line(line) => match talk.take_line(line.trim()).await? {
+                        Handled::Printed(printed) => printed,
+                        Handled::Exit => break,
+                    },
+                    Typed::Chosen(chosen) => talk.choose(&chosen).await,
+                    Typed::PutAside => {
+                        talk.put_aside();
+                        Vec::new()
+                    }
+                    Typed::TakenUp => {
+                        talk.take_up();
+                        Vec::new()
+                    }
+                    // Ctrl-C ends what is under way in stages (`Talk::interrupt`); the line typed
+                    // is the screen's to clear.
+                    Typed::Interrupted { typed, in_a_row } => {
+                        let after = after.filter(|_| in_a_row);
+                        let (stage, printed) = talk.interrupt(after, typed).await;
+                        match stage {
+                            Stage::Typed => screen.clear_input(),
+                            Stage::Exit => break,
+                            _ => {}
+                        }
+                        interrupted = Some(stage);
+                        printed
+                    }
+                    Typed::Cancelled => talk.cancel_turns().await.unwrap_or_default(),
+                    Typed::Failed(message) => {
+                        screen.print(vec![Printed::Error { kind: ErrorKind::Failed, message }]);
                         break;
                     }
-                },
-                Typed::Failed(message) => {
-                    screen.print(vec![Printed::Error { kind: ErrorKind::Failed, message }]);
-                    break;
+                    Typed::Ended => break,
                 }
-                Typed::Ended => break,
-            },
+            }
         };
         screen.print(printed);
         // Another channel may be talked in now, something else asked, and other things typed.

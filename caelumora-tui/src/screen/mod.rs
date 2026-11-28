@@ -41,6 +41,9 @@ pub(crate) trait Screen: Send {
 
     /// What the user typed next. Nothing is lost if it is dropped before it completes.
     async fn next_input(&mut self) -> Typed;
+
+    /// Clears the line being typed: a Ctrl-C that found nothing else to end (issue 627).
+    fn clear_input(&mut self);
 }
 
 /// What the user typed.
@@ -54,8 +57,17 @@ pub(crate) enum Typed {
     PutAside,
     /// What was put aside taken up again.
     TakenUp,
-    /// Ctrl-C.
-    Interrupted,
+    /// Ctrl-C (issue 627): whether a line was being typed then - never in a screen that drops the
+    /// line itself as the key is pressed -, and whether it follows the press before in a row.
+    Interrupted {
+        /// Whether a line was being typed, which the press leaves for the talk to decide on.
+        typed: bool,
+        /// Whether no key was pressed and nothing pasted since the Ctrl-C before - always, in a
+        /// screen that tells nothing of the keys before a line ends.
+        in_a_row: bool,
+    },
+    /// Esc where nothing is asked of the user: the turns under way to end (issue 627).
+    Cancelled,
     /// The input cannot be read any longer, for the reason given.
     Failed(String),
     /// The input ended.

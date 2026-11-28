@@ -10,6 +10,11 @@
 //! aborts it and so kills it - and nothing is told of it in the channel; a switch to another
 //! session ends it alike. How it ended, which the channel answers the user alone, may be told
 //! before the call it made, which the channel tells everyone.
+//!
+//! Ctrl-C ends what is under way in stages (`interrupt`, issue 627): the shell command, else the
+//! turns under way in the thread followed (`cancel_turns`, as `/agent cancel`, which Esc does
+//! too), else the line typed is cleared, else the user is warned, and only then the program ends.
+//! Each press of a series goes on after the stage the press before reached.
 
 use crate::activity::Activity;
 use crate::asking::{Asked, Asking, Offered};
@@ -34,7 +39,7 @@ use caelumora_domain::value::name::Name;
 use caelumora_kernel::actor::user::UserActor;
 use caelumora_kernel::actor::Shown;
 use caelumora_kernel::command::help::HELP_COMMAND_NAME;
-use caelumora_kernel::command::{CommandReply, RUN_COMMAND_NAME};
+use caelumora_kernel::command::{CommandReply, CANCEL_COMMAND_NAME, RUN_COMMAND_NAME};
 use caelumora_kernel::controller::UserController;
 use caelumora_kernel::error::user_message;
 use caelumora_kernel::event::EventBus;
@@ -99,6 +104,23 @@ struct ShellCommand {
     channel: Name,
     /// The task, which runs `/workspace run` by the user's actor.
     task: AbortOnDropHandle<Result<CommandReply>>,
+}
+
+/// How far a series of Ctrl-C pressed in a row has come (issue 627), in the order of its stages:
+/// each press does the first stage after the one the press before reached that applies, so that no
+/// stage is reached twice in a row - also where it could not end what it was to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Stage {
+    /// The shell command run in the workspace ended.
+    ShellCommand,
+    /// The turns under way in the thread followed asked to end.
+    Turns,
+    /// The line typed to be cleared.
+    Typed,
+    /// The user warned that the next press ends the program.
+    Warned,
+    /// The program to end.
+    Exit,
 }
 
 /// What a line typed came to.
@@ -220,12 +242,62 @@ impl Talk {
     /// Ends the shell command run in the workspace, if one is under way, by aborting it, which
     /// kills it (issue 587), and answers what tells so; `None` where none is. Ended in the moment
     /// it ends by itself, it may have ended already - or have been told in the channel.
-    pub(crate) fn end_shell_command(&mut self) -> Option<Printed> {
+    fn end_shell_command(&mut self) -> Option<Printed> {
         let ended = self.shell_command.take()?;
         let told = Printed::Notice("The command is ended".to_string());
         Some(match self.channels.talked_in().map(Followed::channel_id) == Some(ended.channel_id) {
             true => told,
             false => Printed::Elsewhere { channel: ended.channel, printed: Box::new(told) },
+        })
+    }
+
+    /// Does the first stage of a Ctrl-C after `after`, the stage the press before in a row reached
+    /// (`Stage`), that applies - ends the shell command run in the workspace, ends the turns under
+    /// way in the thread followed (`cancel_turns`), has the line typed cleared where one was
+    /// `typed`, warns the user, ends the program -, and answers it with what the terminal prints
+    /// of it. Clearing the line and ending the program are the caller's.
+    pub(crate) async fn interrupt(
+        &mut self,
+        after: Option<Stage>,
+        typed: bool,
+    ) -> (Stage, Vec<Printed>) {
+        let comes = |stage: Stage| after.is_none_or(|after| stage > after);
+        if comes(Stage::ShellCommand) {
+            if let Some(ended) = self.end_shell_command() {
+                return (Stage::ShellCommand, vec![ended]);
+            }
+        }
+        if comes(Stage::Turns) {
+            if let Some(printed) = self.cancel_turns().await {
+                return (Stage::Turns, printed);
+            }
+        }
+        if comes(Stage::Typed) && typed {
+            return (Stage::Typed, Vec::new());
+        }
+        if comes(Stage::Warned) {
+            let warning = "Ctrl-C again ends the terminal".to_string();
+            return (Stage::Warned, vec![Printed::Notice(warning)]);
+        }
+        (Stage::Exit, Vec::new())
+    }
+
+    /// Ends the turns under way in the thread followed of the channel talked in, as
+    /// `/agent cancel` issued there does (issue 627) - in the line, those of the whole channel -,
+    /// and answers what the terminal prints of it; `None` where the terminal knows of no answer
+    /// under way in that thread (`Followed::under_way_here`), since the command would be announced
+    /// and keep the channel quiet all the same.
+    pub(crate) async fn cancel_turns(&self) -> Option<Vec<Printed>> {
+        let followed = self.channels.talked_in()?;
+        followed.under_way_here().next()?;
+        let actor = match acting(followed) {
+            Ok(actor) => actor,
+            Err(printed) => return Some(vec![printed]),
+        };
+        let replied = actor.execute_command(Some(followed.thread()), CANCEL_COMMAND_NAME).await;
+        Some(match replied {
+            Ok(reply) => told(reply.output, None, Printed::Output),
+            Err(e) => vec![error_printed(&e)],
         })
     }
 
@@ -941,6 +1013,7 @@ mod tests {
     use caelumora_kernel::kernel::Kernel;
     use caelumora_kernel::session::testing::spec;
     use caelumora_kernel::session::{SessionError, SessionLoop};
+    use caelumora_kernel::testing::Script;
     use caelumora_kernel::view::Viewer;
     use caelumora_security::SecurityContext;
     use std::fs::File;
@@ -1605,9 +1678,13 @@ mod tests {
             }
         };
         time::timeout(Duration::from_secs(5), starting).await.expect("started");
-        let told = talk.end_shell_command().map(|ended| lines(&[ended]));
-        assert_eq!(told, Some(vec!["The command is ended".to_string()]));
-        assert!(talk.end_shell_command().is_none(), "none under way any more");
+        let (stage, printed) = talk.interrupt(None, false).await;
+        assert_eq!(
+            (stage, lines(&printed)),
+            (Stage::ShellCommand, vec!["The command is ended".to_string()])
+        );
+        let (stage, _) = talk.interrupt(None, false).await;
+        assert_eq!(stage, Stage::Warned, "none under way any more");
 
         time::sleep(Duration::from_secs(2)).await;
         assert!(!ended.exists(), "the command was killed");
@@ -1650,18 +1727,21 @@ mod tests {
         assert_eq!(typed(&mut talk, "!sleep 30").await, ["The command runs: Ctrl-C ends it"]);
         let printed = lines(&talk.switch_session(&Opening::Start { template: None }).await);
         assert!(printed.contains(&"The command is ended".to_string()), "{printed:?}");
-        assert!(talk.end_shell_command().is_none(), "none under way any more");
+        let (stage, _) = talk.interrupt(None, false).await;
+        assert_eq!(stage, Stage::Warned, "none under way any more");
     }
 
     /// Issue 587: a shell command refused or failing is told as an error - given none, as it is
     /// typed; the storage running none, once the channel answers so.
     #[tokio::test]
     async fn a_command_that_cannot_run_is_told() {
-        let in_directory = in_directory_where(false, home::commands()).await;
+        let answering = Script::Answers("ok".to_string());
+        let in_directory = in_directory_where(false, home::commands(), answering).await;
         let (mut talk, _session_loop, _running) = talking_in(in_directory).await;
         let told = typed(&mut talk, "!").await;
         assert_eq!(told, ["Error: /workspace run: it takes <command>"]);
-        assert!(talk.end_shell_command().is_none(), "nothing under way");
+        let (stage, _) = talk.interrupt(None, false).await;
+        assert_eq!(stage, Stage::Warned, "nothing under way");
 
         assert_eq!(typed(&mut talk, "!ls").await, ["The command runs: Ctrl-C ends it"]);
         let printed = printed_until(&mut talk, &["runs no commands"]).await;
@@ -1675,6 +1755,72 @@ mod tests {
         let (mut talk, _session_loop, _running) = talking().await;
         let told = typed(&mut talk, "!ls").await;
         assert_eq!(told, ["Error: The channel offers you no /workspace run, which `!` stands for"]);
-        assert!(talk.end_shell_command().is_none(), "nothing under way");
+        let (stage, _) = talk.interrupt(None, false).await;
+        assert_eq!(stage, Stage::Warned, "nothing under way");
+    }
+
+    /// Takes in what happens in the channels `talk` follows until answers are under way in the
+    /// thread followed, or - not `under_way` - until none is.
+    async fn until_under_way(talk: &mut Talk, under_way: bool) {
+        let until = async {
+            while talk.activity().here.is_empty() == under_way {
+                let occurred = talk.next().await;
+                talk.take_in(occurred).await;
+            }
+        };
+        time::timeout(Duration::from_secs(5), until).await.expect("as awaited");
+    }
+
+    /// Issue 627: Ctrl-C ends the turns under way in the thread followed as `/agent cancel` does,
+    /// then has the line typed cleared, then warns, and only then ends the program - each press of
+    /// a series going on after the stage the one before reached, also where it found nothing to
+    /// end; a series without a line typed goes from the turns to the warning.
+    #[tokio::test]
+    async fn ctrl_c_ends_what_is_under_way_in_stages() {
+        let in_directory = in_directory_where(false, home::commands(), Script::Hangs).await;
+        let (mut talk, session_loop, running) = talking_in(in_directory).await;
+        let channel = session_loop.channels().into_iter().next().expect("its first channel");
+        an_agent_in(&running.kernel, &session_loop, &running.owner, channel.id()).await;
+        typed(&mut talk, "hello").await;
+        until_under_way(&mut talk, true).await;
+
+        let (stage, printed) = talk.interrupt(None, true).await;
+        let ended = "Ended the turn of helper; this channel is quiet until someone speaks.";
+        assert_eq!((stage, lines(&printed)), (Stage::Turns, vec![ended.to_string()]));
+        let (stage, printed) = talk.interrupt(Some(stage), true).await;
+        assert_eq!((stage, printed.len()), (Stage::Typed, 0), "the line typed, to be cleared");
+        let (stage, printed) = talk.interrupt(Some(stage), false).await;
+        let warning = vec!["Ctrl-C again ends the terminal".to_string()];
+        assert_eq!((stage, lines(&printed)), (Stage::Warned, warning.clone()));
+        let (stage, _) = talk.interrupt(Some(stage), false).await;
+        assert_eq!(stage, Stage::Exit);
+        until_under_way(&mut talk, false).await;
+
+        typed(&mut talk, "hello again").await;
+        until_under_way(&mut talk, true).await;
+        let (stage, _) = talk.interrupt(None, false).await;
+        let (stage, printed) = talk.interrupt(Some(stage), false).await;
+        assert_eq!((stage, lines(&printed)), (Stage::Warned, warning), "nothing typed");
+    }
+
+    /// Issue 627: what Esc does - ending the turns under way in the thread followed - asks nothing
+    /// of the channel where none is, since `/agent cancel` would be announced and keep it quiet.
+    #[tokio::test]
+    async fn the_turns_are_cancelled_only_where_one_is_under_way() {
+        let in_directory = in_directory_where(false, home::commands(), Script::Hangs).await;
+        let (mut talk, session_loop, running) = talking_in(in_directory).await;
+        let channel = session_loop.channels().into_iter().next().expect("its first channel");
+        assert!(talk.cancel_turns().await.is_none(), "nothing under way");
+        let (stage, _) = talk.interrupt(None, false).await;
+        assert_eq!(stage, Stage::Warned, "Ctrl-C finds nothing to end");
+
+        let agent = an_agent_in(&running.kernel, &session_loop, &running.owner, channel.id()).await;
+        typed(&mut talk, "hello").await;
+        until_under_way(&mut talk, true).await;
+        let printed = talk.cancel_turns().await.map(|printed| lines(&printed));
+        let ended = "Ended the turn of helper; this channel is quiet until someone speaks.";
+        assert_eq!(printed, Some(vec![ended.to_string()]));
+        until_under_way(&mut talk, false).await;
+        assert_eq!(channel.turn_of(ActorId::Agent(agent)), None, "its turn is ended");
     }
 }

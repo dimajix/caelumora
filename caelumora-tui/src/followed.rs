@@ -687,10 +687,9 @@ impl Followed {
         }
     }
 
-    /// The answers under way in every thread of the channel, in the order they began; what they
-    /// streamed of the thread followed alone (issue 572).
-    pub(crate) fn under_way(&self) -> &[UnderWay] {
-        &self.under_way
+    /// The answers under way in the thread followed, in the order they began.
+    pub(crate) fn under_way_here(&self) -> impl Iterator<Item = &UnderWay> {
+        self.under_way.iter().filter(|answer| answer.thread == self.thread)
     }
 
     /// Whether an approval pending for the user or questions put to them wait here (issue 572).
@@ -744,8 +743,7 @@ impl Followed {
     /// # Errors
     /// As `UserActor::request_retry_of_turn` and `UserActor::request_retry`.
     pub(crate) async fn retry(&self, actor: &UserActor) -> Result<bool> {
-        let here = self.under_way.iter().rev().find(|answer| answer.thread == self.thread);
-        let under_way = here.map(|answer| (answer.agent, answer.turn));
+        let under_way = self.under_way_here().last().map(|answer| (answer.agent, answer.turn));
         match (under_way.or(self.given_up), self.last_answer) {
             (Some((agent, turn)), _) => actor.request_retry_of_turn(agent, turn).await?,
             (None, Some(answer)) => actor.request_retry(answer).await?,
@@ -1131,6 +1129,7 @@ pub(crate) mod testing {
 
     use super::Followed;
     use crate::printed::Printed;
+    use crate::under_way::UnderWay;
     use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, EventContext};
     use caelumora_domain::agent::testing::{make_personality, waiting_for_approval};
     use caelumora_domain::agent::AgentId;
@@ -1148,6 +1147,15 @@ pub(crate) mod testing {
     use caelumora_kernel::session::SessionLoop;
     use caelumora_security::SecurityContext;
     use caelumora_store::testing::stored_agent;
+
+    /// What the tests do with a channel followed past its own API: read every answer under way.
+    impl Followed {
+        /// The answers under way in every thread of the channel, in the order they began; what
+        /// they streamed of the thread followed alone (issue 572).
+        pub(crate) fn under_way(&self) -> &[UnderWay] {
+            &self.under_way
+        }
+    }
 
     /// Routes `envelope` to the user's actor in the channel `followed` follows, as the channel
     /// would (`UserActor::take_in_as_routed`), and takes in what the actor shows of it

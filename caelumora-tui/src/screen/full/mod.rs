@@ -41,6 +41,7 @@ use scrollback::Scrollback;
 use selection::Selection;
 use std::env;
 use std::io;
+use std::mem;
 use std::panic;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -131,6 +132,9 @@ struct Window {
     voices: Voices,
     /// Whether it is drawn in colour.
     colouring: Colouring,
+    /// Whether the last key was Ctrl-C, with nothing pasted since: the next Ctrl-C follows it in a
+    /// row (issue 627).
+    after_interrupt: bool,
 }
 
 impl FullScreen {
@@ -218,6 +222,11 @@ impl Screen for FullScreen {
         self.changed |= self.window.ask(asked);
     }
 
+    fn clear_input(&mut self) {
+        self.window.clear_input();
+        self.changed = true;
+    }
+
     async fn next_input(&mut self) -> Typed {
         loop {
             self.draw();
@@ -265,6 +274,11 @@ impl Window {
         self.typeable = typeable;
     }
 
+    /// Clears the line typed, kept among those typed before, so that Up brings it back (issue 627).
+    fn clear_input(&mut self) {
+        self.input.take();
+    }
+
     /// Shows what goes on, `activity`: what the answers of the thread followed streamed after what
     /// was printed, in the status line where they stand, and in the footer where the user is and
     /// where else agents are at work or something waits for them (issues 572, 615).
@@ -300,6 +314,7 @@ impl Window {
             Event::Paste(text) => {
                 self.selection = None;
                 self.candidates.clear();
+                self.after_interrupt = false;
                 self.input.paste(&text);
                 None
             }
@@ -367,16 +382,21 @@ impl Window {
         self.selection.as_mut()?.take_released(buffer)
     }
 
-    /// Takes in `key`, a page being `page` rows: what ends the program or the input, scrolls,
-    /// chooses among what is asked while nothing is typed (`Choosing::take_key`), completes the
-    /// line typed (Tab, `InputLine::complete`) - showing the candidates where there are several,
-    /// until another key is pressed -, or edits it - and answers the line where it ends it, shown
-    /// as sent and the end of what was printed followed.
+    /// Takes in `key`, a page being `page` rows: Ctrl-C - telling whether a line is typed and
+    /// whether it follows the Ctrl-C before in a row - and Esc where nothing is asked and no
+    /// candidates of a completion are shown, which the talk takes to end what is under way (issue
+    /// 627); what ends the input, scrolls, chooses among what is asked while nothing is typed
+    /// (`Choosing::take_key`), completes the line typed (Tab, `InputLine::complete`) - showing the
+    /// candidates where there are several, until another key is pressed -, or edits it - and
+    /// answers the line where it ends it, shown as sent and the end of what was printed followed.
     fn take_key(&mut self, key: &KeyEvent, page: usize) -> Option<Typed> {
+        let in_a_row = mem::take(&mut self.after_interrupt);
         if key.code == KeyCode::Tab && key.modifiers.is_empty() {
             self.candidates = self.input.complete(&self.typeable);
             return None;
         }
+        // Esc puts away the candidates of a completion first, as it does what is asked.
+        let completing = !self.candidates.is_empty();
         self.candidates.clear();
         let control = key.modifiers.contains(KeyModifiers::CONTROL);
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
@@ -390,7 +410,16 @@ impl Window {
             }
         }
         match key.code {
-            KeyCode::Char('c') if control => return Some(Typed::Interrupted),
+            // The line typed is left for the talk to decide on (issue 627).
+            KeyCode::Char('c') if control => {
+                self.after_interrupt = true;
+                return Some(Typed::Interrupted { typed: !self.input.is_empty(), in_a_row });
+            }
+            // Where something is asked, Esc puts it aside or takes it up, as above - with a line
+            // typed too, where it does nothing (issue 627).
+            KeyCode::Esc if self.choosing.is_none() && !completing => {
+                return Some(Typed::Cancelled);
+            }
             KeyCode::Char('d') if control && self.input.is_empty() => return Some(Typed::Ended),
             KeyCode::PageUp => self.scrollback.scroll_up(page),
             KeyCode::PageDown => self.scrollback.scroll_down(page),
@@ -866,17 +895,63 @@ mod tests {
         assert_eq!(window.take_key(&key(KeyCode::Enter), 5), Some(Typed::Chosen(vec![0, 2])));
     }
 
-    /// Ctrl+C interrupts - a command under way, else the program -, Ctrl+D ends the input where
-    /// nothing is typed.
+    /// Ctrl+C interrupts, telling whether a line is typed, which it leaves for the talk to decide
+    /// on, and whether it follows the Ctrl+C before with no key pressed or text pasted between
+    /// (issue 627); Ctrl+D ends the input where nothing is typed.
     #[test]
-    fn control_keys_end_the_program_or_the_input() {
+    fn control_keys_interrupt_or_end_the_input() {
         let mut window = Window::default();
         let control = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
-        assert_eq!(window.take_key(&control('c'), 5), Some(Typed::Interrupted));
+        let interrupted = |typed, in_a_row| Some(Typed::Interrupted { typed, in_a_row });
+        assert_eq!(window.take_key(&control('c'), 5), interrupted(false, false));
+        assert_eq!(window.take_key(&control('c'), 5), interrupted(false, true));
         window.take_key(&key(KeyCode::Char('x')), 5);
-        assert_eq!(window.take_key(&control('d'), 5), None, "something typed");
+        assert_eq!(window.take_key(&control('c'), 5), interrupted(true, false), "a key between");
+        window.take_event(Event::Paste("y".to_string()), 5);
+        assert_eq!(window.take_key(&control('c'), 5), interrupted(true, false), "text pasted");
+        assert_eq!(window.take_key(&control('d'), 5), None, "something typed, left as it is");
+        window.take_key(&key(KeyCode::Backspace), 5);
         window.take_key(&key(KeyCode::Backspace), 5);
         assert_eq!(window.take_key(&control('d'), 5), Some(Typed::Ended));
+    }
+
+    /// Issue 627: the line typed is cleared and kept among those typed before, so that Up brings
+    /// it back.
+    #[test]
+    fn a_line_cleared_is_brought_back_by_up() {
+        let mut window = Window::default();
+        window.take_key(&key(KeyCode::Char('x')), 5);
+        window.clear_input();
+        assert_eq!(typed(&mut window, ""), Some(Typed::Line(String::new())), "cleared");
+        window.take_key(&key(KeyCode::Up), 5);
+        assert_eq!(typed(&mut window, ""), Some(Typed::Line("x".to_string())), "brought back");
+    }
+
+    /// Issue 627: Esc ends the turns under way where nothing is asked - a line typed kept -; where
+    /// something is asked, shown or put aside, it puts it aside or takes it up, and with a line
+    /// typed it does nothing; where the candidates of a completion are shown, it puts them away.
+    #[test]
+    fn esc_cancels_where_nothing_is_asked() {
+        let mut window = Window::default();
+        assert_eq!(window.take_key(&key(KeyCode::Esc), 5), Some(Typed::Cancelled));
+        window.take_key(&key(KeyCode::Char('x')), 5);
+        assert_eq!(window.take_key(&key(KeyCode::Esc), 5), Some(Typed::Cancelled), "typed");
+        assert_eq!(typed(&mut window, ""), Some(Typed::Line("x".to_string())), "kept");
+
+        let mut typeable = Typeable::default();
+        typeable.add_named(ParameterKind::Participant, ["@alice", "@bob"].map(String::from));
+        window.offer(Arc::new(typeable));
+        window.take_key(&key(KeyCode::Char('@')), 5);
+        window.take_key(&key(KeyCode::Tab), 5);
+        assert_eq!(window.take_key(&key(KeyCode::Esc), 5), None, "the candidates put away");
+        assert_eq!(window.take_key(&key(KeyCode::Esc), 5), Some(Typed::Cancelled), "then");
+
+        for asked in [Asked::Shown(approval()), Asked::Aside(approval())] {
+            window.ask(Some(&asked));
+            assert_eq!(window.take_key(&key(KeyCode::Esc), 5), None, "{asked:?}, typed");
+        }
+        window.take_key(&key(KeyCode::Backspace), 5);
+        assert_eq!(window.take_key(&key(KeyCode::Esc), 5), Some(Typed::TakenUp), "put aside");
     }
 
     /// `window` drawn on `terminal` as `FullScreen` draws it: whether a cell shows a marking, and
