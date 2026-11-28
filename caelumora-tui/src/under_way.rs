@@ -27,6 +27,9 @@ pub(crate) struct UnderWay {
     pub(crate) since: Instant,
     /// What the agent streamed of its reasoning for the message it is writing.
     pub(crate) reasoning: String,
+    /// Whether that reasoning is the agent's owner's, given only to whoever may read the agent's
+    /// context (issue 630): as a piece of it said.
+    pub(crate) owner_reasoning: bool,
     /// What the agent streamed of the words of the message it is writing.
     pub(crate) content: String,
 }
@@ -50,13 +53,15 @@ impl UnderWay {
             state,
             since,
             reasoning: String::new(),
+            owner_reasoning: false,
             content: String::new(),
         }
     }
 
-    /// Takes in what `partial` streamed of the message being written: the next of its reasoning
-    /// and of its words.
+    /// Takes in what `partial` streamed of the message being written: the next of its reasoning,
+    /// whether that is the owner's, and the next of its words.
     pub(crate) fn stream(&mut self, partial: &Message) {
+        self.owner_reasoning |= partial.has_owners_reasoning();
         self.reasoning.push_str(partial.reasoning.as_deref().unwrap_or_default());
         self.content.push_str(partial.content.as_deref().unwrap_or_default());
     }
@@ -64,6 +69,7 @@ impl UnderWay {
     /// Forgets what was streamed: the message is complete, and what streams next is the next.
     pub(crate) fn complete(&mut self) {
         self.reasoning.clear();
+        self.owner_reasoning = false;
         self.content.clear();
     }
 }

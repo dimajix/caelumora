@@ -268,6 +268,13 @@ impl Message {
         Some(message)
     }
 
+    /// Whether it carries reasoning that is its owner's (issue 628): reasoning that is not empty,
+    /// which only whoever may read its sender's context is given.
+    pub fn has_owners_reasoning(&self) -> bool {
+        let reasoning = self.reasoning.as_deref().is_some_and(|r| !r.is_empty());
+        reasoning && !self.reasoning_visibility.is_channel()
+    }
+
     /// What a model is given of the message where what it said may not be given (issue 258): which
     /// tools it called and how they ended - a result's status as its content
     /// (`ToolResultStatus::as_content`) -, without its content, reasoning, attachments, arguments

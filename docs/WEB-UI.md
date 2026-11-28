@@ -375,8 +375,9 @@ A channel that does not run, its components unreadable, says so and why above th
     message: a message joins the history when it is complete, so an answer that ends first moves up
     past those still under way - as a reload shows the history. Each answer under way knows its
     turn, from its start or from the snapshot. Reasoning that is the owner's reaches the chat of
-    whoever may read the agent's context while it streams, and nobody else's; it is gone once the
-    message is complete (issue 630, see [CONFIDENTIALITY.md](CONFIDENTIALITY.md#reasoning)).
+    whoever may read the agent's context while it streams, and nobody else's, marked "owner only"
+    as a complete message's is; it is gone once the message is complete (issue 630, see
+    [CONFIDENTIALITY.md](CONFIDENTIALITY.md#reasoning)).
 *   **What ends without an answer.** A turn given up is shown with why: a failure as an alert naming
     what failed, any other reason as a notice. A command an agent carries out is shown to the issuer
     as the agent's notice from when it begins, replaced by its answer or failure. What an agent does

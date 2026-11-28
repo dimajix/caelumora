@@ -518,7 +518,7 @@ impl ActorEvent {
     /// else, of which they are given what everybody is (`published`).
     pub fn for_context_readers(&self) -> Option<ActorEvent> {
         let theirs = |message: &Message, wrap: fn(Message) -> ActorEvent| {
-            let owners = message.reasoning.is_some() && !message.reasoning_visibility.is_channel();
+            let owners = message.has_owners_reasoning();
             owners.then(|| message.published_with_reasoning().map(wrap)).flatten()
         };
         match self {

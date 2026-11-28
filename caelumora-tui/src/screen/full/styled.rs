@@ -346,7 +346,7 @@ fn prompt(lead: String) -> Span<'static> {
 
 /// The lines the answers `under_way` are drawn as at the end of what was printed, each agent in
 /// its voice of `voices`: what each streamed so far of the message it writes - its reasoning as
-/// `Look::Thinking`, then its words.
+/// `Look::Thinking`, told where it is the owner's (issue 630), then its words.
 pub(super) fn live_lines(under_way: &[UnderWay], voices: &mut Voices) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
     for answer in under_way {
@@ -354,6 +354,10 @@ pub(super) fn live_lines(under_way: &[UnderWay], voices: &mut Voices) -> Vec<Lin
             continue;
         }
         let voice = voices.of_named(&answer.name);
+        let thinks = match answer.owner_reasoning {
+            true => " thinks (owner only): ",
+            false => " thinks: ",
+        };
         lines.push(Line::default());
         for (index, row) in answer.reasoning.split('\n').enumerate() {
             if answer.reasoning.is_empty() {
@@ -362,7 +366,7 @@ pub(super) fn live_lines(under_way: &[UnderWay], voices: &mut Voices) -> Vec<Lin
             let lead = match index {
                 0 => vec![
                     Span::styled(answer.name.clone(), Look::Worker(voice)),
-                    Span::styled(" thinks: ", Look::Thinking),
+                    Span::styled(thinks, Look::Thinking),
                 ],
                 _ => vec![Span::styled("  ", Look::Thinking)],
             };
@@ -696,6 +700,9 @@ mod tests {
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::approval::testing::make_approval_request;
     use caelumora_domain::channel::{ChannelId, ThreadId};
+    use caelumora_domain::confidentiality::Visibility;
+    use caelumora_domain::message::testing::make_message;
+    use caelumora_domain::message::{Message, MessageId};
     use caelumora_domain::session::SessionId;
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
@@ -808,8 +815,8 @@ mod tests {
         assert_eq!(lines[..3], ["", "Approval requested: Run in the workspace:", "  ls -la"]);
     }
 
-    /// What an answer under way streamed is drawn by its agent, reasoning before words; one that
-    /// streamed nothing is not drawn.
+    /// What an answer under way streamed is drawn by its agent, reasoning before words - told
+    /// where it is the owner's (issue 630) -; one that streamed nothing is not drawn.
     #[test]
     fn what_answers_under_way_streamed_is_drawn() {
         let thread = ThreadId::new();
@@ -824,6 +831,17 @@ mod tests {
         assert_eq!(
             texts(&live_lines(&[quiet, helper], &mut Voices::default())),
             ["", "helper thinks: hm", "helper: one", "  two"]
+        );
+        let mut owners = began("owners");
+        owners.stream(&Message {
+            content: None,
+            reasoning: Some("secret".to_string()),
+            reasoning_visibility: Visibility::Owner,
+            ..make_message(MessageId::new())
+        });
+        assert_eq!(
+            texts(&live_lines(&[owners], &mut Voices::default())),
+            ["", "owners thinks (owner only): secret"]
         );
     }
 

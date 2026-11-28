@@ -660,7 +660,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           )}
         </span>
       </div>
-      {answer.reasoning && <Reasoning text={answer.reasoning} thinking={!answer.content} />}
+      {answer.reasoning && <Reasoning text={answer.reasoning} thinking={!answer.content} ownerOnly={answer.ownerReasoning} />}
       {answer.content && <MarkdownMessage content={answer.content} />}
     </div>
   );
