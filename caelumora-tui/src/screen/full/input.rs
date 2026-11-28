@@ -1,19 +1,26 @@
-//! The line the user types in the full-screen terminal: its text, where the cursor stands in it,
-//! and the lines typed before (issue 569).
+//! The line the user types in the full-screen terminal, as keys edit it: its text, where the
+//! cursor stands in it, what was deleted and the changes to undo, and the lines typed before
+//! (issues 569, 629).
 
 use crate::typeable::Typeable;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::Position;
+use std::ops::Range;
 use unicode_width::UnicodeWidthChar;
 
-/// The line being typed, edited by keys as a shell's is, with the lines typed before to go back
-/// to.
+/// The line being typed, edited by the keys of a shell's line - those of Emacs, as `rustyline`
+/// has them in `line` (issue 629) -, with the lines typed before to go back to.
 #[derive(Debug, Default)]
 pub(super) struct InputLine {
-    /// What is typed, by character; a line break where one was typed with Alt+Enter.
+    /// What is typed, by character; a line break where one was typed with Alt+Enter or
+    /// Shift+Enter, or pasted.
     chars: Vec<char>,
     /// Where the cursor stands, as the number of characters before it.
     cursor: usize,
+    /// What the last key that deletes more than a character deleted, for Ctrl+Y to put back.
+    killed: Vec<char>,
+    /// The changes of the line shown, for Ctrl+_ to undo.
+    changes: Changes,
     /// The lines typed before, the last last.
     history: Vec<String>,
     /// Where in `history` the line typed is taken from while the user goes back, with what they
@@ -23,35 +30,66 @@ pub(super) struct InputLine {
 
 impl InputLine {
     /// Takes in `key`, and answers the line typed if it ends it (Enter); keys that edit nothing
-    /// are passed over.
+    /// are passed over. A word is letters and digits, as Emacs takes it - but for Ctrl+W, which
+    /// deletes up to the whitespace before, as a shell does.
     pub(super) fn take_key(&mut self, key: &KeyEvent) -> Option<String> {
         let control = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        let plain = !control && !alt;
+        // Where the cursor goes to: by a character or by a word, to the left and to the right,
+        // and to the end of the line.
+        let end = self.chars.len();
+        let left = self.cursor.saturating_sub(1);
+        let right = (self.cursor + 1).min(end);
+        let word_left = self.word_start(char::is_alphanumeric);
+        let word_right = self.word_end(char::is_alphanumeric);
         match key.code {
-            KeyCode::Enter if alt => self.insert('\n'),
+            KeyCode::Enter if alt || shift => self.insert(&['\n']),
             KeyCode::Enter => return Some(self.take()),
+            KeyCode::Char(c) if plain => {
+                self.edit(Change::Typing, self.cursor..self.cursor, &[c]);
+            }
             KeyCode::Char('a') if control => self.cursor = 0,
-            KeyCode::Char('e') if control => self.cursor = self.chars.len(),
-            KeyCode::Char('u') if control => {
-                self.chars.drain(..self.cursor);
-                self.cursor = 0;
+            KeyCode::Home if plain => self.cursor = 0,
+            KeyCode::Char('e') if control => self.cursor = end,
+            KeyCode::End if plain => self.cursor = end,
+            KeyCode::Char('b') if control => self.cursor = left,
+            KeyCode::Left if plain => self.cursor = left,
+            KeyCode::Char('f') if control => self.cursor = right,
+            KeyCode::Right if plain => self.cursor = right,
+            KeyCode::Char('b' | 'B') if alt => self.cursor = word_left,
+            KeyCode::Left if !plain => self.cursor = word_left,
+            KeyCode::Char('f' | 'F') if alt => self.cursor = word_right,
+            KeyCode::Right if !plain => self.cursor = word_right,
+            KeyCode::Char('h') if control => {
+                self.edit(Change::DeletingBefore, left..self.cursor, &[])
             }
-            KeyCode::Char('k') if control => self.chars.truncate(self.cursor),
-            KeyCode::Char('w') if control => self.delete_word(),
-            KeyCode::Char(c) if !control && !alt => self.insert(c),
-            KeyCode::Home => self.cursor = 0,
-            KeyCode::End => self.cursor = self.chars.len(),
-            KeyCode::Left => self.cursor = self.cursor.saturating_sub(1),
-            KeyCode::Right => self.cursor = (self.cursor + 1).min(self.chars.len()),
-            KeyCode::Backspace if self.cursor > 0 => {
-                self.cursor -= 1;
-                self.chars.remove(self.cursor);
+            KeyCode::Backspace if plain => {
+                self.edit(Change::DeletingBefore, left..self.cursor, &[])
             }
-            KeyCode::Delete if self.cursor < self.chars.len() => {
-                self.chars.remove(self.cursor);
+            KeyCode::Char('d') if control => {
+                self.edit(Change::DeletingAfter, self.cursor..right, &[])
             }
-            KeyCode::Up => self.back(),
-            KeyCode::Down => self.forth(),
+            KeyCode::Delete if plain => self.edit(Change::DeletingAfter, self.cursor..right, &[]),
+            KeyCode::Backspace if !plain => self.kill(word_left..self.cursor),
+            KeyCode::Char('d' | 'D') if alt => self.kill(self.cursor..word_right),
+            KeyCode::Delete if !plain => self.kill(self.cursor..word_right),
+            KeyCode::Char('w') if control => {
+                self.kill(self.word_start(|c| !c.is_whitespace())..self.cursor);
+            }
+            KeyCode::Char('u') if control => self.kill(0..self.cursor),
+            KeyCode::Char('k') if control => self.kill(self.cursor..end),
+            KeyCode::Char('y') if control => self.insert(&self.killed.clone()),
+            KeyCode::Char('t') if control => self.transpose(),
+            // Ctrl+_ comes as Ctrl+7 from a terminal that sends its control character, as Ctrl+-
+            // with Shift from one that speaks the kitty keyboard protocol; Ctrl+- alone undoes
+            // too, as it means nothing else here.
+            KeyCode::Char('_' | '7' | '-') if control => self.undo(),
+            KeyCode::Up if plain => self.back(),
+            KeyCode::Char('p') if control => self.back(),
+            KeyCode::Down if plain => self.forth(),
+            KeyCode::Char('n') if control => self.forth(),
             _ => {}
         }
         None
@@ -59,9 +97,8 @@ impl InputLine {
 
     /// Inserts `text` where the cursor stands, as pasted.
     pub(super) fn paste(&mut self, text: &str) {
-        for c in text.chars().filter(|c| *c != '\r') {
-            self.insert(c);
-        }
+        let pasted: Vec<char> = text.chars().filter(|c| *c != '\r').collect();
+        self.insert(&pasted);
     }
 
     /// Completes what is typed up to the cursor from `typeable` (issue 579), as rustyline does in
@@ -79,9 +116,8 @@ impl InputLine {
             several => Some(common_beginning(several)).filter(|c| c.chars().count() > replaced),
         };
         if let Some(with) = with {
-            let start = self.cursor - replaced;
-            self.chars.splice(start..self.cursor, with.chars());
-            self.cursor = start + with.chars().count();
+            let with: Vec<char> = with.chars().collect();
+            self.edit(Change::Alone, self.cursor - replaced..self.cursor, &with);
         }
         match completion.candidates.len() {
             1 => Vec::new(),
@@ -134,30 +170,84 @@ impl InputLine {
         (rows, Position::new(to_u16(column), to_u16(row)))
     }
 
-    /// Inserts `c` where the cursor stands, and moves the cursor past it.
-    fn insert(&mut self, c: char) {
-        self.chars.insert(self.cursor, c);
-        self.cursor += 1;
+    /// Puts `with` in place of the characters in `range`, the cursor after it, as a change of the
+    /// kind `change` for Ctrl+_ to undo; where it changes nothing, it is none, the cursor moved
+    /// all the same.
+    fn edit(&mut self, change: Change, range: Range<usize>, with: &[char]) {
+        let after = range.start + with.len();
+        if self.chars[range.clone()] != *with {
+            self.changes.begin(change, &self.chars, self.cursor, after);
+            self.chars.splice(range, with.iter().copied());
+        }
+        self.cursor = after;
     }
 
-    /// Deletes the word before the cursor, with the spaces after it.
-    fn delete_word(&mut self) {
-        let mut start = self.cursor;
-        while start > 0 && self.chars[start - 1].is_whitespace() {
-            start -= 1;
+    /// Inserts `chars` where the cursor stands, as a change of its own.
+    fn insert(&mut self, chars: &[char]) {
+        self.edit(Change::Alone, self.cursor..self.cursor, chars);
+    }
+
+    /// Deletes the characters in `range` and keeps them for Ctrl+Y; where it goes on the kills
+    /// right before, it keeps them with what those deleted - after it where it deletes forward,
+    /// before it where it deletes backward -, so that Ctrl+Y puts back the text as it stood.
+    fn kill(&mut self, range: Range<usize>) {
+        if range.is_empty() {
+            return;
         }
-        while start > 0 && !self.chars[start - 1].is_whitespace() {
-            start -= 1;
+        let killed = self.chars[range.clone()].to_vec();
+        let backward = range.end == self.cursor;
+        let goes_on = self.changes.goes_on(Change::Killing, self.cursor);
+        self.edit(Change::Killing, range, &[]);
+        match (goes_on, backward) {
+            (false, _) => self.killed = killed,
+            (true, true) => {
+                self.killed.splice(0..0, killed);
+            }
+            (true, false) => self.killed.extend(killed),
         }
-        self.chars.drain(start..self.cursor);
-        self.cursor = start;
+    }
+
+    /// Swaps the character before the cursor with the one under it, and moves the cursor past
+    /// both; at the end of the line, the two before it.
+    fn transpose(&mut self) {
+        let at = self.cursor.min(self.chars.len().saturating_sub(1));
+        if at > 0 {
+            let swapped = [self.chars[at], self.chars[at - 1]];
+            self.edit(Change::Alone, at - 1..at + 1, &swapped);
+        }
+    }
+
+    /// Goes back to the line as it stood before the last change.
+    fn undo(&mut self) {
+        if let Some((chars, cursor)) = self.changes.undo() {
+            self.chars = chars;
+            self.cursor = cursor;
+        }
+    }
+
+    /// Where the word before the cursor begins, a word being the characters `in_word` takes, with
+    /// what stands between it and the cursor.
+    fn word_start(&self, in_word: impl Fn(char) -> bool) -> usize {
+        let before = &self.chars[..self.cursor];
+        let end = before.iter().rposition(|c| in_word(*c)).map_or(0, |at| at + 1);
+        before[..end].iter().rposition(|c| !in_word(*c)).map_or(0, |at| at + 1)
+    }
+
+    /// Where the word after the cursor ends, a word being the characters `in_word` takes, with
+    /// what stands between the cursor and it.
+    fn word_end(&self, in_word: impl Fn(char) -> bool) -> usize {
+        let after = &self.chars[self.cursor..];
+        let start = after.iter().position(|c| in_word(*c)).unwrap_or(after.len());
+        let end =
+            after[start..].iter().position(|c| !in_word(*c)).map_or(after.len(), |at| start + at);
+        self.cursor + end
     }
 
     /// Ends the line typed: answers it, keeps it among those typed before unless it is empty or
     /// the last again, and begins a new one.
     pub(super) fn take(&mut self) -> String {
-        let line: String = self.chars.drain(..).collect();
-        self.cursor = 0;
+        let line = self.text();
+        self.show("");
         self.browsing = None;
         if !line.trim().is_empty() && self.history.last() != Some(&line) {
             self.history.push(line.clone());
@@ -200,11 +290,60 @@ impl InputLine {
         self.show(&line);
     }
 
-    /// Shows `line` as the line typed, the cursor at its end.
+    /// Shows `line` as the line typed, the cursor at its end, its changes begun anew.
     fn show(&mut self, line: &str) {
         self.chars = line.chars().collect();
         self.cursor = self.chars.len();
+        self.changes = Changes::default();
     }
+}
+
+/// The changes of a line typed, for Ctrl+_ to undo: the line as it stood before each, with its
+/// cursor. Changes of one kind in a row are one change, as `rustyline` takes them.
+#[derive(Debug, Default)]
+struct Changes {
+    /// The line before each change, with its cursor, the last last.
+    before: Vec<(Vec<char>, usize)>,
+    /// The kind of the last change and where it left the cursor, while nothing else changed the
+    /// line; a change of that kind there goes on it.
+    last: Option<(Change, usize)>,
+}
+
+impl Changes {
+    /// Whether a change of the kind `change`, the cursor at `cursor`, goes on the change before.
+    fn goes_on(&self, change: Change, cursor: usize) -> bool {
+        change != Change::Alone && self.last == Some((change, cursor))
+    }
+
+    /// Keeps `chars`, the cursor at `cursor`, as a change of the kind `change` begins that leaves
+    /// the cursor at `after` - unless it goes on the change before.
+    fn begin(&mut self, change: Change, chars: &[char], cursor: usize, after: usize) {
+        if !self.goes_on(change, cursor) {
+            self.before.push((chars.to_vec(), cursor));
+        }
+        self.last = Some((change, after));
+    }
+
+    /// Takes back the last change: answers the line as it stood before it, with its cursor.
+    fn undo(&mut self) -> Option<(Vec<char>, usize)> {
+        self.last = None;
+        self.before.pop()
+    }
+}
+
+/// What a change of the line typed does, so that changes of one kind in a row are one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Change {
+    /// A character typed.
+    Typing,
+    /// The character before the cursor deleted (Backspace, Ctrl+H).
+    DeletingBefore,
+    /// The character under the cursor deleted (Delete, Ctrl+D).
+    DeletingAfter,
+    /// More than a character deleted, and kept for Ctrl+Y (`InputLine::kill`).
+    Killing,
+    /// A change that goes on none: what is pasted, completed, put back or swapped, a line break.
+    Alone,
 }
 
 /// What all of `candidates` begin with, character by character.
@@ -294,6 +433,201 @@ mod tests {
         input.paste("ber\r\nall");
         assert_eq!(input.take_key(&key(KeyCode::Enter)).as_deref(), Some("über\nall"));
         assert!(input.is_empty(), "a new line begun");
+    }
+
+    fn alt(code: KeyCode) -> KeyEvent {
+        KeyEvent::new(code, KeyModifiers::ALT)
+    }
+
+    fn with_control(code: KeyCode) -> KeyEvent {
+        KeyEvent::new(code, KeyModifiers::CONTROL)
+    }
+
+    /// The line typed as it stands, the cursor marked by `|` - for a line of one row, each of its
+    /// characters a column wide.
+    fn shown(input: &InputLine) -> String {
+        let column = usize::from(input.rows("", u16::MAX).1.x);
+        let mut text: Vec<char> = input.text().chars().collect();
+        text.insert(column, '|');
+        text.into_iter().collect()
+    }
+
+    /// Issue 629: Ctrl and Alt with the arrows, and Alt+B and Alt+F, move by word - letters and
+    /// digits -, where the arrows alone move by character.
+    #[test]
+    fn the_cursor_moves_by_word() {
+        let mut input = InputLine::default();
+        typed(&mut input, "/agent cancel@bob  now");
+        input.take_key(&with_control(KeyCode::Left));
+        assert_eq!(shown(&input), "/agent cancel@bob  |now");
+        let alt_shift_b =
+            KeyEvent::new(KeyCode::Char('B'), KeyModifiers::ALT | KeyModifiers::SHIFT);
+        input.take_key(&alt_shift_b);
+        assert_eq!(shown(&input), "/agent cancel@|bob  now", "Alt+B with Shift as without");
+        input.take_key(&alt(KeyCode::Left));
+        assert_eq!(shown(&input), "/agent |cancel@bob  now");
+        input.take_key(&with_control(KeyCode::Left));
+        assert_eq!(shown(&input), "/|agent cancel@bob  now", "a word only of letters");
+        input.take_key(&with_control(KeyCode::Left));
+        assert_eq!(shown(&input), "|/agent cancel@bob  now", "the start of the line");
+        input.take_key(&with_control(KeyCode::Right));
+        assert_eq!(shown(&input), "/agent| cancel@bob  now");
+        input.take_key(&alt(KeyCode::Char('f')));
+        input.take_key(&alt(KeyCode::Right));
+        assert_eq!(shown(&input), "/agent cancel@bob|  now");
+        input.take_key(&key(KeyCode::Right));
+        assert_eq!(shown(&input), "/agent cancel@bob | now", "the arrow alone, by character");
+        input.take_key(&with_control(KeyCode::Right));
+        input.take_key(&with_control(KeyCode::Right));
+        assert_eq!(shown(&input), "/agent cancel@bob  now|", "the end of the line");
+    }
+
+    /// Issue 629: Alt+Backspace and Ctrl+Backspace delete the word before the cursor, Alt+D and
+    /// Ctrl+Delete the one after it, Ctrl+W up to the whitespace before, Ctrl+K and Ctrl+U to the
+    /// end and the start; Ctrl+Y puts back what they deleted in a row, as it stood, and what a
+    /// kill after another change deleted alone.
+    #[test]
+    fn words_are_deleted_and_put_back() {
+        let mut input = InputLine::default();
+        typed(&mut input, "ask @bob-the-builder now");
+        input.take_key(&alt(KeyCode::Backspace));
+        assert_eq!(shown(&input), "ask @bob-the-builder |");
+        input.take_key(&with_control(KeyCode::Backspace));
+        assert_eq!(shown(&input), "ask @bob-the-|");
+        input.take_key(&control('w'));
+        assert_eq!(shown(&input), "ask |", "up to the whitespace");
+        input.take_key(&control('y'));
+        assert_eq!(shown(&input), "ask @bob-the-builder now|", "deleted backward in a row");
+        input.take_key(&control('a'));
+        input.take_key(&alt(KeyCode::Char('d')));
+        assert_eq!(shown(&input), "| @bob-the-builder now");
+        input.take_key(&with_control(KeyCode::Delete));
+        assert_eq!(shown(&input), "|-the-builder now");
+        input.take_key(&control('k'));
+        assert!(input.is_empty());
+        input.take_key(&control('y'));
+        assert_eq!(shown(&input), "ask @bob-the-builder now|", "deleted forward in a row");
+        input.take_key(&control('w'));
+        input.take_key(&control('u'));
+        input.take_key(&control('y'));
+        assert_eq!(shown(&input), "ask @bob-the-builder now|", "Ctrl+U after Ctrl+W");
+        input.take_key(&control('w'));
+        input.take_key(&control('a'));
+        input.take_key(&control('y'));
+        assert_eq!(shown(&input), "now|ask @bob-the-builder ", "a kill after Ctrl+Y alone");
+        input.take_key(&control('e'));
+        input.take_key(&control('k'));
+        input.take_key(&control('y'));
+        assert_eq!(shown(&input), "nowask @bob-the-builder now|", "nothing deleted, nothing kept");
+    }
+
+    /// Issue 629: the keys of Emacs that move and delete by character, swap two characters and
+    /// go through the lines typed before.
+    #[test]
+    fn the_keys_of_emacs_edit_by_character() {
+        let mut input = InputLine::default();
+        typed(&mut input, "first");
+        input.take_key(&key(KeyCode::Enter));
+        typed(&mut input, "teh");
+        input.take_key(&control('t'));
+        assert_eq!(shown(&input), "the|", "the two before the end");
+        input.take_key(&control('b'));
+        input.take_key(&control('b'));
+        input.take_key(&control('t'));
+        assert_eq!(shown(&input), "ht|e", "before and under the cursor, passed");
+        input.take_key(&control('b'));
+        input.take_key(&control('d'));
+        assert_eq!(shown(&input), "h|e", "under the cursor");
+        input.take_key(&control('f'));
+        input.take_key(&control('h'));
+        assert_eq!(shown(&input), "h|");
+        input.take_key(&control('p'));
+        assert_eq!(shown(&input), "first|");
+        input.take_key(&control('n'));
+        assert_eq!(shown(&input), "h|");
+    }
+
+    /// Issue 629: Ctrl+_ undoes the changes of the line one by one - what was typed or deleted
+    /// by character in a row at once -, and a new line begins without them.
+    #[test]
+    fn changes_are_undone() {
+        let undo = with_control(KeyCode::Char('_'));
+        let mut input = InputLine::default();
+        typed(&mut input, "hello");
+        input.paste(" world");
+        typed(&mut input, "!!");
+        input.take_key(&control('a'));
+        input.take_key(&alt(KeyCode::Char('d')));
+        assert_eq!(shown(&input), "| world!!");
+        input.take_key(&undo);
+        assert_eq!(shown(&input), "|hello world!!", "the word deleted, the cursor where it was");
+        input.take_key(&undo);
+        assert_eq!(shown(&input), "hello world|", "what was typed after the paste");
+        input.take_key(&undo);
+        assert_eq!(shown(&input), "hello|");
+        input.take_key(&undo);
+        input.take_key(&undo);
+        assert!(input.is_empty());
+        typed(&mut input, "sent");
+        input.take_key(&key(KeyCode::Enter));
+        input.take_key(&undo);
+        assert!(input.is_empty(), "nothing of the line sent");
+        typed(&mut input, "hello");
+        input.take_key(&key(KeyCode::Backspace));
+        input.take_key(&control('h'));
+        input.take_key(&key(KeyCode::Left));
+        input.take_key(&key(KeyCode::Left));
+        input.take_key(&key(KeyCode::Delete));
+        input.take_key(&control('d'));
+        assert_eq!(shown(&input), "h|");
+        input.take_key(&undo);
+        assert_eq!(shown(&input), "h|el", "deleted forward in a row");
+        input.take_key(&undo);
+        assert_eq!(shown(&input), "hello|", "deleted backward in a row");
+        input.take();
+        typed(&mut input, "cleared");
+        input.take();
+        typed(&mut input, "typed");
+        input.take_key(&undo);
+        assert!(input.is_empty(), "what was typed after the line was taken, as by Ctrl-C");
+    }
+
+    /// Issue 629: Ctrl+_ comes as Ctrl+7 from a terminal that sends its control character, as
+    /// Ctrl+Shift+- from one that speaks the kitty keyboard protocol; what changes nothing - a
+    /// completion done already, two characters alike swapped - is no change to undo.
+    #[test]
+    fn ctrl_underscore_undoes_as_terminals_send_it_and_only_what_changed() {
+        let ctrl_shift_minus =
+            KeyEvent::new(KeyCode::Char('-'), KeyModifiers::CONTROL | KeyModifiers::SHIFT);
+        let mut typeable = Typeable::default();
+        typeable.add_named(ParameterKind::Participant, ["@bob".to_string()]);
+        let mut input = InputLine::default();
+        typed(&mut input, "all");
+        input.paste(" @bob");
+        input.complete(&typeable);
+        input.take_key(&control('a'));
+        input.take_key(&control('f'));
+        input.take_key(&control('f'));
+        input.take_key(&control('t'));
+        assert_eq!(shown(&input), "all| @bob", "the cursor passed the two");
+        input.take_key(&control('7'));
+        assert_eq!(shown(&input), "all|", "the paste, nothing after it");
+        input.take_key(&ctrl_shift_minus);
+        assert!(input.is_empty());
+    }
+
+    /// Issue 629: Shift+Enter breaks the line as Alt+Enter does; Ctrl with a key edits nothing
+    /// where it means nothing.
+    #[test]
+    fn shift_enter_breaks_the_line() {
+        let mut input = InputLine::default();
+        typed(&mut input, "one");
+        input.take_key(&KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT));
+        input.take_key(&alt(KeyCode::Enter));
+        input.take_key(&with_control(KeyCode::Home));
+        input.take_key(&control('x'));
+        typed(&mut input, "two");
+        assert_eq!(input.take_key(&key(KeyCode::Enter)).as_deref(), Some("one\n\ntwo"));
     }
 
     /// Up and Down go through the lines typed before, and back to what was being typed.
