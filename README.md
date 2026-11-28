@@ -103,7 +103,14 @@ the user is (issue 615): the channels they take part in, and the line and the th
 channel talked in, a thread by the sub-agent it was delegated to, as many as fit, and the
 session's name. Where the user is stands in bold, a cyan `●` marks where an agent is at work, a
 yellow `!` where an approval or questions wait for the user. A window lower than 10 rows leaves
-the footer out, and so does one where what is asked needs the room. A tool call
+the footer out, and so does one where what is asked needs the room. Each participant's name is
+drawn in a colour of its own (issue 578) - the user's and the prompt in green, the others' in blue
+and magenta, given in the order they appear and again where there are more -, wherever they say
+something, call a tool or answer. A command stands out in light sky blue: the line typed and sent
+where it is one, and the commands `/help` tells of; what commands answer is grey. Where
+`NO_COLOR` is set and
+not empty, `full` draws without colours, what is bold or dimmed kept so, as no colour is the only
+mark. A tool call
 stands with how it ended, headed by what its tool says it does and folded: a click on its head
 unfolds it to its arguments and its result - for a command, what it printed - and folds it again,
 Ctrl+O every call at once (issue 586). Dragging the mouse marks text, which is copied to the

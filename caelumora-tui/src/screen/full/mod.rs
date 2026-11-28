@@ -4,6 +4,9 @@
 //! folded: a click on its head unfolds it and folds it again, Ctrl+O every call at once (issue
 //! 586). Below the line typed, a footer tells where the user is and what goes on elsewhere (issue
 //! 615).
+//!
+//! Its parts style what they draw by a `Look` of `styled`, never by a colour or an attribute of
+//! their own (issue 578).
 
 mod call;
 mod choosing;
@@ -31,17 +34,20 @@ use futures::StreamExt;
 use input::InputLine;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
-use ratatui::style::Style;
 use ratatui::text::Line;
 use ratatui::widgets::{Paragraph, Wrap};
 use ratatui::{DefaultTerminal, Frame};
 use scrollback::Scrollback;
 use selection::Selection;
+use std::env;
 use std::io;
 use std::panic;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use styled::{footer_rows, kept, live_lines, status_line, typed_line, Kept};
+use styled::{
+    footer_rows, kept, live_lines, status_line, typed_line, typing_lines, Colouring, Kept, Look,
+    Voices,
+};
 use tokio::time::{self, Interval, MissedTickBehavior};
 use tracing::warn;
 
@@ -96,7 +102,8 @@ pub(crate) struct FullScreen {
 /// printed and what streams, scrolled by the user alone, its tool calls unfolded and folded by a
 /// click on their heads or Ctrl+O; what is asked of the user; the status line of the answers under
 /// way; the candidates of a completion; the line typed, which Tab completes; the footer of where
-/// the user is; and what the user marks with the mouse, and the choice they click.
+/// the user is; and what the user marks with the mouse, and the choice they click. All of it in
+/// colour, or without where the user asks for none.
 #[derive(Debug, Default)]
 struct Window {
     /// What was printed, and what streams after it.
@@ -120,6 +127,10 @@ struct Window {
     /// The candidates of the last completion where there were several, shown above the line typed
     /// until another key is pressed or text pasted.
     candidates: Vec<String>,
+    /// The voices of the participants drawn so far.
+    voices: Voices,
+    /// Whether it is drawn in colour.
+    colouring: Colouring,
 }
 
 impl FullScreen {
@@ -145,7 +156,10 @@ impl FullScreen {
         Ok(Self {
             terminal,
             events: EventStream::new(),
-            window: Window::default(),
+            window: Window {
+                colouring: Colouring::of(env::var_os("NO_COLOR")),
+                ..Window::default()
+            },
             clipboard: Clipboard::new(),
             frames,
             changed: true,
@@ -235,7 +249,7 @@ impl Window {
     /// Shows `printed` as the view keeps it (`kept`): lines, a tool call as an entry of its own,
     /// or how one ended - joining its call where that is shown.
     fn print(&mut self, printed: &Printed) {
-        match kept(printed, None) {
+        match kept(printed, None, &mut self.voices) {
             Kept::Lines(lines) => self.scrollback.push(lines),
             Kept::Call(call) => self.scrollback.push_call(*call),
             Kept::Ending { channel_id, result, alone } => {
@@ -255,7 +269,7 @@ impl Window {
     /// was printed, in the status line where they stand, and in the footer where the user is and
     /// where else agents are at work or something waits for them (issues 572, 615).
     fn show_activity(&mut self, activity: &Activity) {
-        self.scrollback.set_live(live_lines(&activity.here));
+        self.scrollback.set_live(live_lines(&activity.here, &mut self.voices));
         self.activity = activity.clone();
     }
 
@@ -398,7 +412,8 @@ impl Window {
     /// status line where answers are under way; the candidates of a completion, in the room left
     /// (`candidate_rows`); a rule, which tells where the user scrolled up; the line typed, with
     /// the cursor in it; below a rule of its own the footer, in a window of `FOOTER_HEIGHT` rows
-    /// at least, where everything else still fits; and over all, what the user marks.
+    /// at least, where everything else still fits; and over all, what the user marks - in colour,
+    /// or without as its `colouring` asks.
     fn draw(&mut self, frame: &mut Frame, now: Instant) {
         let area = frame.area();
         let (rows, cursor) = self.input.rows(PROMPT, area.width);
@@ -440,7 +455,8 @@ impl Window {
         if let Some(choosing) = &self.choosing {
             frame.render_widget(Paragraph::new(choosing.rows()).wrap(Wrap { trim: false }), asking);
         }
-        frame.render_widget(status_line(&self.activity.here, now), status);
+        let status_line = status_line(&self.activity.here, now, &mut self.voices);
+        frame.render_widget(status_line, status);
         frame.render_widget(Paragraph::new(candidates), offered);
         let waits = self.choosing.as_ref().and_then(Choosing::waiting);
         frame.render_widget(rule_line(self.scrollback.below(), waits, rule), rule);
@@ -449,18 +465,19 @@ impl Window {
 
         // The rows about the cursor, where the line takes more than are shown.
         let first = cursor.y.saturating_sub(input_rows.saturating_sub(1));
-        let shown: Vec<Line> = rows.into_iter().skip(usize::from(first)).map(Line::from).collect();
-        frame.render_widget(Paragraph::new(shown), typed);
+        let typing = typing_lines(rows, usize::from(first), &self.input.text());
+        frame.render_widget(Paragraph::new(typing), typed);
         frame.set_cursor_position(Position::new(typed.x + cursor.x, typed.y + cursor.y - first));
         if let Some(selection) = &self.selection {
             selection.highlight(frame.buffer_mut());
         }
+        self.colouring.apply(frame.buffer_mut());
     }
 }
 
-/// The rows `candidates` of a completion are shown in above the line typed, dim: as many whole
-/// ones a row as fit in `width` columns, set apart from each other, in at most `most` rows - the
-/// last telling how many more there are, where they do not all fit.
+/// The rows `candidates` of a completion are shown in above the line typed, as `Look::Secondary`:
+/// as many whole ones a row as fit in `width` columns, set apart from each other, in at most `most`
+/// rows - the last telling how many more there are, where they do not all fit.
 fn candidate_rows(candidates: &[String], width: u16, most: usize) -> Vec<Line<'static>> {
     let width = usize::from(width);
     let taken =
@@ -486,8 +503,7 @@ fn candidate_rows(candidates: &[String], width: u16, most: usize) -> Vec<Line<'s
             row.push(told);
         }
     }
-    let dim = Style::new().dim();
-    rows.into_iter().map(|row| Line::styled(row.join(SPACING), dim)).collect()
+    rows.into_iter().map(|row| Line::styled(row.join(SPACING), Look::Secondary)).collect()
 }
 
 /// The rule between what was printed and the line typed, across `area`: how many rows lie
@@ -504,7 +520,7 @@ fn rule_line(below: usize, waits: Option<String>, area: Rect) -> Line<'static> {
     let lead = 2.min(width);
     let rest = width.saturating_sub(lead + told.chars().count());
     let rule = format!("{}{told}{}", "─".repeat(lead), "─".repeat(rest));
-    Line::styled(rule, Style::new().dim())
+    Line::styled(rule, Look::Secondary)
 }
 
 #[cfg(test)]
@@ -512,6 +528,7 @@ mod tests {
     use super::*;
     use crate::activity::Place;
     use crate::asking::Asking;
+    use crate::printed::Sender;
     use crate::under_way::UnderWay;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::AgentId;
@@ -528,7 +545,6 @@ mod tests {
     use caelumora_domain::value::name::Name;
     use caelumora_domain::work::TurnId;
     use ratatui::backend::TestBackend;
-    use ratatui::style::Modifier;
     use ratatui::Terminal;
     use serde_json::json;
 
@@ -635,6 +651,81 @@ mod tests {
         assert_eq!(rows[4], "─".repeat(30));
         assert_eq!(rows[5], "> hi");
         assert_eq!(cursor, Position::new(4, 5));
+    }
+
+    /// Issue 578: where the user asks for no colour, the window is drawn without, its attributes
+    /// kept: a participant mentioned, in colour and bold, stays bold.
+    #[test]
+    fn without_colour_the_window_keeps_its_attributes() {
+        use crate::printed::{Said, Saying, Words};
+        use ratatui::buffer::{Buffer, Cell};
+        use ratatui::style::{Color, Style};
+
+        // "@lou" stands at the columns 11 to 14 of "helper: hi @lou @kaya".
+        let words = Words { text: "hi @lou @kaya".to_string(), mentions: vec![3..7, 8..13] };
+        let said = Printed::Said {
+            sender: Sender { name: "helper".to_string(), user: false },
+            said: Said { words: Some(words), attachments: Vec::new() },
+            saying: Saying::Complete,
+        };
+        let draw = |colouring| -> Buffer {
+            let mut window = Window { colouring, ..Window::default() };
+            window.print(&said);
+            let mut terminal = Terminal::new(TestBackend::new(30, 5)).expect("a test terminal");
+            terminal.draw(|frame| window.draw(frame, Instant::now())).expect("drawn");
+            terminal.backend().buffer().clone()
+        };
+        let uncoloured = |cell: &Cell| cell.fg == Color::Reset && cell.bg == Color::Reset;
+        let coloured = draw(Colouring::Coloured);
+        assert!(Look::Mention.shown_in(coloured[(11, 1)].style()), "{coloured:?}");
+        assert!(!uncoloured(&coloured[(11, 1)]), "a mention has a colour");
+        let colourless = draw(Colouring::Colourless);
+        assert!(colourless.content.iter().all(uncoloured), "{colourless:?}");
+        let attributes = Style::from(Look::Mention).add_modifier;
+        assert!(colourless[(11, 1)].modifier.contains(attributes), "{colourless:?}");
+    }
+
+    /// Issue 578: the window keeps one voice per participant - in what was printed and on the
+    /// status line alike -, and draws the prompt in the user's.
+    #[test]
+    fn the_window_keeps_each_participants_voice() {
+        use crate::printed::{Said, Saying, Words};
+        use styled::Voice;
+
+        let mut window = Window::default();
+        for name in ["helper", "researcher"] {
+            window.print(&Printed::Said {
+                sender: Sender { name: name.to_string(), user: false },
+                said: Said {
+                    words: Some(Words { text: "hi".to_string(), mentions: Vec::new() }),
+                    attachments: Vec::new(),
+                },
+                saying: Saying::Complete,
+            });
+        }
+        let agent = ActorId::Agent(AgentId::new());
+        let thread = ThreadId::line(ChannelId::new());
+        let answer = UnderWay::began(agent, "researcher".to_string(), thread, TurnId::new(), None);
+        window.show_activity(&Activity { here: vec![answer], ..Activity::default() });
+        let mut terminal = Terminal::new(TestBackend::new(40, 8)).expect("a test terminal");
+        let drawn = terminal.draw(|frame| window.draw(frame, Instant::now())).expect("drawn");
+        let buffer = drawn.buffer;
+        let row = |y: u16| (0..40).map(|x| buffer[(x, y)].symbol()).collect::<String>();
+        // The row that holds `text`, and the column it begins at.
+        let at = |text: &str| -> (u16, u16) {
+            let found = (0..8).find_map(|y| {
+                let cells: Vec<char> = row(y).chars().collect();
+                let text: Vec<char> = text.chars().collect();
+                let x = cells.windows(text.len()).position(|cells| cells == text.as_slice())?;
+                Some((u16::try_from(x).ok()?, y))
+            });
+            found.unwrap_or_else(|| panic!("a row with {text}: {buffer:?}"))
+        };
+        let in_voice = |at: (u16, u16), voice| Look::Sender(voice).shown_in(buffer[at].style());
+        assert!(in_voice(at("helper:"), Voice::Other(0)), "{buffer:?}");
+        assert!(in_voice(at("researcher:"), Voice::Other(1)), "{buffer:?}");
+        assert!(in_voice(at("researcher is"), Voice::Other(1)), "the status line: {buffer:?}");
+        assert!(in_voice((0, 7), Voice::User), "the prompt of the line typed: {buffer:?}");
     }
 
     /// Issue 615: below the line typed, set apart by a rule, the footer tells where the user is,
@@ -795,8 +886,7 @@ mod tests {
         window: &mut Window,
     ) -> (bool, Option<String>) {
         let drawn = terminal.draw(|frame| window.draw(frame, Instant::now())).expect("drawn");
-        let shown =
-            drawn.buffer.content.iter().any(|cell| cell.modifier.contains(Modifier::REVERSED));
+        let shown = drawn.buffer.content.iter().any(|cell| Look::Selected.shown_in(cell.style()));
         (shown, window.take_selected(drawn.buffer))
     }
 
@@ -804,7 +894,7 @@ mod tests {
         Event::Mouse(MouseEvent { kind, column, row, modifiers: KeyModifiers::NONE })
     }
 
-    /// Dragging over what was printed marks it, shown reversed, and once released its text is
+    /// Dragging over what was printed marks it, shown as marked, and once released its text is
     /// answered as drawn, once; a key drops the marking, as the wheel does, and a click marks
     /// nothing.
     #[test]
@@ -818,8 +908,8 @@ mod tests {
         window.take_event(mouse(MouseEventKind::Drag(left), 2, 1), 5);
         window.take_event(mouse(MouseEventKind::Up(left), 5, 1), 5);
         let drawn = terminal.draw(|frame| window.draw(frame, Instant::now())).expect("drawn");
-        assert!(drawn.buffer[(6, 0)].modifier.contains(Modifier::REVERSED));
-        assert!(!drawn.buffer[(5, 0)].modifier.contains(Modifier::REVERSED));
+        assert!(Look::Selected.shown_in(drawn.buffer[(6, 0)].style()));
+        assert!(!Look::Selected.shown_in(drawn.buffer[(5, 0)].style()));
         let text = window.take_selected(drawn.buffer);
         assert_eq!(text.as_deref(), Some("line\nsecond"));
         assert_eq!(window.take_selected(drawn.buffer), None, "answered once");
@@ -907,7 +997,7 @@ mod tests {
         let call = ToolCall { arguments: json!({ "command": "ls" }), ..make_tool_call("run") };
         let called = Printed::ToolCall {
             channel_id,
-            sender: "helper".to_string(),
+            sender: Sender { name: "helper".to_string(), user: false },
             call: Box::new(call.clone()),
         };
         window.print(&called);

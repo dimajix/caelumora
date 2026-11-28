@@ -2,11 +2,11 @@
 //! choice the cursor stands on, those checked, and the keys and clicks that move, check and choose
 //! (issues 571, 576).
 
+use super::styled::Look;
 use super::{wrapped_rows, Typed};
 use crate::asking::{Asked, Asking};
 use crate::screen::words::{offered_words, what_is_asked};
 use crossterm::event::{KeyCode, KeyEvent};
-use ratatui::style::Style;
 use ratatui::text::Line;
 use std::collections::BTreeSet;
 
@@ -117,7 +117,7 @@ impl Choosing {
     pub(super) fn rows(&self) -> Vec<Line<'static>> {
         let Asked::Shown(asking) = &self.asked else { return Vec::new() };
         let several = asking.multi_select();
-        let mut rows = vec![Line::styled(what_is_asked(asking), Style::new().bold())];
+        let mut rows = vec![Line::styled(what_is_asked(asking), Look::Asking)];
         for (index, offered) in asking.choices().iter().enumerate() {
             let arrow = if index == self.cursor { "❯ " } else { "  " };
             let check = match (several, self.checked.contains(&index)) {
@@ -127,11 +127,11 @@ impl Choosing {
             };
             let row = format!("{arrow}{check}{}. {}", index + 1, offered_words(offered));
             rows.push(match index == self.cursor {
-                true => Line::styled(row, Style::new().cyan()),
+                true => Line::styled(row, Look::AtCursor),
                 false => Line::from(row),
             });
         }
-        rows.push(Line::styled(keys(asking), Style::new().dim()));
+        rows.push(Line::styled(keys(asking), Look::Secondary));
         rows
     }
 

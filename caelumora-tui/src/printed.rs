@@ -1,9 +1,11 @@
 //! What the terminal prints of the channels it follows and of itself, by its meaning, which each
 //! way of drawing shows its own way (issue 569).
 
+use caelumora_domain::actor::ActorId;
 use caelumora_domain::approval::ApprovalRequest;
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::content::ContentRef;
+use caelumora_domain::message::Message;
 use caelumora_domain::question::QuestionRequest;
 use caelumora_domain::text::shortened;
 use caelumora_domain::tool::{ToolCall, ToolCallResult};
@@ -16,8 +18,8 @@ use std::ops::Range;
 pub(crate) enum Printed {
     /// What a participant said.
     Said {
-        /// Who said it, by name.
-        sender: String,
+        /// Who said it.
+        sender: Sender,
         /// What they said.
         said: Said,
         /// In which kind of message.
@@ -32,8 +34,8 @@ pub(crate) enum Printed {
     ToolCall {
         /// The channel it is called in, whose result it is joined by.
         channel_id: ChannelId,
-        /// Who calls it, by name.
-        sender: String,
+        /// Who calls it.
+        sender: Sender,
         /// The call.
         call: Box<ToolCall>,
     },
@@ -69,7 +71,13 @@ pub(crate) enum Printed {
         /// How many events were missed.
         events: u64,
     },
-    /// A line as it is: what happened in a channel, what a command answered, a prompt.
+    /// What a command answered: a list asked for, what the channel or an agent replied.
+    Output(String),
+    /// What `/help` answered: the commands the user can type, each set in backticks before what it
+    /// does, as `CommandDescription::help_line` writes it (issue 578).
+    Help(String),
+    /// A line as it is: what happened in a channel, who answers there, that the user pressed
+    /// Ctrl-C, what a command of the terminal could not find or do.
     Plain(String),
     /// What `printed` tells of the channel `channel` while the user talks in another.
     Elsewhere {
@@ -78,6 +86,23 @@ pub(crate) enum Printed {
         /// What is told of it.
         printed: Box<Printed>,
     },
+}
+
+/// Whose something printed is: a participant, by name, and whether that is the user - whose own
+/// lines a way of drawing may set apart from the others' (issue 578).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Sender {
+    /// The participant's name.
+    pub(crate) name: String,
+    /// Whether the participant is the user.
+    pub(crate) user: bool,
+}
+
+impl Sender {
+    /// Who sent `message`, the user being `me`.
+    pub(crate) fn of(message: &Message, me: ActorId) -> Self {
+        Self { name: message.sender_name.clone(), user: message.sender_id == me }
+    }
 }
 
 /// What a message says: its words and what it carries.

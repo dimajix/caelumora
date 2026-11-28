@@ -69,7 +69,7 @@ impl InputLine {
     /// is longer than what is typed; answers the candidates where there are several, for the user
     /// to see.
     pub(super) fn complete(&mut self, typeable: &Typeable) -> Vec<String> {
-        let text: String = self.chars.iter().collect();
+        let text = self.text();
         let cursor: usize = self.chars[..self.cursor].iter().map(|c| c.len_utf8()).sum();
         let completion = typeable.complete(&text, cursor);
         let replaced = text[completion.start..cursor].chars().count();
@@ -87,6 +87,11 @@ impl InputLine {
             1 => Vec::new(),
             _ => completion.candidates,
         }
+    }
+
+    /// What is typed, as it was typed.
+    pub(super) fn text(&self) -> String {
+        self.chars.iter().collect()
     }
 
     /// Whether nothing is typed.
@@ -167,7 +172,7 @@ impl InputLine {
             Some((at, _)) => at - 1,
             None if self.history.is_empty() => return,
             None => {
-                let draft = self.chars.iter().collect();
+                let draft = self.text();
                 self.browsing = Some((self.history.len(), draft));
                 self.history.len() - 1
             }
@@ -236,11 +241,6 @@ mod tests {
         }
     }
 
-    /// The text typed, as the rows of a window wide enough show it.
-    fn text(input: &InputLine) -> String {
-        input.rows("", u16::MAX).0.join("\n")
-    }
-
     /// Issue 579: what is typed is completed up to the cursor - with the one candidate, or with
     /// what several begin with, which are answered -, the cursor after what completed it.
     #[test]
@@ -251,25 +251,25 @@ mod tests {
         let mut input = InputLine::default();
         typed(&mut input, "ä @b");
         assert!(input.complete(&typeable).is_empty(), "one candidate, none to show");
-        assert_eq!(text(&input), "ä @bob");
+        assert_eq!(input.text(), "ä @bob");
         input.take_key(&key(KeyCode::Char(' ')));
         typed(&mut input, "@A");
         assert_eq!(input.complete(&typeable), ["@alice", "@all"]);
-        assert_eq!(text(&input), "ä @bob @al", "what they begin with");
+        assert_eq!(input.text(), "ä @bob @al", "what they begin with");
         assert_eq!(input.complete(&typeable), ["@alice", "@all"], "shown again, the line kept");
-        assert_eq!(text(&input), "ä @bob @al");
+        assert_eq!(input.text(), "ä @bob @al");
         input.take_key(&key(KeyCode::Home));
         assert!(input.complete(&typeable).is_empty(), "nothing before the cursor");
-        assert_eq!(text(&input), "ä @bob @al");
+        assert_eq!(input.text(), "ä @bob @al");
         for _ in 0..4 {
             input.take_key(&key(KeyCode::Right));
         }
         input.take_key(&key(KeyCode::Delete));
         input.take_key(&key(KeyCode::Delete));
-        assert_eq!(text(&input), "ä @b @al");
+        assert_eq!(input.text(), "ä @b @al");
         input.complete(&typeable);
         input.take_key(&key(KeyCode::Char('!')));
-        assert_eq!(text(&input), "ä @bob! @al", "where the cursor stands, and after it");
+        assert_eq!(input.text(), "ä @bob! @al", "where the cursor stands, and after it");
     }
 
     /// Keys edit the line as a shell's are, and Enter ends it.
@@ -278,16 +278,16 @@ mod tests {
         let mut input = InputLine::default();
         typed(&mut input, "hello world");
         input.take_key(&control('w'));
-        assert_eq!(text(&input), "hello ");
+        assert_eq!(input.text(), "hello ");
         input.take_key(&control('a'));
         typed(&mut input, ">");
         input.take_key(&key(KeyCode::Delete));
-        assert_eq!(text(&input), ">ello ");
+        assert_eq!(input.text(), ">ello ");
         input.take_key(&control('e'));
         input.take_key(&key(KeyCode::Backspace));
         input.take_key(&key(KeyCode::Left));
         input.take_key(&control('k'));
-        assert_eq!(text(&input), ">ell");
+        assert_eq!(input.text(), ">ell");
         input.take_key(&control('u'));
         assert!(input.is_empty());
         typed(&mut input, "ü");
@@ -306,16 +306,16 @@ mod tests {
         }
         typed(&mut input, "dra");
         input.take_key(&key(KeyCode::Up));
-        assert_eq!(text(&input), "two");
+        assert_eq!(input.text(), "two");
         input.take_key(&key(KeyCode::Up));
-        assert_eq!(text(&input), "one", "the same line kept once");
+        assert_eq!(input.text(), "one", "the same line kept once");
         input.take_key(&key(KeyCode::Up));
-        assert_eq!(text(&input), "one", "the first");
+        assert_eq!(input.text(), "one", "the first");
         input.take_key(&key(KeyCode::Down));
         input.take_key(&key(KeyCode::Down));
-        assert_eq!(text(&input), "dra", "what was being typed");
+        assert_eq!(input.text(), "dra", "what was being typed");
         input.take_key(&key(KeyCode::Down));
-        assert_eq!(text(&input), "dra");
+        assert_eq!(input.text(), "dra");
     }
 
     /// The prompt and the line take rows of the width given, broken where a row is full or a line
