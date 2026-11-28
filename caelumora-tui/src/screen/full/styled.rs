@@ -11,6 +11,10 @@
 //! kept for them, the others' in the colours left, given in the order they appear and kept for as
 //! long as the view runs (`Voices`). Only the name is coloured; it is bold where they speak, so
 //! that no colour is the only mark.
+//!
+//! What the user types as a command stands out in a colour of its own: the line typed and sent,
+//! where it is a command, and the commands `/help` tells of - set in backticks there -, the rest
+//! of the help as what other commands answer is (`Look::Output`).
 
 use super::call::{ending_line, ShownCall};
 use super::PROMPT;
@@ -20,10 +24,12 @@ use crate::screen::words::{
     attachment, error_word, how_to_answer, how_to_approve, missed, question_rows, to_decide,
     EXPLICIT,
 };
+use crate::typeable::read_input;
 use crate::under_way::UnderWay;
 use caelumora_domain::actor::ActorState;
 use caelumora_domain::approval::ApprovalRequest;
 use caelumora_domain::channel::ChannelId;
+use caelumora_domain::command::UserInput;
 use caelumora_domain::question::QuestionRequest;
 use caelumora_domain::tool::ToolCallResult;
 use caelumora_domain::value::name::Name;
@@ -31,6 +37,7 @@ use ratatui::buffer::Buffer;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use std::ffi::OsString;
+use std::ops::Range;
 use std::time::Instant;
 
 /// The frames the status of an answer under way turns through, one each tenth of a second.
@@ -43,6 +50,15 @@ const USER_COLOUR: Color = Color::Green;
 /// that carry no meaning already - cyan, yellow and red do - and hold on light terminals as on
 /// dark ones.
 const OTHERS_COLOURS: [Color; 2] = [Color::Blue, Color::Magenta];
+
+/// The colour of a command: a light sky blue, which stands out softly, apart from the blue and
+/// magenta of the participants and the cyan of mentions - which the sixteen colours that follow
+/// the terminal's theme do not hold, so that it is one of the 256 (issue 578).
+const COMMAND_COLOUR: Color = Color::Indexed(117);
+
+/// The colour of what a command answered: a grey between the text of what is said and what is
+/// dimmed - one of the 256 colours too, as the sixteen hold no grey between them (issue 578).
+const OUTPUT_COLOUR: Color = Color::Indexed(248);
 
 /// How a piece of the full-screen view looks, named by what it tells; the one thing its callers
 /// style by, which only this module turns into a `Style`.
@@ -84,6 +100,11 @@ pub(super) enum Look {
     Warning,
     /// The tool a call calls.
     Tool,
+    /// What the user types as a command: a line typed or sent, the commands help tells of.
+    Command,
+    /// What a command answered, and what help tells beside the commands: quieter than what is
+    /// said, brighter than what is secondary.
+    Output,
     /// Where the user is, among the places they can be.
     Here,
     /// What the user marked with the mouse.
@@ -105,6 +126,8 @@ impl From<Look> for Style {
             Look::AtCursor | Look::AtWork => style.fg(Color::Cyan),
             Look::Waiting | Look::Warning => style.fg(Color::Yellow),
             Look::Failed => style.fg(Color::Red),
+            Look::Command => style.fg(COMMAND_COLOUR),
+            Look::Output => style.fg(OUTPUT_COLOUR),
             Look::Selected => style.add_modifier(Modifier::REVERSED),
         }
     }
@@ -252,6 +275,8 @@ pub(super) fn kept(printed: &Printed, elsewhere: Option<&Name>, voices: &mut Voi
             text_lines(&format!("{}: {message}", error_word(*kind)), Look::Failed)
         }
         Printed::Missed { events } => vec![Line::styled(missed(*events), Look::Warning)],
+        Printed::Output(text) => text_lines(text, Look::Output),
+        Printed::Help(text) => text.split('\n').map(help_line).collect(),
         Printed::Plain(text) => text_lines(text, Look::Plain),
         Printed::Elsewhere { channel, printed } => return kept(printed, Some(channel), voices),
     };
@@ -276,29 +301,42 @@ pub(super) fn of_channel(channel: &Name, lines: Vec<Line<'static>>) -> Vec<Line<
     lines.into_iter().map(told).collect()
 }
 
-/// The line typed by the user, as it is drawn once sent: led by the prompt, in their voice.
+/// The line typed by the user, as it is drawn once sent: led by the prompt, in their voice, and as
+/// a command where it is one (`typed_look`).
 pub(super) fn typed_line(line: &str) -> Vec<Line<'static>> {
+    let look = typed_look(line);
     let mut lines = vec![Line::default()];
     for (index, row) in line.split('\n').enumerate() {
         let lead = match index {
             0 => PROMPT.to_string(),
             _ => " ".repeat(PROMPT.chars().count()),
         };
-        lines.push(Line::from(vec![prompt(lead), Span::raw(row.to_string())]));
+        lines.push(Line::from(vec![prompt(lead), Span::styled(row.to_string(), look)]));
     }
     lines
 }
 
-/// The lines the rows of the line being typed, `rows`, are drawn as from the row `first` on: the
-/// prompt the first row begins with in the user's voice, as once the line is sent.
-pub(super) fn typing_lines(rows: Vec<String>, first: usize) -> Vec<Line<'static>> {
+/// The lines the rows `rows` of the line being typed, `typed`, are drawn as from the row `first`
+/// on: the prompt the first row begins with in the user's voice, and what is typed as a command
+/// where it is one (`typed_look`), as once the line is sent.
+pub(super) fn typing_lines(rows: Vec<String>, first: usize, typed: &str) -> Vec<Line<'static>> {
+    let look = typed_look(typed);
     let line = |(index, row): (usize, String)| match (index, row.strip_prefix(PROMPT)) {
-        (0, Some(typed)) => {
-            Line::from(vec![prompt(PROMPT.to_string()), Span::raw(typed.to_string())])
+        (0, Some(rest)) => {
+            Line::from(vec![prompt(PROMPT.to_string()), Span::styled(rest.to_string(), look)])
         }
-        _ => Line::from(row),
+        _ => Line::styled(row, look),
     };
     rows.into_iter().enumerate().skip(first).map(line).collect()
+}
+
+/// How what the user typed, `typed`, looks: as a command where the terminal reads it as one
+/// (`read_input`), else plain.
+fn typed_look(typed: &str) -> Look {
+    match read_input(typed) {
+        UserInput::Command(_) => Look::Command,
+        UserInput::Message(_) => Look::Plain,
+    }
 }
 
 /// `lead`, standing for the user before a line they type, in their voice.
@@ -520,7 +558,7 @@ fn said_lines(sender: &str, voice: Voice, said: &Said, saying: Saying) -> Vec<Li
 /// mention highlighted.
 fn word_rows(words: &Words, look: Look) -> Vec<Vec<Span<'static>>> {
     let mut rows = vec![Vec::new()];
-    for (part, mentions) in word_parts(words) {
+    for (part, mentions) in marked_parts(&words.text, &words.mentions) {
         let look = if mentions { Look::Mention } else { look };
         for (index, piece) in part.split('\n').enumerate() {
             if index > 0 {
@@ -534,16 +572,17 @@ fn word_rows(words: &Words, look: Look) -> Vec<Vec<Span<'static>>> {
     rows
 }
 
-/// The parts of `words`, in order, each with whether it is the mention of a participant.
-fn word_parts(words: &Words) -> Vec<(&str, bool)> {
+/// The parts of `text`, in order, each with whether it is one of the parts `marked` - which stand
+/// in order and do not overlap -, empty ones left out.
+fn marked_parts<'a>(text: &'a str, marked: &[Range<usize>]) -> Vec<(&'a str, bool)> {
     let mut parts = Vec::new();
     let mut pos = 0;
-    for mention in &words.mentions {
-        parts.push((&words.text[pos..mention.start], false));
-        parts.push((&words.text[mention.clone()], true));
-        pos = mention.end;
+    for part in marked {
+        parts.push((&text[pos..part.start], false));
+        parts.push((&text[part.clone()], true));
+        pos = part.end;
     }
-    parts.push((&words.text[pos..], false));
+    parts.push((&text[pos..], false));
     parts.retain(|(part, _)| !part.is_empty());
     parts
 }
@@ -576,6 +615,24 @@ fn questions_lines(request: &QuestionRequest, put_to_user: bool) -> Vec<Line<'st
     let how = how_to_answer(request, put_to_user);
     lines.extend(how.into_iter().map(|how| Line::styled(how, Look::Secondary)));
     lines
+}
+
+/// The line `row` of help is drawn as: as what a command answered, the commands it tells of - set
+/// in backticks - as commands, the backticks kept, so that they stand out without colour too.
+fn help_line(row: &str) -> Line<'static> {
+    let look = |(part, command): (&str, bool)| match command {
+        true => Span::styled(part.to_string(), Look::Command),
+        false => Span::styled(part.to_string(), Look::Output),
+    };
+    Line::from(marked_parts(row, &quoted(row)).into_iter().map(look).collect::<Vec<_>>())
+}
+
+/// Where `row` sets something in backticks, the backticks with it; a backtick left open sets
+/// nothing.
+fn quoted(row: &str) -> Vec<Range<usize>> {
+    let ticks: Vec<usize> = row.match_indices('`').map(|(at, _)| at).collect();
+    let (pairs, _) = ticks.as_chunks::<2>();
+    pairs.iter().map(|[opened, closed]| *opened..*closed + 1).collect()
 }
 
 /// The lines of `text`, broken where it has line breaks, in `look`.
@@ -781,10 +838,10 @@ mod tests {
 
         let user = Style::from(Look::Sender(Voice::User));
         assert_eq!(style_in(&typed_line("hi")[1], PROMPT), user, "the prompt, sent");
-        let typing = typing_lines(vec!["> hi".to_string(), "> on".to_string()], 0);
+        let typing = typing_lines(vec!["> hi".to_string(), "> on".to_string()], 0, "hi\n> on");
         assert_eq!(style_in(&typing[0], PROMPT), user, "the prompt, typed");
         assert_eq!(typing[1].spans.len(), 1, "what is typed alike, not: {typing:?}");
-        let scrolled = typing_lines(vec!["> hi".to_string(), "> on".to_string()], 1);
+        let scrolled = typing_lines(vec!["> hi".to_string(), "> on".to_string()], 1, "hi\n> on");
         assert_eq!(texts(&scrolled), ["> on"], "the first row scrolled away");
         assert_eq!(scrolled[0].spans.len(), 1, "no prompt: {scrolled:?}");
 
@@ -861,11 +918,55 @@ mod tests {
         assert_eq!(Colouring::of(Some(OsString::from("1"))), Colouring::Colourless);
     }
 
+    /// Issue 578: a line typed as a command - `/`, or `!` for a shell command - is drawn as one
+    /// while typed and once sent, a message beginning with `//` or `!!` not; help is drawn as what
+    /// a command answered, the commands it tells of - in backticks - as commands, the backticks
+    /// kept; what other commands answer is drawn so whole, what it quotes in backticks too.
+    #[test]
+    fn commands_stand_out_where_they_are_typed_and_told() {
+        let typed = |line: &str| typed_line(line)[1].spans[1].style;
+        let command = Style::from(Look::Command);
+        assert_eq!(typed("/help approval"), command);
+        assert_eq!(typed("!ls -la"), command, "a shell command");
+        assert_eq!(typed("hello"), Look::Plain.into());
+        assert_eq!(typed("//not a command"), Look::Plain.into());
+        assert_eq!(typed("!!not one either"), Look::Plain.into());
+        let typing =
+            typing_lines(vec!["> /session".to_string(), " list".to_string()], 0, "/session list");
+        assert_eq!(style_in(&typing[0], "/session"), command, "{typing:?}");
+        assert_eq!(typing[1].style, command, "a row it runs on to");
+        assert_eq!(style_in(&typing[0], PROMPT), Look::Sender(Voice::User).into());
+
+        let help =
+            "- `/participant add <name>` (also `/add`) — Brings someone in\nan unclosed `tick";
+        let lines = styled(&Printed::Help(help.to_string()));
+        let parts = |line: &Line<'static>| -> Vec<(String, Style)> {
+            line.spans.iter().map(|span| (span.content.to_string(), span.style)).collect()
+        };
+        let output = Style::from(Look::Output);
+        assert_eq!(
+            parts(&lines[0]),
+            [
+                ("- ".to_string(), output),
+                ("`/participant add <name>`".to_string(), command),
+                (" (also ".to_string(), output),
+                ("`/add`".to_string(), command),
+                (") — Brings someone in".to_string(), output),
+            ]
+        );
+        assert_eq!(parts(&lines[1]), [("an unclosed `tick".to_string(), output)]);
+        let noted = styled(&Printed::Output("use `cargo test`".to_string()));
+        assert_eq!(texts(&noted), ["use `cargo test`"]);
+        assert_eq!(noted[0].style, output, "as what a command answered, whole");
+        assert!(noted[0].spans.iter().all(|span| span.style == Style::new()), "{noted:?}");
+    }
+
     /// The parts of words are told apart by whether they mention a participant, empty ones left
     /// out.
     #[test]
     fn words_are_parted_by_their_mentions() {
         let words = Words { text: "@kaya and @lou".to_string(), mentions: vec![0..5, 10..14] };
-        assert_eq!(word_parts(&words), [("@kaya", true), (" and ", false), ("@lou", true)]);
+        let parts = marked_parts(&words.text, &words.mentions);
+        assert_eq!(parts, [("@kaya", true), (" and ", false), ("@lou", true)]);
     }
 }

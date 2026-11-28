@@ -224,7 +224,10 @@ fn lines_of(printed: &Printed) -> Vec<String> {
         Printed::ToolResult { result, .. } => vec![result_line(result)],
         Printed::Approval(request) => approval_lines(request),
         Printed::Questions { request, put_to_user } => questions_lines(request, *put_to_user),
-        Printed::Notice(notice) | Printed::Plain(notice) => vec![notice.clone()],
+        Printed::Notice(text)
+        | Printed::Output(text)
+        | Printed::Help(text)
+        | Printed::Plain(text) => vec![text.clone()],
         Printed::Error { kind, message } => vec![format!("{}: {message}", error_word(*kind))],
         Printed::Missed { events } => vec![missed(*events)],
         Printed::Elsewhere { channel, printed } => {

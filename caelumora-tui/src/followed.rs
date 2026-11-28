@@ -1026,10 +1026,11 @@ fn shown(envelope: &Envelope) -> Vec<Printed> {
         ActorEvent::CommandStarted { command, .. } => {
             plain(format!("{sender} is carrying out /{command}."))
         }
-        // Carried out by an agent in a turn of its own (issue 269), or run by a user.
+        // Carried out by an agent in a turn of its own (issue 269), or run by a user: what a
+        // command answered, as the answer the user's own command gives at once (issue 578).
         ActorEvent::CommandExecuted { command, output, turn_id, .. } => {
             let verb = if turn_id.is_some() { "carried out" } else { "ran" };
-            plain(format!("{sender} {verb} /{command}: {output}"))
+            Some(Printed::Output(format!("{sender} {verb} /{command}: {output}")))
         }
         ActorEvent::CommandFailed { command, reason, .. } => {
             plain(format!("{sender} did not carry out /{command}: {reason}"))

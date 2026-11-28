@@ -208,7 +208,7 @@ impl Talk {
             Occurred::Ran { channel_id, channel, reply } => (channel_id, channel, reply),
         };
         let printed = match reply {
-            Ok(reply) => told(reply.output, None),
+            Ok(reply) => told(reply.output, None, Printed::Output),
             Err(e) => vec![error_printed(&e)],
         };
         match self.channels.talked_in().map(Followed::channel_id) == Some(channel_id) {
@@ -474,7 +474,7 @@ impl Talk {
             let mark = if thread.id == followed.thread() { " (followed)" } else { "" };
             format!("{}. {told} - {}{mark}", at + 1, thread.id.0)
         });
-        vec![Printed::Plain(lines.collect::<Vec<_>>().join("\n"))]
+        vec![Printed::Output(lines.collect::<Vec<_>>().join("\n"))]
     }
 
     /// Follows the thread `which` of the channel talked in (issue 595) - its number in
@@ -517,7 +517,7 @@ impl Talk {
         match self.sessions.list().await {
             Ok(listed) => {
                 let talked_in = self.channels.session_id();
-                vec![Printed::Plain(listing(&listed, Some(talked_in)).join("\n"))]
+                vec![Printed::Output(listing(&listed, Some(talked_in)).join("\n"))]
             }
             Err(e) => vec![error_printed(&e.into())],
         }
@@ -768,16 +768,20 @@ impl Talk {
     /// # Errors
     /// If a message cannot be sent into the channel.
     async fn send_line(&mut self, input: &UserInput) -> Result<Vec<Printed>> {
-        let help = match input {
-            UserInput::Command(line) => CommandName::fixed(HELP_COMMAND_NAME)
-                .strip_from(line)
-                .and_then(|args| terminal_help(&self.commands, args)),
+        let asked_help = match input {
+            UserInput::Command(line) => CommandName::fixed(HELP_COMMAND_NAME).strip_from(line),
             UserInput::Message(_) => None,
+        };
+        let help = asked_help.and_then(|args| terminal_help(&self.commands, args));
+        // What `/help` answers tells commands, whoever answers it (issue 578).
+        let told_as: fn(String) -> Printed = match asked_help {
+            Some(_) => Printed::Help,
+            None => Printed::Output,
         };
         // What is sent goes to the thread followed (issue 595).
         let (thread, actor) = match self.talking() {
             Ok((followed, actor)) => (Some(followed.thread()), actor),
-            Err(printed) => return Ok(vec![help.map_or(printed, Printed::Plain)]),
+            Err(printed) => return Ok(vec![help.map_or(printed, Printed::Help)]),
         };
         let run = CommandName::fixed(RUN_COMMAND_NAME);
         match input {
@@ -787,8 +791,8 @@ impl Talk {
             UserInput::Command(line) => Ok(match actor.execute_command(thread, line).await {
                 // Also for an answer to the whole channel: its announcement is not routed back to
                 // its sender.
-                Ok(reply) => told(reply.output, help),
-                Err(e) if help.is_some() && is_unknown(&e) => told(None, help),
+                Ok(reply) => told(reply.output, help, told_as),
+                Err(e) if help.is_some() && is_unknown(&e) => told(None, help, told_as),
                 // The line is not logged: what follows the command may be what was said. The error
                 // names the command.
                 Err(e) => vec![error_printed(&e)],
@@ -872,12 +876,17 @@ fn acting(followed: &Followed) -> Result<Arc<UserActor>, Printed> {
 }
 
 /// What the terminal prints of what a command answered, `output`, and of what `help` tells after
-/// it: nothing where there is neither - a command sent to agents answers nothing.
-fn told(output: Option<String>, help: Option<String>) -> Vec<Printed> {
+/// it, `told_as` what a command answers or as help: nothing where there is neither - a command
+/// sent to agents answers nothing.
+fn told(
+    output: Option<String>,
+    help: Option<String>,
+    told_as: fn(String) -> Printed,
+) -> Vec<Printed> {
     let told: Vec<String> = output.into_iter().chain(help).collect();
     match told.is_empty() {
         true => Vec::new(),
-        false => vec![Printed::Plain(told.join("\n\n"))],
+        false => vec![told_as(told.join("\n\n"))],
     }
 }
 
@@ -1050,10 +1059,15 @@ mod tests {
         request
     }
 
-    /// What the terminal prints of `input` typed in `talk`.
+    /// What the terminal prints of `input` typed in `talk`, as lines.
     async fn typed(talk: &mut Talk, input: &str) -> Vec<String> {
+        lines(&printed_of(talk, input).await)
+    }
+
+    /// What the terminal prints of `input` typed in `talk`.
+    async fn printed_of(talk: &mut Talk, input: &str) -> Vec<Printed> {
         match talk.take_line(input).await.expect("handled") {
-            Handled::Printed(printed) => lines(&printed),
+            Handled::Printed(printed) => printed,
             Handled::Exit => panic!("{input} ends the program"),
         }
     }
@@ -1062,10 +1076,11 @@ mod tests {
     /// there is neither.
     #[test]
     fn what_a_command_answered_is_printed_only_where_there_is_something() {
-        assert!(told(None, None).is_empty(), "a command sent to agents");
-        let both = told(Some("theirs".to_string()), Some("mine".to_string()));
-        assert_eq!(lines(&both), ["theirs\n\nmine"]);
-        assert_eq!(lines(&told(None, Some("mine".to_string()))), ["mine"]);
+        assert!(told(None, None, Printed::Output).is_empty(), "a command sent to agents");
+        let both = told(Some("theirs".to_string()), Some("mine".to_string()), Printed::Help);
+        assert!(matches!(&both[..], [Printed::Help(told)] if told == "theirs\n\nmine"), "{both:?}");
+        let output = told(Some("theirs".to_string()), None, Printed::Output);
+        assert!(matches!(&output[..], [Printed::Output(told)] if told == "theirs"), "{output:?}");
     }
 
     /// Issue 579: what can be typed is read as the talk begins - the terminal's commands and the
@@ -1153,6 +1168,8 @@ mod tests {
         assert!(!group.contains("/exit"), "{group}");
         let unknown = typed(&mut talk, "/help nothing").await.join("\n");
         assert!(unknown.contains("Unknown command"), "{unknown}");
+        let printed = printed_of(&mut talk, "/help").await;
+        assert!(matches!(printed[..], [Printed::Help(_)]), "told as help (issue 578): {printed:?}");
     }
 
     /// Issue 595: `/thread list` lists the threads open in the channel talked in, `/thread follow`
@@ -1182,6 +1199,8 @@ mod tests {
             }
         };
         let listed = time::timeout(Duration::from_secs(5), listing).await.expect("listed");
+        let printed = printed_of(&mut talk, "/thread list").await;
+        assert!(matches!(printed[..], [Printed::Output(_)]), "a list asked for: {printed:?}");
         assert!(
             listed.starts_with("1. Thread (") && listed.contains(&thread.0.to_string()),
             "{listed}"
@@ -1429,7 +1448,9 @@ mod tests {
         let (other, _) = talk.sessions().open(&start).await.expect("started");
         // Also while questions are asked, which stay so.
         put_to_the_owner(&mut talk, &talked_in, &running, &[]).await;
-        let listed = typed(&mut talk, "/session list").await.join("\n");
+        let printed = printed_of(&mut talk, "/session list").await;
+        assert!(matches!(printed[..], [Printed::Output(_)]), "a list asked for: {printed:?}");
+        let listed = lines(&printed).join("\n");
         assert!(talk.asks_questions(), "still asked");
         let marked: Vec<&str> =
             listed.lines().filter(|line| line.ends_with(", talked in")).collect();

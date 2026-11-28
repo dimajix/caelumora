@@ -465,7 +465,8 @@ impl Window {
 
         // The rows about the cursor, where the line takes more than are shown.
         let first = cursor.y.saturating_sub(input_rows.saturating_sub(1));
-        frame.render_widget(Paragraph::new(typing_lines(rows, usize::from(first))), typed);
+        let typing = typing_lines(rows, usize::from(first), &self.input.text());
+        frame.render_widget(Paragraph::new(typing), typed);
         frame.set_cursor_position(Position::new(typed.x + cursor.x, typed.y + cursor.y - first));
         if let Some(selection) = &self.selection {
             selection.highlight(frame.buffer_mut());

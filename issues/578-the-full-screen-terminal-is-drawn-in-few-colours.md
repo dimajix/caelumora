@@ -83,3 +83,16 @@ they stream and the status line; `Printed::Said` and `Printed::ToolCall` tell by
 whether the user is theirs - a tool call too, as the user's own calls carry their name (D5).
 `Look::Prompt` gave way to the user's voice. Documented in README.md. Every step of the issue
 is done.
+
+**2026-11-28** - From the maintainer's review of step 3, after the issue was done, a step of its
+own for commands: what the user types as a command stands out in light sky blue - the line typed
+and sent, whole, where the terminal reads it as a command (`read_input`), and the commands `/help`
+tells of, set in backticks there (`Printed::Help`), their backticks kept as the mark without
+colour. The rest of the help, and what other commands answer (`Printed::Output`), is grey, a look
+of its own (`Look::Output`): between what is said and what is secondary, dimmed, which read too
+dark, while the terminal's own grey read as bright as what is said. What other commands answer is
+grey whole: it quotes what others wrote - notes, the beginnings of messages -, whose backticks
+mark no command. The sky blue and the grey are the colours of the 256 the view draws in, apart
+from D3's sixteen, which hold neither a colour of its own for a command beside the participants'
+and the meanings', nor a grey between the text and the dimmed: orange, tried first, looked too
+harsh, a light violet too dark.
