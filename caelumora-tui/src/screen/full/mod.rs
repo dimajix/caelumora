@@ -4,6 +4,9 @@
 //! folded: a click on its head unfolds it and folds it again, Ctrl+O every call at once (issue
 //! 586). Below the line typed, a footer tells where the user is and what goes on elsewhere (issue
 //! 615).
+//!
+//! Its parts style what they draw by a `Look` of `styled`, never by a colour or an attribute of
+//! their own (issue 578).
 
 mod call;
 mod choosing;
@@ -31,7 +34,6 @@ use futures::StreamExt;
 use input::InputLine;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
-use ratatui::style::Style;
 use ratatui::text::Line;
 use ratatui::widgets::{Paragraph, Wrap};
 use ratatui::{DefaultTerminal, Frame};
@@ -41,7 +43,7 @@ use std::io;
 use std::panic;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use styled::{footer_rows, kept, live_lines, status_line, typed_line, Kept};
+use styled::{footer_rows, kept, live_lines, status_line, typed_line, Kept, Look};
 use tokio::time::{self, Interval, MissedTickBehavior};
 use tracing::warn;
 
@@ -458,9 +460,9 @@ impl Window {
     }
 }
 
-/// The rows `candidates` of a completion are shown in above the line typed, dim: as many whole
-/// ones a row as fit in `width` columns, set apart from each other, in at most `most` rows - the
-/// last telling how many more there are, where they do not all fit.
+/// The rows `candidates` of a completion are shown in above the line typed, as `Look::Secondary`:
+/// as many whole ones a row as fit in `width` columns, set apart from each other, in at most `most`
+/// rows - the last telling how many more there are, where they do not all fit.
 fn candidate_rows(candidates: &[String], width: u16, most: usize) -> Vec<Line<'static>> {
     let width = usize::from(width);
     let taken =
@@ -486,8 +488,7 @@ fn candidate_rows(candidates: &[String], width: u16, most: usize) -> Vec<Line<'s
             row.push(told);
         }
     }
-    let dim = Style::new().dim();
-    rows.into_iter().map(|row| Line::styled(row.join(SPACING), dim)).collect()
+    rows.into_iter().map(|row| Line::styled(row.join(SPACING), Look::Secondary)).collect()
 }
 
 /// The rule between what was printed and the line typed, across `area`: how many rows lie
@@ -504,7 +505,7 @@ fn rule_line(below: usize, waits: Option<String>, area: Rect) -> Line<'static> {
     let lead = 2.min(width);
     let rest = width.saturating_sub(lead + told.chars().count());
     let rule = format!("{}{told}{}", "─".repeat(lead), "─".repeat(rest));
-    Line::styled(rule, Style::new().dim())
+    Line::styled(rule, Look::Secondary)
 }
 
 #[cfg(test)]
@@ -528,7 +529,6 @@ mod tests {
     use caelumora_domain::value::name::Name;
     use caelumora_domain::work::TurnId;
     use ratatui::backend::TestBackend;
-    use ratatui::style::Modifier;
     use ratatui::Terminal;
     use serde_json::json;
 
@@ -795,8 +795,7 @@ mod tests {
         window: &mut Window,
     ) -> (bool, Option<String>) {
         let drawn = terminal.draw(|frame| window.draw(frame, Instant::now())).expect("drawn");
-        let shown =
-            drawn.buffer.content.iter().any(|cell| cell.modifier.contains(Modifier::REVERSED));
+        let shown = drawn.buffer.content.iter().any(|cell| Look::Selected.shown_in(cell.style()));
         (shown, window.take_selected(drawn.buffer))
     }
 
@@ -804,7 +803,7 @@ mod tests {
         Event::Mouse(MouseEvent { kind, column, row, modifiers: KeyModifiers::NONE })
     }
 
-    /// Dragging over what was printed marks it, shown reversed, and once released its text is
+    /// Dragging over what was printed marks it, shown as marked, and once released its text is
     /// answered as drawn, once; a key drops the marking, as the wheel does, and a click marks
     /// nothing.
     #[test]
@@ -818,8 +817,8 @@ mod tests {
         window.take_event(mouse(MouseEventKind::Drag(left), 2, 1), 5);
         window.take_event(mouse(MouseEventKind::Up(left), 5, 1), 5);
         let drawn = terminal.draw(|frame| window.draw(frame, Instant::now())).expect("drawn");
-        assert!(drawn.buffer[(6, 0)].modifier.contains(Modifier::REVERSED));
-        assert!(!drawn.buffer[(5, 0)].modifier.contains(Modifier::REVERSED));
+        assert!(Look::Selected.shown_in(drawn.buffer[(6, 0)].style()));
+        assert!(!Look::Selected.shown_in(drawn.buffer[(5, 0)].style()));
         let text = window.take_selected(drawn.buffer);
         assert_eq!(text.as_deref(), Some("line\nsecond"));
         assert_eq!(window.take_selected(drawn.buffer), None, "answered once");

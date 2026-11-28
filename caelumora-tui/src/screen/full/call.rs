@@ -6,13 +6,12 @@
 //! tool gave its model; every other is shown as `default` - and so is a call before its result
 //! came, and one of `shell` whose result is no such state, one that failed or was refused.
 
-use super::styled::of_channel;
+use super::styled::{of_channel, Look};
 use crate::screen::words::{arguments, outcome, Called};
 use caelumora_api::terminal::{command_state, SHELL_PRESENTATION};
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolPresentation};
 use caelumora_domain::value::name::Name;
-use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
 /// How far what a call unfolds to is indented under its head.
@@ -124,17 +123,17 @@ impl ShownCall {
     /// else by what it is called with -, led by `marker`.
     fn head(&self, marker: &str) -> Line<'static> {
         let mut spans = vec![
-            Span::styled(format!("{marker}{} → ", self.sender), Style::new().dim()),
-            Span::styled(self.call.function_name.clone(), Style::new().bold()),
+            Span::styled(format!("{marker}{} → ", self.sender), Look::Secondary),
+            Span::styled(self.call.function_name.clone(), Look::Tool),
         ];
         match Called::of(&self.call).on_one_line() {
             Called::Described(description) => spans.push(Span::raw(format!(" {description}"))),
             Called::Bare => {}
             Called::NotShown => {
-                spans.push(Span::styled(" (arguments not shown)", Style::new().dim()));
+                spans.push(Span::styled(" (arguments not shown)", Look::Secondary));
             }
             Called::With(arguments) => {
-                spans.push(Span::styled(format!(" {arguments}"), Style::new().dim()));
+                spans.push(Span::styled(format!(" {arguments}"), Look::Secondary));
             }
         }
         Line::from(spans)
@@ -162,12 +161,12 @@ type Presenter = fn(&ToolCall, &ToolCallResult) -> Option<Vec<Line<'static>>>;
 /// each shows a call and its result where it can, and leaves it to `default` where not.
 const PRESENTATIONS: [(ToolPresentation, Presenter); 1] = [(SHELL_PRESENTATION, shell)];
 
-/// The line that tells how the call of `result` ended (`outcome`) - dimmed, red where it failed -,
-/// shown under its call or alone where its call was not shown.
+/// The line that tells how the call of `result` ended (`outcome`) - as `Look::Secondary`, as
+/// `Look::Failed` where it failed -, shown under its call or alone where its call was not shown.
 pub(super) fn ending_line(result: &ToolCallResult) -> Line<'static> {
     let (told, failed) = outcome(result);
-    let style = if failed { Style::new().red() } else { Style::new().dim() };
-    Line::styled(format!("    ⎿ {} {told}", result.tool_name), style)
+    let look = if failed { Look::Failed } else { Look::Secondary };
+    Line::styled(format!("    ⎿ {} {told}", result.tool_name), look)
 }
 
 /// The presentation `default`, unfolded: what the tool of `call` says it does, its arguments and
@@ -175,14 +174,14 @@ pub(super) fn ending_line(result: &ToolCallResult) -> Line<'static> {
 fn default(call: &ToolCall, result: Option<&ToolCallResult>) -> Vec<Line<'static>> {
     let mut body = Vec::new();
     if let Some(description) = &call.description {
-        body.extend(rows(description, Style::new()));
+        body.extend(rows(description, Look::Plain));
     }
     if let Some(arguments) = arguments(call) {
         let written = serde_json::to_string_pretty(arguments).unwrap_or_default();
-        body.extend(rows(&written, Style::new().dim()));
+        body.extend(rows(&written, Look::Secondary));
     }
     if let Some(result) = result.filter(|result| !result.content.trim().is_empty()) {
-        body.extend(rows(&result.content, Style::new()));
+        body.extend(rows(&result.content, Look::Plain));
     }
     body
 }
@@ -195,18 +194,18 @@ fn shell(call: &ToolCall, result: &ToolCallResult) -> Option<Vec<Line<'static>>>
     let state = command_state(result)?;
     let mut body = Vec::new();
     if let Some(description) = call.description.as_deref().filter(|text| text.contains('\n')) {
-        body.extend(rows(description, Style::new()));
+        body.extend(rows(description, Look::Plain));
     }
     if state.truncated {
-        body.push(Line::styled(format!("{INDENT}… earlier output dropped"), Style::new().dim()));
+        body.push(Line::styled(format!("{INDENT}… earlier output dropped"), Look::Secondary));
     }
-    body.extend(rows(&state.output, Style::new()));
+    body.extend(rows(&state.output, Look::Plain));
     Some(body)
 }
 
-/// The rows of `text`, indented under the head, in `style`.
-fn rows(text: &str, style: Style) -> Vec<Line<'static>> {
-    text.lines().map(|row| Line::styled(format!("{INDENT}{row}"), style)).collect()
+/// The rows of `text`, indented under the head, in `look`.
+fn rows(text: &str, look: Look) -> Vec<Line<'static>> {
+    text.lines().map(|row| Line::styled(format!("{INDENT}{row}"), look)).collect()
 }
 
 #[cfg(test)]

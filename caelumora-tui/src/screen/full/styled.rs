@@ -1,5 +1,10 @@
 //! How the full-screen terminal draws what it prints and what goes on: in lines styled by what
 //! they tell (issues 569, 572, 615).
+//!
+//! What each piece of the window tells is named as a [`Look`], which this module alone turns into
+//! colours and attributes (issue 578): nothing else in the full-screen view decides how something
+//! looks, so that what it tells keeps one look wherever it is drawn, and a way of styling it
+//! changes in one place.
 
 use super::call::{ending_line, ShownCall};
 use super::PROMPT;
@@ -16,12 +21,89 @@ use caelumora_domain::channel::ChannelId;
 use caelumora_domain::question::QuestionRequest;
 use caelumora_domain::tool::ToolCallResult;
 use caelumora_domain::value::name::Name;
-use ratatui::style::{Color, Modifier, Style, Stylize};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use std::time::Instant;
 
 /// The frames the status of an answer under way turns through, one each tenth of a second.
 const SPINNER: [char; 10] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+
+/// How a piece of the full-screen view looks, named by what it tells; the one thing its callers
+/// style by, which only this module turns into a `Style`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Look {
+    /// Text as it is.
+    Plain,
+    /// What ranks below what is around it, such as which channel a line is of, how long an answer
+    /// takes, what was left out, how to answer, a tool call's caller and how it ended, the rules
+    /// and separators.
+    Secondary,
+    /// Who said something, leading what they said, and who answers.
+    Sender,
+    /// The prompt before a line the user sent.
+    Prompt,
+    /// What an agent thinks while it answers.
+    Thinking,
+    /// A step of a plan under way, and who works at it.
+    Step,
+    /// What the terminal tells of itself.
+    Notice,
+    /// A participant mentioned.
+    Mention,
+    /// The head of what is asked of the user, as it is printed: an approval, questions.
+    Request,
+    /// What the terminal asks the user to decide, above the choices that answer it.
+    Asking,
+    /// The choice the cursor stands on.
+    AtCursor,
+    /// That something waits for the user.
+    Waiting,
+    /// That an agent is at work.
+    AtWork,
+    /// What went wrong: an error, a tool call that failed.
+    Failed,
+    /// What went amiss without failing: events the terminal missed.
+    Warning,
+    /// The tool a call calls.
+    Tool,
+    /// Where the user is, among the places they can be.
+    Here,
+    /// What the user marked with the mouse.
+    Selected,
+}
+
+impl From<Look> for Style {
+    fn from(look: Look) -> Self {
+        let style = Style::new();
+        match look {
+            Look::Plain => style,
+            Look::Secondary | Look::Step => style.add_modifier(Modifier::DIM),
+            Look::Sender | Look::Prompt | Look::Asking | Look::Tool | Look::Here => {
+                style.add_modifier(Modifier::BOLD)
+            }
+            Look::Thinking | Look::Notice => style.add_modifier(Modifier::DIM | Modifier::ITALIC),
+            Look::Mention => style.fg(Color::Cyan).add_modifier(Modifier::BOLD),
+            Look::Request => style.fg(Color::Yellow).add_modifier(Modifier::BOLD),
+            Look::AtCursor | Look::AtWork => style.fg(Color::Cyan),
+            Look::Waiting | Look::Warning => style.fg(Color::Yellow),
+            Look::Failed => style.fg(Color::Red),
+            Look::Selected => style.add_modifier(Modifier::REVERSED),
+        }
+    }
+}
+
+/// What tests do with a look past what the view does with it: tell whether a cell drawn shows it.
+#[cfg(test)]
+impl Look {
+    /// Whether what was drawn in the style `drawn` - a cell's - shows this look: in its colours,
+    /// where it has any, and with its attributes.
+    pub(super) fn shown_in(self, drawn: Style) -> bool {
+        let look = Style::from(self);
+        look.fg.is_none_or(|fg| drawn.fg == Some(fg))
+            && look.bg.is_none_or(|bg| drawn.bg == Some(bg))
+            && drawn.add_modifier.contains(look.add_modifier)
+    }
+}
 
 /// What the full-screen view keeps of a thing printed: lines, a tool call - an entry of its own -,
 /// or how a call ended, which joins its call where that is shown.
@@ -54,12 +136,12 @@ pub(super) fn kept(printed: &Printed, elsewhere: Option<&Name>) -> Kept {
         }
         Printed::Approval(request) => approval_lines(request),
         Printed::Questions { request, put_to_user } => questions_lines(request, *put_to_user),
-        Printed::Notice(notice) => text_lines(notice, Style::new().dim().italic()),
+        Printed::Notice(notice) => text_lines(notice, Look::Notice),
         Printed::Error { kind, message } => {
-            text_lines(&format!("{}: {message}", error_word(*kind)), Style::new().red())
+            text_lines(&format!("{}: {message}", error_word(*kind)), Look::Failed)
         }
-        Printed::Missed { events } => vec![Line::styled(missed(*events), Style::new().yellow())],
-        Printed::Plain(text) => text_lines(text, Style::new()),
+        Printed::Missed { events } => vec![Line::styled(missed(*events), Look::Warning)],
+        Printed::Plain(text) => text_lines(text, Look::Plain),
         Printed::Elsewhere { channel, printed } => return kept(printed, Some(channel)),
     };
     Kept::Lines(told_of(elsewhere, lines))
@@ -76,7 +158,7 @@ fn told_of(elsewhere: Option<&Name>, lines: Vec<Line<'static>>) -> Vec<Line<'sta
 /// `lines` told of the channel `channel`, while the user talks in another.
 pub(super) fn of_channel(channel: &Name, lines: Vec<Line<'static>>) -> Vec<Line<'static>> {
     let told = |line: Line<'static>| {
-        let mut spans = vec![Span::styled(format!("[{channel}] "), Style::new().dim())];
+        let mut spans = vec![Span::styled(format!("[{channel}] "), Look::Secondary)];
         spans.extend(line.spans);
         Line::from(spans).style(line.style)
     };
@@ -91,13 +173,13 @@ pub(super) fn typed_line(line: &str) -> Vec<Line<'static>> {
             0 => PROMPT.to_string(),
             _ => " ".repeat(PROMPT.chars().count()),
         };
-        lines.push(Line::from(vec![Span::raw(lead).bold(), Span::raw(row.to_string())]));
+        lines.push(Line::from(vec![Span::styled(lead, Look::Prompt), Span::raw(row.to_string())]));
     }
     lines
 }
 
 /// The lines the answers `under_way` are drawn as at the end of what was printed: what each
-/// streamed so far of the message it writes - its reasoning dimmed, then its words.
+/// streamed so far of the message it writes - its reasoning as `Look::Thinking`, then its words.
 pub(super) fn live_lines(under_way: &[UnderWay]) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
     for answer in under_way {
@@ -105,15 +187,14 @@ pub(super) fn live_lines(under_way: &[UnderWay]) -> Vec<Line<'static>> {
             continue;
         }
         lines.push(Line::default());
-        let thinking = Style::new().dim().italic();
         for (index, row) in answer.reasoning.split('\n').enumerate() {
             if answer.reasoning.is_empty() {
                 break;
             }
             let lead = if index == 0 { format!("{} thinks: ", answer.name) } else { "  ".into() };
             lines.push(Line::from(vec![
-                Span::styled(lead, thinking),
-                Span::styled(row.to_string(), thinking),
+                Span::styled(lead, Look::Thinking),
+                Span::styled(row.to_string(), Look::Thinking),
             ]));
         }
         for (index, row) in answer.content.split('\n').enumerate() {
@@ -121,7 +202,7 @@ pub(super) fn live_lines(under_way: &[UnderWay]) -> Vec<Line<'static>> {
                 break;
             }
             let lead = match index {
-                0 => Span::styled(format!("{}: ", answer.name), Style::new().bold()),
+                0 => Span::styled(format!("{}: ", answer.name), Look::Sender),
                 _ => Span::raw("  "),
             };
             lines.push(Line::from(vec![lead, Span::raw(row.to_string())]));
@@ -140,13 +221,11 @@ pub(super) fn status_line(here: &[UnderWay], now: Instant) -> Line<'static> {
         }
         let elapsed = now.saturating_duration_since(answer.since);
         let tenths = usize::try_from(elapsed.as_millis() / 100).unwrap_or(0);
-        spans.push(Span::styled(
-            format!("{} ", SPINNER[tenths % SPINNER.len()]),
-            Style::new().cyan(),
-        ));
-        spans.push(Span::styled(answer.name.clone(), Style::new().bold()));
+        let spinner = SPINNER[tenths % SPINNER.len()];
+        spans.push(Span::styled(format!("{spinner} "), Look::AtWork));
+        spans.push(Span::styled(answer.name.clone(), Look::Sender));
         let state = state_words(answer.state);
-        spans.push(Span::styled(format!(" {state} · {}s", elapsed.as_secs()), Style::new().dim()));
+        spans.push(Span::styled(format!(" {state} · {}s", elapsed.as_secs()), Look::Secondary));
     }
     Line::from(spans)
 }
@@ -155,7 +234,7 @@ pub(super) fn status_line(here: &[UnderWay], now: Instant) -> Line<'static> {
 /// the places the user can be (`places_row`), and the session.
 pub(super) fn footer_rows(activity: &Activity, width: u16) -> Vec<Line<'static>> {
     let places = places_row([&activity.channels, &activity.threads], usize::from(width));
-    let session = Line::styled(format!(" session {}", activity.session), Style::new().dim());
+    let session = Line::styled(format!(" session {}", activity.session), Look::Secondary);
     vec![places, session]
 }
 
@@ -205,44 +284,43 @@ impl Standing {
 /// The places of `lists` that are `shown`, each list's set apart from the other's, and of each
 /// list how many were left out.
 fn places_line(lists: [&[Place]; 2], shown: &[Vec<bool>; 2]) -> Line<'static> {
-    let dim = Style::new().dim();
     let mut spans = vec![Span::raw(" ")];
     for (list, shown) in lists.iter().zip(shown).filter(|(list, _)| !list.is_empty()) {
         if spans.len() > 1 {
-            spans.push(Span::styled("  │  ", dim));
+            spans.push(Span::styled("  │  ", Look::Secondary));
         }
         let places = list.iter().zip(shown).filter(|(_, shown)| **shown);
         for (at, (place, _)) in places.enumerate() {
             if at > 0 {
-                spans.push(Span::styled(" · ", dim));
+                spans.push(Span::styled(" · ", Look::Secondary));
             }
             spans.extend(place_spans(place));
         }
         let left_out = shown.iter().filter(|shown| !**shown).count();
         if left_out > 0 {
-            spans.push(Span::styled(format!(" +{left_out}"), dim));
+            spans.push(Span::styled(format!(" +{left_out}"), Look::Secondary));
         }
     }
     Line::from(spans)
 }
 
-/// `place` as the footer shows it (issue 615, D7): a yellow `!` where something waits for the
-/// user, a cyan `●` where an agent is at work, then its name - bold where the user is, dimmed
-/// where nothing goes on. The colour is never the only mark.
+/// `place` as the footer shows it (issue 615, D7): a `!` where something waits for the user, a `●`
+/// where an agent is at work, then its name - as `Look::Here` where the user is, as
+/// `Look::Secondary` where nothing goes on. The colour of a look is never the only mark.
 fn place_spans(place: &Place) -> Vec<Span<'static>> {
     let mut spans = Vec::new();
     if place.waits {
-        spans.push(Span::styled("!", Style::new().yellow()));
+        spans.push(Span::styled("!", Look::Waiting));
     }
     if place.at_work {
-        spans.push(Span::styled("●", Style::new().cyan()));
+        spans.push(Span::styled("●", Look::AtWork));
     }
-    let style = match Standing::of(place) {
-        Standing::Here => Style::new().bold(),
-        Standing::Marked => Style::new(),
-        Standing::Quiet => Style::new().dim(),
+    let look = match Standing::of(place) {
+        Standing::Here => Look::Here,
+        Standing::Marked => Look::Plain,
+        Standing::Quiet => Look::Secondary,
     };
-    spans.push(Span::styled(place.name.clone(), style));
+    spans.push(Span::styled(place.name.clone(), look));
     spans
 }
 
@@ -262,33 +340,30 @@ fn state_words(state: Option<ActorState>) -> &'static str {
 }
 
 /// The lines of what `sender` said in a message of the kind `saying`: a message complete set
-/// apart and led by its sender, a step of a plan dimmed, a change marked; what it carries after
-/// its words.
+/// apart and led by its sender, a step of a plan as `Look::Step`, a change marked; what it carries
+/// after its words.
 fn said_lines(sender: &str, said: &Said, saying: Saying) -> Vec<Line<'static>> {
-    let text_style = match saying {
-        Saying::Step => Style::new().dim(),
-        Saying::Complete | Saying::Edited => Style::new(),
+    let text_look = match saying {
+        Saying::Step => Look::Step,
+        Saying::Complete | Saying::Edited => Look::Plain,
     };
-    let mut rows =
-        said.words.as_ref().map(|words| word_rows(words, text_style)).unwrap_or_default();
+    let mut rows = said.words.as_ref().map(|words| word_rows(words, text_look)).unwrap_or_default();
     let carried = said
         .attachments
         .iter()
-        .map(|carried| Span::styled(format!(" [{}]", attachment(carried)), Style::new().dim()));
+        .map(|carried| Span::styled(format!(" [{}]", attachment(carried)), Look::Secondary));
     if rows.is_empty() {
         rows.push(Vec::new());
     }
     if let Some(last) = rows.last_mut() {
         last.extend(carried);
         if saying == Saying::Edited {
-            last.push(Span::styled(" (edited)", Style::new().dim()));
+            last.push(Span::styled(" (edited)", Look::Secondary));
         }
     }
     let lead = match saying {
-        Saying::Step => Span::styled(format!("{sender} (working): "), Style::new().dim()),
-        Saying::Complete | Saying::Edited => {
-            Span::styled(format!("{sender}: "), Style::new().bold())
-        }
+        Saying::Step => Span::styled(format!("{sender} (working): "), Look::Step),
+        Saying::Complete | Saying::Edited => Span::styled(format!("{sender}: "), Look::Sender),
     };
     let mut lines = match saying {
         Saying::Complete => vec![Line::default()],
@@ -301,19 +376,18 @@ fn said_lines(sender: &str, said: &Said, saying: Saying) -> Vec<Line<'static>> {
     lines
 }
 
-/// The rows of `words`, broken where a line break was said, in `style`, the participants they
+/// The rows of `words`, broken where a line break was said, in `look`, the participants they
 /// mention highlighted.
-fn word_rows(words: &Words, style: Style) -> Vec<Vec<Span<'static>>> {
-    let mention = Style::new().fg(Color::Cyan).add_modifier(Modifier::BOLD);
+fn word_rows(words: &Words, look: Look) -> Vec<Vec<Span<'static>>> {
     let mut rows = vec![Vec::new()];
     for (part, mentions) in word_parts(words) {
-        let style = if mentions { mention } else { style };
+        let look = if mentions { Look::Mention } else { look };
         for (index, piece) in part.split('\n').enumerate() {
             if index > 0 {
                 rows.push(Vec::new());
             }
             if let (false, Some(row)) = (piece.is_empty(), rows.last_mut()) {
-                row.push(Span::styled(piece.to_string(), style));
+                row.push(Span::styled(piece.to_string(), look));
             }
         }
     }
@@ -341,15 +415,15 @@ fn approval_lines(request: &ApprovalRequest) -> Vec<Line<'static>> {
     let decided = to_decide(&request.tool_call);
     for (index, row) in decided.split('\n').enumerate() {
         let lead = match index {
-            0 => Span::styled("Approval requested: ", Style::new().yellow().bold()),
+            0 => Span::styled("Approval requested: ", Look::Request),
             _ => Span::raw("  "),
         };
         lines.push(Line::from(vec![lead, Span::raw(row.to_string())]));
     }
     if request.explicit {
-        lines.push(Line::styled(EXPLICIT, Style::new().dim()));
+        lines.push(Line::styled(EXPLICIT, Look::Secondary));
     }
-    lines.push(Line::styled(how_to_approve(request), Style::new().dim()));
+    lines.push(Line::styled(how_to_approve(request), Look::Secondary));
     lines
 }
 
@@ -357,16 +431,16 @@ fn approval_lines(request: &ApprovalRequest) -> Vec<Line<'static>> {
 /// `put_to_user`.
 fn questions_lines(request: &QuestionRequest, put_to_user: bool) -> Vec<Line<'static>> {
     let header = format!("Questions of {}:", request.tool_call.function_name);
-    let mut lines = vec![Line::default(), Line::styled(header, Style::new().yellow().bold())];
+    let mut lines = vec![Line::default(), Line::styled(header, Look::Request)];
     lines.extend(question_rows(request).into_iter().map(Line::from));
     let how = how_to_answer(request, put_to_user);
-    lines.extend(how.into_iter().map(|how| Line::styled(how, Style::new().dim())));
+    lines.extend(how.into_iter().map(|how| Line::styled(how, Look::Secondary)));
     lines
 }
 
-/// The lines of `text`, broken where it has line breaks, in `style`.
-fn text_lines(text: &str, style: Style) -> Vec<Line<'static>> {
-    text.split('\n').map(|row| Line::styled(row.to_string(), style)).collect()
+/// The lines of `text`, broken where it has line breaks, in `look`.
+fn text_lines(text: &str, look: Look) -> Vec<Line<'static>> {
+    text.split('\n').map(|row| Line::styled(row.to_string(), look)).collect()
 }
 
 #[cfg(test)]
@@ -420,7 +494,7 @@ mod tests {
             ["helper: hi @kaya @lou (edited)"]
         );
         let mentions = step[0].spans.iter().filter(|span| span.content.starts_with('@'));
-        let highlighted = mentions.filter(|span| span.style.add_modifier.contains(Modifier::BOLD));
+        let highlighted = mentions.filter(|span| span.style == Look::Mention.into());
         assert_eq!(highlighted.count(), 2, "{step:?}");
     }
 
@@ -508,10 +582,10 @@ mod tests {
     }
 
     /// Issue 615: the footer shows the channels and, set apart, the threads of the channel talked
-    /// in - where the user is bold, a place where something waits led by a yellow `!`, one where an
-    /// agent is at work by a cyan `●`, one where nothing goes on dimmed -, and the session below;
-    /// where they do not all fit, where the user is first, then what is marked, and how many of
-    /// each list were left out.
+    /// in - where the user is as `Look::Here`, a place where something waits led by a `!`, one
+    /// where an agent is at work by a `●`, one where nothing goes on as `Look::Secondary` -, and
+    /// the session below; where they do not all fit, where the user is first, then what is marked,
+    /// and how many of each list were left out.
     #[test]
     fn the_footer_shows_where_the_user_is_and_marks_the_other_places() {
         let place = |name: &str, current, at_work, waits| Place {
@@ -543,12 +617,12 @@ mod tests {
             let span = rows[0].spans.iter().find(|span| span.content == text);
             span.map(|span| span.style).unwrap_or_else(|| panic!("{text} in {:?}", rows[0]))
         };
-        assert_eq!(style_of("main"), Style::new().bold(), "where the user is");
-        assert_eq!(style_of("●"), Style::new().cyan());
-        assert_eq!(style_of("!"), Style::new().yellow());
-        assert_eq!(style_of("side"), Style::new(), "something goes on there");
-        assert_eq!(style_of("dev"), Style::new().dim(), "nothing goes on there");
-        assert_eq!(rows[1].style, Style::new().dim(), "the session");
+        assert_eq!(style_of("main"), Look::Here.into(), "where the user is");
+        assert_eq!(style_of("●"), Look::AtWork.into());
+        assert_eq!(style_of("!"), Look::Waiting.into());
+        assert_eq!(style_of("side"), Look::Plain.into(), "something goes on there");
+        assert_eq!(style_of("dev"), Look::Secondary.into(), "nothing goes on there");
+        assert_eq!(rows[1].style, Look::Secondary.into(), "the session");
 
         let narrow = texts(&footer_rows(&activity, 36));
         assert_eq!(narrow[0], " main · ●side · !ops +1  │  line +1", "the marked first");

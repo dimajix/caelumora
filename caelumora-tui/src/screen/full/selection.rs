@@ -4,9 +4,9 @@
 //! The marking holds cells of the window, not text: what it shows and copies is what the window
 //! drew there.
 
+use super::styled::Look;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
-use ratatui::style::Style;
 use std::ops::Range;
 use unicode_width::UnicodeWidthStr;
 
@@ -49,8 +49,8 @@ impl Selection {
         self.from != self.to
     }
 
-    /// Shows the cells marked on `buffer`, reversed - none while the button is still on the cell
-    /// it was pressed on, as a terminal shows none for a click.
+    /// Shows the cells marked on `buffer`, as `Look::Selected` - none while the button is still on
+    /// the cell it was pressed on, as a terminal shows none for a click.
     pub(super) fn highlight(&self, buffer: &mut Buffer) {
         if self.from == self.to {
             return;
@@ -58,7 +58,7 @@ impl Selection {
         for (y, columns) in self.rows(buffer.area) {
             for x in columns {
                 if let Some(cell) = buffer.cell_mut((x, y)) {
-                    cell.set_style(Style::new().reversed());
+                    cell.set_style(Look::Selected);
                 }
             }
         }
@@ -112,7 +112,6 @@ fn row_text(buffer: &Buffer, y: u16, columns: Range<u16>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ratatui::style::Modifier;
 
     /// Marks from `from` to `to` and releases there.
     fn marked(from: (u16, u16), to: (u16, u16)) -> Selection {
@@ -151,7 +150,7 @@ mod tests {
         let mut buffer = Buffer::with_lines(["abc"]);
         let mut selection = Selection::new(Position::new(2, 0));
         selection.highlight(&mut buffer);
-        assert!(!buffer.content.iter().any(|cell| cell.modifier.contains(Modifier::REVERSED)));
+        assert!(!buffer.content.iter().any(|cell| Look::Selected.shown_in(cell.style())));
         assert!(!selection.release(Position::new(2, 0)));
     }
 
@@ -162,14 +161,14 @@ mod tests {
         assert_eq!(marked((0, 0), (5, 0)).take_released(&buffer).as_deref(), Some("a日本b"));
     }
 
-    /// The cells marked are shown reversed, those around them not; a marking beyond the window,
+    /// The cells marked are shown as marked, those around them not; a marking beyond the window,
     /// which shrank, is shown within it.
     #[test]
-    fn the_cells_marked_are_shown_reversed() {
+    fn the_cells_marked_are_shown_as_marked() {
         let mut buffer = Buffer::with_lines(["abc", "def"]);
         marked((1, 0), (9, 9)).highlight(&mut buffer);
-        let reversed = |x: u16, y: u16| buffer[(x, y)].modifier.contains(Modifier::REVERSED);
-        assert!(!reversed(0, 0));
-        assert!(reversed(1, 0) && reversed(2, 0) && reversed(0, 1) && reversed(2, 1));
+        let shown = |x: u16, y: u16| Look::Selected.shown_in(buffer[(x, y)].style());
+        assert!(!shown(0, 0));
+        assert!(shown(1, 0) && shown(2, 0) && shown(0, 1) && shown(2, 1));
     }
 }
