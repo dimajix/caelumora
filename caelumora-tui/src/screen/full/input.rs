@@ -2,6 +2,7 @@
 //! cursor stands in it, what was deleted and the changes to undo, and the lines typed before
 //! (issues 569, 629).
 
+use super::PROMPT;
 use crate::typeable::Typeable;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::Position;
@@ -21,6 +22,9 @@ pub(super) struct InputLine {
     killed: Vec<char>,
     /// The changes of the line shown, for Ctrl+_ to undo.
     changes: Changes,
+    /// The column the cursor moved up or down from, with where it moved to: while the next key
+    /// moves it up or down from there, it keeps to that column, also past a shorter row.
+    goal: Option<(usize, u16)>,
     /// The lines typed before, the last last.
     history: Vec<String>,
     /// Where in `history` the line typed is taken from while the user goes back, with what they
@@ -29,31 +33,36 @@ pub(super) struct InputLine {
 }
 
 impl InputLine {
-    /// Takes in `key`, and answers the line typed if it ends it (Enter); keys that edit nothing
-    /// are passed over. A word is letters and digits, as Emacs takes it - but for Ctrl+W, which
-    /// deletes up to the whitespace before, as a shell does.
-    pub(super) fn take_key(&mut self, key: &KeyEvent) -> Option<String> {
+    /// Takes in `key`, the line drawn at `width` columns, and answers the line typed if it ends it
+    /// (Enter); keys that edit nothing are passed over. A word is letters and digits, as Emacs
+    /// takes it - but for Ctrl+W, which deletes up to the whitespace before, as a shell does. Up
+    /// and Down move by the rows the line is drawn in, and to the lines typed before from its
+    /// first and its last row; the keys of the start and the end act on the line between the line
+    /// breaks typed (issue 629).
+    pub(super) fn take_key(&mut self, key: &KeyEvent, width: u16) -> Option<String> {
         let control = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
         let plain = !control && !alt;
+        let goal = self.goal.take();
         // Where the cursor goes to: by a character or by a word, to the left and to the right,
-        // and to the end of the line.
-        let end = self.chars.len();
+        // and to the start and the end of the line between the line breaks.
         let left = self.cursor.saturating_sub(1);
-        let right = (self.cursor + 1).min(end);
+        let right = (self.cursor + 1).min(self.chars.len());
         let word_left = self.word_start(char::is_alphanumeric);
         let word_right = self.word_end(char::is_alphanumeric);
+        let line_start = self.line_start();
+        let line_end = self.line_end();
         match key.code {
             KeyCode::Enter if alt || shift => self.insert(&['\n']),
             KeyCode::Enter => return Some(self.take()),
             KeyCode::Char(c) if plain => {
                 self.edit(Change::Typing, self.cursor..self.cursor, &[c]);
             }
-            KeyCode::Char('a') if control => self.cursor = 0,
-            KeyCode::Home if plain => self.cursor = 0,
-            KeyCode::Char('e') if control => self.cursor = end,
-            KeyCode::End if plain => self.cursor = end,
+            KeyCode::Char('a') if control => self.cursor = line_start,
+            KeyCode::Home if plain => self.cursor = line_start,
+            KeyCode::Char('e') if control => self.cursor = line_end,
+            KeyCode::End if plain => self.cursor = line_end,
             KeyCode::Char('b') if control => self.cursor = left,
             KeyCode::Left if plain => self.cursor = left,
             KeyCode::Char('f') if control => self.cursor = right,
@@ -78,17 +87,18 @@ impl InputLine {
             KeyCode::Char('w') if control => {
                 self.kill(self.word_start(|c| !c.is_whitespace())..self.cursor);
             }
-            KeyCode::Char('u') if control => self.kill(0..self.cursor),
-            KeyCode::Char('k') if control => self.kill(self.cursor..end),
+            KeyCode::Char('u') if control => self.kill(line_start..self.cursor),
+            // At the end of a line, Ctrl+K deletes its line break, as in Emacs.
+            KeyCode::Char('k') if control => self.kill(self.cursor..line_end.max(right)),
             KeyCode::Char('y') if control => self.insert(&self.killed.clone()),
             KeyCode::Char('t') if control => self.transpose(),
             // Ctrl+_ comes as Ctrl+7 from a terminal that sends its control character, as Ctrl+-
             // with Shift from one that speaks the kitty keyboard protocol; Ctrl+- alone undoes
             // too, as it means nothing else here.
             KeyCode::Char('_' | '7' | '-') if control => self.undo(),
-            KeyCode::Up if plain => self.back(),
+            KeyCode::Up if plain => self.up(width, goal),
             KeyCode::Char('p') if control => self.back(),
-            KeyCode::Down if plain => self.forth(),
+            KeyCode::Down if plain => self.down(width, goal),
             KeyCode::Char('n') if control => self.forth(),
             _ => {}
         }
@@ -135,22 +145,40 @@ impl InputLine {
         self.chars.is_empty()
     }
 
-    /// The rows `prompt` and the line typed after it take at `width` columns, broken where a row
-    /// is full and where a line break was typed, with where the cursor stands among them.
-    pub(super) fn rows(&self, prompt: &str, width: u16) -> (Vec<String>, Position) {
+    /// The rows the prompt and the line typed after it take at `width` columns, broken where a row
+    /// is full and where a line break was typed, with where the cursor stands among them - in an
+    /// empty row of its own after a full one it stands at the end of, before a line break or the
+    /// end of the line.
+    pub(super) fn rows(&self, width: u16) -> (Vec<String>, Position) {
+        let (mut rows, places) = self.layout(width);
+        let cursor = places[self.cursor];
+        if cursor.x < width.max(1) {
+            return (rows, cursor);
+        }
+        let below = usize::from(cursor.y) + 1;
+        rows.insert(below, String::new());
+        (rows, Position::new(0, to_u16(below)))
+    }
+
+    /// The rows the prompt and the line typed after it take at `width` columns, broken where a row
+    /// is full and where a line break was typed, with the place of each position of the cursor:
+    /// on each character typed, and after the last. A line break or the end after a full row is
+    /// placed at its end, past its last column, so that moving up and down takes it as part of
+    /// that row.
+    fn layout(&self, width: u16) -> (Vec<String>, Vec<Position>) {
         let width = usize::from(width.max(1));
         let mut rows = vec![String::new()];
         let mut column = 0;
-        let mut cursor = None;
-        let typed = self.chars.iter().enumerate().map(|(at, c)| (Some(at), *c));
-        for (at, c) in prompt.chars().map(|c| (None, c)).chain(typed) {
+        let mut places = Vec::with_capacity(self.chars.len() + 1);
+        let typed = self.chars.iter().map(|c| (true, *c));
+        for (is_typed, c) in PROMPT.chars().map(|c| (false, c)).chain(typed) {
             let c_width = c.width().unwrap_or(0);
             if c != '\n' && column + c_width > width {
                 rows.push(String::new());
                 column = 0;
             }
-            if at == Some(self.cursor) {
-                cursor = Some((column, rows.len() - 1));
+            if is_typed {
+                places.push(Position::new(to_u16(column), to_u16(rows.len() - 1)));
             }
             if c == '\n' {
                 rows.push(String::new());
@@ -160,14 +188,59 @@ impl InputLine {
                 column += c_width;
             }
         }
-        let (column, row) = cursor.unwrap_or_else(|| {
-            if column >= width {
-                rows.push(String::new());
-                column = 0;
-            }
-            (column, rows.len() - 1)
-        });
-        (rows, Position::new(to_u16(column), to_u16(row)))
+        places.push(Position::new(to_u16(column), to_u16(rows.len() - 1)));
+        (rows, places)
+    }
+
+    /// Moves the cursor a row up, the line drawn at `width` columns, keeping to `goal`
+    /// (`move_to_row`); from the first row, back to the line typed before.
+    fn up(&mut self, width: u16, goal: Option<(usize, u16)>) {
+        let places = self.layout(width).1;
+        match places[self.cursor].y.checked_sub(1) {
+            Some(row) => self.move_to_row(&places, row, goal),
+            None => self.back(),
+        }
+    }
+
+    /// Moves the cursor a row down, the line drawn at `width` columns, keeping to `goal`
+    /// (`move_to_row`); from the last row, forth to the line typed after the one shown.
+    fn down(&mut self, width: u16, goal: Option<(usize, u16)>) {
+        let places = self.layout(width).1;
+        let row = places[self.cursor].y + 1;
+        match places.last().is_some_and(|last| last.y >= row) {
+            true => self.move_to_row(&places, row, goal),
+            false => self.forth(),
+        }
+    }
+
+    /// Moves the cursor to `row` of `places`: to the last place in it not right of the column the
+    /// cursor stands in - or of the column of `goal`, where the cursor moved up or down to where
+    /// it stands -, and where there is none, to the row's first.
+    fn move_to_row(&mut self, places: &[Position], row: u16, goal: Option<(usize, u16)>) {
+        let column = match goal {
+            Some((at, column)) if at == self.cursor => column,
+            _ => places[self.cursor].x,
+        };
+        let in_row = || places.iter().enumerate().filter(|(_, place)| place.y == row);
+        let target =
+            in_row().rev().find(|(_, place)| place.x <= column).or_else(|| in_row().next());
+        if let Some((at, _)) = target {
+            self.cursor = at;
+            self.goal = Some((at, column));
+        }
+    }
+
+    /// Where the line the cursor stands in begins: after the line break before the cursor, or at
+    /// the start.
+    fn line_start(&self) -> usize {
+        self.chars[..self.cursor].iter().rposition(|c| *c == '\n').map_or(0, |at| at + 1)
+    }
+
+    /// Where the line the cursor stands in ends: at the line break after the cursor, or at the
+    /// end.
+    fn line_end(&self) -> usize {
+        let after = &self.chars[self.cursor..];
+        self.cursor + after.iter().position(|c| *c == '\n').unwrap_or(after.len())
     }
 
     /// Puts `with` in place of the characters in `range`, the cursor after it, as a change of the
@@ -290,11 +363,13 @@ impl InputLine {
         self.show(&line);
     }
 
-    /// Shows `line` as the line typed, the cursor at its end, its changes begun anew.
+    /// Shows `line` as the line typed, the cursor at its end, its changes and the column kept for
+    /// moving up and down begun anew.
     fn show(&mut self, line: &str) {
         self.chars = line.chars().collect();
         self.cursor = self.chars.len();
         self.changes = Changes::default();
+        self.goal = None;
     }
 }
 
@@ -366,6 +441,9 @@ mod tests {
     use super::*;
     use caelumora_domain::command::ParameterKind;
 
+    /// The columns the line is drawn at, where it is not about its rows.
+    const WIDTH: u16 = 80;
+
     fn key(code: KeyCode) -> KeyEvent {
         KeyEvent::new(code, KeyModifiers::NONE)
     }
@@ -376,7 +454,7 @@ mod tests {
 
     fn typed(input: &mut InputLine, text: &str) {
         for c in text.chars() {
-            input.take_key(&key(KeyCode::Char(c)));
+            input.take_key(&key(KeyCode::Char(c)), WIDTH);
         }
     }
 
@@ -391,23 +469,23 @@ mod tests {
         typed(&mut input, "ä @b");
         assert!(input.complete(&typeable).is_empty(), "one candidate, none to show");
         assert_eq!(input.text(), "ä @bob");
-        input.take_key(&key(KeyCode::Char(' ')));
+        input.take_key(&key(KeyCode::Char(' ')), WIDTH);
         typed(&mut input, "@A");
         assert_eq!(input.complete(&typeable), ["@alice", "@all"]);
         assert_eq!(input.text(), "ä @bob @al", "what they begin with");
         assert_eq!(input.complete(&typeable), ["@alice", "@all"], "shown again, the line kept");
         assert_eq!(input.text(), "ä @bob @al");
-        input.take_key(&key(KeyCode::Home));
+        input.take_key(&key(KeyCode::Home), WIDTH);
         assert!(input.complete(&typeable).is_empty(), "nothing before the cursor");
         assert_eq!(input.text(), "ä @bob @al");
         for _ in 0..4 {
-            input.take_key(&key(KeyCode::Right));
+            input.take_key(&key(KeyCode::Right), WIDTH);
         }
-        input.take_key(&key(KeyCode::Delete));
-        input.take_key(&key(KeyCode::Delete));
+        input.take_key(&key(KeyCode::Delete), WIDTH);
+        input.take_key(&key(KeyCode::Delete), WIDTH);
         assert_eq!(input.text(), "ä @b @al");
         input.complete(&typeable);
-        input.take_key(&key(KeyCode::Char('!')));
+        input.take_key(&key(KeyCode::Char('!')), WIDTH);
         assert_eq!(input.text(), "ä @bob! @al", "where the cursor stands, and after it");
     }
 
@@ -416,22 +494,22 @@ mod tests {
     fn keys_edit_the_line_and_enter_ends_it() {
         let mut input = InputLine::default();
         typed(&mut input, "hello world");
-        input.take_key(&control('w'));
+        input.take_key(&control('w'), WIDTH);
         assert_eq!(input.text(), "hello ");
-        input.take_key(&control('a'));
+        input.take_key(&control('a'), WIDTH);
         typed(&mut input, ">");
-        input.take_key(&key(KeyCode::Delete));
+        input.take_key(&key(KeyCode::Delete), WIDTH);
         assert_eq!(input.text(), ">ello ");
-        input.take_key(&control('e'));
-        input.take_key(&key(KeyCode::Backspace));
-        input.take_key(&key(KeyCode::Left));
-        input.take_key(&control('k'));
+        input.take_key(&control('e'), WIDTH);
+        input.take_key(&key(KeyCode::Backspace), WIDTH);
+        input.take_key(&key(KeyCode::Left), WIDTH);
+        input.take_key(&control('k'), WIDTH);
         assert_eq!(input.text(), ">ell");
-        input.take_key(&control('u'));
+        input.take_key(&control('u'), WIDTH);
         assert!(input.is_empty());
         typed(&mut input, "ü");
         input.paste("ber\r\nall");
-        assert_eq!(input.take_key(&key(KeyCode::Enter)).as_deref(), Some("über\nall"));
+        assert_eq!(input.take_key(&key(KeyCode::Enter), WIDTH).as_deref(), Some("über\nall"));
         assert!(input.is_empty(), "a new line begun");
     }
 
@@ -443,13 +521,26 @@ mod tests {
         KeyEvent::new(code, KeyModifiers::CONTROL)
     }
 
-    /// The line typed as it stands, the cursor marked by `|` - for a line of one row, each of its
-    /// characters a column wide.
+    /// The rows of the line typed at `width` columns, the prompt before it, with `|` where the
+    /// cursor stands.
+    fn drawn(input: &InputLine, width: u16) -> Vec<String> {
+        let (mut rows, cursor) = input.rows(width);
+        let row = &mut rows[usize::from(cursor.y)];
+        let mut column = 0;
+        let at = row.char_indices().find(|(_, c)| {
+            let reached = column >= usize::from(cursor.x);
+            column += c.width().unwrap_or(0);
+            reached
+        });
+        row.insert(at.map_or(row.len(), |(at, _)| at), '|');
+        rows
+    }
+
+    /// The line typed as it stands, with `|` where the cursor stands - as it is drawn in a window
+    /// wide enough that only its line breaks break it.
     fn shown(input: &InputLine) -> String {
-        let column = usize::from(input.rows("", u16::MAX).1.x);
-        let mut text: Vec<char> = input.text().chars().collect();
-        text.insert(column, '|');
-        text.into_iter().collect()
+        let rows = drawn(input, u16::MAX).join("\n");
+        rows.strip_prefix(PROMPT).unwrap_or_default().to_string()
     }
 
     /// Issue 629: Ctrl and Alt with the arrows, and Alt+B and Alt+F, move by word - letters and
@@ -458,27 +549,27 @@ mod tests {
     fn the_cursor_moves_by_word() {
         let mut input = InputLine::default();
         typed(&mut input, "/agent cancel@bob  now");
-        input.take_key(&with_control(KeyCode::Left));
+        input.take_key(&with_control(KeyCode::Left), WIDTH);
         assert_eq!(shown(&input), "/agent cancel@bob  |now");
         let alt_shift_b =
             KeyEvent::new(KeyCode::Char('B'), KeyModifiers::ALT | KeyModifiers::SHIFT);
-        input.take_key(&alt_shift_b);
+        input.take_key(&alt_shift_b, WIDTH);
         assert_eq!(shown(&input), "/agent cancel@|bob  now", "Alt+B with Shift as without");
-        input.take_key(&alt(KeyCode::Left));
+        input.take_key(&alt(KeyCode::Left), WIDTH);
         assert_eq!(shown(&input), "/agent |cancel@bob  now");
-        input.take_key(&with_control(KeyCode::Left));
+        input.take_key(&with_control(KeyCode::Left), WIDTH);
         assert_eq!(shown(&input), "/|agent cancel@bob  now", "a word only of letters");
-        input.take_key(&with_control(KeyCode::Left));
+        input.take_key(&with_control(KeyCode::Left), WIDTH);
         assert_eq!(shown(&input), "|/agent cancel@bob  now", "the start of the line");
-        input.take_key(&with_control(KeyCode::Right));
+        input.take_key(&with_control(KeyCode::Right), WIDTH);
         assert_eq!(shown(&input), "/agent| cancel@bob  now");
-        input.take_key(&alt(KeyCode::Char('f')));
-        input.take_key(&alt(KeyCode::Right));
+        input.take_key(&alt(KeyCode::Char('f')), WIDTH);
+        input.take_key(&alt(KeyCode::Right), WIDTH);
         assert_eq!(shown(&input), "/agent cancel@bob|  now");
-        input.take_key(&key(KeyCode::Right));
+        input.take_key(&key(KeyCode::Right), WIDTH);
         assert_eq!(shown(&input), "/agent cancel@bob | now", "the arrow alone, by character");
-        input.take_key(&with_control(KeyCode::Right));
-        input.take_key(&with_control(KeyCode::Right));
+        input.take_key(&with_control(KeyCode::Right), WIDTH);
+        input.take_key(&with_control(KeyCode::Right), WIDTH);
         assert_eq!(shown(&input), "/agent cancel@bob  now|", "the end of the line");
     }
 
@@ -490,34 +581,34 @@ mod tests {
     fn words_are_deleted_and_put_back() {
         let mut input = InputLine::default();
         typed(&mut input, "ask @bob-the-builder now");
-        input.take_key(&alt(KeyCode::Backspace));
+        input.take_key(&alt(KeyCode::Backspace), WIDTH);
         assert_eq!(shown(&input), "ask @bob-the-builder |");
-        input.take_key(&with_control(KeyCode::Backspace));
+        input.take_key(&with_control(KeyCode::Backspace), WIDTH);
         assert_eq!(shown(&input), "ask @bob-the-|");
-        input.take_key(&control('w'));
+        input.take_key(&control('w'), WIDTH);
         assert_eq!(shown(&input), "ask |", "up to the whitespace");
-        input.take_key(&control('y'));
+        input.take_key(&control('y'), WIDTH);
         assert_eq!(shown(&input), "ask @bob-the-builder now|", "deleted backward in a row");
-        input.take_key(&control('a'));
-        input.take_key(&alt(KeyCode::Char('d')));
+        input.take_key(&control('a'), WIDTH);
+        input.take_key(&alt(KeyCode::Char('d')), WIDTH);
         assert_eq!(shown(&input), "| @bob-the-builder now");
-        input.take_key(&with_control(KeyCode::Delete));
+        input.take_key(&with_control(KeyCode::Delete), WIDTH);
         assert_eq!(shown(&input), "|-the-builder now");
-        input.take_key(&control('k'));
+        input.take_key(&control('k'), WIDTH);
         assert!(input.is_empty());
-        input.take_key(&control('y'));
+        input.take_key(&control('y'), WIDTH);
         assert_eq!(shown(&input), "ask @bob-the-builder now|", "deleted forward in a row");
-        input.take_key(&control('w'));
-        input.take_key(&control('u'));
-        input.take_key(&control('y'));
+        input.take_key(&control('w'), WIDTH);
+        input.take_key(&control('u'), WIDTH);
+        input.take_key(&control('y'), WIDTH);
         assert_eq!(shown(&input), "ask @bob-the-builder now|", "Ctrl+U after Ctrl+W");
-        input.take_key(&control('w'));
-        input.take_key(&control('a'));
-        input.take_key(&control('y'));
+        input.take_key(&control('w'), WIDTH);
+        input.take_key(&control('a'), WIDTH);
+        input.take_key(&control('y'), WIDTH);
         assert_eq!(shown(&input), "now|ask @bob-the-builder ", "a kill after Ctrl+Y alone");
-        input.take_key(&control('e'));
-        input.take_key(&control('k'));
-        input.take_key(&control('y'));
+        input.take_key(&control('e'), WIDTH);
+        input.take_key(&control('k'), WIDTH);
+        input.take_key(&control('y'), WIDTH);
         assert_eq!(shown(&input), "nowask @bob-the-builder now|", "nothing deleted, nothing kept");
     }
 
@@ -527,23 +618,23 @@ mod tests {
     fn the_keys_of_emacs_edit_by_character() {
         let mut input = InputLine::default();
         typed(&mut input, "first");
-        input.take_key(&key(KeyCode::Enter));
+        input.take_key(&key(KeyCode::Enter), WIDTH);
         typed(&mut input, "teh");
-        input.take_key(&control('t'));
+        input.take_key(&control('t'), WIDTH);
         assert_eq!(shown(&input), "the|", "the two before the end");
-        input.take_key(&control('b'));
-        input.take_key(&control('b'));
-        input.take_key(&control('t'));
+        input.take_key(&control('b'), WIDTH);
+        input.take_key(&control('b'), WIDTH);
+        input.take_key(&control('t'), WIDTH);
         assert_eq!(shown(&input), "ht|e", "before and under the cursor, passed");
-        input.take_key(&control('b'));
-        input.take_key(&control('d'));
+        input.take_key(&control('b'), WIDTH);
+        input.take_key(&control('d'), WIDTH);
         assert_eq!(shown(&input), "h|e", "under the cursor");
-        input.take_key(&control('f'));
-        input.take_key(&control('h'));
+        input.take_key(&control('f'), WIDTH);
+        input.take_key(&control('h'), WIDTH);
         assert_eq!(shown(&input), "h|");
-        input.take_key(&control('p'));
+        input.take_key(&control('p'), WIDTH);
         assert_eq!(shown(&input), "first|");
-        input.take_key(&control('n'));
+        input.take_key(&control('n'), WIDTH);
         assert_eq!(shown(&input), "h|");
     }
 
@@ -556,39 +647,39 @@ mod tests {
         typed(&mut input, "hello");
         input.paste(" world");
         typed(&mut input, "!!");
-        input.take_key(&control('a'));
-        input.take_key(&alt(KeyCode::Char('d')));
+        input.take_key(&control('a'), WIDTH);
+        input.take_key(&alt(KeyCode::Char('d')), WIDTH);
         assert_eq!(shown(&input), "| world!!");
-        input.take_key(&undo);
+        input.take_key(&undo, WIDTH);
         assert_eq!(shown(&input), "|hello world!!", "the word deleted, the cursor where it was");
-        input.take_key(&undo);
+        input.take_key(&undo, WIDTH);
         assert_eq!(shown(&input), "hello world|", "what was typed after the paste");
-        input.take_key(&undo);
+        input.take_key(&undo, WIDTH);
         assert_eq!(shown(&input), "hello|");
-        input.take_key(&undo);
-        input.take_key(&undo);
+        input.take_key(&undo, WIDTH);
+        input.take_key(&undo, WIDTH);
         assert!(input.is_empty());
         typed(&mut input, "sent");
-        input.take_key(&key(KeyCode::Enter));
-        input.take_key(&undo);
+        input.take_key(&key(KeyCode::Enter), WIDTH);
+        input.take_key(&undo, WIDTH);
         assert!(input.is_empty(), "nothing of the line sent");
         typed(&mut input, "hello");
-        input.take_key(&key(KeyCode::Backspace));
-        input.take_key(&control('h'));
-        input.take_key(&key(KeyCode::Left));
-        input.take_key(&key(KeyCode::Left));
-        input.take_key(&key(KeyCode::Delete));
-        input.take_key(&control('d'));
+        input.take_key(&key(KeyCode::Backspace), WIDTH);
+        input.take_key(&control('h'), WIDTH);
+        input.take_key(&key(KeyCode::Left), WIDTH);
+        input.take_key(&key(KeyCode::Left), WIDTH);
+        input.take_key(&key(KeyCode::Delete), WIDTH);
+        input.take_key(&control('d'), WIDTH);
         assert_eq!(shown(&input), "h|");
-        input.take_key(&undo);
+        input.take_key(&undo, WIDTH);
         assert_eq!(shown(&input), "h|el", "deleted forward in a row");
-        input.take_key(&undo);
+        input.take_key(&undo, WIDTH);
         assert_eq!(shown(&input), "hello|", "deleted backward in a row");
         input.take();
         typed(&mut input, "cleared");
         input.take();
         typed(&mut input, "typed");
-        input.take_key(&undo);
+        input.take_key(&undo, WIDTH);
         assert!(input.is_empty(), "what was typed after the line was taken, as by Ctrl-C");
     }
 
@@ -605,14 +696,14 @@ mod tests {
         typed(&mut input, "all");
         input.paste(" @bob");
         input.complete(&typeable);
-        input.take_key(&control('a'));
-        input.take_key(&control('f'));
-        input.take_key(&control('f'));
-        input.take_key(&control('t'));
+        input.take_key(&control('a'), WIDTH);
+        input.take_key(&control('f'), WIDTH);
+        input.take_key(&control('f'), WIDTH);
+        input.take_key(&control('t'), WIDTH);
         assert_eq!(shown(&input), "all| @bob", "the cursor passed the two");
-        input.take_key(&control('7'));
+        input.take_key(&control('7'), WIDTH);
         assert_eq!(shown(&input), "all|", "the paste, nothing after it");
-        input.take_key(&ctrl_shift_minus);
+        input.take_key(&ctrl_shift_minus, WIDTH);
         assert!(input.is_empty());
     }
 
@@ -622,12 +713,12 @@ mod tests {
     fn shift_enter_breaks_the_line() {
         let mut input = InputLine::default();
         typed(&mut input, "one");
-        input.take_key(&KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT));
-        input.take_key(&alt(KeyCode::Enter));
-        input.take_key(&with_control(KeyCode::Home));
-        input.take_key(&control('x'));
+        input.take_key(&KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT), WIDTH);
+        input.take_key(&alt(KeyCode::Enter), WIDTH);
+        input.take_key(&with_control(KeyCode::Home), WIDTH);
+        input.take_key(&control('x'), WIDTH);
         typed(&mut input, "two");
-        assert_eq!(input.take_key(&key(KeyCode::Enter)).as_deref(), Some("one\n\ntwo"));
+        assert_eq!(input.take_key(&key(KeyCode::Enter), WIDTH).as_deref(), Some("one\n\ntwo"));
     }
 
     /// Up and Down go through the lines typed before, and back to what was being typed.
@@ -636,19 +727,19 @@ mod tests {
         let mut input = InputLine::default();
         for line in ["one", "two", "two"] {
             typed(&mut input, line);
-            input.take_key(&key(KeyCode::Enter));
+            input.take_key(&key(KeyCode::Enter), WIDTH);
         }
         typed(&mut input, "dra");
-        input.take_key(&key(KeyCode::Up));
+        input.take_key(&key(KeyCode::Up), WIDTH);
         assert_eq!(input.text(), "two");
-        input.take_key(&key(KeyCode::Up));
+        input.take_key(&key(KeyCode::Up), WIDTH);
         assert_eq!(input.text(), "one", "the same line kept once");
-        input.take_key(&key(KeyCode::Up));
+        input.take_key(&key(KeyCode::Up), WIDTH);
         assert_eq!(input.text(), "one", "the first");
-        input.take_key(&key(KeyCode::Down));
-        input.take_key(&key(KeyCode::Down));
+        input.take_key(&key(KeyCode::Down), WIDTH);
+        input.take_key(&key(KeyCode::Down), WIDTH);
         assert_eq!(input.text(), "dra", "what was being typed");
-        input.take_key(&key(KeyCode::Down));
+        input.take_key(&key(KeyCode::Down), WIDTH);
         assert_eq!(input.text(), "dra");
     }
 
@@ -658,26 +749,145 @@ mod tests {
     #[test]
     fn the_line_takes_rows_of_the_width_with_the_cursor_where_it_stands() {
         let mut input = InputLine::default();
-        assert_eq!(input.rows(">> ", 10), (vec![">> ".to_string()], Position::new(3, 0)));
-        typed(&mut input, "abcdefg");
-        let rows = vec![">> abcdefg".to_string(), String::new()];
-        assert_eq!(input.rows(">> ", 10), (rows, Position::new(0, 1)), "at the end, a row full");
-        input.take_key(&key(KeyCode::Home));
-        assert_eq!(input.rows(">> ", 10).1, Position::new(3, 0));
-        input.take_key(&key(KeyCode::End));
-        typed(&mut input, "h");
-        input.take_key(&key(KeyCode::Left));
+        assert_eq!(input.rows(10), (vec!["> ".to_string()], Position::new(2, 0)));
+        typed(&mut input, "abcdefgh");
+        let rows = vec!["> abcdefgh".to_string(), String::new()];
+        assert_eq!(input.rows(10), (rows, Position::new(0, 1)), "at the end, a row full");
+        input.take_key(&key(KeyCode::Home), WIDTH);
+        assert_eq!(input.rows(10), (vec!["> abcdefgh".to_string()], Position::new(2, 0)));
+        input.take_key(&key(KeyCode::End), WIDTH);
+        typed(&mut input, "i");
+        input.take_key(&key(KeyCode::Left), WIDTH);
         assert_eq!(
-            input.rows(">> ", 10),
-            (vec![">> abcdefg".to_string(), "h".to_string()], Position::new(0, 1)),
-            "on the h, which begins a row"
+            input.rows(10),
+            (vec!["> abcdefgh".to_string(), "i".to_string()], Position::new(0, 1)),
+            "on the i, which begins a row"
         );
         let mut wide = InputLine::default();
         typed(&mut wide, "日本語");
-        let (rows, cursor) = wide.rows(">> ", 8);
-        assert_eq!(rows, [">> 日本", "語"]);
+        let (rows, cursor) = wide.rows(7);
+        assert_eq!(rows, ["> 日本", "語"]);
         assert_eq!(cursor, Position::new(2, 1));
         wide.paste("\nx");
-        assert_eq!(wide.rows(">> ", 8).0, [">> 日本", "語", "x"]);
+        assert_eq!(wide.rows(7).0, ["> 日本", "語", "x"]);
+    }
+
+    /// Issue 629: Up and Down move by the rows the line is drawn in - a row broken where it is
+    /// full as one broken by a line break -, keeping to the column they began to move from past a
+    /// shorter row while they move on, and only then; from the first row Up goes back to the line
+    /// typed before, from the last Down forth to what was being typed.
+    #[test]
+    fn up_and_down_move_by_rows() {
+        let up = key(KeyCode::Up);
+        let down = key(KeyCode::Down);
+        let mut input = InputLine::default();
+        typed(&mut input, "earlier");
+        input.take_key(&key(KeyCode::Enter), 12);
+        typed(&mut input, "one two three\nfour\nfive six seven");
+        input.take_key(&up, 12);
+        assert_eq!(drawn(&input, 12), ["> one two th", "ree", "four", "fi|ve six sev", "en"]);
+        input.take_key(&up, 12);
+        assert_eq!(drawn(&input, 12)[2], "fo|ur");
+        input.take_key(&down, 12);
+        input.take_key(&down, 12);
+        assert_eq!(drawn(&input, 12)[4], "en|", "the end, by the column kept");
+        input.take_key(&control('a'), 12);
+        input.take_key(&with_control(KeyCode::Right), 12);
+        input.take_key(&with_control(KeyCode::Right), 12);
+        input.take_key(&up, 12);
+        assert_eq!(drawn(&input, 12)[2], "four|");
+        input.take_key(&up, 12);
+        assert_eq!(drawn(&input, 12)[1], "ree|");
+        input.take_key(&up, 12);
+        assert_eq!(drawn(&input, 12)[0], "> one tw|o th", "the column begun with");
+        input.take_key(&up, 12);
+        assert_eq!(input.text(), "earlier", "back from the first row");
+        input.take_key(&down, 12);
+        assert_eq!(input.text(), "one two three\nfour\nfive six seven", "forth from the last");
+        let mut joined = InputLine::default();
+        typed(&mut joined, "ab\nxyz\nabcdef");
+        joined.take_key(&up, WIDTH);
+        assert_eq!(shown(&joined), "ab\nxyz|\nabcdef");
+        joined.take_key(&control('k'), WIDTH);
+        joined.take_key(&up, WIDTH);
+        assert_eq!(shown(&joined), "a|b\nxyzabcdef", "the column after another key, not kept");
+    }
+
+    /// Issue 629: the column of a wide character is where it begins, and one in it goes to it.
+    #[test]
+    fn up_and_down_count_wide_characters_by_their_width() {
+        let mut input = InputLine::default();
+        typed(&mut input, "日本語\nabcdef");
+        input.take_key(&control('a'), 7);
+        for _ in 0..3 {
+            input.take_key(&key(KeyCode::Right), 7);
+        }
+        input.take_key(&key(KeyCode::Up), 7);
+        assert_eq!(drawn(&input, 7), ["> 日本", "語|", "abcdef"], "a row short by its width");
+        input.take_key(&key(KeyCode::Up), 7);
+        assert_eq!(drawn(&input, 7)[0], "> |日本", "in the 日");
+    }
+
+    /// Issue 629: a line break or the end after a full row is drawn in a row of its own, but taken
+    /// as part of the full row by Up and Down.
+    #[test]
+    fn the_end_of_a_full_row_belongs_to_it() {
+        let mut input = InputLine::default();
+        typed(&mut input, "first");
+        input.take_key(&key(KeyCode::Enter), 10);
+        typed(&mut input, "abcdefgh\nx");
+        input.take_key(&key(KeyCode::Up), 10);
+        input.take_key(&control('e'), 10);
+        assert_eq!(drawn(&input, 10), ["> abcdefgh", "|", "x"], "before the line break");
+        input.take_key(&key(KeyCode::Down), 10);
+        assert_eq!(drawn(&input, 10), ["> abcdefgh", "x|"]);
+        input.take_key(&key(KeyCode::Up), 10);
+        input.take_key(&control('e'), 10);
+        input.take_key(&control('k'), 10);
+        input.take_key(&control('k'), 10);
+        assert_eq!(drawn(&input, 10), ["> abcdefgh", "|"], "at the end");
+        input.take_key(&key(KeyCode::Up), 10);
+        assert_eq!(input.text(), "first", "from the full row, which is the first");
+    }
+
+    /// Issue 629: Ctrl+P and Ctrl+N go to the lines typed before and after at once, from any row.
+    #[test]
+    fn ctrl_p_and_n_go_through_the_lines_from_any_row() {
+        let mut input = InputLine::default();
+        typed(&mut input, "one\ntwo\nthree");
+        input.take_key(&key(KeyCode::Enter), WIDTH);
+        typed(&mut input, "draft\nmore");
+        input.take_key(&control('p'), WIDTH);
+        assert_eq!(shown(&input), "one\ntwo\nthree|", "from the last row");
+        input.take_key(&key(KeyCode::Up), WIDTH);
+        input.take_key(&control('n'), WIDTH);
+        assert_eq!(shown(&input), "draft\nmore|", "from a row in between");
+    }
+
+    /// Issue 629: the keys of the start and the end act on the line between the line breaks, and
+    /// Ctrl+K at its end deletes its line break.
+    #[test]
+    fn the_keys_of_a_line_keep_to_it() {
+        let mut input = InputLine::default();
+        typed(&mut input, "first line\nsecond line");
+        input.take_key(&control('a'), WIDTH);
+        assert_eq!(shown(&input), "first line\n|second line");
+        input.take_key(&key(KeyCode::End), WIDTH);
+        assert_eq!(shown(&input), "first line\nsecond line|");
+        input.take_key(&key(KeyCode::Up), WIDTH);
+        input.take_key(&key(KeyCode::Home), WIDTH);
+        assert_eq!(shown(&input), "|first line\nsecond line");
+        input.take_key(&control('e'), WIDTH);
+        assert_eq!(shown(&input), "first line|\nsecond line");
+        input.take_key(&control('k'), WIDTH);
+        assert_eq!(shown(&input), "first line|second line", "the line break");
+        input.take_key(&control('u'), WIDTH);
+        assert_eq!(shown(&input), "|second line");
+        input.take_key(&control('y'), WIDTH);
+        assert_eq!(shown(&input), "first line\n|second line", "both, as they stood");
+        input.take_key(&control('k'), WIDTH);
+        input.take_key(&key(KeyCode::Left), WIDTH);
+        input.take_key(&control('u'), WIDTH);
+        assert_eq!(input.text(), "\n", "to the start and the end of the line");
     }
 }

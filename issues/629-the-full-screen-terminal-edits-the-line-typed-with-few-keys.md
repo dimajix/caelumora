@@ -1,6 +1,6 @@
 # 629 — The full-screen terminal edits the line typed with few keys
 
-**Status:** in progress
+**Status:** done
 **Type:** feature
 **Priority:** medium
 **Area:** User interaction
@@ -113,3 +113,15 @@ Alt+Enter.
   word is letters and digits (`char::is_alphanumeric`), for Ctrl+W what is not whitespace, both
   found by `InputLine::word_start` and `word_end`. Where a terminal sends Ctrl+Backspace as Ctrl+H,
   as some do without the kitty keyboard protocol, it deletes a character, as Ctrl+H does in bash.
+- 2026-11-28: Step 2 done, 7 as the maintainer settled it. Up and Down move by the rows the line
+  is drawn in - broken where a row is full as where a line break was typed -, keeping to the column
+  they began to move from past a shorter row while they move on (`InputLine::goal`), and go to the
+  lines typed before only from the first and the last row; Ctrl+P and Ctrl+N go there from any
+  row. A line break or the end after a full row is drawn in an empty row of its own while the
+  cursor stands on it, but taken as part of the full row, so that Up from a line that fills its one
+  row goes back to the line before. Home, End,
+  Ctrl+A, Ctrl+E, Ctrl+U and Ctrl+K act on the line between the line breaks, and Ctrl+K at its end
+  deletes the break, as in Emacs. Since the rows depend on the window's width,
+  `InputLine::take_key` is given it, and the window's `take_event` and `take_key` take its size in
+  place of the rows of a page; `InputLine::rows` and the moves up and down share
+  `InputLine::layout`, which places each position of the cursor.
