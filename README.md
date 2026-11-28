@@ -116,7 +116,15 @@ not empty, `full` draws without colours, what is bold or dimmed kept so, as no c
 mark. A tool call
 stands with how it ended, headed by what its tool says it does and folded: a click on its head
 unfolds it to its arguments and its result - for a command, what it printed - and folds it again,
-Ctrl+O every call at once (issue 586). Dragging the mouse marks text, which is copied to the
+Ctrl+O every call at once (issue 586). The line typed is edited with the keys of a shell's, as
+Emacs binds them (issue 629): Ctrl or Alt with Left and Right, Alt+B and Alt+F move by word,
+Alt+Backspace, Alt+D and Ctrl+Delete delete one, Ctrl+Y puts back what was deleted, Ctrl+_
+undoes a change, and Alt+Enter breaks the line. Ctrl+Backspace deletes a word, and Shift+Enter
+breaks the line, only where the terminal tells them from Backspace and Enter, as terminals that
+speak the kitty keyboard protocol do. Up and Down move by the rows the line is drawn in, and from
+its first or last row to the lines typed before, which Ctrl+P and Ctrl+N reach from any row; Home
+and End, Ctrl+A, Ctrl+E, Ctrl+U and Ctrl+K act on the line between the line breaks, and Ctrl+K at
+its end deletes the break. Dragging the mouse marks text, which is copied to the
 clipboard and the primary selection as the button is released; with Shift held, the terminal marks
 it instead. `line` writes line by line,
 each line once, above the line being typed - for a screen reader, and wherever input or output is
