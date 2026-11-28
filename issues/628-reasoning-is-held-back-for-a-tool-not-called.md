@@ -1,6 +1,6 @@
 # 628 — Reasoning is held back for a tool that is not called
 
-**Status:** open
+**Status:** in progress
 **Type:** feature
 **Priority:** medium
 **Area:** Context and knowledge
@@ -91,10 +91,28 @@ Decided by the maintainer on 2026-11-28: options 1 and 3. Option 3 is to be desi
 keeps the principle of issue 61 - the channel's visibility depends on the channel alone -, and put
 before the maintainer before it is built.
 
+## Plan
+
+Decided by the maintainer on 2026-11-28, step by step, each a commit of its own:
+
+1.  **Option 1.** `label` (`caelumora-agents/src/actor/agent.rs`) decides by the personality and
+    the private knowledge the turn saw alone; the security suite holds that a call whose arguments
+    are the owner's withholds them, not the reasoning.
+2.  **Option 3, through the channel.** Actors never reach each other directly: the channel
+    delivers an agent's messages whose reasoning is the owner's to every user taking part who may
+    read the agent's context (`AccessQuestions::may_read_agent_context`, the rule of the context
+    panel), as the published form with that reasoning added - hidden calls stay hidden -, and the
+    published form to everyone else. The live delivery and every read of the history follow one
+    rule, `Recorded::as_seen_by`, so that a reload and an inbox reading from the history give what
+    was delivered live: `Reader::Participant` names besides the participant the agents it reads
+    as. The channel asks the policy which users read which agent's context as someone joins and
+    as every answer of an agent begins, not at every piece streamed; a right withdrawn holds from
+    the next answer on.
+
 ## Done when
 
 - A tool an agent could call, or calls, does not decide whether its reasoning is published;
-  CONFIDENTIALITY.md, AGENT-TURN.md and WEB-UI.md say so, and the security suite holds it.
+  CONFIDENTIALITY.md and WEB-UI.md say so, and the security suite holds it.
 - The agent's owner sees reasoning that is the owner's while it streams, by a way that does not
   publish it to the channel.
 - With the default seed, the assistant's reasoning streams in the line of the terminal where its
@@ -107,3 +125,21 @@ before the maintainer before it is built.
   every partial's reasoning the owner's, and the terminal shows no reasoning of a complete
   message. The maintainer questioned why reasoning should be more confidential than what is said;
   decided: options 1 and 3.
+- **2026-11-28** — Planned with the maintainer (*Plan*): option 3 through the channel, to whoever
+  may read the agent's context, the reasoning alone added, asked as someone joins and as an answer
+  begins. Step 1 done: the third rule is gone from `label`; CONFIDENTIALITY.md and WEB-UI.md say
+  so, and the security suite holds it
+  (`a_call_whose_arguments_are_the_owners_withholds_them_not_the_reasoning`).
+- **2026-11-28** — From the review of step 1: *Why it matters* claims too much where it says the
+  arguments of a hidden call are private knowledge or what the channel holds. A turn also sees
+  results that are the owner's without being private knowledge - those of a `CALL_ONLY`,
+  `WITHOUT_RESULT` or `HIDDEN` tool that records none -, and a later step's reasoning may repeat
+  them. The removed rule held such reasoning back only by chance, while it streamed and only for an
+  agent with a tool whose arguments are the owner's; now it is guarded as the answer text is, by
+  what the model is told, which CONFIDENTIALITY.md says. Whether a result that is the owner's is to
+  count for the second rule is put before the maintainer. AGENT-TURN.md, which says nothing of who
+  sees reasoning, taken out of *Done when*. The scripted model of the agents' tests streams an
+  answer's reasoning before it, as a reasoning model does, so that the security suite holds the
+  reasoning as it streams.
+- **2026-11-28** — Decided by the maintainer: a result that is the owner's does not count for the
+  second rule; reasoning after it is guarded as the answer text is.

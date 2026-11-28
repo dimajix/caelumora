@@ -153,3 +153,6 @@ fields, not tool names.
   text as Markdown; what is the owner's is marked by one helper, `ownerOnly`, in the chat and the
   tool sets. Stored messages and tool sets with a visibility other than `SHOWN` carry the old
   shape and have to be deleted.
+- **2026-11-28** — Revised with issue [628](628-reasoning-is-held-back-for-a-tool-not-called.md):
+  the reasoning rule no longer follows `arguments`; a call whose arguments are the owner's withholds
+  them, not the reasoning that leads to it.

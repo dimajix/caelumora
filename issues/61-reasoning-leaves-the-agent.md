@@ -131,3 +131,7 @@ away. In the web UI the message appears as an empty bubble.
   level as a prompt part as [66](66-channel-level-in-prompt.md), changing a channel's level as
   [67](67-change-channel-level.md). Reasoning and tool calls are published by their labels, so this
   issue is done.
+- **2026-11-28** — Revised with issue [628](628-reasoning-is-held-back-for-a-tool-not-called.md):
+  a tool the agent could call, or calls, no longer decides whether its reasoning is published or
+  streamed - the decision of 2026-09-27 on streaming is reversed; the personality and the private
+  knowledge the turn saw decide alone.

@@ -68,7 +68,7 @@ use caelumora_domain::snapshot::PersonalitySnapshot;
 use caelumora_domain::store::StoreError;
 use caelumora_domain::template::{ScopeTemplate, SessionTemplateId, WorkspaceTemplate};
 use caelumora_domain::tool::testing::{make_tool_call, make_tool_description};
-use caelumora_domain::tool::{ToolDescription, ToolParameters};
+use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolVisibility};
 use caelumora_domain::turn::GivenUpReason;
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::command_name::CommandName;
@@ -415,6 +415,123 @@ async fn what_only_an_agents_owner_sees_is_recorded_and_reaches_nobody_else() {
         "an agent that joins later is given what everybody was"
     );
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+}
+
+/// C2 (issue 628): a call whose arguments are the owner's withholds them,
+/// not the reasoning that leads to it, which the agent may have of what the
+/// channel holds: bob is given helper's reasoning as it streams, though
+/// helper could call such a tool, and with its answer - a call whose
+/// arguments are the owner's without them, one that is the owner's whole
+/// left out.
+#[tokio::test]
+async fn a_call_whose_arguments_are_the_owners_withholds_them_not_the_reasoning() {
+    let (streamed, called) = shown_of_a_call_of(ToolVisibility::CALL_ONLY).await;
+    assert_eq!(streamed.as_deref(), Some("weighing"), "bob is given the reasoning as it streams");
+    assert_eq!(called.reasoning.as_deref(), Some("weighing"), "and with the answer");
+    let arguments: Vec<&Value> = called.tool_calls.iter().map(|call| &call.arguments).collect();
+    assert_eq!(arguments, [&Value::Null], "but not what the call was made with");
+
+    let (streamed, called) = shown_of_a_call_of(ToolVisibility::HIDDEN).await;
+    assert_eq!(streamed.as_deref(), Some("weighing"));
+    assert_eq!(called.reasoning.as_deref(), Some("weighing"));
+    assert!(called.tool_calls.is_empty(), "a call that is the owner's whole is left out");
+}
+
+/// What bob is shown of the answer of alice's agent `helper` that calls its
+/// tool `keep`, of `visibility`, with reasoning: the reasoning it streamed,
+/// and the answer as it is complete.
+async fn shown_of_a_call_of(visibility: ToolVisibility) -> (Option<String>, Message) {
+    let call = Message {
+        reasoning: Some("weighing".to_string()),
+        ..calling("keep", serde_json::json!({ "what": "teal" }))
+    };
+    let world = World::with(&[], &[&AgentsLibrary], |registry| {
+        register_scripted(registry, ONCE_MODEL_KIND, vec![call]);
+        let tools = ComponentKind::new("keeping").provides::<dyn ToolProvider>();
+        registry.register(tools, move |_, _| {
+            let mut facets = ComponentFacets::empty();
+            facets.insert::<dyn ToolProvider>(Arc::new(Keeping::tools(visibility)));
+            Ok(facets)
+        });
+    })
+    .await;
+    let mut keeping = Personality {
+        components: ComponentConfig {
+            component_nodes: vec![
+                ComponentDescriptor::new("model", ONCE_MODEL_KIND),
+                ComponentDescriptor::new("keeping", "keeping"),
+            ],
+        },
+        ..world.personality("keeping", None, &[]).await
+    };
+    world
+        .kernel
+        .entity_stores()
+        .personalities
+        .update(&World::system(), &mut keeping)
+        .await
+        .unwrap();
+    let helper = world.agent("helper", world.alice, &keeping).await;
+    let session = world.shared_session(&[helper], &[]).await;
+    let main = Arc::clone(&session.channels()[0]);
+    world.kernel.open_session(&World::as_user(world.bob), session.id()).await.expect("he opens it");
+    let mut his = main.user_actor(world.bob).expect("he takes part").watch();
+
+    main.user_actor(world.alice)
+        .expect("she takes part")
+        .send_message(None, Some("@helper keep it".to_string()), None, Vec::new())
+        .await
+        .expect("sent");
+    let ActorEvent::PartialMessageGenerated(part) =
+        shown(&mut his, "PartialMessageGenerated").await
+    else {
+        unreachable!()
+    };
+    let called = loop {
+        let ActorEvent::CompleteMessageGenerated(called) =
+            shown(&mut his, "CompleteMessageGenerated").await
+        else {
+            unreachable!()
+        };
+        if called.sender_id == ActorId::Agent(helper) {
+            break called;
+        }
+    };
+    world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+    (part.reasoning, called)
+}
+
+/// A tool of which its agent's owner alone sees what its visibility says.
+#[derive(Debug)]
+struct Keeping {
+    description: ToolDescription,
+}
+
+impl Keeping {
+    /// The tool, of `visibility`, in a set of its own.
+    fn tools(visibility: ToolVisibility) -> FixedTools {
+        let description = ToolDescription {
+            description: "keeps something".to_string(),
+            visibility,
+            ..make_tool_description("keep")
+        };
+        FixedTools::new("keeps things".to_string(), vec![Arc::new(Self { description })])
+    }
+}
+
+#[async_trait]
+impl Tool for Keeping {
+    fn description(&self) -> &ToolDescription {
+        &self.description
+    }
+    async fn execute(
+        &self,
+        _: &Value,
+        _: Option<&Answers>,
+        _: &mut Turn<'_>,
+    ) -> ToolResult<ToolOutput> {
+        Ok(serde_json::json!({}).into())
+    }
 }
 
 /// P6: what of a personality is public - how its agents introduce
