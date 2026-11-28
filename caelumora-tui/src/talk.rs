@@ -11,7 +11,7 @@
 //! session ends it alike. How it ended, which the channel answers the user alone, may be told
 //! before the call it made, which the channel tells everyone.
 
-use crate::activity::Activity;
+use crate::activity::{Activity, PlaceId};
 use crate::asking::{Asked, Asking, Offered};
 use crate::channels::{Channels, Happened};
 use crate::commands::{commands, terminal_help, TerminalCommand};
@@ -393,10 +393,30 @@ impl Talk {
             None if chosen.is_some() => self.choose(chosen.as_slice()).await,
             None => self.send_line(&parsed).await?,
         };
-        self.ask_next().await;
-        // What it did may have changed what can be typed: an agent made, a channel switched to.
-        self.read_typeable().await;
+        self.settle().await;
         Ok(Handled::Printed(printed))
+    }
+
+    /// Goes to `place`, which the user chose without typing (issue 615): talks in the channel
+    /// (`talk_in`), or follows the thread of the channel talked in (`Followed::follow`), as
+    /// `/channel switch` and `/thread follow` do; answers what tells so, and asks what waits next.
+    pub(crate) async fn go_to(&mut self, place: PlaceId) -> Vec<Printed> {
+        let printed = match place {
+            PlaceId::Channel(channel_id) => self.talk_in(channel_id).await,
+            PlaceId::Thread(thread) => match self.channels.talked_in_mut() {
+                Some(followed) => followed.follow(thread).await,
+                None => vec![self.channels.hint()],
+            },
+        };
+        self.settle().await;
+        printed
+    }
+
+    /// Settles what the user did: asks what waits next, and reads anew what can be typed - which
+    /// it may have changed: an agent made, a channel switched to.
+    async fn settle(&mut self) {
+        self.ask_next().await;
+        self.read_typeable().await;
     }
 
     /// What the user can type now, as last read (`read_typeable`): what the screen completes from.
@@ -444,11 +464,20 @@ impl Talk {
         (1..=asking.choices().len()).contains(&number).then(|| number - 1)
     }
 
-    /// Talks in the channel named `name` from now on (`Channels::switch`), and answers what tells
-    /// so; what was asked in the channel left is asked no more, where the switch is made.
+    /// Talks in the channel named `name` from now on (`Channels::named`, `talk_in`), and answers
+    /// what tells so, or why not.
     pub(crate) async fn switch_channel(&mut self, name: &str) -> Vec<Printed> {
+        match self.channels.named(name) {
+            Ok(channel_id) => self.talk_in(channel_id).await,
+            Err(printed) => printed,
+        }
+    }
+
+    /// Talks in the channel `channel_id` from now on (`Channels::switch`), and answers what tells
+    /// so; what was asked in the channel left is asked no more, where the switch is made.
+    async fn talk_in(&mut self, channel_id: ChannelId) -> Vec<Printed> {
         let left = self.channels.talked_in().map(Followed::channel_id);
-        let printed = self.channels.switch(name).await;
+        let printed = self.channels.switch(channel_id).await;
         if self.channels.talked_in().map(Followed::channel_id) != left {
             self.asked = None;
         }
@@ -497,7 +526,7 @@ impl Talk {
                 .map_err(|e| Printed::Notice(e.told("open threads"))),
         };
         match found {
-            Ok(thread) => followed.follow(thread.id, &thread.title()).await,
+            Ok(thread) => followed.follow(thread.id).await,
             Err(printed) => vec![printed],
         }
     }
@@ -508,7 +537,7 @@ impl Talk {
             return vec![self.channels.hint()];
         };
         let line = ThreadId::line(followed.channel_id());
-        followed.follow(line, "the line").await
+        followed.follow(line).await
     }
 
     /// What tells of the sessions of the directory, the one spoken in last first, the one talked in
@@ -1174,7 +1203,9 @@ mod tests {
 
     /// Issue 595: `/thread list` lists the threads open in the channel talked in, `/thread follow`
     /// follows one by its number - what is typed goes there -, `/thread line` the line again; a
-    /// thread named badly is told so.
+    /// thread named badly is told so. Issue 615: going to a thread from the footer follows it as
+    /// `/thread follow` does, to the line as `/thread line` does, to a thread no longer open
+    /// nowhere.
     #[tokio::test]
     async fn a_thread_is_listed_followed_and_left_for_the_line() {
         use caelumora_domain::channel::ThreadOrigin;
@@ -1217,6 +1248,15 @@ mod tests {
         assert_eq!(back.last().map(String::as_str), Some("Following the line of main now"));
         let none = typed(&mut talk, "/thread follow zz").await;
         assert_eq!(none, ["None of the open threads begins with 'zz'"]);
+
+        let gone = lines(&talk.go_to(PlaceId::Thread(thread)).await);
+        assert_eq!(gone.last(), followed.last(), "as /thread follow: {gone:?}");
+        let gone = lines(&talk.go_to(PlaceId::Thread(line)).await);
+        assert_eq!(gone.last(), back.last(), "as /thread line");
+        let closed = lines(&talk.go_to(PlaceId::Thread(ThreadId::new())).await);
+        assert_eq!(closed, ["That thread is no longer open"]);
+        let followed = talk.activity().threads.into_iter().find(|place| place.current);
+        assert_eq!(followed.map(|place| place.id), Some(PlaceId::Thread(line)), "still the line");
     }
 
     /// What the terminal prints of a line typed where it cannot do what the line asks: an
@@ -1415,7 +1455,8 @@ mod tests {
     }
 
     /// What is asked in the channel talked in is asked no more once the talk switches to another
-    /// channel, and asked again as it switches back.
+    /// channel, and asked again as it switches back - by a command, or by going there from the
+    /// footer (issue 615).
     #[tokio::test]
     async fn what_is_asked_follows_the_channel_talked_in() {
         let (mut talk, session_loop, running) = talking().await;
@@ -1437,6 +1478,14 @@ mod tests {
         assert_eq!(talk.asking(), None, "nothing waits in side");
         typed(&mut talk, "/switch main").await;
         assert!(talk.asking().is_some(), "asked again in main");
+
+        let gone = lines(&talk.go_to(PlaceId::Channel(side.id())).await);
+        assert!(gone.contains(&"Talking in side now".to_string()), "{gone:?}");
+        assert_eq!(talk.asking(), None, "nothing waits in side");
+        talk.go_to(PlaceId::Channel(main.id())).await;
+        assert!(talk.asking().is_some(), "asked again in main");
+        let gone = lines(&talk.go_to(PlaceId::Channel(ChannelId::new())).await);
+        assert_eq!(gone[0], "You no longer take part in that channel", "{gone:?}");
     }
 
     /// The commands on the sessions of the directory: listed, the one talked in marked; deleted,

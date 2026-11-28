@@ -1,7 +1,7 @@
 //! A channel as the terminal follows it for the user: what it prints and shows of what the
 //! channel shows, and what the user's commands there need of it (issues 561, 615).
 
-use crate::activity::Place;
+use crate::activity::{Place, PlaceId};
 use crate::printed::{beginning, ErrorKind, Printed, Said, Saying, Sender, Words};
 use crate::typeable::Typeable;
 use crate::under_way::UnderWay;
@@ -249,11 +249,24 @@ impl Followed {
     /// called `called`, and answers what tells so: what was said in it so far and that it is
     /// followed, as talking in a channel tells. The last answer and a turn given up are read anew,
     /// of that thread; the answers under way are kept of every thread already.
-    pub(crate) async fn follow(&mut self, thread: ThreadId, called: &str) -> Vec<Printed> {
+    async fn follow_called(&mut self, thread: ThreadId, called: &str) -> Vec<Printed> {
         self.switch_to(thread);
         let mut printed = self.history().await;
         printed.push(Printed::Notice(format!("Following {called} of {} now", self.name())));
         printed
+    }
+
+    /// Follows `thread` of the channel from now on - its line, or a thread open -, called as
+    /// `/thread list` calls it, and answers what tells so (`follow_called`), or that it is no
+    /// longer open.
+    pub(crate) async fn follow(&mut self, thread: ThreadId) -> Vec<Printed> {
+        if thread == self.line() {
+            return self.follow_called(thread, "the line").await;
+        }
+        match self.threads.iter().find(|open| open.id == thread).map(OpenThread::title) {
+            Some(title) => self.follow_called(thread, &title).await,
+            None => vec![Printed::Notice("That thread is no longer open".to_string())],
+        }
     }
 
     /// Follows `thread` from now on, what was known of the thread followed before let go: the last
@@ -293,6 +306,7 @@ impl Followed {
     /// something waits for the user.
     pub(crate) fn place(&self, talked_in: bool) -> Place {
         Place {
+            id: PlaceId::Channel(self.channel_id()),
             name: self.name().to_string(),
             current: talked_in,
             at_work: !talked_in && !self.under_way.is_empty(),
@@ -312,6 +326,7 @@ impl Followed {
                 let current = id == self.thread;
                 let answering = self.under_way.iter().any(|answer| answer.thread == id);
                 Place {
+                    id: PlaceId::Thread(id),
                     name: name.to_string(),
                     current,
                     at_work: !current && answering,
@@ -1256,7 +1271,7 @@ mod tests {
     use caelumora_domain::question::testing::make_question_request;
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
-    use caelumora_kernel::channel::ChannelError;
+    use caelumora_kernel::channel::{ChannelError, ThreadSpec};
     use caelumora_kernel::kernel::Kernel;
     use caelumora_kernel::session::testing::{
         owned_kernel, running_session_of_a_user, spec, test_kernel,
@@ -1278,13 +1293,40 @@ mod tests {
 
     /// A channel followed by the owner of a running session, the first of their session.
     async fn followed() -> (Followed, Arc<ChannelLoop>, ActorId) {
+        let (followed, channel, ctx) = followed_by_owner().await;
+        (followed, channel, ctx.caller_id)
+    }
+
+    /// A channel followed by the owner of a running session, as `followed`, with the owner's
+    /// context.
+    async fn followed_by_owner() -> (Followed, Arc<ChannelLoop>, SecurityContext) {
         let kernel = test_kernel();
         let (session_loop, ctx) = running(&kernel).await;
         let channel = session_loop.channels().into_iter().next().expect("the main channel");
         let views = kernel.views(Viewer::new(ctx.clone()));
         let followed =
             Followed::new(Arc::clone(&channel), views).await.expect("the owner takes part");
-        (followed, channel, ctx.caller_id)
+        (followed, channel, ctx)
+    }
+
+    /// A channel followed by the owner of a running session, as `followed`, with a thread the
+    /// owner opened in it, which it keeps as open.
+    async fn followed_with_a_thread() -> (Followed, Arc<ChannelLoop>, ActorId, ThreadId) {
+        let (mut followed, channel, ctx) = followed_by_owner().await;
+        let ActorId::User(user) = ctx.caller_id else { unreachable!("a user") };
+        let line = ThreadId::line(channel.id());
+        let origin = ThreadOrigin { thread: line, message: channel.said_by(user, line).await };
+        let opening = channel.open_thread_by_procedure(&ctx, ThreadSpec::new(origin));
+        let thread = opening.await.expect("opened");
+        let kept = async {
+            while !followed.threads().iter().any(|open| open.id == thread) {
+                if let Ok(Shown::Envelope(envelope)) = followed.next().await {
+                    followed.take_in(&envelope).await;
+                }
+            }
+        };
+        time::timeout(Duration::from_secs(5), kept).await.expect("kept as open");
+        (followed, channel, ctx.caller_id, thread)
     }
 
     /// The ids of the questions `requests`.
@@ -1487,16 +1529,15 @@ mod tests {
     /// nothing of the thread left to ask for again.
     #[tokio::test]
     async fn a_thread_followed_shows_what_happens_in_it_and_the_line_again_once_it_closes() {
-        let (mut followed, channel, me) = followed().await;
+        let (mut followed, channel, me, thread_id) = followed_with_a_thread().await;
         let agent_id = AgentId::new();
         let agent = ActorId::Agent(agent_id);
-        let thread_id = ThreadId::new();
         let in_thread = |event| {
             let envelope = from(&channel, agent, event);
             Envelope { context: EventContext { thread_id, ..envelope.context }, ..envelope }
         };
-        let printed = lines(&followed.follow(thread_id, "a thread").await);
-        assert_eq!(printed.last().map(String::as_str), Some("Following a thread of main now"));
+        let printed = lines(&followed.follow(thread_id).await);
+        assert_eq!(printed.last().map(String::as_str), Some("Following Thread of main now"));
         assert_eq!(followed.thread(), thread_id);
 
         let said = |text| ActorEvent::CompleteMessageGenerated(message(agent, text));
@@ -1936,10 +1977,9 @@ mod tests {
     /// stands is that of its answer in the thread it says it in, or, said in the line, of all.
     #[tokio::test]
     async fn the_answers_under_way_of_every_thread_are_kept_each_ending_with_its_turn() {
-        let (mut followed, channel, _) = followed().await;
+        let (mut followed, channel, _, aside) = followed_with_a_thread().await;
         let agent = ActorId::Agent(AgentId::new());
         let line = ThreadId::line(channel.id());
-        let aside = ThreadId::new();
         let in_thread = |thread_id, event| {
             let envelope = from(&channel, agent, event);
             Envelope { context: EventContext { thread_id, ..envelope.context }, ..envelope }
@@ -1963,7 +2003,7 @@ mod tests {
             "what streams of the thread followed alone"
         );
 
-        followed.follow(aside, "a thread").await;
+        followed.follow(aside).await;
         assert_eq!(kept(&followed)[0].2, "", "what streamed of the thread left forgotten");
         let state = |followed: &Followed| {
             followed.under_way().iter().map(|answer| answer.state).collect::<Vec<_>>()

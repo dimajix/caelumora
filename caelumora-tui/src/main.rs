@@ -406,6 +406,7 @@ async fn talk(
                     Handled::Exit => break,
                 },
                 Typed::Chosen(chosen) => talk.choose(&chosen).await,
+                Typed::Moved(place) => talk.go_to(place).await,
                 Typed::PutAside => {
                     talk.put_aside();
                     Vec::new()

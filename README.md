@@ -102,7 +102,10 @@ where they stand, and the line typed below. Below that, set apart by a rule, a f
 the user is (issue 615): the channels they take part in, and the line and the threads of the
 channel talked in, a thread by the sub-agent it was delegated to, as many as fit, and the
 session's name. Where the user is stands in bold, a cyan `●` marks where an agent is at work, a
-yellow `!` where an approval or questions wait for the user. A window lower than 10 rows leaves
+yellow `!` where an approval or questions wait for the user. Shift+Tab goes to the next thread of
+the channel talked in, Ctrl+Tab to the next channel - only where the terminal tells it from Tab,
+as terminals that speak the kitty keyboard protocol do -, and a click on a place goes there; the
+footer names the keys where they lead somewhere. A window lower than 10 rows leaves
 the footer out, and so does one where what is asked needs the room. Each participant's name is
 drawn in a colour of its own (issue 578) - the user's and the prompt in green, the others' in blue
 and magenta, given in the order they appear and again where there are more -, wherever they say

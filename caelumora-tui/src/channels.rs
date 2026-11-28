@@ -172,21 +172,33 @@ impl Channels {
         })
     }
 
-    /// Talks in the channel followed of the whole name `name` from now on, and answers what tells
-    /// so - who answers there, and what waits for the user there -, or that the user takes part in
-    /// no channel of that name, and where they could talk; without a name, only where.
-    pub(crate) async fn switch(&mut self, name: &str) -> Vec<Printed> {
+    /// The channel followed of the whole name `name`; else what tells that the user takes part in
+    /// no channel of that name, and where they could talk - without a name, only where.
+    pub(crate) fn named(&self, name: &str) -> Result<ChannelId, Vec<Printed>> {
         let wanted = name.trim();
         if wanted.is_empty() {
-            return vec![self.hint()];
+            return Err(vec![self.hint()]);
         }
-        let Some(followed) = self.followed.iter_mut().find(|followed| followed.name() == wanted)
-        else {
-            let unknown = Printed::Notice(format!("You take part in no channel '{wanted}'"));
-            return vec![unknown, self.hint()];
+        match self.followed.iter().find(|followed| followed.name() == wanted) {
+            Some(followed) => Ok(followed.channel_id()),
+            None => {
+                let unknown = Printed::Notice(format!("You take part in no channel '{wanted}'"));
+                Err(vec![unknown, self.hint()])
+            }
+        }
+    }
+
+    /// Talks in the channel followed `channel_id` from now on, and answers what tells so - who
+    /// answers there, and what waits for the user there -, or that the user no longer takes part in
+    /// it, and where they could talk.
+    pub(crate) async fn switch(&mut self, channel_id: ChannelId) -> Vec<Printed> {
+        let Some(followed) = self.followed_mut(channel_id) else {
+            let left = Printed::Notice("You no longer take part in that channel".to_string());
+            return vec![left, self.hint()];
         };
-        self.talked_in = Some(followed.channel_id());
-        followed.talking_in().await
+        let printed = followed.talking_in().await;
+        self.talked_in = Some(channel_id);
+        printed
     }
 
     /// What the terminal opens with (issue 566): what tells of the channel talked in, as a switch
@@ -409,7 +421,7 @@ fn changes_taking_part(event: &GlobalEvent, me: ActorId) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::activity::Place;
+    use crate::activity::{Place, PlaceId};
     use crate::followed::testing::{
         an_agent_in, answered, approval, approval_waiting_in, from, message,
     };
@@ -469,6 +481,15 @@ mod tests {
     /// The line that tells the user of `channels` how they talk in a channel (`Channels::hint`).
     fn hint(channels: &Channels) -> String {
         lines(&[channels.hint()]).join("\n")
+    }
+
+    /// What switching to the channel named `name` tells, as `/channel switch` does: the channel
+    /// found by its name (`Channels::named`), and switched to.
+    async fn switched(channels: &mut Channels, name: &str) -> Vec<String> {
+        match channels.named(name) {
+            Ok(channel_id) => lines(&channels.switch(channel_id).await),
+            Err(printed) => lines(&printed),
+        }
     }
 
     fn named(session_loop: &SessionLoop, name: &str) -> Arc<ChannelLoop> {
@@ -583,7 +604,7 @@ mod tests {
             ["other: hello"]
         );
 
-        let switched = lines(&channels.switch("side").await);
+        let switched = switched(&mut channels, "side").await;
         assert_eq!(switched.first().map(String::as_str), Some("Talking in side now"));
         let approval_line = format!("Approval requested, id {}:", id.0);
         assert!(switched.contains(&approval_line), "what waits there: {switched:?}");
@@ -601,13 +622,19 @@ mod tests {
         let main = session_loop.channel(first).expect("the first channel");
         let side = named(&session_loop, "side");
         let place = |channel: &ChannelLoop, current, at_work, waits| Place {
+            id: PlaceId::Channel(channel.id()),
             name: channel.name().to_string(),
             current,
             at_work,
             waits,
         };
-        let line =
-            || Place { name: "line".to_string(), current: true, at_work: false, waits: false };
+        let line = || Place {
+            id: PlaceId::Thread(ThreadId::line(main.id())),
+            name: "line".to_string(),
+            current: true,
+            at_work: false,
+            waits: false,
+        };
         let activity = channels.activity();
         assert_eq!(activity.session, session_loop.name().to_string());
         assert!(activity.here.is_empty(), "nothing at work");
@@ -690,7 +717,7 @@ mod tests {
         assert_eq!(places(&channels), [place("line", true, false), place("helper", false, true)]);
         // Following it, it is where the user is, and the line is marked where one is at work.
         let followed = channels.talked_in_mut().expect("talked in");
-        followed.follow(thread, "the thread of helper").await;
+        followed.follow(thread).await;
         channels.take_in(started(&channel, agent, line)).await;
         assert_eq!(places(&channels), [place("line", false, true), place("helper", true, false)]);
 
@@ -767,7 +794,7 @@ mod tests {
         let (mut channels, _, _, _) = followed().await;
         let name = channels.talked_in().expect("talked in").name().to_string();
         let opening = lines(&channels.opening().await);
-        let talking_in = lines(&channels.switch(&name).await);
+        let talking_in = switched(&mut channels, &name).await;
         assert_eq!(opening[..opening.len() - 1], talking_in[..], "as a switch to it tells");
         assert_eq!(opening.last(), Some(&hint(&channels)), "{opening:?}");
         assert!(hint(&channels).contains("side"), "the other channel");
@@ -775,7 +802,7 @@ mod tests {
         let (mut alone, _, _, _) = alone().await;
         let name = alone.talked_in().expect("talked in").name().to_string();
         let opening = lines(&alone.opening().await);
-        assert_eq!(opening, lines(&alone.switch(&name).await), "no other channel");
+        assert_eq!(opening, switched(&mut alone, &name).await, "no other channel");
         assert_eq!(opening.first(), Some(&format!("Talking in {name} now")));
     }
 
@@ -850,7 +877,7 @@ mod tests {
     async fn only_a_channel_taken_part_in_is_switched_to() {
         let (mut channels, _, _, _) = followed().await;
         let talked_in = channels.talked_in().map(|f| f.channel_id());
-        let refused = lines(&channels.switch("theirs").await);
+        let refused = switched(&mut channels, "theirs").await;
         assert_eq!(
             refused.first().map(String::as_str),
             Some("You take part in no channel 'theirs'")
@@ -858,10 +885,13 @@ mod tests {
         assert!(refused.last().is_some_and(|hint| hint.contains("side")), "{refused:?}");
         assert_eq!(channels.talked_in().map(|f| f.channel_id()), talked_in, "unchanged");
         assert_eq!(
-            lines(&channels.switch(" ").await),
+            switched(&mut channels, " ").await,
             [hint(&channels)],
             "where the user could talk"
         );
+        let left = lines(&channels.switch(ChannelId::new()).await);
+        assert_eq!(left, ["You no longer take part in that channel".to_string(), hint(&channels)]);
+        assert_eq!(channels.talked_in().map(|f| f.channel_id()), talked_in, "unchanged");
     }
 
     /// An approval and questions are found in whichever channel they wait.

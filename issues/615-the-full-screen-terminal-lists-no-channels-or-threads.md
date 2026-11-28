@@ -211,3 +211,16 @@ Each step a commit of its own, reviewed before the next.
   README.md.
 - **2026-11-27** — Whether the kernel announces a delegation, for the terminal and the web UI
   alike, opened as issue [621](621-a-delegation-is-announced-to-nobody.md).
+- **2026-11-28** — D6 changed by the maintainer: instead of `Alt+1` … `Alt+9`, which would need
+  the footer to number its places and which several terminals take for their own tabs, Shift+Tab
+  goes to the next thread of the channel talked in and Ctrl+Tab to the next channel, the first
+  after the last, and the footer names the keys after the session's name where they lead
+  somewhere. Without the kitty keyboard protocol, a terminal sends Ctrl+Tab as Tab, which
+  crossterm reads as Tab; the terminal is asked whether it speaks the protocol as the full-screen
+  view begins (`Keyboard`), and only where it does is it switched on and Ctrl+Tab named.
+  Implemented in one step, with the click: a `Place` names which place it is (`PlaceId`), and a
+  key or a click on a place in the footer answers `Typed::Moved`, which `Talk::go_to` carries out
+  as `/channel switch` and `/thread follow` do: `Channels::switch` and `Followed::follow` now take
+  the channel and the thread by their ids, `Channels::named` finds a channel by its name. A click
+  on where the user is goes nowhere, since going there again would print what was said there
+  anew and forget what streams. D3 and D4 remain.
