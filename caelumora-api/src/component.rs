@@ -358,7 +358,7 @@ impl ComponentKind {
     }
 
     /// Declares that components of this kind take the parameters `C` (`Params`), which their
-    /// factory reads with `Params::read`. A kind that declares none takes none. The registry
+    /// factory reads with `Params::read`. A kind that declares none takes none. The kernel
     /// checks a component's params before anything is built.
     pub fn params<C: Params>(mut self) -> Self {
         self.params = check_params::<C>;
@@ -700,7 +700,7 @@ impl BuiltComponent {
     }
 }
 
-/// The components of one configuration, built (`ComponentRegistry::build`): what their owner asks
+/// The components of one configuration, built (`ComponentBuilder::build`): what their owner asks
 /// for of them.
 #[derive(Debug)]
 pub struct ComponentContainer {

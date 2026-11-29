@@ -428,8 +428,8 @@ mod tests {
     #[tokio::test]
     async fn every_component_kind_refuses_a_parameter_it_does_not_take() {
         let kernel = kernel(&Persistence::in_memory());
-        let registry = kernel.component_registry();
-        for kind in registry.registered_kinds() {
+        let builder = kernel.component_builder();
+        for kind in builder.registry().registered_kinds() {
             let config = ComponentConfig {
                 component_nodes: vec![ComponentDescriptor {
                     params: json!({ "no_kind_takes_this": true }),
@@ -437,7 +437,7 @@ mod tests {
                 }],
             };
             let context = BuildContext::new(SecurityContext::default(), Services::empty());
-            let refused = registry
+            let refused = builder
                 .build(&config, &[], &context)
                 .await
                 .map(|_| ())
@@ -456,7 +456,7 @@ mod tests {
     fn no_component_kind_is_named_after_a_facet() {
         let kernel = kernel(&Persistence::in_memory());
         let facets = ["_tool", "_prompt_provider", "_context_provider", "_command"];
-        for kind in kernel.component_registry().registered_kinds() {
+        for kind in kernel.component_builder().registry().registered_kinds() {
             assert!(
                 !facets.iter().any(|facet| kind.ends_with(facet)),
                 "the kind '{kind}' is named after a facet"
@@ -649,7 +649,7 @@ mod tests {
                 .facets(personality.kind)
                 .expect("a kind of agent the program runs");
             kernel
-                .component_registry()
+                .component_builder()
                 .build(&personality.components, asked, &context)
                 .await
                 .unwrap_or_else(|e| {
@@ -674,7 +674,7 @@ mod tests {
             .flat_map(|template| template.channels.iter().map(move |channel| (template, channel)))
         {
             kernel
-                .component_registry()
+                .component_builder()
                 .build(&channel.components, ChannelLoop::COMPONENT_FACETS, &context)
                 .await
                 .unwrap_or_else(|e| {
@@ -700,7 +700,7 @@ mod tests {
             }],
         };
         let container = kernel
-            .component_registry()
+            .component_builder()
             .build(&config, &[TypeKey::of::<dyn ToolProvider>()], &context)
             .await
             .expect("the kind is known");

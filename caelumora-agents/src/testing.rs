@@ -48,7 +48,6 @@ use caelumora_kernel::testing::{
 };
 use caelumora_kernel::workspace::testing::WithWorkspace;
 use caelumora_kernel::workspace::WorkspaceSpec;
-use caelumora_store::Persistence;
 use futures::stream;
 use futures::stream::BoxStream;
 use futures::StreamExt;
@@ -283,11 +282,11 @@ pub fn prompts_with(namespace: &str, texts: &str) -> PromptTexts {
     PromptTexts::new(catalogue_with(namespace, texts), None)
 }
 
-/// The component kinds a test of the agents builds components with that has no kernel, resolving
-/// the bundles a `ref` names in `store`: the kernel's (`testing::test_registry`) and an agent's
-/// (`with_agent_kinds`).
-pub fn test_registry(store: &Persistence) -> ComponentRegistry {
-    let mut registry = runtime_registry(store);
+/// The component kinds a test of the agents builds components with that has no kernel: the
+/// kernel's (`testing::test_registry`) and an agent's (`with_agent_kinds`), built by
+/// `component::testing::builder_of`.
+pub fn test_registry() -> ComponentRegistry {
+    let mut registry = runtime_registry();
     with_agent_kinds(&mut registry);
     registry
 }

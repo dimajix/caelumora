@@ -11,18 +11,21 @@
 //! a default is built when it is first asked for - the configuration's
 //! (`AppConfig::component_defaults`), or else the kind registered in code.
 //!
-//! The parts: the kinds are registered, and a configuration is planned, in the `ComponentRegistry`
-//! (`registry`); the registry builds the components of one configuration in a `BuildContext` - its
-//! owner's name and the kernel's services (`context`) - as a graph (`container`), which its owner
-//! holds as a `ComponentContainer`, handing out the facets as `ComponentImpl`s. What a library
-//! declares and is given - the kind, the factory, the `ComponentContext` a component is built with,
-//! the container - is the API's (`caelumora_api::component`, issue 516).
+//! The parts: the kinds are registered in the `ComponentRegistry` (`registry`); the
+//! `ComponentBuilder` (`builder`) builds the components of a configuration with them, in a
+//! `BuildContext` - its owner's name and the kernel's services (`context`) - as a graph
+//! (`container`), which its owner holds as a `ComponentContainer`, handing out the facets as
+//! `ComponentImpl`s. What a library declares and is given - the kind, the factory, the
+//! `ComponentContext` a component is built with, the container - is the API's
+//! (`caelumora_api::component`, issue 516).
 
+mod builder;
 mod container;
 mod context;
 mod registry;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 
+pub use builder::ComponentBuilder;
 pub use context::BuildContext;
 pub use registry::{ComponentRegistry, BUNDLE_REF_KIND, COMPONENT_DEFAULT_KIND};

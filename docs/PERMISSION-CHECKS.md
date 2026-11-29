@@ -424,7 +424,7 @@ An agent's views are built per piece of work, with the agent's place, and handed
   reaches the components when they are built again, as it reaches an agent's.
 - **Whoever names a `ref` may read it.** The creator of a channel is not necessarily its owner; the
   component bundles they name are read in their name too, before the verb, as their own request
-  (`ComponentRegistry::require_acceptable`).
+  (`ComponentBuilder::require_acceptable`).
 - **Whoever names a secret may use it** (issue [310](../issues/310-secrets-have-no-owner.md)):
   the credential of a component whose kind reaches a remote side (`ComponentKind::reaches`) is
   asked in the writer's name before the verb, with the `ref`s that bring it, and again in C or A

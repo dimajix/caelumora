@@ -571,6 +571,7 @@ pub fn register(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice>
 mod tests {
     use super::*;
     use crate::channel::ChannelLoop;
+    use crate::component::testing::builder_of;
     use crate::component::BuildContext;
     use crate::moderator::Moderator;
     use crate::moderator::{
@@ -592,7 +593,6 @@ mod tests {
     use caelumora_domain::user::UserId;
     use caelumora_domain::work::TurnId;
     use caelumora_security::SecurityContext;
-    use caelumora_store::Persistence;
     use chrono::Utc;
     use serde_json::Value;
 
@@ -855,8 +855,7 @@ mod tests {
     async fn built(config: &[(&str, &str)]) -> Arc<dyn Moderator> {
         use caelumora_api::component::Services;
         use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
-        let store = Persistence::in_memory();
-        let registry = Arc::new(test_registry(&store));
+        let builder = builder_of(test_registry());
         let context = BuildContext::new(SecurityContext::default(), Services::empty());
         let config = ComponentConfig {
             component_nodes: config
@@ -865,7 +864,7 @@ mod tests {
                 .collect(),
         };
         let container =
-            registry.build(&config, ChannelLoop::COMPONENT_FACETS, &context).await.unwrap();
+            builder.build(&config, ChannelLoop::COMPONENT_FACETS, &context).await.unwrap();
         container.one::<dyn Moderator>().await.unwrap().facet
     }
 
@@ -1333,8 +1332,7 @@ mod tests {
     async fn the_limit_of_hops_is_a_parameter_of_the_moderator() {
         use caelumora_api::component::Services;
         use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
-        let store = Persistence::in_memory();
-        let registry = Arc::new(test_registry(&store));
+        let builder = builder_of(test_registry());
         let context = BuildContext::new(SecurityContext::default(), Services::empty());
         let configured = |max_agent_hops: Value| ComponentConfig {
             component_nodes: vec![ComponentDescriptor {
@@ -1343,7 +1341,7 @@ mod tests {
             }],
         };
 
-        let container = registry
+        let container = builder
             .build(&configured(serde_json::json!(0)), ChannelLoop::COMPONENT_FACETS, &context)
             .await
             .unwrap();
@@ -1355,12 +1353,12 @@ mod tests {
             .ask;
         assert!(asked.is_empty(), "with no hops allowed, agents answer only users");
 
-        let invalid = registry
+        let invalid = builder
             .build(&configured(serde_json::json!(-1)), ChannelLoop::COMPONENT_FACETS, &context)
             .await;
         assert!(invalid.is_err(), "a negative limit is refused");
 
-        let misspelt = registry
+        let misspelt = builder
             .build(
                 &ComponentConfig {
                     component_nodes: vec![ComponentDescriptor {
@@ -1418,8 +1416,7 @@ mod tests {
     async fn the_bound_on_span_depth_is_a_parameter_of_the_moderator() {
         use caelumora_api::component::Services;
         use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
-        let store = Persistence::in_memory();
-        let registry = Arc::new(test_registry(&store));
+        let builder = builder_of(test_registry());
         let context = BuildContext::new(SecurityContext::default(), Services::empty());
         let configured = |max_span_depth: Value| ComponentConfig {
             component_nodes: vec![ComponentDescriptor {
@@ -1428,7 +1425,7 @@ mod tests {
             }],
         };
 
-        let container = registry
+        let container = builder
             .build(&configured(serde_json::json!(0)), ChannelLoop::COMPONENT_FACETS, &context)
             .await
             .unwrap();
@@ -1443,7 +1440,7 @@ mod tests {
             .ask;
         assert!(asked.is_empty(), "with no depth allowed, nobody is asked");
 
-        let invalid = registry
+        let invalid = builder
             .build(&configured(serde_json::json!(-1)), ChannelLoop::COMPONENT_FACETS, &context)
             .await;
         assert!(invalid.is_err(), "a negative bound is refused");

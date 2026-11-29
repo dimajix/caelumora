@@ -8,16 +8,18 @@
 )]
 
 use super::BuildContext;
-use super::ComponentRegistry;
+use super::{ComponentBuilder, ComponentRegistry, COMPONENT_DEFAULT_KIND};
 use crate::kernel::Kernel;
 use caelumora_api::component::Services;
 use caelumora_api::component::{ComponentError, ComponentResult, Params};
 use caelumora_api::component::{ComponentFacets, ComponentKind};
-use caelumora_domain::component::{ComponentConfig, ComponentDescriptor, ComponentFailPolicy};
+use caelumora_domain::component::{
+    ComponentBundle, ComponentConfig, ComponentDescriptor, ComponentFailPolicy,
+};
 use caelumora_domain::type_map::TypeKey;
 use caelumora_security::secret::SecretManager;
 use caelumora_security::{AccessPolicy, AllowAllPolicy, Policies, SecurityContext};
-use caelumora_store::{EntityStores, Persistence};
+use caelumora_store::{EntityStore, EntityStores, Persistence};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::fmt::Debug;
@@ -26,10 +28,27 @@ use std::sync::Arc;
 
 pub trait Marker: Debug + Send + Sync {}
 
-/// The secrets of a registry a test builds components with: none, every one unknown, as a
-/// component that reaches no remote side needs (`ComponentRegistry::new`).
+/// The secrets of a builder a test builds components with: none, every one unknown, as a
+/// component that reaches no remote side needs.
 pub fn no_secrets() -> Arc<SecretManager> {
     Arc::new(SecretManager::without_vaults(Arc::new(AllowAllPolicy::new())))
+}
+
+/// The builder a test builds the components of `registry` with, without a kernel: no bundle
+/// stored, no secret known.
+pub fn builder_of(registry: ComponentRegistry) -> Arc<ComponentBuilder> {
+    let bundles = EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all())
+        .unwrap()
+        .component_bundles;
+    builder_with(registry, bundles)
+}
+
+/// The builder of `registry` resolving the bundles a `ref` names in `bundles`, no secret known.
+pub(crate) fn builder_with(
+    registry: ComponentRegistry,
+    bundles: Arc<dyn EntityStore<ComponentBundle>>,
+) -> Arc<ComponentBuilder> {
+    Arc::new(ComponentBuilder::new(Arc::new(registry), bundles, no_secrets()))
 }
 
 /// What the tests' containers are asked for, as the owner of one asks.
@@ -66,9 +85,8 @@ pub async fn built<T: ?Sized + Send + Sync + 'static>(
 ) -> ComponentResult<Arc<T>> {
     let config = ComponentConfig { component_nodes: vec![component] };
     let context = BuildContext::new(SecurityContext::default(), kernel.services().clone());
-    let container = Arc::clone(kernel.component_registry())
-        .build(&config, &[TypeKey::of::<T>()], &context)
-        .await?;
+    let container =
+        kernel.component_builder().build(&config, &[TypeKey::of::<T>()], &context).await?;
     let built = container.get_all::<T>(None)?.into_iter().next();
     Ok(built.expect("the component provides what it is asked for").facet)
 }
@@ -98,6 +116,11 @@ pub fn named(id: &str) -> ComponentFacets {
     let mut facets = ComponentFacets::empty();
     facets.insert::<dyn Named>(Arc::new(Name(id.to_string())));
     facets
+}
+
+/// An entry that builds on the default `target` with `params` over its own.
+pub fn on_default(id: &str, target: &str, params: Value) -> ComponentDescriptor {
+    descriptor(id, COMPONENT_DEFAULT_KIND, json!({ "id": target, "params": params }))
 }
 
 pub fn config(nodes: &[(&str, &str)]) -> ComponentConfig {
@@ -136,12 +159,7 @@ impl Params for ModelParams {}
 /// A registry with the single `Choice`, the kinds `declared` and `other` that provide it - `other`
 /// configured with `ModelParams` -, and how often `declared` was built.
 pub fn choices() -> (ComponentRegistry, Arc<AtomicUsize>) {
-    let mut registry = ComponentRegistry::new(
-        EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all())
-            .unwrap()
-            .component_bundles,
-        no_secrets(),
-    );
+    let mut registry = ComponentRegistry::default();
     let built = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&built);
     let choice = |id: &str| {

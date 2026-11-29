@@ -158,7 +158,7 @@ mod tests {
         let facets =
             [TypeKey::of::<dyn LanguageModelClient>(), TypeKey::of::<dyn ModelProfileProvider>()];
         let context = BuildContext::new(SecurityContext::default(), kernel.services().clone());
-        Arc::clone(kernel.component_registry()).build(&config, &facets, &context).await
+        kernel.component_builder().build(&config, &facets, &context).await
     }
 
     /// What the model of `container` answers.
@@ -271,9 +271,9 @@ mod tests {
         let facets =
             [TypeKey::of::<dyn LanguageModelClient>(), TypeKey::of::<dyn ModelProfileProvider>()];
         let context = BuildContext::new(SecurityContext::default(), kernel.services().clone());
-        let registry = Arc::clone(kernel.component_registry());
+        let builder = kernel.component_builder();
         let container =
-            registry.build(&ComponentConfig::default(), &facets, &context).await.unwrap();
+            builder.build(&ComponentConfig::default(), &facets, &context).await.unwrap();
         assert_eq!(answer_of(&container).await.as_deref(), Some("the one"));
     }
 }

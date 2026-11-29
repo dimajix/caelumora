@@ -135,7 +135,7 @@ mod tests {
         };
         let context = BuildContext::new(SecurityContext::default(), kernel.services().clone());
         let container = kernel
-            .component_registry()
+            .component_builder()
             .build(&wired, &[TypeKey::of::<dyn PromptProvider>()], &context)
             .await
             .unwrap();

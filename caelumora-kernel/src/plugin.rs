@@ -305,7 +305,7 @@ mod tests {
             component_nodes: vec![ComponentDescriptor::new("notebook", "notebook")],
         };
         kernel
-            .component_registry()
+            .component_builder()
             .build(&config, &[TypeKey::of::<Notebook>()], &context)
             .await
             .expect("built with its service");

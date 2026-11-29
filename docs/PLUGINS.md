@@ -130,12 +130,17 @@ kind in `register`. One that brings backends alone, such as `caelumora-open-term
 `caelumora-store-json` (issue 446), registers them in `backends` and nothing in `register`. A plugin
 may depend on another plugin to bring a backend of that plugin's service - `caelumora-model-ollama`
 on `caelumora-model` (issue 520) - or to build a backend on one of that plugin's, as it depends on
-the kernel to bring one of the kernel's; what a plugin's service offers is its own API, as the faces
-of `caelumora-skills` are. A backend of the stores runs the store suite in its own tests
-(`caelumora_store::suite`, feature `test-support`). A plugin's tests use the world of the security
-suite - the kernel with the recording ownership policy and three users -,
-`caelumora_kernel::testing`, as a dev-dependency with the feature `test-support`. That world runs no
-agent unless a library brings them (`World::with(plugins, libraries, …)`).
+the kernel to bring one of the kernel's. Where the faces of a plugin's service lie is decided by
+whether the service belongs to the platform, not by which crate brings it: the models the platform
+offers - language, image and decision models - give their faces in the kernel's API
+(`caelumora_api::model`, `image`, `decision`), though a plugin brings them; an optional feature,
+which a program may leave out and still be whole - skills, artifacts, memory, notes, sub-agents -,
+gives them in its own crate's API (feature `api`), as `caelumora-skills` does. A backend of the
+stores runs the store suite in its own tests (`caelumora_store::suite`, feature `test-support`). A
+plugin's tests use the world of the security suite - the kernel with the recording ownership policy
+and three users -, `caelumora_kernel::testing`, as a dev-dependency with the feature
+`test-support`. That world runs no agent unless a library brings them
+(`World::with(plugins, libraries, …)`).
 
 ## What a library is
 

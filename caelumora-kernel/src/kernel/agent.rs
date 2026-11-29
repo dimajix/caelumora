@@ -387,11 +387,11 @@ impl ActorRuntime for AgentRuntime {
         defaults: &ComponentConfig,
         facets: &[TypeKey],
     ) -> ComponentResult<ComponentContainer> {
-        let registry = self.kernel.component_registry();
+        let builder = self.kernel.component_builder();
         // In the agent's own name, as the kernel holds it at each call (issues 321, 520).
         let acting = self.participant.acting.clone();
         let context = BuildContext::acting_as(acting, self.kernel.services().clone());
-        registry.build_with_defaults(config, defaults, facets, &context).await
+        builder.build_with_defaults(config, defaults, facets, &context).await
     }
 
     async fn reader_of(

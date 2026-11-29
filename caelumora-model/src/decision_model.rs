@@ -95,8 +95,7 @@ mod tests {
         };
         let facets = [TypeKey::of::<dyn DecisionModelClient>()];
         let context = BuildContext::new(built_as, kernel.services().clone());
-        let container =
-            Arc::clone(kernel.component_registry()).build(&config, &facets, &context).await?;
+        let container = kernel.component_builder().build(&config, &facets, &context).await?;
         Ok(Arc::clone(&container.get_all::<dyn DecisionModelClient>(None)?[0].facet))
     }
 

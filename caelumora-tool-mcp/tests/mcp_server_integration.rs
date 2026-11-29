@@ -265,7 +265,7 @@ async fn shared_component_via_ref_reuses_config_but_builds_independently_per_con
         .unwrap();
 
     let kernel = kernel(&store);
-    let registry = kernel.component_registry();
+    let builder = kernel.component_builder();
     let context = BuildContext::new(SecurityContext::default(), kernel.services().clone());
 
     let ref_config = ComponentConfig {
@@ -281,9 +281,9 @@ async fn shared_component_via_ref_reuses_config_but_builds_independently_per_con
     // Two independent containers (simulating two personalities, each with its own
     // SecurityContext) both referencing the same bundle by name.
     let container_a =
-        registry.build(&ref_config, &[TypeKey::of::<dyn ToolProvider>()], &context).await.unwrap();
+        builder.build(&ref_config, &[TypeKey::of::<dyn ToolProvider>()], &context).await.unwrap();
     let container_b =
-        registry.build(&ref_config, &[TypeKey::of::<dyn ToolProvider>()], &context).await.unwrap();
+        builder.build(&ref_config, &[TypeKey::of::<dyn ToolProvider>()], &context).await.unwrap();
 
     let provider_a = container_a.get_all::<dyn ToolProvider>(None).unwrap().remove(0).facet;
     let provider_b = container_b.get_all::<dyn ToolProvider>(None).unwrap().remove(0).facet;
