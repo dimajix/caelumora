@@ -43,8 +43,8 @@ use crate::procedure::session::{
     establish, record_creation, resume_interrupted, shut_down, Create, Delete, Move, Open, Purge,
     Restore, Stop,
 };
-use crate::procedure::{channel, Compensation, Deferred, Key, Locks, Procedure};
-use crate::project::ProjectError;
+use crate::procedure::{channel, project, Compensation, Deferred, Key, Locks, Procedure};
+use crate::project::{ProjectError, ProjectResult};
 use crate::session::testing::{shared_store, SharedLocks};
 use crate::session::{SessionError, SessionLoop, SessionSpec};
 use crate::testing::checks::{Asking, Check};
@@ -72,7 +72,7 @@ use caelumora_domain::config::AppConfig;
 use caelumora_domain::config::{BackendConfig, ContentConfig, WorkspacesConfig};
 use caelumora_domain::event::GlobalEvent;
 use caelumora_domain::privacy::SessionPrivacy;
-use caelumora_domain::project::ProjectId;
+use caelumora_domain::project::{Project, ProjectId};
 use caelumora_domain::query::Query;
 use caelumora_domain::role::{RoleId, Roles};
 use caelumora_domain::scope::Scope;
@@ -886,11 +886,12 @@ impl EventSender for Discard {
     }
 }
 
-/// What the tests do with sessions as the entry points do (issues 593, 601): each a procedure,
-/// carried out by the kernel's executor (`Kernel::procedures`), under the verb the entry points ask
-/// for and the kind it acts on - the session manager itself offers only the register of the running
-/// sessions and the lifecycles -, failing as the procedures fail (`SessionError::untyped`), so that
-/// a test looks into the error as it did before.
+/// What the tests do with sessions and projects as the entry points do (issues 593, 601, 633): each
+/// a procedure, carried out by the kernel's executor (`Kernel::procedures`), under the verb the
+/// entry points ask for and the kind it acts on - the managers themselves keep what makes and what
+/// runs, and the lifecycles -, so that an operation that comes to be carried out otherwise changes
+/// the tests here alone. Each fails as the tests looked into it before: a session's as the building
+/// block failed (`SessionError::untyped`), a project's in the procedure's own `ProjectError`.
 impl Kernel {
     /// Creates `session` with its `channels` on behalf of `context`, as a template would
     /// (`Built`).
@@ -1014,6 +1015,57 @@ impl Kernel {
     /// Starts the sessions interrupted again (`procedure::session::resume_interrupted`).
     pub async fn resume_interrupted_sessions(&self) -> usize {
         resume_interrupted(self).await
+    }
+
+    /// Deletes the shared project `id` on behalf of `context` (`procedure::project::Delete`).
+    ///
+    /// # Errors
+    /// As `procedure::project::Delete`.
+    pub async fn delete_project(
+        &self,
+        context: &SecurityContext,
+        id: ProjectId,
+    ) -> ProjectResult<bool> {
+        self.procedures().run(project::Delete::new(context, id)).await
+    }
+
+    /// Restores the shared project `id` on behalf of `context` (`procedure::project::Restore`).
+    ///
+    /// # Errors
+    /// As `procedure::project::Restore`.
+    pub async fn restore_project(
+        &self,
+        context: &SecurityContext,
+        id: ProjectId,
+    ) -> ProjectResult<Project> {
+        self.procedures().run(project::Restore::new(context, id)).await
+    }
+
+    /// Purges the shared project `id` on behalf of `context` (`procedure::project::Purge`).
+    ///
+    /// # Errors
+    /// As `procedure::project::Purge`.
+    pub async fn purge_project(
+        &self,
+        context: &SecurityContext,
+        id: ProjectId,
+    ) -> ProjectResult<bool> {
+        self.procedures().run(project::Purge::new(context, id)).await
+    }
+
+    /// Lifts project `id` into `scope` under `name` on behalf of `context`
+    /// (`procedure::project::Lift`).
+    ///
+    /// # Errors
+    /// As `procedure::project::Lift`.
+    pub async fn lift_project(
+        &self,
+        context: &SecurityContext,
+        id: ProjectId,
+        name: &str,
+        scope: Scope,
+    ) -> ProjectResult<()> {
+        self.procedures().run(project::Lift::new(context, id, name, scope)).await
     }
 }
 

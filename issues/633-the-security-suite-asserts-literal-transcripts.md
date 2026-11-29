@@ -1,6 +1,6 @@
 # 633 — The security suites assert literal question transcripts, so a refactoring reads as a change of permissions
 
-**Status:** in progress
+**Status:** done
 **Type:** refactoring
 **Priority:** high
 **Area:** Code structure
@@ -112,3 +112,8 @@ Steps, each reviewed and committed: (1) `Checks` and the order rule, the callers
   `Checks::lines`. `caelumora_agents::testing`'s helpers take and give `Checks`. A reach answered
   yes that an action adds shows in no permission record: four tests whose point is that nothing of
   something is asked - an agent, its personality, the notes - look for it in `Checks::lines`.
+- **2026-11-29** — Step 4: deleting, restoring and purging a shared project and lifting a
+  session's own are called by the suites and the plugins' tests through the kernel's methods for
+  tests (`Kernel::delete_project`, `restore_project`, `purge_project`, `lift_project`), beside the
+  sessions'; none of them runs a procedure itself - the procedures' own tests still do. SECURITY.md
+  (*The security suite*) names the methods for tests. Done.

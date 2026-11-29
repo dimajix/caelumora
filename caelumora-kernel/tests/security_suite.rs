@@ -54,7 +54,6 @@ use caelumora_kernel::command::SHELL_KIND;
 use caelumora_kernel::component::BUNDLE_REF_KIND;
 use caelumora_kernel::event::{EventSubscription, SubscriptionTopic};
 use caelumora_kernel::group::{GroupError, GroupSpec};
-use caelumora_kernel::procedure::project;
 use caelumora_kernel::project::{ProjectError, ProjectSpec};
 use caelumora_kernel::scoped::ScopeNotEmpty;
 use caelumora_kernel::session::testing::{create, ended};
@@ -2639,7 +2638,6 @@ async fn a_session_s_own_project_is_read_by_its_participants_and_goes_with_it() 
 #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
 async fn a_project_is_its_owners_and_read_by_its_members() {
     let world = World::new().await;
-    let procedures = world.kernel.procedures();
     let alice = World::as_user(world.alice);
     let bob = World::as_user(world.bob);
     let carol = World::as_user(world.carol);
@@ -2756,15 +2754,14 @@ async fn a_project_is_its_owners_and_read_by_its_members() {
         "and changes nothing: {refused:?}"
     );
 
-    assert!(procedures.run(project::Delete::new(&alice, project.id)).await.unwrap());
-    let refused = procedures.run(project::Restore::new(&carol, project.id)).await;
+    assert!(world.kernel.delete_project(&alice, project.id).await.unwrap());
+    let refused = world.kernel.restore_project(&carol, project.id).await;
     assert!(
         matches!(refused, Err(ProjectError::NotFound(_))),
         "deleted, it is hers alone to restore: {refused:?}"
     );
-    assert!(!procedures.run(project::Purge::new(&carol, project.id)).await.unwrap(), "or to purge");
-    let (restored, asked) =
-        world.asked(procedures.run(project::Restore::new(&alice, project.id))).await;
+    assert!(!world.kernel.purge_project(&carol, project.id).await.unwrap(), "or to purge");
+    let (restored, asked) = world.asked(world.kernel.restore_project(&alice, project.id)).await;
     restored.expect("she restores it");
     // Hers alone: who hears it restored is asked as the bus delivers it, whenever that is.
     let needed = asked.permissions();
@@ -2897,7 +2894,7 @@ async fn a_project_is_seen_by_who_reads_it() {
         "its members and its participants, both called by the session"
     );
 
-    world.kernel.procedures().run(project::Delete::new(&alice, project.id)).await.unwrap();
+    world.kernel.delete_project(&alice, project.id).await.unwrap();
     assert!(world.kernel.delete_session(&alice, session.id()).await.unwrap());
     let deleted: Vec<ProjectId> =
         views(&alice).deleted_projects().await.unwrap().iter().map(|d| d.id).collect();
@@ -2991,45 +2988,44 @@ async fn lifting_a_sessions_own_project_makes_it_shared_with_the_session_in_it()
     let session = world.shared_session(&[], &[]).await;
     let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
     let own = session.session().project;
-    let procedures = world.kernel.procedures();
-    let lift = |ctx: &SecurityContext, name: &str, scope| {
-        procedures.run(project::Lift::new(ctx, own, name, scope))
-    };
+    let kernel = &world.kernel;
     let mine = Scope::UserScope { user_id: world.alice };
     let projects = &world.kernel.entity_stores().projects;
 
-    let refused = lift(&World::as_user(world.carol), "results", Scope::GlobalScope).await;
+    let refused =
+        kernel.lift_project(&World::as_user(world.carol), own, "results", Scope::GlobalScope).await;
     assert!(
         matches!(refused, Err(ProjectError::NotFound(_))),
         "who does not read it learns nothing of it: {refused:?}"
     );
-    let unknown = project::Lift::new(&alice, ProjectId::new(), "results", mine.clone());
-    let refused = procedures.run(unknown).await;
+    let refused = kernel.lift_project(&alice, ProjectId::new(), "results", mine.clone()).await;
     assert!(
         matches!(refused, Err(ProjectError::NotFound(_))),
         "answered as one not read: {refused:?}"
     );
-    let refused = lift(&bob, "results", Scope::UserScope { user_id: world.bob }).await;
+    let refused =
+        kernel.lift_project(&bob, own, "results", Scope::UserScope { user_id: world.bob }).await;
     assert!(
         matches!(refused, Err(ProjectError::Store(StoreError::PermissionDenied(_)))),
         "bob reads it, but it is not his: {refused:?}"
     );
-    let refused = lift(&alice, Project::OWN, mine.clone()).await;
+    let refused = kernel.lift_project(&alice, own, Project::OWN, mine.clone()).await;
     assert!(
         matches!(refused, Err(ProjectError::Store(StoreError::Validation(_)))),
         "named anew: {refused:?}"
     );
-    let refused =
-        lift(&alice, "results", Scope::SessionScope { session_id: SessionId::new() }).await;
+    let refused = kernel
+        .lift_project(&alice, own, "results", Scope::SessionScope { session_id: SessionId::new() })
+        .await;
     assert!(
         matches!(refused, Err(ProjectError::InvalidScope)),
         "not into another session's scope: {refused:?}"
     );
-    lift(&alice, "results", mine.clone()).await.expect("hers to lift");
+    kernel.lift_project(&alice, own, "results", mine.clone()).await.expect("hers to lift");
     let lifted = projects.get(&bob, own).await.expect("its participants read it still");
     assert_eq!(lifted.name.scope, mine, "in her scope");
     assert_eq!(session.session().project, own, "the session lies in it");
-    let refused = lift(&alice, "again", Scope::GlobalScope).await;
+    let refused = kernel.lift_project(&alice, own, "again", Scope::GlobalScope).await;
     assert!(matches!(refused, Err(ProjectError::InvalidScope)), "lifted once: {refused:?}");
 
     world.kernel.move_session(&alice, session.id(), None).await.expect("taken out");
@@ -3051,15 +3047,11 @@ async fn lifting_a_sessions_own_project_makes_it_shared_with_the_session_in_it()
 #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
 async fn deleting_a_project_deletes_its_sessions_and_what_lies_in_it_as_far_as_the_deleter_may() {
     let world = World::new().await;
-    let procedures = world.kernel.procedures();
     let session = world.shared_session(&[], &[]).await;
     let alice = World::as_user(world.alice);
     let own = session.session().project;
     assert!(
-        matches!(
-            procedures.run(project::Delete::new(&alice, own)).await,
-            Err(ProjectError::InvalidScope)
-        ),
+        matches!(world.kernel.delete_project(&alice, own).await, Err(ProjectError::InvalidScope)),
         "a session's own goes with its session"
     );
     let project = world
@@ -3077,10 +3069,8 @@ async fn deleting_a_project_deletes_its_sessions_and_what_lies_in_it_as_far_as_t
     let stores = world.kernel.entity_stores();
     stores.component_bundles.create(&World::system(), &mut bobs).await.unwrap();
 
-    let refused = procedures
-        .run(project::Delete::new(&alice, project.id))
-        .await
-        .expect_err("bob's bundle is left");
+    let refused =
+        world.kernel.delete_project(&alice, project.id).await.expect_err("bob's bundle is left");
     assert!(
         matches!(
             &refused,
@@ -3118,10 +3108,8 @@ async fn deleting_a_project_deletes_its_sessions_and_what_lies_in_it_as_far_as_t
         .move_session(&bob, his.id(), Some(project.id))
         .await
         .expect("a member puts his session into it");
-    let refused = procedures
-        .run(project::Delete::new(&alice, project.id))
-        .await
-        .expect_err("bob's session is left");
+    let refused =
+        world.kernel.delete_project(&alice, project.id).await.expect_err("bob's session is left");
     assert!(
         matches!(
             &refused,
@@ -3133,7 +3121,7 @@ async fn deleting_a_project_deletes_its_sessions_and_what_lies_in_it_as_far_as_t
     world.kernel.restore_session(&alice, session.id()).await.expect("hers restored by hand");
     world.kernel.move_session(&bob, his.id(), None).await.expect("bob takes his out");
     assert!(
-        procedures.run(project::Delete::new(&alice, project.id)).await.unwrap(),
+        world.kernel.delete_project(&alice, project.id).await.unwrap(),
         "nothing of anybody else's is left"
     );
     assert!(
@@ -3158,17 +3146,14 @@ async fn deleting_a_project_deletes_its_sessions_and_what_lies_in_it_as_far_as_t
         stores.projects.get(&World::system(), own).await.is_err(),
         "with the session's own project"
     );
-    procedures.run(project::Restore::new(&alice, project.id)).await.expect("restored");
+    world.kernel.restore_project(&alice, project.id).await.expect("restored");
     assert!(stores.sessions.get(&World::system(), session.id()).await.is_ok(), "with its session");
     assert!(
         stores.projects.get(&World::system(), own).await.is_ok(),
         "and the session's own project"
     );
-    assert!(procedures.run(project::Delete::new(&alice, project.id)).await.unwrap());
-    assert!(
-        procedures.run(project::Purge::new(&World::system(), project.id)).await.unwrap(),
-        "purged"
-    );
+    assert!(world.kernel.delete_project(&alice, project.id).await.unwrap());
+    assert!(world.kernel.purge_project(&World::system(), project.id).await.unwrap(), "purged");
     assert!(
         stores.sessions.get_deleted(&World::system(), session.id()).await.is_err(),
         "with its session"
@@ -3808,7 +3793,6 @@ async fn a_session_another_process_holds_is_told_of_only_to_who_sees_it() {
 #[tokio::test]
 async fn purging_a_project_is_not_its_owners() {
     let world = World::new().await;
-    let procedures = world.kernel.procedures();
     let (alice, system) = (World::as_user(world.alice), World::system());
     let stores = world.kernel.entity_stores();
     let session = world.shared_session(&[], &[]).await;
@@ -3819,10 +3803,9 @@ async fn purging_a_project_is_not_its_owners() {
         .await
         .unwrap();
     world.kernel.move_session(&alice, session.id(), Some(project.id)).await.unwrap();
-    procedures.run(project::Delete::new(&alice, project.id)).await.unwrap();
+    world.kernel.delete_project(&alice, project.id).await.unwrap();
 
-    let (refused, asked) =
-        world.asked(procedures.run(project::Purge::new(&alice, project.id))).await;
+    let (refused, asked) = world.asked(world.kernel.purge_project(&alice, project.id)).await;
     assert!(refused.is_err());
     assert_eq!(
         asked.permissions(),

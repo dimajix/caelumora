@@ -653,7 +653,11 @@ the helpers that put what the system starts from into the store - is `caelumora_
 public behind the feature `test-support` (issue 323). It runs no agent; the actions of agents are
 tested in the same world with the agents' library and the models of a test
 (`caelumora_agents::testing::world`, issue 370). A plugin's actions are tested in the plugin, in the
-same world, taken as a dev-dependency with that feature, and follow the same rule.
+same world, taken as a dev-dependency with that feature, and follow the same rule. What a procedure
+carries out, the suites and the plugins' tests call through the kernel's, the session's and the
+channel's methods for tests in the `testing` modules (`Kernel::delete_session`,
+`Kernel::delete_project`), so that an operation carried out another way changes the tests in one
+place.
 
 ### Filters
 
