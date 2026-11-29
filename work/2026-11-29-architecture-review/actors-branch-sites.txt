@@ -1,0 +1,196 @@
+caelumora-domain/src/privacy.rs:59: Participant::User(user) => Some(*user),
+caelumora-domain/src/group.rs:301: if self.members.iter().any(|m| !matches!(m, ActorId::User(_) | ActorId::Agent(_))) {
+caelumora-domain/src/group.rs:322: if self.members.iter().any(|m| matches!(m, ActorId::Agent(_))) =>
+caelumora-domain/src/group.rs:327: _ if !matches!(owner, ActorId::User(_)) => Err("a team belongs to a user".to_string()),
+caelumora-domain/src/group.rs:328: _ if self.members.iter().any(|m| matches!(m, ActorId::Agent(_))) => {
+caelumora-domain/src/group.rs:332: Scope::UserScope { user_id } if ActorId::User(*user_id) == owner => Ok(()),
+caelumora-domain/src/turn.rs:244: let ActorId::Agent(agent) = self.work.event_context.sender_id else { return Vec::new() };
+caelumora-domain/src/turn.rs:271: let ActorId::Agent(agent) = self.work.event_context.sender_id else { return Vec::new() };
+caelumora-domain/src/template.rs:455: ParticipantTemplate::User { name } => name,
+caelumora-domain/src/template.rs:456: ParticipantTemplate::Agent { name, .. } => name.as_str(),
+caelumora-domain/src/template.rs:471: ParticipantTemplate::User { name } if name == OWNER => {
+caelumora-domain/src/template.rs:474: ParticipantTemplate::User { name } => Err(TemplateError::UnboundUser(name.clone())),
+caelumora-domain/src/template.rs:475: ParticipantTemplate::Agent { name, scope, personality } => {
+caelumora-domain/src/message.rs:32: MessageRole::User => "User",
+caelumora-domain/src/message.rs:191: self.addressees.iter().any(|addressed| matches!(addressed, ActorId::User(_)))
+caelumora-domain/src/message.rs:349: matches!(self.role, MessageRole::User | MessageRole::Assistant)
+caelumora-domain/src/actor/mod.rs:50: ActorId::None => FieldValue::from("None"),
+caelumora-domain/src/actor/mod.rs:51: ActorId::User(id) => FieldValue::tagged("User", id),
+caelumora-domain/src/actor/mod.rs:52: ActorId::Agent(id) => FieldValue::tagged("Agent", id),
+caelumora-domain/src/actor/mod.rs:53: ActorId::Approver(id) => FieldValue::tagged("Approver", id),
+caelumora-domain/src/actor/mod.rs:54: ActorId::Delegate(id) => FieldValue::tagged("Delegate", id),
+caelumora-domain/src/actor/mod.rs:55: ActorId::System => FieldValue::from("System"),
+caelumora-domain/src/actor/mod.rs:83: ActorId::Approver(_) => Some(Self::APPROVER_NAME),
+caelumora-domain/src/actor/mod.rs:84: ActorId::Delegate(_) => Some(Self::DELEGATE_NAME),
+caelumora-domain/src/actor/mod.rs:85: ActorId::System => Some("system"),
+caelumora-domain/src/actor/mod.rs:86: ActorId::None => Some("unknown"),
+caelumora-domain/src/actor/mod.rs:87: ActorId::User(_) | ActorId::Agent(_) => None,
+caelumora-domain/src/actor/mod.rs:95: ActorId::None => Uuid::nil(),
+caelumora-domain/src/actor/mod.rs:96: ActorId::User(id) => id.0,
+caelumora-domain/src/actor/mod.rs:97: ActorId::Agent(id) => id.0,
+caelumora-domain/src/actor/mod.rs:98: ActorId::Approver(id) => id.0,
+caelumora-domain/src/actor/mod.rs:99: ActorId::Delegate(id) => id.0,
+caelumora-domain/src/actor/mod.rs:100: ActorId::System => Uuid::nil(),
+caelumora-domain/src/actor/mod.rs:106: ActorId::Agent(id) => Some(*id),
+caelumora-domain/src/actor/mod.rs:113: ActorId::User(id) => Some(*id),
+caelumora-domain/src/actor/mod.rs:137: matches!(self.id, ActorId::User(_) | ActorId::Agent(_))
+caelumora-domain/src/actor/mod.rs:145: matches!(self.id, ActorId::User(_))
+caelumora-domain/src/actor/envelope.rs:560: ActorEvent::CommandStarted { to, .. } => Recipients::users(Some(vec![*to])),
+caelumora-domain/src/actor/envelope.rs:563: if sender.as_user_id().is_some() =>
+caelumora-domain/src/agent/mod.rs:148: if self.security_attributes.owner_id == ActorId::System {
+caelumora-domain/src/agent/personality.rs:38: pub fn can_retry(self) -> bool {
+caelumora-domain/src/agent/personality.rs:98: Self::Users => matches!(sender, ActorId::User(_)),
+caelumora-domain/src/agent/personality.rs:267: (None, PersonalityKind::External) => Some(&[]),
+caelumora-domain/src/agent/personality.rs:268: (None, PersonalityKind::Internal) => None,
+caelumora-domain/src/channel/participant.rs:33: Participant::User(id) => ActorId::User(*id),
+caelumora-domain/src/channel/participant.rs:34: Participant::Agent(id) => ActorId::Agent(*id),
+caelumora-domain/src/channel/participant.rs:42: ActorId::User(id) => Some(Participant::User(id)),
+caelumora-domain/src/channel/participant.rs:43: ActorId::Agent(id) => Some(Participant::Agent(id)),
+caelumora-domain/src/channel/participant.rs:66: InternalActor::Approver(approver) => ActorId::Approver(approver.id),
+caelumora-domain/src/channel/mod.rs:315: Participant::Agent(agent) => Some(*agent),
+caelumora-domain/src/channel/mod.rs:316: Participant::User(_) => None,
+caelumora-domain/src/channel/mod.rs:372: pub fn is_internal(&self, actor: ActorId) -> bool {
+caelumora-domain/src/channel/mod.rs:373: matches!(actor, ActorId::Delegate(_))
+caelumora-domain/src/context/profile.rs:406: sender != agent && matches!(sender, ActorId::User(_) | ActorId::Agent(_))
+caelumora-domain/src/context/resolver.rs:477: if message.role != MessageRole::User || message.tool_calls.is_empty() {
+caelumora-domain/src/context/resolver.rs:552: by_system => *by == ActorId::System,
+caelumora-domain/src/history/entry.rs:643: vec![*to].into_iter().filter(|to| matches!(to, ActorId::User(_))).collect(),
+caelumora-domain/src/history/entry.rs:684: .filter(|named| matches!(named, ActorId::Agent(_)))
+caelumora-domain/src/history/entry.rs:688: HistoryEntry::ApprovalRequested { by: ActorId::Approver(_), to: Some(to), .. } => {
+caelumora-domain/src/history/entry.rs:690: vec![*to].into_iter().filter(|to| matches!(to, ActorId::User(_))).collect(),
+caelumora-domain/src/history/entry.rs:695: ActorId::Agent(_) => Recipients::APPROVERS,
+caelumora-domain/src/history/entry.rs:696: ActorId::Approver(_) => Recipients::participants(false),
+caelumora-domain/src/history/entry.rs:699: HistoryEntry::ApprovalAnswered { by: ActorId::User(_), .. } => Recipients::APPROVERS,
+caelumora-domain/src/history/entry.rs:702: ActorId::Approver(_) => Recipients {
+caelumora-domain/src/history/entry.rs:708: HistoryEntry::QuestionRequested { by: ActorId::Agent(_), request, .. } => {
+caelumora-domain/src/history/entry.rs:711: HistoryEntry::QuestionClosed { by: ActorId::Agent(_), shown_to, .. } => {
+caelumora-domain/src/history/entry.rs:952: | HistoryEntry::ResponseRequested { .. } => ActorId::System,
+caelumora-domain/src/history/entry.rs:956: | HistoryEntry::Fitted { .. } => ActorId::None,
+caelumora-domain/src/history/filter.rs:85: HistoryField::ToUsers => &["recipients", "users"],
+caelumora-domain/src/history/filter.rs:86: HistoryField::ToAgents => &["recipients", "agents"],
+caelumora-domain/src/history/filter.rs:233: ActorId::User(_) => while_taking_part(HistoryField::ToUsers, &positions),
+caelumora-domain/src/history/filter.rs:234: ActorId::Agent(_) => while_taking_part(HistoryField::ToAgents, &in_its_thread),
+caelumora-domain/src/history/filter.rs:235: ActorId::Approver(_) => Filter::eq(HistoryField::ToApprovers, true),
+caelumora-domain/src/history/filter.rs:238: ActorId::Delegate(thread) => Filter::all_of([
+caelumora-domain/src/history/filter.rs:242: ActorId::System | ActorId::None => Filter::nothing(),
+caelumora-domain/src/history/recorded.rs:106: shown_to.into_iter().filter(|actor| matches!(actor, ActorId::User(_))).collect(),
+caelumora-domain/src/history/recorded.rs:129: ActorId::User(_) => self.users,
+caelumora-domain/src/history/recorded.rs:130: ActorId::Agent(_) => self.agents,
+caelumora-domain/src/history/recorded.rs:131: ActorId::Approver(_) => self.approvers,
+caelumora-domain/src/history/recorded.rs:132: ActorId::Delegate(_) | ActorId::System | ActorId::None => false,
+caelumora-domain/src/history/recorded.rs:151: ActorId::Agent(_) => attended.iter().any(|at| at.holds(seq, happened_in)),
+caelumora-domain/src/history/recorded.rs:160: || (self.approvers && matches!(actor, ActorId::Approver(_)))
+caelumora-domain/src/history/recorded.rs:244: matches!(self.sender, ActorId::Agent(agent) if contexts.contains(&agent))
+caelumora-domain/src/security/attributes.rs:79: if !matches!(self.owner_id, ActorId::User(_) | ActorId::Agent(_) | ActorId::System) {
+caelumora-domain/src/security/attributes.rs:87: if !matches!(actor, ActorId::User(_)) {
+caelumora-kernel/src/event.rs:56: Participant::Agent(id) => Self::Agent(*id),
+caelumora-kernel/src/event.rs:57: Participant::User(id) => Self::User(*id),
+caelumora-kernel/src/template.rs:60: ParticipantRequest::User(id) => {
+caelumora-kernel/src/template.rs:66: ParticipantRequest::Agent { name: agent_name, personality } => {
+caelumora-kernel/src/actor/approval.rs:129: let Participant::User(user) = participant else { continue };
+caelumora-kernel/src/actor/approval.rs:149: ActorId::User(_) => self.ask_newcomer(participant, output).await,
+caelumora-kernel/src/actor/approval.rs:159: if let ActorId::Agent(agent) = participant {
+caelumora-kernel/src/actor/approval.rs:310: if sender != ActorId::Agent(p.agent_id) {
+caelumora-kernel/src/actor/user.rs:679: if request.explicit || !matches!(envelope.context.sender_id, ActorId::Approver(_)) {
+caelumora-kernel/src/actor/user.rs:894: let answered = matches!(event.context.sender_id, ActorId::Approver(_))
+caelumora-kernel/src/channel/resolved.rs:64: Participant::User(id) => {
+caelumora-kernel/src/channel/resolved.rs:71: Participant::Agent(id) => {
+caelumora-kernel/src/channel/resolved.rs:113: InternalActor::Approver(approver) => ResolvedKind::Approver(approver.clone()),
+caelumora-kernel/src/channel/resolved.rs:142: ResolvedKind::User(user) => ActorId::User(user.id()),
+caelumora-kernel/src/channel/resolved.rs:143: ResolvedKind::Agent(agent, _) => ActorId::Agent(agent.id()),
+caelumora-kernel/src/channel/resolved.rs:144: ResolvedKind::Approver(approver) => ActorId::Approver(approver.id),
+caelumora-kernel/src/channel/resolved.rs:145: ResolvedKind::Delegate(thread) => ActorId::Delegate(*thread),
+caelumora-kernel/src/channel/resolved.rs:157: ResolvedKind::User(user) => Some(user.security_context(session, channel)),
+caelumora-kernel/src/channel/resolved.rs:158: ResolvedKind::Agent(agent, personality) => {
+caelumora-kernel/src/channel/resolved.rs:161: ResolvedKind::Approver(_) | ResolvedKind::Delegate(_) => None,
+caelumora-kernel/src/channel/resolved.rs:172: ResolvedKind::User(user) => user.security_context(channel.session_id, channel.id),
+caelumora-kernel/src/channel/resolved.rs:173: ResolvedKind::Agent(agent, personality) => agent.security_context(
+caelumora-kernel/src/channel/resolved.rs:178: ResolvedKind::Approver(approver) => SecurityContext::of_approver(approver, channel),
+caelumora-kernel/src/channel/resolved.rs:179: ResolvedKind::Delegate(thread) => SecurityContext::of_delegate(*thread, channel),
+caelumora-kernel/src/channel/spec.rs:35: for agent in self.founders.iter().filter_map(|founder| founder.as_agent_id()) {
+caelumora-kernel/src/channel/participants.rs:91: matches!(p, Participant::Agent(id) if only.is_none_or(|only| only.contains(id)))
+caelumora-kernel/src/channel/participants.rs:96: let Participant::Agent(id) = participant else { continue };
+caelumora-kernel/src/channel/participants.rs:206: if !running.actor.takes_part_in_several_threads() {
+caelumora-kernel/src/channel/participants.rs:392: .filter(|running| !channel.is_internal(running.actor.id()))
+caelumora-kernel/src/channel/participants.rs:406: self.participants().into_iter().filter(|m| m.id.as_agent_id().is_some()).collect(),
+caelumora-kernel/src/channel/participants.rs:420: for participant in self.participants().into_iter().filter(|m| m.id.as_agent_id().is_some())
+caelumora-kernel/src/channel/participants.rs:482: .filter(|id| matches!(id, ActorId::User(_)))
+caelumora-kernel/src/channel/participants.rs:500: .filter(|running| !channel.is_internal(running.actor.id()))
+caelumora-kernel/src/channel/participation.rs:40: (ResolvedKind::Agent(_, personality), Some(context)) => {
+caelumora-kernel/src/channel/participation.rs:205: let ResolvedKind::Agent(agent, _) = resolved.kind() else { return Ok(()) };
+caelumora-kernel/src/channel/delegation.rs:65: if !matches!(recipient, ActorId::Agent(_)) || !self.runs_in(recipient, thread) {
+caelumora-kernel/src/channel/mod.rs:735: .filter(|id| !channel.is_internal(*id))
+caelumora-kernel/src/channel/mod.rs:804: ResolvedKind::User(user) => Box::new(UserActor::new(user, participant_runtime).await?),
+caelumora-kernel/src/channel/mod.rs:805: ResolvedKind::Agent(agent, personality) => {
+caelumora-kernel/src/channel/mod.rs:808: ResolvedKind::Approver(approver) => {
+caelumora-kernel/src/channel/mod.rs:811: ResolvedKind::Delegate(thread) => Box::new(self.build_delegate(thread).await?),
+caelumora-kernel/src/channel/run.rs:421: if !drawn.actor.takes_part_in_several_threads()
+caelumora-kernel/src/channel/run.rs:681: let ActorId::Agent(agent) = sender else { return HashSet::new() };
+caelumora-kernel/src/channel/run.rs:691: for user in self.participant_ids().into_iter().filter(|id| matches!(id, ActorId::User(_))) {
+caelumora-kernel/src/channel/run.rs:1027: (sender.as_user_id().is_some() && decision.by == sender)
+caelumora-kernel/src/channel/run.rs:1034: matches!(event.context.sender_id, ActorId::Approver(_))
+caelumora-kernel/src/channel/run.rs:1055: (event.context.sender_id.as_user_id().is_some()
+caelumora-kernel/src/channel/run.rs:1116: let ActorId::Delegate(delegated) = event.context.sender_id else {
+caelumora-kernel/src/channel/run.rs:1546: ActorId::User(_) => {
+caelumora-kernel/src/channel/run.rs:1549: ActorId::Agent(agent) => Some(agent),
+caelumora-kernel/src/channel/threads.rs:79: let person @ ActorId::User(_) = context.caller_id else { return Ok(()) };
+caelumora-kernel/src/channel/threads.rs:294: if matches!(context.caller_id, ActorId::User(_)) && origin.thread != ThreadId::line(id) {
+caelumora-kernel/src/command/agent/usage.rs:65: participants.retain(|p| p.id().as_agent_id().is_some());
+caelumora-kernel/src/command/channel/leave.rs:62: participants.retain(|p| p.id().as_agent_id().is_some() && p.may_leave());
+caelumora-kernel/src/command/participant/list.rs:53: ActorId::User(_) => "user".to_string(),
+caelumora-kernel/src/command/participant/list.rs:54: ActorId::Agent(_) => {
+caelumora-kernel/src/command/participant/list.rs:61: ActorId::Approver(_) | ActorId::Delegate(_) | ActorId::System | ActorId::None => {
+caelumora-kernel/src/command/participant/add.rs:85: ActorId::User(_) => format!("the user {}", candidate.name),
+caelumora-kernel/src/controller/workspace.rs:253: let agent = matches!(ctx.caller_id, ActorId::Agent(_));
+caelumora-kernel/src/controller/channel.rs:262: if let Some(event) = self.joined_or_left_event(ActorId::Agent(agent), !resting) {
+caelumora-kernel/src/controller/channel.rs:304: ActorId::Agent(_) | ActorId::User(_) => {
+caelumora-kernel/src/controller/manager.rs:281: ActorId::User(id) => self.user_controller(id).await.optional()?,
+caelumora-kernel/src/controller/manager.rs:299: ActorId::User(id) => Ok(self.user_controller(id).await?.username()),
+caelumora-kernel/src/controller/manager.rs:300: ActorId::Agent(id) => Ok(self.agent_controller(id).await?.name()),
+caelumora-kernel/src/group/manager.rs:67: let ActorId::User(owner) = ctx.principal_id else { return Err(GroupError::OwnerNotAUser) };
+caelumora-kernel/src/kernel/agent.rs:153: ResolvedKind::Agent(agent, personality) => {
+caelumora-kernel/src/kernel/agent.rs:156: ResolvedKind::User(_) | ResolvedKind::Approver(_) | ResolvedKind::Delegate(_) => {
+caelumora-kernel/src/moderator/user_driven_policy.rs:32: ActorId::User(_) => candidates.into_iter().map(|candidate| candidate.id).collect(),
+caelumora-kernel/src/moderator/policy_moderator.rs:282: ActorId::Agent(_) => event.context.agent_hops + 1,
+caelumora-kernel/src/moderator/policy_moderator.rs:462: ActorId::User(_) => {
+caelumora-kernel/src/moderator/policy_moderator.rs:466: ActorId::Approver(_) | ActorId::Delegate(_) => {
+caelumora-kernel/src/moderator/policy_moderator.rs:469: ActorId::Agent(_) => {
+caelumora-kernel/src/moderator/policy_moderator.rs:472: ActorId::None | ActorId::System => warn!("Actor {} takes no part in routing", id),
+caelumora-kernel/src/project/manager.rs:65: let ActorId::User(owner) = ctx.principal_id else {
+caelumora-kernel/src/testing/mod.rs:136: ActorId::System => "system".to_string(),
+caelumora-kernel/src/testing/mod.rs:164: (principal, caller) if caller == principal || caller == ActorId::None => {
+caelumora-kernel/src/view/group.rs:54: ActorId::User(user) => self
+caelumora-kernel/src/view/group.rs:64: ActorId::Agent(agent) => self
+caelumora-kernel/src/view/participant.rs:98: Participant::User(id) => {
+caelumora-kernel/src/view/participant.rs:113: Participant::Agent(id) => match views.agent_of(*id).await {
+caelumora-kernel/src/view/session.rs:310: let Some(id) = participant.actor_id().as_agent_id() else { continue };
+caelumora-kernel/src/view/mod.rs:637: let everyone = matches!(principal, ActorId::User(_)).then_some(Subject::Everyone);
+caelumora-kernel/src/view/mod.rs:653: Subject::Actor(ActorId::User(user)) => (
+caelumora-kernel/src/view/mod.rs:866: Scope::UserScope { user_id } => self.name_of(ActorId::User(*user_id)).await,
+caelumora-kernel/src/view/mod.rs:886: ActorId::User(id) => {
+caelumora-kernel/src/view/mod.rs:890: ActorId::Agent(id) => match self.agent_of(id).await {
+caelumora-kernel/src/view/channel.rs:210: let viewer @ ActorId::User(_) = self.views().context().caller_id else { return Ok(None) };
+caelumora-kernel/src/view/channel.rs:302: let ActorId::Agent(agent) = actor else { return Err(not_found()) };
+caelumora-kernel/src/view/channel.rs:313: Participant::Agent(id) => self.views().agent_of(*id).await.is_some(),
+caelumora-kernel/src/view/channel.rs:322: Participant::Agent(id) => self.views().agent_removal(*id).await,
+caelumora-kernel/src/view/channel.rs:497: if !matches!(self.reader(), ActorId::User(_)) {
+caelumora-kernel/src/view/channel.rs:556: .any(|p| matches!(p, Participant::User(_)) && p.actor_id() == viewer);
+caelumora-kernel/src/view/channel.rs:633: let ActorId::User(user) = self.reader() else { return None };
+caelumora-kernel/src/view/channel.rs:655: let viewer @ ActorId::User(user) = self.reader() else { return Ok(None) };
+caelumora-kernel/src/view/channel.rs:894: Ok(Some(personality)) if personality.kind.can_retry() => {
+caelumora-kernel/src/view/context.rs:75: let ActorId::Agent(agent) = actor else { panic!("{actor} is no agent") };
+caelumora-kernel/src/workspace/reaper.rs:180: Participant::User(user) => match self
+caelumora-kernel/src/workspace/reaper.rs:191: Participant::Agent(agent) => {
+caelumora-kernel/src/workspace/manager.rs:98: let ActorId::User(owner) = ctx.principal_id else {
+caelumora-kernel/src/procedure/participant.rs:561: Participant::User(id) => drop(stores.users.get(context, id).await?),
+caelumora-kernel/src/procedure/participant.rs:562: Participant::Agent(id) => drop(stores.agents.get(context, id).await?),
+caelumora-kernel/src/procedure/participant.rs:1135: Followed::Agent(_) => sessions.running_ids(),
+caelumora-kernel/src/procedure/participant.rs:1141: Followed::Agent(agent) => HashSet::from([agent]),
+caelumora-kernel/src/procedure/participant.rs:1147: Participant::Agent(agent) => Some(*agent),
+caelumora-kernel/src/procedure/participant.rs:1148: Participant::User(_) => None,
+caelumora-api/src/actor.rs:112: fn takes_part_in_several_threads(&self) -> bool {
+caelumora-store/src/suite.rs:448: .list(&ctx, &Query::filtered(Filter::with_participant(ActorId::Agent(agent))))
+caelumora-security/src/privacy.rs:50: matches!(source.owner, ActorId::User(_)) && source.owner == reader.owner
+caelumora-security/src/ownership.rs:170: everyone: actors.iter().any(|actor| matches!(actor, ActorId::User(_))),
+caelumora-security/src/ownership.rs:185: if *actor != ActorId::None && !named.contains(actor) {
+caelumora-security/src/ownership.rs:247: author == context.caller_id && author != ActorId::None
