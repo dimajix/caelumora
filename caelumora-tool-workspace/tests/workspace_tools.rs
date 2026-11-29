@@ -187,6 +187,7 @@ async fn an_agent_is_offered_the_workspace_tools_its_list_lets_it_call_in_its_ch
             .expect("the call is answered")
         })
         .await;
+    let asked = asked.lines();
     let (status, content) = answered;
     assert_eq!(
         status,

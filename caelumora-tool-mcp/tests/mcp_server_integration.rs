@@ -451,6 +451,7 @@ async fn the_tools_are_discovered_in_the_name_of_whoever_acts() {
     let helper = world.agent("helper", world.alice, &working).await;
 
     let (session, asked) = world.asked(world.shared_session(&[helper], &[])).await;
+    let asked = asked.lines();
     let used: Vec<&String> = asked.iter().filter(|line| line.contains("UseSecret")).collect();
     assert_eq!(
         used,
@@ -469,6 +470,7 @@ async fn the_tools_are_discovered_in_the_name_of_whoever_acts() {
             asked_for(&world, "alice as helper, asked by bob: UseSecret(system's) yes").await;
         })
         .await;
+    let asked = asked.lines();
     let used: Vec<&String> = asked.iter().filter(|line| line.contains("UseSecret")).collect();
     assert_eq!(
         used,

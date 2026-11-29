@@ -189,6 +189,7 @@ async fn what_an_agent_notes_is_committed_with_its_turn_and_read_on_the_channels
     let mut events = world.kernel.event_bus().subscribe_all();
 
     let (_, asked) = world.asked(ask_to_note(&world, &session, helper)).await;
+    let asked = asked.lines();
     let notes = stored(&world, helper, main).await;
     let standing = notes.public.current();
     assert_eq!((standing[0].id, standing[0].text.as_str()), (NoteId(1), "bob likes tea"));
@@ -469,6 +470,7 @@ async fn a_change_of_notes_not_the_turns_to_make_is_refused_as_it_is_committed()
     commit(text(2)).await.expect("a number reserved and never given");
     let (allowed, asked) =
         world.asked(async { writer.may_reclassify(&Classification::PUBLIC).await }).await;
+    let asked = asked.lines();
     assert!(allowed, "the author's to release");
     assert!(asked.iter().any(|line| line.contains("Reclassify")), "asked of the policy: {asked:?}");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
@@ -566,6 +568,7 @@ async fn channel_notes_asks_what_reading_the_channel_asks() {
 
     for line in ["channel notes", "channel notes main"] {
         let (reply, asked) = world.asked(bob.execute_command(None, line)).await;
+        let asked = asked.lines();
         let told = reply.expect("his to read").output.expect("answered to him");
         assert!(told.contains("helper:\n- #1 noted for all"), "/{line}: {told}");
         assert_eq!(
@@ -626,7 +629,7 @@ async fn an_agents_private_notes_are_shown_by_command_to_its_owner_alone() {
         "unknown to him: {refused}"
     );
     assert_eq!(
-        about_agent_commands(&asked),
+        about_agent_commands(&asked.lines()),
         ["bob: ShowAgentCommand(alice's) no"],
         "never granted to him"
     );

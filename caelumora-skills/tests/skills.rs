@@ -821,6 +821,7 @@ async fn an_agent_loads_a_skill_for_its_owner_whoever_asked() {
             shown(&mut his, "CommandExecuted").await
         })
         .await;
+    let asked = asked.lines();
     assert!(
         matches!(
             answer,
@@ -988,6 +989,7 @@ async fn an_agents_skill_belongs_to_its_owner_and_lies_in_the_session() {
             asked_for(&world, "alice as helper, asked by bob: CreateSkill(alice's) yes").await;
         })
         .await;
+    let asked = asked.lines();
     assert!(
         asked.iter().any(|line| line == "alice as helper, asked by bob: CreateSkill(alice's) yes"),
         "{asked:?}"

@@ -109,6 +109,7 @@ async fn what_an_agent_remembers_is_committed_in_its_owners_name_where_it_reads(
     let (session, helper) = with_a_rememberer(&world).await;
 
     let (_, asked) = world.asked(ask_to_remember(&world, &session, helper)).await;
+    let asked = asked.lines();
     let remembered = remembered(&world, helper).await;
     assert_eq!(
         (remembered[0].text.as_str(), remembered[0].origin.channel),
@@ -145,7 +146,7 @@ async fn an_agents_memory_is_shown_by_command_to_its_owner_alone() {
         "unknown to him: {refused}"
     );
     assert_eq!(
-        about_agent_commands(&asked),
+        about_agent_commands(&asked.lines()),
         ["bob: ShowAgentCommand(alice's) no"],
         "never granted to him"
     );
@@ -158,6 +159,7 @@ async fn an_agents_memory_is_shown_by_command_to_its_owner_alone() {
             shown(&mut hers, "CommandExecuted").await
         })
         .await;
+    let asked = asked.lines();
     assert!(
         matches!(
             answer,
@@ -238,6 +240,7 @@ async fn reclassifying_an_entry_asks_the_memorys_owner_as_the_tool_asks_and_as_i
             runtime.commit_staged(bob, classification, &staged, kind, after).await.expect("done");
         })
         .await;
+    let asked = asked.lines();
     let reclassifying = [
         "alice as helper, asked by bob: GetSession(alice's) yes",
         "alice as helper, asked by bob: GetMemory(alice's) yes",

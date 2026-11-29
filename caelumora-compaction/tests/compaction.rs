@@ -239,7 +239,7 @@ async fn only_an_agents_owner_compacts_its_context() {
         "unknown to him: {refused}"
     );
     assert!(
-        about_agent_commands(&asked).iter().all(|line| line.ends_with(" no")),
+        about_agent_commands(&asked.lines()).iter().all(|line| line.ends_with(" no")),
         "never granted to him: {asked:?}"
     );
 

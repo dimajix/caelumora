@@ -60,7 +60,7 @@ use caelumora_kernel::procedure::project;
 use caelumora_kernel::project::ProjectSpec;
 use caelumora_kernel::scoped::ScopeNotEmpty;
 use caelumora_kernel::session::{ChannelSpec, SessionError, SessionLoop};
-use caelumora_kernel::testing::{quiet, TestKernel, World, STAFF};
+use caelumora_kernel::testing::{lines, quiet, TestKernel, World, STAFF};
 use caelumora_kernel::user_provider::accept_any::AcceptAnyUserProvider;
 use caelumora_kernel::user_provider::UserManager;
 use caelumora_kernel::view::Viewer;
@@ -100,10 +100,6 @@ fn manager(world: &World) -> Arc<ArtifactManager> {
 /// The store of artifacts of `world`, as the plugin has it.
 fn store(world: &World) -> Arc<dyn EntityStore<Artifact>> {
     world.entity_store::<Artifact>()
-}
-
-fn checks(lines: &[&str]) -> Vec<String> {
-    lines.iter().map(|line| line.to_string()).collect()
 }
 
 fn file(text: &'static str) -> ByteStream {
@@ -174,8 +170,8 @@ async fn a_file_is_published_as_versions_of_an_artifact_kept_apart_from_the_work
         .await;
     let first = first.unwrap();
     assert_eq!(
-        asked,
-        checks(&[
+        asked.lines(),
+        lines(&[
             // The session read for its project.
             "alice as helper: GetSession(alice's) yes",
             // The workspace's reader handed out (issue 516): the session reached, and the
@@ -863,6 +859,7 @@ async fn an_artifact_is_published_in_a_channel_for_its_publisher_and_read_by_who
     let (published, asked) = world
         .asked(publish(&world, &alice, session_id, main, &at, "report.csv", Some("The figures")))
         .await;
+    let asked = asked.lines();
     let (artifact, first) = published.expect("published");
     let own = session.session().project;
     assert_eq!(
@@ -885,6 +882,7 @@ async fn an_artifact_is_published_in_a_channel_for_its_publisher_and_read_by_who
     terminal.write(&at, file("a,b\n1,2")).await.unwrap();
     let (published, asked) =
         world.asked(publish(&world, &alice, session_id, main, &at, "report.csv", None)).await;
+    let asked = asked.lines();
     assert_eq!(published.expect("a second version").1, 2);
     assert!(
         asked.contains(&"alice: WriteArtifact(alice's) yes".to_string()),
@@ -911,6 +909,7 @@ async fn an_artifact_is_published_in_a_channel_for_its_publisher_and_read_by_who
         "nobody else, who learns nothing"
     );
     let (found, asked) = world.asked(store(&world).get(&bob, artifact.id)).await;
+    let asked = asked.lines();
     assert!(found.is_ok(), "the store finds it in his name, by its list, which publishing gave the channel's members (issue 316)");
     assert_eq!(
         asked.first().map(String::as_str),
@@ -1038,10 +1037,11 @@ async fn an_artifact_goes_with_its_session_only_as_far_as_whoever_deletes_it_may
         refused.to_string().contains("1 artifact") && !refused.to_string().contains("his.csv"),
         "what is left, by kind, not by name: {refused}"
     );
+    let asked = asked.lines();
     let (session_checks, artifact_checks) = asked.split_at(4.min(asked.len()));
     assert_eq!(
         session_checks,
-        checks(&[
+        lines(&[
             "alice: GetSession(alice's) yes",
             "alice: DeleteSession(alice's) yes",
             "alice: GetSession(alice's) yes",
@@ -1053,12 +1053,12 @@ async fn an_artifact_goes_with_its_session_only_as_far_as_whoever_deletes_it_may
     // read, her clearance for it (issue 322), and deleted - bob's read by
     // the list of its version published in the channel, which she reads
     // (issue 316), but not hers to delete.
-    let his_checks = checks(&[
+    let his_checks = lines(&[
         "alice: GetArtifact(bob's) yes",
         "alice: Cleared(alice) yes",
         "alice: DeleteArtifact(bob's) no",
     ]);
-    let her_checks = checks(&[
+    let her_checks = lines(&[
         "alice: GetArtifact(alice's) yes",
         "alice: Cleared(alice) yes",
         "alice: DeleteArtifact(alice's) yes",
@@ -1106,6 +1106,7 @@ async fn an_artifact_comes_back_with_its_session_as_far_as_whoever_restores_it_m
         .expect("the system's to delete, all of it"));
 
     let (restored, asked) = world.asked(world.kernel.restore_session(&alice, session_id)).await;
+    let asked = asked.lines();
     restored.expect("restored all the same");
     assert!(
         asked.contains(&"alice: ReadDeletedArtifact(bob's) no".to_string()),
@@ -1474,8 +1475,8 @@ async fn publishing_into_a_project_needs_reading_it() {
         "not into a project she does not read: {refused:?}"
     );
     assert_eq!(
-        asked,
-        checks(&["alice: GetProject(carol's) no"]),
+        asked.lines(),
+        lines(&["alice: GetProject(carol's) no"]),
         "asked in her name, before anything else"
     );
     let refused = manager(&world)

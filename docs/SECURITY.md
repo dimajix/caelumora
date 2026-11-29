@@ -627,7 +627,9 @@ world with the agents' library -, with users of different permissions. Its polic
 question it is asked; each test of an action asserts the questions asked in a user's name, in order,
 for the action's owner, someone taking part and a stranger. The suite is the record, in code, of
 which permissions each action needs; issue [198](../issues/198-security-scenarios.md) says what is
-expected and why.
+expected and why. Whatever a test records is checked for the order, by one function
+(`Checks::assert_in_order`, issue 633): who is refused a permission of their own was asked nothing
+of others on their word before.
 
 **Every new action that acts in someone's name is added to the suite**, with what it asks and what
 it answers to each of them; so is every change to what an existing action asks. A test of the suite

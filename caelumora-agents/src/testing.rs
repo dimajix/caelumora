@@ -215,7 +215,7 @@ pub async fn asked_for_a_call(
         })
         .await;
     world.kernel.stop_session(&alice, session.id()).await.unwrap();
-    asked
+    asked.lines()
 }
 
 /// The runtime of the agent `agent` in a channel of no running session, never attached, with a
