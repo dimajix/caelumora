@@ -455,7 +455,8 @@ personality names is named by its limit too (`SecurityContext::covers_limit`, is
 it is admitted and cleared for nothing the starting agent is not: a check as it is started, not a
 chain of rights - a personality widened later is not followed. Its tools and approvals are its
 personality's; which personalities it may be of, the starting agent's component lists, a bound
-only the agent side checks.
+the agent side checks and the kernel trusts it for, as every component's configuration (see
+[Where permission checks go](#where-permission-checks-go)).
 
 **What this accepts.** An owner who puts an agent into a channel without requiring approval lets
 every participant read through it whatever the agent may read - within the channel's classification,
@@ -585,12 +586,15 @@ actor is handed out of the kernel to nobody - the `Moderator` trait that is hand
 
 **What is linked into the program is trusted by its level** (see
 [ARCHITECTURE.md](ARCHITECTURE.md#principles)): a plugin that brings what is the kernel's as the
-kernel, a library of the agent side for nothing. So the kernel checks every call of the interface it
-gives the agent side in the name of the actor it made it for; a decision a library needs - whether a
-tool call is admitted, whether its tool set may be offered, whether it may recall what it read
-elsewhere - is a call of the kernel, decided by the kernel; and what touches the kernel's
-resources - a secret, the workspace, what is kept - is checked once more where it is touched, in the
-same name.
+kernel, a library of the agent side for its honesty alone. The guarantee has two levels (issue
+[656](../issues/656-a-library-is-promised-to-be-trusted-for-nothing.md)). What the kernel enforces
+where its resources are touched protects against a mistaken library and against its model; what a
+library states and does on its side is trusted, and the library is reviewed as kernel code is. So
+the kernel checks every call of the interface it gives the agent side in the name of the actor
+it made it for; a decision a library needs - whether a tool call is admitted, whether its tool set
+may be offered, whether it may recall what it read elsewhere - is a call of the kernel, decided by
+the kernel; and what touches the kernel's resources - a secret, the workspace, what is kept - is
+checked once more where it is touched, in the same name.
 
 Against a library the kernel ensures two things: that it reads nothing it may not reach through its
 channel and the views, and that nothing it says or keeps in its channel lies above the channel. What
@@ -598,10 +602,23 @@ it names of its channel is checked to be its channel's: an attachment to copy is
 holds it (`ActorRuntime::copy_attachment`); an attachment its model is given along is read only
 from the channel's key space (`ActorRuntime::load_attachments`), and so is what a tool's result
 gave and showed as the channel admits it (issue 549) - what lies there and the agent did not hear,
-it cannot name, since its key holds a random id. The labels of what it writes are its word below
-those bounds - its messages, the content it keeps -, and so is the classification of the place it
-stages for (`ActorRuntime::commit_staged`): that what it writes is classified at least as what it
-has seen is kept by `caelumora-agents`, not checked by the kernel (issue 559).
+it cannot name, since its key holds a random id.
+
+What a library states and does on its side is its word, which the kernel trusts and does not
+check: the labels of what it writes below those bounds - its messages, the content it keeps -, the
+classification of the place it stages for (`ActorRuntime::commit_staged`), the bounds it checks on
+its side - a tool's `requires_approval` and `ToolVisibility`, the personalities a sub-agent may be
+of -, that it asks the kernel whether a tool call is admitted and keeps to the answer
+(`ActorRuntime::admit_tool_call`, `rule_denying`) - a tool whose effect lies outside the system
+runs if the library runs it -, and an agent's transcript. That what it writes is classified at
+least as what it has seen is kept by `caelumora-agents` (`Work::see`). The kernel would have to
+track every turn and read a library's configuration to check these, taking the agents' logic over.
+What the kernel answers when asked - the policy, the rules of the places - holds whatever a
+library's flags say, and the bounds above whatever it states. A library is designed as if it ran in
+a process of its own and reached the kernel through its API alone (see
+[ARCHITECTURE.md](ARCHITECTURE.md#principles)): what a library's own code could do in the
+program's process beside the API is not what the kernel defends against, but what the review of a
+library is for.
 
 ### What enters a channel
 

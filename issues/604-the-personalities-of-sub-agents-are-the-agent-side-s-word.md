@@ -1,6 +1,6 @@
 # 604 — The personalities a sub-agent may be of are the agent side's word
 
-**Status:** open
+**Status:** rejected
 **Type:** feature
 **Priority:** medium
 **Area:** Identity and access management
@@ -53,3 +53,8 @@ the owner could make such an agent by hand, and it is cleared no wider than the 
 
 - **2026-11-25** — Opened from a finding of issue 597: its limits are checked by the writer, but
   the list of personalities stays the tool's alone.
+- **2026-11-29** — Closed as accepted under issue
+  [656](656-a-library-is-promised-to-be-trusted-for-nothing.md), with the maintainer (answer 6 of
+  the architecture review of the core): the list of personalities stays the agent side's word, as
+  every component's configuration is, and the kernel's writer does not read it. SECURITY.md says
+  so where it names the list.

@@ -656,8 +656,8 @@ impl KernelBuilder {
     /// Refuses what a library registered that reaches what is the kernel's (issue 516): a kind or a
     /// single of a facet the kernel builds in its own name - for a channel (`ChannelLoop`) or for
     /// the commands of a session (`CommandExecutor`) -, or a kind that uses a service that is
-    /// neither a library's nor the texts: a library is trusted for nothing, and its components
-    /// reach nothing of the kernel but through the interface they are given.
+    /// neither a library's nor the texts: a library is trusted for its honesty alone, and its
+    /// components reach nothing of the kernel but through the interface they are given.
     ///
     /// # Errors
     /// As `ComponentRegistry::keeps_libraries_to_their_side`.

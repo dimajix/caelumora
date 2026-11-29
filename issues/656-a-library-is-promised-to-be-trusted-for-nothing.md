@@ -1,6 +1,6 @@
 # 656 — A library is said to be trusted for nothing, which an in-process boundary cannot keep
 
-**Status:** open
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Identity and access management
@@ -53,3 +53,10 @@ With the maintainer on 2026-11-29 (answer 6 of the architecture review):
 - **2026-11-29** — Opened from the architecture review of the core
   ([work/2026-11-29-architecture-review.md](../work/2026-11-29-architecture-review.md), T9.5),
   with the maintainer's answer to its question 6.
+- **2026-11-29** — Done. ARCHITECTURE.md states the two levels and the process boundary as a
+  principle of their own (*The kernel enforces, a library is trusted for its honesty*); SECURITY.md
+  (*Where permission checks go*) names what a library's word is and why the kernel does not check
+  it, and where it names the sub-agents' list; PLUGINS.md (*What a library is*) states both for a
+  library. "Trusted for nothing" is gone from the documents and the doc comments, and the doc
+  comment of `ToolDescription` no longer calls approval and visibility the kernel's. 559 and 604
+  are closed as accepted.

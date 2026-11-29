@@ -35,7 +35,7 @@ A plugin brings what is the kernel's - a backend, a kind of entity with its mana
 routes, a component of a channel such as the `ResponderPolicy` of `caelumora-decision` - and is
 trusted as the kernel: it is given what the kernel has, the stores, the policies, the secrets, the
 controllers, the system's context. What runs an agent or brings components for an agent's facets is
-no plugin but a library of the agent side, trusted for nothing (see [What a library
+no plugin but a library of the agent side, trusted for its honesty alone (see [What a library
 is](#what-a-library-is) and [ARCHITECTURE.md](ARCHITECTURE.md#principles)). `caelumora-skills`,
 `caelumora-artifacts`, `caelumora-memory`, `caelumora-notes` and `caelumora-subagents` stand on
 both levels, cut by
@@ -139,9 +139,16 @@ of agent and the built-in components (issue 370) - or brings components for an a
 (issue 525), `caelumora-tool-attachment` (issue 533), `caelumora-tool-web` (issue 544), and the
 library sides of `caelumora-skills`, `caelumora-artifacts`, `caelumora-memory`, `caelumora-notes`
 and `caelumora-subagents` (`SkillsLibrary`, `ArtifactsLibrary`, `MemoryLibrary`, `NotesLibrary`,
-`SubagentsLibrary`). It is linked into the program as a plugin is, but trusted for nothing, and
-links the kernel's API (`caelumora-api`), the domain and other libraries, never the kernel,
-`caelumora-security` or `caelumora-store`: they are dev-dependencies of its tests alone, which build
+`SubagentsLibrary`). It is linked into the program as a plugin is, but trusted for its honesty
+alone: the kernel enforces access to its resources in the name of the library's actors, and what
+the library states - the labels and content of what it writes, the bounds it checks on its side,
+an agent's transcript - is its word, and it is reviewed as kernel code is (see
+[SECURITY.md](SECURITY.md#where-permission-checks-go)). It is designed as if it ran in a process
+of its own and reached the kernel through the API alone; what the API offers a library has to pass
+the test "would this work across a process boundary?" (see
+[ARCHITECTURE.md](ARCHITECTURE.md#principles)). A library links the kernel's API
+(`caelumora-api`), the domain and other libraries, never the kernel, `caelumora-security` or
+`caelumora-store`: they are dev-dependencies of its tests alone, which build
 the kernel's world - for `caelumora-agents` its `testing` too, under `test-support` -, which
 `scripts/library-deps.sh` checks, run by the pre-commit hook. It implements
 `caelumora_api::library::Library` - a name for messages and `register` -, and the programs list it

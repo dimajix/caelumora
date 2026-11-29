@@ -1,10 +1,11 @@
 //! Libraries (issue 516): the crates of the agent side - what runs an agent or brings components
-//! for its facets -, joined to the kernel when it is built, but trusted for nothing. A library
-//! registers with a `LibraryBuilder`, which offers what a library registers and nothing of the
-//! kernel: no store, no policy, no secret, no controller. Its component kinds are marked as a
-//! library's (`LibraryComponents`), and the kernel is not built where one provides a facet the
-//! kernel builds in its own name or uses a service of the kernel but the texts. Which libraries are
-//! in is the program's choice, as which plugins are.
+//! for its facets -, joined to the kernel when it is built, but trusted for its honesty alone
+//! (issue 656): the kernel enforces what concerns its resources, and what a library states is its
+//! word. A library registers with a `LibraryBuilder`, which offers what a library registers and
+//! nothing of the kernel: no store, no policy, no secret, no controller. Its component kinds are
+//! marked as a library's (`LibraryComponents`), and the kernel is not built where one provides a
+//! facet the kernel builds in its own name or uses a service of the kernel but the texts. Which
+//! libraries are in is the program's choice, as which plugins are.
 
 use crate::actor::AgentFactory;
 use crate::component::LibraryComponents;
@@ -16,7 +17,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::sync::Arc;
 
-/// A crate of the agent side, joined to the kernel as a plugin is, trusted for nothing.
+/// A crate of the agent side, joined to the kernel as a plugin is, trusted for its honesty alone.
 pub trait Library: Send + Sync {
     /// Its name, as messages name it.
     fn name(&self) -> &'static str;

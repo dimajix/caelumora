@@ -1,6 +1,6 @@
 # 559 — The labels of what an agent writes are the agent side's word
 
-**Status:** open
+**Status:** done
 **Type:** question
 **Priority:** medium
 **Area:** Identity and access management
@@ -74,3 +74,9 @@ that alone keeps no label from being lowered, since `create_content` takes any.
 - **2026-11-12** — Corrected with the maintainer: the bound by the place holds for what an agent
   says and keeps in its channel, not for what it stages, whose place is built from the
   classification the agent side passes.
+- **2026-11-29** — Closed as accepted under issue
+  [656](656-a-library-is-promised-to-be-trusted-for-nothing.md), with the maintainer (answer 6 of
+  the architecture review of the core): the kernel enforces access to its resources in the actor's
+  name, and a library is trusted for its honesty - the labels of what it writes included - and
+  reviewed as kernel code is. The kernel bounds no label below the place; SECURITY.md says so, and
+  why: it would have to track every turn and take the agents' logic over.

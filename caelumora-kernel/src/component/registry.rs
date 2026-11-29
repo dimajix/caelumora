@@ -39,7 +39,7 @@ pub(super) struct Registration {
 }
 
 /// Who registered a kind or declared a single (issue 521): the kernel, a plugin or a library -
-/// which is trusted for nothing (issue 516) -, or a test.
+/// which is trusted for its honesty alone (issues 516, 656) -, or a test.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Origin {
     Kernel,

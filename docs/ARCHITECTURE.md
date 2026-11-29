@@ -194,7 +194,7 @@ itself - is a **system service**: it runs on the kernel's side, its manager deci
 kernel's policies, its views serve the frontends, and what an agent's work does with its kind it
 offers as extensions, a reader handed out where the work reads and a writer where it acts
 ([PLUGINS.md](PLUGINS.md#what-a-system-service-offers-an-agents-work)). Which plugin is trusted as
-the kernel and which is a library of the agent side, trusted for nothing, is said in
+the kernel and which is a library of the agent side, trusted for its honesty alone, is said in
 [Principles](#principles) and listed in [PLUGINS.md](PLUGINS.md#what-a-plugin-is). Where the kernel
 calls a plugin, the plugin answers in the kernel's error types, not in its own: the kernel decides
 by the types it knows what a person is told of an error.
@@ -607,26 +607,40 @@ The design repeats a few decisions; new code follows them.
     kernel's own, skills, artifacts and memory plugins'. A plugin that brings what is the kernel's -
     a backend, a kind of entity with its manager, views and routes, a component of a channel - is
     trusted as the kernel; what runs an agent or serves its facets is a **library** of the **agent
-    side**, trusted for nothing: `caelumora-agents`, and the crates that bring components for an
-    agent (which crate stands where is listed in [PLUGINS.md](PLUGINS.md#what-a-plugin-is)). A
-    library is not a program: the programs (`caelumora-app`, `caelumora` of `caelumora-tui`) link
-    the kernel, its plugins and the libraries, and choose which are in. A library sees the kernel
-    through the kernel's API alone - an actor its `ActorRuntime`, a component its `ComponentContext`
-    and the `Turn` it is called with -, and the kernel checks every call through it in the name of
-    the actor it gave it to. A library builds no `SecurityContext`, asks no policy and holds no
-    manager, no store and no controller of the kernel: what it needs decided, it asks the kernel to
-    decide. What the kernel cannot enforce it does not pretend to: a tool whose effect lies outside
-    the system runs if the library runs it, and an agent's own record - its transcript - is the
-    agent side's; the kernel's record of a conversation is the channel's history, taken at its door.
-    A library registers with a `LibraryBuilder`, which offers nothing of the kernel, and the kernel
-    is not built where a component kind of a library provides a facet the kernel builds in its own
-    name or uses a service of the kernel but the texts (issue
+    side**, trusted for its honesty alone (below): `caelumora-agents`, and the crates that bring
+    components for an agent (which crate stands where is listed in
+    [PLUGINS.md](PLUGINS.md#what-a-plugin-is)). A library is not a program: the programs
+    (`caelumora-app`, `caelumora` of `caelumora-tui`) link the kernel, its plugins and the
+    libraries, and choose which are in. A library sees the kernel through the kernel's API alone -
+    an actor its `ActorRuntime`, a component its `ComponentContext` and the `Turn` it is called
+    with -, and the kernel checks every call through it in the name of the actor it gave it to. A
+    library builds no `SecurityContext`, asks no policy and holds no manager, no store and no
+    controller of the kernel: what it needs decided, it asks the kernel to decide. A library
+    registers with a `LibraryBuilder`, which offers nothing of the kernel, and the kernel is not
+    built where a component kind of a library provides a facet the kernel builds in its own name or
+    uses a service of the kernel but the texts (issue
     [516](../issues/516-the-runtime-trusts-the-agents-linked-into-it.md)). A library links the API,
     the domain and other libraries, never the kernel, `caelumora-security` or `caelumora-store` -
     `scripts/library-deps.sh` checks its dependencies, run by the pre-commit hook -, so the compiler
     refuses it what decides: a view, a manager, a controller, the runtime of a participant, the
     `KernelBuilder`, a `SecurityContext`, a policy, the `SecretManager`, a store (issue
     [517](../issues/517-the-model-offers-libraries-what-only-the-kernel-may-decide-by.md)).
+*   **The kernel enforces, a library is trusted for its honesty.** The guarantee between the
+    kernel and the agent side has two levels (issue
+    [656](../issues/656-a-library-is-promised-to-be-trusted-for-nothing.md)). The kernel enforces
+    access to its resources in the name of the actor it gave its API to, where they are touched -
+    what the actor reads, what it says and keeps in its channel, the secrets, the workspace -, so
+    that neither a mistaken library nor its model reaches there what its actor may not. Within
+    those bounds, what a library states and does on its side is its word - the labels of what it
+    writes, the bounds it checks, that it asks the kernel what is the kernel's to decide and keeps
+    to the answer, its agents' transcripts -: for that a library is trusted, and reviewed as kernel
+    code is; the kernel takes no rule of the agents' logic over in order to check it. What belongs
+    to which level is listed in [SECURITY.md](SECURITY.md#where-permission-checks-go). The
+    separation is thought of as a **process boundary**: a library is designed as if it ran in a
+    process of its own and reached the kernel through its API alone. That boundary is not built -
+    linked into the program, a library could read the kernel's memory, files and environment,
+    which is why the second level is trust -, but every method of the API has to pass the test
+    "would this work across a process boundary?".
 *   **Refusals do not reveal.** Something the caller may not see is reported exactly like something
     that does not exist, so ids and names cannot be probed.
 *   **Records are not recomputed.** Digests, resolved mentions, whom an entry of a history went to
