@@ -1,0 +1,116 @@
+# 632 — Epic: the architecture of the core
+
+**Status:** open
+**Type:** epic
+**Priority:** medium
+**Area:** Code structure
+**Summary:** Epic for the architecture review of the core of 2026-11-29: the bracket around issues 633–665, which make the core's concepts general - one machinery for entity kinds, one actor contract with capabilities, one model of operations, one record of what happened, one writer of a channel's state - so that a feature stops changing the core in many places, and their recommended order.
+
+## The problem
+
+Half of all commits of the four weeks before the review touched the core, and 107 of the 294 that
+name an issue were refactorings. The architecture review
+([work/2026-11-29-architecture-review.md](../work/2026-11-29-architecture-review.md), with the
+seven reviewers' reports in [its folder](../work/2026-11-29-architecture-review/)) found three
+causes:
+
+- **Facts held in several places.** A new axis - threads (602), the owner's reasoning for the
+  readers of an agent's context (628, 630), a new kind of event (621) - had to visit every holder of
+  the same fact: thread membership in four places, who sees what in method pairs on five types, one
+  happening in four representations.
+- **Missing generics for what every kind has.** The store's bookkeeping, name, description and
+  access list, the lifecycle with what lies in a scope and behind an entity, the views, the access
+  questions, who may own what is made - written per kind. Issue 492 touched 70 files, 498 the same
+  13 lines in 13 kinds.
+- **Tests coupled to the how.** The security suites assert literal transcripts, so a refactoring
+  reads as a change of permissions.
+
+## The frame
+
+Decided with the maintainer on 2026-11-29, by twelve answers recorded in section 12 of the review:
+
+- **Users and agents** differ where one is a person and the other acts with its owner's rights:
+  whoever answers for something is a person (later an organisation, 340); only persons approve and
+  answer questions in person. Everything else is a capability or a policy, keyed as such.
+- **Approval** is needed where someone acts with the rights of one who did not agree; a person's
+  invocation of an agent's operation is a call, approved by being made by one who answers for the
+  agent. Whether a call is a public act is declared by the operation.
+- **The kernel and the library**: the kernel enforces access to its resources in the actor's name;
+  a library is trusted for honesty. The mental model is a process boundary: libraries are designed
+  as if they ran in a process of their own.
+- **State and runtime are cut apart**: a `ChannelStateController` writes a channel's state, the
+  running objects orchestrate actors and reconcile; procedures change stored state and do not start
+  sessions; the lock table holds a session against other processes.
+- **Several instances** (122) are not on the roadmap, but every decision keeps them open: a session
+  runs in exactly one instance; everything else stays in step through stored state and global
+  events.
+- Procedures, views, controllers, components and the crate cut are kept as concepts; the review
+  lists in its Appendix B what was examined and kept.
+
+## Recommended order
+
+Steps without a change of behaviour come before those with one; each issue is reviewed and
+committed step by step.
+
+1. **First, no change of behaviour.**
+   [633](633-the-security-suite-asserts-literal-transcripts.md) (the suites, first, since it makes
+   every later refactoring cheaper to review),
+   [656](656-a-library-is-promised-to-be-trusted-for-nothing.md) (documents),
+   [634](634-names-that-mean-several-things-in-the-core.md),
+   [635](635-backends-registered-twice-replace-without-a-word.md),
+   [636](636-a-procedure-is-defined-as-a-lifecycle-change.md),
+   [637](637-every-kind-carries-the-stores-bookkeeping.md).
+2. **The machinery of entity kinds.**
+   [638](638-attributes-are-changed-by-copies-per-kind.md),
+   [639](639-a-kinds-lifecycle-is-assembled-from-five-pieces.md),
+   [640](640-views-and-access-questions-are-written-per-kind.md),
+   [641](641-who-may-own-what-is-made-is-decided-in-twelve-places.md),
+   [642](642-kernel-acts-are-variants-instead-of-verbs.md).
+3. **Actors and operations.**
+   [643](643-the-actor-trait-is-an-agents-trait.md),
+   [644](644-the-actor-runtime-takes-the-work-at-every-call.md),
+   [645](645-tools-and-commands-are-described-twice.md),
+   [649](649-users-and-agents-differ-without-a-reason.md),
+   [648](648-approvals-and-questions-are-implemented-twice.md),
+   [646](646-a-persons-invocation-of-an-agents-operation-is-a-command-turn.md).
+4. **The record.**
+   [650](650-the-history-records-a-copy-of-the-event.md),
+   [651](651-who-sees-what-is-decided-by-method-pairs.md),
+   [652](652-a-person-is-told-by-the-chat-role.md),
+   [653](653-the-agent-sides-recording-rules-lie-in-the-domain.md),
+   [654](654-a-clearance-is-not-the-flow-rule.md),
+   [655](655-a-person-reads-a-channel-whole-or-not-at-all.md) (its questions first); then
+   [647](647-agents-cannot-invoke-the-kernels-operations.md).
+5. **State and runtime.**
+   [657](657-the-state-store-is-written-per-state-kind.md),
+   [658](658-the-channel-loop-holds-state-and-runtime-at-once.md),
+   [659](659-procedures-start-a-session-to-change-it.md),
+   [660](660-the-moderator-is-a-facet-nobody-can-implement.md),
+   [661](661-delegation-is-followed-twice.md) (its check first).
+6. **Addressing.** The containment address is decided within issue
+   [556](556-what-an-id-lies-in-is-found-by-searching.md) (the review's T8: one typed locator for
+   stable containment, passed beside opaque ids); then
+   [662](662-participation-is-written-per-place.md).
+
+At any time, when the module is changed anyway:
+[663](663-component-registry-and-kinds-small-findings.md),
+[664](664-views-hand-out-running-loops.md),
+[665](665-smaller-findings-of-the-architecture-review.md).
+
+## Recorded decisions this epic reopens
+
+Each is recorded in the issue concerned's History as the step that changes it is decided: 28
+(646, 647), 133 (654), 174 (660), 198 (633), 211 (653), 223 (650), 323 cut 1 (642), 323 cut 3
+and 71 (640), 520 step 1 (663), 557 T2 (664), T3 (661) and "a person branches once" (649), 593
+(636, 658, 659), 594 D2 (649), 628 (651), 65 (657). Issues 559 and 604 are closed as accepted by
+656.
+
+## Done when
+
+- The issues above are done or decided against, and ARCHITECTURE.md describes the core as the
+  review's target picture, as far as it was carried out.
+
+## History
+
+- **2026-11-29** — Opened from the architecture review of the core and the maintainer's answers to
+  its twelve questions, as the bracket around the issues opened from it.
