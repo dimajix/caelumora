@@ -39,7 +39,7 @@ use crate::attachment::AttachmentManager;
 use crate::channel::Participation;
 use crate::command::{ChannelCommand, CommandExecutor};
 use crate::component::BuildContext;
-use crate::component::ComponentRegistry;
+use crate::component::ComponentBuilder;
 use crate::controller::ControllerManager;
 use crate::event::EventBus;
 use crate::group::GroupManager;
@@ -87,7 +87,7 @@ pub struct Kernel {
     secret_manager: Arc<SecretManager>,
     /// The one writer of user records, asked at a login (issue 306).
     user_manager: Arc<UserManager>,
-    component_registry: Arc<ComponentRegistry>,
+    component_builder: Arc<ComponentBuilder>,
     /// The kinds of agent it runs, by which a channel builds an agent's
     /// actor (issue 370).
     agent_kinds: Arc<AgentKinds>,
@@ -162,7 +162,7 @@ impl Kernel {
         // be unique within one of them.
         for config in [&self.commands, &session.components] {
             let container = self
-                .component_registry
+                .component_builder
                 .build(config, CommandExecutor::COMPONENT_FACETS, &context)
                 .await?;
             providers.extend(container.get_all::<dyn CommandProvider<dyn ChannelCommand>>(None)?);
@@ -239,8 +239,10 @@ impl Kernel {
         &self.agent_kinds
     }
 
-    pub fn component_registry(&self) -> &Arc<ComponentRegistry> {
-        &self.component_registry
+    /// What the components of a configuration are built by, with the registry of
+    /// their kinds (`ComponentBuilder::registry`).
+    pub fn component_builder(&self) -> &Arc<ComponentBuilder> {
+        &self.component_builder
     }
 
     pub fn controller_manager(&self) -> &Arc<ControllerManager> {

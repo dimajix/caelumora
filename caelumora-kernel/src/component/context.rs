@@ -41,20 +41,14 @@ mod tests {
     use crate::component::ComponentRegistry;
     use caelumora_api::component::ComponentError;
     use caelumora_api::component::ComponentKind;
-    use caelumora_security::{AccessPolicy, Policies};
-    use caelumora_store::{EntityStores, Persistence};
+    use caelumora_security::AccessPolicy;
     use std::sync::Arc;
     use std::sync::Mutex;
 
     #[tokio::test]
     async fn a_component_gets_every_other_that_provides_what_it_asks_for_in_the_order_of_the_configuration(
     ) {
-        let mut registry = ComponentRegistry::new(
-            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all())
-                .unwrap()
-                .component_bundles,
-            no_secrets(),
-        );
+        let mut registry = ComponentRegistry::default();
         registry
             .register(ComponentKind::new("part").provides::<dyn Named>(), |descriptor, _| {
                 Ok(named(&descriptor.id))
@@ -76,10 +70,10 @@ mod tests {
                 },
             )
             .expect("registered once");
-        let registry = Arc::new(registry);
+        let builder = builder_of(registry);
 
         // Configured before what it collects, which is built for it first.
-        let container = registry
+        let container = builder
             .build(
                 &config(&[("collector", "collector"), ("a", "part"), ("b", "part")]),
                 ASKED,
@@ -107,12 +101,7 @@ mod tests {
     /// `blind` does not.
     #[tokio::test]
     async fn a_component_is_given_the_services_its_kind_uses_alone() {
-        let mut registry = ComponentRegistry::new(
-            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all())
-                .unwrap()
-                .component_bundles,
-            no_secrets(),
-        );
+        let mut registry = ComponentRegistry::default();
         registry
             .register(
                 ComponentKind::new("seeing").provides::<dyn Named>().uses::<dyn AccessPolicy>(),
@@ -128,13 +117,13 @@ mod tests {
                 Ok(named(&node.id))
             })
             .expect("registered once");
-        let registry = Arc::new(registry);
+        let builder = builder_of(registry);
 
-        registry
+        builder
             .build(&config(&[("seeing", "seeing")]), ASKED, &test_context())
             .await
             .expect("given what it uses");
-        let error = registry
+        let error = builder
             .build(&config(&[("blind", "blind")]), ASKED, &test_context())
             .await
             .expect_err("not what it does not declare");
@@ -150,12 +139,7 @@ mod tests {
     /// owner for those it built its container for (issue 337).
     #[tokio::test]
     async fn a_facet_that_was_not_declared_is_refused() {
-        let mut registry = ComponentRegistry::new(
-            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all())
-                .unwrap()
-                .component_bundles,
-            no_secrets(),
-        );
+        let mut registry = ComponentRegistry::default();
         registry
             .register_async(
                 ComponentKind::new("greedy").provides::<dyn Named>(),
@@ -174,8 +158,8 @@ mod tests {
                 },
             )
             .expect("registered once");
-        let registry = Arc::new(registry);
-        let error = registry
+        let builder = builder_of(registry);
+        let error = builder
             .build(&config(&[("greedy", "greedy")]), NAMED, &test_context())
             .await
             .expect_err("its kind does not need Named");
@@ -186,7 +170,7 @@ mod tests {
             "{error}"
         );
 
-        let container = registry
+        let container = builder
             .build(&config(&[("a", "part")]), NAMED, &test_context())
             .await
             .expect("provides Named");

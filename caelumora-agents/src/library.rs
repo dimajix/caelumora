@@ -70,15 +70,13 @@ mod tests {
     use caelumora_domain::config::AppConfig;
     use caelumora_domain::type_map::TypeKey;
     use caelumora_kernel::channel::ChannelLoop;
-    use caelumora_kernel::component::testing::config;
+    use caelumora_kernel::component::testing::{builder_of, config};
     use caelumora_kernel::component::BuildContext;
     use caelumora_kernel::moderator::policy_moderator::POLICY_MODERATOR_KIND;
     use caelumora_kernel::moderator::round_robin_policy::ROUND_ROBIN_POLICY_KIND;
     use caelumora_kernel::testing::TestKernel;
     use caelumora_security::SecurityContext;
-    use caelumora_store::Persistence;
     use serde_json::Value;
-    use std::sync::Arc;
 
     /// The names of `facets`, to compare them by.
     fn names(facets: Option<&[TypeKey]>) -> Option<Vec<String>> {
@@ -104,7 +102,7 @@ mod tests {
     /// moderator; each takes what it asks for and what that needs.
     #[tokio::test]
     async fn a_channel_takes_no_tool_and_an_agent_no_moderator() {
-        let registry = Arc::new(test_registry(&Persistence::in_memory()));
+        let builder = builder_of(test_registry());
         // The texts its tools are made with.
         let context = BuildContext::new(
             SecurityContext::default(),
@@ -113,12 +111,12 @@ mod tests {
 
         let channel =
             config(&[("moderator", POLICY_MODERATOR_KIND), ("policy", ROUND_ROBIN_POLICY_KIND)]);
-        registry
+        builder
             .build(&channel, ChannelLoop::COMPONENT_FACETS, &context)
             .await
             .expect("its moderator and what it needs");
         let with_tool = config(&[("policy", ROUND_ROBIN_POLICY_KIND), ("echo", ECHO_KIND)]);
-        let error = registry
+        let error = builder
             .build(&with_tool, ChannelLoop::COMPONENT_FACETS, &context)
             .await
             .expect_err("a channel calls no tool");
@@ -127,12 +125,12 @@ mod tests {
             "{error}"
         );
 
-        registry
+        builder
             .build(&config(&[("echo", ECHO_KIND)]), AgentActor::COMPONENT_FACETS, &context)
             .await
             .expect("an agent's tool");
         let with_moderator = config(&[("echo", ECHO_KIND), ("moderator", POLICY_MODERATOR_KIND)]);
-        let error = registry
+        let error = builder
             .build(&with_moderator, AgentActor::COMPONENT_FACETS, &context)
             .await
             .expect_err("an agent moderates nothing");

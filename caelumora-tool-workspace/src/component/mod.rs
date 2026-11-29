@@ -170,24 +170,18 @@ mod tests {
     use caelumora_agents::testing::with_agent_kinds;
     use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
     use caelumora_domain::type_map::TypeKey;
-    use caelumora_kernel::component::testing::no_secrets;
+    use caelumora_kernel::component::testing::builder_of;
     use caelumora_kernel::component::BuildContext;
     use caelumora_kernel::component::ComponentRegistry;
     use caelumora_kernel::workspace::testing::session_with_workspace;
-    use caelumora_security::{Policies, SecurityContext};
-    use caelumora_store::{EntityStores, Persistence};
+    use caelumora_security::SecurityContext;
     use serde_json::json;
 
     /// Written by hand without `params`, as the seed does: every parameter
     /// takes its default, and it provides its tools and its prompt part.
     #[tokio::test]
     async fn is_built_without_parameters() {
-        let mut registry = ComponentRegistry::new(
-            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all())
-                .unwrap()
-                .component_bundles,
-            no_secrets(),
-        );
+        let mut registry = ComponentRegistry::default();
         // The agents' kinds, with a model whose profile names the variant.
         with_agent_kinds(&mut registry);
         register(&mut registry.library_components()).expect("registered once");
@@ -201,7 +195,7 @@ mod tests {
             world.kernel.services().clone().with(catalogue()),
         );
         let facets = [TypeKey::of::<dyn ToolProvider>(), TypeKey::of::<dyn PromptProvider>()];
-        let container = (Arc::new(registry)).build(&config, &facets, &context).await.unwrap();
+        let container = builder_of(registry).build(&config, &facets, &context).await.unwrap();
         assert_eq!(container.get_all::<dyn ToolProvider>(None).unwrap().len(), 1, "its tools");
         assert_eq!(container.get_all::<dyn PromptProvider>(None).unwrap().len(), 1, "its part");
     }

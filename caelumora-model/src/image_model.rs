@@ -87,7 +87,7 @@ mod tests {
         let config = ComponentConfig { component_nodes: nodes };
         let facets = [TypeKey::of::<dyn ImageModelClient>()];
         let context = BuildContext::new(SecurityContext::default(), kernel.services().clone());
-        Arc::clone(kernel.component_registry()).build(&config, &facets, &context).await
+        kernel.component_builder().build(&config, &facets, &context).await
     }
 
     fn request(width: Option<u64>) -> ImageRequest {

@@ -433,12 +433,10 @@ mod tests {
     use caelumora_domain::value::name::Name;
     use caelumora_domain::value::text::Introduction;
     use caelumora_kernel::channel::ChannelLoop;
-    use caelumora_kernel::component::testing::{built, descriptor, no_secrets};
-    use caelumora_kernel::testing::TestKernel;
+    use caelumora_kernel::component::testing::{builder_of, built, descriptor};
+    use caelumora_kernel::testing::{test_registry, TestKernel};
     use caelumora_model::plugin::ModelPlugin;
     use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityRules};
-    use caelumora_security::Policies;
-    use caelumora_store::{EntityStores, Persistence};
     use serde_json::{json, Value};
     use std::collections::HashMap;
     use std::sync::Mutex;
@@ -877,18 +875,12 @@ mod tests {
     /// that a request writes it as any other policy.
     #[tokio::test]
     async fn a_request_writes_it_as_any_other_policy() {
-        let mut registry = ComponentRegistry::built_in(
-            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all())
-                .unwrap()
-                .component_bundles,
-            no_secrets(),
-        )
-        .unwrap();
+        let mut registry = test_registry();
         register(&mut registry).unwrap();
         let config = ComponentConfig {
             component_nodes: vec![ComponentDescriptor::new("responders", DECISION_POLICY_KIND)],
         };
-        registry
+        builder_of(registry)
             .require_acceptable(&config, ChannelLoop::COMPONENT_FACETS, &SecurityContext::default())
             .await
             .expect("nothing in it is the operator's");

@@ -18,8 +18,9 @@ turn is in [AGENT-TURN.md](AGENT-TURN.md).
     never `null`. A parameter its kind does not take is refused, naming the component and the
     parameter, whether the kind takes parameters or not ([Parameters](#parameters)).
 *   **`ComponentRegistry`** holds a factory per kind, together with the parameters that kind takes,
-    the facets it provides and those of others it needs. The `KernelBuilder` makes the built-in
-    registry of its own stores and applies `component_defaults`; a plugin registers its kinds in it
+    the facets it provides and those of others it needs, and the singles with their defaults. It is
+    filled while the kernel is built and only read once it is. The `KernelBuilder` starts from the
+    built-in registry and applies `component_defaults`; a plugin registers its kinds in it
     (`KernelBuilder::components`), a library through a `LibraryComponents`, and a test its own
     before the plugins (`TestKernel::components`). The registry keeps who registered each kind and
     declared each single, so that a library's are known as such (issue 516). A kind is registered
@@ -29,10 +30,15 @@ turn is in [AGENT-TURN.md](AGENT-TURN.md).
     registers a model that is not to be asked after its plugins and libraries, where none of them
     declares one. A test that builds components without a kernel starts from
     `caelumora_kernel::testing::test_registry`, or the agents'
-    `caelumora_agents::testing::test_registry`, with a model that is not to be asked as the default.
-*   **`ComponentContainer`** holds the components of a `ComponentConfig` the registry built for an
-    owner (`ComponentRegistry::build`) - an agent, an external agent, a channel, a session's
-    commands - and hands out the facets that owner declared it asks for, and no other
+    `caelumora_agents::testing::test_registry`, with a model that is not to be asked as the default,
+    and builds them with `caelumora_kernel::component::testing::builder_of`.
+*   **`ComponentBuilder`** builds the container of a configuration against the registry: it
+    resolves its `ref`s in the store of the bundles and asks the secrets whether its credentials
+    may be used, and checks all of it before anything is built. The kernel holds it
+    (`Kernel::component_builder`), and lends the registry through it.
+*   **`ComponentContainer`** holds the components of a `ComponentConfig` the `ComponentBuilder`
+    built for an owner (`ComponentBuilder::build`) - an agent, an external agent, a channel, a
+    session's commands - and hands out the facets that owner declared it asks for, and no other
     ([What a container accepts](#what-a-container-accepts)).
 
 What a library declares and is given of components - a kind (`ComponentKind`) and its factory, the
@@ -97,7 +103,7 @@ personalities:
 *   A `ref` is read in the name the graph is built in, and also in the name of whoever names it,
     where that is someone else: a channel's components are built in its owner's name, so whoever
     creates the channel may name only bundles they may read themselves
-    (`ComponentRegistry::require_acceptable`, issue 321).
+    (`ComponentBuilder::require_acceptable`, issue 321).
 
 ## Facets
 
@@ -149,13 +155,13 @@ Components are wired the way Spring Boot wires beans.
     [PLUGINS.md](PLUGINS.md#what-a-system-service-offers-an-agents-work)). A kernel in which a
     declared one is bound by no plugin is not built; unlike `uses` and `needs`, it refuses nothing
     to a component that did not declare it.
-*   **A kind declares that it reaches a remote side** (`ComponentKind::reaches`), named in its
-    parameter `endpoint` ([Remote endpoints](#remote-endpoints)): the registry reads it itself
-    (`ComponentKind::endpoint_of`), not through a hook of the kind, and asks whether its credential
-    may be used and sent there - where a configuration is written, in the writer's name, and where
-    it is built, in its owner's (issue 310). A kind that reaches one and does not declare it is
-    asked as its credential is read alone, and so is the default of a single, which is built as
-    it is first asked for and only the operator configures.
+*   **A kind's parameters name the remote sides it reaches** (`Params::endpoints`, the
+    `RemoteEndpoint`s among them, [Remote endpoints](#remote-endpoints)): the `ComponentBuilder`
+    reads them with the parameters (`ComponentKind::endpoints_of`) and asks whether their
+    credentials may be used and sent there - where a configuration is written, in the writer's
+    name, and where it is built, in its owner's (issue 310). Parameters that reach one and do not
+    name it are asked as its credential is read alone, and so is the default of a single, which is
+    built as it is first asked for and only the operator configures.
 *   **A component asks for what it needs, by type** (`context.all::<dyn PromptProvider>()`, or
     `one`). This builds the components that provide the facet on demand, recursively, and returns
     every *other* one in the order of the configuration.
@@ -182,7 +188,7 @@ secret, a connection opened. What a configuration can set off follows from what 
 it (issue 337):
 
 *   **The owner declares the facets it asks for**, as a constant it keeps, and builds its container
-    with them (`ComponentRegistry::build`). The container refuses `one` and `get_all` of any
+    with them (`ComponentBuilder::build`). The container refuses `one` and `get_all` of any
     other facet, so that the declaration stays true.
 *   **The container accepts their closure**: the components that provide one of those facets - and,
     for a facet of which there is one that no component provides, its default -, then those that
@@ -193,7 +199,7 @@ it (issue 337):
     named by the entry that brings it - a `ref` too -, so that no secret is read and no connection
     opened for it: a tool in a channel, a moderator in an agent.
 *   **Whoever writes a configuration is refused before the verb.** What a container would accept is
-    known without building anything (`ComponentRegistry::require_acceptable`, which also reads the
+    known without building anything (`ComponentBuilder::require_acceptable`, which also reads the
     `ref`s in the writer's name): a channel is refused a tool before it is created
     (`SessionError::InvalidComponents`).
 *   **A kind is accepted if one of its facets is in the closure.** `notes` provides a tool and a
@@ -295,14 +301,14 @@ personalities:                   # of the seed
 
 A kind declares the parameters it takes as one struct (`ComponentKind::params`), which implements
 `Params` and which its factory reads with `Params::read`; a kind that declares none takes none.
-The registry reads a component's params as its kind's struct before a container builds anything -
-of a component a `ref` brings too, and of one that builds on a default, with the default's params
-merged -, and the defaults of the singles as they are set, and has the struct check its values
-(`Params::check`): a parameter misspelt, set on the wrong component or moved to another kind, or a
-value its kind finds wrong, is refused before anything is built, and a request that writes it is
-refused before the verb. That every kind of the program refuses a parameter it does
-not take - that no struct of parameters lacks `deny_unknown_fields` - a test of `caelumora-app`
-checks.
+The `ComponentBuilder` reads a component's params as its kind's struct before a container builds
+anything - of a component a `ref` brings too, and of one that builds on a default, with the
+default's params merged -, the registry the defaults of the singles as they are set, and each has
+the struct check its values (`Params::check`): a parameter misspelt, set on the wrong component or
+moved to another kind, or a value its kind finds wrong, is refused before anything is built, and a
+request that writes it is refused before the verb. That every kind of the program refuses a
+parameter it does not take - that no struct of parameters lacks `deny_unknown_fields` - a test of
+`caelumora-app` checks.
 
 ### Factories and tags
 
@@ -480,7 +486,9 @@ How each registers its kinds, and what of the kernel such a kind may use, is in
 
 A component that talks to a remote system names it in its `params` as `endpoint`, the same
 `RemoteEndpoint` for every one of them - and so does a storage of workspaces reached over the
-network (`workspaces` in [CONFIGURATION.md](CONFIGURATION.md)):
+network (`workspaces` in [CONFIGURATION.md](CONFIGURATION.md)). The name is a convention for
+whoever writes a configuration; the kernel learns what a component reaches from its parameters
+(`Params::endpoints`):
 
 ```yaml
 endpoint:
@@ -498,13 +506,14 @@ to grant them its use and let it be sent to the endpoint's origin (see
 without it, the component says. So does it for `refresh_secs`: how long what it reads of its remote
 side - an MCP server's tools, an A2A agent's card - is kept before it is read again. That is read
 when it is first needed, in the name of whoever needs it, never while the component is built, and a
-read that fails is not kept (`ExpiringCache`, issue 126). A kind whose components reach their
-endpoint declares it (`ComponentKind::reaches`), so that whether its credential may be used and sent
-there is asked before anything is built, where the configuration is written and where it is built,
-without reading it. An unknown field is refused, and so is a `url` that is no `http` or `https` URL,
-as the `params` are read and without naming it. In messages the endpoint is shown without
-credentials, query or fragment. A component that reaches paths below the endpoint's URL builds them
-with `RemoteEndpoint::url_of` - each segment encoded as one, the query kept -, never as text.
+read that fails is not kept (`ExpiringCache`, issue 126). The parameters of a kind whose components
+reach their endpoint name it (`Params::endpoints`), so that whether its credential may be used and
+sent there is asked before anything is built, where the configuration is written and where it is
+built, without reading it. An unknown field is refused, and so is a `url` that is no `http` or
+`https` URL, as the `params` are read and without naming it. In messages the endpoint is shown
+without credentials, query or fragment. A component that reaches paths below the endpoint's URL
+builds them with `RemoteEndpoint::url_of` - each segment encoded as one, the query kept -, never as
+text.
 
 ### The components
 

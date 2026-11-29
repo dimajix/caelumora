@@ -358,7 +358,7 @@ mod tests {
         let helper = views.personality_named(&helper, &place).await.expect("the helper");
         let asked = kernel.agent_kinds().facets(helper.kind).expect("a kind the program runs");
         let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
-        let built = kernel.component_registry().build(&helper.components, asked, &context).await;
+        let built = kernel.component_builder().build(&helper.components, asked, &context).await;
         built.expect("the helper's components built");
         session::shut_down(kernel.procedures()).await;
     }

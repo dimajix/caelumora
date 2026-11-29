@@ -31,7 +31,6 @@ use crate::actor::user::ChannelWatch;
 use crate::agent::AgentError;
 use crate::backend::Backends;
 use crate::channel::ChannelLoop;
-use crate::component::testing::no_secrets;
 use crate::component::ComponentRegistry;
 use crate::controller::WorkspaceController;
 use crate::error::refusal;
@@ -100,7 +99,7 @@ use caelumora_security::{
 };
 use caelumora_store::memberships::StoreMemberships;
 use caelumora_store::testing::record_users;
-use caelumora_store::{EntityStore, EntityStores, Persistence};
+use caelumora_store::{EntityStore, Persistence};
 use futures::stream;
 use futures::StreamExt;
 use serde_json::json;
@@ -853,15 +852,11 @@ pub async fn shown(watch: &mut ChannelWatch, wanted: &str) -> ActorEvent {
     .unwrap_or_else(|_| panic!("{wanted} is shown"))
 }
 
-/// The component kinds a test builds components with that has no kernel, resolving the bundles a
-/// `ref` names in `store`: the kernel's own (`ComponentRegistry::built_in`). Those of an agent and
-/// a model are the agents' tests' (`caelumora_agents::testing::test_registry`, issue 370).
-pub fn test_registry(store: &Persistence) -> ComponentRegistry {
-    ComponentRegistry::built_in(
-        EntityStores::open(store, &Policies::permitting_all()).unwrap().component_bundles,
-        no_secrets(),
-    )
-    .expect("the kernel's kinds registered once")
+/// The component kinds a test builds components with that has no kernel: the kernel's own
+/// (`ComponentRegistry::built_in`), built by `component::testing::builder_of`. Those of an agent
+/// and a model are the agents' tests' (`caelumora_agents::testing::test_registry`, issue 370).
+pub fn test_registry() -> ComponentRegistry {
+    ComponentRegistry::built_in().expect("the kernel's kinds registered once")
 }
 
 /// The content of a file to write, as a terminal is given it.

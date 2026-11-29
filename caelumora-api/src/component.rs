@@ -171,6 +171,14 @@ pub trait Params: DeserializeOwned {
     fn check(&self) -> ComponentResult<()> {
         Ok(())
     }
+
+    /// The remote sides these parameters name for their component to reach (issue 310), whose
+    /// credentials are asked whether they may be used and sent there before anything is built;
+    /// none unless its kind says otherwise. Asked only of a component kind's parameters: a backend
+    /// type's are the operator's, and so are its credentials.
+    fn endpoints(&self) -> Vec<&RemoteEndpoint> {
+        Vec::new()
+    }
 }
 
 /// The parameters of what takes none - a component kind that declares none
@@ -262,39 +270,29 @@ pub type ComponentFacets = TypeMap;
 pub type Services = TypeMap;
 
 /// A component kind as it is registered: its name, the parameters it takes, the facets it provides,
-/// the services it uses, the facets of others it needs, the extensions it reads and writes by and
-/// whether it reaches a remote side - which is how a component's params are checked, components
+/// the services it uses, the facets of others it needs and the extensions it reads and writes by -
+/// which is how a component's params are checked and the remote sides they name found, components
 /// that provide a facet are found, what a container accepts is known, a kernel that lacks an
 /// extension is refused and a credential that may not be used is refused, before anything is
 /// built. The container checks that the factory kept to it.
 #[derive(Debug, Clone)]
 pub struct ComponentKind {
     name: String,
-    params: ParamsCheck,
+    params: ParamsRead,
     provides: Vec<TypeKey>,
     uses: Vec<TypeKey>,
     needs: Vec<TypeKey>,
     extensions: Vec<(Face, TypeKey)>,
-    /// Whether its components reach a remote side, named in `params.endpoint` (`reaches`).
-    reaches: bool,
 }
 
-/// What a component of a kind that reaches a remote side names it by (`ComponentKind::reaches`,
-/// issue 310): its parameter `endpoint`. Its other parameters are its kind's own.
-#[derive(Deserialize)]
-struct Reached {
-    endpoint: RemoteEndpoint,
-}
+/// How the params of a component of a kind are read: as the configuration the kind declared
+/// (`ComponentKind::params`), which checks its values (`Params::check`), answering the remote sides
+/// they name (`Params::endpoints`).
+type ParamsRead = fn(&Value) -> ComponentResult<Vec<RemoteEndpoint>>;
 
-impl Params for Reached {}
-
-/// How the params of a component of a kind are checked: read as the configuration the kind
-/// declared (`ComponentKind::params`), which checks its values (`Params::check`).
-type ParamsCheck = fn(&Value) -> ComponentResult<()>;
-
-/// Whether `params` are a `C` whose values it finds right.
-fn check_params<C: Params>(params: &Value) -> ComponentResult<()> {
-    C::read(params).map(drop)
+/// The remote sides `params` name, read as a `C` whose values it finds right.
+fn read_params<C: Params>(params: &Value) -> ComponentResult<Vec<RemoteEndpoint>> {
+    C::read(params).map(|read| read.endpoints().into_iter().cloned().collect())
 }
 
 impl ComponentKind {
@@ -309,7 +307,7 @@ impl ComponentKind {
     /// # Errors
     /// `ComponentError::InvalidConfig`, naming the parameter, if they are not.
     pub fn check_params(&self, params: &Value) -> ComponentResult<()> {
-        (self.params)(params)
+        (self.params)(params).map(drop)
     }
 
     /// The facets it provides (`provides`).
@@ -332,36 +330,32 @@ impl ComponentKind {
         &self.extensions
     }
 
-    /// The remote side a component of it reaches, read of its `params`: their `endpoint` where it
-    /// declares it reaches one (`reaches`), `None` where it does not.
+    /// The remote sides a component of it with `params` reaches, as its parameters name them
+    /// (`Params::endpoints`): none for a kind whose parameters name none.
     ///
     /// # Errors
-    /// `ComponentError::InvalidConfig`, naming the parameter, if it reaches one and `params` name
-    /// none.
-    pub fn endpoint_of(&self, params: &Value) -> ComponentResult<Option<RemoteEndpoint>> {
-        match self.reaches {
-            true => Reached::read(params).map(|reached| Some(reached.endpoint)),
-            false => Ok(None),
-        }
+    /// As `check_params`.
+    pub fn endpoints_of(&self, params: &Value) -> ComponentResult<Vec<RemoteEndpoint>> {
+        (self.params)(params)
     }
 
     pub fn new(name: &str) -> Self {
         Self {
             name: name.to_string(),
-            params: check_params::<NoParams>,
+            params: read_params::<NoParams>,
             provides: Vec::new(),
             uses: Vec::new(),
             needs: Vec::new(),
             extensions: Vec::new(),
-            reaches: false,
         }
     }
 
     /// Declares that components of this kind take the parameters `C` (`Params`), which their
-    /// factory reads with `Params::read`. A kind that declares none takes none. The registry
-    /// checks a component's params before anything is built.
+    /// factory reads with `Params::read`. A kind that declares none takes none. The kernel
+    /// checks a component's params before anything is built, and asks whether the credentials of
+    /// the remote sides they name (`Params::endpoints`) may be used and sent there.
     pub fn params<C: Params>(mut self) -> Self {
-        self.params = check_params::<C>;
+        self.params = read_params::<C>;
         self
     }
 
@@ -399,15 +393,6 @@ impl ComponentKind {
     /// serve (`KernelBuilder::extend_writers`), as `reads` declares a reader.
     pub fn writes<T: ?Sized + 'static>(mut self) -> Self {
         self.extensions.push((Face::Writer, TypeKey::of::<T>()));
-        self
-    }
-
-    /// Declares that components of this kind reach a remote side, named in their parameter
-    /// `endpoint` (a `RemoteEndpoint`, issue 310): its credential is asked whether it may be used
-    /// and sent there where a configuration is written, in the writer's name, and where it is
-    /// built, in its owner's (`endpoint_of`).
-    pub fn reaches(mut self) -> Self {
-        self.reaches = true;
         self
     }
 }
@@ -700,7 +685,7 @@ impl BuiltComponent {
     }
 }
 
-/// The components of one configuration, built (`ComponentRegistry::build`): what their owner asks
+/// The components of one configuration, built (`ComponentBuilder::build`): what their owner asks
 /// for of them.
 #[derive(Debug)]
 pub struct ComponentContainer {

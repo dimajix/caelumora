@@ -7,7 +7,7 @@ use crate::actor::AgentKinds;
 use crate::attachment::AttachmentManager;
 use crate::channel::{ChannelLoop, Participation, ResolvedParticipant};
 use crate::command::CommandExecutor;
-use crate::component::ComponentRegistry;
+use crate::component::ComponentBuilder;
 use crate::controller::{ChannelController, ControllerManager, SessionController};
 use crate::session::SessionLoop;
 use arc_swap::ArcSwap;
@@ -171,8 +171,8 @@ impl ChannelRuntime {
         self.kernel.services()
     }
 
-    pub(crate) fn component_registry(&self) -> &Arc<ComponentRegistry> {
-        self.kernel.component_registry()
+    pub(crate) fn component_builder(&self) -> &Arc<ComponentBuilder> {
+        self.kernel.component_builder()
     }
 
     pub(crate) fn agent_kinds(&self) -> &Arc<AgentKinds> {

@@ -377,7 +377,7 @@ mod tests {
         };
         let position = async |kind: &str, params: Value| {
             let built = kernel
-                .component_registry()
+                .component_builder()
                 .build(&positioned(kind, params), &[TypeKey::of::<dyn PromptProvider>()], &context)
                 .await?;
             Ok::<_, ComponentError>(built.get_all::<dyn PromptProvider>(None)?.remove(0).position())
@@ -452,7 +452,7 @@ mod tests {
         };
         let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
         let built = kernel
-            .component_registry()
+            .component_builder()
             .build(
                 &components,
                 &[TypeKey::of::<dyn PromptProvider>(), TypeKey::of::<dyn ToolProvider>()],

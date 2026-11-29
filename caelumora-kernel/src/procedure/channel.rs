@@ -193,7 +193,7 @@ async fn asked_for(
     // names component bundles names only what they may read themselves, though the channel builds
     // them in its owner's name (issue 321): their own request.
     kernel
-        .component_registry()
+        .component_builder()
         .require_acceptable(&spec.components, ChannelLoop::COMPONENT_FACETS, context)
         .await
         .map_err(SessionError::InvalidComponents)?;

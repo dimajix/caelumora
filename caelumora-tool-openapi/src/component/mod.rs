@@ -111,6 +111,10 @@ impl Params for OpenApiServerParams {
         }
         Ok(())
     }
+
+    fn endpoints(&self) -> Vec<&RemoteEndpoint> {
+        vec![&self.endpoint]
+    }
 }
 
 impl OpenApiServerParams {
@@ -206,7 +210,6 @@ pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), Regis
         writing_for_the_model(
             ComponentKind::new(OPENAPI_SERVER_KIND)
                 .params::<OpenApiServerParams>()
-                .reaches()
                 .provides::<dyn ToolProvider>(),
         ),
         |descriptor, context| async move {

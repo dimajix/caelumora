@@ -13,7 +13,7 @@ use crate::backend::{Backends, NamedBackends};
 use crate::behind::{KeepsBehind, KeptBehind};
 use crate::channel::{ChannelLoop, Participation};
 use crate::command::CommandExecutor;
-use crate::component::ComponentRegistry;
+use crate::component::{ComponentBuilder, ComponentRegistry};
 use crate::content::ContentStorage;
 use crate::controller::ControllerManager;
 use crate::event::EventBus;
@@ -211,11 +211,12 @@ impl KernelBuilder {
     /// content (`content`, issue 282), what a message may carry (`attachments`, issue 282), the
     /// user providers (`users`) and the sections of the plugins and the libraries. The component
     /// kinds agents and sessions are built from are the built-in ones
-    /// (`ComponentRegistry::built_in`), resolving the bundles in the builder's stores; a plugin
-    /// adds its own, and a test stand-ins, such as a model of its own (issue 130), through
-    /// `components`. `backends` makes the storages and the user providers `config` names (issue
-    /// 324), and what the services of the plugins are served by (`make_named`):
-    /// `Backends::with_plugins` of the plugins registered afterwards.
+    /// (`ComponentRegistry::built_in`); a plugin adds its own, and a test stand-ins, such as a
+    /// model of its own (issue 130), through `components`. Their configurations are built with the
+    /// bundles in the builder's stores (`ComponentBuilder`). `backends` makes the
+    /// storages and the user providers `config` names (issue 324), and what the services of the
+    /// plugins are served by (`make_named`): `Backends::with_plugins` of the plugins registered
+    /// afterwards.
     ///
     /// # Errors
     /// If a store of the kernel's kinds cannot be opened, or a storage of workspaces or of content
@@ -309,10 +310,7 @@ impl KernelBuilder {
         // The kernel's texts, before any plugin adds its own.
         let mut prompts = PromptCatalogue::new();
         prompts.add(KERNEL, KERNEL_PROMPTS)?;
-        let component_registry = ComponentRegistry::built_in(
-            Arc::clone(&entity_stores.component_bundles),
-            Arc::clone(&secret_manager),
-        )?;
+        let component_registry = ComponentRegistry::built_in()?;
         let extensions = Self::kernel_extensions(persistence.places())?;
         Ok(Self {
             persistence,
@@ -756,6 +754,11 @@ impl KernelBuilder {
             Arc::clone(&self.event_bus),
             Arc::clone(&self.groups),
         ));
+        let component_builder = Arc::new(ComponentBuilder::new(
+            Arc::new(self.component_registry),
+            Arc::clone(&self.entity_stores.component_bundles),
+            Arc::clone(&self.secret_manager),
+        ));
         let mut services = Services::empty();
         for (_, service) in self.services {
             services.insert_erased(service);
@@ -778,7 +781,7 @@ impl KernelBuilder {
                 entity_stores: self.entity_stores,
                 secret_manager: self.secret_manager,
                 user_manager: self.user_manager,
-                component_registry: Arc::new(self.component_registry),
+                component_builder,
                 agent_kinds: Arc::new(self.agent_kinds),
                 event_bus: self.event_bus,
                 controller_manager: self.controller_manager,

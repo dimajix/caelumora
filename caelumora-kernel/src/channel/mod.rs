@@ -552,7 +552,7 @@ impl ChannelLoop {
             .owner_context(channel.security_attributes.owner_id, channel.session_id, channel.id)
             .await?;
         let components = runtime
-            .component_registry()
+            .component_builder()
             .build(
                 &channel.components,
                 Self::COMPONENT_FACETS,
