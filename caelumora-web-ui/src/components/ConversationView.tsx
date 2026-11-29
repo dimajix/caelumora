@@ -175,6 +175,12 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const {answers, earlier} = conversation;
   const merged = useMemo(() => mergeToolResults(conversation.messages), [conversation.messages]);
   const shown = useMemo(() => withoutQuietCalls(merged), [merged]);
+  // The messages of nothing but the owner's reasoning (issue 630), told as the server sent them:
+  // what the chat merges and leaves out of them may leave nothing else of one the server finds
+  // (issue 631).
+  const reasoningAlone = useMemo(() => new Set(
+    conversation.messages.filter(isOwnersReasoningAlone).map(m => m.id),
+  ), [conversation.messages]);
   // What its messages need of the channel, with what is the conversation's own (issues 294, 535):
   // the commands a result in it, or the user, ended, and what the messages of each turn carry.
   const outer = useShownChannel();
@@ -193,8 +199,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const newestOfOthers = useMemo(() => shown.findLast(m =>
     m.id && (m.role === 'User' || m.role === 'Assistant') && isOthers(m, me)
     && !m.givenUp && !m.commandOutput && !m.activity && !m.chainCutOff && !m.nudged
-    && !isOwnersReasoningAlone(m)
-  )?.id ?? null, [shown, me]);
+    && !reasoningAlone.has(m.id)
+  )?.id ?? null, [shown, me, reasoningAlone]);
   // Read through a ref, so that a caller's new function on every render marks nothing again.
   const read = useRef(onRead);
   useEffect(() => {
@@ -326,7 +332,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const mayThreadAt = (msg: Message) =>
     !!onThreadAt && takesPart && !!msg.id && !msg.revoked && !msg.internal
     && (msg.role === 'User' || msg.role === 'Assistant') && msg.thread === channel?.id
-    && !isOwnersReasoningAlone(msg);
+    && !reasoningAlone.has(msg.id);
 
   /**
    * Whether the user may see the context of `msg`: a stored message of an agent they may read

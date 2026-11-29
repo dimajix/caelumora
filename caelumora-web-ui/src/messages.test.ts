@@ -6,6 +6,11 @@ import type {Message, ToolCall, ToolPresentation, ToolResult, ToolResultStatus} 
 import {isOwnersReasoningAlone, isSaidInLine, isShownInLine, isShownInThread, mergeToolResults, withoutQuietCalls} from './messages';
 import {AGENT, CHANNEL, ME, OTHER_AGENT, THREAD, envelope, message} from './testing';
 
+const call = (id: string, presentation?: ToolPresentation): ToolCall =>
+  ({id, function_name: 'run', arguments: {}, presentation});
+const result = (id: string, status: ToolResultStatus = 'ok', presentation?: ToolPresentation): ToolResult =>
+  ({id, tool_name: 'run', content: 'done', status, presentation, classification: {level: 'public'}});
+
 describe('isShownInLine', () => {
   it('shows what happens in the line', () => {
     expect(isShownInLine(envelope({CompleteMessageGenerated: message('m1')}), ME)).toBe(true);
@@ -56,13 +61,18 @@ describe('isOwnersReasoningAlone', () => {
     expect(isOwnersReasoningAlone({...thought, reasoning_visibility: 'channel'})).toBe(false);
     expect(isOwnersReasoningAlone({...thought, reasoning: undefined})).toBe(false);
   });
+
+  it('changes its answer once the quiet calls are left out, so it is asked before (issue 631)', () => {
+    const noting: Message = {
+      ...message('m1'), content: null, reasoning: 'weighing', reasoning_visibility: 'owner',
+      tool_calls: [call('c1', 'quiet')], tool_results: [result('c1', 'ok', 'quiet')],
+    };
+    expect(isOwnersReasoningAlone(noting)).toBe(false);
+    expect(withoutQuietCalls([noting]).map(isOwnersReasoningAlone)).toEqual([true]);
+  });
 });
 
 describe('tool calls', () => {
-  const call = (id: string, presentation?: ToolPresentation): ToolCall =>
-    ({id, function_name: 'run', arguments: {}, presentation});
-  const result = (id: string, status: ToolResultStatus = 'ok', presentation?: ToolPresentation): ToolResult =>
-    ({id, tool_name: 'run', content: 'done', status, presentation, classification: {level: 'public'}});
 
   it('shows a result with the call it answers, and leaves the tool message out', () => {
     const calling: Message = {...message('m1'), tool_calls: [call('c1')]};

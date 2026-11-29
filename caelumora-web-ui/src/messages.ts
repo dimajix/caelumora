@@ -47,7 +47,8 @@ export function ownerOnly(visibility: ToolVisibility | undefined): string | null
  * Whether nothing of `msg` but its reasoning that is the agent's owner's is shown (issue 630): what
  * only whoever may read the agent's context is given of a message of which nothing else is
  * published. The server reads the history for a read mark or a thread without it, so that such a
- * message marks nothing read and opens no thread.
+ * message marks nothing read and opens no thread. Asked of `msg` as the server sent it, before the
+ * chat leaves anything out of it (`withoutQuietCalls`, issue 631).
  */
 export function isOwnersReasoningAlone(msg: Message): boolean {
   return !!msg.reasoning && msg.reasoning_visibility === 'owner' && !msg.content

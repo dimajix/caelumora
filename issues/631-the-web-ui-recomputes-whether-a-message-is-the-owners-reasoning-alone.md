@@ -1,6 +1,6 @@
 # 631 — The web UI recomputes whether a message is the owner's reasoning alone
 
-**Status:** open
+**Status:** rejected
 **Type:** refactoring
 **Priority:** low
 **Area:** Code structure
@@ -47,3 +47,13 @@ find - the 404 it swallows, and the messages before it stay unread.
 ## History
 
 - **2026-11-28** — Opened from the review of issue 630, step 3, by the maintainer's decision.
+- **2026-11-29** — Rejected by the maintainer's decision: no flag on the wire. Whether nothing of a
+  message but the owner's reasoning is shown is derived from the message as it is given - that its
+  reasoning is marked `owner` and that `published` would leave nothing else of it -, so that a
+  flag would carry again what the message already says; the rule stays in the web UI. Looking at
+  it showed that the web UI asked it of the message as the chat shows it, after the quiet calls
+  were left out (`withoutQuietCalls`): a message of the owner's reasoning and nothing but quiet
+  calls that did not fail, which the server finds, it passed over for the read mark, marking the
+  message before it, and offered no thread at it. The web UI now asks it of the messages as the
+  server sent them (`ConversationView`); a test of `isOwnersReasoningAlone` shows why, but no test
+  holds where the component asks it, since the web UI's components are not tested.
