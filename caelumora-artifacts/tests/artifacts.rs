@@ -60,7 +60,7 @@ use caelumora_kernel::procedure::project;
 use caelumora_kernel::project::ProjectSpec;
 use caelumora_kernel::scoped::ScopeNotEmpty;
 use caelumora_kernel::session::{ChannelSpec, SessionError, SessionLoop};
-use caelumora_kernel::testing::{lines, quiet, TestKernel, World, STAFF};
+use caelumora_kernel::testing::{lines, permissions, quiet, TestKernel, World, STAFF};
 use caelumora_kernel::user_provider::accept_any::AcceptAnyUserProvider;
 use caelumora_kernel::user_provider::UserManager;
 use caelumora_kernel::view::Viewer;
@@ -1037,36 +1037,16 @@ async fn an_artifact_goes_with_its_session_only_as_far_as_whoever_deletes_it_may
         refused.to_string().contains("1 artifact") && !refused.to_string().contains("his.csv"),
         "what is left, by kind, not by name: {refused}"
     );
-    let asked = asked.lines();
-    let (session_checks, artifact_checks) = asked.split_at(4.min(asked.len()));
+    // Each artifact deleted in her name: bob's she reads, by the list of its version published in
+    // the channel (issue 316), but may not delete.
     assert_eq!(
-        session_checks,
-        lines(&[
-            "alice: GetSession(alice's) yes",
+        asked.permissions(),
+        permissions(&[
             "alice: DeleteSession(alice's) yes",
-            "alice: GetSession(alice's) yes",
-            "alice: DeleteSession(alice's) yes",
+            "alice: DeleteArtifact(bob's) no",
+            "alice: DeleteArtifact(alice's) yes",
         ]),
-        "asked in her name"
-    );
-    // The artifacts in the order the store lists them, which is by id: each
-    // read, her clearance for it (issue 322), and deleted - bob's read by
-    // the list of its version published in the channel, which she reads
-    // (issue 316), but not hers to delete.
-    let his_checks = lines(&[
-        "alice: GetArtifact(bob's) yes",
-        "alice: Cleared(alice) yes",
-        "alice: DeleteArtifact(bob's) no",
-    ]);
-    let her_checks = lines(&[
-        "alice: GetArtifact(alice's) yes",
-        "alice: Cleared(alice) yes",
-        "alice: DeleteArtifact(alice's) yes",
-    ]);
-    assert!(
-        artifact_checks == [his_checks.clone(), her_checks.clone()].concat()
-            || artifact_checks == [her_checks, his_checks].concat(),
-        "asked in her name, who reads bob's but may not delete it: {artifact_checks:?}"
+        "asked in her name, who reads bob's but may not delete it"
     );
     assert!(
         world.kernel.entity_stores().sessions.get(&alice, session_id).await.is_ok(),
@@ -1475,9 +1455,9 @@ async fn publishing_into_a_project_needs_reading_it() {
         "not into a project she does not read: {refused:?}"
     );
     assert_eq!(
-        asked.lines(),
-        lines(&["alice: GetProject(carol's) no"]),
-        "asked in her name, before anything else"
+        asked.permissions(),
+        permissions(&["alice: GetProject(carol's) no"]),
+        "asked in her name, nothing else"
     );
     let refused = manager(&world)
         .publish(
@@ -1513,7 +1493,9 @@ async fn an_agents_artifact_is_published_for_its_owner() {
     let asked = asked_for_a_call(&world, ARTIFACTS_KIND, &["notes/a.md"], kept, world.alice).await;
     asked_as_a_call_on_the_workspace(&asked);
     assert!(
-        asked.contains(&"alice as helper, asked by bob: CreateArtifact(alice's) yes".to_string()),
+        asked
+            .lines()
+            .contains(&"alice as helper, asked by bob: CreateArtifact(alice's) yes".to_string()),
         "its owner's: {asked:?}"
     );
 }

@@ -146,7 +146,7 @@ async fn an_agents_memory_is_shown_by_command_to_its_owner_alone() {
         "unknown to him: {refused}"
     );
     assert_eq!(
-        about_agent_commands(&asked.lines()),
+        about_agent_commands(&asked),
         ["bob: ShowAgentCommand(alice's) no"],
         "never granted to him"
     );

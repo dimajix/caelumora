@@ -1336,8 +1336,8 @@ async fn a_brief_is_delegated_by_a_reader_of_the_channel_in_their_own_name() {
     delegated.expect("bob reads the channel");
     // Delegating waits until the brief is recorded (issue 598): what the delegate gives is admitted
     // meanwhile, in its own context; in bob's, nothing is asked beyond reading the channel.
-    let permissions = asked.permissions();
-    let his: Vec<&String> = permissions.iter().filter(|line| line.starts_with("bob: ")).collect();
+    let needed = asked.permissions();
+    let his: Vec<&String> = needed.iter().filter(|line| line.starts_with("bob: ")).collect();
     assert!(his.is_empty(), "{asked:?}");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
@@ -2767,8 +2767,8 @@ async fn a_project_is_its_owners_and_read_by_its_members() {
         world.asked(procedures.run(project::Restore::new(&alice, project.id))).await;
     restored.expect("she restores it");
     // Hers alone: who hears it restored is asked as the bus delivers it, whenever that is.
-    let permissions = asked.permissions();
-    let hers: Vec<&String> = permissions.iter().filter(|line| line.starts_with("alice:")).collect();
+    let needed = asked.permissions();
+    let hers: Vec<&String> = needed.iter().filter(|line| line.starts_with("alice:")).collect();
     assert_eq!(hers, ["alice: RestoreProject(alice's) yes"]);
 }
 
@@ -5904,6 +5904,8 @@ async fn agent_usage_asks_what_reading_the_channel_asks() {
             ]),
             "/{line}: {asked:#?}"
         );
+        let of_the_agent = asked.lines().into_iter().filter(|line| line.contains("Agent"));
+        assert_eq!(of_the_agent.count(), 0, "nothing of the agent itself: {asked:#?}");
     }
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }

@@ -637,7 +637,9 @@ What the order protects is checked by one function over whatever a test records
 of others on their word before. A test asserts the questions in order only where its point is
 their order - among the questions of an action that succeeds: reaching first, its own permission
 before the others - or how often one is asked; how often each is asked, the pair of rule 2 among
-them, [PERMISSION-CHECKS.md](PERMISSION-CHECKS.md) records.
+them, [PERMISSION-CHECKS.md](PERMISSION-CHECKS.md) records. A test whose point is that nothing of
+something is asked - of an agent, of its personality - looks for it in the questions asked, since a
+reach answered yes is no permission.
 
 **Every new action that acts in someone's name is added to the suite**, with the permissions it
 needs and what it answers to each of them; so is every change to what an existing action asks. A

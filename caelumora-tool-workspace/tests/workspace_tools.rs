@@ -15,7 +15,7 @@ use caelumora_domain::scope::Scope;
 use caelumora_domain::security::Grant;
 use caelumora_domain::tool::ToolResultStatus;
 use caelumora_domain::user::UserId;
-use caelumora_kernel::testing::World;
+use caelumora_kernel::testing::{Checks, World};
 use caelumora_kernel::view::Viewer;
 use caelumora_kernel::workspace::WorkspaceSpec;
 use caelumora_tool_workspace::component::WORKSPACE_KIND;
@@ -34,7 +34,7 @@ async fn asked_for_a_call_on_the_workspace(
     present: &[&str],
     made: &str,
     owner: fn(&World) -> UserId,
-) -> Vec<String> {
+) -> Checks {
     let world = World::with(&[], &[&AgentsLibrary, &WorkspaceToolLibrary], |registry| {
         register_scripted(registry, ONCE_MODEL_KIND, vec![calling(function, arguments)])
     })
@@ -57,7 +57,9 @@ async fn an_agents_command_is_called_for_its_owner_and_reaches_the_workspace_thr
     .await;
     asked_as_a_call_on_the_workspace(&asked);
     assert!(
-        asked.contains(&"alice as helper, asked by bob: WriteWorkspace(alice's) yes".to_string()),
+        asked
+            .lines()
+            .contains(&"alice as helper, asked by bob: WriteWorkspace(alice's) yes".to_string()),
         "a command may change anything: {asked:?}"
     );
 }
@@ -75,7 +77,9 @@ async fn an_agents_file_tool_asks_what_a_command_asks() {
     .await;
     asked_as_a_call_on_the_workspace(&asked);
     assert!(
-        asked.contains(&"alice as helper, asked by bob: WriteWorkspace(alice's) yes".to_string()),
+        asked
+            .lines()
+            .contains(&"alice as helper, asked by bob: WriteWorkspace(alice's) yes".to_string()),
         "a change of its files: {asked:?}"
     );
 }
@@ -110,7 +114,9 @@ async fn an_agent_reaches_the_workspace_of_a_session_its_owner_does_not_take_par
     )
     .await;
     assert!(
-        asked.contains(&"carol as helper, asked by bob: GetSession(alice's) yes".to_string()),
+        asked
+            .lines()
+            .contains(&"carol as helper, asked by bob: GetSession(alice's) yes".to_string()),
         "the session it takes part in: {asked:?}"
     );
 }

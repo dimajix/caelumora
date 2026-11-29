@@ -104,3 +104,11 @@ Steps, each reviewed and committed: (1) `Checks` and the order rule, the callers
   may run is asked - stays among the permissions: only one who acts for themselves has reaches of
   their own (the Decision above corrected so, as agreed: "the own reaches"). So does what the
   system reads acting with a user's rights.
+- **2026-11-29** — Step 3: the agents' suite asserts `Checks::permissions` as the kernel's does;
+  4 of its tests keep the questions in order. Of the plugins' tests, those that compared a whole
+  record without its order being their point compare the permissions - the artifacts' deletion
+  with a session, which compared both orders of two artifacts by hand, among them; those whose
+  comments make the order or the number their point stay, and filters and single questions keep
+  `Checks::lines`. `caelumora_agents::testing`'s helpers take and give `Checks`. A reach answered
+  yes that an action adds shows in no permission record: four tests whose point is that nothing of
+  something is asked - an agent, its personality, the notes - look for it in `Checks::lines`.
