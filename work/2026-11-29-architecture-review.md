@@ -544,6 +544,13 @@ in the agents' turn code); medium for 4; small for 5.
 
 ### T6. One owner per fact in the running channel
 
+**Revised by the maintainer's answer to question 8** ([section 12](#12-answers-of-the-maintainer)):
+the cut below runs along "stored state or runtime". A `ChannelStateController` becomes the one
+writer of the channel's state - history, threads, attendance, delegation -, reachable whether the
+channel runs or not; the running loop only orchestrates its actors (supervision, door, routing,
+delivery) and reconciles as it starts and as its state changes. Steps 1-3 below are carried out
+through it, not through `run`. The evidence and the remaining steps stand.
+
 **The concept.** The channel is the one serialiser of its record. What it holds - who takes part
 where, the threads, the history, delegation - should each have one owner, changed by `run` alone,
 read as snapshots.
@@ -615,6 +622,12 @@ issue 147 then made it `pub(crate)`, so the freedom it bought is out of reach.
 that needs care; 6 small.
 
 ### T7. Procedures: sharpen the definition, generalise the steps
+
+**Decided** ([section 12](#12-answers-of-the-maintainer), answers 8 and 9): procedures change
+stored state and documents and no longer start a session to change it; a procedure that changes a
+session it does not run holds it against every process sharing the store through the lock table,
+which takes over the procedure-lifetime part of `SessionManager::hold`. Step 8 below is answered
+so.
 
 **The concept as the code applies it.** "A procedure is an operation over objects of the
 session/project tree that must hold some of them against other such operations: it enumerates and
@@ -757,6 +770,18 @@ worth it; it accounts for 5 of the suite's 87 commits since the rename.
    557 T2**.
 7. **S** `SecurityContext::session_id`/`channel_id` are read by no decision, only by the sub-agents'
    writer to find its channel; the work's place has it.
+8. **S/B** **Who may own what is made, decided in one place** (found while answering question 1,
+   verified). The rule "rights belong to those who answer for them" is written in about twelve
+   places that disagree: `SecurityAttributes::validate` admits a user, an agent or the system as
+   owner; the managers of sessions, projects, workspaces and teams demand a user as principal; the
+   `SkillManager` a user or the system; the `ArtifactManager` a user and not the system;
+   `Group::validate` holds four variants; `OwnershipPolicy::granting` lets `Everyone` count only
+   where an actor is a user. Every manager reads `context.principal_id` as the owner of what it
+   makes. Proposal, decided in answer 1: the domain checks structure alone (an owner is someone,
+   not nobody, an approver or a delegate); the `AccessPolicy` answers in one question whether
+   something of a kind may be made in a context and whom it belongs to, and to whom rights may be
+   granted. `OwnershipPolicy` answers: the principal where it is a person, the system for kinds of
+   configuration (personalities, templates, bundles, skills), refused otherwise.
 
 **Questions, not recommendations** (security semantics):
 
@@ -897,11 +922,13 @@ compensation - tells them apart nowhere. What differs falls into three groups:
     nudges would escape `max_agent_hops` - count one, then drop the check);
   - handle questions asked only of users;
   - the asker of a call typed as an agent;
-  - user deletion not followed;
-  - **only users own sessions, workspaces, teams and projects (`OwnerNotAUser`)**, which stands
-    between the current design and agents that start work on their own (612, 617, 618). An agent's
-    session could be owned by its owner with the agent as initiator, as `SecurityContext::of_agent`
-    already models.
+  - user deletion not followed.
+- **Ownership** (corrected after the review, see answer 1): the `OwnerNotAUser` checks read the
+  principal, not the caller, and an agent's principal is its owner (`SecurityContext::of_agent`).
+  What an agent makes therefore already belongs to its owner, with the agent as the one who acts;
+  the checks refuse only a principal that is no person, the system for most kinds. What 612, 617
+  and 618 lack is an operation by which an agent makes a session, and work that begins outside a
+  channel - not ownership. The rule is written in about twelve places, which disagree (T9.8).
 
 ### Commands could be offered to agents
 
@@ -1014,11 +1041,21 @@ operations in a turn, commands as calls); T9.4 (naming the call policy).
 envelope), T5.2 (one audience tier), T5.3 (utterance kind), then T3.4 if agents are to run channel
 commands.
 
-**Phase 5 - the running channel.** T6.1-T6.3 (S: one writer, supervisor, threads own members), T6.6
-(moderator), T6.5 (delegation, after its check).
+**Phase 5 - the running channel.** As revised by answers 7-9: the `ChannelStateController` taken
+out of `ChannelLoop` on a generic `LiveState<S>` (S), every change of the channel's state through
+it (S), delivery of what it appended and one reconcile for start and change (S), threads owning
+their members (S), the moderator as the kernel's routing with `ResponderPolicy` the one facet and a
+thread's own policy (B), the hold into the lock table (S); then procedures that change stored state
+without starting the session (B), and the same for the session (B); delegation after its check
+(B).
 
 **Phase 6 - addressing (B).** T8 with open issue 556, together with a generic state store; then T7.3
-over locators; the cross-process lock table only with 122.
+over locators.
+
+The answers of section 12 add to the phases: T9.8 (who may own what is made, one policy question)
+in phase 2; `mark_read` onto `LiveState<UserChannelState>` with phase 5; the clearance rule as the
+flow rule, one rule for owner-only parts, and partial reading by persons (after its own issue) in
+phase 4; nudges by agents, mentioned users asked and threads at any thread for persons in phase 3.
 
 Every phase deletes stored data where it changes a stored form; CODING-GUIDELINES allows that, and
 each step's summary would say which.
@@ -1045,7 +1082,8 @@ each step's summary would say which.
 | 520 step 1 | the model's facets in the API | T10 | the plugin-and-library pattern |
 | 335 | no composite channel address | T8 | ids stay opaque; the locator travels beside them |
 
-**Questions that need the maintainer's answer before a step can be planned:**
+**Questions that need the maintainer's answer before a step can be planned** - all twelve answered
+on 2026-11-29, see [section 12](#12-answers-of-the-maintainer):
 
 1. **Owners.** May agents own sessions, projects and workspaces on their owner's behalf? Several
    `OwnerNotAUser` checks block 612, 617 and 618.
@@ -1070,6 +1108,131 @@ each step's summary would say which.
 11. **`Record` step B.** Should the entity carry its store record at all?
 12. **Requirement and the caller.** Is "principal only" versus "principal or caller" a right to name
     in `Requirement` (T9.2)?
+
+## 12. Answers of the maintainer
+
+Gone through one by one with the maintainer on 2026-11-29. Where an answer corrects the review, the
+section concerned says so.
+
+**1. Owners.** The question rested on a wrong reading: the `OwnerNotAUser` checks read the
+principal, and an agent's principal is its owner, so what an agent makes already belongs to its
+owner (section 6 corrected).
+
+- **Invariant: whoever answers for something is a person** (later an organisation, issue 340).
+  An agent does not own. The difference between users and agents is made smaller through 340 -
+  both act for a principal, and an organisation can be one -, not through agents owning.
+- **The rule lives in one place, the `AccessPolicy`**, not in the twelve places it stands in
+  today (T9.8). `OwnershipPolicy` implements the invariant as its default; another policy may
+  choose otherwise, through the extension point that exists - no setting until someone needs one.
+- **Who owns what is made is part of the same policy question**: the principal - not the caller
+  (an agent would own), not the initiator (what is made with one's rights would pass to whoever
+  asked) - where it is a person; the system for kinds of configuration (personalities, templates,
+  bundles, skills); refused otherwise. Artifacts always have a maker and never belong to the
+  system.
+
+**2. A person invoking an agent's operation.** Approval is needed where someone acts with the
+rights of one who did not agree. An operation invoked by a person runs the way a model's call
+does - the operation's own flag and the rules of the places -, but the invocation counts as the
+invoker's agreement where they answer for the agent; another participant's invocation goes to the
+approver. It also meets an `ask` rule of a place. A place's `deny` holds for every invocation.
+`owners_only` becomes "always needs approval". An operation of the kernel a person invokes for
+themselves needs the policy alone.
+
+**3. Public acts.** Whether a call is a public act, heard by the other agents with its result, or
+work, is a property of the call, declared by the operation - by default work; public where its
+effect lies in the channel (the kernel's operations offered to agents) or where an operation
+declares it -, and no longer read from the chat role. A person's invocation stays public. What
+reaches another agent is still decided at the door (`may_publish`), by the published form
+(`ToolVisibility`, owner-only parts) and by the recipients; the receiving agent decides with its
+`PerceiveInProcessor`s what of it enters its transcript. An agent making an operation public case
+by case is left out until a case needs it.
+
+**4. The differences between users and agents.**
+
+- (a) Agents may nudge; a nudge of an agent counts a hop.
+- (b) Questions stay for users: they are answered by people; an agent is asked by a mention or a
+  delegation. The reason is written at the check.
+- (c) No change of the asker's type: an operation a person invokes runs in the agent's turn, so the
+  agent asks - and it may need the approval of another participant (answer 2). The request must
+  show who caused the call (the initiator), in the request or read from its context (with T4).
+- (d) No follower of user deletion: a user acts only through a frontend, which a deleted record
+  shuts out; an agent acts on its own. The reason is written at `SessionFollower` and in
+  CHANNELS.md.
+- (e) A mentioned user is asked to respond as a mentioned agent is (reopens 594 D2): an explicit
+  signal of the server for the frontends, instead of a predicate of their own.
+- (f) The rule that a person opens threads only at the line exists to keep the frontends simple; it
+  moves into the frontends, and the kernel lets persons and agents branch alike (reopens 557, "a
+  person branches once").
+
+**5. Security semantics.**
+
+- (a) **A clearance is the flow rule**: whoever is cleared for X sees what may flow into X (reopens
+  133). One rule, which promises only what it keeps; "only one's compartment" is configured with a
+  lower general level.
+- (b) **Every owner-only part goes to the readers of the agent's context**, live and in the
+  history - reasoning, hidden arguments, hidden results (extends 628). One rule for one audience;
+  the audience tiers of T5.2 become two.
+- (c) **A release holds for every reader**: a person reads the released entries of a channel they
+  may read but are not cleared for, as an agent does. Which channels are listed and with what name,
+  and whether gaps in the positions reveal anything, go to an issue of their own before anything is
+  built.
+
+**6. The trust boundary.** The guarantee is option A: the kernel enforces access to its resources in
+the actor's name, which protects against a mistaken library and against its model; a library is
+trusted for honesty - the labels and content of what it writes, the bounds it checks - and reviewed
+as kernel code is. 559 and 604 are closed as accepted under it. The mental model of the separation
+is a **process boundary**: libraries - agents - are designed as if they ran in a process of their
+own and reached the kernel through its API alone. It is not built, but every method of the API has
+to pass the test "would this work across a process boundary?".
+
+**7. The moderator.** The moderator becomes the kernel's routing of a thread; `ResponderPolicy` is
+the one facet, given the conversation from the record and the thread's members with each call
+(reopens 174). A thread may have a responder policy of its own, else the channel's applies (557,
+kept).
+
+**8. Stopped sessions.** Procedures no longer start a session in order to change it. The logic of
+state changes leaves the running objects:
+
+- A **`ChannelStateController`** is the one writer of a channel's state - history, threads,
+  attendance, delegation -, held live per process like the other controllers, reachable whether the
+  channel runs or not. It records, opens and closes threads, takes into and lets go from threads,
+  reclassifies and follows delegation. The running `ChannelLoop` orchestrates its actors alone:
+  supervision, door, routing, delivery. It delivers what the controller appended - the inboxes read
+  on from their position, as they do after an overflow or a restart - and reconciles by one
+  function as it starts and as its state changes.
+- Underneath, a generic **`LiveState<S>`** - loading, lock, journal, storing, announcing - as
+  `LiveDocument` is for documents. The users' read marks move onto it, out of `UserController`.
+- **No `AgentStateController` in the kernel**: an agent's state is the agent side's (516); its one
+  owner lies in `caelumora-agents`, with `AgentRecord` (T5.4).
+- Consequences: the effects of a procedure on running actors become asynchronous, which is safe
+  because the door admits only who takes part by the state; the rule "for state, the writer is the
+  channel loop" in ARCHITECTURE.md and STORAGE.md changes; 593's "building blocks become requests
+  to `run`" is replaced, recorded in 593's history once the step is decided.
+
+**9. Several instances.** The procedure-lifetime hold moves into the lock table: who locks a
+session it does not run holds it against every process sharing the store - needed by answer 8
+already, since several programs share a store (554). Issue 122 is not on the roadmap, but every
+decision keeps it open and thinks in its direction: a session runs in exactly one instance;
+everything else stays in step through stored state and global events. What is missing for it: a
+bus across instances, reaching the instance a session runs in, the agents' ledger writers across
+instances, a hold that expires, and shared backends (272, 26).
+
+**10. The session's own project.** Kept, as 467 decided; its lifecycle becomes the session's
+companion through T1, as the group of its participants is.
+
+**11. The store's record.** Step A only: one flattened `Record` field per kind. The record travels
+with the document through read-modify-write, as the revision check needs; `Deleted<T>` stays as the
+typed promise of a mark. STORAGE.md's "the mark is the storage's, not a field of the kind's" is
+rewritten accordingly.
+
+**12. Who counts for a right.** `Requirement` names whether the caller counts:
+`Grant { grant, to: Principal | PrincipalOrCaller }`, `Explicit` one case of it. The rule: what a
+participant may do in the place it takes part in, it may do as itself; what someone does as the one
+who answers for an agent or a resource needs the principal's own right. `CancelChannel`,
+`WakeChannel`, `OpenThread`, `RetryMessage` and `AnswerQuestion` count the caller; `ApproveToolCall`
+the principal alone; `ReadAgentContext`, `ReadAgentComponents` and `StopSession` the owner;
+secrets the principal alone, without the system. An agent taking part in a channel its owner may
+not read may then open threads, retry, cancel and wake there.
 
 ## Appendix A. Findings by area
 
