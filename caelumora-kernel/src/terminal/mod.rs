@@ -35,6 +35,7 @@ pub use local::{write_whole, WriteFailure};
 use crate::backend::Backends;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentError, ComponentResult};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_api::terminal::{Shell, Terminal, TerminalResult};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::config::DEFAULT_MAX_FILE_BYTES;
@@ -141,6 +142,9 @@ pub fn check_max_run_secs(secs: u64) -> ComponentResult<()> {
 
 /// Registers the storages of workspaces the kernel brings with `backends`: `local` and
 /// `directory`.
-pub(crate) fn register_backends(backends: &mut Backends) {
-    local::register_backends(backends);
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub(crate) fn register_backends(backends: &mut Backends) -> Result<(), RegisteredTwice> {
+    local::register_backends(backends)
 }

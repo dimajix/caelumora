@@ -18,6 +18,7 @@ pub use local::LocalContentStorage;
 use crate::backend::Backends;
 use async_trait::async_trait;
 use caelumora_api::error::ContentError;
+use caelumora_api::error::RegisteredTwice;
 use caelumora_api::terminal::ByteStream;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::digest::{ContentDigest, Digest};
@@ -95,8 +96,11 @@ pub async fn keep_digested(
 }
 
 /// Registers the kernel's storages of content with `backends`: `local`.
-pub(crate) fn register_backends(backends: &mut Backends) {
-    local::register_backend(backends);
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub(crate) fn register_backends(backends: &mut Backends) -> Result<(), RegisteredTwice> {
+    local::register_backend(backends)
 }
 
 #[cfg(test)]

@@ -391,10 +391,11 @@ impl KernelBuilder {
     /// their kinds.
     ///
     /// # Errors
-    /// If a vault of secrets or a store cannot be made, the vaults cannot be used together, a store
-    /// cannot be opened, or as `new` and `plugin`.
+    /// `RegisteredTwice` if a plugin brings a backend of a type registered for its service already
+    /// (`Backends::with_plugins`); if a vault of secrets or a store cannot be made, the vaults
+    /// cannot be used together, a store cannot be opened, or as `new` and `plugin`.
     pub async fn from_config(config: &AppConfig, plugins: &[&dyn Plugin]) -> Result<Self> {
-        let backends = Backends::with_plugins(plugins);
+        let backends = Backends::with_plugins(plugins)?;
         // The policy is made before the store it guards, and bound to the kernel's once it exists.
         let memberships = Arc::new(StoreMemberships::new());
         let policies = Policies::configured(config, Arc::<StoreMemberships>::clone(&memberships));

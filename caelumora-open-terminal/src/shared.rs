@@ -11,6 +11,7 @@ use crate::wire::PathRequest;
 use async_trait::async_trait;
 use caelumora_api::component::service_of;
 use caelumora_api::component::{ComponentError, ComponentResult, Params};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_api::terminal::{Shell, Terminal, TerminalError, TerminalResult, WorkspacePath};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::remote::RemoteEndpoint;
@@ -67,9 +68,12 @@ impl Params for SharedStorageConfig {
     }
 }
 
-/// Registers the storage `open_terminal_shared` with `backends`: its key is
-/// resolved through the `SecretManager`.
-pub(crate) fn register_backend(backends: &mut Backends) {
+/// Registers the storage `open_terminal_shared` with `backends`: its key is resolved through the
+/// `SecretManager`.
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub(crate) fn register_backend(backends: &mut Backends) -> Result<(), RegisteredTwice> {
     backends.register::<dyn TerminalProvider, _, _>(
         "open_terminal_shared",
         |_, config: SharedStorageConfig, services| {
@@ -85,7 +89,7 @@ pub(crate) fn register_backend(backends: &mut Backends) {
             .map_err(|e| ComponentError::InvalidConfig(e.to_string()))?;
             Ok(Arc::new(provider))
         },
-    );
+    )
 }
 
 #[derive(Debug)]

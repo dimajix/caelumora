@@ -58,7 +58,7 @@ impl ContentError {
 pub struct StorageGone(pub String);
 
 /// A registration under a key that is taken (issues 521, 635): of a component kind, a single, a
-/// service, a section, ... - the first is kept, so that what a program is built of does
+/// service, a section, a backend, ... - the first is kept, so that what a program is built of does
 /// not depend on the order its plugins and libraries register in. Its message names what was
 /// registered and who registered it each time.
 #[derive(Debug, thiserror::Error)]

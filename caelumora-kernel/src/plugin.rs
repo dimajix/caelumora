@@ -9,16 +9,21 @@
 use crate::backend::Backends;
 use crate::kernel::KernelBuilder;
 use anyhow::Result;
+use caelumora_api::error::RegisteredTwice;
 
 /// A subject joined to the kernel, after the pattern of Bevy's `Plugin::build`.
 pub trait Plugin: Send + Sync {
     /// Its name, as messages name it.
     fn name(&self) -> &'static str;
 
-    /// Registers the backends it brings with `backends` - before the
-    /// services they serve are made, so before `register`. None unless it
-    /// says otherwise.
-    fn backends(&self, _backends: &mut Backends) {}
+    /// Registers the backends it brings with `backends` - before the services they serve are made,
+    /// so before `register`. None unless it says otherwise.
+    ///
+    /// # Errors
+    /// `RegisteredTwice` if one of them is of a type registered for its service already.
+    fn backends(&self, _backends: &mut Backends) -> Result<(), RegisteredTwice> {
+        Ok(())
+    }
 
     /// Registers what it brings with `kernel`.
     ///
@@ -261,10 +266,10 @@ mod tests {
             "vault"
         }
 
-        fn backends(&self, backends: &mut Backends) {
+        fn backends(&self, backends: &mut Backends) -> Result<(), RegisteredTwice> {
             backends.register::<dyn SecretProvider, _, _>("vault", |_, config: VaultConfig, _| {
                 Ok(Arc::new(VaultSecrets(config.secret)))
-            });
+            })
         }
 
         fn register(&self, _kernel: &mut KernelBuilder) -> Result<()> {
@@ -333,14 +338,14 @@ mod tests {
             "probe"
         }
 
-        fn backends(&self, backends: &mut Backends) {
+        fn backends(&self, backends: &mut Backends) -> Result<(), RegisteredTwice> {
             backends.register::<dyn PersistenceBackend, _, _>(
                 "probe",
                 |_, _: NoParams, services| {
                     service_of::<SecretManager>(services)?;
                     Ok(Arc::new(MemoryStore::new()))
                 },
-            );
+            )
         }
 
         fn register(&self, _kernel: &mut KernelBuilder) -> Result<()> {
@@ -397,10 +402,10 @@ mod tests {
             "ledger"
         }
 
-        fn backends(&self, backends: &mut Backends) {
+        fn backends(&self, backends: &mut Backends) -> Result<(), RegisteredTwice> {
             backends.register::<dyn PersistenceBackend, _, _>("ledger", |_, _: NoParams, _| {
                 Ok(Arc::new(EntitiesAlone(MemoryStore::new())))
-            });
+            })
         }
 
         fn register(&self, _kernel: &mut KernelBuilder) -> Result<()> {

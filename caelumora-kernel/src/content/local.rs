@@ -8,6 +8,7 @@ use crate::terminal::{write_whole, WriteFailure};
 use async_trait::async_trait;
 use caelumora_api::component::Params;
 use caelumora_api::error::ContentError;
+use caelumora_api::error::RegisteredTwice;
 use caelumora_api::terminal::ByteStream;
 use caelumora_domain::confidentiality::Classification;
 use serde::Deserialize;
@@ -33,10 +34,13 @@ struct LocalContentConfig {
 impl Params for LocalContentConfig {}
 
 /// Registers the storage `local` of content with `backends`.
-pub(super) fn register_backend(backends: &mut Backends) {
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub(super) fn register_backend(backends: &mut Backends) -> Result<(), RegisteredTwice> {
     backends.register::<dyn ContentStorage, _, _>("local", |_, config: LocalContentConfig, _| {
         Ok(Arc::new(LocalContentStorage::new(config.root, config.destination)))
-    });
+    })
 }
 
 /// Content as a file per key under `root`, on Caelumora's host, the key's segments its

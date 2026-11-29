@@ -10,6 +10,7 @@ use crate::client::{ComfyUiClient, ComfyUiError};
 use crate::workflow::Workflow;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentError, ComponentResult, Params};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_api::image::{Image, ImageRequest};
 use caelumora_api::model::{ModelError, ModelResult};
 use caelumora_domain::remote::RemoteEndpoint;
@@ -96,7 +97,10 @@ impl ImageModelProvider for ComfyUiModel {
 
 /// Registers the backend `comfyui` of the image models with `backends`: each model its workflow,
 /// read and checked as the kernel is built.
-pub(crate) fn register_backend(backends: &mut Backends) {
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub(crate) fn register_backend(backends: &mut Backends) -> Result<(), RegisteredTwice> {
     backends.register::<dyn ImageModelProvider, ComfyUiModelConfig, _>(
         COMFYUI_BACKEND,
         |name, params, _| {
@@ -109,7 +113,7 @@ pub(crate) fn register_backend(backends: &mut Backends) {
                 client: ComfyUiClient::new(params.endpoint),
             }))
         },
-    );
+    )
 }
 
 #[cfg(test)]
@@ -259,7 +263,7 @@ mod tests {
             params["workflow"] = json!(example);
         }
         let mut backends = Backends::new();
-        register_backend(&mut backends);
+        register_backend(&mut backends).unwrap();
         let config = BackendConfig::new(COMFYUI_BACKEND, params);
         backends.make_one("image model", "z_image_turbo", &config, &Services::empty())
     }

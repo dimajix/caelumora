@@ -4,6 +4,7 @@
 use crate::{HomeContent, HomeContentConfig, HomeStore, HomeStoreConfig, HOME};
 use anyhow::Result;
 use caelumora_api::component::{ComponentError, Params};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_kernel::backend::Backends;
 use caelumora_kernel::content::ContentStorage;
 use caelumora_kernel::kernel::KernelBuilder;
@@ -23,15 +24,20 @@ impl Plugin for HomeStorePlugin {
         "store_home"
     }
 
-    fn backends(&self, backends: &mut Backends) {
-        backends.register::<dyn PersistenceBackend, _, _>(HOME, |_, config: HomeStoreConfig, _| {
-            let store = HomeStore::new(&config)
-                .map_err(|e| ComponentError::InvalidConfig(e.to_string()))?;
-            Ok(Arc::new(store))
-        });
-        backends.register::<dyn ContentStorage, _, _>(HOME, |_, config: HomeContentConfig, _| {
-            Ok(Arc::new(HomeContent::new(&config)))
-        });
+    fn backends(&self, backends: &mut Backends) -> Result<(), RegisteredTwice> {
+        backends.register::<dyn PersistenceBackend, _, _>(
+            HOME,
+            |_, config: HomeStoreConfig, _| {
+                let store = HomeStore::new(&config)
+                    .map_err(|e| ComponentError::InvalidConfig(e.to_string()))?;
+                Ok(Arc::new(store))
+            },
+        )?;
+        backends
+            .register::<dyn ContentStorage, _, _>(HOME, |_, config: HomeContentConfig, _| {
+                Ok(Arc::new(HomeContent::new(&config)))
+            })?;
+        Ok(())
     }
 
     fn register(&self, _kernel: &mut KernelBuilder) -> Result<()> {
@@ -53,7 +59,7 @@ mod tests {
     /// the parameters and refused naming the store.
     #[test]
     fn the_stores_keep_their_data_below_the_data_directory() {
-        let backends = Backends::with_plugins(&[&HomeStorePlugin]);
+        let backends = Backends::with_plugins(&[&HomeStorePlugin]).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let home = BackendConfig::new(
             "home",

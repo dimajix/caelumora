@@ -31,13 +31,13 @@ its libraries after (see [What a library is](#what-a-library-is)):
     `AgentManager` with what they keep behind an agent, the `SessionManager` with what they keep
     behind a channel, and the members of a scope.
 
-What the kernel, a plugin or a library registers - a component kind or a single, a service, an
-extension and what commits a kind of staged change, a section of the configuration or of the seed,
-a kind of agent - is registered under its key once (issues 521, 635): a second registration is
-refused at once, with `RegisteredTwice` naming what was registered and who registered it each time,
-and the first is kept (`Registrations`). What a program is built of does not depend on the order
-its plugins and libraries are listed in; a default meant to be replaced for every agent is the
-configuration's (`component_defaults`).
+What the kernel, a plugin or a library registers - a backend of a service, a component kind or a
+single, a service, an extension and what commits a kind of staged change, a section of the
+configuration or of the seed, a kind of agent - is registered under its key once (issues 521,
+635): a second registration is refused at once, with `RegisteredTwice` naming what was registered
+and who registered it each time, and the first is kept (`Registrations`). What a program is built
+of does not depend on the order its plugins and libraries are listed in; a default meant to be
+replaced for every agent is the configuration's (`component_defaults`).
 
 A plugin brings what is the kernel's - a backend, a kind of entity with its manager, views and
 routes, a component of a channel such as the `ResponderPolicy` of `caelumora-decision` - and is

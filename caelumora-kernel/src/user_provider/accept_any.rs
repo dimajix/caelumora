@@ -5,6 +5,7 @@ use crate::backend::Backends;
 use crate::user_provider::{AuthError, AuthResult, Credential, UserProvider};
 use async_trait::async_trait;
 use caelumora_api::component::{service_of, ComponentError, Params};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::role::{RoleError, RoleId, Roles};
 use caelumora_domain::scope::Scope;
 use caelumora_domain::store::{StoreError, StoreResultExt};
@@ -85,7 +86,10 @@ impl AcceptAnyConfig {
 /// Registers the user provider `accept_any` with `backends`, keeping its users in the store of the
 /// users and naming the roles the policy of confidentiality configures - warned of loudly when it
 /// is made.
-pub(super) fn register_backend(backends: &mut Backends) {
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub(super) fn register_backend(backends: &mut Backends) -> Result<(), RegisteredTwice> {
     backends.register::<dyn UserProvider, _, _>(
         "accept_any",
         |_, config: AcceptAnyConfig, services| {
@@ -100,7 +104,7 @@ pub(super) fn register_backend(backends: &mut Backends) {
             );
             Ok(Arc::new(provider))
         },
-    );
+    )
 }
 
 impl AcceptAnyUserProvider {

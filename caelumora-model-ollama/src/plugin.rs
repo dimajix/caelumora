@@ -5,6 +5,7 @@
 use crate::client;
 use crate::client::OLLAMA_BACKEND;
 use anyhow::Result;
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::config::{AppConfig, BackendConfig};
 use caelumora_kernel::backend::Backends;
 use caelumora_kernel::kernel::KernelBuilder;
@@ -21,8 +22,8 @@ impl Plugin for OllamaModelPlugin {
         "model_ollama"
     }
 
-    fn backends(&self, backends: &mut Backends) {
-        client::register_backend(backends);
+    fn backends(&self, backends: &mut Backends) -> Result<(), RegisteredTwice> {
+        client::register_backend(backends)
     }
 
     fn register(&self, _kernel: &mut KernelBuilder) -> Result<()> {

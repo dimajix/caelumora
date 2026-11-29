@@ -1,6 +1,6 @@
 # 635 — A backend registered twice replaces the first without a word
 
-**Status:** in progress
+**Status:** done
 **Type:** bug
 **Priority:** low
 **Area:** Code structure
@@ -70,3 +70,7 @@ backends refuse a second factory.
   refuses a second registration at once. `ComponentRegistry::registered_once` is gone, and with it
   `KernelBuilder::provide_of_library` and the list of the libraries' services, which the origin of
   a service now tells.
+- **2026-11-29** — Step 2, done: the backends of each service are a `Registrations` too, and
+  `Backends::register` refuses a factory of a type registered for its service already, naming
+  the kernel or the plugin that registered it first; `Plugin::backends`, `Backends::built_in` and
+  `with_plugins` answer `RegisteredTwice`.

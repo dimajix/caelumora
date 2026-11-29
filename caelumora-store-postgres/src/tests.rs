@@ -262,7 +262,7 @@ async fn a_secret_that_names_nothing_fails_the_start() {
 /// store, and keeps the entities and the states.
 #[test]
 fn the_backend_is_made_from_its_parameters() {
-    let backends = Backends::with_plugins(&[&PostgresStorePlugin]);
+    let backends = Backends::with_plugins(&[&PostgresStorePlugin]).unwrap();
     let services = Services::empty().with(secrets());
     let postgres = BackendConfig::new(
         "postgres",

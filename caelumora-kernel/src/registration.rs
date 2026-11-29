@@ -1,6 +1,6 @@
 //! What the kernel, its plugins and libraries register as it is built, each under its key once
 //! (issues 521, 635): `Registrations` keeps one sort of it - component kinds, services, sections of
-//! the configuration, ... - with who registered each (`Origin`), and refuses
+//! the configuration, backends of a service, ... - with who registered each (`Origin`), and refuses
 //! a second registration under a key that is taken (`RegisteredTwice`), keeping the first, so that
 //! what a program is built of does not depend on the order its plugins and libraries register in.
 

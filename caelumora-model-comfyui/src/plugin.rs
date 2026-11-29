@@ -3,6 +3,7 @@
 
 use crate::model;
 use anyhow::Result;
+use caelumora_api::error::RegisteredTwice;
 use caelumora_kernel::backend::Backends;
 use caelumora_kernel::kernel::KernelBuilder;
 use caelumora_kernel::plugin::Plugin;
@@ -16,8 +17,8 @@ impl Plugin for ComfyUiModelPlugin {
         "model_comfyui"
     }
 
-    fn backends(&self, backends: &mut Backends) {
-        model::register_backend(backends);
+    fn backends(&self, backends: &mut Backends) -> Result<(), RegisteredTwice> {
+        model::register_backend(backends)
     }
 
     fn register(&self, _kernel: &mut KernelBuilder) -> Result<()> {

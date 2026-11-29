@@ -5,6 +5,7 @@ use crate::{PostgresStore, PostgresStoreConfig};
 use anyhow::Result;
 use caelumora_api::component::service_of;
 use caelumora_api::component::Params;
+use caelumora_api::error::RegisteredTwice;
 use caelumora_kernel::backend::Backends;
 use caelumora_kernel::kernel::KernelBuilder;
 use caelumora_kernel::plugin::Plugin;
@@ -24,7 +25,7 @@ impl Plugin for PostgresStorePlugin {
         "store_postgres"
     }
 
-    fn backends(&self, backends: &mut Backends) {
+    fn backends(&self, backends: &mut Backends) -> Result<(), RegisteredTwice> {
         let connections = Arc::new(Connections::default());
         backends.register::<dyn PersistenceBackend, _, _>(
             "postgres",
@@ -32,7 +33,7 @@ impl Plugin for PostgresStorePlugin {
                 let secrets = service_of::<SecretManager>(services)?;
                 Ok(Arc::new(PostgresStore::new(connections.of(&config, secrets))))
             },
-        );
+        )
     }
 
     fn register(&self, _kernel: &mut KernelBuilder) -> Result<()> {

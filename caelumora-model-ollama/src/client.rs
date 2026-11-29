@@ -43,6 +43,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use bytes::Buf;
 use caelumora_api::component::{ComponentError, ComponentResult, Params};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_api::error::{describe_chain, describe_request_error};
 use caelumora_api::model::{unlabelled_message, ModelError, ModelResult};
 use caelumora_domain::actor::ActorId;
@@ -1033,12 +1034,15 @@ impl LanguageModelProvider for OllamaModel {
 }
 
 /// Registers the backend `ollama` with `backends`: its models share what is read of their servers.
-pub(crate) fn register_backend(backends: &mut Backends) {
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub(crate) fn register_backend(backends: &mut Backends) -> Result<(), RegisteredTwice> {
     let known = Arc::new(Known::default());
     backends.register::<dyn LanguageModelProvider, OllamaModelConfig, _>(
         OLLAMA_BACKEND,
         move |_, config, _| Ok(Arc::new(OllamaModel::new(config, Arc::clone(&known)))),
-    );
+    )
 }
 
 #[cfg(test)]

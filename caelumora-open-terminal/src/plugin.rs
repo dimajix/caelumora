@@ -5,6 +5,7 @@
 use crate::docker;
 use crate::shared;
 use anyhow::Result;
+use caelumora_api::error::RegisteredTwice;
 use caelumora_kernel::backend::Backends;
 use caelumora_kernel::kernel::KernelBuilder;
 use caelumora_kernel::plugin::Plugin;
@@ -19,10 +20,11 @@ impl Plugin for OpenTerminalPlugin {
         "open_terminal"
     }
 
-    fn backends(&self, backends: &mut Backends) {
-        shared::register_backend(backends);
+    fn backends(&self, backends: &mut Backends) -> Result<(), RegisteredTwice> {
+        shared::register_backend(backends)?;
         #[cfg(feature = "docker")]
-        docker::register_backend(backends);
+        docker::register_backend(backends)?;
+        Ok(())
     }
 
     fn register(&self, _kernel: &mut KernelBuilder) -> Result<()> {

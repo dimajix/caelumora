@@ -35,6 +35,7 @@ use bollard::query_parameters::{
 };
 use bollard::Docker;
 use caelumora_api::component::{ComponentError, ComponentResult, Params};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_api::terminal::{Shell, Terminal, TerminalError, TerminalResult};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::remote::RemoteEndpoint;
@@ -130,9 +131,12 @@ impl Params for DockerStorageConfig {
     }
 }
 
-/// Registers the storage `open_terminal_docker` with `backends`: its
-/// containers are labelled with the name of the storage.
-pub(crate) fn register_backend(backends: &mut Backends) {
+/// Registers the storage `open_terminal_docker` with `backends`: its containers are labelled with
+/// the name of the storage.
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub(crate) fn register_backend(backends: &mut Backends) -> Result<(), RegisteredTwice> {
     backends.register::<dyn TerminalProvider, _, _>(
         "open_terminal_docker",
         |storage, config: DockerStorageConfig, _| {
@@ -148,7 +152,7 @@ pub(crate) fn register_backend(backends: &mut Backends) {
             .map_err(|e| ComponentError::InvalidConfig(e.to_string()))?;
             Ok(Arc::new(provider))
         },
-    );
+    )
 }
 
 /// The instance of a workspace while it runs here: its client, or none.
@@ -872,6 +876,7 @@ mod tests {
         )]
         .into();
         let refused = Backends::with_plugins(&[&OpenTerminalPlugin])
+            .unwrap()
             .make_named::<dyn TerminalProvider>(
                 "storage of workspaces",
                 &storages,

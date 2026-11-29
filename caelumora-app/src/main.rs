@@ -401,6 +401,7 @@ mod tests {
         let plugins = all(&rest_plugins, &plugins);
         // The vaults it configures, which the components of the seed name (issue 310).
         let vaults = Backends::with_plugins(&plugins)
+            .unwrap()
             .make_vaults(&config.secrets, &Services::empty())
             .unwrap();
         let secrets = SecretManager::new(vaults, Arc::<AllowAllPolicy>::clone(&access_policy));
@@ -409,7 +410,7 @@ mod tests {
             Arc::new(secrets.unwrap()),
             Policies::new(access_policy, Arc::new(ConfidentialityRules::configured(config))),
             config,
-            Backends::with_plugins(&plugins),
+            Backends::with_plugins(&plugins).unwrap(),
         )
         .unwrap();
         for plugin in plugins {
@@ -716,7 +717,7 @@ mod tests {
     async fn the_storages_of_workspaces_are_made_with_the_program_s_plugins() {
         let config = AppConfig::load(example("config.yaml")).unwrap();
         let (rest_plugins, plugins) = (rest_plugins(), plugins());
-        let backends = Backends::with_plugins(&all(&rest_plugins, &plugins));
+        let backends = Backends::with_plugins(&all(&rest_plugins, &plugins)).unwrap();
         let secrets = Arc::new(SecretManager::without_vaults(Arc::new(AllowAllPolicy::new())));
         let services = Services::empty().with(secrets);
         let storages = backends

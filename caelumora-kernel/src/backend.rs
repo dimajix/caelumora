@@ -3,7 +3,9 @@
 //! provider (`dyn SecretProvider`), what the stores keep their data in (`dyn PersistenceBackend`,
 //! issue 446), and a service of a plugin - the models of `caelumora-model` (issue 520) - named in
 //! the configuration by its type (`BackendConfig`) and made by the factory registered under that
-//! type for the service: the kernel's (`Backends::built_in`) or a plugin's (`Plugin::backends`).
+//! type for the service: the kernel's (`Backends::built_in`) or a plugin's (`Plugin::backends`). A
+//! type is registered for a service once (issue 635): a second factory is refused, not put in place
+//! of the first, so that no plugin replaces the kernel's `local` storage unnoticed.
 //!
 //! Built to look like the `ComponentRegistry` where the two do the same: a type is a name, its
 //! parameters are read by `Params::read` - one it does not take refused, a type that takes none
@@ -19,10 +21,11 @@
 //! and its parameters, and there is one way to register it.
 
 use crate::plugin::Plugin;
+use crate::registration::{Origin, Registrations};
 use crate::{content, secret, terminal, user_provider};
 use caelumora_api::component::Services;
 use caelumora_api::component::{ComponentError, ComponentResult, NoParams, Params};
-use caelumora_api::error::StorageGone;
+use caelumora_api::error::{RegisteredTwice, StorageGone};
 use caelumora_domain::config::{BackendConfig, SecretsConfig};
 use caelumora_domain::type_map::TypeKey;
 use caelumora_domain::value::identifier::Identifier;
@@ -106,15 +109,23 @@ type BackendFactory<T> =
     Box<dyn Fn(&str, &Value, &Services) -> ComponentResult<Arc<T>> + Send + Sync>;
 
 /// The factories of the backends of one service, by type.
-type Factories<T> = BTreeMap<String, BackendFactory<T>>;
+type Factories<T> = Registrations<String, BackendFactory<T>>;
 
 /// The backends there are, by the service they serve and their type. Filled before anything is made
 /// (`with_plugins`), and asked once, when the kernel is built, for the backends the configuration
 /// names.
-#[derive(Default)]
 pub struct Backends {
     /// A `Factories<T>` for each service `T`, with its key for messages.
     factories: HashMap<TypeId, (TypeKey, Box<dyn Any + Send + Sync>)>,
+    /// Who registers now (`with_plugins`).
+    origin: Origin,
+}
+
+/// None registered, the kernel registering.
+impl Default for Backends {
+    fn default() -> Self {
+        Self { factories: HashMap::new(), origin: Origin::Kernel }
+    }
 }
 
 impl fmt::Debug for Backends {
@@ -133,32 +144,44 @@ impl Backends {
     /// The kernel's backends: the stores in memory, the storages of `terminal` and of `content`,
     /// the secrets of a file and of the environment, and the users of a file and `accept_any`. The
     /// stores in JSON files are a plugin's (`caelumora-store-json`, issue 446).
-    pub fn built_in() -> Self {
+    ///
+    /// # Errors
+    /// `RegisteredTwice` if two of the kernel's backends of one service have one type.
+    pub fn built_in() -> Result<Self, RegisteredTwice> {
         let mut backends = Self::new();
         backends.register::<dyn PersistenceBackend, _, _>("memory", |_, _: NoParams, _| {
             Ok(Arc::new(MemoryStore::new()))
-        });
-        terminal::register_backends(&mut backends);
-        content::register_backends(&mut backends);
-        secret::register_backends(&mut backends);
-        user_provider::register_backends(&mut backends);
-        backends
+        })?;
+        terminal::register_backends(&mut backends)?;
+        content::register_backends(&mut backends)?;
+        secret::register_backends(&mut backends)?;
+        user_provider::register_backends(&mut backends)?;
+        Ok(backends)
     }
 
-    /// The kernel's backends and those `plugins` bring.
-    pub fn with_plugins(plugins: &[&dyn Plugin]) -> Self {
-        let mut backends = Self::built_in();
+    /// The kernel's backends and those `plugins` bring, each as the plugin's.
+    ///
+    /// # Errors
+    /// `RegisteredTwice` if a plugin brings a backend of a type the kernel or a plugin before it
+    /// registered for the same service.
+    pub fn with_plugins(plugins: &[&dyn Plugin]) -> Result<Self, RegisteredTwice> {
+        let mut backends = Self::built_in()?;
         for plugin in plugins {
-            plugin.backends(&mut backends);
+            backends.origin = Origin::Plugin(plugin.name());
+            plugin.backends(&mut backends)?;
         }
-        backends
+        backends.origin = Origin::Kernel;
+        Ok(backends)
     }
 
     /// Registers `factory` as what makes the backends of the type `kind` for the service `T`, from
-    /// its parameters `C` (`Params`) - `NoParams` for one that takes none -, in place of one
-    /// registered before. The parameters are read and checked with `Params::read` before
-    /// `factory` is called.
-    pub fn register<T, C, F>(&mut self, kind: &str, factory: F)
+    /// its parameters `C` (`Params`) - `NoParams` for one that takes none. The parameters are read
+    /// and checked with `Params::read` before `factory` is called.
+    ///
+    /// # Errors
+    /// `RegisteredTwice` if a factory of the type `kind` is registered for `T` already: the first
+    /// is kept.
+    pub fn register<T, C, F>(&mut self, kind: &str, factory: F) -> Result<(), RegisteredTwice>
     where
         T: ?Sized + 'static,
         C: Params + 'static,
@@ -166,12 +189,15 @@ impl Backends {
     {
         let factory: BackendFactory<T> =
             Box::new(move |name, params, services| factory(name, C::read(params)?, services));
-        let (_, factories) = self
-            .factories
-            .entry(TypeId::of::<T>())
-            .or_insert_with(|| (TypeKey::of::<T>(), Box::new(Factories::<T>::new())));
-        if let Some(factories) = factories.downcast_mut::<Factories<T>>() {
-            factories.insert(kind.to_string(), factory);
+        let (_, factories) = self.factories.entry(TypeId::of::<T>()).or_insert_with(|| {
+            let factories: Factories<T> = Registrations::new(|kind| {
+                format!("The backend '{kind}' of {}", TypeKey::of::<T>().name())
+            });
+            (TypeKey::of::<T>(), Box::new(factories))
+        });
+        match factories.downcast_mut::<Factories<T>>() {
+            Some(factories) => factories.insert(kind.to_string(), factory, self.origin),
+            None => Ok(()),
         }
     }
 
@@ -271,10 +297,11 @@ impl Backends {
         let made = match factories.and_then(|factories| factories.get(&config.kind)) {
             Some(factory) => factory(name, &Value::Object(config.params.clone()), services),
             None => {
-                let known: Vec<_> = factories
+                let mut known: Vec<_> = factories
                     .into_iter()
-                    .flat_map(|factories| factories.keys().map(String::as_str))
+                    .flat_map(|factories| factories.iter().map(|(kind, _, _)| kind.as_str()))
                     .collect();
+                known.sort_unstable();
                 Err(ComponentError::InvalidConfig(format!(
                     "no backend of this type is known; known are: {}",
                     known.join(", ")
@@ -292,6 +319,8 @@ impl Backends {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::kernel::KernelBuilder;
+    use crate::terminal::TerminalProvider;
     use crate::user_provider::{Credential, UserManager, UserProvider};
     use caelumora_domain::config::VaultConfig;
     use caelumora_domain::role::{RoleId, Roles};
@@ -330,9 +359,11 @@ mod tests {
 
     fn greeters() -> Backends {
         let mut backends = Backends::new();
-        backends.register::<dyn Greeter, _, _>("fixed", |name, config: FixedConfig, _| {
-            Ok(Arc::new(Fixed(format!("{} from {name}", config.greeting))))
-        });
+        backends
+            .register::<dyn Greeter, _, _>("fixed", |name, config: FixedConfig, _| {
+                Ok(Arc::new(Fixed(format!("{} from {name}", config.greeting))))
+            })
+            .expect("registered once");
         backends
     }
 
@@ -393,6 +424,70 @@ mod tests {
         assert_eq!(format!("{several:?}"), r#"["a", "b"]"#, "shown by their names alone");
     }
 
+    /// Issue 635: a plugin that brings a backend of a type registered for its service already - by
+    /// the kernel or a plugin before it - is refused, naming both, and the first kept; the same
+    /// type for another service is another backend.
+    #[test]
+    fn a_backend_of_a_type_registered_already_is_refused() {
+        /// Brings a storage of workspaces `local`, as the kernel does.
+        struct Shadows;
+        impl Plugin for Shadows {
+            fn name(&self) -> &'static str {
+                "twice"
+            }
+            fn backends(&self, backends: &mut Backends) -> Result<(), RegisteredTwice> {
+                backends.register::<dyn TerminalProvider, _, _>("local", |_, _: NoParams, _| {
+                    unreachable!("never registered")
+                })
+            }
+            fn register(&self, _: &mut KernelBuilder) -> anyhow::Result<()> {
+                Ok(())
+            }
+        }
+        /// Brings a greeter `local`.
+        struct Greets(&'static str);
+        impl Plugin for Greets {
+            fn name(&self) -> &'static str {
+                self.0
+            }
+            fn backends(&self, backends: &mut Backends) -> Result<(), RegisteredTwice> {
+                backends.register::<dyn Greeter, _, _>("local", |_, _: NoParams, _| {
+                    Ok(Arc::new(Fixed("hello".to_string())) as Arc<dyn Greeter>)
+                })
+            }
+            fn register(&self, _: &mut KernelBuilder) -> anyhow::Result<()> {
+                Ok(())
+            }
+        }
+        let refused = Backends::with_plugins(&[&Shadows]).map(drop);
+        assert_eq!(
+            refused.expect_err("the kernel's").to_string(),
+            "The backend 'local' of TerminalProvider is registered by the kernel and again by the \
+             plugin twice"
+        );
+        let (first, second) = (Greets("first"), Greets("second"));
+        let refused = Backends::with_plugins(&[&first, &second]).map(drop);
+        assert_eq!(
+            refused.expect_err("the first plugin's").to_string(),
+            "The backend 'local' of Greeter is registered by the plugin first and again by the \
+             plugin second"
+        );
+        Backends::with_plugins(&[&first]).expect("another service's type");
+
+        let mut backends = Backends::new();
+        let greeting = |greeting: &'static str| {
+            move |_: &str, _: NoParams, _: &Services| {
+                Ok(Arc::new(Fixed(greeting.to_string())) as Arc<dyn Greeter>)
+            }
+        };
+        backends.register::<dyn Greeter, _, _>("local", greeting("hello")).unwrap();
+        backends.register::<dyn Greeter, _, _>("local", greeting("again")).expect_err("taken");
+        let config = BackendConfig::new("local", json!({}));
+        let made =
+            backends.make_one::<dyn Greeter>("greeter", "front", &config, &Services::empty());
+        assert_eq!(made.unwrap().greet(), "hello", "the first kept");
+    }
+
     #[test]
     fn an_unknown_type_or_wrong_parameters_are_refused_naming_the_backend() {
         let unknown = [("front".to_string(), BackendConfig::new("loud", json!({})))].into();
@@ -416,6 +511,7 @@ mod tests {
             "{refused}"
         );
         let other_service = Backends::built_in()
+            .unwrap()
             .make_chain::<dyn Greeter>(
                 "greeter",
                 &[BackendConfig::new("env", json!({}))],
@@ -437,6 +533,7 @@ mod tests {
     async fn the_stores_keep_their_data_in_memory() {
         let memory = BackendConfig::new("memory", json!(null));
         let kept = Backends::built_in()
+            .unwrap()
             .make_one::<dyn PersistenceBackend>(
                 "entity store",
                 "entity_store",
@@ -449,6 +546,7 @@ mod tests {
 
         let with_params = BackendConfig::new("memory", json!({ "path": "x" }));
         let refused = Backends::built_in()
+            .unwrap()
             .make_one::<dyn PersistenceBackend>(
                 "entity store",
                 "entity_store",
@@ -464,6 +562,7 @@ mod tests {
         );
         let unknown = BackendConfig::new("json", json!({ "path": "x" }));
         let refused = Backends::built_in()
+            .unwrap()
             .make_one::<dyn PersistenceBackend>(
                 "state store",
                 "state_store",
@@ -494,7 +593,8 @@ mod tests {
             .map(|(name, backend)| (Identifier::new(name).unwrap(), VaultConfig::new(backend)))
             .collect(),
         };
-        let vaults = Backends::built_in().make_vaults(&config, &Services::empty()).unwrap();
+        let vaults =
+            Backends::built_in().unwrap().make_vaults(&config, &Services::empty()).unwrap();
         let secrets = SecretManager::new(vaults, Arc::new(AllowAllPolicy::new())).unwrap();
         let read = |text: &str| {
             let secret = SecretRef::new(text).unwrap();
@@ -507,7 +607,7 @@ mod tests {
         env::remove_var("CAELUMORA_TEST_BACKEND_ENV");
         let env = VaultConfig::new(BackendConfig::new("env", json!({ "prefix": "X" })));
         let misspelt = SecretsConfig { vaults: [(Identifier::new("env").unwrap(), env)].into() };
-        let refused = Backends::built_in().make_vaults(&misspelt, &Services::empty());
+        let refused = Backends::built_in().unwrap().make_vaults(&misspelt, &Services::empty());
         let message = refused.map(drop).unwrap_err().to_string();
         assert!(message.contains("the vault of secrets 'env' (env)"), "named: {message}");
     }
@@ -530,6 +630,7 @@ mod tests {
         let services = Services::empty().with(Arc::clone(&users)).with(confidentiality);
         let configs = [BackendConfig::new("file", json!({ "path": file }))];
         let providers = Backends::built_in()
+            .unwrap()
             .make_chain::<dyn UserProvider>("user provider", &configs, &services)
             .unwrap();
         let manager = UserManager::new(providers, users, Arc::new(()));
@@ -542,6 +643,7 @@ mod tests {
         let missing =
             [BackendConfig::new("file", json!({ "path": dir.path().join("nobody.yaml") }))];
         let refused = Backends::built_in()
+            .unwrap()
             .make_chain::<dyn UserProvider>("user provider", &missing, &services)
             .map(|_| ())
             .unwrap_err()
@@ -564,6 +666,7 @@ mod tests {
         let services = Services::empty().with(Arc::clone(&users)).with(confidentiality);
         let configs = [BackendConfig::new("accept_any", json!({ "default_roles": ["hr"] }))];
         let providers = Backends::built_in()
+            .unwrap()
             .make_chain::<dyn UserProvider>("user provider", &configs, &services)
             .unwrap();
         let manager = UserManager::new(providers, users, Arc::new(()));
@@ -573,6 +676,7 @@ mod tests {
 
         let unknown = [BackendConfig::new("accept_any", json!({ "default_roles": ["staff"] }))];
         let refused = Backends::built_in()
+            .unwrap()
             .make_chain::<dyn UserProvider>("user provider", &unknown, &services)
             .map(|_| ())
             .unwrap_err()

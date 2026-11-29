@@ -3,6 +3,7 @@
 use crate::backend::Backends;
 use async_trait::async_trait;
 use caelumora_api::component::NoParams;
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::secret::SecretResult;
 use caelumora_security::secret::SecretProvider;
 use std::env;
@@ -19,10 +20,13 @@ impl EnvSecretProvider {
 }
 
 /// Registers the secret provider `env` with `backends`.
-pub(super) fn register_backend(backends: &mut Backends) {
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub(super) fn register_backend(backends: &mut Backends) -> Result<(), RegisteredTwice> {
     backends.register::<dyn SecretProvider, _, _>("env", |_, _: NoParams, _| {
         Ok(Arc::new(EnvSecretProvider::new()))
-    });
+    })
 }
 
 #[async_trait]

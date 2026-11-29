@@ -332,7 +332,7 @@ impl TestKernel<'_> {
     /// The kernel, or why it could not be built - for a test of that.
     ///
     /// # Errors
-    /// As `KernelBuilder::new`, `plugin`, `library` and `build`.
+    /// As `Backends::with_plugins`, `KernelBuilder::new`, `plugin`, `library` and `build`.
     pub fn try_build(self) -> Result<Arc<Kernel>> {
         let secrets = Arc::new(SecretManager::of_test_vaults(Arc::clone(&self.access_policy)));
         let mut builder = KernelBuilder::new(
@@ -340,7 +340,7 @@ impl TestKernel<'_> {
             secrets,
             Policies::new(self.access_policy, self.confidentiality),
             &self.config,
-            Backends::with_plugins(&self.plugins),
+            Backends::with_plugins(&self.plugins)?,
         )?;
         builder.registering_as(Origin::Test, |builder| (self.components)(builder.components()))?;
         for plugin in self.plugins {

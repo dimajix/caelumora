@@ -7,6 +7,7 @@ use argon2::password_hash::Error as HashError;
 use argon2::{Algorithm, Argon2, PasswordHash, PasswordVerifier};
 use async_trait::async_trait;
 use caelumora_api::component::{service_of, ComponentError, Params};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::config::parse_yaml;
 use caelumora_domain::role::Roles;
 use caelumora_domain::user::{User, UserId};
@@ -72,13 +73,16 @@ impl FileUserConfig {
 
 /// Registers the user provider `file` with `backends`, naming the roles the policy of
 /// confidentiality configures.
-pub(super) fn register_backend(backends: &mut Backends) {
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub(super) fn register_backend(backends: &mut Backends) -> Result<(), RegisteredTwice> {
     backends.register::<dyn UserProvider, _, _>("file", |_, config: FileUserConfig, services| {
         let roles = service_of::<dyn ConfidentialityPolicy>(services)?.roles();
         let provider =
             config.provider(roles).map_err(|e| ComponentError::InvalidConfig(e.to_string()))?;
         Ok(Arc::new(provider))
-    });
+    })
 }
 
 /// The file as written.

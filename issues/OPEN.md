@@ -10,7 +10,6 @@ issue files by `issues/generate.sh`, like [INDEX.md](INDEX.md) - never edit it b
 |---|---|---|---|---|
 | [143](143-joining-a-channel-with-foreign-knowledge.md) | open | low | bug | A participant added to a channel later sees what its agents read from other sessions, whose participants never agreed to be read by them. |
 | [588](588-a-person-s-call-is-released-without-its-result.md) | open | low | bug | A message carrying a person's call (issue 587) is reclassified and fitted into a lowered channel by its own classification alone, while its tool results keep theirs, so whoever is given the message is labelled below what it read, or loses more than the result. |
-| [635](635-backends-registered-twice-replace-without-a-word.md) | in progress | low | bug | `Backends::register` replaces a factory registered before under the same type, so that a plugin can replace the kernel's `local` storage or `memory` store unnoticed, while every other registry refuses a second registration - in one of three different ways. Part of epic [632](632-epic-architecture-of-the-core.md). |
 
 ## Persistence
 

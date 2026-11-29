@@ -15,6 +15,7 @@ use async_trait::async_trait;
 use caelumora_api::component::{service_of, ComponentError, Params};
 use caelumora_api::decision::{Answer, Question};
 use caelumora_api::error::describe_request_error;
+use caelumora_api::error::RegisteredTwice;
 use caelumora_api::model::{ModelError, ModelResult};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::remote::RemoteEndpoint;
@@ -195,7 +196,10 @@ impl DecisionModelProvider for SystemOneModel {
 }
 
 /// Registers the backend `systemone` of the decision models with `backends`.
-pub(crate) fn register_backend(backends: &mut Backends) {
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub(crate) fn register_backend(backends: &mut Backends) -> Result<(), RegisteredTwice> {
     backends.register::<dyn DecisionModelProvider, SystemOneModelConfig, _>(
         SYSTEMONE_BACKEND,
         |_, params, services| {
@@ -212,7 +216,7 @@ pub(crate) fn register_backend(backends: &mut Backends) {
                 secret_manager: Arc::clone(service_of::<SecretManager>(services)?),
             }))
         },
-    );
+    )
 }
 
 #[cfg(test)]

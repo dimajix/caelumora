@@ -3,6 +3,7 @@
 use crate::backend::Backends;
 use async_trait::async_trait;
 use caelumora_api::component::Params;
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::secret::{SecretError, SecretResult};
 use caelumora_security::secret::SecretProvider;
 use serde::Deserialize;
@@ -33,10 +34,13 @@ struct FileSecretConfig {
 impl Params for FileSecretConfig {}
 
 /// Registers the secret provider `file` with `backends`.
-pub(super) fn register_backend(backends: &mut Backends) {
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub(super) fn register_backend(backends: &mut Backends) -> Result<(), RegisteredTwice> {
     backends.register::<dyn SecretProvider, _, _>("file", |_, config: FileSecretConfig, _| {
         Ok(Arc::new(FileSecretProvider::new(config.path)))
-    });
+    })
 }
 
 impl FileSecretProvider {

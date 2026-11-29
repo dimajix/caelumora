@@ -10,6 +10,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use caelumora_api::component::Params;
 use caelumora_api::decision::{Answer as Judgement, Question};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_api::image::{Image, ImageRequest};
 use caelumora_api::model::{unlabelled_message, ModelError, ModelResult};
 use caelumora_domain::confidentiality::Classification;
@@ -154,16 +155,17 @@ impl Plugin for TestModels {
         "test_models"
     }
 
-    fn backends(&self, backends: &mut Backends) {
+    fn backends(&self, backends: &mut Backends) -> Result<(), RegisteredTwice> {
         backends.register::<dyn LanguageModelProvider, Answer, _>(ANSWERING, |_, answer, _| {
             Ok(Arc::new(Answering(answer)))
-        });
+        })?;
         backends.register::<dyn ImageModelProvider, Drawn, _>(DRAWING, |name, drawn, _| {
             Ok(Arc::new(Drawing { name: name.to_string(), drawn }))
-        });
+        })?;
         backends.register::<dyn DecisionModelProvider, Judged, _>(JUDGING, |_, judged, _| {
             Ok(Arc::new(Judging(judged)))
-        });
+        })?;
+        Ok(())
     }
 
     fn register(&self, _: &mut KernelBuilder) -> Result<()> {

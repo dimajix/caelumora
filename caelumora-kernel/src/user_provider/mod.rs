@@ -13,14 +13,19 @@ pub use manager::UserManager;
 
 use crate::backend::Backends;
 use async_trait::async_trait;
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::user::{User, UserId};
 use std::fmt;
 use std::fmt::Debug;
 
 /// Registers the user providers the kernel brings with `backends`: `file` and `accept_any`.
-pub(crate) fn register_backends(backends: &mut Backends) {
-    file::register_backend(backends);
-    accept_any::register_backend(backends);
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub(crate) fn register_backends(backends: &mut Backends) -> Result<(), RegisteredTwice> {
+    file::register_backend(backends)?;
+    accept_any::register_backend(backends)?;
+    Ok(())
 }
 
 /// A credential presented for authentication.

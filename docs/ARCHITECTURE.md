@@ -214,10 +214,12 @@ service, in `Backends` (`caelumora_kernel::backend`), which reads its parameters
 services it is given for what it needs. The kernel registers its own (`Backends::built_in`); a
 plugin adds one by registering its factory in `Plugin::backends`, which is asked before anything is
 made - so a new storage or provider is a crate linked into the program, and no edit of the kernel,
-as the Open Terminal storages of `caelumora-open-terminal` are (issue 327). The backends are made
-once, when the kernel is built (`KernelBuilder::from_config`): the vaults of secrets first, which
-need only the policies, then the stores, which may ask for the secrets - a database connects by
-one -, then the storages and the user providers with the secrets and the records of the users at
+as the Open Terminal storages of `caelumora-open-terminal` are (issue 327). A type is registered
+for a service once: a plugin cannot replace a backend of the kernel's or another plugin's, as
+nothing registered is replaced (see [PLUGINS.md](PLUGINS.md#what-a-plugin-is)). The backends are
+made once, when the kernel is built (`KernelBuilder::from_config`): the vaults of secrets first,
+which need only the policies, then the stores, which may ask for the secrets - a database connects
+by one -, then the storages and the user providers with the secrets and the records of the users at
 hand. The stores' backends are opened last, once the plugins registered and opened the stores of
 their kinds (`PersistenceBackend::open`, issue 447), so that one that cannot be made ready fails the
 start. The backends a section names by name are handed to their owners as one `NamedBackends` - the

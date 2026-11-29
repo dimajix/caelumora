@@ -4,6 +4,7 @@ use crate::JsonStoreConfig;
 use anyhow::Result;
 use caelumora_api::component::ComponentError;
 use caelumora_api::component::Params;
+use caelumora_api::error::RegisteredTwice;
 use caelumora_kernel::backend::Backends;
 use caelumora_kernel::kernel::KernelBuilder;
 use caelumora_kernel::plugin::Plugin;
@@ -21,7 +22,7 @@ impl Plugin for JsonStorePlugin {
         "store_json"
     }
 
-    fn backends(&self, backends: &mut Backends) {
+    fn backends(&self, backends: &mut Backends) -> Result<(), RegisteredTwice> {
         backends.register::<dyn PersistenceBackend, _, _>(
             "json",
             |_, config: JsonStoreConfig, _| {
@@ -29,7 +30,7 @@ impl Plugin for JsonStorePlugin {
                     config.store().map_err(|e| ComponentError::InvalidConfig(e.to_string()))?;
                 Ok(Arc::new(store))
             },
-        );
+        )
     }
 
     fn register(&self, _kernel: &mut KernelBuilder) -> Result<()> {
@@ -51,7 +52,7 @@ mod tests {
     /// made from the parameters and refused naming the store.
     #[test]
     fn the_stores_keep_their_data_in_json_files() {
-        let backends = Backends::with_plugins(&[&JsonStorePlugin]);
+        let backends = Backends::with_plugins(&[&JsonStorePlugin]).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let json = BackendConfig::new("json", json!({ "path": dir.path(), "journal_floor": 1024 }));
         let files = backends

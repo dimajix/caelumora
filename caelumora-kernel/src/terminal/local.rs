@@ -13,6 +13,7 @@ use super::{
 use crate::backend::Backends;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentError, ComponentResult, Params};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_api::terminal::{
     ByteStream, FileEntry, Shell, Terminal, TerminalError, TerminalReader, TerminalResult,
     WorkspacePath,
@@ -106,16 +107,22 @@ impl Params for DirectoryStorageConfig {
 }
 
 /// Registers the storages `local` and `directory` with `backends`.
-pub(super) fn register_backends(backends: &mut Backends) {
-    backends.register::<dyn TerminalProvider, _, _>("local", |_, config: LocalStorageConfig, _| {
-        Ok(Arc::new(LocalProvider::new(
-            config.root,
-            config.shell,
-            Duration::from_secs(config.max_run_secs),
-            config.max_file_bytes,
-            config.destination,
-        )))
-    });
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub(super) fn register_backends(backends: &mut Backends) -> Result<(), RegisteredTwice> {
+    backends.register::<dyn TerminalProvider, _, _>(
+        "local",
+        |_, config: LocalStorageConfig, _| {
+            Ok(Arc::new(LocalProvider::new(
+                config.root,
+                config.shell,
+                Duration::from_secs(config.max_run_secs),
+                config.max_file_bytes,
+                config.destination,
+            )))
+        },
+    )?;
     backends.register::<dyn TerminalProvider, _, _>(
         "directory",
         |_, config: DirectoryStorageConfig, _| {
@@ -134,7 +141,8 @@ pub(super) fn register_backends(backends: &mut Backends) {
             );
             Ok(Arc::new(provider.sharing(dir, config.environment)))
         },
-    );
+    )?;
+    Ok(())
 }
 
 /// Where the workspaces of a storage lie.
@@ -755,7 +763,7 @@ mod tests {
     fn its_parameters_are_a_root_and_what_it_takes_by_default() {
         let make = |params: Value| {
             let storages = [("dev".to_string(), BackendConfig::new("local", params))].into();
-            Backends::built_in().make_named::<dyn TerminalProvider>(
+            Backends::built_in().unwrap().make_named::<dyn TerminalProvider>(
                 "storage of workspaces",
                 &storages,
                 &Services::empty(),
@@ -899,6 +907,7 @@ mod tests {
         let make = |params: Value| {
             let storages = [("here".to_string(), BackendConfig::new("directory", params))].into();
             Backends::built_in()
+                .unwrap()
                 .make_named::<dyn TerminalProvider>(
                     "storage of workspaces",
                     &storages,
