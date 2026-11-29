@@ -4,10 +4,11 @@
 //! as the system, as a setup would; everything a user does goes through the public API, in that
 //! user's name.
 //!
-//! The policy records every question it is asked (`Recorder`): a test of
-//! an action asserts the questions asked in a user's name, in order - which
-//! permissions the action needs. Each test names the scenario or action of
-//! issue 198 it checks; the issue says what is expected and why.
+//! The policy records every question it is asked (`Recorder`): a test of an action asserts the
+//! permissions asked in a user's name (`Checks::permissions`), which the action needs, and the
+//! questions in order only where the order is its point (issue 633); the order every action keeps
+//! is checked over each record. Each test names the scenario or action of issue 198 it checks; the
+//! issue says what is expected and why.
 
 use anyhow::Error;
 use caelumora_api::command::CommandError;
@@ -59,7 +60,7 @@ use caelumora_kernel::scoped::ScopeNotEmpty;
 use caelumora_kernel::session::testing::{create, ended};
 use caelumora_kernel::session::{ChannelSpec, SessionError, SessionLoop, SessionSpec};
 use caelumora_kernel::testing::{
-    attributes, denied, file, lines, not_found, quiet, read, shown, workspace, Script,
+    attributes, denied, file, lines, not_found, permissions, quiet, read, shown, workspace, Script,
     ScriptedAgents, World, STAFF,
 };
 use caelumora_kernel::view::Viewer;
@@ -170,14 +171,8 @@ async fn an_agent_whose_personality_was_withdrawn_is_taken_out_by_its_owner() {
         world.asked(main.leave(&World::as_user(world.alice), ActorId::Agent(helper))).await;
     left.expect("hers to take out");
     assert_eq!(
-        asked.lines(),
-        lines(&[
-            // The session opened and the channel reached, as letting go from it does (issue 593).
-            "alice: GetSession(alice's) yes",
-            "alice: GetChannel(alice's) yes",
-            "alice: Cleared(alice) yes",
-            "alice as helper: LeaveChannel(alice's) yes",
-        ]),
+        asked.permissions(),
+        permissions(&["alice as helper: LeaveChannel(alice's) yes"]),
         "{asked:#?}"
     );
     assert!(!main.channel().lists(ActorId::Agent(helper)), "out of the channel");
@@ -564,12 +559,8 @@ async fn a_history_is_read_in_pages_and_by_message_as_far_as_the_readers_view_go
         })
         .await;
     assert_eq!(
-        asked.lines(),
-        lines(&[
-            "bob: GetSession(alice's) yes",
-            "bob: GetChannel(alice's) yes",
-            "bob: Cleared(bob) yes"
-        ]),
+        asked.permissions(),
+        permissions(&[]),
         "reaching the channel, cleared for it; reading in it asks nothing more"
     );
     let (page, refused, read) = his;
@@ -655,12 +646,8 @@ async fn the_messages_carrying_attachments_are_read_as_far_as_the_readers_view_g
     let (his, asked) = world.asked(carrying(world.bob)).await;
     assert_eq!(said(his.unwrap()), [after], "bob from where he was taken in");
     assert_eq!(
-        asked.lines(),
-        lines(&[
-            "bob: GetSession(alice's) yes",
-            "bob: GetChannel(alice's) yes",
-            "bob: Cleared(bob) yes"
-        ]),
+        asked.permissions(),
+        permissions(&[]),
         "reaching the channel; reading in it asks nothing more"
     );
     assert!(
@@ -727,8 +714,8 @@ async fn up_to_where_a_channel_was_read_is_marked_by_its_reader_alone() {
     let (marked, asked) = world.asked(mark(world.bob, after)).await;
     marked.expect("his to mark");
     assert_eq!(
-        asked.lines(),
-        lines(&["bob: GetChannel(alice's) yes", "bob: Cleared(bob) yes"]),
+        asked.permissions(),
+        permissions(&[]),
         "reaching the channel, as the views do; marking what he read asks nothing more"
     );
     assert_eq!(unread(world.bob).await, Some(0));
@@ -750,7 +737,7 @@ async fn up_to_where_a_channel_was_read_is_marked_by_its_reader_alone() {
         matches!(marked, Err(StoreError::NotFound { entity: "channel", .. })),
         "carol does not reach it: {marked:?}"
     );
-    assert_eq!(asked.lines(), lines(&["carol: GetChannel(alice's) no"]));
+    assert_eq!(asked.permissions(), permissions(&["carol: GetChannel(alice's) no"]));
     world.kernel.stop_session(&alice, session.id()).await.unwrap();
 }
 
@@ -790,7 +777,7 @@ async fn up_to_where_a_thread_was_read_is_marked_by_its_reader_alone() {
 
     let (marked, asked) = world.asked(mark(world.bob, aside)).await;
     marked.expect("his to mark");
-    assert_eq!(asked.lines(), lines(&["bob: GetChannel(alice's) yes", "bob: Cleared(bob) yes"]));
+    assert_eq!(asked.permissions(), permissions(&[]));
     assert_eq!(unread(world.bob).await, (Some(1), Some(0)), "the line's count stays");
     assert!(
         matches!(
@@ -804,7 +791,7 @@ async fn up_to_where_a_thread_was_read_is_marked_by_its_reader_alone() {
         matches!(marked, Err(StoreError::NotFound { entity: "channel", .. })),
         "carol does not reach it: {marked:?}"
     );
-    assert_eq!(asked.lines(), lines(&["carol: GetChannel(alice's) no"]));
+    assert_eq!(asked.permissions(), permissions(&["carol: GetChannel(alice's) no"]));
     world.kernel.stop_session(&alice, session.id()).await.unwrap();
 }
 
@@ -830,12 +817,8 @@ async fn a_participant_follows_a_channel_through_their_own_actor_whether_it_runs
         })
         .await;
     assert_eq!(
-        asked.lines(),
-        lines(&[
-            "bob: GetSession(alice's) yes",
-            "bob: GetChannel(alice's) yes",
-            "bob: Cleared(bob) yes"
-        ]),
+        asked.permissions(),
+        permissions(&[]),
         "reaching the channel; following asks nothing more"
     );
     let mut his = watch.expect("his actor's");
@@ -945,44 +928,30 @@ async fn a_participant_is_taken_into_a_thread_and_let_go_from_it_as_the_channel_
     let thread =
         session.open_thread(&alice, id, ThreadSpec::new(at_the_line)).await.expect("opened");
 
-    // The session opened and the channel reached, as every procedure of a thread does (issue
-    // 593); then what the way in or out asks.
-    let asking = |who: &str, last: &[&str]| -> Vec<String> {
-        let reached = ["GetSession(alice's) yes", "GetChannel(alice's) yes", "Cleared(..) yes"];
-        let reached = reached.map(|check| format!("{who}: {}", check.replace("..", who)));
-        reached.into_iter().chain(last.iter().map(|check| check.to_string())).collect()
-    };
     let (refused, asked) = world.asked(session.take_into_thread(&bob, id, thread, hers)).await;
-    let asked = asked.lines();
     assert!(denied(&refused.expect_err("bob may not change the channel")));
-    assert_eq!(asked, asking("bob", &["bob: UpdateChannel(alice's) no"]), "{asked:#?}");
+    assert_eq!(asked.permissions(), permissions(&["bob: UpdateChannel(alice's) no"]));
     let (taken, asked) = world.asked(session.take_into_thread(&alice, id, thread, his)).await;
-    let asked = asked.lines();
     taken.expect("alice may change it");
-    assert_eq!(asked, asking("alice", &["alice: UpdateChannel(alice's) yes"]), "{asked:#?}");
+    assert_eq!(asked.permissions(), permissions(&["alice: UpdateChannel(alice's) yes"]));
 
     let (left, asked) = world.asked(session.let_go_from_thread(&bob, id, thread, his)).await;
-    let asked = asked.lines();
     assert!(denied(&left.expect_err("bob may not change the channel")));
-    assert_eq!(asked, asking("bob", &["bob: UpdateChannel(alice's) no"]), "{asked:#?}");
+    assert_eq!(asked.permissions(), permissions(&["bob: UpdateChannel(alice's) no"]));
     let (left, asked) = world.asked(session.leave_thread(&bob, id, thread, his)).await;
-    let asked = asked.lines();
     left.expect("bob leaves it by his own act");
-    assert_eq!(asked, asking("bob", &["bob: LeaveChannel(alice's) yes"]), "{asked:#?}");
+    assert_eq!(asked.permissions(), permissions(&["bob: LeaveChannel(alice's) yes"]));
 
     let (refused, asked) = world.asked(session.join_thread(&bob, id, thread, hers)).await;
-    let asked = asked.lines();
     assert!(denied(&refused.expect_err("alice is not bob's own")));
-    assert_eq!(asked, asking("bob", &[]), "refused without asking: {asked:#?}");
+    assert_eq!(asked.permissions(), permissions(&[]), "refused without asking: {asked:#?}");
     let (joined, asked) = world.asked(session.join_thread(&bob, id, thread, his)).await;
-    let asked = asked.lines();
     joined.expect("bob joins it by his own act");
-    // Reading the channel, asked in his own context.
-    assert_eq!(asked, asking("bob", &["bob: GetChannel(alice's) yes"]), "{asked:#?}");
+    // Reading the channel, in his own context, is all it asks.
+    assert_eq!(asked.permissions(), permissions(&[]), "{asked:#?}");
     let (removed, asked) = world.asked(session.let_go_from_thread(&alice, id, thread, his)).await;
-    let asked = asked.lines();
     removed.expect("alice may change the channel");
-    assert_eq!(asked, asking("alice", &["alice: UpdateChannel(alice's) yes"]), "{asked:#?}");
+    assert_eq!(asked.permissions(), permissions(&["alice: UpdateChannel(alice's) yes"]));
 
     let refused = session
         .open_thread(&bob, id, ThreadSpec { founders: vec![hers], ..ThreadSpec::new(at_the_line) })
@@ -1215,12 +1184,11 @@ async fn the_kernel_closes_a_thread_with_the_agent_it_owns_as_its_owner_would() 
 
     let kernel = World::system();
     let (closed, asked) = world.asked(main.close_thread_by_procedure(&kernel, bobs)).await;
-    let asked = asked.lines();
     assert!(closed.expect("the kernel's to close"), "closed");
     assert_eq!(
-        asked,
+        asked.permissions(),
         // The kernel is asked nothing; its leave is asked of the agent, as by its own act.
-        lines(&["bob as bobs-helper: LeaveSession(alice's) yes"]),
+        permissions(&["bob as bobs-helper: LeaveSession(alice's) yes"]),
         "{asked:#?}"
     );
     assert!(!session.session().takes_part(bobs_helper), "his agent let go");
@@ -1270,56 +1238,36 @@ async fn a_thread_is_opened_by_a_reader_with_their_own_and_closed_by_its_opener_
     let (opened, asked) = world.asked(session.open_thread(&bob, main.id(), founded)).await;
     let bobs = opened.expect("bob reads the channel and founds it with his own");
     assert_eq!(
-        asked.lines(),
-        lines(&[
-            // The session opened and the channel reached, as every procedure of a thread does
-            // (issue 593), then opening it asked.
-            "bob: GetSession(alice's) yes",
-            "bob: GetChannel(alice's) yes",
-            "bob: Cleared(bob) yes",
+        asked.permissions(),
+        permissions(&[
+            // Opening it.
             "bob: OpenThread(alice's) yes",
-            // His agent read, as his own, may it run and is it cleared - once, before the thread
-            // is there; neither the session nor the channel is changed in his name.
-            "bob: GetAgent(bob's) yes",
+            // His agent: may it run and is it cleared; neither the session nor the channel is
+            // changed in his name.
             "bob as bobs-helper: GetPersonality(bob's) yes",
             "bob: Cleared(bobs-helper) yes",
-            // Asked again by the channel as it opens the thread (`ChannelLoop::open_thread`),
-            // which enforces what it does; the procedure asked it ahead, before anyone was taken
-            // into the session (issue 593).
-            "bob: OpenThread(alice's) yes",
         ]),
         "{asked:#?}"
     );
     assert!(session.session().takes_part(bobs_helper), "his agent is in the session");
 
     let (closed, asked) = world.asked(main.close_thread_by_procedure(&alice, bobs)).await;
-    let asked = asked.lines();
     let refused = closed.expect_err("someone takes part in it");
     assert!(
         matches!(refused.downcast_ref::<ChannelError>(), Some(ChannelError::ThreadNotEmpty { .. })),
         "{refused}"
     );
     assert_eq!(
-        asked,
-        // The session opened and the channel reached, as closing does (issue 593).
-        lines(&[
-            "alice: GetSession(alice's) yes",
-            "alice: GetChannel(alice's) yes",
-            "alice: Cleared(alice) yes",
-            "alice: UpdateChannel(alice's) yes",
-        ]),
+        asked.permissions(),
+        permissions(&["alice: UpdateChannel(alice's) yes"]),
         "the channel's owner may"
     );
     session.leave(&bob, bobs_helper).await.expect("bob takes his agent out");
     let (closed, asked) = world.asked(main.close_thread_by_procedure(&bob, bobs)).await;
     assert!(closed.expect("his to close"), "closed");
     assert_eq!(
-        asked.lines(),
-        lines(&[
-            "bob: GetSession(alice's) yes",
-            "bob: GetChannel(alice's) yes",
-            "bob: Cleared(bob) yes"
-        ]),
+        asked.permissions(),
+        permissions(&[]),
         "whoever opened it is asked nothing beyond reaching it"
     );
     let hers =
@@ -1327,13 +1275,8 @@ async fn a_thread_is_opened_by_a_reader_with_their_own_and_closed_by_its_opener_
     let (refused, asked) = world.asked(main.close_thread_by_procedure(&bob, hers)).await;
     assert!(denied(&refused.expect_err("neither his nor his channel to change")));
     assert_eq!(
-        asked.lines(),
-        lines(&[
-            "bob: GetSession(alice's) yes",
-            "bob: GetChannel(alice's) yes",
-            "bob: Cleared(bob) yes",
-            "bob: UpdateChannel(alice's) no",
-        ]),
+        asked.permissions(),
+        permissions(&["bob: UpdateChannel(alice's) no"]),
         "asked as changing the channel"
     );
 
@@ -1382,16 +1325,20 @@ async fn a_brief_is_delegated_by_a_reader_of_the_channel_in_their_own_name() {
     let (refused, asked) =
         world.asked(main.delegate(&carol, thread, bobs_helper, "mine".to_string())).await;
     assert!(denied(&refused.expect_err("carol does not read the channel")));
-    assert_eq!(asked.lines(), lines(&["carol: GetChannel(alice's) no"]), "asked as reading it");
+    assert_eq!(
+        asked.permissions(),
+        permissions(&["carol: GetChannel(alice's) no"]),
+        "asked as reading it"
+    );
 
     let (delegated, asked) =
         world.asked(main.delegate(&bob, thread, bobs_helper, "look it up".to_string())).await;
-    let asked = asked.lines();
     delegated.expect("bob reads the channel");
     // Delegating waits until the brief is recorded (issue 598): what the delegate gives is admitted
-    // meanwhile, in its own context, and asked in nobody's name but bob's own.
-    let his: Vec<String> = asked.iter().filter(|line| line.starts_with("bob: ")).cloned().collect();
-    assert_eq!(his, lines(&["bob: GetChannel(alice's) yes"]), "and nothing else: {asked:?}");
+    // meanwhile, in its own context; in bob's, nothing is asked beyond reading the channel.
+    let permissions = asked.permissions();
+    let his: Vec<&String> = permissions.iter().filter(|line| line.starts_with("bob: ")).collect();
+    assert!(his.is_empty(), "{asked:?}");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
@@ -1422,10 +1369,10 @@ async fn a_thread_is_cancelled_and_woken_as_its_channel_is() {
     let carol = World::as_user(world.carol);
     let (refused, asked) = world.asked(main.cancel(&carol, Some(thread))).await;
     assert!(denied(&refused.expect_err("carol may not cancel it")));
-    assert_eq!(asked.lines(), lines(&["carol: CancelChannel(alice's) no"]));
+    assert_eq!(asked.permissions(), permissions(&["carol: CancelChannel(alice's) no"]));
     let (refused, asked) = world.asked(main.wakeup(&carol, Some(thread))).await;
     assert!(denied(&refused.expect_err("nor wake it")));
-    assert_eq!(asked.lines(), lines(&["carol: WakeChannel(alice's) no"]));
+    assert_eq!(asked.permissions(), permissions(&["carol: WakeChannel(alice's) no"]));
     let elsewhere = Some(ThreadId::new());
     let refused = main.cancel(&carol, elsewhere).await.expect_err("nor any other");
     assert!(denied(&refused), "refused before the thread is looked at: {refused}");
@@ -1434,10 +1381,10 @@ async fn a_thread_is_cancelled_and_woken_as_its_channel_is() {
 
     let (cancelled, asked) = world.asked(main.cancel(&bob, Some(thread))).await;
     cancelled.expect("bob may");
-    assert_eq!(asked.lines(), lines(&["bob: CancelChannel(alice's) yes"]));
+    assert_eq!(asked.permissions(), permissions(&["bob: CancelChannel(alice's) yes"]));
     let (woken, asked) = world.asked(main.wakeup(&bob, Some(thread))).await;
     woken.expect("bob may");
-    assert_eq!(asked.lines(), lines(&["bob: WakeChannel(alice's) yes"]));
+    assert_eq!(asked.permissions(), permissions(&["bob: WakeChannel(alice's) yes"]));
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
@@ -1833,8 +1780,8 @@ async fn a_message_is_modified_and_taken_back_by_its_author_alone() {
         "not his to take back, and he is told"
     );
     assert_eq!(
-        asked.lines(),
-        lines(&["bob: RevokeMessage(alice's) no"]),
+        asked.permissions(),
+        permissions(&["bob: RevokeMessage(alice's) no"]),
         "asked by the channel alone"
     );
 
@@ -1848,9 +1795,9 @@ async fn a_message_is_modified_and_taken_back_by_its_author_alone() {
         })
         .await;
     assert_eq!(
-        asked.lines(),
-        lines(&["alice: ModifyMessage(alice's) yes", "alice: Publish yes"]),
-        "the channel, as it admits it: her permission, then the flow"
+        asked.permissions(),
+        permissions(&["alice: ModifyMessage(alice's) yes", "alice: Publish yes"]),
+        "the channel, as it admits it: her permission and the flow"
     );
     let (_, asked) = world
         .asked(async {
@@ -1858,7 +1805,7 @@ async fn a_message_is_modified_and_taken_back_by_its_author_alone() {
             shown(&mut watch, "MessageRevoked").await;
         })
         .await;
-    assert_eq!(asked.lines(), lines(&["alice: RevokeMessage(alice's) yes"]));
+    assert_eq!(asked.permissions(), permissions(&["alice: RevokeMessage(alice's) yes"]));
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
@@ -2154,8 +2101,8 @@ async fn what_a_tool_gave_is_kept_for_a_participant_asked_of_the_flow_alone() {
     let (kept, asked) = world.asked(keep(world.alice)).await;
     assert_eq!(kept.expect("hers, as she takes part").len(), 1);
     assert_eq!(
-        asked.lines(),
-        lines(&["alice: Publish yes"]),
+        asked.permissions(),
+        permissions(&["alice: Publish yes"]),
         "the flow into the channel, the storage bounding nothing"
     );
     let (refused, asked) = world.asked(keep(world.carol)).await;
@@ -2171,7 +2118,7 @@ async fn what_a_tool_gave_is_kept_for_a_participant_asked_of_the_flow_alone() {
     };
     let (hers, asked) = world.asked(async { can_keep(world.alice) }).await;
     assert!(hers, "hers, as she takes part");
-    assert_eq!(asked.lines(), lines(&["alice: Publish yes"]), "as keeping asks");
+    assert_eq!(asked.permissions(), permissions(&["alice: Publish yes"]), "as keeping asks");
     let (strangers, asked) = world.asked(async { can_keep(world.carol) }).await;
     let asked = asked.lines();
     assert!(!strangers && asked.is_empty(), "not a stranger's, asking nothing: {asked:?}");
@@ -2192,12 +2139,8 @@ async fn what_a_tool_gave_is_kept_for_a_participant_asked_of_the_flow_alone() {
         .await;
     assert_eq!(read.expect("kept for her, as the kernel made it"), kept);
     assert_eq!(
-        asked.lines(),
-        lines(&[
-            "alice: GetSession(alice's) yes",
-            "alice: GetChannel(alice's) yes",
-            "alice: Cleared(alice) yes"
-        ]),
+        asked.permissions(),
+        permissions(&[]),
         "reaching the channel, as reading a message asks"
     );
     let not_his = channel_of(world.bob).await.attachment(unrecorded, kept.id).await;
@@ -2480,7 +2423,7 @@ async fn renaming_an_agent_needs_changing_it() {
 
     let (renamed, asked) = world.asked(agent.update_name(&World::as_user(world.bob), "his")).await;
     assert!(matches!(renamed, Err(StoreError::NotFound { .. })), "not his to read: {renamed:?}");
-    assert_eq!(asked.lines(), lines(&["bob: GetAgent(alice's) no"]));
+    assert_eq!(asked.permissions(), permissions(&["bob: GetAgent(alice's) no"]));
 
     let mut shared =
         world.kernel.entity_stores().agents.get(&World::system(), helper).await.unwrap();
@@ -2492,26 +2435,15 @@ async fn renaming_an_agent_needs_changing_it() {
         matches!(renamed, Err(StoreError::PermissionDenied(_))),
         "his to read, not to change: {renamed:?}"
     );
-    assert_eq!(
-        asked.lines(),
-        lines(&["bob: GetAgent(alice's) yes", "bob: UpdateAgent(alice's) no"])
-    );
+    assert_eq!(asked.permissions(), permissions(&["bob: UpdateAgent(alice's) no"]));
     assert_eq!(agent.name(), "helper", "nothing changed");
 
     let (renamed, asked) =
         world.asked(agent.update_name(&World::as_user(world.alice), "assistant")).await;
     renamed.expect("hers to rename");
-    // Shared past its controller, whose copy was outdated by that: asked, refused as outdated,
-    // read again and asked again (issue 492).
-    assert_eq!(
-        asked.lines(),
-        lines(&[
-            "alice: GetAgent(alice's) yes",
-            "alice: UpdateAgent(alice's) yes",
-            "alice: GetAgent(alice's) yes",
-            "alice: UpdateAgent(alice's) yes",
-        ])
-    );
+    // Shared past its controller, whose copy was outdated by that, and tried again (issue 492):
+    // one permission, however often it is asked.
+    assert_eq!(asked.permissions(), permissions(&["alice: UpdateAgent(alice's) yes"]));
     assert_eq!(
         world
             .kernel
@@ -2531,11 +2463,16 @@ async fn renaming_an_agent_needs_changing_it() {
 async fn opening_a_session_needs_reading_it() {
     let world = World::new().await;
     let session = world.shared_session(&[], &[]).await;
-    for (user, answer) in [(world.alice, "yes"), (world.bob, "yes"), (world.carol, "no")] {
-        let (_, asked) =
+    // Reading it is all: who may, opens it, asking nothing more; who may not, finds nothing.
+    for (user, opens, wanted) in [
+        (world.alice, true, permissions(&[])),
+        (world.bob, true, permissions(&[])),
+        (world.carol, false, permissions(&["carol: GetSession(alice's) no"])),
+    ] {
+        let (opened, asked) =
             world.asked(world.kernel.open_session(&World::as_user(user), session.id())).await;
-        let name = world.access_policy.name(ActorId::User(user));
-        assert_eq!(asked.lines(), lines(&[&format!("{name}: GetSession(alice's) {answer}")]));
+        assert_eq!(opened.is_ok(), opens, "{opened:?}");
+        assert_eq!(asked.permissions(), wanted);
     }
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
@@ -2549,23 +2486,17 @@ async fn stopping_a_session_needs_owning_it() {
     let (_, asked) =
         world.asked(world.kernel.stop_session(&World::as_user(world.carol), session.id())).await;
     assert_eq!(
-        asked.lines(),
-        lines(&["carol: GetSession(alice's) no"]),
+        asked.permissions(),
+        permissions(&["carol: GetSession(alice's) no"]),
         "a stranger: not even found"
     );
     let (_, asked) =
         world.asked(world.kernel.stop_session(&World::as_user(world.bob), session.id())).await;
-    assert_eq!(
-        asked.lines(),
-        lines(&["bob: GetSession(alice's) yes", "bob: StopSession(alice's) no"])
-    );
+    assert_eq!(asked.permissions(), permissions(&["bob: StopSession(alice's) no"]));
     let (stopped, asked) =
         world.asked(world.kernel.stop_session(&World::as_user(world.alice), session.id())).await;
     assert!(stopped.unwrap());
-    assert_eq!(
-        asked.lines(),
-        lines(&["alice: GetSession(alice's) yes", "alice: StopSession(alice's) yes"])
-    );
+    assert_eq!(asked.permissions(), permissions(&["alice: StopSession(alice's) yes"]));
 }
 
 /// Deleting a session: reading it and deleting it - its owner's alone. It
@@ -2587,13 +2518,10 @@ async fn deleting_a_session_needs_owning_it() {
     let (deleted, asked) =
         world.asked(world.kernel.delete_session(&World::as_user(world.carol), session.id())).await;
     assert!(!deleted.unwrap(), "nothing she could see");
-    assert_eq!(asked.lines(), lines(&["carol: GetSession(alice's) no"]));
+    assert_eq!(asked.permissions(), permissions(&["carol: GetSession(alice's) no"]));
     let (_, asked) =
         world.asked(world.kernel.delete_session(&World::as_user(world.bob), session.id())).await;
-    assert_eq!(
-        asked.lines(),
-        lines(&["bob: GetSession(alice's) yes", "bob: DeleteSession(alice's) no"])
-    );
+    assert_eq!(asked.permissions(), permissions(&["bob: DeleteSession(alice's) no"]));
     let (refused, asked) = world.asked(world.kernel.delete_session(&alice, session.id())).await;
     let refused = refused.expect_err("bob's agent is left");
     assert!(
@@ -2604,13 +2532,11 @@ async fn deleting_a_session_needs_owning_it() {
         ),
         "{refused}"
     );
-    assert_eq!(asked.lines(), lines(&[
-        "alice: GetSession(alice's) yes",
-        "alice: DeleteSession(alice's) yes",
-        "alice: GetSession(alice's) yes",
-        "alice: DeleteSession(alice's) yes",
-        "alice: GetAgent(bob's) no",
-    ]), "asked by the session manager before it stops anything, again by the store, and for what lies in its scope");
+    assert_eq!(
+        asked.permissions(),
+        permissions(&["alice: DeleteSession(alice's) yes", "alice: GetAgent(bob's) no"]),
+        "deleting it, and what lies in its scope"
+    );
     assert!(
         world.kernel.entity_stores().sessions.get(&alice, session.id()).await.is_ok(),
         "the session is kept"
@@ -2770,8 +2696,11 @@ async fn a_project_is_its_owners_and_read_by_its_members() {
     );
     let (made, asked) = world.asked(controller.update_members(&alice, vec![world.bob])).await;
     made.expect("she names its members");
-    assert_eq!(asked.lines(), lines(&["alice: GetProject(alice's) yes", "alice: UpdateProject(alice's) yes", "alice: GetProject(alice's) yes", "alice: UpdateProject(alice's) yes"]),
-        "reached, changed - before whether its members exist is asked (issue 312) -, then changed as stored");
+    assert_eq!(
+        asked.permissions(),
+        permissions(&["alice: UpdateProject(alice's) yes"]),
+        "changing it; whether its members exist is the kernel's to ask"
+    );
     assert!(
         world.kernel.entity_stores().projects.get(&bob, project.id).await.is_ok(),
         "a member reads it"
@@ -2787,8 +2716,8 @@ async fn a_project_is_its_owners_and_read_by_its_members() {
         "a member changes nothing: {refused:?}"
     );
     assert_eq!(
-        asked.lines(),
-        lines(&["bob: GetProject(alice's) yes", "bob: UpdateProject(alice's) no"]),
+        asked.permissions(),
+        permissions(&["bob: UpdateProject(alice's) no"]),
         "refused before he learns whether carol exists"
     );
     let refused = controller.update_members(&alice, vec![UserId::new()]).await;
@@ -2836,20 +2765,11 @@ async fn a_project_is_its_owners_and_read_by_its_members() {
     assert!(!procedures.run(project::Purge::new(&carol, project.id)).await.unwrap(), "or to purge");
     let (restored, asked) =
         world.asked(procedures.run(project::Restore::new(&alice, project.id))).await;
-    let asked = asked.lines();
     restored.expect("she restores it");
     // Hers alone: who hears it restored is asked as the bus delivers it, whenever that is.
-    let hers: Vec<_> = asked.into_iter().filter(|line| line.starts_with("alice:")).collect();
-    assert_eq!(
-        hers,
-        lines(&[
-            "alice: ReadDeletedProject(alice's) yes",
-            // Asked ahead, as the group of its members comes back first (issue 593).
-            "alice: RestoreProject(alice's) yes",
-            "alice: ReadDeletedProject(alice's) yes",
-            "alice: RestoreProject(alice's) yes",
-        ])
-    );
+    let permissions = asked.permissions();
+    let hers: Vec<&String> = permissions.iter().filter(|line| line.starts_with("alice:")).collect();
+    assert_eq!(hers, ["alice: RestoreProject(alice's) yes"]);
 }
 
 /// A project is found by its name or made (`ProjectManager::find_or_create`) as the caller reads
@@ -3041,8 +2961,11 @@ async fn a_session_is_put_into_a_project_by_who_may_change_it_and_read_the_proje
     let (put, asked) =
         world.asked(world.kernel.move_session(&alice, session.id(), Some(project.id))).await;
     put.expect("hers to put it there");
-    assert_eq!(asked.lines(), lines(&["alice: GetSession(alice's) yes", "alice: UpdateSession(alice's) yes", "alice: GetProject(alice's) yes", "alice: GetSession(alice's) yes", "alice: UpdateSession(alice's) yes"]),
-        "reaching the session, changing it, reaching the project, then storing the session; the share is the kernel's, the session's change asked");
+    assert_eq!(
+        asked.permissions(),
+        permissions(&["alice: UpdateSession(alice's) yes"]),
+        "changing the session; the share is the kernel's"
+    );
     assert_eq!(session.session().project, project.id, "its results go there now");
     assert!(projects.get(&bob, project.id).await.is_ok(), "shared with its participants");
     assert!(
@@ -3441,14 +3364,8 @@ async fn a_founder_who_is_not_cleared_leaves_no_channel() {
         "dave has no role"
     );
     assert_eq!(
-        asked.lines(),
-        lines(&[
-            // The session opened first, as every procedure of a channel does (issue 593).
-            "alice: GetSession(alice's) yes",
-            "alice: CreateChannel(alice's) yes",
-            "alice: Cleared(alice) yes",
-            "alice: Cleared(dave) no"
-        ]),
+        asked.permissions(),
+        permissions(&["alice: CreateChannel(alice's) yes", "alice: Cleared(dave) no"]),
         "nothing stored"
     );
     assert!(session.channel_named("side").is_none(), "no channel runs");
@@ -3470,11 +3387,7 @@ async fn who_may_not_create_a_channel_is_refused_before_the_others_are_looked_at
     let (refused, asked) =
         world.asked(session.create_channel(&World::as_user(world.bob), spec)).await;
     assert!(refused.is_err());
-    // The session opened first, as every procedure of a channel does (issue 593).
-    assert_eq!(
-        asked.lines(),
-        lines(&["bob: GetSession(alice's) yes", "bob: CreateChannel(alice's) no"])
-    );
+    assert_eq!(asked.permissions(), permissions(&["bob: CreateChannel(alice's) no"]));
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
@@ -3694,7 +3607,6 @@ async fn a_channel_is_refused_a_tool_before_anything_is_built() {
 
     let (refused, asked) =
         world.asked(session.create_channel(&World::as_user(world.alice), spec)).await;
-    let asked = asked.lines();
     let refused = refused.err().and_then(|e| e.downcast::<SessionError>().ok());
     assert!(matches!(&refused, Some(SessionError::InvalidComponents(_))), "{refused:?}");
     assert!(
@@ -3702,14 +3614,9 @@ async fn a_channel_is_refused_a_tool_before_anything_is_built() {
         "named by the ref that brings it"
     );
     assert_eq!(
-        asked,
-        // The session opened first, as every procedure of a channel does (issue 593).
-        lines(&[
-            "alice: GetSession(alice's) yes",
-            "alice: List(component_bundle) yes",
-            "alice: GetComponentBundle(bob's) yes",
-        ]),
-        "only the bundle read as she names it"
+        asked.permissions(),
+        permissions(&[]),
+        "nothing beyond reading the bundles she names - not creating it"
     );
     assert!(session.channel_named("tooled").is_none(), "nothing is created");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
@@ -3861,20 +3768,14 @@ async fn purging_a_session_is_not_its_owners() {
     let (purged, asked) =
         world.asked(world.kernel.purge_session(&World::as_user(world.bob), session.id())).await;
     assert!(!purged.unwrap(), "nothing he could see (issue 510)");
-    assert_eq!(asked.lines(), lines(&["bob: ReadDeletedSession(alice's) no"]));
+    assert_eq!(asked.permissions(), permissions(&["bob: ReadDeletedSession(alice's) no"]));
     let (refused, asked) =
         world.asked(world.kernel.purge_session(&World::as_user(world.alice), session.id())).await;
     assert!(refused.is_err());
     assert_eq!(
-        asked.lines(),
-        lines(&[
-            "alice: ReadDeletedSession(alice's) yes",
-            "alice: ReadDeletedSession(alice's) yes",
-            "alice: PurgeSession(alice's) no",
-        ]),
-        "only what was deleted - read as deleted by the manager, before it asks whether another \
-         process holds it (issue 554), then asked by the store as it begins the purge -, before \
-         anything goes"
+        asked.permissions(),
+        permissions(&["alice: PurgeSession(alice's) no"]),
+        "refused as the store begins the purge, before anything goes"
     );
 }
 
@@ -3924,13 +3825,9 @@ async fn purging_a_project_is_not_its_owners() {
         world.asked(procedures.run(project::Purge::new(&alice, project.id))).await;
     assert!(refused.is_err());
     assert_eq!(
-        asked.lines(),
-        lines(&[
-            "alice: ReadDeletedProject(alice's) yes",
-            "alice: ReadDeletedProject(alice's) yes",
-            "alice: PurgeProject(alice's) no",
-        ]),
-        "read as deleted by the manager, then asked by the store as it begins the purge"
+        asked.permissions(),
+        permissions(&["alice: PurgeProject(alice's) no"]),
+        "refused as the store begins the purge"
     );
     let left = stores.projects.get_deleted(&system, project.id).await.unwrap();
     assert!(!left.entity.purging(), "its purge is not begun");
@@ -3971,17 +3868,13 @@ async fn deleted_channels_are_restored_only_by_who_may_change_their_session() {
         "his, not his to restore"
     );
     assert_eq!(
-        asked.lines(),
-        lines(&[
-            "bob: GetSession(alice's) yes",
-            "bob: List(channel) yes",
-            "bob: ReadDeletedChannel(bob's) yes",
-            "bob: Cleared(bob) yes",
+        asked.permissions(),
+        permissions(&[
             "bob: RestoreChannel(bob's) yes",
             "bob: PurgeChannel(bob's) no",
             "bob: UpdateSession(alice's) no",
         ]),
-        "each channel asked as every deleted entry is, the session once"
+        "each channel asked as every deleted entry is"
     );
     let (listed, asked) = world
         .asked(async {
@@ -3998,14 +3891,7 @@ async fn deleted_channels_are_restored_only_by_who_may_change_their_session() {
         listed.is_empty(),
         "not shown to who may not read it as deleted, though she may change the session"
     );
-    assert_eq!(
-        asked.lines(),
-        lines(&[
-            "alice: GetSession(alice's) yes",
-            "alice: List(channel) yes",
-            "alice: UpdateSession(alice's) yes"
-        ])
-    );
+    assert_eq!(asked.permissions(), permissions(&["alice: UpdateSession(alice's) yes"]));
 }
 
 /// Restoring a deleted channel (issue 164), in the order of issue 304: reading it as deleted, as
@@ -4081,7 +3967,7 @@ async fn deleting_an_agent_needs_owning_it() {
         ))
         .await;
     assert!(!deleted.unwrap(), "not there for bob, though the personality is his");
-    assert_eq!(asked.lines(), lines(&["bob: GetAgent(alice's) no"]));
+    assert_eq!(asked.permissions(), permissions(&["bob: GetAgent(alice's) no"]));
     let (deleted, asked) = world
         .asked(world.kernel.entity_stores().agents.delete(
             &World::as_user(world.alice),
@@ -4090,16 +3976,13 @@ async fn deleting_an_agent_needs_owning_it() {
         ))
         .await;
     assert!(deleted.unwrap());
-    assert_eq!(
-        asked.lines(),
-        lines(&["alice: GetAgent(alice's) yes", "alice: DeleteAgent(alice's) yes"])
-    );
+    assert_eq!(asked.permissions(), permissions(&["alice: DeleteAgent(alice's) yes"]));
 }
 
 /// Deleting an agent through the agent manager (issues 164, 314): reading
 /// it and deleting it - its owner's alone - before anything happens; the
 /// channels it rests in are changed by nobody. Restoring it is its owner's
-/// too, asked by the store alone (issue 318), purging it not.
+/// too, purging it not.
 #[tokio::test]
 async fn deleting_restoring_and_purging_an_agent_is_its_owners_but_purging() {
     let world = World::new().await;
@@ -4109,31 +3992,23 @@ async fn deleting_restoring_and_purging_an_agent_is_its_owners_but_purging() {
     let agents = world.kernel.agent_manager();
     let (deleted, asked) = world.asked(agents.delete(&World::as_user(world.bob), helper)).await;
     assert!(!deleted.unwrap(), "not there for bob, though the personality is his");
-    assert_eq!(asked.lines(), lines(&["bob: GetAgent(alice's) no"]));
+    assert_eq!(asked.permissions(), permissions(&["bob: GetAgent(alice's) no"]));
     let (deleted, asked) = world.asked(agents.delete(&World::as_user(world.alice), helper)).await;
     assert!(deleted.unwrap());
     assert_eq!(
-        asked.lines(),
-        lines(&[
-            "alice: GetAgent(alice's) yes",
-            "alice: DeleteAgent(alice's) yes",
-            "alice: GetAgent(alice's) yes",
-            "alice: DeleteAgent(alice's) yes",
-        ]),
-        "asked by the agent manager before anything happens, and again by the store"
+        asked.permissions(),
+        permissions(&["alice: DeleteAgent(alice's) yes"]),
+        "deleting it, its owner's alone"
     );
     let (refused, asked) = world.asked(agents.purge(&World::as_user(world.alice), helper)).await;
     assert!(refused.is_err());
-    assert_eq!(
-        asked.lines(),
-        lines(&["alice: ReadDeletedAgent(alice's) yes", "alice: PurgeAgent(alice's) no"])
-    );
+    assert_eq!(asked.permissions(), permissions(&["alice: PurgeAgent(alice's) no"]));
     let (restored, asked) = world.asked(agents.restore(&World::as_user(world.alice), helper)).await;
     assert!(restored.is_ok());
     assert_eq!(
-        asked.lines(),
-        lines(&["alice: ReadDeletedAgent(alice's) yes", "alice: RestoreAgent(alice's) yes"]),
-        "only what was deleted, asked by the store"
+        asked.permissions(),
+        permissions(&["alice: RestoreAgent(alice's) yes"]),
+        "restoring it, its owner's"
     );
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
@@ -4153,18 +4028,7 @@ async fn who_may_not_add_to_a_channel_is_refused_before_the_agent_is_looked_at()
         .asked(session.add_participant(&World::as_user(world.bob), ActorId::Agent(helper), into))
         .await;
     assert!(denied(&refused.unwrap_err()));
-    assert_eq!(
-        asked.lines(),
-        lines(&[
-            // The session opened (issue 593); reaching the channel (`SessionLoop::channel_for`),
-            // then changing it.
-            "bob: GetSession(alice's) yes",
-            "bob: GetChannel(alice's) yes",
-            "bob: Cleared(bob) yes",
-            "bob: UpdateChannel(alice's) no",
-        ]),
-        "{asked:#?}"
-    );
+    assert_eq!(asked.permissions(), permissions(&["bob: UpdateChannel(alice's) no"]), "{asked:#?}");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
@@ -4189,7 +4053,6 @@ async fn kill(
 /// else, each reached as the views reach it - and purged by the system,
 /// its files with it.
 #[tokio::test]
-#[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
 async fn a_workspace_is_its_owners_alone() {
     let world = World::new().await;
     let workspaces = world.kernel.workspace_manager();
@@ -4208,9 +4071,9 @@ async fn a_workspace_is_its_owners_alone() {
         .await;
     let docs = made.expect("alice makes one");
     assert_eq!(
-        asked.lines(),
-        lines(&["alice: Cleared(alice) yes", "alice: CreateWorkspace(alice's) yes"]),
-        "her own flow, then creating it as it is stored (issue 312)"
+        asked.permissions(),
+        permissions(&["alice: CreateWorkspace(alice's) yes"]),
+        "creating it (issue 312)"
     );
     assert!(world.files.path().join(docs.id.to_string()).is_dir(), "with its place");
     let above = workspaces
@@ -4245,13 +4108,13 @@ async fn a_workspace_is_its_owners_alone() {
     let (listed, asked) = world.asked(views(&bob).workspaces()).await;
     assert!(listed.unwrap().is_empty(), "not his");
     assert_eq!(
-        asked.lines(),
-        lines(&["bob: List(workspace) yes"]),
+        asked.permissions(),
+        permissions(&[]),
         "nor asked about: the list is narrowed to what he is admitted to (issue 332)"
     );
     let (hidden, asked) = world.asked(views(&bob).workspace(docs.id)).await;
     assert!(matches!(hidden, Err(ViewError::WorkspaceNotFound(_))));
-    assert_eq!(asked.lines(), lines(&["bob: GetWorkspace(alice's) no"]));
+    assert_eq!(asked.permissions(), permissions(&["bob: GetWorkspace(alice's) no"]));
 
     let renamed = workspace(&world, docs.id).await.update_name(&bob, "mine").await;
     assert!(
@@ -4263,15 +4126,9 @@ async fn a_workspace_is_its_owners_alone() {
     renamed.expect("alice does");
     assert_eq!(workspace(&world, docs.id).await.load().name.name, "notes");
     assert_eq!(
-        asked.lines(),
-        lines(&[
-            "alice: GetWorkspace(alice's) yes",
-            "alice: Cleared(alice) yes",
-            "alice: GetWorkspace(alice's) yes",
-            "alice: Cleared(alice) yes",
-            "alice: UpdateWorkspace(alice's) yes"
-        ]),
-        "reached, then reached again and changed by the store (issue 322)"
+        asked.permissions(),
+        permissions(&["alice: UpdateWorkspace(alice's) yes"]),
+        "changing it"
     );
 
     assert!(!workspaces.delete(&bob, docs.id).await.unwrap(), "nothing bob could see to delete");
@@ -4283,13 +4140,9 @@ async fn a_workspace_is_its_owners_alone() {
     let (restored, asked) = world.asked(workspaces.restore(&alice, docs.id)).await;
     assert_eq!(restored.expect("alice restores it").id, docs.id);
     assert_eq!(
-        asked.lines(),
-        lines(&[
-            "alice: ReadDeletedWorkspace(alice's) yes",
-            "alice: Cleared(alice) yes",
-            "alice: RestoreWorkspace(alice's) yes"
-        ]),
-        "reached by the store (issue 322), and not read back (issue 318)"
+        asked.permissions(),
+        permissions(&["alice: RestoreWorkspace(alice's) yes"]),
+        "restoring it"
     );
     assert!(workspaces.delete(&alice, docs.id).await.unwrap());
     let (purged, asked) = world.asked(workspaces.purge(&alice, docs.id)).await;
@@ -4297,14 +4150,7 @@ async fn a_workspace_is_its_owners_alone() {
         matches!(purged, Err(WorkspaceError::Store(StoreError::PermissionDenied(_)))),
         "the owner does not purge: {purged:?}"
     );
-    assert_eq!(
-        asked.lines(),
-        lines(&[
-            "alice: ReadDeletedWorkspace(alice's) yes",
-            "alice: Cleared(alice) yes",
-            "alice: PurgeWorkspace(alice's) no"
-        ])
-    );
+    assert_eq!(asked.permissions(), permissions(&["alice: PurgeWorkspace(alice's) no"]));
     assert!(world.files.path().join(docs.id.to_string()).is_dir(), "and the files stay");
     assert!(workspaces.purge(&World::system(), docs.id).await.unwrap(), "the system does");
     assert!(!world.files.path().join(docs.id.to_string()).exists(), "with the files");
@@ -4373,20 +4219,16 @@ async fn a_workspace_one_is_not_cleared_for_is_not_found() {
         reached.err()
     );
     assert_eq!(
-        asked.lines(),
-        lines(&["alice: GetWorkspace(alice's) yes", "alice: Cleared(alice) no"]),
-        "read, not cleared - and not asked whether she may change it"
+        asked.permissions(),
+        permissions(&["alice: Cleared(alice) no"]),
+        "not cleared - and not asked whether she may change it"
     );
     let (reached, asked) = world.asked(workspace(&world, docs.id).await.terminal(&alice)).await;
     assert!(reached.is_ok(), "cleared, she reaches it");
     assert_eq!(
-        asked.lines(),
-        lines(&[
-            "alice: GetWorkspace(alice's) yes",
-            "alice: Cleared(alice) yes",
-            "alice: WriteWorkspace(alice's) yes"
-        ]),
-        "read, cleared, then the verb"
+        asked.permissions(),
+        permissions(&["alice: WriteWorkspace(alice's) yes"]),
+        "the verb, once reached"
     );
 
     // Named by its id, it is reached alike (issue 312): its owner, no
@@ -4394,10 +4236,7 @@ async fn a_workspace_one_is_not_cleared_for_is_not_found() {
     let (renamed, asked) =
         world.asked(workspace(&world, docs.id).await.update_name(&uncleared, "mine")).await;
     assert!(matches!(renamed, Err(WorkspaceError::NotFound(_))), "{renamed:?}");
-    assert_eq!(
-        asked.lines(),
-        lines(&["alice: GetWorkspace(alice's) yes", "alice: Cleared(alice) no"])
-    );
+    assert_eq!(asked.permissions(), permissions(&["alice: Cleared(alice) no"]));
     let shared = workspace(&world, docs.id)
         .await
         .share(&uncleared, Subject::Actor(ActorId::User(world.bob)), Grant::Read)
@@ -4416,10 +4255,7 @@ async fn a_workspace_one_is_not_cleared_for_is_not_found() {
     assert!(listed.is_empty(), "not among what she deleted");
     let (restored, asked) = world.asked(workspaces.restore(&uncleared, docs.id)).await;
     assert!(matches!(restored, Err(WorkspaceError::NotFound(_))), "nor to restore");
-    assert_eq!(
-        asked.lines(),
-        lines(&["alice: ReadDeletedWorkspace(alice's) yes", "alice: Cleared(alice) no"])
-    );
+    assert_eq!(asked.permissions(), permissions(&["alice: Cleared(alice) no"]));
     assert_eq!(
         world.kernel.views(Viewer::new(alice.clone())).deleted_workspaces().await.unwrap().len(),
         1,
@@ -4504,15 +4340,15 @@ async fn only_its_owner_attaches_a_workspace_to_a_session_they_may_change() {
     let (refused, asked) = world.asked(session.update_workspace(&bob, Some(his.id), None)).await;
     assert!(denied(&refused.unwrap_err()), "bob's own, into alice's session");
     assert_eq!(
-        asked.lines(),
-        lines(&["bob: UpdateSession(alice's) no"]),
-        "refused before his workspace is asked about"
+        asked.permissions(),
+        permissions(&["bob: UpdateSession(alice's) no"]),
+        "refused as changing the session"
     );
     let (refused, asked) = world.asked(session.update_workspace(&alice, Some(his.id), None)).await;
     assert!(not_found(&refused.unwrap_err()), "bob's, by alice");
     assert_eq!(
-        asked.lines(),
-        lines(&["alice: UpdateSession(alice's) yes", "alice: GetWorkspace(bob's) no"])
+        asked.permissions(),
+        permissions(&["alice: UpdateSession(alice's) yes", "alice: GetWorkspace(bob's) no"])
     );
     let stores = world.kernel.entity_stores();
     let mut lent = stores.workspaces.get(&World::system(), his.id).await.unwrap();
@@ -4522,29 +4358,17 @@ async fn only_its_owner_attaches_a_workspace_to_a_session_they_may_change() {
     let (refused, asked) = world.asked(session.update_workspace(&alice, Some(his.id), None)).await;
     assert!(denied(&refused.unwrap_err()), "bob's, which alice reads but may not attach");
     assert_eq!(
-        asked.lines(),
-        lines(&[
-            "alice: UpdateSession(alice's) yes",
-            "alice: GetWorkspace(bob's) yes",
-            "alice: Cleared(alice) yes",
-            "alice: UpdateWorkspace(bob's) no"
-        ]),
-        "refused as its owner's act, before the session is stored"
+        asked.permissions(),
+        permissions(&["alice: UpdateSession(alice's) yes", "alice: UpdateWorkspace(bob's) no"]),
+        "refused as its owner's act"
     );
 
     let (attached, asked) =
         world.asked(session.update_workspace(&alice, Some(hers.id), None)).await;
     attached.expect("hers, into her session");
     assert_eq!(
-        asked.lines(),
-        lines(&[
-            "alice: UpdateSession(alice's) yes",
-            "alice: GetWorkspace(alice's) yes",
-            "alice: Cleared(alice) yes",
-            "alice: UpdateWorkspace(alice's) yes",
-            "alice: GetSession(alice's) yes",
-            "alice: UpdateSession(alice's) yes"
-        ])
+        asked.permissions(),
+        permissions(&["alice: UpdateSession(alice's) yes", "alice: UpdateWorkspace(alice's) yes"])
     );
     assert_eq!(session.session().workspace, Some(hers.id));
     let members = Subject::Group(GroupId::of_session(session.id()));
@@ -4799,10 +4623,7 @@ async fn a_command_runs_on_only_while_some_participant_could_start_it_in_its_cha
     let id = shell.start("sleep 30").await.unwrap();
     let (stopped, asked) = world.asked(world.kernel.stop_session(&alice, session.id())).await;
     assert!(stopped.unwrap());
-    assert_eq!(
-        asked.lines(),
-        lines(&["alice: GetSession(alice's) yes", "alice: StopSession(alice's) yes"])
-    );
+    assert_eq!(asked.permissions(), permissions(&["alice: StopSession(alice's) yes"]));
     assert_eq!(shell.output(&id, 0, Duration::ZERO).await.unwrap().status, CommandStatus::Killed);
 }
 
@@ -4844,20 +4665,11 @@ async fn a_command_is_ended_in_its_channel_by_who_may_change_the_workspace_there
         matches!(refused, Err(WorkspaceError::ReadOnly { .. })),
         "not by who only reads its files: {refused:?}"
     );
-    // Asked as it is now, as the views ask it: the session, the channel and
-    // whether he is cleared for it, the workspace as the channel offers it,
-    // then whether he may change its files.
-    let reached = [
-        "bob: GetSession(alice's) yes",
-        "bob: GetChannel(alice's) yes",
-        "bob: Cleared(bob) yes",
-        "bob: GetWorkspace(alice's) yes",
-        "bob: Publish yes",
-        "bob: Publish yes",
-    ];
+    // Asked as it is now, as the views ask it: the workspace as the channel offers it, its flow,
+    // and whether he may change its files.
     assert_eq!(
-        asked.lines(),
-        lines(&[&reached[..], &["bob: WriteWorkspace(alice's) no"]].concat())
+        asked.permissions(),
+        permissions(&["bob: Publish yes", "bob: WriteWorkspace(alice's) no"])
     );
     workspace(&world, docs.id)
         .await
@@ -4867,8 +4679,8 @@ async fn a_command_is_ended_in_its_channel_by_who_may_change_the_workspace_there
     let (killed, asked) = world.asked(kill(&session, main, &bob, &started)).await;
     assert_eq!(killed.expect("by who may change them").status, CommandStatus::Killed);
     assert_eq!(
-        asked.lines(),
-        lines(&[&reached[..], &["bob: WriteWorkspace(alice's) yes"]].concat())
+        asked.permissions(),
+        permissions(&["bob: Publish yes", "bob: WriteWorkspace(alice's) yes"])
     );
     let unknown = kill(&session, main, &bob, &elsewhere).await;
     assert!(
@@ -4992,12 +4804,15 @@ async fn a_workspace_is_reached_by_its_list_wherever_one_acts() {
         matches!(refused, Err(WorkspaceError::NotFound(_))),
         "nobody shares what they cannot read: {refused:?}"
     );
-    assert_eq!(asked.lines(), lines(&["bob: GetWorkspace(alice's) no"]));
+    assert_eq!(asked.permissions(), permissions(&["bob: GetWorkspace(alice's) no"]));
     let (shared, asked) =
         world.asked(workspace(&world, docs.id).await.update_access(&alice, bobs.clone())).await;
     shared.expect("its owner shares it");
-    assert_eq!(asked.lines(), lines(&["alice: GetWorkspace(alice's) yes", "alice: Cleared(alice) yes", "alice: GetWorkspace(alice's) yes", "alice: Cleared(alice) yes", "alice: UpdateWorkspace(alice's) yes"]),
-        "reached, then reached again and changed as stored: whether she reads a group it names tells her nothing of others (issue 312)");
+    assert_eq!(
+        asked.permissions(),
+        permissions(&["alice: UpdateWorkspace(alice's) yes"]),
+        "changing it: whether she reads a group it names tells her nothing of others (issue 312)"
+    );
 
     let elsewhere =
         SecurityContext::new(ActorId::User(world.bob), SessionId::new(), ChannelId::new())
@@ -5080,8 +4895,11 @@ async fn what_is_shared_with_a_team_is_read_by_its_members_while_they_are_member
         .expect("alice makes a team");
     let (made, asked) = world.asked(groups.set_members(&alice, project.id, vec![world.bob])).await;
     made.expect("and names its members");
-    assert_eq!(asked.lines(), lines(&["alice: GetGroup(alice's) yes", "alice: UpdateGroup(alice's) yes", "alice: GetGroup(alice's) yes", "alice: UpdateGroup(alice's) yes"]),
-        "read, changed - before whether its members exist is asked (issue 312) -, then changed as stored");
+    assert_eq!(
+        asked.permissions(),
+        permissions(&["alice: UpdateGroup(alice's) yes"]),
+        "changing it; whether its members exist is the kernel's to ask"
+    );
     let (refused, asked) =
         world.asked(groups.set_members(&bob, project.id, vec![world.bob, world.carol])).await;
     assert!(
@@ -5089,8 +4907,8 @@ async fn what_is_shared_with_a_team_is_read_by_its_members_while_they_are_member
         "a member reads it but changes nothing: {refused:?}"
     );
     assert_eq!(
-        asked.lines(),
-        lines(&["bob: GetGroup(alice's) yes", "bob: UpdateGroup(alice's) no"]),
+        asked.permissions(),
+        permissions(&["bob: UpdateGroup(alice's) no"]),
         "refused before he learns whether carol exists"
     );
     assert!(
@@ -5105,8 +4923,8 @@ async fn what_is_shared_with_a_team_is_read_by_its_members_while_they_are_member
     let listed: Vec<GroupId> = listed.unwrap().iter().map(|g| g.id()).collect();
     assert_eq!(listed, [project.id], "listed among his");
     assert_eq!(
-        asked.lines(),
-        lines(&["bob: List(group) yes", "bob: GetGroup(alice's) yes"]),
+        asked.permissions(),
+        permissions(&[]),
         "asked of the teams he owns or belongs to alone (issue 317): {asked:?}"
     );
 
@@ -5606,8 +5424,8 @@ async fn cancelling_and_waking_by_command_asks_what_cancelling_and_waking_ask() 
         let (reply, asked) = world.asked(bob.execute_command(None, line)).await;
         reply.unwrap_or_else(|e| panic!("{line}: his to run: {e:#}"));
         assert_eq!(
-            asked.lines(),
-            lines(&[
+            asked.permissions(),
+            permissions(&[
                 "bob: ShowCommand(alice's) yes",
                 "bob: ExecuteCommand(alice's) yes",
                 &format!("bob: {asks}(alice's) yes"),
@@ -5647,21 +5465,12 @@ async fn adding_by_command_asks_what_taking_in_asks() {
     let error = error.expect_err("not his to change");
     assert!(matches!(as_command_error(&error), CommandError::Forbidden { .. }), "{error}");
     assert_eq!(
-        asked.lines(),
-        lines(&[
+        asked.permissions(),
+        permissions(&[
             "bob: ShowCommand(alice's) yes",
             "bob: ExecuteCommand(alice's) yes",
-            // The lookup: the session, whether to tell why one cannot be taken in, the channel,
-            // the users and agents of that name ...
-            "bob: GetSession(alice's) yes",
-            "bob: UpdateSession(alice's) no",
-            "bob: GetChannel(alice's) yes",
-            "bob: Cleared(bob) yes",
-            "bob: List(user) yes",
-            "bob: GetUser(system's) yes",
-            "bob: List(agent) yes",
-            // ... then taking in, the session opened as it does (issue 593), refused.
-            "bob: GetSession(alice's) yes",
+            // Whether to tell why one cannot be taken in, as the lookup asks it, and taking in,
+            // refused.
             "bob: UpdateSession(alice's) no",
         ]),
         "{asked:#?}"
@@ -5669,32 +5478,14 @@ async fn adding_by_command_asks_what_taking_in_asks() {
     let (reply, asked) = world.asked(alice.execute_command(None, "participant add Carol")).await;
     let reply = reply.expect("hers to change");
     assert_eq!(
-        asked.lines(),
-        lines(&[
+        asked.permissions(),
+        permissions(&[
             "alice: ShowCommand(alice's) yes",
             "alice: ExecuteCommand(alice's) yes",
-            // The lookup, and whether carol could be taken in ...
-            "alice: GetSession(alice's) yes",
+            // Whether carol could be taken in, as the lookup asks it, and taking her in, as
+            // `TakeIn::added` asks it.
             "alice: UpdateSession(alice's) yes",
-            "alice: GetChannel(alice's) yes",
-            "alice: Cleared(alice) yes",
-            "alice: List(user) yes",
-            "alice: GetUser(system's) yes",
-            "alice: List(agent) yes",
             "alice: Cleared(carol) yes",
-            // ... then taking her in, as `TakeIn::added` asks it, the session opened (issue 593).
-            "alice: GetSession(alice's) yes",
-            "alice: UpdateSession(alice's) yes",
-            "alice: GetChannel(alice's) yes",
-            "alice: Cleared(alice) yes",
-            "alice: UpdateChannel(alice's) yes",
-            "alice: GetUser(system's) yes",
-            "alice: Cleared(carol) yes",
-            // ... the stores asking again as they store.
-            "alice: GetSession(alice's) yes",
-            "alice: UpdateSession(alice's) yes",
-            "alice: GetChannel(alice's) yes",
-            "alice: Cleared(alice) yes",
             "alice: UpdateChannel(alice's) yes",
         ]),
         "{asked:#?}"
@@ -5731,14 +5522,11 @@ async fn listing_and_removing_by_command_ask_what_reading_and_removing_ask() {
     let (reply, asked) = world.asked(bob.execute_command(None, "participant list")).await;
     let listed = reply.expect("his to read").output.expect("answered to him");
     assert_eq!(
-        asked.lines(),
-        lines(&[
+        asked.permissions(),
+        permissions(&[
             "bob: ShowCommand(alice's) yes",
             "bob: ExecuteCommand(alice's) yes",
-            // Reading the channel, as its view does.
-            "bob: GetSession(alice's) yes",
-            "bob: GetChannel(alice's) yes",
-            "bob: Cleared(bob) yes",
+            // Nothing but reading the channel, as its view does.
         ]),
         "{asked:#?}"
     );
@@ -5748,21 +5536,11 @@ async fn listing_and_removing_by_command_ask_what_reading_and_removing_ask() {
     let error = error.expect_err("not his to change");
     assert!(matches!(as_command_error(&error), CommandError::Forbidden { .. }), "{error}");
     assert_eq!(
-        asked.lines(),
-        lines(&[
+        asked.permissions(),
+        permissions(&[
             "bob: ShowCommand(alice's) yes",
             "bob: ExecuteCommand(alice's) yes",
-            // Whom he names, among those he reads taking part, as `/participant list` ...
-            "bob: GetSession(alice's) yes",
-            "bob: GetChannel(alice's) yes",
-            "bob: Cleared(bob) yes",
-            // ... then removing - the session opened and the channel reached, as letting go from
-            // it does (issue 593) -, as the store asks it.
-            "bob: GetSession(alice's) yes",
-            "bob: GetChannel(alice's) yes",
-            "bob: Cleared(bob) yes",
-            "bob: GetChannel(alice's) yes",
-            "bob: Cleared(bob) yes",
+            // Removing whom he names, among those he reads taking part, as the store asks it.
             "bob: UpdateChannel(alice's) no",
         ]),
         "{asked:#?}"
@@ -5771,19 +5549,10 @@ async fn listing_and_removing_by_command_ask_what_reading_and_removing_ask() {
     let (reply, asked) = world.asked(alice.execute_command(None, "participant remove bob")).await;
     let reply = reply.expect("hers to change");
     assert_eq!(
-        asked.lines(),
-        lines(&[
+        asked.permissions(),
+        permissions(&[
             "alice: ShowCommand(alice's) yes",
             "alice: ExecuteCommand(alice's) yes",
-            "alice: GetSession(alice's) yes",
-            "alice: GetChannel(alice's) yes",
-            "alice: Cleared(alice) yes",
-            // The session opened and the channel reached, as letting go from it does (issue 593).
-            "alice: GetSession(alice's) yes",
-            "alice: GetChannel(alice's) yes",
-            "alice: Cleared(alice) yes",
-            "alice: GetChannel(alice's) yes",
-            "alice: Cleared(alice) yes",
             "alice: UpdateChannel(alice's) yes",
         ]),
         "{asked:#?}"
@@ -5831,37 +5600,24 @@ async fn leaving_asks_leave_channel_in_the_context_of_who_leaves() {
 
     for other in [ActorId::User(world.alice), ActorId::Agent(aide)] {
         let (refused, asked) = world.asked(main.leave(&bob, other)).await;
-        let asked = asked.lines();
         let refused = refused.expect_err("not his own");
         assert!(
             matches!(refused.downcast_ref(), Some(ChannelError::Forbidden { .. })),
             "{refused}"
         );
         assert_eq!(
-            asked,
-            // The session opened and the channel reached, as letting go from it does (issue 593).
-            lines(&[
-                "bob: GetSession(alice's) yes",
-                "bob: GetChannel(alice's) yes",
-                "bob: Cleared(bob) yes"
-            ]),
-            "refused before anything else is asked: {asked:#?}"
+            asked.permissions(),
+            permissions(&[]),
+            "refused once the channel is reached, nothing asked in their names: {asked:#?}"
         );
     }
 
     let (left, asked) = world.asked(main.leave(&bob, ActorId::Agent(scout))).await;
-    let asked = asked.lines();
     left.expect("his own agent");
     assert_eq!(
-        asked,
-        // The session opened and the channel reached (issue 593); then in the agent's own
-        // context, by its owner; whether it could run is not asked.
-        lines(&[
-            "bob: GetSession(alice's) yes",
-            "bob: GetChannel(alice's) yes",
-            "bob: Cleared(bob) yes",
-            "bob as scout: LeaveChannel(alice's) yes",
-        ]),
+        asked.permissions(),
+        // In the agent's own context, by its owner; whether it could run is not asked.
+        permissions(&["bob as scout: LeaveChannel(alice's) yes"]),
         "{asked:#?}"
     );
     let stored = world.entity_store::<Channel>().get(&World::system(), main.id()).await.unwrap();
@@ -5883,14 +5639,10 @@ async fn leaving_asks_leave_channel_in_the_context_of_who_leaves() {
     let (reply, asked) = world.asked(leaving.execute_command(None, "channel leave")).await;
     let reply = reply.expect("his own act");
     assert_eq!(
-        asked.lines(),
-        lines(&[
+        asked.permissions(),
+        permissions(&[
             "bob: ShowCommand(alice's) yes",
             "bob: ExecuteCommand(alice's) yes",
-            // The session opened and the channel reached, as letting go from it does (issue 593).
-            "bob: GetSession(alice's) yes",
-            "bob: GetChannel(alice's) yes",
-            "bob: Cleared(bob) yes",
             "bob: LeaveChannel(alice's) yes",
         ]),
         "{asked:#?}"
@@ -5972,28 +5724,24 @@ async fn leaving_a_session_asks_leave_session_in_the_context_of_who_leaves() {
 
     for other in [ActorId::User(world.alice), ActorId::Agent(aide)] {
         let (refused, asked) = world.asked(session.leave(&bob, other)).await;
-        let asked = asked.lines();
         let refused = refused.expect_err("not his own");
         assert!(
             matches!(refused.downcast_ref(), Some(StoreError::PermissionDenied(_))),
             "{refused}"
         );
         assert_eq!(
-            asked,
-            // The session opened, as letting go from it does (issue 593).
-            lines(&["bob: GetSession(alice's) yes"]),
-            "refused before anything else is asked: {asked:#?}"
+            asked.permissions(),
+            permissions(&[]),
+            "refused once the session is reached, nothing asked in their names: {asked:#?}"
         );
     }
 
     let (left, asked) = world.asked(session.leave(&bob, ActorId::Agent(scout))).await;
-    let asked = asked.lines();
     left.expect("his own agent");
     assert_eq!(
-        asked,
-        // The session opened (issue 593); then in the agent's own context, by its owner; whether
-        // it could run is not asked.
-        lines(&["bob: GetSession(alice's) yes", "bob as scout: LeaveSession(alice's) yes"]),
+        asked.permissions(),
+        // In the agent's own context, by its owner; whether it could run is not asked.
+        permissions(&["bob as scout: LeaveSession(alice's) yes"]),
         "{asked:#?}"
     );
     assert!(!session.session().takes_part(ActorId::Agent(scout)), "out of the session");
@@ -6003,11 +5751,7 @@ async fn leaving_a_session_asks_leave_session_in_the_context_of_who_leaves() {
 
     let (left, asked) = world.asked(session.leave(&bob, ActorId::User(world.bob))).await;
     left.expect("his own act");
-    assert_eq!(
-        asked.lines(),
-        lines(&["bob: GetSession(alice's) yes", "bob: LeaveSession(alice's) yes"]),
-        "the session opened (issue 593): {asked:#?}"
-    );
+    assert_eq!(asked.permissions(), permissions(&["bob: LeaveSession(alice's) yes"]), "{asked:#?}");
     assert!(!session.session().takes_part(ActorId::User(world.bob)), "out of the session");
     assert!(main.user_actor(world.bob).is_none(), "and its channel");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
@@ -6086,13 +5830,8 @@ async fn listing_and_deleting_agents_by_command_ask_what_reading_and_deleting_as
     let listed = reply.expect("his to run").output.expect("answered to him");
     assert_eq!(listed, "This session has no agents.", "hers is not his to read");
     assert_eq!(
-        asked.lines(),
-        lines(&[
-            "bob: ShowCommand(alice's) yes",
-            "bob: ExecuteCommand(alice's) yes",
-            "bob: GetSession(alice's) yes",
-            "bob: List(agent) yes",
-        ]),
+        asked.permissions(),
+        permissions(&["bob: ShowCommand(alice's) yes", "bob: ExecuteCommand(alice's) yes"]),
         "{asked:#?}"
     );
     let (error, asked) = world.asked(bob.execute_command(None, "agent delete scout")).await;
@@ -6105,13 +5844,8 @@ async fn listing_and_deleting_agents_by_command_ask_what_reading_and_deleting_as
         "{error}"
     );
     assert_eq!(
-        asked.lines(),
-        lines(&[
-            "bob: ShowCommand(alice's) yes",
-            "bob: ExecuteCommand(alice's) yes",
-            "bob: GetSession(alice's) yes",
-            "bob: List(agent) yes",
-        ]),
+        asked.permissions(),
+        permissions(&["bob: ShowCommand(alice's) yes", "bob: ExecuteCommand(alice's) yes"]),
         "{asked:#?}"
     );
 
@@ -6119,31 +5853,18 @@ async fn listing_and_deleting_agents_by_command_ask_what_reading_and_deleting_as
     let listed = reply.expect("hers to read").output.expect("answered to her");
     assert!(listed.contains("- scout (@scout), of plain, not taking part"), "{listed}");
     assert_eq!(
-        asked.lines(),
-        lines(&[
-            "alice: ShowCommand(alice's) yes",
-            "alice: ExecuteCommand(alice's) yes",
-            "alice: GetSession(alice's) yes",
-            "alice: List(agent) yes",
-            "alice: GetAgent(alice's) yes",
-        ]),
+        asked.permissions(),
+        permissions(&["alice: ShowCommand(alice's) yes", "alice: ExecuteCommand(alice's) yes"]),
         "{asked:#?}"
     );
     let (reply, asked) = world.asked(alice.execute_command(None, "agent delete @scout")).await;
     let reply = reply.expect("hers to delete");
     assert_eq!(
-        asked.lines(),
-        lines(&[
+        asked.permissions(),
+        permissions(&[
             "alice: ShowCommand(alice's) yes",
             "alice: ExecuteCommand(alice's) yes",
-            // The session's agents, as `/agent list` reads them ...
-            "alice: GetSession(alice's) yes",
-            "alice: List(agent) yes",
-            "alice: GetAgent(alice's) yes",
-            // ... then deleting the one named, as `AgentManager::delete` asks it.
-            "alice: GetAgent(alice's) yes",
-            "alice: DeleteAgent(alice's) yes",
-            "alice: GetAgent(alice's) yes",
+            // Deleting the one named among the session's agents, as `AgentManager::delete` asks it.
             "alice: DeleteAgent(alice's) yes",
         ]),
         "{asked:#?}"
@@ -6175,14 +5896,11 @@ async fn agent_usage_asks_what_reading_the_channel_asks() {
         let told = reply.expect("his to read").output.expect("answered to him");
         assert!(told.contains("helper (@helper): no calls counted"), "/{line}: {told}");
         assert_eq!(
-            asked.lines(),
-            lines(&[
+            asked.permissions(),
+            permissions(&[
                 "bob: ShowCommand(alice's) yes",
                 "bob: ExecuteCommand(alice's) yes",
-                // Reading the channel, as its view does.
-                "bob: GetSession(alice's) yes",
-                "bob: GetChannel(alice's) yes",
-                "bob: Cleared(bob) yes",
+                // Nothing but reading the channel, as its view does.
             ]),
             "/{line}: {asked:#?}"
         );
@@ -6227,14 +5945,10 @@ async fn listing_and_describing_channels_ask_what_reading_them_asks() {
     assert!(listed.contains("- main (here), taking part"), "{listed}");
     assert!(!listed.contains("private"), "one he may not read is not listed: {listed}");
     assert_eq!(
-        asked.lines(),
-        lines(&[
+        asked.permissions(),
+        permissions(&[
             "bob: ShowCommand(alice's) yes",
             "bob: ExecuteCommand(alice's) yes",
-            "bob: GetSession(alice's) yes",
-            "bob: GetChannel(alice's) yes",
-            "bob: Cleared(bob) yes",
-            // The private channel, which he may not read.
             "bob: GetChannel(alice's) no",
         ]),
         "{asked:#?}"
@@ -6243,14 +5957,8 @@ async fn listing_and_describing_channels_ask_what_reading_them_asks() {
     let described = reply.expect("his to read").output.expect("answered to him");
     assert!(described.starts_with("Channel main\n\nSummary: nothing said"), "{described}");
     assert_eq!(
-        asked.lines(),
-        lines(&[
-            "bob: ShowCommand(alice's) yes",
-            "bob: ExecuteCommand(alice's) yes",
-            "bob: GetSession(alice's) yes",
-            "bob: GetChannel(alice's) yes",
-            "bob: Cleared(bob) yes",
-        ]),
+        asked.permissions(),
+        permissions(&["bob: ShowCommand(alice's) yes", "bob: ExecuteCommand(alice's) yes"]),
         "{asked:#?}"
     );
     assert_eq!(
@@ -6277,12 +5985,10 @@ async fn changing_a_channel_by_command_asks_what_changing_it_asks() {
             "/{line}: {error}"
         );
         assert_eq!(
-            asked.lines(),
-            lines(&[
+            asked.permissions(),
+            permissions(&[
                 "bob: ShowCommand(alice's) yes",
                 "bob: ExecuteCommand(alice's) yes",
-                "bob: GetChannel(alice's) yes",
-                "bob: Cleared(bob) yes",
                 "bob: UpdateChannel(alice's) no",
             ]),
             "/{line}: {asked:#?}"
@@ -6295,12 +6001,10 @@ async fn changing_a_channel_by_command_asks_what_changing_it_asks() {
         Some("This channel is called Lobby now.")
     );
     assert_eq!(
-        asked.lines(),
-        lines(&[
+        asked.permissions(),
+        permissions(&[
             "alice: ShowCommand(alice's) yes",
             "alice: ExecuteCommand(alice's) yes",
-            "alice: GetChannel(alice's) yes",
-            "alice: Cleared(alice) yes",
             "alice: UpdateChannel(alice's) yes",
         ]),
         "{asked:#?}"
@@ -6336,12 +6040,10 @@ async fn making_a_channel_by_command_asks_what_making_one_asks() {
     let error = error.expect_err("not his session to change");
     assert!(matches!(as_command_error(&error), CommandError::Forbidden { .. }), "{error}");
     assert_eq!(
-        asked.lines(),
-        lines(&[
+        asked.permissions(),
+        permissions(&[
             "bob: ShowCommand(alice's) yes",
             "bob: ExecuteCommand(alice's) yes",
-            // The session opened first, as every procedure of a channel does (issue 593).
-            "bob: GetSession(alice's) yes",
             "bob: CreateChannel(alice's) no",
         ]),
         "{asked:#?}"
@@ -6353,18 +6055,13 @@ async fn making_a_channel_by_command_asks_what_making_one_asks() {
         Some("Created the channel side; you take part in it.")
     );
     assert_eq!(
-        asked.lines(),
-        lines(&[
+        asked.permissions(),
+        permissions(&[
             "alice: ShowCommand(alice's) yes",
             "alice: ExecuteCommand(alice's) yes",
-            // As `channel::Create` asks it, the session opened first, with her alone.
-            "alice: GetSession(alice's) yes",
+            // As `channel::Create` asks it, with her alone.
             "alice: CreateChannel(alice's) yes",
-            "alice: Cleared(alice) yes",
-            "alice: CreateChannel(alice's) yes",
-            "alice: GetSession(alice's) yes",
             "alice: UpdateSession(alice's) yes",
-            "alice: Cleared(alice) yes",
         ]),
         "{asked:#?}"
     );
@@ -6395,18 +6092,11 @@ async fn deleting_a_channel_by_command_asks_what_deleting_one_asks() {
     let error = error.expect_err("not his to delete");
     assert!(matches!(as_command_error(&error), CommandError::Forbidden { .. }), "{error}");
     assert_eq!(
-        asked.lines(),
-        lines(&[
+        asked.permissions(),
+        permissions(&[
             "bob: ShowCommand(alice's) yes",
             "bob: ExecuteCommand(alice's) yes",
-            // Finding it ...
-            "bob: GetSession(alice's) yes",
-            "bob: GetChannel(alice's) yes",
-            "bob: Cleared(bob) yes",
-            // ... then deleting it, the session opened first, as `channel::Delete` asks it.
-            "bob: GetSession(alice's) yes",
-            "bob: GetChannel(alice's) yes",
-            "bob: Cleared(bob) yes",
+            // Deleting the one named, as `channel::Delete` asks it.
             "bob: DeleteChannel(alice's) no",
         ]),
         "{asked:#?}"
@@ -6418,24 +6108,13 @@ async fn deleting_a_channel_by_command_asks_what_deleting_one_asks() {
         Some("Deleted private; it can be restored.")
     );
     assert_eq!(
-        asked.lines(),
-        lines(&[
+        asked.permissions(),
+        permissions(&[
             "alice: ShowCommand(alice's) yes",
             "alice: ExecuteCommand(alice's) yes",
-            // Finding it, by its name first ...
-            "alice: GetSession(alice's) yes",
-            "alice: GetChannel(alice's) yes",
-            "alice: Cleared(alice) yes",
-            // ... then deleting it, the session opened first, as `channel::Delete` asks it.
-            "alice: GetSession(alice's) yes",
-            "alice: GetChannel(alice's) yes",
-            "alice: Cleared(alice) yes",
+            // Deleting the one named, as `channel::Delete` asks it.
             "alice: DeleteChannel(alice's) yes",
-            "alice: GetSession(alice's) yes",
             "alice: UpdateSession(alice's) yes",
-            "alice: GetChannel(alice's) yes",
-            "alice: Cleared(alice) yes",
-            "alice: DeleteChannel(alice's) yes",
         ]),
         "{asked:#?}"
     );
@@ -6501,18 +6180,13 @@ async fn joining_a_channel_by_command_asks_what_joining_one_asks() {
     let (reply, asked) = world.asked(bob.execute_command(None, "channel join open")).await;
     assert_eq!(reply.expect("his to join").output.as_deref(), Some("Joined open."));
     assert_eq!(
-        asked.lines(),
-        lines(&[
+        asked.permissions(),
+        permissions(&[
             "bob: ShowCommand(alice's) yes",
             "bob: ExecuteCommand(alice's) yes",
-            // The session opened for one who may read it, as joining does (issue 593).
+            // Not by his own right: by the entry that lets him join (issue 593).
             "bob: JoinSession(alice's) no",
-            "bob: GetSession(alice's) yes",
-            // Whoever takes someone in reads them first (`procedure::participant`); not sought
-            // among what he reads: he reads nothing of the channel before he joined.
-            "bob: GetUser(system's) yes",
             "bob: JoinChannel(alice's) yes",
-            "bob: Cleared(bob) yes",
         ]),
         "{asked:#?}"
     );
@@ -6605,14 +6279,12 @@ async fn one_the_channel_cannot_take_in_is_rolled_back_out_of_the_session() {
         world.asked(world.kernel.join_session(&bob, id, scout, Some(main_id))).await;
     assert!(cannot_start(&again.expect_err("still cannot run")), "tried again");
     assert_eq!(
-        asked.lines(),
-        lines(&[
-            // Whether he may reach the session to join it (`procedure::session::open_to_take_in`).
+        asked.permissions(),
+        permissions(&[
+            // Whether he may join the session (`procedure::session::open_to_take_in`).
             "bob: JoinSession(alice's) yes",
-            // Whoever takes them in reads them first (`procedure::participant`).
-            "bob: GetAgent(bob's) yes",
-            // Out of the session again: its entry in its name, as the first time, then the
-            // channel's, whether it may run and be cleared, before anything is stored.
+            // Out of the session again: its entry in its name, as the first time, the channel's,
+            // whether it may run and be cleared.
             "bob as scout: JoinSession(alice's) yes",
             "bob as scout: JoinChannel(alice's) yes",
             "bob as scout: GetPersonality(bob's) yes",
@@ -6644,12 +6316,8 @@ async fn making_an_agent_by_command_asks_what_making_one_asks() {
 
     let (error, asked) = world.asked(bob.execute_command(None, "agent create plain")).await;
     assert_eq!(
-        asked.lines(),
-        lines(&[
-            "bob: ShowCommand(alice's) yes",
-            "bob: ExecuteCommand(alice's) yes",
-            "bob: List(personality) yes",
-        ]),
+        asked.permissions(),
+        permissions(&["bob: ShowCommand(alice's) yes", "bob: ExecuteCommand(alice's) yes"]),
         "none of hers is listed to him: {asked:#?}"
     );
     let hidden = refused(&error.expect_err("not his"));
@@ -6659,17 +6327,11 @@ async fn making_an_agent_by_command_asks_what_making_one_asks() {
     let (reply, asked) =
         world.asked(alice.execute_command(None, "agent create plain as Scout")).await;
     assert_eq!(
-        asked.lines(),
-        lines(&[
+        asked.permissions(),
+        permissions(&[
             "alice: ShowCommand(alice's) yes",
             "alice: ExecuteCommand(alice's) yes",
-            // The lookup ...
-            "alice: List(personality) yes",
-            "alice: GetPersonality(alice's) yes",
-            // ... then making the agent, as `AgentManager::create` asks it.
-            "alice: CreateAgent(alice's) yes",
-            "alice: GetSession(alice's) yes",
-            "alice: GetPersonality(alice's) yes",
+            // Making the agent, as `AgentManager::create` asks it.
             "alice: CreateAgent(alice's) yes",
         ]),
         "{asked:#?}"

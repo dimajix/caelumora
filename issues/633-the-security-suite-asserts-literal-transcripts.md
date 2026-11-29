@@ -59,12 +59,14 @@ the plugins' tests and from the lists each test asserted since 2026-11-01:
 - **The record is `Checks`**, not a transcript - that is the agent's record of what its model saw.
   `World::asked` answers it; `Checks::lines` gives the questions in order, `Checks::permissions`
   the permission record.
-- **The permission record is each question once, without the reaches answered yes** - reading in
-  the name of whoever acts, and their own clearance. Of 109 lists changed in tests that existed
-  before and after, 24 changed only in order or repetition, 31 more only by reaches answered yes:
-  half of them would not have changed. A dropped reach shows at the stranger, refused at the
-  permission instead of "not found". Lost to every set: the pair of the operation asking ahead
-  and the store again, which PERMISSION-CHECKS.md keeps (*Again*) and the suite no longer holds.
+- **The permission record is each question once, without the reaches answered yes** - what one
+  who acts for themselves reads on their own word, and their own clearance; an agent acts with
+  another's rights, so what it reads, whether it may run too, stays. Of 109 lists changed in tests
+  that existed before and after, 24 changed only in order or repetition, 31 more only by reaches
+  answered yes: half of them would not have changed. A dropped reach shows at the stranger,
+  refused at the permission instead of "not found". Lost to every set: how often a question is
+  asked - the pair of the operation asking ahead and the store again among them -, which
+  PERMISSION-CHECKS.md keeps (*Again*) and the suite holds only where a test is about it.
 - **The order rule, checked over every record by `World::recorded`**: who is refused a permission
   of their own, in their own name, was asked nothing of others on their word before - nothing in
   another's name on it, no other participant's clearance. A read in one's own name answered yes is
@@ -94,3 +96,11 @@ Steps, each reviewed and committed: (1) `Checks` and the order rule, the callers
   `Checks::permissions` and `permissions(&[…])` have no caller but their unit tests until step 2.
   Being told of a deletion (`HearDeleted`) counts as reading, as the policy grants it; an agent's
   clearance, asked for its owner, as its own reach.
+- **2026-11-29** — Step 2: the kernel's suite asserts `Checks::permissions`, its lists made from
+  the literal ones by a script (each line once, without the reaches answered yes of a user acting
+  for themselves) and by hand where a test built them otherwise; 22 tests whose doc makes the
+  order or the number of their questions its point keep the questions in order; the others' docs
+  and messages no longer claim either. What an agent reads - also on its own word, as whether it
+  may run is asked - stays among the permissions: only one who acts for themselves has reaches of
+  their own (the Decision above corrected so, as agreed: "the own reaches"). So does what the
+  system reads acting with a user's rights.

@@ -13,8 +13,8 @@ pub(super) enum Asking {
     /// Reading an entity, a listing or what was deleted, or being told of a deletion, which is
     /// allowed as reading is: reaching it.
     Read,
-    /// Whether this participant is cleared: reaching, for whoever acts - an agent cleared as its
-    /// owner -; of others, for another.
+    /// Whether this participant is cleared: of others, for another than whoever acts; for an agent,
+    /// cleared as its owner, its own, though no reach (`Check::reaches`).
     Clearance(ActorId),
     /// The flow of what is asked for (`Publish`, `CopyInformation`): the actor's own request.
     Flow,
@@ -58,13 +58,17 @@ impl Check {
         participant == self.acting() || participant == self.owner
     }
 
-    /// Whether it reaches something for whoever acts: reading it, or being cleared oneself.
+    /// Whether it reaches something for one who acts for themselves, on their own word: reading it,
+    /// or being cleared oneself. An agent acts with another's rights, so what it reads - whether it
+    /// may run, too - is never a reach of its own.
     fn reaches(&self) -> bool {
-        match self.asking {
+        let reaching = match self.asking {
             Asking::Read => true,
             Asking::Clearance(participant) => self.is_acting(participant),
             Asking::Flow | Asking::Permission => false,
-        }
+        };
+        let for_themselves = self.acting() == self.principal && self.on_word_of() == self.principal;
+        reaching && for_themselves
     }
 
     /// Whether it asks something of others on the word of whoever asked: someone else acting on
@@ -113,9 +117,10 @@ impl Checks {
         self.checks.iter().map(|check| check.line.clone()).collect()
     }
 
-    /// Each question once, but the reaches answered yes: the permissions the action needs. A reach
-    /// that every allowed actor passes tells nothing of them; who may not reach is refused by it,
-    /// so it stays where it is answered no.
+    /// Each question once, but the reaches answered yes - what one who acts for themselves reads on
+    /// their own word, and their own clearance: the permissions the action needs. A reach that
+    /// every allowed actor passes tells nothing of them; who may not reach is refused by it, so it
+    /// stays where it is answered no.
     pub fn permissions(&self) -> BTreeSet<String> {
         let needed = self.checks.iter().filter(|check| !(check.reaches() && check.allowed));
         needed.map(|check| check.line.clone()).collect()
@@ -250,23 +255,42 @@ mod tests {
         .assert_in_order();
     }
 
-    /// An agent acting on its own is cleared as its owner, which is its own reach: neither asked of
-    /// others before a refusal of its own nor a permission it needs.
+    /// An agent acting on its own is cleared as its owner, which asks nothing of others before a
+    /// refusal of its own; acting with its owner's rights, its clearance is among the permissions.
     #[test]
-    fn an_agent_cleared_as_its_owner_reaches_for_itself() {
+    fn an_agent_cleared_as_its_owner_asks_nothing_of_others() {
         let (alice, helper) = (user(), agent());
         let on_its_own = (alice, helper, helper);
+        let cleared = "alice as helper: Cleared(alice) yes";
+        let refused = "alice as helper: WriteWorkspace no";
         let checks = Checks::new(vec![
-            asked(
-                on_its_own,
-                Asking::Clearance(alice),
-                "alice as helper: Cleared(alice) yes",
-                true,
-            ),
-            asked(on_its_own, Asking::Permission, "alice as helper: WriteWorkspace no", false),
+            asked(on_its_own, Asking::Clearance(alice), cleared, true),
+            asked(on_its_own, Asking::Permission, refused, false),
         ]);
         checks.assert_in_order();
-        assert_eq!(checks.permissions(), permissions(&["alice as helper: WriteWorkspace no"]));
+        assert_eq!(checks.permissions(), permissions(&[cleared, refused]));
+    }
+
+    /// What an agent reads stays among the permissions, on its own word as on its owner's.
+    #[test]
+    fn what_an_agent_reads_is_a_permission() {
+        let (alice, helper) = (user(), agent());
+        let its_own = "alice as helper: GetPersonality(bob's) yes";
+        let on_her_word = "alice as helper: GetSession(alice's) yes";
+        let checks = Checks::new(vec![
+            asked((alice, helper, helper), Asking::Read, its_own, true),
+            asked((alice, helper, alice), Asking::Read, on_her_word, true),
+        ]);
+        assert_eq!(checks.permissions(), permissions(&[its_own, on_her_word]));
+    }
+
+    /// What one reads on another's word is no reach of one's own, and stays among the permissions.
+    #[test]
+    fn what_one_reads_on_anothers_word_is_a_permission() {
+        let (alice, bob) = (user(), user());
+        let line = "alice, asked by bob: GetSession(alice's) yes";
+        let checks = Checks::new(vec![asked((alice, alice, bob), Asking::Read, line, true)]);
+        assert_eq!(checks.permissions(), permissions(&[line]));
     }
 
     /// The permissions are each question once, without the reaches answered yes - one's own reading
