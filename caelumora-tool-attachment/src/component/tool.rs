@@ -412,7 +412,7 @@ mod tests {
     use caelumora_domain::tool::ToolContent;
     use caelumora_domain::workspace::Workspace;
     use caelumora_kernel::session::SessionLoop;
-    use caelumora_kernel::testing::{checks, participant_runtime_in, World};
+    use caelumora_kernel::testing::{participant_runtime_in, permissions, World};
     use caelumora_kernel::view::Viewer;
     use caelumora_kernel::workspace::WorkspaceSpec;
     use futures::stream;
@@ -840,24 +840,20 @@ mod tests {
             "alice as helper: GetChannel(alice's) yes",
         ];
         assert_eq!(
-            read,
-            checks(&reaching),
+            read.permissions(),
+            permissions(&reaching),
             "reaching the channel as its owner, nothing of its own"
         );
-        assert_eq!(attached, checks(&reaching), "nor attaching it");
-        // The workspace's writer is handed out as the session is reached (issue 516), then writing
-        // into the workspace asks what it asks.
-        let handed = ["alice as helper: GetSession(alice's) yes"];
+        assert_eq!(attached.permissions(), permissions(&reaching), "nor attaching it");
         let writing = [
             "alice as helper: GetWorkspace(alice's) yes",
-            "alice as helper: Publish yes",
             "alice as helper: Publish yes",
             "alice as helper: WriteWorkspace(alice's) yes",
         ];
         assert_eq!(
-            copied,
-            checks(&[&handed[..], &reaching[..], &writing[..], &reaching[..]].concat()),
-            "copying: the writer handed out, what writing into the workspace asks, then reading it"
+            copied.permissions(),
+            permissions(&[&reaching[..], &writing[..]].concat()),
+            "copying: what writing into the workspace asks, besides reaching the channel"
         );
         drop(turn);
         world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();

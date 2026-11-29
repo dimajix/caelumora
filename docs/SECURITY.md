@@ -641,23 +641,40 @@ it to them alone otherwise (`EventRefused`, issue 567).
 `caelumora-kernel/tests/security_suite.rs` runs the whole kernel with the ownership policy, as a
 frontend does - and `caelumora-agents/tests/security_suite.rs` the actions of agents, in the same
 world with the agents' library -, with users of different permissions. Its policy records every
-question it is asked; each test of an action asserts the questions asked in a user's name, in order,
-for the action's owner, someone taking part and a stranger. The suite is the record, in code, of
-which permissions each action needs; issue [198](../issues/198-security-scenarios.md) says what is
-expected and why.
+question it is asked, with the context it was asked in (`caelumora_kernel::testing::Checks`). Each
+test of an action asserts, for the action's owner, someone taking part and a stranger, what the
+action comes to and the permissions it needs: the questions asked in their name, each once, but the
+reaches answered yes - what one who acts for themselves reads on their own word, and their own
+clearance -, which every allowed actor passes; a reach answered no stays, since it refuses. The
+suite is the record, in code, of which permissions each action needs; issue
+[198](../issues/198-security-scenarios.md) says what is expected and why.
 
-**Every new action that acts in someone's name is added to the suite**, with what it asks and what
-it answers to each of them; so is every change to what an existing action asks. A test of the suite
-that changes is a change of the permissions an action needs, and is reviewed as one. What the kernel
-asks in someone's name on its own, while an action runs, is not the action's: the suite leaves it
-out of the action's questions and records it in a test of its own.
+What the order protects is checked by one function over whatever a test records
+(`Checks::assert_in_order`, issue 633): who is refused a permission of their own was asked nothing
+of others on their word before. A test asserts the questions in order only where its point is
+their order - among the questions of an action that succeeds: reaching first, its own permission
+before the others - or how often one is asked; how often each is asked, the pair of rule 2 among
+them, [PERMISSION-CHECKS.md](PERMISSION-CHECKS.md) records. A test whose point is that nothing of
+something is asked - of an agent, of its personality - looks for it in the questions asked, since a
+reach answered yes is no permission.
+
+**Every new action that acts in someone's name is added to the suite**, with the permissions it
+needs and what it answers to each of them; so is every change to what an existing action asks. A
+change of a test's permissions is a change of the permissions an action needs, and is reviewed as
+one; a change of the questions in order, where a test asserts them, is a change of the order. What
+the kernel asks in someone's name on its own, while an action runs, is not the action's: the suite
+leaves it out of the action's questions and records it in a test of its own.
 
 The world the suite runs in - the kernel, the recording policy, the users alice, bob and carol, and
 the helpers that put what the system starts from into the store - is `caelumora_kernel::testing`,
 public behind the feature `test-support` (issue 323). It runs no agent; the actions of agents are
 tested in the same world with the agents' library and the models of a test
 (`caelumora_agents::testing::world`, issue 370). A plugin's actions are tested in the plugin, in the
-same world, taken as a dev-dependency with that feature, and follow the same rule.
+same world, taken as a dev-dependency with that feature, and follow the same rule. What a procedure
+carries out, the suites and the plugins' tests call through the kernel's, the session's and the
+channel's methods for tests in the `testing` modules (`Kernel::delete_session`,
+`Kernel::delete_project`), so that an operation carried out another way changes the tests in one
+place.
 
 ### Filters
 

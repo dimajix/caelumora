@@ -43,7 +43,7 @@ use caelumora_kernel::session::testing::detached_participant_in;
 use caelumora_kernel::session::SessionLoop;
 use caelumora_kernel::testing::TestKernel;
 use caelumora_kernel::testing::{
-    participant_runtime_in, test_registry as runtime_registry, with_unasked_language_model,
+    participant_runtime_in, test_registry as runtime_registry, with_unasked_language_model, Checks,
     Discard, World,
 };
 use caelumora_kernel::workspace::testing::WithWorkspace;
@@ -159,7 +159,7 @@ pub async fn asked_for_a_call(
     present: &[&str],
     done: impl Fn(&Path, &Path) -> bool,
     owner: UserId,
-) -> Vec<String> {
+) -> Checks {
     let mut working = Personality {
         components: ComponentConfig {
             component_nodes: vec![
@@ -434,8 +434,8 @@ pub fn saying(text: &str) -> Message {
 
 /// What of `asked` - the questions a test recorded - is about the commands
 /// of agents (issue 269).
-pub fn about_agent_commands(asked: &[String]) -> Vec<&str> {
-    asked.iter().filter(|line| line.contains("AgentCommand")).map(String::as_str).collect()
+pub fn about_agent_commands(asked: &Checks) -> Vec<String> {
+    asked.lines().into_iter().filter(|line| line.contains("AgentCommand")).collect()
 }
 
 /// That `asked` asked for an agent's call on the workspace: all of it in
@@ -445,7 +445,8 @@ pub fn about_agent_commands(asked: &[String]) -> Vec<&str> {
 /// clearance (issue 142): its terminal reached through the session, its
 /// access list asked (`GetWorkspace`, issue 23), its flow both ways, before
 /// anything is sent to the storage.
-pub fn asked_as_a_call_on_the_workspace(asked: &[String]) {
+pub fn asked_as_a_call_on_the_workspace(asked: &Checks) {
+    let asked = asked.lines();
     let calling: Vec<&String> = asked.iter().filter(|line| line.contains("CallTool")).collect();
     assert!(
         !calling.is_empty()

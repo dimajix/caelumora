@@ -3,8 +3,8 @@
 //! every question it is asked (`Recorder`), and three users - alice and bob on the staff, carol a
 //! stranger to everything of theirs. What the system starts from is put into the store as the
 //! system, as a setup would; everything a user does goes through the public API, in that user's
-//! name. A test of an action asserts the questions asked in a user's name, in order
-//! (`World::asked`): which permissions the action needs.
+//! name. A test of an action asserts what was asked in a user's name (`World::asked`, `Checks`,
+//! issue 633): which permissions the action needs.
 #![expect(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -13,6 +13,7 @@
 
 #[cfg(test)]
 mod announced;
+mod checks;
 mod scripted_agent;
 #[cfg(test)]
 mod stand_in;
@@ -20,6 +21,7 @@ mod unasked_language_model;
 
 #[cfg(test)]
 pub(crate) use announced::Announced;
+pub use checks::{lines, permissions, Checks};
 pub use scripted_agent::{Script, ScriptedAgent, ScriptedAgents};
 #[cfg(test)]
 pub(crate) use stand_in::StandIn;
@@ -41,11 +43,12 @@ use crate::procedure::session::{
     establish, record_creation, resume_interrupted, shut_down, Create, Delete, Move, Open, Purge,
     Restore, Stop,
 };
-use crate::procedure::{channel, Compensation, Deferred, Key, Locks, Procedure};
-use crate::project::ProjectError;
+use crate::procedure::{channel, project, Compensation, Deferred, Key, Locks, Procedure};
+use crate::project::{ProjectError, ProjectResult};
 use crate::registration::Origin;
 use crate::session::testing::{shared_store, SharedLocks};
 use crate::session::{SessionError, SessionLoop, SessionSpec};
+use crate::testing::checks::{Asking, Check};
 use crate::view::Viewer;
 use anyhow::{Error, Result};
 use async_trait::async_trait;
@@ -71,7 +74,7 @@ use caelumora_domain::config::AppConfig;
 use caelumora_domain::config::{BackendConfig, ContentConfig, WorkspacesConfig};
 use caelumora_domain::event::GlobalEvent;
 use caelumora_domain::privacy::SessionPrivacy;
-use caelumora_domain::project::ProjectId;
+use caelumora_domain::project::{Project, ProjectId};
 use caelumora_domain::query::Query;
 use caelumora_domain::role::{RoleId, Roles};
 use caelumora_domain::scope::Scope;
@@ -127,7 +130,7 @@ pub struct Recorder {
     /// The flow decisions (issue 304), recorded in the same list, so that
     /// the order of an action's questions shows both.
     rules: ConfidentialityRules,
-    pub asked: Mutex<Vec<String>>,
+    asked: Mutex<Vec<Check>>,
     /// The names actors are recorded by.
     pub names: Mutex<HashMap<ActorId, String>>,
 }
@@ -160,8 +163,21 @@ impl Recorder {
         }
     }
 
-    /// Records `what` was asked in `context`, and the answer.
-    fn record(&self, context: &SecurityContext, what: String, allowed: bool) {
+    /// The questions asked so far, in order, each actor by its name.
+    pub fn lines(&self) -> Vec<String> {
+        let asked = self.asked.lock().unwrap().clone();
+        asked.into_iter().map(|check| self.named(check.line)).collect()
+    }
+
+    /// `line` with each actor of `names` by its name: agents are named only once they are made,
+    /// after an action may have asked something of them.
+    fn named(&self, line: String) -> String {
+        let names = self.names.lock().unwrap();
+        names.iter().fold(line, |line, (actor, name)| line.replace(&actor.to_string(), name))
+    }
+
+    /// Records `what` was asked in `context`, as `asking`, and the answer.
+    fn record(&self, context: &SecurityContext, asking: Asking, what: String, allowed: bool) {
         let acting = match (context.principal_id, context.caller_id) {
             (principal, caller) if caller == principal || caller == ActorId::None => {
                 self.name(principal)
@@ -175,7 +191,15 @@ impl Recorder {
             initiator => format!("{acting}, asked by {}", self.name(initiator)),
         };
         let answer = if allowed { "yes" } else { "no" };
-        self.asked.lock().unwrap().push(format!("{who}: {what} {answer}"));
+        self.asked.lock().unwrap().push(Check {
+            principal: context.principal_id,
+            caller: context.caller_id,
+            owner: context.owner_id,
+            initiator: context.initiator_id,
+            asking,
+            line: format!("{who}: {what} {answer}"),
+            allowed,
+        });
     }
 }
 
@@ -183,7 +207,14 @@ impl Recorder {
 impl AccessPolicy for Recorder {
     async fn check(&self, context: &SecurityContext, action: ActionType<'_>) -> bool {
         let allowed = self.access_policy.check(context, action).await;
-        self.record(context, self.label(&action), allowed);
+        let asking = match action {
+            ActionType::Entity {
+                verb: Verb::Get | Verb::ReadDeleted | Verb::HearDeleted, ..
+            }
+            | ActionType::List(_) => Asking::Read,
+            _ => Asking::Permission,
+        };
+        self.record(context, asking, self.label(&action), allowed);
         allowed
     }
 
@@ -211,7 +242,7 @@ impl ConfidentialityPolicy for Recorder {
         into: &Classification,
     ) -> bool {
         let allowed = self.rules.may_publish(context, classification, into);
-        self.record(context, "Publish".to_string(), allowed);
+        self.record(context, Asking::Flow, "Publish".to_string(), allowed);
         allowed
     }
 
@@ -224,7 +255,8 @@ impl ConfidentialityPolicy for Recorder {
         into: &Place,
     ) -> Reading {
         let reading = self.rules.copyable(context, channel, session, into);
-        self.record(context, "CopyInformation".to_string(), reading != Reading::Nothing);
+        let allowed = reading != Reading::Nothing;
+        self.record(context, Asking::Flow, "CopyInformation".to_string(), allowed);
         reading
     }
 
@@ -236,7 +268,8 @@ impl ConfidentialityPolicy for Recorder {
         classification: &Classification,
     ) -> bool {
         let allowed = self.rules.cleared(context, participant, roles, classification);
-        self.record(context, format!("Cleared({})", self.name(participant)), allowed);
+        let cleared = format!("Cleared({})", self.name(participant));
+        self.record(context, Asking::Clearance(participant), cleared, allowed);
         allowed
     }
 
@@ -538,14 +571,16 @@ impl World {
     /// its owner's behalf - in order. What the kernel asks in its own name is left out: it may do
     /// everything, and asks only to read what it needs. So is what it asks in someone's name on its
     /// own, while the action runs - whether a command may still run (issue 254): no action asks it.
-    pub async fn asked<T>(&self, action: impl Future<Output = T>) -> (T, Vec<String>) {
+    /// Its order is checked as `recorded` checks it.
+    pub async fn asked<T>(&self, action: impl Future<Output = T>) -> (T, Checks) {
         let (result, asked) = self.recorded(action).await;
-        (result, asked.into_iter().filter(|line| !line.contains(", asked by system:")).collect())
+        (result, asked.without_the_systems())
     }
 
     /// What the policy was asked in someone's name while `action` ran, by the action or by the
-    /// kernel on its own, in order.
-    pub async fn recorded<T>(&self, action: impl Future<Output = T>) -> (T, Vec<String>) {
+    /// kernel on its own, in order - which panics where it breaks the order every action keeps
+    /// (`Checks::assert_in_order`).
+    pub async fn recorded<T>(&self, action: impl Future<Output = T>) -> (T, Checks) {
         self.access_policy.asked.lock().unwrap().clear();
         let result = action.await;
         let asked = mem::take(&mut *self.access_policy.asked.lock().unwrap());
@@ -565,16 +600,13 @@ impl World {
                 .unwrap()
                 .insert(ActorId::Agent(agent.id), agent.name.name.to_string());
         }
-        let names = self.access_policy.names.lock().unwrap().clone();
         let asked = asked
             .into_iter()
-            .filter(|line| !line.starts_with("system:"))
-            .map(|line| {
-                names
-                    .iter()
-                    .fold(line, |line, (actor, name)| line.replace(&actor.to_string(), name))
-            })
+            .filter(|check| !check.of_the_system())
+            .map(|check| Check { line: self.access_policy.named(check.line), ..check })
             .collect();
+        let asked = Checks::new(asked);
+        asked.assert_in_order();
         (result, asked)
     }
 
@@ -796,25 +828,10 @@ pub fn participant_runtime_in(channel: &Arc<ChannelLoop>, actor: ActorId) -> Par
     channel.new_participant_runtime(actor)
 }
 
+/// Waits until `line` is asked, as `Recorder::lines` names it.
 pub async fn asked_for(world: &World, line: &str) {
     timeout(Duration::from_secs(5), async {
-        loop {
-            let names = world.access_policy.names.lock().unwrap().clone();
-            let asked = world
-                .access_policy
-                .asked
-                .lock()
-                .unwrap()
-                .iter()
-                .map(|l| {
-                    names
-                        .iter()
-                        .fold(l.clone(), |l, (actor, name)| l.replace(&actor.to_string(), name))
-                })
-                .any(|l| l == line);
-            if asked {
-                break;
-            }
+        while !world.access_policy.lines().iter().any(|l| l == line) {
             sleep(Duration::from_millis(10)).await;
         }
     })
@@ -847,11 +864,6 @@ pub fn test_registry(store: &Persistence) -> ComponentRegistry {
     .expect("the kernel's kinds registered once")
 }
 
-/// `lines`, as `World::asked` records them.
-pub fn checks(lines: &[&str]) -> Vec<String> {
-    lines.iter().map(|line| line.to_string()).collect()
-}
-
 /// The content of a file to write, as a terminal is given it.
 pub fn file(text: &'static str) -> ByteStream {
     Box::pin(stream::iter([Ok(Bytes::from_static(text.as_bytes()))]))
@@ -881,11 +893,12 @@ impl EventSender for Discard {
     }
 }
 
-/// What the tests do with sessions as the entry points do (issues 593, 601): each a procedure,
-/// carried out by the kernel's executor (`Kernel::procedures`), under the verb the entry points ask
-/// for and the kind it acts on - the session manager itself offers only the register of the running
-/// sessions and the lifecycles -, failing as the procedures fail (`SessionError::untyped`), so that
-/// a test looks into the error as it did before.
+/// What the tests do with sessions and projects as the entry points do (issues 593, 601, 633): each
+/// a procedure, carried out by the kernel's executor (`Kernel::procedures`), under the verb the
+/// entry points ask for and the kind it acts on - the managers themselves keep what makes and what
+/// runs, and the lifecycles -, so that an operation that comes to be carried out otherwise changes
+/// the tests here alone. Each fails as the tests looked into it before: a session's as the building
+/// block failed (`SessionError::untyped`), a project's in the procedure's own `ProjectError`.
 impl Kernel {
     /// Creates `session` with its `channels` on behalf of `context`, as a template would
     /// (`Built`).
@@ -1009,6 +1022,57 @@ impl Kernel {
     /// Starts the sessions interrupted again (`procedure::session::resume_interrupted`).
     pub async fn resume_interrupted_sessions(&self) -> usize {
         resume_interrupted(self).await
+    }
+
+    /// Deletes the shared project `id` on behalf of `context` (`procedure::project::Delete`).
+    ///
+    /// # Errors
+    /// As `procedure::project::Delete`.
+    pub async fn delete_project(
+        &self,
+        context: &SecurityContext,
+        id: ProjectId,
+    ) -> ProjectResult<bool> {
+        self.procedures().run(project::Delete::new(context, id)).await
+    }
+
+    /// Restores the shared project `id` on behalf of `context` (`procedure::project::Restore`).
+    ///
+    /// # Errors
+    /// As `procedure::project::Restore`.
+    pub async fn restore_project(
+        &self,
+        context: &SecurityContext,
+        id: ProjectId,
+    ) -> ProjectResult<Project> {
+        self.procedures().run(project::Restore::new(context, id)).await
+    }
+
+    /// Purges the shared project `id` on behalf of `context` (`procedure::project::Purge`).
+    ///
+    /// # Errors
+    /// As `procedure::project::Purge`.
+    pub async fn purge_project(
+        &self,
+        context: &SecurityContext,
+        id: ProjectId,
+    ) -> ProjectResult<bool> {
+        self.procedures().run(project::Purge::new(context, id)).await
+    }
+
+    /// Lifts project `id` into `scope` under `name` on behalf of `context`
+    /// (`procedure::project::Lift`).
+    ///
+    /// # Errors
+    /// As `procedure::project::Lift`.
+    pub async fn lift_project(
+        &self,
+        context: &SecurityContext,
+        id: ProjectId,
+        name: &str,
+        scope: Scope,
+    ) -> ProjectResult<()> {
+        self.procedures().run(project::Lift::new(context, id, name, scope)).await
     }
 }
 

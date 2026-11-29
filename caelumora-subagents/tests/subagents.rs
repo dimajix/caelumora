@@ -411,6 +411,7 @@ async fn an_agent_of_one_who_does_not_own_the_session_starts_a_sub_agent() {
     let origin = ThreadOrigin { thread: ThreadId::line(main.id()), message: MessageId::new() };
     let (started, asked) =
         world.asked(writer.start("researcher", origin, "Find it.".to_string())).await;
+    let asked = asked.lines();
     started.expect("started");
     for line in
         ["bob as bobs-lead: CreateAgent(bob's) yes", "bob as bobs-lead: OpenThread(alice's) yes"]
@@ -437,6 +438,7 @@ async fn an_agent_of_one_who_does_not_own_the_session_starts_a_sub_agent() {
     let refused = theirs.end(thread).await.unwrap_err();
     assert!(matches!(refused, SubAgentError::NoSubAgent(_)), "nor to end: {refused}");
     let (ended, asked) = world.asked(writer.end(thread)).await;
+    let asked = asked.lines();
     ended.expect("ended by bob's agent");
     for asks in [": LeaveSession(", ": DeleteAgent("] {
         assert!(asked.iter().any(|line| line.contains(asks)), "{asks}: {asked:?}");

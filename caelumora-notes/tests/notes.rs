@@ -34,7 +34,7 @@ use caelumora_domain::value::command_name::CommandName;
 use caelumora_kernel::channel::testing::as_command_error;
 use caelumora_kernel::session::{ChannelSpec, SessionLoop};
 use caelumora_kernel::testing::{
-    participant_runtime_in, quiet, shown, Script, ScriptedAgents, World,
+    participant_runtime_in, permissions, quiet, shown, Script, ScriptedAgents, World,
 };
 use caelumora_kernel::view::Viewer;
 use caelumora_notes::command::AGENT_NOTES_KIND;
@@ -189,6 +189,7 @@ async fn what_an_agent_notes_is_committed_with_its_turn_and_read_on_the_channels
     let mut events = world.kernel.event_bus().subscribe_all();
 
     let (_, asked) = world.asked(ask_to_note(&world, &session, helper)).await;
+    let asked = asked.lines();
     let notes = stored(&world, helper, main).await;
     let standing = notes.public.current();
     assert_eq!((standing[0].id, standing[0].text.as_str()), (NoteId(1), "bob likes tea"));
@@ -471,6 +472,7 @@ async fn a_change_of_notes_not_the_turns_to_make_is_refused_as_it_is_committed()
     commit(text(2)).await.expect("a number reserved and never given");
     let (allowed, asked) =
         world.asked(async { writer.may_reclassify(&Classification::PUBLIC).await }).await;
+    let asked = asked.lines();
     assert!(allowed, "the author's to release");
     assert!(asked.iter().any(|line| line.contains("Reclassify")), "asked of the policy: {asked:?}");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
@@ -573,17 +575,13 @@ async fn channel_notes_asks_what_reading_the_channel_asks() {
         let told = reply.expect("his to read").output.expect("answered to him");
         assert!(told.contains("helper:\n- #1 noted for all"), "/{line}: {told}");
         assert_eq!(
-            asked,
-            [
-                "bob: ShowCommand(alice's) yes",
-                "bob: ExecuteCommand(alice's) yes",
-                // Reading the channel, as its view does; the notes read then ask nothing more.
-                "bob: GetSession(alice's) yes",
-                "bob: GetChannel(alice's) yes",
-                "bob: Cleared(bob) yes",
-            ],
+            asked.permissions(),
+            // Beside reading the channel, as its view does, the notes read ask nothing more.
+            permissions(&["bob: ShowCommand(alice's) yes", "bob: ExecuteCommand(alice's) yes"]),
             "/{line}: {asked:#?}"
         );
+        let of_the_notes = asked.lines().into_iter().filter(|line| line.contains("Notes"));
+        assert_eq!(of_the_notes.count(), 0, "/{line}: nothing of the notes: {asked:#?}");
     }
     let refused = |name: &'static str| {
         let bob = &bob;

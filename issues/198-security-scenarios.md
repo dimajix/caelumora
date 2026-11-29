@@ -197,3 +197,10 @@ be given.
   may, asked `Reclassify`(bob's message) by his actor and again by the channel; alice, the
   channel's owner, may reclassify his, asked the same - all yes. Nothing else is asked: no content
   enters the channel again.
+- **2026-11-29** — From [633](633-the-security-suite-asserts-literal-transcripts.md): the suite no
+  longer asserts "the exact questions in order" of every action, as decided above, but the
+  permissions an action needs - each question once, without the reaches answered yes of one who
+  acts for themselves - and checks the order the questions protected by one function over every
+  record: who is refused a permission of their own was asked nothing of others on their word
+  before (F2). The questions in order stay where the order is a test's point. The tables above are
+  the record as it was.

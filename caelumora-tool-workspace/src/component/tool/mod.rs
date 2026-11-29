@@ -241,6 +241,7 @@ mod tests {
                 &mut turn,
             ))
             .await;
+        let asked = asked.lines();
         read.expect("read");
         let using = [
             "alice as helper: GetChannel(alice's) yes",
