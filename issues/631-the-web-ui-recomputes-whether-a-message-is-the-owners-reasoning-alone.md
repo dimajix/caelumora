@@ -57,3 +57,8 @@ find - the 404 it swallows, and the messages before it stay unread.
   message before it, and offered no thread at it. The web UI now asks it of the messages as the
   server sent them (`ConversationView`); a test of `isOwnersReasoningAlone` shows why, but no test
   holds where the component asks it, since the web UI's components are not tested.
+- **2026-11-29** — Found in the review of the fix, and done by the maintainer's decision as a step
+  of its own: up to which message a conversation - the line, or a thread - is marked read, and at
+  which messages a thread may be opened, is no longer computed in `ConversationView`, but by
+  `readUpTo` (`unread.ts`) and `threadOrigins` (`messages.ts`) from the messages as the server
+  sent them, each held by tests with the case of the quiet calls.

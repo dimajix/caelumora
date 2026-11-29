@@ -1,8 +1,11 @@
 // The tests of what the session list tells of what waits for the user in a channel (issue 594):
-// what waits, and whether more waits than before, which it notifies of.
+// what waits, and whether more waits than before, which it notifies of; and of the message a
+// conversation - the line, or a thread - is marked read up to (issue 404).
 
 import {describe, expect, it} from 'vitest';
-import {waitingLabel, waitsMore} from './unread';
+import type {Message} from './types';
+import {ME, call, message, result} from './testing';
+import {readUpTo, waitingLabel, waitsMore} from './unread';
 
 describe('waitsMore', () => {
   it('tells an approval or questions asked since', () => {
@@ -22,5 +25,22 @@ describe('waitingLabel', () => {
     expect(waitingLabel({approvals: 0, questions: 1})).toBe('1 set of questions');
     expect(waitingLabel({approvals: 0, questions: 0})).toBe('');
     expect(waitingLabel(undefined)).toBe('');
+  });
+});
+
+describe('readUpTo', () => {
+  it('marks the newest message of someone else shown, not one of the user\'s own nor a notice', () => {
+    const own = message('m2', ME);
+    const notice: Message = {...message('m3'), nudged: true};
+    const quiet: Message = {...message('m4'), content: null, tool_calls: [call('c1', 'quiet')], tool_results: [result('c1', 'ok', 'quiet')]};
+    expect(readUpTo([message('m1'), own, notice, quiet], ME)).toBe('m1');
+    expect(readUpTo([own], ME)).toBeNull();
+  });
+
+  it('passes over the owner\'s reasoning alone, told as the server sent it (issues 630, 631)', () => {
+    const thought: Message = {...message('m2'), content: null, reasoning: 'weighing', reasoning_visibility: 'owner'};
+    const noting: Message = {...thought, id: 'm3', tool_calls: [call('c1', 'quiet')], tool_results: [result('c1', 'ok', 'quiet')]};
+    expect(readUpTo([message('m1'), thought], ME)).toBe('m1');
+    expect(readUpTo([message('m1'), thought, noting], ME)).toBe('m3');
   });
 });

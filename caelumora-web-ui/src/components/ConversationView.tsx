@@ -30,7 +30,7 @@ import {MessageView, Reasoning} from './MessageView';
 import {Notice} from './Notice';
 import {Timestamp} from './Timestamp';
 import {PlanSteps} from './PlanSteps';
-import {attachedByTurn, chatRows, endedCommands, formatTimestamp, isOwn, isOwnersReasoningAlone, joinsSteps, mayBeAnsweredAgain, mergeToolResults, rowTurn, turnGroups, withoutQuietCalls, type ChatRow} from '../messages';
+import {attachedByTurn, chatRows, endedCommands, formatTimestamp, isOwn, joinsSteps, mayBeAnsweredAgain, mergeToolResults, rowTurn, threadOrigins, turnGroups, withoutQuietCalls, type ChatRow} from '../messages';
 import {actorKey, sameActor} from '../actor';
 import type {Answer, Conversation} from '../conversation';
 import {ShownChannelContext, useShownChannel, type ShownChannel} from '../shownChannel';
@@ -40,7 +40,7 @@ import {Composer, StopButton} from './Composer';
 import {ThreadMark} from './ThreadMark';
 import type {UserInput} from '../command';
 import {ApiRequestError, reportError} from '../errors';
-import {isOthers} from '../unread';
+import {readUpTo} from '../unread';
 
 /** Why an agent did not answer again (issue 234), as this page words it. */
 function retryRefusedText(reason: RetryRefused): string {
@@ -175,12 +175,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const {answers, earlier} = conversation;
   const merged = useMemo(() => mergeToolResults(conversation.messages), [conversation.messages]);
   const shown = useMemo(() => withoutQuietCalls(merged), [merged]);
-  // The messages of nothing but the owner's reasoning (issue 630), told as the server sent them:
-  // what the chat merges and leaves out of them may leave nothing else of one the server finds
-  // (issue 631).
-  const reasoningAlone = useMemo(() => new Set(
-    conversation.messages.filter(isOwnersReasoningAlone).map(m => m.id),
-  ), [conversation.messages]);
   // What its messages need of the channel, with what is the conversation's own (issues 294, 535):
   // the commands a result in it, or the user, ended, and what the messages of each turn carry.
   const outer = useShownChannel();
@@ -192,15 +186,16 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   }, [merged, byUser]);
   const digestsByTurn = useMemo(() => attachedByTurn(shown), [shown]);
 
-  // The newest message of someone else shown is what the user read (issue 404), marked while the
-  // tab is visible: as the conversation is opened, as messages arrive and as the tab comes back.
-  // Never one of their own, which is shown before the channel takes it in; nor a notice of the
-  // UI's, which is in no history; nor the owner's reasoning alone, which marks nothing (issue 630).
-  const newestOfOthers = useMemo(() => shown.findLast(m =>
-    m.id && (m.role === 'User' || m.role === 'Assistant') && isOthers(m, me)
-    && !m.givenUp && !m.commandOutput && !m.activity && !m.chainCutOff && !m.nudged
-    && !reasoningAlone.has(m.id)
-  )?.id ?? null, [shown, me, reasoningAlone]);
+  // The newest message of someone else shown is what the user read (issue 404, `readUpTo`), marked
+  // while the tab is visible: as the conversation is opened, as messages arrive and as the tab
+  // comes back.
+  const readMark = useMemo(() => readUpTo(conversation.messages, me), [conversation.messages, me]);
+  // The messages a thread may be opened at (issue 595).
+  const line = channel?.id;
+  const origins = useMemo(
+    () => line ? threadOrigins(conversation.messages, line) : new Set<string>(),
+    [conversation.messages, line],
+  );
   // Read through a ref, so that a caller's new function on every render marks nothing again.
   const read = useRef(onRead);
   useEffect(() => {
@@ -208,11 +203,11 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   });
   const marked = useRef<string | null>(null);
   useEffect(() => {
-    if (!newestOfOthers) return;
+    if (!readMark) return;
     const mark = () => {
-      if (document.visibilityState !== 'visible' || marked.current === newestOfOthers) return;
-      marked.current = newestOfOthers;
-      read.current(newestOfOthers).catch(error => {
+      if (document.visibilityState !== 'visible' || marked.current === readMark) return;
+      marked.current = readMark;
+      read.current(readMark).catch(error => {
         // A message the history does not hold marks nothing, and is not tried again.
         if (error instanceof ApiRequestError && error.status === 404) return;
         marked.current = null;
@@ -222,7 +217,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     mark();
     document.addEventListener('visibilitychange', mark);
     return () => document.removeEventListener('visibilitychange', mark);
-  }, [newestOfOthers]);
+  }, [readMark]);
   const shownChannel: ShownChannel = {...outer, endedCommands: ended, digestsByTurn};
   const [isLoadingEarlier, setIsLoadingEarlier] = useState(false);
   // The user's own message being edited, and the one whose taking back waits for a second click
@@ -324,15 +319,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     if (await modify(msg, content, carried)) setEditing(null);
   };
 
-  /**
-   * Whether the user may open a thread at `msg` (issue 595): a stored message said in the line -
-   * not one of another thread that addresses them -, not taken back, nor the owner's reasoning
-   * alone (issue 630).
-   */
-  const mayThreadAt = (msg: Message) =>
-    !!onThreadAt && takesPart && !!msg.id && !msg.revoked && !msg.internal
-    && (msg.role === 'User' || msg.role === 'Assistant') && msg.thread === channel?.id
-    && !reasoningAlone.has(msg.id);
+  /** Whether the user may open a thread at `msg` (issue 595): one of `origins`, as participant. */
+  const mayThreadAt = (msg: Message) => !!onThreadAt && takesPart && !!msg.id && origins.has(msg.id);
 
   /**
    * Whether the user may see the context of `msg`: a stored message of an agent they may read

@@ -15,7 +15,7 @@
 // for them (`waiting_changed`), and notifies where more waits than before.
 
 import {api} from './api';
-import {addresses, isOwn} from './messages';
+import {addresses, isOwn, isOwnersReasoningAlone, mergeToolResults, withoutQuietCalls} from './messages';
 import type {ActorId, Message, Unread, Waiting} from './types';
 
 /** More new messages than this are shown as such. */
@@ -29,6 +29,25 @@ export function unreadLabel(count: number): string {
 /** Whether `message` was said by someone other than `me`. */
 export function isOthers(message: Message, me: ActorId): boolean {
   return message.sender_id !== undefined && !isOwn(message, me);
+}
+
+/**
+ * The id of the message a conversation - the line, or a thread - is marked read up to among
+ * `messages`, as the server sent them (issues 404, 595): the newest message of someone else the
+ * chat shows - not one of quiet calls alone (`withoutQuietCalls`). Never one of `me`'s own, which
+ * is shown before the channel takes it in; nor a notice of the UI's, which is in no history; nor
+ * one of nothing but reasoning that is the agent's owner's, which the server reads no mark by
+ * (issue 630), told before the chat leaves anything out of it (issue 631). `null` if there is
+ * none.
+ */
+export function readUpTo(messages: Message[], me: ActorId): string | null {
+  const reasoningAlone = new Set(messages.filter(isOwnersReasoningAlone).map(m => m.id));
+  const shown = withoutQuietCalls(mergeToolResults(messages));
+  return shown.findLast(m =>
+    m.id && (m.role === 'User' || m.role === 'Assistant') && isOthers(m, me)
+    && !m.givenUp && !m.commandOutput && !m.activity && !m.chainCutOff && !m.nudged
+    && !reasoningAlone.has(m.id)
+  )?.id ?? null;
 }
 
 /**

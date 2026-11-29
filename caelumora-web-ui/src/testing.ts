@@ -2,7 +2,7 @@
 // envelopes of its stream and the messages they carry - each test writes beside them only what it
 // differs in. Imported by tests alone.
 
-import type {ActorEvent, ActorId, ChannelParticipant, ChannelResponse, Envelope, Message} from './types';
+import type {ActorEvent, ActorId, ChannelParticipant, ChannelResponse, Envelope, Message, ToolCall, ToolPresentation, ToolResult, ToolResultStatus} from './types';
 import {agentIdOf} from './actor';
 
 /** The channel the cases happen in: its id is its line's (issue 557). */
@@ -37,6 +37,16 @@ export function participant(id: ActorId, name: string): ChannelParticipant {
 /** A message said by `sender`, in words, with the id `id`. */
 export function message(id: string, sender: ActorId = AGENT, content = 'hello'): Message {
   return {id, role: agentIdOf(sender) !== null ? 'Assistant' : 'User', sender_id: sender, content};
+}
+
+/** A call `id` of a tool, presented as `presentation`. */
+export function call(id: string, presentation?: ToolPresentation): ToolCall {
+  return {id, function_name: 'run', arguments: {}, presentation};
+}
+
+/** The result of the call `id`, ended as `status` and presented as `presentation`. */
+export function result(id: string, status: ToolResultStatus = 'ok', presentation?: ToolPresentation): ToolResult {
+  return {id, tool_name: 'run', content: 'done', status, presentation, classification: {level: 'public'}};
 }
 
 /** `event`, sent by `sender` in `thread` of the channel - its line unless named. */

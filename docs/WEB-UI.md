@@ -87,12 +87,13 @@ the field to write in read.
 ## Tests
 
 What the UI computes without the browser - how an event or a page changes a conversation
-(`conversation.ts`), what the line's and a thread's views show and how calls and results are shown
-together (`messages.ts`), how the stream keeps the channel up (`channel.ts`), how a thread is
-told (`threads.ts`), what an event of the global stream says (`globalEvents.ts`) and what waits for
-the user is told (`unread.ts`) - is tested beside it, in `*.test.ts` with Vitest, built from
-`src/testing.ts`; `npm run build` type-checks the tests with the rest. The components themselves
-are not tested; they are checked in a browser.
+(`conversation.ts`), what the line's and a thread's views show, how calls and results are shown
+together and at which messages a thread may be opened (`messages.ts`), how the stream keeps the
+channel up (`channel.ts`), how a thread is told (`threads.ts`), what an event of the global stream
+says (`globalEvents.ts`), and what is new to the user, what they read and what waits for them
+(`unread.ts`) - is tested beside it, in `*.test.ts` with Vitest, built from `src/testing.ts`;
+`npm run build` type-checks the tests with the rest. The components themselves are not tested;
+they are checked in a browser.
 
 ## Its dependencies
 

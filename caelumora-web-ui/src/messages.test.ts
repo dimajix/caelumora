@@ -1,15 +1,11 @@
 // The tests of how the chat reads what the channel says (issue 595): which events the line's view
-// shows, and how tool calls and their results are shown together.
+// shows, how tool calls and their results are shown together, and at which messages a thread may
+// be opened.
 
 import {describe, expect, it} from 'vitest';
-import type {Message, ToolCall, ToolPresentation, ToolResult, ToolResultStatus} from './types';
-import {isOwnersReasoningAlone, isSaidInLine, isShownInLine, isShownInThread, mergeToolResults, withoutQuietCalls} from './messages';
-import {AGENT, CHANNEL, ME, OTHER_AGENT, THREAD, envelope, message} from './testing';
-
-const call = (id: string, presentation?: ToolPresentation): ToolCall =>
-  ({id, function_name: 'run', arguments: {}, presentation});
-const result = (id: string, status: ToolResultStatus = 'ok', presentation?: ToolPresentation): ToolResult =>
-  ({id, tool_name: 'run', content: 'done', status, presentation, classification: {level: 'public'}});
+import type {Message} from './types';
+import {isOwnersReasoningAlone, isSaidInLine, isShownInLine, isShownInThread, mergeToolResults, threadOrigins, withoutQuietCalls} from './messages';
+import {AGENT, CHANNEL, ME, OTHER_AGENT, THREAD, call, envelope, message, result} from './testing';
 
 describe('isShownInLine', () => {
   it('shows what happens in the line', () => {
@@ -61,14 +57,28 @@ describe('isOwnersReasoningAlone', () => {
     expect(isOwnersReasoningAlone({...thought, reasoning_visibility: 'channel'})).toBe(false);
     expect(isOwnersReasoningAlone({...thought, reasoning: undefined})).toBe(false);
   });
+});
 
-  it('changes its answer once the quiet calls are left out, so it is asked before (issue 631)', () => {
-    const noting: Message = {
-      ...message('m1'), content: null, reasoning: 'weighing', reasoning_visibility: 'owner',
-      tool_calls: [call('c1', 'quiet')], tool_results: [result('c1', 'ok', 'quiet')],
+describe('threadOrigins', () => {
+  it('names the messages said in the line that a thread may hang at (issue 595)', () => {
+    const said: Message = {...message('m1'), thread: CHANNEL};
+    const others: Message[] = [
+      {...message('m2'), thread: THREAD},
+      {...message('m3'), thread: CHANNEL, revoked: '2026-11-29T12:00:00Z'},
+      {...message('m4'), thread: CHANNEL, internal: true},
+      {id: 'm5', role: 'Tool', thread: CHANNEL, content: null, tool_results: [result('c1')]},
+    ];
+    expect(threadOrigins([said, ...others], CHANNEL)).toEqual(new Set(['m1']));
+  });
+
+  it('leaves out the owner\'s reasoning alone, told as the server sent it (issues 630, 631)', () => {
+    const thought: Message = {
+      ...message('m1'), thread: CHANNEL, content: null, reasoning: 'weighing', reasoning_visibility: 'owner',
     };
-    expect(isOwnersReasoningAlone(noting)).toBe(false);
-    expect(withoutQuietCalls([noting]).map(isOwnersReasoningAlone)).toEqual([true]);
+    const noting: Message = {
+      ...thought, id: 'm2', tool_calls: [call('c1', 'quiet')], tool_results: [result('c1', 'ok', 'quiet')],
+    };
+    expect(threadOrigins([thought, noting], CHANNEL)).toEqual(new Set(['m2']));
   });
 });
 

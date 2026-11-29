@@ -57,6 +57,19 @@ export function isOwnersReasoningAlone(msg: Message): boolean {
 }
 
 /**
+ * The ids of the messages among `messages`, as the server sent them, at which a person may open a
+ * thread (issue 595): stored messages of a person or an agent said in the line `line` - not of
+ * another thread that addresses them -, not taken back, no step of a plan, nor of nothing but
+ * reasoning that is the agent's owner's (issues 630, 631).
+ */
+export function threadOrigins(messages: Message[], line: string): Set<string> {
+  const origins = messages.filter(m =>
+    !m.revoked && !m.internal && (m.role === 'User' || m.role === 'Assistant') && m.thread === line
+    && !isOwnersReasoningAlone(m));
+  return new Set(origins.flatMap(m => m.id ? [m.id] : []));
+}
+
+/**
  * `messages` with every tool result put with the message holding the call it answers - found by
  * the call's id, the last before it with that call, wherever it stands -, so that a call and its
  * result are shown together; a result moved keeps the id of the message that carries it
