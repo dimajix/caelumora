@@ -76,9 +76,12 @@ Taken with the maintainer on 2026-11-29, after the table was checked against the
   [646](646-a-persons-invocation-of-an-agents-operation-is-a-command-turn.md), delegate to
   [661](661-delegation-is-followed-twice.md); reader to the viewer of the architecture review's T5.
 - **Steps**, a commit each: (1) the code without a reader, the stale module docs and `guard.rs`;
-  (2) the backends; (3) `Terminal` to `WorkspaceFiles`; (4) processes; (5) `StoredChain`;
-  (6) `StorePlaces` to `StoreDirectories`; (7) the tool call's `Admission`; (8) the kernel's actor
-  names - `Actor::leave` to `end`, `ChannelLoopChange`, `OutboxManager`, `LivePersonality`.
+  (2) the log's label of a turn finished, found in step 1; (3) the backends; (4) `Terminal` to
+  `WorkspaceFiles`; (5) processes; (6) `StoredChain`; (7) `StorePlaces` to `StoreDirectories`;
+  (8) the tool call's `Admission`; (9) the kernel's actor names - `Actor::leave` to `end`,
+  `ChannelLoopChange`, `OutboxManager`, `LivePersonality`.
+- **The internal actors** called participants in the kernel's names, found in step 1, are recorded
+  in [661](661-delegation-is-followed-twice.md), to be renamed with its decision.
 
 ## Done when
 
@@ -93,3 +96,5 @@ Taken with the maintainer on 2026-11-29, after the table was checked against the
   Decision). Step 1: `MessageEvent::EndOfTurn` and the component tags deleted, the stale module
   docs of `kernel/agent`, `history`, `role`, `Actor` and `kernel/actor` corrected, `guard.rs` of
   `caelumora-api` renamed `end_on_drop.rs`.
+- **2026-11-29** — Step 2: `Envelope::describe` logs a turn finished as `TurnFinished`, after its
+  event, no longer as `EndOfTurn`, which no type is named any more.

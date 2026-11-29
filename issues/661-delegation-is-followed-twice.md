@@ -38,6 +38,15 @@ a restart exist only because it is an actor.
   needs care.
 - **Smaller, if the check fails**: list the delegate as an `InternalActor`, so that "internal" has
   one definition.
+- **The names of the internal actors**, whichever way is chosen: the kernel's names say participant
+  where they mean any actor of a channel, a participant or an internal one, as CHANNELS.md and,
+  since issue [634](634-names-that-mean-several-things-in-the-core.md) step 1, the docs of `Actor`
+  tell them apart. `ResolvedParticipant` and its `ResolvedKind` hold `Approver` and `Delegate`
+  (`kernel/channel/resolved.rs:25-43`); the approver's actor holds a `ParticipantRuntime`, "made
+  for one participant" (`kernel/kernel/actor.rs:26-28`, `kernel/actor/approval.rs:81`);
+  `Participation` is "asked of every participant", the approver among them
+  (`kernel/channel/participation.rs:31-34`). They are renamed once the delegate's place is decided
+  here, with a name for an actor of a channel - not `ActorRuntime`, which the agent side has.
 - Conflicts with issue [557](557-a-conversation-cannot-go-on-two-ways-at-once.md), T3 (the
   delegate as a kind of actor, recommended and taken); supported by issue
   [598](598-a-sub-agent-nobody-ends-stays.md), D2 ("the channel decides, not the agent").
@@ -52,3 +61,5 @@ a restart exist only because it is an actor.
 - **2026-11-29** — Opened from the architecture review of the core
   ([work/2026-11-29-architecture-review.md](../work/2026-11-29-architecture-review.md), T6.5), as
   a question, since its precondition was not verified.
+- **2026-11-29** — Added from issue 634, step 1: the names that call the internal actors
+  participants, to be renamed with the decision here.

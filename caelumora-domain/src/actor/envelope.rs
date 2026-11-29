@@ -588,11 +588,11 @@ impl Envelope {
             }
             ActorEvent::TurnFinished { messages: v, .. } => match v.last() {
                 Some(m) => format!(
-                    "EndOfTurn(sender_id={}, sender_name={}, role={:?}, mid={})",
+                    "TurnFinished(sender_id={}, sender_name={}, role={:?}, mid={})",
                     ctx.sender_id, ctx.sender_name, m.role, m.id
                 ),
                 None => format!(
-                    "EndOfTurn(sender_id={}, sender_name={}, no message)",
+                    "TurnFinished(sender_id={}, sender_name={}, no message)",
                     ctx.sender_id, ctx.sender_name
                 ),
             },
