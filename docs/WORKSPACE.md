@@ -137,7 +137,7 @@ where there are several. An `open_terminal_docker` storage gives every workspace
 own: a command reaches its workspace and the container's network, and its key opens that container
 alone. A `directory` storage keeps all its workspaces in the same files, reached by the terminal of
 each, a shell or none; with `environment: inherit` a command is handed the program's environment as
-well, and what a secret provider `env` reads there. A classification says who may read a workspace;
+well, and what the secret backend `env` reads there. A classification says who may read a workspace;
 it does not keep a command in it.
 
 ## Commands

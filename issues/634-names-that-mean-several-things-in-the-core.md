@@ -55,7 +55,9 @@ Taken with the maintainer on 2026-11-29, after the table was checked against the
 - **Backends.** One rule for every service `Backends` makes: a storage is a `…Storage` -
   `TerminalProvider` becomes `WorkspaceStorage`, beside `ContentStorage` -, every other a
   `…Backend`: `UserBackend`, `SecretBackend`, `LanguageModelBackend`, `ImageModelBackend`,
-  `DecisionModelBackend`, beside `PersistenceBackend`. `…Provider` stays the facets'.
+  `DecisionModelBackend`, beside `PersistenceBackend`. `…Provider` stays the facets'. The
+  kernel's module `user_provider` becomes `user`, as `secret` and `workspace` hold theirs, and the
+  configuration's `users.providers` becomes `users.backends`, without compatibility code.
 - **Shell commands.** What runs in a workspace is a process: `ProcessState`, `ProcessStatus`,
   `ProcessKey`, `Processes`, `ProcessReaper`, and `terminal::Kept` - a trait with `ended`, not a
   record - becomes the trait `Process`. "Command" is the command line. The names of the tools
@@ -76,10 +78,11 @@ Taken with the maintainer on 2026-11-29, after the table was checked against the
   [646](646-a-persons-invocation-of-an-agents-operation-is-a-command-turn.md), delegate to
   [661](661-delegation-is-followed-twice.md); reader to the viewer of the architecture review's T5.
 - **Steps**, a commit each: (1) the code without a reader, the stale module docs and `guard.rs`;
-  (2) the log's label of a turn finished, found in step 1; (3) the backends; (4) `Terminal` to
-  `WorkspaceFiles`; (5) processes; (6) `StoredChain`; (7) `StorePlaces` to `StoreDirectories`;
-  (8) the tool call's `Admission`; (9) the kernel's actor names - `Actor::leave` to `end`,
-  `ChannelLoopChange`, `OutboxManager`, `LivePersonality`.
+  (2) the log's label of a turn finished, found in step 1; (3) the backends but the workspaces'
+  storages; (4) `Terminal` to `WorkspaceFiles` and `TerminalProvider` to `WorkspaceStorage`, so that
+  the workspace's names change together; (5) processes; (6) `StoredChain`; (7) `StorePlaces` to
+  `StoreDirectories`; (8) the tool call's `Admission`; (9) the kernel's actor names -
+  `Actor::leave` to `end`, `ChannelLoopChange`, `OutboxManager`, `LivePersonality`.
 - **The internal actors** called participants in the kernel's names, found in step 1, are recorded
   in [661](661-delegation-is-followed-twice.md), to be renamed with its decision.
 
@@ -98,3 +101,6 @@ Taken with the maintainer on 2026-11-29, after the table was checked against the
   `caelumora-api` renamed `end_on_drop.rs`.
 - **2026-11-29** — Step 2: `Envelope::describe` logs a turn finished as `TurnFinished`, after its
   event, no longer as `EndOfTurn`, which no type is named any more.
+- **2026-11-29** — Step 3: the user, secret and model backends are `…Backend`, the kernel's module
+  `user_provider` is `user`, the configuration's `users.providers` is `users.backends`, and the
+  REST error `user_provider_unavailable` is `user_backend_unavailable`.

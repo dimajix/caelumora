@@ -1,4 +1,4 @@
-//! The backends of the secrets (issue 324): the kernel's `SecretProvider`s - the environment of the
+//! The backends of the secrets (issue 324): the kernel's `SecretBackend`s - the environment of the
 //! process (`env`) and a file of secrets (`file`) -, which the `SecretManager` asks in the order
 //! configured.
 
@@ -8,7 +8,7 @@ pub mod file;
 use crate::backend::Backends;
 use caelumora_api::error::RegisteredTwice;
 
-/// Registers the secret providers the kernel brings with `backends`: `file` and `env`.
+/// Registers the secret backends the kernel brings with `backends`: `file` and `env`.
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.

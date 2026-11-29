@@ -194,7 +194,7 @@ plugins:
 # It gives the users named under `roles` their roles, everybody else
 # `default_roles` (issue 142); the roles must be configured below.
 users:
-  providers:
+  backends:
     # Instead of accept_any - or before it, for users with passwords - the
     # users of a file written by hand, with their ids, roles and Argon2
     # password hashes (see docs/SECURITY.md#users); in this one, each
@@ -297,7 +297,7 @@ compartments:
 # most one compartment - none for what is general. Every role has an id of
 # its own (issue 23), which is what is stored - for a user, in an access list;
 # a name may change, the id may not. What is written by hand - the user
-# providers above, a seed - names roles by their names. A user's clearance is every
+# backends above, a seed - names roles by their names. A user's clearance is every
 # clearance of their roles, an agent's its owner's - narrowed by the roles
 # its personality names, if it names any (an external agent naming none sees
 # only what is public); who is not cleared for a channel's classification

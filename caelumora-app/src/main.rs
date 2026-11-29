@@ -114,7 +114,7 @@ async fn main() -> Result<()> {
     let user_manager = Arc::clone(kernel.user_manager());
     if user_manager.is_empty() {
         tracing::warn!(
-            "No user providers configured (`users` section): nobody can log in. \
+            "No user backends configured (`users` section): nobody can log in. \
             See examples/config.yaml."
         );
     }

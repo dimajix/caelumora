@@ -139,7 +139,7 @@ impl Home {
         });
         Ok(json!({
             "security": { "type": "allow_all" },
-            "users": { "providers": [{ "type": "accept_any" }] },
+            "users": { "backends": [{ "type": "accept_any" }] },
             "secrets": { "vaults": {
                 "local": {
                     "type": "file",

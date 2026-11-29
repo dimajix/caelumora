@@ -31,7 +31,7 @@ use caelumora_domain::secret::SecretError;
 use caelumora_domain::store::StoreError;
 use caelumora_domain::user::UserId;
 use caelumora_kernel::controller::ControllerManager;
-use caelumora_kernel::user_provider::{AuthError, Credential, UserManager};
+use caelumora_kernel::user::{AuthError, Credential, UserManager};
 use caelumora_rest_api::auth::{LoginRequest, UserResponse};
 use caelumora_security::secret::SecretManager;
 use caelumora_security::SecurityContext;
@@ -221,7 +221,7 @@ impl TokenService {
     }
 }
 
-/// What the authentication layer needs: the token service, the chain of user providers, and the
+/// What the authentication layer needs: the token service, the chain of user backends, and the
 /// kernel's controllers, which give a user's context with their roles as they are now (issue 304).
 pub struct Auth {
     pub tokens: TokenService,
@@ -349,7 +349,7 @@ async fn authenticate(auth: Arc<Auth>, mut request: Request, next: Next, renew: 
             },
             Ok(None) => {
                 tracing::info!(
-                    "Session of {} ended: no provider knows the user, or their record was deleted",
+                    "Session of {} ended: no backend knows the user, or their record was deleted",
                     user
                 );
                 return unauthorized(&auth, true);
@@ -358,7 +358,7 @@ async fn authenticate(auth: Arc<Auth>, mut request: Request, next: Next, renew: 
                 // Deny rather than extend a session nobody could vouch for.
                 tracing::error!("Cannot check user {} on token renewal: {}", user, e);
                 return ApiError::unavailable(
-                    "user_provider_unavailable",
+                    "user_backend_unavailable",
                     "The session cannot be renewed: the user directory is not available",
                 )
                 .into_response();
@@ -417,9 +417,9 @@ async fn login(State(auth): State<Arc<Auth>>, Json(request): Json<LoginRequest>)
             ApiError::unauthorized("invalid_credentials", "Invalid username or password")
                 .into_response()
         }
-        // The provider's own message may carry paths or hostnames: log only.
+        // The backend's own message may carry paths or hostnames: log only.
         Err(AuthError::Backend(_)) => ApiError::unavailable(
-            "user_provider_unavailable",
+            "user_backend_unavailable",
             "Login is not possible: the user directory is not available",
         )
         .into_response(),
@@ -456,11 +456,10 @@ async fn me(State(auth): State<Arc<Auth>>, user: AuthenticatedUser) -> Response 
         // As when a renewal finds the user gone: the session ends, and so
         // does its cookie.
         Ok(None) => unauthorized(&auth, true),
-        Err(_) => ApiError::unavailable(
-            "user_provider_unavailable",
-            "The user directory is not available",
-        )
-        .into_response(),
+        Err(_) => {
+            ApiError::unavailable("user_backend_unavailable", "The user directory is not available")
+                .into_response()
+        }
     }
 }
 
@@ -485,8 +484,8 @@ mod tests {
     use axum::body::Body;
     use caelumora_domain::value::secret_ref::SecretRef;
     use caelumora_kernel::event::EventBus;
-    use caelumora_kernel::user_provider::accept_any::AcceptAnyUserProvider;
-    use caelumora_kernel::user_provider::UserProvider;
+    use caelumora_kernel::user::accept_any::AcceptAnyUserBackend;
+    use caelumora_kernel::user::UserBackend;
     use caelumora_security::Policies;
     use caelumora_store::{EntityStores, Persistence};
     use tower::ServiceExt;
@@ -501,8 +500,8 @@ mod tests {
         TokenService::new(KEY, &config()).unwrap()
     }
 
-    /// Auth asking `providers`, the users recorded in `store` (issue 306).
-    fn auth(store: Persistence, providers: Vec<Arc<dyn UserProvider>>) -> Arc<Auth> {
+    /// Auth asking `backends`, the users recorded in `store` (issue 306).
+    fn auth(store: Persistence, backends: Vec<Arc<dyn UserBackend>>) -> Arc<Auth> {
         let policies = Policies::permitting_all();
         let stores = EntityStores::open(&store, &policies).unwrap();
         let events = Arc::new(EventBus::new(&policies));
@@ -516,7 +515,7 @@ mod tests {
         ));
         Arc::new(Auth {
             tokens: tokens(),
-            users: Arc::new(UserManager::new(providers, Arc::clone(&stores.users), events)),
+            users: Arc::new(UserManager::new(backends, Arc::clone(&stores.users), events)),
             controllers,
         })
     }
@@ -526,7 +525,7 @@ mod tests {
         let store = Persistence::in_memory();
         let users =
             Arc::clone(&EntityStores::open(&store, &Policies::permitting_all()).unwrap().users);
-        auth(store, vec![Arc::new(AcceptAnyUserProvider::new(users))])
+        auth(store, vec![Arc::new(AcceptAnyUserBackend::new(users))])
     }
 
     fn set_cookie(response: &Response, name: &str) -> Option<String> {
@@ -712,7 +711,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn me_for_a_user_no_provider_knows_ends_the_session() {
+    async fn me_for_a_user_no_backend_knows_ends_the_session() {
         let auth = accepting_any();
         let now = Utc::now().timestamp();
         // A fresh token, so that no renewal asks about the user first.
@@ -728,7 +727,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn login_fails_without_providers() {
+    async fn login_fails_without_backends() {
         let app = router(auth(Persistence::in_memory(), vec![]));
         let response = app
             .oneshot(post_json("/auth/login", r#"{"username":"alice","password":"x"}"#))
@@ -759,7 +758,7 @@ mod tests {
 
         let stranger = auth.tokens.issue(UserId::new(), old, old).unwrap();
         let response = app.oneshot(get_with_cookie("/auth/me", &stranger)).await.unwrap();
-        assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "renewal checks the provider");
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "renewal checks the backend");
     }
 
     #[tokio::test]

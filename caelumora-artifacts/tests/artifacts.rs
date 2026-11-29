@@ -60,8 +60,8 @@ use caelumora_kernel::project::ProjectSpec;
 use caelumora_kernel::scoped::ScopeNotEmpty;
 use caelumora_kernel::session::{ChannelSpec, SessionError, SessionLoop};
 use caelumora_kernel::testing::{lines, permissions, quiet, TestKernel, World, STAFF};
-use caelumora_kernel::user_provider::accept_any::AcceptAnyUserProvider;
-use caelumora_kernel::user_provider::UserManager;
+use caelumora_kernel::user::accept_any::AcceptAnyUserBackend;
+use caelumora_kernel::user::UserManager;
 use caelumora_kernel::view::Viewer;
 use caelumora_kernel::workspace::testing::{reader_in, terminal_in};
 use caelumora_kernel::workspace::WorkspaceSpec;
@@ -546,13 +546,13 @@ fn an_artifacts_errors_are_told_the_model_as_a_storages_are() {
 /// The API of `world` with the plugin's routes, which lets anybody log in - as one of the staff.
 fn api_of(world: &World) -> Router {
     let users = Arc::clone(&world.kernel.entity_stores().users);
-    let provider =
-        AcceptAnyUserProvider::with_roles(Arc::clone(&users), BTreeMap::new(), vec![*STAFF]);
+    let backend =
+        AcceptAnyUserBackend::with_roles(Arc::clone(&users), BTreeMap::new(), vec![*STAFF]);
     let auth = Arc::new(Auth {
         tokens: TokenService::new(b"0123456789abcdef0123456789abcdef", &AuthConfig::default())
             .unwrap(),
         users: Arc::new(UserManager::new(
-            vec![Arc::new(provider)],
+            vec![Arc::new(backend)],
             users,
             Arc::<EventBus>::clone(world.kernel.event_bus()),
         )),

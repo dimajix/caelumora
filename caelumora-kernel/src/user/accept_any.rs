@@ -1,8 +1,8 @@
-//! `AcceptAnyUserProvider`: a development stand-in that accepts every username with any
+//! `AcceptAnyUserBackend`: a development stand-in that accepts every username with any
 //! credential (issue 25), giving the users it names their roles.
 
 use crate::backend::Backends;
-use crate::user_provider::{AuthError, AuthResult, Credential, UserProvider};
+use crate::user::{AuthError, AuthResult, Credential, UserBackend};
 use async_trait::async_trait;
 use caelumora_api::component::{service_of, ComponentError, Params};
 use caelumora_api::error::RegisteredTwice;
@@ -21,7 +21,7 @@ use std::sync::Arc;
 /// **Development only.** Accepts every username with any credential.
 ///
 /// A stand-in until a real backend exists (issue 25), so that login and sessions (issue 10) can be
-/// built against the `UserProvider` trait. It must be enabled explicitly in the configuration and
+/// built against the `UserBackend` trait. It must be enabled explicitly in the configuration and
 /// is never part of a default chain; the kernel warns loudly when it is made.
 ///
 /// Its source is the `EntityStore` itself and the configured roles: a name it finds there is that
@@ -35,7 +35,7 @@ use std::sync::Arc;
 /// name (issue 250), whose login then fails. Accepted for a development
 /// stand-in.
 #[derive(Debug)]
-pub struct AcceptAnyUserProvider {
+pub struct AcceptAnyUserBackend {
     store: Arc<dyn EntityStore<User>>,
     /// The roles of the users named (issue 142), by their ids (issue 23).
     roles: BTreeMap<String, Vec<RoleId>>,
@@ -56,18 +56,17 @@ struct AcceptAnyConfig {
 impl Params for AcceptAnyConfig {}
 
 impl AcceptAnyConfig {
-    /// The provider it describes, keeping its users in `store`, with the
-    /// roles it names resolved to their ids by the configured `roles`
-    /// (issue 23).
+    /// The backend it describes, keeping its users in `store`, with the roles it names resolved to
+    /// their ids by the configured `roles` (issue 23).
     ///
     /// # Errors
     /// `RoleError::UnknownRole` for a role that is not configured - any,
     /// if no roles are.
-    fn provider(
+    fn backend(
         &self,
         store: Arc<dyn EntityStore<User>>,
         roles: Option<&Roles>,
-    ) -> Result<AcceptAnyUserProvider, RoleError> {
+    ) -> Result<AcceptAnyUserBackend, RoleError> {
         let ids = |names: &[String]| match roles {
             Some(roles) => roles.ids_of(names),
             None => names
@@ -79,42 +78,41 @@ impl AcceptAnyConfig {
             .iter()
             .map(|(user, names)| Ok((user.clone(), ids(names)?)))
             .collect::<Result<_, RoleError>>()?;
-        Ok(AcceptAnyUserProvider::with_roles(store, assigned, ids(&self.default_roles)?))
+        Ok(AcceptAnyUserBackend::with_roles(store, assigned, ids(&self.default_roles)?))
     }
 }
 
-/// Registers the user provider `accept_any` with `backends`, keeping its users in the store of the
+/// Registers the user backend `accept_any` with `backends`, keeping its users in the store of the
 /// users and naming the roles the policy of confidentiality configures - warned of loudly when it
 /// is made.
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
 pub(super) fn register_backend(backends: &mut Backends) -> Result<(), RegisteredTwice> {
-    backends.register::<dyn UserProvider, _, _>(
+    backends.register::<dyn UserBackend, _, _>(
         "accept_any",
         |_, config: AcceptAnyConfig, services| {
             let users = service_of::<dyn EntityStore<User>>(services)?;
             let roles = service_of::<dyn ConfidentialityPolicy>(services)?.roles();
-            let provider = config
-                .provider(Arc::clone(users), roles)
+            let backend = config
+                .backend(Arc::clone(users), roles)
                 .map_err(|e| ComponentError::InvalidConfig(e.to_string()))?;
             tracing::warn!(
-                "User provider 'accept_any' is enabled: ANY username and password will be \
+                "User backend 'accept_any' is enabled: ANY username and password will be \
                  accepted. Development only - never expose this server to a network."
             );
-            Ok(Arc::new(provider))
+            Ok(Arc::new(backend))
         },
     )
 }
 
-impl AcceptAnyUserProvider {
-    /// A provider that gives nobody a role.
+impl AcceptAnyUserBackend {
+    /// A backend that gives nobody a role.
     pub fn new(store: Arc<dyn EntityStore<User>>) -> Self {
         Self::with_roles(store, BTreeMap::new(), Vec::new())
     }
 
-    /// A provider that gives the users named in `roles` theirs, and
-    /// everybody else `default_roles`.
+    /// A backend that gives the users named in `roles` theirs, and everybody else `default_roles`.
     pub fn with_roles(
         store: Arc<dyn EntityStore<User>>,
         roles: BTreeMap<String, Vec<RoleId>>,
@@ -132,7 +130,7 @@ impl AcceptAnyUserProvider {
             .map_or_else(|| self.default_roles.clone(), |(_, roles)| roles.clone())
     }
 
-    /// The provider keeps its own records: nobody's action, the system's.
+    /// The backend keeps its own records: nobody's action, the system's.
     fn context() -> SecurityContext {
         SecurityContext::system()
     }
@@ -151,7 +149,7 @@ impl AcceptAnyUserProvider {
 }
 
 #[async_trait]
-impl UserProvider for AcceptAnyUserProvider {
+impl UserBackend for AcceptAnyUserBackend {
     async fn find_user(&self, username: &str) -> AuthResult<Option<User>> {
         // A username is a name in the global scope (issue 250); one that
         // is no valid name is nobody's.
@@ -182,7 +180,11 @@ impl UserProvider for AcceptAnyUserProvider {
             return Ok(Some(self.configured(user)));
         }
         let user = User::new(username);
-        tracing::warn!("AcceptAnyUserProvider accepted the new user '{}' ({}) without verifying any credential", user.username, user.id);
+        tracing::warn!(
+            "AcceptAnyUserBackend accepted the new user '{}' ({}) without verifying any credential",
+            user.username,
+            user.id
+        );
         Ok(Some(self.configured(user)))
     }
 }
@@ -190,15 +192,14 @@ impl UserProvider for AcceptAnyUserProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::user_provider::UserManager;
+    use crate::user::UserManager;
     use caelumora_domain::user::testing::make_user;
     use caelumora_security::Policies;
     use caelumora_store::{EntityStores, Persistence};
 
-    /// The provider in a chain of its own, whose manager keeps the records
-    /// in `store`.
-    fn chain(store: &Arc<dyn EntityStore<User>>, provider: AcceptAnyUserProvider) -> UserManager {
-        UserManager::new(vec![Arc::new(provider)], Arc::clone(store), Arc::new(()))
+    /// The backend in a chain of its own, whose manager keeps the records in `store`.
+    fn chain(store: &Arc<dyn EntityStore<User>>, backend: AcceptAnyUserBackend) -> UserManager {
+        UserManager::new(vec![Arc::new(backend)], Arc::clone(store), Arc::new(()))
     }
 
     fn store() -> Arc<dyn EntityStore<User>> {
@@ -208,7 +209,7 @@ mod tests {
     #[tokio::test]
     async fn accepts_any_password_and_keeps_the_id_stable() {
         let store = store();
-        let users = chain(&store, AcceptAnyUserProvider::new(Arc::clone(&store)));
+        let users = chain(&store, AcceptAnyUserBackend::new(Arc::clone(&store)));
 
         let first =
             users.authenticate("alice", &Credential::Password("one")).await.expect("accepted");
@@ -228,36 +229,36 @@ mod tests {
     #[tokio::test]
     async fn writes_nothing_itself() {
         let store = store();
-        let provider = AcceptAnyUserProvider::new(Arc::clone(&store));
-        let alice = provider
+        let backend = AcceptAnyUserBackend::new(Arc::clone(&store));
+        let alice = backend
             .authenticate("alice", &Credential::Password("x"))
             .await
             .unwrap()
             .expect("accepted");
         assert!(
-            provider.find_user("alice").await.unwrap().is_none(),
-            "the manager stores her, not the provider"
+            backend.find_user("alice").await.unwrap().is_none(),
+            "the manager stores her, not the backend"
         );
-        assert!(provider.get_user(alice.id).await.unwrap().is_none());
+        assert!(backend.get_user(alice.id).await.unwrap().is_none());
     }
 
     #[tokio::test]
     async fn lookups_only_know_users_that_logged_in() {
         let store = store();
-        let provider = AcceptAnyUserProvider::new(Arc::clone(&store));
-        assert!(provider.find_user("alice").await.unwrap().is_none());
+        let backend = AcceptAnyUserBackend::new(Arc::clone(&store));
+        assert!(backend.find_user("alice").await.unwrap().is_none());
 
-        let alice = chain(&store, AcceptAnyUserProvider::new(Arc::clone(&store)))
+        let alice = chain(&store, AcceptAnyUserBackend::new(Arc::clone(&store)))
             .authenticate("alice", &Credential::Password("x"))
             .await
             .expect("accepted");
 
-        assert_eq!(provider.find_user("alice").await.unwrap().map(|u| u.id), Some(alice.id));
+        assert_eq!(backend.find_user("alice").await.unwrap().map(|u| u.id), Some(alice.id));
         assert_eq!(
-            provider.get_user(alice.id).await.unwrap().map(|u| u.username),
+            backend.get_user(alice.id).await.unwrap().map(|u| u.username),
             Some(Name::new("alice").unwrap())
         );
-        assert!(provider.get_user(UserId::new()).await.unwrap().is_none());
+        assert!(backend.get_user(UserId::new()).await.unwrap().is_none());
     }
 
     #[tokio::test]
@@ -265,10 +266,8 @@ mod tests {
         let store = store();
         let (hr, staff) = (RoleId::new(), RoleId::new());
         let roles = BTreeMap::from([("alice".to_string(), vec![hr])]);
-        let users = chain(
-            &store,
-            AcceptAnyUserProvider::with_roles(Arc::clone(&store), roles, vec![staff]),
-        );
+        let users =
+            chain(&store, AcceptAnyUserBackend::with_roles(Arc::clone(&store), roles, vec![staff]));
         let alice = users.authenticate("alice", &Credential::Password("x")).await.unwrap();
         let bob = users.authenticate("bob", &Credential::Password("x")).await.unwrap();
         assert_eq!((alice.roles, bob.roles), (vec![hr], vec![staff]));
@@ -281,7 +280,7 @@ mod tests {
 
         let changed = chain(
             &store,
-            AcceptAnyUserProvider::with_roles(Arc::clone(&store), BTreeMap::new(), Vec::new()),
+            AcceptAnyUserBackend::with_roles(Arc::clone(&store), BTreeMap::new(), Vec::new()),
         );
         let again = changed.get_user(alice.id).await.unwrap().unwrap();
         assert!(
@@ -297,9 +296,8 @@ mod tests {
 
     #[tokio::test]
     async fn rejects_an_empty_username() {
-        let result = AcceptAnyUserProvider::new(store())
-            .authenticate("  ", &Credential::Password("x"))
-            .await;
+        let result =
+            AcceptAnyUserBackend::new(store()).authenticate("  ", &Credential::Password("x")).await;
         assert!(matches!(result, Err(AuthError::InvalidCredentials)));
     }
 
@@ -313,8 +311,8 @@ mod tests {
         };
         store.create(&SecurityContext::default(), &mut existing).await.unwrap();
 
-        let provider = AcceptAnyUserProvider::new(store);
-        let user = provider
+        let backend = AcceptAnyUserBackend::new(store);
+        let user = backend
             .authenticate("user", &Credential::Password("x"))
             .await
             .unwrap()
@@ -336,7 +334,7 @@ mod tests {
         let users_store = store();
         let users = chain(
             &users_store,
-            config.provider(Arc::clone(&users_store), Some(&roles)).expect("configured roles"),
+            config.backend(Arc::clone(&users_store), Some(&roles)).expect("configured roles"),
         );
         assert_eq!(
             users.authenticate("alice", &Credential::Password("x")).await.unwrap().roles,
@@ -351,15 +349,15 @@ mod tests {
         let unknown =
             AcceptAnyConfig { default_roles: vec!["boss".to_string()], ..Default::default() };
         assert!(matches!(
-            unknown.provider(store(), Some(&roles)),
+            unknown.backend(store(), Some(&roles)),
             Err(RoleError::UnknownRole(role)) if role == "boss"
         ));
         assert!(
-            matches!(config.provider(store(), None), Err(RoleError::UnknownRole(_))),
+            matches!(config.backend(store(), None), Err(RoleError::UnknownRole(_))),
             "roles given, but none configured"
         );
         assert!(
-            AcceptAnyConfig::default().provider(store(), None).is_ok(),
+            AcceptAnyConfig::default().backend(store(), None).is_ok(),
             "none given, none needed"
         );
     }

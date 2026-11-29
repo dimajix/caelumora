@@ -27,7 +27,7 @@ use crate::scoped::{ScopeHolders, ScopeMember, ScopedEntities, ScopedKind, Unown
 use crate::seed::SeedSection;
 use crate::session::SessionManager;
 use crate::terminal::TerminalProvider;
-use crate::user_provider::{UserManager, UserProvider};
+use crate::user::{UserBackend, UserManager};
 use crate::view::SessionView;
 use crate::workspace::reaper::CommandReaper;
 use crate::workspace::{UsableWorkspace, WorkspaceManager, WorkspaceUse};
@@ -209,18 +209,18 @@ impl KernelBuilder {
     /// (`component_defaults`, issue 99), what the system restricts of tool calls (`approvals`,
     /// issue 13), the storages workspaces are made in (`workspaces`, issue 253), the storages of
     /// content (`content`, issue 282), what a message may carry (`attachments`, issue 282), the
-    /// user providers (`users`) and the sections of the plugins and the libraries. The component
+    /// user backends (`users`) and the sections of the plugins and the libraries. The component
     /// kinds agents and sessions are built from are the built-in ones
     /// (`ComponentRegistry::built_in`); a plugin adds its own, and a test stand-ins, such as a
     /// model of its own (issue 130), through `components`. Their configurations are built with the
     /// bundles in the builder's stores (`ComponentBuilder`). `backends` makes the
-    /// storages and the user providers `config` names (issue 324), and what the services of the
+    /// storages and the user backends `config` names (issue 324), and what the services of the
     /// plugins are served by (`make_named`): `Backends::with_plugins` of the plugins registered
     /// afterwards.
     ///
     /// # Errors
     /// If a store of the kernel's kinds cannot be opened, or a storage of workspaces or of content
-    /// or a user provider cannot be made.
+    /// or a user backend cannot be made.
     #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
     pub fn new(
         persistence: Persistence,
@@ -235,8 +235,8 @@ impl KernelBuilder {
         let entity_stores = EntityStores::open(&persistence, &policies)?;
         let scope_holders = Arc::new(ScopeHolders::new(&entity_stores));
         let event_bus = Arc::new(EventBus::new(&policies));
-        // What a backend may ask for: the policies, the secrets and, for a
-        // user provider, the records of the users.
+        // What a backend may ask for: the policies, the secrets and, for a user backend, the
+        // records of the users.
         let backend_services = Services::empty()
             .with(Arc::clone(&access_policy))
             .with(Arc::clone(&confidentiality))
@@ -280,13 +280,13 @@ impl KernelBuilder {
         )?);
         // Users are recorded and their changes announced on the event bus
         // (issue 306).
-        let user_providers = backends.make_chain::<dyn UserProvider>(
-            "user provider",
-            &config.users.providers,
+        let user_backends = backends.make_chain::<dyn UserBackend>(
+            "user backend",
+            &config.users.backends,
             &backend_services,
         )?;
         let user_manager = Arc::new(UserManager::new(
-            user_providers,
+            user_backends,
             Arc::clone(&entity_stores.users),
             Arc::<EventBus>::clone(&event_bus),
         ));
@@ -813,7 +813,7 @@ mod tests {
     use crate::command::ChannelCommand;
     use crate::moderator::{Moderator, ResponderPolicy};
     use crate::testing::{Script, ScriptedAgents, TestKernel};
-    use crate::user_provider::Credential;
+    use crate::user::Credential;
     use caelumora_api::command::CommandProvider;
     use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
     use caelumora_api::library::LibraryBuilder;
@@ -827,7 +827,7 @@ mod tests {
     #[tokio::test]
     async fn the_backends_the_configuration_names_are_made_when_the_kernel_is_built() {
         let dir = tempfile::tempdir().unwrap();
-        let yaml = format!("secrets:\n  vaults: {{}}\nworkspaces:\n  storage:\n    main:\n      type: local\n      root: \"{0}\"\ncontent:\n  storage:\n    kept:\n      type: local\n      root: \"{0}\"\nusers:\n  providers:\n    - type: accept_any\n", dir.path().display());
+        let yaml = format!("secrets:\n  vaults: {{}}\nworkspaces:\n  storage:\n    main:\n      type: local\n      root: \"{0}\"\ncontent:\n  storage:\n    kept:\n      type: local\n      root: \"{0}\"\nusers:\n  backends:\n    - type: accept_any\n", dir.path().display());
         let builder =
             KernelBuilder::from_config(&AppConfig::from_yaml(&yaml).unwrap(), &[]).await.unwrap();
         assert!(
@@ -848,7 +848,7 @@ mod tests {
             ("workspaces:\n  storage:\n    dev:\n      type: local\n      root: x\n      max_run_secs: 0\n", ["'dev'", "max_run_secs"]),
             ("content:\n  storage:\n    kept:\n      type: s3\n", ["the storage of content 'kept' (s3)", "known are: local"]),
             ("content:\n  storage:\n    kept:\n      type: local\n", ["the storage of content 'kept' (local)", "root"]),
-            ("users:\n  providers:\n    - type: accept_any\n      default_roles: [staff]\n", ["the user provider 1 (accept_any)", "staff"]),
+            ("users:\n  backends:\n    - type: accept_any\n      default_roles: [staff]\n", ["the user backend 1 (accept_any)", "staff"]),
             ("secrets:\n  vaults:\n    team:\n      type: vault\n", ["the vault of secrets 'team' (vault)", "known are: env, file"]),
             ("secrets:\n  vaults:\n    local:\n      type: env\n      fallback: team\n", ["vaults of secrets", "falls back to 'team'"]),
         ] {

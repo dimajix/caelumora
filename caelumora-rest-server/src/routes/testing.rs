@@ -15,8 +15,8 @@ use caelumora_domain::user::UserId;
 use caelumora_kernel::event::EventBus;
 use caelumora_kernel::session::testing::create;
 use caelumora_kernel::testing::TestKernel;
-use caelumora_kernel::user_provider::accept_any::AcceptAnyUserProvider;
-use caelumora_kernel::user_provider::UserManager;
+use caelumora_kernel::user::accept_any::AcceptAnyUserBackend;
+use caelumora_kernel::user::UserManager;
 use caelumora_security::SecurityContext;
 use futures::StreamExt;
 use serde_json::Value;
@@ -40,7 +40,7 @@ pub(super) fn state_with(config: AppConfig) -> Arc<AppState> {
         tokens: TokenService::new(b"0123456789abcdef0123456789abcdef", &AuthConfig::default())
             .unwrap(),
         users: Arc::new(UserManager::new(
-            vec![Arc::new(AcceptAnyUserProvider::new(Arc::clone(&users)))],
+            vec![Arc::new(AcceptAnyUserBackend::new(Arc::clone(&users)))],
             users,
             Arc::<EventBus>::clone(kernel.event_bus()),
         )),

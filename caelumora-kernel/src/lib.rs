@@ -28,6 +28,6 @@ pub mod terminal;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 pub mod transport;
-pub mod user_provider;
+pub mod user;
 pub mod view;
 pub mod workspace;

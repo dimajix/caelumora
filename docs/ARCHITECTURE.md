@@ -34,7 +34,7 @@ drawn in [CRATES.md](CRATES.md):
 *   **`caelumora-kernel`** - the kernel, where everything runs: sessions, channels and the actors of
     their users and approvers, the kinds of agent registered with it (`AgentKinds`), components, the
     views, the event bus, the controllers that keep entities live, workspaces, the storages of
-    binary content, and the user providers and the backends of the secrets. Its centre is the
+    binary content, and the backends of the users and of the secrets. Its centre is the
     `Kernel`, built once in a process by the `KernelBuilder`; what a channel or an actor runs with
     is its *runtime*, which the kernel gives it - a channel its `ChannelRuntime`, a participant's
     actor its `ParticipantRuntime`, an agent's actor its `ActorRuntime` -, and an actor reaches its
@@ -208,20 +208,20 @@ Details: [PLUGINS.md](PLUGINS.md).
 Some services of the kernel are served by one of a choice of **backends**, named in the
 configuration by their `type` (issue 324): the stores (`PersistenceBackend`, issue 446), the
 storages of workspaces (`TerminalProvider`), the storages of binary content (`ContentStorage`, issue
-282), the vaults of secrets (`SecretProvider`) and the user providers (`UserProvider`); a plugin's
-service may be served so too - the models of `caelumora-model` (`LanguageModelProvider`, issue 520;
-`ImageModelProvider`, issue 525; `DecisionModelProvider`, issue 551), which it makes of its section
+282), the vaults of secrets (`SecretBackend`) and the sources of users (`UserBackend`); a plugin's
+service may be served so too - the models of `caelumora-model` (`LanguageModelBackend`, issue 520;
+`ImageModelBackend`, issue 525; `DecisionModelBackend`, issue 551), which it makes of its section
 (`KernelBuilder::make_named`). A backend is made by the factory registered under its type for its
 service, in `Backends` (`caelumora_kernel::backend`), which reads its parameters and asks the
 services it is given for what it needs. The kernel registers its own (`Backends::built_in`); a
 plugin adds one by registering its factory in `Plugin::backends`, which is asked before anything is
-made - so a new storage or provider is a crate linked into the program, and no edit of the kernel,
+made - so a new backend is a crate linked into the program, and no edit of the kernel,
 as the Open Terminal storages of `caelumora-open-terminal` are (issue 327). A type is registered
 for a service once: a plugin cannot replace a backend of the kernel's or another plugin's, as
 nothing registered is replaced (see [PLUGINS.md](PLUGINS.md#what-a-plugin-is)). The backends are
 made once, when the kernel is built (`KernelBuilder::from_config`): the vaults of secrets first,
 which need only the policies, then the stores, which may ask for the secrets - a database connects
-by one -, then the storages and the user providers with the secrets and the records of the users at
+by one -, then the storages and the user backends with the secrets and the records of the users at
 hand. The stores' backends are opened last, once the plugins registered and opened the stores of
 their kinds (`PersistenceBackend::open`, issue 447), so that one that cannot be made ready fails the
 start. The backends a section names by name are handed to their owners as one `NamedBackends` - the
@@ -564,7 +564,7 @@ Two questions are kept apart:
     project, which follow who belongs to it. What a client may see, it reads through the kernel's
     **views** (see [Reading what is there](#reading-what-is-there)), which ask the policy at every
     step for that viewer; frontends never ask the policy themselves. Users come from a chain of user
-    providers, and the REST server authenticates them with a short-lived signed token.
+    backends, and the REST server authenticates them with a short-lived signed token.
 *   **What may flow where** is decided by classifications, not by who takes part. Every channel has
     a classification - a level from `public` to `strictly_confidential` and an audience of
     compartments, which the administrator configures - and one flow rule decides whether a channel

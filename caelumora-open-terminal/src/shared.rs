@@ -235,9 +235,9 @@ mod tests {
     use caelumora_domain::secret::SecretResult;
     use caelumora_domain::value::secret_ref::SecretRef;
     use caelumora_domain::workspace::CommandStatus;
-    use caelumora_kernel::secret::file::FileSecretProvider;
+    use caelumora_kernel::secret::file::FileSecretBackend;
     use caelumora_kernel::terminal::DEFAULT_MAX_RUN_SECS;
-    use caelumora_security::secret::SecretProvider;
+    use caelumora_security::secret::SecretBackend;
     use caelumora_security::AllowAllPolicy;
     use futures::stream;
     use futures::StreamExt;
@@ -251,7 +251,7 @@ mod tests {
         #[derive(Debug)]
         struct Fixed(String);
         #[async_trait]
-        impl SecretProvider for Fixed {
+        impl SecretBackend for Fixed {
             async fn get_secret(&self, key: &str) -> SecretResult<Option<String>> {
                 Ok((key == "OPEN_TERMINAL_API_KEY").then(|| self.0.clone()))
             }
@@ -594,7 +594,7 @@ mod tests {
     async fn against_a_real_instance() {
         let url = env::var("CAELUMORA_OPEN_TERMINAL_URL").expect("CAELUMORA_OPEN_TERMINAL_URL");
         let file =
-            FileSecretProvider::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../local/secrets.json"));
+            FileSecretBackend::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../local/secrets.json"));
         let secrets =
             Arc::new(SecretManager::of_test_vault(Arc::new(file), Arc::new(AllowAllPolicy::new())));
         let provider = SharedProvider::new(

@@ -58,7 +58,7 @@ mod tests {
     };
     use caelumora_domain::type_map::TypeKey;
     use caelumora_domain::value::secret_ref::SecretRef;
-    use caelumora_security::secret::{SecretManager, SecretProvider};
+    use caelumora_security::secret::{SecretBackend, SecretManager};
     use caelumora_security::{Policies, SecurityContext};
     use caelumora_store::documents::{DocumentOf, DocumentStorage};
     use caelumora_store::history::HistoryStore;
@@ -247,7 +247,7 @@ mod tests {
     struct VaultSecrets(String);
 
     #[async_trait]
-    impl SecretProvider for VaultSecrets {
+    impl SecretBackend for VaultSecrets {
         async fn get_secret(&self, _key: &str) -> SecretResult<Option<String>> {
             Ok(Some(self.0.clone()))
         }
@@ -267,7 +267,7 @@ mod tests {
         }
 
         fn backends(&self, backends: &mut Backends) -> Result<(), RegisteredTwice> {
-            backends.register::<dyn SecretProvider, _, _>("vault", |_, config: VaultConfig, _| {
+            backends.register::<dyn SecretBackend, _, _>("vault", |_, config: VaultConfig, _| {
                 Ok(Arc::new(VaultSecrets(config.secret)))
             })
         }

@@ -351,7 +351,7 @@ lose theirs.
     granting nothing meanwhile, since it comes back with what it belongs to, and so does one that
     cannot be looked up. Until then its owner sees the entry without a name.
 *   **Roles by id.** What is stored names a role by its id; what is written by hand - the user
-    providers' configuration, a seed - names roles and is resolved when it is loaded, an unknown
+    backends' configuration, a seed - names roles and is resolved when it is loaded, an unknown
     name being an error.
 
 ### Groups
@@ -753,24 +753,24 @@ as the work reads it, and so acting in the work's context - a reader the situati
 ## Users
 
 Where users come from and how their credentials are verified is pluggable, in the same way as
-secrets. A `UserProvider` is one source of users; the `UserManager` holds an ordered chain of them,
-configured in the `users` section, each a backend that a plugin may add (see
+secrets. A `UserBackend` is one source of users; the `UserManager` holds an ordered chain of them,
+configured in the `users` section, each of a type that a plugin may add (see
 [ARCHITECTURE.md](ARCHITECTURE.md#backends)). The kernel makes the manager when it is built and
 offers it (`Kernel::user_manager`), since it records users on the kernel's event bus.
 
 Looking a user up and verifying a credential are separate operations. Verification never hands out
 the stored credential, so backends that verify by binding (LDAP) fit the same trait as backends that
-compare a hash. How a provider assigns `UserId`s is its own business; the only contract is that the
+compare a hash. How a backend assigns `UserId`s is its own business; the only contract is that the
 same user keeps the same id, across restarts included.
 
-**The `UserManager` is the one writer of user records.** A provider says who a user is by its
+**The `UserManager` is the one writer of user records.** A backend says who a user is by its
 source - id, name, roles - and writes nothing. What it answers at a login, and when the REST server
 asks about the user on renewing a token, the manager compares with the record stored, stores what
 changed and announces it, in the system's name. Every `UserController` follows these
 announcements, in every instance, so that it holds the roles as they are stored - a role given or
 taken takes effect at the next login or renewal, within half a token's lifetime. A user whose
-record was deleted is shut out, as one no provider knows: their login is refused as a wrong
-password is, and the next renewal ends their session. Their record is left as it is. A provider
+record was deleted is shut out, as one no backend knows: their login is refused as a wrong
+password is, and the next renewal ends their session. Their record is left as it is. A backend
 that finds its users by name in the store, as `accept_any` does, finds none under a name whose
 record was deleted, and answers a new user under it.
 
@@ -779,18 +779,18 @@ record was deleted, and answers a new user under it.
 The user chain fails as the fallbacks of a vault of secrets do (see [Secrets](#secrets)), and
 hides who exists:
 
-*   `Ok(None)` passes the question to the next provider.
-*   A rejected credential or a failing provider ends it. A broken user file must deny, never fall
+*   `Ok(None)` passes the question to the next backend.
+*   A rejected credential or a failing backend ends it. A broken user file must deny, never fall
     through.
 *   An unknown user is reported exactly like a wrong password.
 
-There is no default provider. Two are built in:
+There is no default backend. Two are built in:
 
 *   **`file`** reads the users from a YAML file written by hand: per user an `id`, a `username`, an
     optional `email`, `roles` by their names and the `password_hash` - an Argon2 hash as a PHC
     string, never the password. The id is written down, not derived from the name, so that a user
     keeps it when renamed. The file is read anew at every question, so that a user added or
-    removed counts without a restart, and once when the provider is made: a file that is missing,
+    removed counts without a restart, and once when the backend is made: a file that is missing,
     unreadable or invalid - an unknown field, a name or id twice, a role not configured, a hash
     that is no Argon2 hash - is refused at startup, and later denies every login rather than
     knowing nobody. A file that others may read, or others than its owner change, is warned of at
@@ -799,7 +799,7 @@ There is no default provider. Two are built in:
     none, and finds users in the `EntityStore`. It must be enabled explicitly and warns at
     startup.
 
-The roles a provider gives must be configured roles - refused when it is made otherwise; what roles
+The roles a backend gives must be configured roles - refused when it is made otherwise; what roles
 grant - clearances - is described in [CONFIDENTIALITY.md](CONFIDENTIALITY.md#clearances).
 
 A user of the file is added by hand. The id is any new UUID (`uuidgen`), the hash is made with the
@@ -817,7 +817,7 @@ login as a short-lived signed token in a cookie, renewed by use and bounded in i
 it cannot be revoked (see [REST-SERVER.md](REST-SERVER.md#authentication)). The TUI acts for the
 user its `--user` names, through the same `UserManager`, but without a password: it runs in the
 kernel's own process and holds the stores itself, so it vouches for whom it acts for
-(`Credential::Trusted`) - a secret would keep out nobody it does not already let in. Every provider
+(`Credential::Trusted`) - a secret would keep out nobody it does not already let in. Every backend
 takes that for the users it knows, so that the chain answers it for a user where it would answer a
 password.
 
@@ -826,8 +826,8 @@ password.
 Component configuration - such as an `mcp_server`'s `auth.secret` - may need to reference
 credentials without embedding them in persisted configuration. A secret is named by its vault and
 its key, `vault/KEY` (`SecretRef`); a key alone is no reference, so which credential is meant is
-never left to a search. A vault is a named entry of the `secrets` section: a `SecretProvider`, the
-backend its secrets come from, and what the core reads beside it - whom it grants their use (`acl`),
+never left to a search. A vault is a named entry of the `secrets` section: a `SecretBackend`, where
+its secrets come from, and what the core reads beside it - whom it grants their use (`acl`),
 where they may be sent (`origins`) and the vault it falls back to for a key it does not have, in
 turn. The fallback is followed only where the backend did not have the key; a backend that fails
 fails the lookup, so that a vault that is down never lets another credential be sent in its stead.

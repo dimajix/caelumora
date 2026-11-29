@@ -48,7 +48,7 @@ use crate::project::ProjectManager;
 use crate::scoped::ScopedEntities;
 use crate::seed::{self, SeedSection};
 use crate::session::SessionManager;
-use crate::user_provider::UserManager;
+use crate::user::UserManager;
 use crate::view::{Viewer, Views};
 use crate::workspace::reaper::CommandReaper;
 use crate::workspace::WorkspaceManager;
@@ -212,8 +212,8 @@ impl Kernel {
         &self.secret_manager
     }
 
-    /// The one writer of user records, which authenticates a login against
-    /// the configured user providers (issues 306, 324).
+    /// The one writer of user records, which authenticates a login against the configured user
+    /// backends (issues 306, 324).
     pub fn user_manager(&self) -> &Arc<UserManager> {
         &self.user_manager
     }

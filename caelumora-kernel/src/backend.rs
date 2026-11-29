@@ -1,6 +1,6 @@
 //! Backends (issue 324): what serves a service - a storage of workspaces (`dyn TerminalProvider`)
-//! or of content (`dyn ContentStorage`, issue 282), a user provider (`dyn UserProvider`), a secret
-//! provider (`dyn SecretProvider`), what the stores keep their data in (`dyn PersistenceBackend`,
+//! or of content (`dyn ContentStorage`, issue 282), a user backend (`dyn UserBackend`), a secret
+//! backend (`dyn SecretBackend`), what the stores keep their data in (`dyn PersistenceBackend`,
 //! issue 446), and a service of a plugin - the models of `caelumora-model` (issue 520) - named in
 //! the configuration by its type (`BackendConfig`) and made by the factory registered under that
 //! type for the service: the kernel's (`Backends::built_in`) or a plugin's (`Plugin::backends`). A
@@ -22,7 +22,7 @@
 
 use crate::plugin::Plugin;
 use crate::registration::{Origin, Registrations};
-use crate::{content, secret, terminal, user_provider};
+use crate::{content, secret, terminal, user};
 use caelumora_api::component::Services;
 use caelumora_api::component::{ComponentError, ComponentResult, NoParams, Params};
 use caelumora_api::error::{RegisteredTwice, StorageGone};
@@ -155,7 +155,7 @@ impl Backends {
         terminal::register_backends(&mut backends)?;
         content::register_backends(&mut backends)?;
         secret::register_backends(&mut backends)?;
-        user_provider::register_backends(&mut backends)?;
+        user::register_backends(&mut backends)?;
         Ok(backends)
     }
 
@@ -225,7 +225,7 @@ impl Backends {
     }
 
     /// The chain of backends of `T` that `configs` names, in its order; `what` names one of them in
-    /// messages - "user provider".
+    /// messages - "user backend".
     ///
     /// # Errors
     /// `ComponentError::Backend` naming the first that cannot be made.
@@ -246,7 +246,7 @@ impl Backends {
     }
 
     /// The vaults of secrets `config` names (issue 310), each over the backend of its type
-    /// (`dyn SecretProvider`), with what the configuration gives it beside the backend.
+    /// (`dyn SecretBackend`), with what the configuration gives it beside the backend.
     ///
     /// # Errors
     /// `ComponentError::Backend` naming the first whose backend cannot be made.
@@ -260,8 +260,8 @@ impl Backends {
             .iter()
             .map(|(name, vault)| {
                 let what = format!("the vault of secrets '{name}'");
-                let provider = self.make(&what, name.as_str(), &vault.backend, services)?;
-                Ok((name.clone(), Vault::new(provider, vault)))
+                let backend = self.make(&what, name.as_str(), &vault.backend, services)?;
+                Ok((name.clone(), Vault::new(backend, vault)))
             })
             .collect()
     }
@@ -321,7 +321,7 @@ mod tests {
     use super::*;
     use crate::kernel::KernelBuilder;
     use crate::terminal::TerminalProvider;
-    use crate::user_provider::{Credential, UserManager, UserProvider};
+    use crate::user::{Credential, UserBackend, UserManager};
     use caelumora_domain::config::VaultConfig;
     use caelumora_domain::role::{RoleId, Roles};
     use caelumora_domain::user::{User, UserId};
@@ -629,11 +629,11 @@ mod tests {
             Arc::new(ConfidentialityRules::default().with_roles(roles));
         let services = Services::empty().with(Arc::clone(&users)).with(confidentiality);
         let configs = [BackendConfig::new("file", json!({ "path": file }))];
-        let providers = Backends::built_in()
+        let backends = Backends::built_in()
             .unwrap()
-            .make_chain::<dyn UserProvider>("user provider", &configs, &services)
+            .make_chain::<dyn UserBackend>("user backend", &configs, &services)
             .unwrap();
-        let manager = UserManager::new(providers, users, Arc::new(()));
+        let manager = UserManager::new(backends, users, Arc::new(()));
         let found = manager
             .authenticate("alice", &Credential::Password("wonderland"))
             .await
@@ -644,12 +644,12 @@ mod tests {
             [BackendConfig::new("file", json!({ "path": dir.path().join("nobody.yaml") }))];
         let refused = Backends::built_in()
             .unwrap()
-            .make_chain::<dyn UserProvider>("user provider", &missing, &services)
+            .make_chain::<dyn UserBackend>("user backend", &missing, &services)
             .map(|_| ())
             .unwrap_err()
             .to_string();
         assert!(
-            refused.contains("the user provider 1 (file)"),
+            refused.contains("the user backend 1 (file)"),
             "a file that is not there is refused at startup: {refused}"
         );
     }
@@ -665,11 +665,11 @@ mod tests {
             Arc::new(ConfidentialityRules::default().with_roles(roles));
         let services = Services::empty().with(Arc::clone(&users)).with(confidentiality);
         let configs = [BackendConfig::new("accept_any", json!({ "default_roles": ["hr"] }))];
-        let providers = Backends::built_in()
+        let backends = Backends::built_in()
             .unwrap()
-            .make_chain::<dyn UserProvider>("user provider", &configs, &services)
+            .make_chain::<dyn UserBackend>("user backend", &configs, &services)
             .unwrap();
-        let manager = UserManager::new(providers, users, Arc::new(()));
+        let manager = UserManager::new(backends, users, Arc::new(()));
         let alice =
             manager.authenticate("alice", &Credential::Password("x")).await.expect("accepted");
         assert_eq!(alice.roles, [hr]);
@@ -677,12 +677,12 @@ mod tests {
         let unknown = [BackendConfig::new("accept_any", json!({ "default_roles": ["staff"] }))];
         let refused = Backends::built_in()
             .unwrap()
-            .make_chain::<dyn UserProvider>("user provider", &unknown, &services)
+            .make_chain::<dyn UserBackend>("user backend", &unknown, &services)
             .map(|_| ())
             .unwrap_err()
             .to_string();
         assert!(
-            refused.contains("the user provider 1 (accept_any)") && refused.contains("staff"),
+            refused.contains("the user backend 1 (accept_any)") && refused.contains("staff"),
             "{refused}"
         );
     }

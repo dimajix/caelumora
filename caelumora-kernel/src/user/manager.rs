@@ -1,7 +1,7 @@
-//! `UserManager`: the ordered chain of `UserProvider`s, and the one writer
-//! of user records (issue 306).
+//! `UserManager`: the ordered chain of `UserBackend`s, and the one writer of user records (issue
+//! 306).
 
-use super::{AuthError, AuthResult, Credential, UserProvider};
+use super::{AuthError, AuthResult, Credential, UserBackend};
 use caelumora_domain::event::{Announcing, EventPublisher, GlobalEvent};
 use caelumora_domain::store::{StoreError, StoreResultExt};
 use caelumora_domain::user::{User, UserId, UserUpdateEvent};
@@ -10,50 +10,50 @@ use caelumora_store::EntityStore;
 use std::fmt::Debug;
 use std::sync::Arc;
 
-/// An ordered chain of `UserProvider`s; for each question, the first provider that knows the user
+/// An ordered chain of `UserBackend`s; for each question, the first backend that knows the user
 /// answers it.
 ///
 /// Unlike `SecretManager`, lookups are not gated through the `AccessPolicy`: authentication is what
 /// produces the `SecurityContext` such a check would need.
 ///
 /// It is the one writer of user records (issue 306), which belong to the system (issue 94): what a
-/// provider answers at a login or on a renewal is compared with the record stored, stored in the
+/// backend answers at a login or on a renewal is compared with the record stored, stored in the
 /// system's name where it differs, and announced - a new user as created, a changed name or changed
 /// roles as a `UserUpdateEvent` -, so that every `UserController`, in every instance, holds them as
 /// they are. A user whose record was deleted is shut out (issue 500).
 #[derive(Debug)]
 pub struct UserManager {
-    providers: Vec<Arc<dyn UserProvider>>,
+    backends: Vec<Arc<dyn UserBackend>>,
     store: Arc<dyn EntityStore<User>>,
     events: Arc<dyn EventPublisher>,
 }
 
 impl UserManager {
     pub fn new(
-        providers: Vec<Arc<dyn UserProvider>>,
+        backends: Vec<Arc<dyn UserBackend>>,
         store: Arc<dyn EntityStore<User>>,
         events: Arc<dyn EventPublisher>,
     ) -> Self {
-        Self { providers, store, events }
+        Self { backends, store, events }
     }
 
-    /// Whether the chain has no providers, i.e. nobody can authenticate.
+    /// Whether the chain has no backends, i.e. nobody can authenticate.
     pub fn is_empty(&self) -> bool {
-        self.providers.is_empty()
+        self.backends.is_empty()
     }
 
     /// Authenticates `username` with `credential` against the chain.
     ///
     /// # Errors
-    /// `AuthError::InvalidCredentials` if the credential is wrong, no provider knows the user or
-    /// their record was deleted; `AuthError::Backend` if a provider or the store failed.
+    /// `AuthError::InvalidCredentials` if the credential is wrong, no backend knows the user or
+    /// their record was deleted; `AuthError::Backend` if a backend or the store failed.
     pub async fn authenticate(
         &self,
         username: &str,
         credential: &Credential<'_>,
     ) -> AuthResult<User> {
-        for provider in &self.providers {
-            match provider.authenticate(username, credential).await {
+        for backend in &self.backends {
+            match backend.authenticate(username, credential).await {
                 Ok(Some(user)) => {
                     return self.record(user).await?.ok_or_else(|| {
                         tracing::info!(
@@ -74,8 +74,8 @@ impl UserManager {
                 }
                 Err(e) => {
                     tracing::error!(
-                        "User provider {:?} failed while authenticating '{}': {}",
-                        provider,
+                        "User backend {:?} failed while authenticating '{}': {}",
+                        backend,
                         username,
                         e
                     );
@@ -83,26 +83,26 @@ impl UserManager {
                 }
             }
         }
-        tracing::info!("Authentication of '{}' failed: no provider knows the user", username);
+        tracing::info!("Authentication of '{}' failed: no backend knows the user", username);
         Err(AuthError::InvalidCredentials)
     }
 
-    /// Looks up a user by id, as when a token is renewed, and keeps their record as the provider
-    /// answers it - so that roles given or taken meanwhile take effect. `Ok(None)` if no provider
+    /// Looks up a user by id, as when a token is renewed, and keeps their record as the backend
+    /// answers it - so that roles given or taken meanwhile take effect. `Ok(None)` if no backend
     /// knows it, or its record was deleted.
     ///
     /// # Errors
-    /// `AuthError::Backend` if a provider or the store failed.
+    /// `AuthError::Backend` if a backend or the store failed.
     pub async fn get_user(&self, id: UserId) -> AuthResult<Option<User>> {
-        for provider in &self.providers {
-            if let Some(user) = provider.get_user(id).await? {
+        for backend in &self.backends {
+            if let Some(user) = backend.get_user(id).await? {
                 return self.record(user).await;
             }
         }
         Ok(None)
     }
 
-    /// Keeps `found`, a user as a provider answers them, as their record: made if there is none,
+    /// Keeps `found`, a user as a backend answers them, as their record: made if there is none,
     /// changed where it differs, and announced. Written or made meanwhile elsewhere, the record is
     /// read again and changed once more (issues 492, 500). Answers the record as it now stands,
     /// `None` if it was deleted: a deleted user is shut out, and their record left as it is.
@@ -187,10 +187,10 @@ mod tests {
     use std::collections::HashMap;
     use std::sync::atomic::Ordering;
 
-    /// A manager of `providers`, keeping records in a store of its own.
-    fn chain(providers: Vec<Arc<dyn UserProvider>>) -> UserManager {
+    /// A manager of `backends`, keeping records in a store of its own.
+    fn chain(backends: Vec<Arc<dyn UserBackend>>) -> UserManager {
         UserManager::new(
-            providers,
+            backends,
             EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all())
                 .unwrap()
                 .users,
@@ -200,11 +200,11 @@ mod tests {
 
     /// Knows a fixed set of users with plaintext passwords - fine for a test.
     #[derive(Debug)]
-    struct MapUserProvider {
+    struct MapUserBackend {
         users: HashMap<String, (User, String)>,
     }
 
-    impl MapUserProvider {
+    impl MapUserBackend {
         fn new(entries: &[(&User, &str)]) -> Self {
             let users = entries
                 .iter()
@@ -215,7 +215,7 @@ mod tests {
     }
 
     #[async_trait]
-    impl UserProvider for MapUserProvider {
+    impl UserBackend for MapUserBackend {
         async fn find_user(&self, username: &str) -> AuthResult<Option<User>> {
             Ok(self.users.get(username).map(|(u, _)| u.clone()))
         }
@@ -239,10 +239,10 @@ mod tests {
     }
 
     #[derive(Debug)]
-    struct FailingUserProvider;
+    struct FailingUserBackend;
 
     #[async_trait]
-    impl UserProvider for FailingUserProvider {
+    impl UserBackend for FailingUserBackend {
         async fn find_user(&self, _username: &str) -> AuthResult<Option<User>> {
             Err(AuthError::Backend("boom".to_string()))
         }
@@ -266,14 +266,14 @@ mod tests {
         let announced = Arc::new(Announced::default());
         let alice = make_user("alice");
         let manager = UserManager::new(
-            vec![Arc::new(MapUserProvider::new(&[(&alice, "a")]))],
+            vec![Arc::new(MapUserBackend::new(&[(&alice, "a")]))],
             Arc::clone(&users),
             Arc::<Announced>::clone(&announced),
         );
         manager.get_user(alice.id).await.unwrap().expect("recorded");
         let renamed = User { username: Name::new("alicia").unwrap(), ..alice.clone() };
         let manager = UserManager::new(
-            vec![Arc::new(MapUserProvider::new(&[(&renamed, "a")]))],
+            vec![Arc::new(MapUserBackend::new(&[(&renamed, "a")]))],
             users,
             Arc::<Announced>::clone(&announced),
         );
@@ -293,7 +293,7 @@ mod tests {
         let announced = Arc::new(Announced::default());
         let alice = make_user("alice");
         let manager = UserManager::new(
-            vec![Arc::new(MapUserProvider::new(&[(&alice, "a")]))],
+            vec![Arc::new(MapUserBackend::new(&[(&alice, "a")]))],
             Arc::clone(&users),
             Arc::<Announced>::clone(&announced),
         );
@@ -305,7 +305,7 @@ mod tests {
         assert!(announced.taken().is_empty(), "made and announced by the other writer");
     }
 
-    /// Issue 500: a user whose record was deleted is shut out, as one no provider knows, and their
+    /// Issue 500: a user whose record was deleted is shut out, as one no backend knows, and their
     /// record left as it is.
     #[tokio::test]
     async fn a_user_whose_record_was_deleted_is_shut_out() {
@@ -315,7 +315,7 @@ mod tests {
         let announced = Arc::new(Announced::default());
         let alice = make_user("alice");
         let manager = UserManager::new(
-            vec![Arc::new(MapUserProvider::new(&[(&alice, "a")]))],
+            vec![Arc::new(MapUserBackend::new(&[(&alice, "a")]))],
             Arc::clone(&users),
             Arc::<Announced>::clone(&announced),
         );
@@ -332,12 +332,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn authenticate_falls_through_to_the_provider_that_knows_the_user() {
+    async fn authenticate_falls_through_to_the_backend_that_knows_the_user() {
         let alice = make_user("alice");
         let bob = make_user("bob");
         let manager = chain(vec![
-            Arc::new(MapUserProvider::new(&[(&alice, "a")])),
-            Arc::new(MapUserProvider::new(&[(&bob, "b")])),
+            Arc::new(MapUserBackend::new(&[(&alice, "a")])),
+            Arc::new(MapUserBackend::new(&[(&bob, "b")])),
         ]);
 
         let result = manager
@@ -352,29 +352,29 @@ mod tests {
         let first = make_user("alice");
         let second = make_user("alice");
         let manager = chain(vec![
-            Arc::new(MapUserProvider::new(&[(&first, "a")])),
-            Arc::new(MapUserProvider::new(&[(&second, "other")])),
+            Arc::new(MapUserBackend::new(&[(&first, "a")])),
+            Arc::new(MapUserBackend::new(&[(&second, "other")])),
         ]);
 
         let result = manager.authenticate("alice", &Credential::Password("other")).await;
         assert!(
             matches!(result, Err(AuthError::InvalidCredentials)),
-            "a later provider must not override a rejection"
+            "a later backend must not override a rejection"
         );
     }
 
     #[tokio::test]
-    async fn a_trusted_frontend_is_answered_by_the_first_provider_that_knows_the_user() {
+    async fn a_trusted_frontend_is_answered_by_the_first_backend_that_knows_the_user() {
         let alice = make_user("alice");
         let other_alice = make_user("alice");
         let bob = make_user("bob");
         let manager = chain(vec![
-            Arc::new(MapUserProvider::new(&[(&alice, "a")])),
-            Arc::new(MapUserProvider::new(&[(&other_alice, "a"), (&bob, "b")])),
+            Arc::new(MapUserBackend::new(&[(&alice, "a")])),
+            Arc::new(MapUserBackend::new(&[(&other_alice, "a"), (&bob, "b")])),
         ]);
 
         let found = manager.authenticate("alice", &Credential::Trusted).await.expect("known");
-        assert_eq!(found.id, alice.id, "not passed on past the provider that knows her");
+        assert_eq!(found.id, alice.id, "not passed on past the backend that knows her");
         assert_eq!(
             manager.authenticate("bob", &Credential::Trusted).await.expect("known").id,
             bob.id
@@ -391,18 +391,18 @@ mod tests {
     #[tokio::test]
     async fn unknown_user_is_indistinguishable_from_a_wrong_password() {
         let alice = make_user("alice");
-        let manager = chain(vec![Arc::new(MapUserProvider::new(&[(&alice, "a")]))]);
+        let manager = chain(vec![Arc::new(MapUserBackend::new(&[(&alice, "a")]))]);
 
         let result = manager.authenticate("mallory", &Credential::Password("x")).await;
         assert!(matches!(result, Err(AuthError::InvalidCredentials)));
     }
 
     #[tokio::test]
-    async fn failing_provider_denies_instead_of_falling_through() {
+    async fn failing_backend_denies_instead_of_falling_through() {
         let alice = make_user("alice");
         let manager = chain(vec![
-            Arc::new(FailingUserProvider),
-            Arc::new(MapUserProvider::new(&[(&alice, "a")])),
+            Arc::new(FailingUserBackend),
+            Arc::new(MapUserBackend::new(&[(&alice, "a")])),
         ]);
 
         assert!(matches!(
@@ -416,8 +416,8 @@ mod tests {
     async fn lookups_return_the_first_match_or_none() {
         let alice = make_user("alice");
         let manager = chain(vec![
-            Arc::new(MapUserProvider::new(&[])),
-            Arc::new(MapUserProvider::new(&[(&alice, "a")])),
+            Arc::new(MapUserBackend::new(&[])),
+            Arc::new(MapUserBackend::new(&[(&alice, "a")])),
         ]);
 
         assert_eq!(
@@ -432,15 +432,15 @@ mod tests {
     /// announced, roles given or taken at a login or on a renewal stored and
     /// announced, nothing written where nothing changed.
     #[tokio::test]
-    async fn the_manager_keeps_and_announces_the_records_the_providers_answer() {
+    async fn the_manager_keeps_and_announces_the_records_the_backends_answer() {
         let store = EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all())
             .unwrap()
             .users;
         let announced = Arc::new(Announced::default());
-        // A manager whose one provider knows `user` with the password "a".
+        // A manager whose one backend knows `user` with the password "a".
         let answering = |user: &User| {
             UserManager::new(
-                vec![Arc::new(MapUserProvider::new(&[(user, "a")]))],
+                vec![Arc::new(MapUserBackend::new(&[(user, "a")]))],
                 Arc::clone(&store),
                 Arc::<Announced>::clone(&announced),
             )
@@ -463,7 +463,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(found.roles, [staff], "on a renewal, as the provider answers");
+        assert_eq!(found.roles, [staff], "on a renewal, as the backend answers");
         assert!(matches!(
             &announced.taken()[..],
             [event]

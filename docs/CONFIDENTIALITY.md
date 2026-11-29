@@ -200,7 +200,7 @@ a clearance is not judged by the flow rule, but by its own (`Clearances::admits`
     them - the same, or one it may read.
 
 A clearance follows from roles. The `roles` section of the configuration names the roles and the
-clearances each grants; the user provider gives users their roles. A user's clearances are all their
+clearances each grants; the user backend gives users their roles. A user's clearances are all their
 roles'; an agent's are its owner's, since it must not see more than the person responsible for it.
 Both come with the `SecurityContext`: its roles - those of its owner (`owner_id`), not of whoever
 the caller acts for -, and the roles its caller is limited to, which have to clear as well. A user
@@ -542,7 +542,7 @@ the binary, such as Open Policy Agent, would state both.
     say how its results are classified, only be configured with one classification for all of them
     ([139](../issues/139-mcp-result-classification.md)). Configuring a tool with a classification is
     trusted: it is not checked as one that can be given.
-*   **Roles from directories.** Roles come from the configuration of the user provider; mapping
+*   **Roles from directories.** Roles come from the configuration of the user backend; mapping
     directory groups to roles is [142](../issues/142-roles.md).
 *   **Sessions.** An agent's memory is so far the one way across sessions; whoever is added to a
     channel later sees what it drew from other sessions

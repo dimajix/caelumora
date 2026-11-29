@@ -1,7 +1,7 @@
 //! Roles (issues 23, 133, 142): what someone is in the organisation, as the administrator
 //! configures it - each role with a stable id, the name it is written by, and the clearances it
 //! grants. What is stored names a role by its id (`RoleId`): a user's roles, a personality's
-//! limiting roles, an entry of an access list. What is written by hand - the user providers'
+//! limiting roles, an entry of an access list. What is written by hand - the user backends'
 //! configuration, a seed - names it by its name, resolved when it is loaded; the `Roles` the
 //! `ConfidentialityPolicy` holds translate both ways.
 
