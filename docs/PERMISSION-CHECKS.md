@@ -426,7 +426,7 @@ An agent's views are built per piece of work, with the agent's place, and handed
   component bundles they name are read in their name too, before the verb, as their own request
   (`ComponentBuilder::require_acceptable`).
 - **Whoever names a secret may use it** (issue [310](../issues/310-secrets-have-no-owner.md)):
-  the credential of a component whose kind reaches a remote side (`ComponentKind::reaches`) is
+  the credential of a remote side a component's parameters name (`Params::endpoints`) is
   asked in the writer's name before the verb, with the `ref`s that bring it, and again in C or A
   as it is built - without reading it, before anything is built.
 - **Components nobody asks for are refused, not built** (issue

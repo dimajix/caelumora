@@ -93,7 +93,11 @@ struct A2aAgentParams {
     prompt_texts: Option<PromptVariant>,
 }
 
-impl Params for A2aAgentParams {}
+impl Params for A2aAgentParams {
+    fn endpoints(&self) -> Vec<&RemoteEndpoint> {
+        vec![&self.endpoint]
+    }
+}
 
 impl A2aAgentParams {
     fn timeout(&self) -> Duration {
@@ -296,7 +300,6 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
     registry.register(
         ComponentKind::new(A2A_AGENT_KIND)
             .params::<A2aAgentParams>()
-            .reaches()
             .provides::<dyn ExternalAgent>()
             .provides::<dyn ModelProfileProvider>()
             .uses::<PromptCatalogue>(),

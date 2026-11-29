@@ -1,6 +1,6 @@
 # 663 — The component registry is also a planner, and kinds are found by conventions
 
-**Status:** in progress
+**Status:** done
 **Type:** refactoring
 **Priority:** low
 **Area:** Code structure
@@ -96,3 +96,13 @@ wait, the model's facets stay.**
   (`Kernel::component_builder`) and lends the registry through it. The empty registry is its
   `Default`, as `AgentKinds`' is, not a `new()` beside it; `provides` and `needs` of the registry
   gave way to `kind`. Tests that build without a kernel use `component::testing::builder_of`.
+- **2026-11-29** — Step 2, done in the working tree: the parameters of a kind name the remote
+  sides they reach (`Params::endpoints`, none by default), and `ComponentKind::endpoints_of` reads
+  them with the parameters - one function of the kind reads, checks and answers them, in place of
+  `ComponentKind::reaches`, `Reached` and `endpoint_of`. The four kinds that reached an endpoint
+  (`a2a_agent`, `mcp_server`, `web_search`, `openapi_server`) name theirs; the builder asks the
+  credential of every one they name.
+- **2026-11-29** — Done: steps 1 and 2 accepted by the maintainer. Of *Done when*, the registry
+  and the builder are apart and reaching an endpoint is declared by the parameters; that a library
+  can register a kind of agent waits until a new kind is needed, and the model's facets stay in the
+  API, as *Decided* records.

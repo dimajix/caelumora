@@ -257,16 +257,15 @@ impl ComponentBuilder {
         Ok(())
     }
 
-    /// Whether the credential of every component of `planned` whose kind reaches a remote side
-    /// (`ComponentKind::reaches`) may be used in the name `context` and sent there (issue 310):
-    /// for whoever writes a configuration, before the verb, and for its owner as it is built. The
-    /// default of a single, built as it is first asked for and not planned, is asked only as its
-    /// credential is read - only the operator configures one.
+    /// Whether the credential of every remote side the params of a component of `planned` name
+    /// (`ComponentKind::endpoints_of`) may be used in the name `context` and sent there (issue
+    /// 310): for whoever writes a configuration, before the verb, and for its owner as it is built.
+    /// The default of a single, built as it is first asked for and not planned, is asked only as
+    /// its credential is read - only the operator configures one.
     ///
     /// # Errors
     /// `ComponentError::Secret` for the first whose credential may not, or whose vault is not
-    /// configured; `ComponentError::InvalidConfig` for one that names no endpoint - each wrapped
-    /// with the component and the `ref` that brings it (`Planned::wrapped`).
+    /// configured - wrapped with the component and the `ref` that brings it (`Planned::wrapped`).
     async fn require_usable(
         &self,
         planned: &[Planned],
@@ -275,13 +274,14 @@ impl ComponentBuilder {
         let secrets = self.secrets.for_context(context.clone());
         for component in planned {
             let descriptor = &component.descriptor;
-            // A kind that is not registered was refused before (`require_params`).
+            // A kind that is not registered, and params it does not take, were refused before
+            // (`require_params`).
             let Some(kind) = self.registry.kind(&descriptor.kind) else { continue };
             let checked = async {
-                match kind.endpoint_of(&descriptor.params)? {
-                    Some(endpoint) => Ok(endpoint.require_usable(&secrets).await?),
-                    None => Ok(()),
+                for endpoint in kind.endpoints_of(&descriptor.params)? {
+                    endpoint.require_usable(&secrets).await?;
                 }
+                Ok(())
             };
             checked.await.map_err(|cause: ComponentError| component.wrapped(cause))?;
         }
@@ -1161,15 +1161,18 @@ mod tests {
         );
     }
 
-    /// What a kind that reaches a remote side is configured with: where it reaches it, which only
-    /// the builder reads here.
+    /// What a kind that reaches a remote side is configured with: where it reaches it, under a
+    /// name of its own - the parameters say which they name (`Params::endpoints`).
     #[derive(Deserialize)]
     struct Reaching {
-        #[expect(dead_code, reason = "read by the builder (`ComponentKind::endpoint_of`)")]
-        endpoint: RemoteEndpoint,
+        server: RemoteEndpoint,
     }
 
-    impl Params for Reaching {}
+    impl Params for Reaching {
+        fn endpoints(&self) -> Vec<&RemoteEndpoint> {
+            vec![&self.server]
+        }
+    }
 
     /// Issue 310: whoever writes a configuration, and the owner it is built for, may use the
     /// credential of each component that reaches a remote side and send it there - asked before
@@ -1182,10 +1185,7 @@ mod tests {
         let counted = Arc::clone(&built);
         registry
             .register(
-                ComponentKind::new("reaching")
-                    .params::<Reaching>()
-                    .reaches()
-                    .provides::<dyn Marker>(),
+                ComponentKind::new("reaching").params::<Reaching>().provides::<dyn Marker>(),
                 move |_, _| {
                     counted.fetch_add(1, Ordering::SeqCst);
                     let mut facets = ComponentFacets::empty();
@@ -1198,7 +1198,7 @@ mod tests {
             Arc::new(ComponentBuilder::new(Arc::new(registry), store_with(&[]).await, secrets));
         let reaching = |url: &str, secret: &str| {
             let auth = json!({ "type": "bearer", "secret": secret });
-            let params = json!({ "endpoint": { "url": url, "auth": auth } });
+            let params = json!({ "server": { "url": url, "auth": auth } });
             ComponentConfig { component_nodes: vec![descriptor("remote", "reaching", params)] }
         };
         let alice = SecurityContext::new(

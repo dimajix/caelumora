@@ -64,7 +64,11 @@ struct McpServerParams {
     keep_whole_above_bytes: Option<KeepWholeAbove>,
 }
 
-impl Params for McpServerParams {}
+impl Params for McpServerParams {
+    fn endpoints(&self) -> Vec<&RemoteEndpoint> {
+        vec![&self.endpoint]
+    }
+}
 
 impl McpServerParams {
     fn timeout(&self) -> Duration {
@@ -133,7 +137,6 @@ pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), Regis
         writing_for_the_model(
             ComponentKind::new(MCP_SERVER_KIND)
                 .params::<McpServerParams>()
-                .reaches()
                 .provides::<dyn ToolProvider>(),
         ),
         |descriptor, context| async move {
