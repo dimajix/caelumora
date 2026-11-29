@@ -12,7 +12,7 @@ turn is in [AGENT-TURN.md](AGENT-TURN.md).
 *   **`ComponentConfig`** declares the components of a personality, of a session (its commands) or
     of a channel (its moderator), as a list of descriptors. Their order matters: it is the order in
     which they are handed out.
-*   **`ComponentDescriptor`** configures one component: its `id`, `kind`, `params`, `tags` and
+*   **`ComponentDescriptor`** configures one component: its `id`, `kind`, `params` and
     `fail_policy` - `FailOpen`, the default, skips a failing component, `FailClosed` fails the turn.
     Params left out count as `{}`. They are an object, and a parameter is given a value or left out,
     never `null`. A parameter its kind does not take is refused, naming the component and the
@@ -283,7 +283,7 @@ personalities:                   # of the seed
 ```
 
 *   The component is of the default's kind, with the default's params and its own over them. Its
-    id, tags and fail policy are its own.
+    id and fail policy are its own.
 *   The params are merged one level deep: each it gives replaces the default's of its name whole.
     An `endpoint` given takes nothing of the default's along - not its `timeout_secs`, and not an
     `auth`, so that a secret the default sends to its server is never sent where a personality
@@ -310,12 +310,10 @@ request that writes it is refused before the verb. That every kind of the progra
 parameter it does not take - that no struct of parameters lacks `deny_unknown_fields` - a test of
 `caelumora-app` checks.
 
-### Factories and tags
+### Factories
 
 *   **Factories may wait.** `register_async` takes a factory that returns a future - for a remote
     system, or for other components; `register` takes one that does not.
-*   **Tags** are kept on components, and `get_all` can filter by one, although nothing reads them
-    yet.
 
 ## What a component may reach
 

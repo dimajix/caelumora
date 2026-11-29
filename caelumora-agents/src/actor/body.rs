@@ -132,11 +132,11 @@ impl AgentBody {
         // (issue 516).
         let components =
             runtime.build_components(&runtime.personality().components, defaults, facets).await?;
-        let perceive_in_processors = components.get_all::<dyn PerceiveInProcessor>(None)?;
+        let perceive_in_processors = components.get_all::<dyn PerceiveInProcessor>()?;
         let context_provider = components.one::<dyn ContextProvider>().await?;
         let profile = components.one::<dyn ModelProfileProvider>().await?.profile();
         let commands =
-            CommandSet::new(components.get_all::<dyn CommandProvider<dyn AgentCommand>>(None)?)?;
+            CommandSet::new(components.get_all::<dyn CommandProvider<dyn AgentCommand>>()?)?;
         let mut state = runtime.load_channel_state().await?;
         resume(&mut state);
         let control = RunControl::resuming(&state);

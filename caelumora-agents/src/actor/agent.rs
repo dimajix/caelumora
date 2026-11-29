@@ -102,10 +102,10 @@ impl AgentActor {
         )
         .await?;
         let model_client = components.one::<dyn LanguageModelClient>().await?;
-        let activities = components.get_all::<dyn ActivityProvider>(None)?;
-        let emit_out_processors = components.get_all::<dyn EmitOutProcessor>(None)?;
+        let activities = components.get_all::<dyn ActivityProvider>()?;
+        let emit_out_processors = components.get_all::<dyn EmitOutProcessor>()?;
         let tool_executor = ToolExecutor::new(
-            components.get_all::<dyn ToolProvider>(None)?,
+            components.get_all::<dyn ToolProvider>()?,
             Arc::clone(&body.runtime),
         )?;
 
@@ -789,7 +789,6 @@ impl AgentActor {
                         return Ok(ActorState::ExecutingTools);
                     }
                 }
-                MessageEvent::EndOfTurn(_) => {}
             }
         }
 

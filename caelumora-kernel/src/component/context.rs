@@ -88,7 +88,7 @@ mod tests {
             "every other component with the facet, in the order of the configuration"
         );
         let all: Vec<_> =
-            container.get_all::<dyn Named>(None).unwrap().iter().map(|c| c.id.clone()).collect();
+            container.get_all::<dyn Named>().unwrap().iter().map(|c| c.id.clone()).collect();
         assert_eq!(
             all,
             ["collector", "a", "b"],
@@ -176,7 +176,7 @@ mod tests {
             .expect("provides Named");
         assert!(
             matches!(
-                container.get_all::<dyn Other>(None),
+                container.get_all::<dyn Other>(),
                 Err(ComponentError::Undeclared(name)) if name == "Other"
             ),
             "not built for Other"

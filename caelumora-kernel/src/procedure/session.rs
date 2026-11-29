@@ -1718,7 +1718,6 @@ mod tests {
                 id: "help".to_string(),
                 kind: HELP_KIND.to_string(),
                 params: Value::Null,
-                tags: Vec::new(),
                 fail_policy: Default::default(),
             }],
         };

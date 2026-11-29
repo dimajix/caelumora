@@ -96,7 +96,7 @@ mod tests {
         let facets = [TypeKey::of::<dyn DecisionModelClient>()];
         let context = BuildContext::new(built_as, kernel.services().clone());
         let container = kernel.component_builder().build(&config, &facets, &context).await?;
-        Ok(Arc::clone(&container.get_all::<dyn DecisionModelClient>(None)?[0].facet))
+        Ok(Arc::clone(&container.get_all::<dyn DecisionModelClient>()?[0].facet))
     }
 
     fn question() -> BTreeMap<String, Question> {

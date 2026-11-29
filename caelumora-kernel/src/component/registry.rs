@@ -405,13 +405,11 @@ impl ComponentRegistry {
         own_defaults.get(&facet).cloned().or_else(|| self.default_of(facet))
     }
 
-    /// `node`, of `kind: "default"`, as the component default it names -
-    /// the container's own (`own_defaults`), or else the configuration's -
-    /// with the params it gives over the default's: each replaces the
-    /// default's of its name whole, so that nothing of the default's stays
-    /// beside what it changes - an `endpoint` given takes none of the
-    /// default's `auth` along (issue 445). Its kind is the default's; its id,
-    /// tags and fail policy are its own.
+    /// `node`, of `kind: "default"`, as the component default it names - the container's own
+    /// (`own_defaults`), or else the configuration's - with the params it gives over the default's:
+    /// each replaces the default's of its name whole, so that nothing of the default's stays beside
+    /// what it changes - an `endpoint` given takes none of the default's `auth` along (issue 445).
+    /// Its kind is the default's; its id and fail policy are its own.
     ///
     /// # Errors
     /// `ComponentError::InvalidConfig` if its params are not of that form, there is no default of

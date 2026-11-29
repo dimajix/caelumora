@@ -254,7 +254,6 @@ async fn shared_component_via_ref_reuses_config_but_builds_independently_per_con
                         id: "shared-echo".to_string(),
                         kind: MCP_SERVER_KIND.to_string(),
                         params: json!({ "endpoint": { "url": url } }),
-                        tags: vec![],
                         fail_policy: ComponentFailPolicy::FailOpen,
                     }],
                 },
@@ -273,7 +272,6 @@ async fn shared_component_via_ref_reuses_config_but_builds_independently_per_con
             id: "github-tool".to_string(),
             kind: BUNDLE_REF_KIND.to_string(),
             params: json!({ "name": "shared-echo" }),
-            tags: vec![],
             fail_policy: ComponentFailPolicy::FailOpen,
         }],
     };
@@ -285,8 +283,8 @@ async fn shared_component_via_ref_reuses_config_but_builds_independently_per_con
     let container_b =
         builder.build(&ref_config, &[TypeKey::of::<dyn ToolProvider>()], &context).await.unwrap();
 
-    let provider_a = container_a.get_all::<dyn ToolProvider>(None).unwrap().remove(0).facet;
-    let provider_b = container_b.get_all::<dyn ToolProvider>(None).unwrap().remove(0).facet;
+    let provider_a = container_a.get_all::<dyn ToolProvider>().unwrap().remove(0).facet;
+    let provider_b = container_b.get_all::<dyn ToolProvider>().unwrap().remove(0).facet;
 
     // Each container builds its own instance (using its own ComponentContext), rather than
     // sharing a single instance built once under a synthetic system context.

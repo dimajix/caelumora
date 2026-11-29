@@ -30,8 +30,6 @@ pub struct ComponentDescriptor {
     #[serde(default)]
     pub params: Value,
     #[serde(default)]
-    pub tags: Vec<String>,
-    #[serde(default)]
     pub fail_policy: ComponentFailPolicy,
 }
 
@@ -43,7 +41,6 @@ impl ComponentDescriptor {
             id: id.to_string(),
             kind: kind.to_string(),
             params: Value::Null,
-            tags: Vec::new(),
             fail_policy: Default::default(),
         }
     }

@@ -78,7 +78,7 @@ impl SummaryCompaction {
         while let Some(event) = stream.next().await {
             match event {
                 Ok(MessageEvent::Complete(message)) => answered.push(message),
-                Ok(MessageEvent::Partial(_) | MessageEvent::EndOfTurn(_)) => {}
+                Ok(MessageEvent::Partial(_)) => {}
                 Err(e) => {
                     tracing::warn!(
                         "Agent {}: a compaction could not ask its model: {}",

@@ -1,6 +1,6 @@
 # 634 — Names in the core mean several things, and some code and documents have no reader left
 
-**Status:** open
+**Status:** in progress
 **Type:** refactoring
 **Priority:** low
 **Area:** Code structure
@@ -48,12 +48,48 @@ concept; AGENTS.md asks for one name per concept.
 - `LibraryBuilder::section`/`provide_erased` have no user either, but were kept by the
   maintainer's decision in issue [525](525-image-models-are-a-tool-s-own.md); not touched here.
 
+## Decision
+
+Taken with the maintainer on 2026-11-29, after the table was checked against the code:
+
+- **Backends.** One rule for every service `Backends` makes: a storage is a `…Storage` -
+  `TerminalProvider` becomes `WorkspaceStorage`, beside `ContentStorage` -, every other a
+  `…Backend`: `UserBackend`, `SecretBackend`, `LanguageModelBackend`, `ImageModelBackend`,
+  `DecisionModelBackend`, beside `PersistenceBackend`. `…Provider` stays the facets'.
+- **Shell commands.** What runs in a workspace is a process: `ProcessState`, `ProcessStatus`,
+  `ProcessKey`, `Processes`, `ProcessReaper`, and `terminal::Kept` - a trait with `ended`, not a
+  record - becomes the trait `Process`. "Command" is the command line. The names of the tools
+  (`run_command`, `command_output`, `kill_command`) stay: models see them and kept rules of a place
+  name them.
+- **`ActorChange`** becomes `ChannelLoopChange`: it is a change handed to the run loop by
+  `request`, wrapped in a `Request` and answered by an `Answer`, which keep their names. Neither
+  `RunCommand` nor `…Command` with `execute`: the one who hands it in carries nothing out, and
+  "command" would get a further meaning.
+- **Admission.** `security::Admission` keeps its name. The tool call's `Admission` of
+  `caelumora-agents` mirrors `ToolCallStatus` and has one caller, which turns it into the call's
+  state at once: it is deleted, and `ToolExecutor::admit` answers the `ToolCallState` the call
+  starts with. The channel's door is a verb only (`admit`) and keeps it.
+- **`USE`** is not renamed: `secret::USE` and the skills' `access::USE` are told apart by their
+  module, as CODING-GUIDELINES allows; a caller writes them so.
+- **Deferred** to the issues that rework the concepts, so that nothing is renamed twice:
+  `ActorState` to [643](643-the-actor-trait-is-an-agents-trait.md), `owners_only` to
+  [646](646-a-persons-invocation-of-an-agents-operation-is-a-command-turn.md), delegate to
+  [661](661-delegation-is-followed-twice.md); reader to the viewer of the architecture review's T5.
+- **Steps**, a commit each: (1) the code without a reader, the stale module docs and `guard.rs`;
+  (2) the backends; (3) `Terminal` to `WorkspaceFiles`; (4) processes; (5) `StoredChain`;
+  (6) `StorePlaces` to `StoreDirectories`; (7) the tool call's `Admission`; (8) the kernel's actor
+  names - `Actor::leave` to `end`, `ChannelLoopChange`, `OutboxManager`, `LivePersonality`.
+
 ## Done when
 
-- The renames of the table are made in code and documents, the code without a reader is deleted
-  and the stale module docs are corrected.
+- The renames of the table, as decided above, are made in code and documents, the code without a
+  reader is deleted and the stale module docs are corrected.
 
 ## History
 
 - **2026-11-29** — Opened from the architecture review of the core
   ([work/2026-11-29-architecture-review.md](../work/2026-11-29-architecture-review.md), T10).
+- **2026-11-29** — The table checked against the code and decided with the maintainer (see
+  Decision). Step 1: `MessageEvent::EndOfTurn` and the component tags deleted, the stale module
+  docs of `kernel/agent`, `history`, `role`, `Actor` and `kernel/actor` corrected, `guard.rs` of
+  `caelumora-api` renamed `end_on_drop.rs`.

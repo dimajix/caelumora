@@ -803,7 +803,6 @@ async fn an_agent_only_chosen_is_told_so_and_one_mentioned_is_not() {
         id: id.to_string(),
         kind: kind.to_string(),
         params: Value::Null,
-        tags: vec![],
         fail_policy: ComponentFailPolicy::FailClosed,
     };
     let components = ComponentConfig {
@@ -1183,7 +1182,6 @@ async fn a_sleeping_agent_woken_by_a_mention_answers_it() {
             id: "stop".to_string(),
             kind: TURN_END_KIND.to_string(),
             params: Value::Null,
-            tags: vec![],
             fail_policy: ComponentFailPolicy::FailClosed,
         }],
     };
@@ -1238,7 +1236,6 @@ async fn an_agent_given_something_to_read_wakes_takes_it_in_and_answers() {
             id: "stop".to_string(),
             kind: TURN_END_KIND.to_string(),
             params: Value::Null,
-            tags: vec![],
             fail_policy: ComponentFailPolicy::FailClosed,
         }],
     };
@@ -1356,7 +1353,6 @@ async fn the_calls_of_a_message_dropped_on_its_way_out_are_not_run() {
             id: "dropping".to_string(),
             kind: "test_dropping_calls".to_string(),
             params: Value::Null,
-            tags: vec![],
             fail_policy: ComponentFailPolicy::FailClosed,
         }],
     };
@@ -1511,7 +1507,6 @@ async fn an_emit_processor_that_fails_closed_gives_the_turn_up() {
             id: "failing".to_string(),
             kind: "test_failing_emit".to_string(),
             params: Value::Null,
-            tags: vec![],
             fail_policy,
         }],
     };
@@ -1585,7 +1580,6 @@ async fn an_agent_that_calls_stop_ends_its_turn_with_the_call_and_sleeps() {
             id: "stop".to_string(),
             kind: TURN_END_KIND.to_string(),
             params: Value::Null,
-            tags: vec![],
             fail_policy: ComponentFailPolicy::FailClosed,
         }],
     };
@@ -1630,7 +1624,6 @@ async fn an_agent_tells_the_users_where_it_stands_and_that_it_was_woken() {
             id: "stop".to_string(),
             kind: TURN_END_KIND.to_string(),
             params: Value::Null,
-            tags: vec![],
             fail_policy: ComponentFailPolicy::FailClosed,
         }],
     };
@@ -1721,7 +1714,6 @@ async fn a_plan_whose_steps_need_more_calls_than_a_turn_runs_to_its_end() {
             id: "plan".to_string(),
             kind: PLANNING_KIND.to_string(),
             params: Value::Null,
-            tags: vec![],
             fail_policy: ComponentFailPolicy::FailClosed,
         }]
         .into_iter()
@@ -1778,7 +1770,6 @@ async fn a_plan_runs_its_steps_as_intermediate_messages_and_ends_with_the_final_
             id: "plan".to_string(),
             kind: PLANNING_KIND.to_string(),
             params: Value::Null,
-            tags: vec![],
             fail_policy: ComponentFailPolicy::FailClosed,
         }],
     };
@@ -1916,7 +1907,6 @@ async fn every_message_of_a_turn_carries_the_turn_its_start_announced() {
             id: "plan".to_string(),
             kind: PLANNING_KIND.to_string(),
             params: Value::Null,
-            tags: vec![],
             fail_policy: ComponentFailPolicy::FailClosed,
         }],
     };
@@ -2002,7 +1992,6 @@ async fn a_turn_is_stored_with_the_step_that_comes_next() {
             id: "calculator".to_string(),
             kind: CALCULATOR_KIND.to_string(),
             params: Value::Null,
-            tags: vec![],
             fail_policy: ComponentFailPolicy::FailClosed,
         }],
     };
@@ -2273,7 +2262,6 @@ async fn a_turn_that_fails_after_a_tool_ran_keeps_what_it_said_and_the_agent_is_
             id: "calculator".to_string(),
             kind: CALCULATOR_KIND.to_string(),
             params: Value::Null,
-            tags: vec![],
             fail_policy: ComponentFailPolicy::FailClosed,
         }],
     };
@@ -2349,7 +2337,6 @@ async fn an_agent_removed_during_a_turn_gives_it_up() {
             id: "calculator".to_string(),
             kind: CALCULATOR_KIND.to_string(),
             params: Value::Null,
-            tags: vec![],
             fail_policy: ComponentFailPolicy::FailClosed,
         }],
     };
@@ -2431,7 +2418,6 @@ fn calculator() -> (Message, ComponentConfig) {
             id: "calculator".to_string(),
             kind: CALCULATOR_KIND.to_string(),
             params: Value::Null,
-            tags: vec![],
             fail_policy: ComponentFailPolicy::FailClosed,
         }],
     };
@@ -2817,7 +2803,6 @@ fn a_call_needing_approval() -> (Message, ComponentConfig) {
             id: "sleep".to_string(),
             kind: SLEEP_KIND.to_string(),
             params: serde_json::json!({ "requires_approval": true }),
-            tags: vec![],
             fail_policy: ComponentFailPolicy::FailClosed,
         }],
     };
@@ -3065,7 +3050,6 @@ async fn with_an_agent_in_long_tools(calls: &[&str]) -> (Stuck, Arc<Scripted>) {
             id: "sleep".to_string(),
             kind: SLEEP_KIND.to_string(),
             params: serde_json::json!({ "seconds": 60 }),
-            tags: vec![],
             fail_policy: ComponentFailPolicy::FailClosed,
         }],
     };
@@ -3511,7 +3495,6 @@ async fn a_call_with_invalid_arguments_is_answered_without_asking_anyone() {
             id: "plan".to_string(),
             kind: PLANNING_KIND.to_string(),
             params: Value::Null,
-            tags: vec![],
             fail_policy: ComponentFailPolicy::FailClosed,
         }],
     };
@@ -3859,7 +3842,6 @@ async fn asked_to_nap(listed: Vec<ComponentDescriptor>, afterwards: Vec<Message>
             id: "sleep".to_string(),
             kind: SLEEP_KIND.to_string(),
             params: serde_json::json!({ "requires_approval": false }),
-            tags: vec![],
             fail_policy: ComponentFailPolicy::FailClosed,
         }],
     };

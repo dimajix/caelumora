@@ -196,8 +196,8 @@ mod tests {
         );
         let facets = [TypeKey::of::<dyn ToolProvider>(), TypeKey::of::<dyn PromptProvider>()];
         let container = builder_of(registry).build(&config, &facets, &context).await.unwrap();
-        assert_eq!(container.get_all::<dyn ToolProvider>(None).unwrap().len(), 1, "its tools");
-        assert_eq!(container.get_all::<dyn PromptProvider>(None).unwrap().len(), 1, "its part");
+        assert_eq!(container.get_all::<dyn ToolProvider>().unwrap().len(), 1, "its tools");
+        assert_eq!(container.get_all::<dyn PromptProvider>().unwrap().len(), 1, "its part");
     }
 
     #[test]

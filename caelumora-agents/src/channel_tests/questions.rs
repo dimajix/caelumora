@@ -38,7 +38,6 @@ fn a_call_asking(sensitive: bool) -> (Message, Message, ComponentConfig) {
             id: "asking".to_string(),
             kind: "test_asking_tool".to_string(),
             params: serde_json::json!({ "sensitive": sensitive }),
-            tags: vec![],
             fail_policy: ComponentFailPolicy::FailClosed,
         }],
     };

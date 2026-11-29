@@ -1,7 +1,7 @@
-//! The kernel's actors, the participants of a channel it runs itself (see CHANNELS.md) - a user's,
-//! an approver's and a thread's delegate -, the actors of a channel (`ActorManager`), and which
-//! actor an agent gets, its kind's (`AgentKinds`, issue 370). What an actor is, is the API's
-//! (`caelumora_api::actor`).
+//! The kernel's actors, those of a channel it runs itself (see CHANNELS.md) - a user's, and the
+//! internal actors, an approver and a thread's delegate -, what of an actor outlives its run
+//! (`ActorManager`), and which actor an agent gets, its kind's (`AgentKinds`, issue 370). What an
+//! actor is, is the API's (`caelumora_api::actor`).
 
 pub mod approval;
 pub(crate) mod delegate;

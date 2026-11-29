@@ -8,7 +8,7 @@
 //! (`CommandState::keeping_last`), and killed if the call is dropped while it waits
 //! (`kill_on_drop`).
 
-use crate::guard::EndOnDrop;
+use crate::end_on_drop::EndOnDrop;
 use async_trait::async_trait;
 use bytes::Bytes;
 use caelumora_domain::tool::{ToolCallResult, ToolPresentation};

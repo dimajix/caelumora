@@ -704,7 +704,7 @@ mod tests {
             .build(&config, &[TypeKey::of::<dyn ToolProvider>()], &context)
             .await
             .expect("the kind is known");
-        let tools = container.get_all::<dyn ToolProvider>(None).unwrap();
+        let tools = container.get_all::<dyn ToolProvider>().unwrap();
         assert_eq!(tools.len(), 1);
         assert!(offered_anywhere(tools[0].facet.as_ref()).await.is_err());
     }

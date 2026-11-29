@@ -139,7 +139,7 @@ mod tests {
             .build(&wired, &[TypeKey::of::<dyn PromptProvider>()], &context)
             .await
             .unwrap();
-        let [part] = container.get_all::<dyn PromptProvider>(None).unwrap().try_into().unwrap();
+        let [part] = container.get_all::<dyn PromptProvider>().unwrap().try_into().unwrap();
 
         let (session, channel) = (SessionId::new(), ChannelId::new());
         let mut state = AgentChannelState::default();

@@ -165,7 +165,7 @@ impl Kernel {
                 .component_builder
                 .build(config, CommandExecutor::COMPONENT_FACETS, &context)
                 .await?;
-            providers.extend(container.get_all::<dyn CommandProvider<dyn ChannelCommand>>(None)?);
+            providers.extend(container.get_all::<dyn CommandProvider<dyn ChannelCommand>>()?);
         }
         Ok(CommandExecutor::new(Arc::clone(self.access_policy()), providers)?)
     }

@@ -380,7 +380,7 @@ mod tests {
                 .component_builder()
                 .build(&positioned(kind, params), &[TypeKey::of::<dyn PromptProvider>()], &context)
                 .await?;
-            Ok::<_, ComponentError>(built.get_all::<dyn PromptProvider>(None)?.remove(0).position())
+            Ok::<_, ComponentError>(built.get_all::<dyn PromptProvider>()?.remove(0).position())
         };
         let kinds = [
             (CURRENT_TIME_KIND, BeforeTurnInput),
@@ -460,7 +460,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let calculator = built.get_all::<dyn ToolProvider>(None).unwrap().remove(0);
+        let calculator = built.get_all::<dyn ToolProvider>().unwrap().remove(0);
         assert_eq!(
             calculator.tools()[0].description().description,
             "Computes.",
@@ -484,7 +484,7 @@ mod tests {
         let state = AgentChannelState::default();
         let thread = ThreadId::line(actor_runtime.channel_id());
         let situation = Situation::new(&work, thread, &state, &*actor_runtime);
-        let time = built.get_all::<dyn PromptProvider>(None).unwrap().remove(0);
+        let time = built.get_all::<dyn PromptProvider>().unwrap().remove(0);
         assert!(
             time.get_prompt(&situation).await.unwrap().text.starts_with("[Now]\n"),
             "the prompt part, too"

@@ -149,7 +149,6 @@ impl Graph {
         Ok(Arc::new(BuiltComponent {
             id: descriptor.id.clone(),
             fail_policy: descriptor.fail_policy,
-            tags: descriptor.tags.clone(),
             facets,
         }))
     }

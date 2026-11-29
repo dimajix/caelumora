@@ -1,7 +1,7 @@
-//! An agent as the kernel works with it, apart from the actor that runs it in a channel
-//! (`crate::actor::agent`, `crate::actor::external_agent`): `manager`, the one owner of agents'
-//! lifecycle - making, deleting, restoring and purging them -, with what a caller asks for of a new
-//! one (`spec`) and how it fails (`AgentError`).
+//! An agent as the kernel works with it, apart from the actor that runs it in a channel, which its
+//! kind builds (`crate::actor::AgentKinds`): `manager`, the one owner of agents' lifecycle -
+//! making, deleting, restoring and purging them -, with what a caller asks for of a new one
+//! (`spec`) and how it fails (`AgentError`).
 
 mod manager;
 mod spec;
