@@ -11,7 +11,7 @@
 use crate::backend::NamedBackends;
 use crate::controller::ControllerManager;
 use crate::event::EventBus;
-use crate::terminal::{CommandKey, TerminalProvider};
+use crate::workspace::storage::{CommandKey, TerminalProvider};
 use caelumora_api::component::{ComponentError, ComponentResult};
 use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
 use caelumora_domain::actor::ActorId;
@@ -269,7 +269,7 @@ fn changes_who_may_run(event: &GlobalEvent) -> bool {
 mod tests {
     use super::*;
     use crate::workspace::testing::{session_with_workspace, shell_in, WithWorkspace};
-    use caelumora_api::terminal::Shell;
+    use caelumora_api::workspace::shell::Shell;
     use caelumora_domain::channel::ChannelUpdateEvent;
     use caelumora_domain::workspace::CommandStatus;
 

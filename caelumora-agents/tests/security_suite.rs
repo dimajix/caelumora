@@ -2676,7 +2676,7 @@ async fn said_with_attachment(
     name: &str,
     bytes: &'static [u8],
 ) -> Message {
-    use caelumora_api::terminal::ByteStream;
+    use caelumora_api::content::ByteStream;
     use caelumora_domain::history::HistoryEntry;
     let hers = World::as_user(world.alice);
     let content: ByteStream = Box::pin(stream::iter([Ok(bytes.to_vec().into())]));

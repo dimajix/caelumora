@@ -8,7 +8,7 @@ use super::{
 };
 use crate::backend::NamedBackends;
 use crate::event::EventBus;
-use crate::terminal::TerminalProvider;
+use crate::workspace::storage::TerminalProvider;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{Agent, AgentId, PersonalityId};
 use caelumora_domain::channel::{Channel, ChannelId};

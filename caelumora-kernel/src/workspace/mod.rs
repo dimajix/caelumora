@@ -25,12 +25,14 @@
 //!
 //! The commands run in workspaces are ended by the `CommandReaper` (`reaper`) once nobody may run
 //! them any longer (issue 254). An agent's work uses the workspace of its channel through the
-//! kernel's extensions, a reader and a writer (`extension`, issue 516).
+//! kernel's extensions, a reader and a writer (`extension`, issue 516). Where a workspace's place
+//! lies, and how its files and its shell are reached, is its storage's (`storage`).
 
 mod extension;
 mod manager;
 pub(crate) mod reaper;
 mod spec;
+pub mod storage;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 
@@ -38,13 +40,13 @@ pub(crate) use extension::{UsableWorkspace, WorkspaceUse};
 pub use manager::WorkspaceManager;
 pub use spec::WorkspaceSpec;
 
-use crate::terminal::TerminalProvider;
 use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::store::{StoreError, Stored};
 use caelumora_domain::workspace::{Workspace, WorkspaceId};
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityQuestions};
 use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext, WRITE};
+use storage::TerminalProvider;
 
 /// `error` of the store about workspace `id`: not found is one case with
 /// not readable.

@@ -7,7 +7,7 @@ use crate::backend::NamedBackends;
 use crate::event::EventBus;
 use crate::lifecycle::Lifecycle;
 use crate::scoped::{found_or_made, ScopeHolders, ScopeMember};
-use crate::terminal::TerminalProvider;
+use crate::workspace::storage::TerminalProvider;
 use async_trait::async_trait;
 use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
 use caelumora_domain::actor::ActorId;

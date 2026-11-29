@@ -328,7 +328,7 @@ pub(crate) mod testing {
 mod tests {
     use super::*;
     use crate::printed::{ErrorKind, Words};
-    use caelumora_api::terminal::SHELL_PRESENTATION;
+    use caelumora_api::workspace::shell::SHELL_PRESENTATION;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::approval::testing::make_approval_request;

@@ -13,7 +13,9 @@ use crate::component::WorkspaceParams;
 use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::terminal::{kill_on_drop, run_description, RUN_COMMAND, SHELL_PRESENTATION};
+use caelumora_api::workspace::shell::{
+    kill_on_drop, run_description, RUN_COMMAND, SHELL_PRESENTATION,
+};
 use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
@@ -280,7 +282,7 @@ mod tests {
     use crate::component::WorkspaceComponent;
     use caelumora_agents::testing::{tool_named, workspace_turn};
     use caelumora_agents::tool::ToolProvider;
-    use caelumora_api::terminal::command_state;
+    use caelumora_api::workspace::shell::command_state;
     use caelumora_domain::agent::AgentChannelState;
     use caelumora_domain::approval::ArgumentMatcher;
     use caelumora_domain::tool::testing::make_tool_call;

@@ -493,11 +493,11 @@ of each - its description and arguments - is the tool's own, in the code. How fr
 calls of a tool is said by its `ToolPresentation`: a name, defined as a constant next to the tools
 shown so (`SKILL_PRESENTATION`, …) with what it shows of their arguments and results - the shell's,
 `SHELL_PRESENTATION`, with how a command is called, answered and read back (`command_state`) in
-`caelumora_api::terminal`; a frontend shows those it knows, and every other as `default` (issue
-323). Two are any tool's, the type's own: `default`, and `quiet`, for a call that ends at once and
-whose effect shows elsewhere - not shown while it runs and where it succeeded, as `default` where
-it did not. Notes, private notes and agent memory are described in [MEMORY.md](MEMORY.md), skills
-in [SKILLS.md](SKILLS.md).
+`caelumora_api::workspace::shell`; a frontend shows those it knows, and every other as `default`
+(issue 323). Two are any tool's, the type's own: `default`, and `quiet`, for a call that ends at
+once and whose effect shows elsewhere - not shown while it runs and where it succeeded, as `default`
+where it did not. Notes, private notes and agent memory are described in [MEMORY.md](MEMORY.md),
+skills in [SKILLS.md](SKILLS.md).
 
 `stop`, `bye` and `silence` end the turn with the current tool step: after `stop` and `bye` the
 agent sleeps, after `silence` it stays idle without an answer. `create_plan` submits a multi-step
@@ -519,11 +519,11 @@ list does not grant, fails and says so. Which calls need approval is configured 
 all - the default -, none, or all but those that only read files.
 
 The kind lives in the library `caelumora-tool-workspace` (issue 428): the workspaces are the
-kernel's, what an agent is given to work on them is built on the terminal's public API, the
-agents' tools and prompt parts and the compaction's `KnowledgeRestorer`, as the tools of any other
-subject are. Its tools and its prompt
-part, which names its `read_file`, are one kind (issue 532): the part tells nothing true without
-the tools. `caelumora-app` and `caelumora-tui` list the library.
+kernel's, what an agent is given to work on them is built on the public API of
+`caelumora_api::workspace`, the agents' tools and prompt parts and the compaction's
+`KnowledgeRestorer`, as the tools of any other subject are. Its tools and its prompt part, which
+names its `read_file`, are one kind (issue 532): the part tells nothing true without the tools.
+`caelumora-app` and `caelumora-tui` list the library.
 
 **Files.** The file tools work over the workspace's terminal, whatever its storage, without a shell:
 those that only read over the `TerminalReader` the workspace's reader hands out, those that change

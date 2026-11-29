@@ -2,13 +2,14 @@
 
 use super::document::LiveDocument;
 use crate::group::require_nameable;
-use crate::terminal::TerminalProvider;
 use crate::view::{channel_reading, ReadingBasis};
 use crate::workspace::reaper::scope_of;
+use crate::workspace::storage::TerminalProvider;
 use crate::workspace::{require_classification, require_write, store_error};
 use arc_swap::Guard;
 use caelumora_api::error::StorageGone;
-use caelumora_api::terminal::{Shell, Terminal, TerminalReader};
+use caelumora_api::workspace::files::{Terminal, TerminalReader};
+use caelumora_api::workspace::shell::Shell;
 use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::Channel;

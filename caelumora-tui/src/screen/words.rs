@@ -3,7 +3,7 @@
 
 use crate::asking::{Asking, Offered};
 use crate::printed::ErrorKind;
-use caelumora_api::terminal::command_state;
+use caelumora_api::workspace::shell::command_state;
 use caelumora_domain::approval::{ApprovalRequest, ArgumentMatcher, Reach, ToolMatcher};
 use caelumora_domain::content::ContentRef;
 use caelumora_domain::question::{Choice, Question, QuestionRequest};
@@ -279,7 +279,7 @@ fn one_line(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use caelumora_api::terminal::SHELL_PRESENTATION;
+    use caelumora_api::workspace::shell::SHELL_PRESENTATION;
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::workspace::testing::make_command_state;
     use caelumora_domain::workspace::CommandState;

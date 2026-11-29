@@ -20,7 +20,7 @@ use caelumora_agents::tool::{
 };
 use caelumora_agents::turn::Turn;
 use caelumora_api::error::ContentError;
-use caelumora_api::terminal::WorkspacePath;
+use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
 use caelumora_domain::scope::Scope;

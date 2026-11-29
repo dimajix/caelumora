@@ -17,9 +17,9 @@ pub use local::LocalContentStorage;
 
 use crate::backend::Backends;
 use async_trait::async_trait;
+use caelumora_api::content::ByteStream;
 use caelumora_api::error::ContentError;
 use caelumora_api::error::RegisteredTwice;
-use caelumora_api::terminal::ByteStream;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::digest::{ContentDigest, Digest};
 use futures::StreamExt;

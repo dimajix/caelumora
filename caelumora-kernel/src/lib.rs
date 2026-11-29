@@ -14,6 +14,7 @@ pub mod group;
 pub mod kernel;
 mod library;
 pub mod lifecycle;
+mod local_file;
 pub mod moderator;
 pub mod plugin;
 pub mod procedure;
@@ -24,7 +25,6 @@ pub mod secret;
 pub mod seed;
 pub mod session;
 mod template;
-pub mod terminal;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 pub mod transport;

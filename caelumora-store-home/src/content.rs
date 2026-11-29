@@ -5,8 +5,8 @@
 use crate::places::Places;
 use async_trait::async_trait;
 use caelumora_api::component::Params;
+use caelumora_api::content::ByteStream;
 use caelumora_api::error::ContentError;
-use caelumora_api::terminal::ByteStream;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_kernel::content::{ContentResult, ContentStorage, LocalContentStorage};
 use caelumora_store_json::id_named;

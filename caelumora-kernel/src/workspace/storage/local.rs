@@ -11,17 +11,17 @@ use super::{
     CommandKey, TerminalProvider,
 };
 use crate::backend::Backends;
+use crate::local_file::{write_whole, WriteFailure};
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentError, ComponentResult, Params};
+use caelumora_api::content::ByteStream;
 use caelumora_api::error::RegisteredTwice;
-use caelumora_api::terminal::{
-    ByteStream, FileEntry, Shell, Terminal, TerminalError, TerminalReader, TerminalResult,
-    WorkspacePath,
-};
+use caelumora_api::workspace::files::{FileEntry, Terminal, TerminalReader, WorkspacePath};
+use caelumora_api::workspace::shell::Shell;
+use caelumora_api::workspace::{TerminalError, TerminalResult};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::workspace::WorkspaceId;
 use futures::future::join_all;
-use futures::StreamExt;
 use serde::Deserialize;
 use std::fs::{self as std_fs, Metadata};
 use std::io::{Error, ErrorKind};
@@ -29,10 +29,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::fs;
-use tokio::io::AsyncWriteExt;
 use tokio_util::io::ReaderStream;
 use tracing::warn;
-use uuid::Uuid;
 
 /// The parameters of `local`: a directory per workspace under `root`, on
 /// Caelumora's host, read and written by Caelumora itself. With `shell`,
@@ -372,60 +370,6 @@ fn entry(name: String, metadata: &Metadata) -> FileEntry {
     }
 }
 
-/// A file beside `target` to write into before it is renamed over it, so
-/// that a write that breaks off leaves the file as it was.
-fn partial(target: &Path) -> PathBuf {
-    let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    target.with_file_name(format!(".{name}.{}.part", Uuid::new_v4()))
-}
-
-/// Why writing a file whole failed (`write_whole`).
-#[derive(Debug)]
-pub enum WriteFailure {
-    /// More than the limit came.
-    TooLarge,
-    /// What was to be written broke off.
-    BrokeOff(ErrorKind),
-    /// The file could not be written.
-    Io(Error),
-}
-
-/// Writes `content` to `target` whole, at most `limit` bytes, or not at
-/// all: into a file beside it, renamed over it once complete. The directory
-/// it lies in must exist. Answers how many bytes were written. Shared by
-/// the files of a local workspace and the local storage of content (issue
-/// 282).
-pub async fn write_whole(
-    target: &Path,
-    mut content: ByteStream,
-    limit: u64,
-) -> Result<u64, WriteFailure> {
-    let part = partial(target);
-    let written = async {
-        let mut file = fs::File::create(&part).await.map_err(WriteFailure::Io)?;
-        let mut written: u64 = 0;
-        while let Some(chunk) = content.next().await {
-            let chunk = chunk.map_err(|e| WriteFailure::BrokeOff(e.kind()))?;
-            written += chunk.len() as u64;
-            if written > limit {
-                return Err(WriteFailure::TooLarge);
-            }
-            file.write_all(&chunk).await.map_err(WriteFailure::Io)?;
-        }
-        file.flush().await.map_err(WriteFailure::Io)?;
-        Ok(written)
-    }
-    .await;
-    let renamed = match written {
-        Ok(written) => fs::rename(&part, target).await.map(|()| written).map_err(WriteFailure::Io),
-        Err(e) => Err(e),
-    };
-    if renamed.is_err() {
-        let _ = fs::remove_file(&part).await;
-    }
-    renamed
-}
-
 #[async_trait]
 impl TerminalReader for LocalTerminal {
     async fn list(&self, dir: &WorkspacePath) -> TerminalResult<Vec<FileEntry>> {
@@ -530,7 +474,7 @@ mod tests {
     use caelumora_api::component::Services;
     use caelumora_domain::config::BackendConfig;
     use caelumora_domain::workspace::CommandStatus;
-    use futures::stream;
+    use futures::{stream, StreamExt};
     use serde_json::{json, Value};
     use std::env;
     use std::os::unix::fs::symlink;

@@ -83,6 +83,15 @@ Taken with the maintainer on 2026-11-29, after the table was checked against the
   the workspace's names change together; (5) processes; (6) `StoredChain`; (7) `StorePlaces` to
   `StoreDirectories`; (8) the tool call's `Admission`; (9) the kernel's actor names -
   `Actor::leave` to `end`, `ChannelLoopChange`, `OutboxManager`, `LivePersonality`.
+- **The workspace's names** (step 4), in two commits. 4a moves the modules:
+  `caelumora_api::terminal` goes into `caelumora_api::workspace`, as its `files` and its `shell`,
+  with the error both answer beside `WorkspaceError`; `caelumora_kernel::terminal` becomes
+  `caelumora_kernel::workspace::storage`. 4b renames: `Terminal` to `WorkspaceFiles`,
+  `TerminalReader` to `WorkspaceFilesReader`, `TerminalProvider` to `WorkspaceStorage` with
+  `LocalStorage`, `DockerStorage` and `SharedStorage`, `TerminalError` and `TerminalResult` to
+  `StorageError` and `StorageResult`, and `terminal()`, `terminal_for` and `terminal_in` to
+  `files()`, `files_for` and `files_in`. "Open Terminal", a product, and the terminal program keep
+  their names.
 - **The internal actors** called participants in the kernel's names, found in step 1, are recorded
   in [661](661-delegation-is-followed-twice.md), to be renamed with its decision.
 
@@ -104,3 +113,8 @@ Taken with the maintainer on 2026-11-29, after the table was checked against the
 - **2026-11-29** — Step 3: the user, secret and model backends are `…Backend`, the kernel's module
   `user_provider` is `user`, the configuration's `users.providers` is `users.backends`, and the
   REST error `user_provider_unavailable` is `user_backend_unavailable`.
+- **2026-11-30** — Step 4a: `caelumora_api::terminal` is `caelumora_api::workspace::files` and
+  `::shell`, its error in `caelumora_api::workspace`; `caelumora_kernel::terminal` is
+  `caelumora_kernel::workspace::storage`. `ByteStream`, which content, attachments and artifacts
+  use as well, is `caelumora_api::content::ByteStream`, and `write_whole`, which the local storages
+  of workspaces and of content share, the kernel's `local_file`, no longer public.

@@ -37,13 +37,13 @@
 use crate::client::Client;
 use crate::wire;
 use async_trait::async_trait;
+use caelumora_api::content::ByteStream;
 use caelumora_api::error::describe_request_error;
-use caelumora_api::terminal::{
-    ByteStream, FileEntry, Shell, Terminal, TerminalError, TerminalReader, TerminalResult,
-    WorkspacePath,
-};
+use caelumora_api::workspace::files::{FileEntry, Terminal, TerminalReader, WorkspacePath};
+use caelumora_api::workspace::shell::Shell;
+use caelumora_api::workspace::{TerminalError, TerminalResult};
 use caelumora_domain::workspace::{CommandState, CommandStatus, WorkspaceId};
-use caelumora_kernel::terminal::{CommandKey, Commands, Kept};
+use caelumora_kernel::workspace::storage::{CommandKey, Commands, Kept};
 use chrono::{DateTime, Utc};
 use futures::{StreamExt, TryStreamExt};
 use reqwest::multipart::{Form, Part};

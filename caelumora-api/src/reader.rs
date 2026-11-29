@@ -4,8 +4,8 @@
 //! views implement them and keep their full surface for the frontends; the agent side is handed a
 //! reader, never a view, so it reaches no policy, no manager and no context through it.
 
+use crate::content::ByteStream;
 use crate::error::AttachmentError;
-use crate::terminal::ByteStream;
 use anyhow::Error;
 use async_trait::async_trait;
 use caelumora_domain::actor::{ActorDescription, ActorId};

@@ -8,7 +8,7 @@ use super::{of_file, path, text, READ_LIMIT};
 use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::terminal::{TerminalReader, WorkspacePath};
+use caelumora_api::workspace::files::{TerminalReader, WorkspacePath};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
 use caelumora_domain::text::shortened;

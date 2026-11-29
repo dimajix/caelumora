@@ -16,9 +16,10 @@ use caelumora_agents::tool::{
     TextPosition, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
 };
 use caelumora_agents::turn::Turn;
+use caelumora_api::content::ByteStream;
 use caelumora_api::error::ContentError;
 use caelumora_api::reader::ChannelReader;
-use caelumora_api::terminal::{ByteStream, WorkspacePath};
+use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_domain::content::{ContentId, ContentRef};
 use caelumora_domain::message::MessageId;
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
@@ -398,7 +399,7 @@ mod tests {
     use crate::testing::prompts;
     use bytes::Bytes;
     use caelumora_agents::testing::{self, agent_runtime};
-    use caelumora_api::terminal::ByteStream;
+    use caelumora_api::content::ByteStream;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::channel::ThreadId;

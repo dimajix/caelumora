@@ -5,10 +5,10 @@ use crate::command::{command_error, ChannelCommand, CommandContext};
 use anyhow::Error;
 use async_trait::async_trait;
 use caelumora_api::command::{Command, CommandError, CommandResult};
-use caelumora_api::terminal::{
-    kill_on_drop, run_description, Shell, TerminalResult, MAX_OUTPUT_BYTES, RUN_COMMAND,
-    SHELL_PRESENTATION,
+use caelumora_api::workspace::shell::{
+    kill_on_drop, run_description, Shell, MAX_OUTPUT_BYTES, RUN_COMMAND, SHELL_PRESENTATION,
 };
+use caelumora_api::workspace::TerminalResult;
 use caelumora_domain::command::{CommandDescription, CommandOutput, CommandParameter};
 use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
 use caelumora_domain::value::command_name::CommandName;
@@ -140,7 +140,7 @@ mod tests {
     use crate::testing::World;
     use crate::workspace::testing::session_with_workspace;
     use crate::workspace::WorkspaceSpec;
-    use caelumora_api::terminal::TerminalError;
+    use caelumora_api::workspace::TerminalError;
     use caelumora_domain::actor::{ActorEvent, ActorId};
     use caelumora_domain::component::ComponentDescriptor;
     use caelumora_domain::config::AppConfig;

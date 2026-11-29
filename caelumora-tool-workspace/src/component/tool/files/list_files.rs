@@ -8,7 +8,7 @@ use super::{of_file, path};
 use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, Tool, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::terminal::FileEntry;
+use caelumora_api::workspace::files::FileEntry;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
 use caelumora_domain::tool::ToolDescription;

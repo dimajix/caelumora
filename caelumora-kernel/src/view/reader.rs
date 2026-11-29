@@ -3,9 +3,9 @@
 
 use super::{ChannelView, ParticipantView, SessionView};
 use async_trait::async_trait;
+use caelumora_api::content::ByteStream;
 use caelumora_api::reader::ViewResult;
 use caelumora_api::reader::{ChannelReader, ParticipantReader, SessionReader};
-use caelumora_api::terminal::ByteStream;
 use caelumora_domain::actor::{ActorDescription, ActorId};
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::ChannelId;

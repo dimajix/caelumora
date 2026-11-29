@@ -98,15 +98,15 @@ operator's, to be sent to the storage's origin.
 
 A storage is a backend (issue 324, see [ARCHITECTURE.md](ARCHITECTURE.md#backends)): its provider is
 made by the factory registered for its `type`, which reads and checks its parameters. The kernel
-brings `local` and `directory`, registered by `terminal::register_backends` beside their provider
-in `caelumora-kernel/src/terminal/`, which tests, development and the terminal program need. The
-two Open Terminal storages are the plugin `caelumora-open-terminal` (issue 327), which the programs
-list; the Docker one, with `bollard`, is behind its feature `docker`, on by default, so that a
-deployment with one shared instance builds without it. Another sandbox - a pod, a remote machine -
-is added the same way, by a plugin that registers a `TerminalProvider` of its own.
+brings `local` and `directory`, registered by `storage::register_backends` beside their provider in
+`caelumora-kernel/src/workspace/storage/`, which tests, development and the terminal program need.
+The two Open Terminal storages are the plugin `caelumora-open-terminal` (issue 327), which the
+programs list; the Docker one, with `bollard`, is behind its feature `docker`, on by default, so
+that a deployment with one shared instance builds without it. Another sandbox - a pod, a remote
+machine - is added the same way, by a plugin that registers a `TerminalProvider` of its own.
 
-What a provider has to offer is the public API of `caelumora_kernel::terminal`, with the handles of
-`caelumora_api::terminal` it hands out:
+What a provider has to offer is the public API of `caelumora_kernel::workspace::storage`, with the
+handles of `caelumora_api::workspace` it hands out:
 
 *   a `TerminalProvider`: making and removing the place of a workspace, its `Terminal` for the
     largest file a workspace takes, its `Shell` for one scope if it has one - whose `end` ends a

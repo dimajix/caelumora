@@ -8,7 +8,7 @@ use super::{changing_alike, digest, last_known, of_file, path, unchanged, write}
 use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, Tool, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::terminal::TerminalError;
+use caelumora_api::workspace::TerminalError;
 use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::Answers;

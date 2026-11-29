@@ -21,9 +21,10 @@ use caelumora_agents::testing::{
     register_scripted, tool_named, ONCE_MODEL_KIND,
 };
 use caelumora_agents::tool::{ToolError, ToolProvider};
+use caelumora_api::content::ByteStream;
 use caelumora_api::error::ContentError;
 use caelumora_api::error::StorageGone;
-use caelumora_api::terminal::{ByteStream, WorkspacePath};
+use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_artifacts::artifact::{Artifact, ArtifactId, PublicationSnapshot};
 use caelumora_artifacts::component::{
     ARTIFACTS_KIND, ARTIFACT_PUBLISH_PRESENTATION, PUBLISH_ARTIFACT,

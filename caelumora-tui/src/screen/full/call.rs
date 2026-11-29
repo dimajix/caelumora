@@ -8,7 +8,7 @@
 
 use super::styled::{of_channel, Look, Voice};
 use crate::screen::words::{arguments, outcome, Called};
-use caelumora_api::terminal::{command_state, SHELL_PRESENTATION};
+use caelumora_api::workspace::shell::{command_state, SHELL_PRESENTATION};
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolPresentation};
 use caelumora_domain::value::name::Name;

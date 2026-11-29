@@ -33,8 +33,9 @@ use caelumora_api::error::StorageGone;
 use caelumora_api::model::ModelError;
 use caelumora_api::reader::ViewError;
 use caelumora_api::runtime::{ActorRuntime, CallPermit};
-use caelumora_api::terminal::TerminalError;
-use caelumora_api::workspace::{WorkspaceError, WorkspaceReader, WorkspaceResult, WorkspaceWriter};
+use caelumora_api::workspace::{
+    TerminalError, WorkspaceError, WorkspaceReader, WorkspaceResult, WorkspaceWriter,
+};
 use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::confidentiality::{Classification, Compartment, Confidentiality};
 use caelumora_domain::content::ContentRef;

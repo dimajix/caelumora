@@ -7,7 +7,7 @@ use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_agents::tool::ToolError;
 use caelumora_agents::turn::Turn;
-use caelumora_api::terminal::WorkspacePath;
+use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_api::workspace::WorkspaceReader;
 use caelumora_compaction::{CompactionError, GivenAgain, KnowledgeRestorer};
 use caelumora_domain::context::KnowledgeSource;

@@ -307,7 +307,7 @@ mod tests {
     use caelumora_kernel::channel::ChannelLoop;
     use caelumora_kernel::component::BuildContext;
     use caelumora_kernel::seed::{self, Seed};
-    use caelumora_kernel::terminal::TerminalProvider;
+    use caelumora_kernel::workspace::storage::TerminalProvider;
     use caelumora_model::plugin::{IMAGE, LANGUAGE, MODEL};
     use caelumora_model_ollama::client::OLLAMA_BACKEND;
     use caelumora_security::confidentiality::ConfidentialityRules;

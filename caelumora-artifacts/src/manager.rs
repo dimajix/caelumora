@@ -16,8 +16,8 @@ use crate::artifact::{Artifact, ArtifactId, ArtifactUpdateEvent, ArtifactVersion
 use crate::extension::{ArtifactError, ArtifactResult};
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentError, ComponentResult};
+use caelumora_api::content::ByteStream;
 use caelumora_api::error::ContentError;
-use caelumora_api::terminal::ByteStream;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::Channel;
 use caelumora_domain::confidentiality::Classification;

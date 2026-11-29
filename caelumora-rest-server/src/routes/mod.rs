@@ -29,7 +29,7 @@ use axum::{
     routing::{get, post},
     Router,
 };
-use caelumora_api::terminal::ByteStream;
+use caelumora_api::content::ByteStream;
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::snapshot::Detail;

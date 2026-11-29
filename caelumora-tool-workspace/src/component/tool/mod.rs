@@ -37,7 +37,8 @@ use caelumora_agents::tool::{
     ToolResult,
 };
 use caelumora_agents::turn::Turn;
-use caelumora_api::terminal::{Shell, Terminal, TerminalReader};
+use caelumora_api::workspace::files::{Terminal, TerminalReader};
+use caelumora_api::workspace::shell::Shell;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolPresentation, ToolVisibility};
 use caelumora_domain::workspace::Workspace;
@@ -196,7 +197,7 @@ mod tests {
     use caelumora_agents::library::AgentsLibrary;
     use caelumora_agents::testing as agent_testing;
     use caelumora_agents::testing::workspace_turn;
-    use caelumora_api::terminal::RUN_COMMAND;
+    use caelumora_api::workspace::shell::RUN_COMMAND;
     use caelumora_domain::agent::AgentChannelState;
     use caelumora_domain::scope::Scope;
     use caelumora_domain::security::Grant;

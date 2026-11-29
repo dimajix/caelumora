@@ -22,7 +22,8 @@
 
 use crate::plugin::Plugin;
 use crate::registration::{Origin, Registrations};
-use crate::{content, secret, terminal, user};
+use crate::workspace::storage;
+use crate::{content, secret, user};
 use caelumora_api::component::Services;
 use caelumora_api::component::{ComponentError, ComponentResult, NoParams, Params};
 use caelumora_api::error::{RegisteredTwice, StorageGone};
@@ -141,7 +142,7 @@ impl Backends {
         Self::default()
     }
 
-    /// The kernel's backends: the stores in memory, the storages of `terminal` and of `content`,
+    /// The kernel's backends: the stores in memory, the storages of workspaces and of content,
     /// the secrets of a file and of the environment, and the users of a file and `accept_any`. The
     /// stores in JSON files are a plugin's (`caelumora-store-json`, issue 446).
     ///
@@ -152,7 +153,7 @@ impl Backends {
         backends.register::<dyn PersistenceBackend, _, _>("memory", |_, _: NoParams, _| {
             Ok(Arc::new(MemoryStore::new()))
         })?;
-        terminal::register_backends(&mut backends)?;
+        storage::register_backends(&mut backends)?;
         content::register_backends(&mut backends)?;
         secret::register_backends(&mut backends)?;
         user::register_backends(&mut backends)?;
@@ -320,8 +321,8 @@ impl Backends {
 mod tests {
     use super::*;
     use crate::kernel::KernelBuilder;
-    use crate::terminal::TerminalProvider;
     use crate::user::{Credential, UserBackend, UserManager};
+    use crate::workspace::storage::TerminalProvider;
     use caelumora_domain::config::VaultConfig;
     use caelumora_domain::role::{RoleId, Roles};
     use caelumora_domain::user::{User, UserId};

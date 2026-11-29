@@ -13,8 +13,8 @@
 use anyhow::Error;
 use caelumora_api::command::CommandError;
 use caelumora_api::reader::ViewError;
-use caelumora_api::terminal::{TerminalError, WorkspacePath};
-use caelumora_api::workspace::WorkspaceError;
+use caelumora_api::workspace::files::WorkspacePath;
+use caelumora_api::workspace::{TerminalError, WorkspaceError};
 use caelumora_domain::actor::{ActorEvent, ActorId, Rejection};
 use caelumora_domain::agent::{Agent, AgentId, Personality};
 use caelumora_domain::approval::{ApprovalRule, Reach, RuleDecision, ToolMatcher};

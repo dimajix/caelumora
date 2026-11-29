@@ -12,12 +12,14 @@ use async_trait::async_trait;
 use caelumora_api::component::service_of;
 use caelumora_api::component::{ComponentError, ComponentResult, Params};
 use caelumora_api::error::RegisteredTwice;
-use caelumora_api::terminal::{Shell, Terminal, TerminalError, TerminalResult, WorkspacePath};
+use caelumora_api::workspace::files::{Terminal, WorkspacePath};
+use caelumora_api::workspace::shell::Shell;
+use caelumora_api::workspace::{TerminalError, TerminalResult};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_domain::workspace::WorkspaceId;
 use caelumora_kernel::backend::Backends;
-use caelumora_kernel::terminal::{
+use caelumora_kernel::workspace::storage::{
     check_max_file_bytes, check_max_run_secs, default_max_file_bytes, default_max_run_secs,
     CommandKey, TerminalProvider,
 };
@@ -230,13 +232,14 @@ mod tests {
     use super::*;
     use crate::stand_in::{self, StandIn, KEY, MOUNT};
     use bytes::Bytes;
-    use caelumora_api::terminal::{ByteStream, TerminalReader};
+    use caelumora_api::content::ByteStream;
+    use caelumora_api::workspace::files::TerminalReader;
     use caelumora_domain::remote::RemoteAuthConfig;
     use caelumora_domain::secret::SecretResult;
     use caelumora_domain::value::secret_ref::SecretRef;
     use caelumora_domain::workspace::CommandStatus;
     use caelumora_kernel::secret::file::FileSecretBackend;
-    use caelumora_kernel::terminal::DEFAULT_MAX_RUN_SECS;
+    use caelumora_kernel::workspace::storage::DEFAULT_MAX_RUN_SECS;
     use caelumora_security::secret::SecretBackend;
     use caelumora_security::AllowAllPolicy;
     use futures::stream;

@@ -5,7 +5,7 @@
 //! credentials.
 
 use caelumora_api::error::describe_request_error;
-use caelumora_api::terminal::{TerminalError, TerminalResult};
+use caelumora_api::workspace::{TerminalError, TerminalResult};
 use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_security::secret::SecretManager;
 use caelumora_security::SecurityContext;

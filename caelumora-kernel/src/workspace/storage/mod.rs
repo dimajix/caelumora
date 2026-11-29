@@ -21,7 +21,7 @@
 //! Terminal storages of `caelumora-open-terminal` (issue 327) -, from its parameters, which that
 //! factory reads and checks. What a provider outside the kernel has to offer is this module's
 //! public API: a `TerminalProvider` with its `Terminal`, `TerminalReader` and `Shell` - the handles
-//! it hands out, which are the API's (`caelumora_api::terminal`, issue 516) -, the commands of its
+//! it hands out, which are the API's (`caelumora_api::workspace`, issue 516) -, the commands of its
 //! storage kept in `Commands`, and its `max_run_secs` and `max_file_bytes` checked as
 //! `check_max_run_secs` and `check_max_file_bytes` check them.
 
@@ -30,13 +30,14 @@ mod local;
 mod local_shell;
 
 pub use commands::{CommandKey, Commands, Kept};
-pub use local::{write_whole, WriteFailure};
 
 use crate::backend::Backends;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentError, ComponentResult};
 use caelumora_api::error::RegisteredTwice;
-use caelumora_api::terminal::{Shell, Terminal, TerminalResult};
+use caelumora_api::workspace::files::Terminal;
+use caelumora_api::workspace::shell::Shell;
+use caelumora_api::workspace::TerminalResult;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::config::DEFAULT_MAX_FILE_BYTES;
 use caelumora_domain::workspace::WorkspaceId;

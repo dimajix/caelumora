@@ -161,7 +161,8 @@ export interface CommandState {
 
 /**
  * Where the command `result` tells of stands: of a call presented `shell` that answered, the state
- * its tool gave its model; `null` for any other, as `command_state` of `caelumora_api::terminal`.
+ * its tool gave its model; `null` for any other, as `command_state` of
+ * `caelumora_api::workspace::shell`.
  */
 export function commandState(result: ToolResult): CommandState | null {
   if (result.presentation !== 'shell' || (result.status && result.status !== 'ok')) return null;
