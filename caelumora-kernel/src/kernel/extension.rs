@@ -5,9 +5,11 @@
 //! and the kernel is not built where one is bound by none. A writer may commit what a turn staged
 //! of a kind (`Committing`, issue 518), which is handed to it when the turn completes.
 
+use crate::registration::{Origin, Registrations};
 use crate::view::SessionView;
 use anyhow::{bail, Result};
 use caelumora_api::component::Face;
+use caelumora_api::error::RegisteredTwice;
 use caelumora_api::staging::{CommitError, CommitResult, Committing};
 use caelumora_domain::message::MessageId;
 use caelumora_domain::turn::{StagedChange, StagedChanges};
@@ -15,20 +17,28 @@ use caelumora_domain::type_map::{ErasedArc, TypeKey};
 use futures::future;
 use futures::future::BoxFuture;
 use futures::FutureExt;
-use std::any::TypeId;
-use std::collections::HashMap;
 use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
 
 /// What the plugins and the kernel bind to an agent's work, each by the type of what it binds and
 /// as the face it is, once.
-#[derive(Default)]
 pub(super) struct Extensions {
-    bindings: HashMap<TypeId, (Face, Binding)>,
+    bindings: Registrations<TypeKey, (Face, Binding)>,
     /// What commits each kind a turn stages, by the name of the kind: the writer bound as the type
     /// the key names, and how it is handed the changes.
-    committers: HashMap<&'static str, (TypeKey, Committer)>,
+    committers: Registrations<&'static str, (TypeKey, Committer)>,
+}
+
+impl Default for Extensions {
+    fn default() -> Self {
+        Self {
+            bindings: Registrations::new(|key| format!("The extension {}", key.name())),
+            committers: Registrations::new(|kind| {
+                format!("The committer of what is staged as '{kind}'")
+            }),
+        }
+    }
 }
 
 /// How a bound service is made from the session of a work as the work reads it - its views; `None`
@@ -47,39 +57,40 @@ impl fmt::Debug for Extensions {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Extensions")
             .field("bindings", &self.bindings.len())
-            .field("committers", &self.committers.keys().collect::<Vec<_>>())
+            .field("committers", &self.committers.iter().map(|(k, _, _)| k).collect::<Vec<_>>())
             .finish()
     }
 }
 
 impl Extensions {
     /// Binds `T` as `face` to every piece of work by `bind`, given the work's session as the work
-    /// reads it.
+    /// reads it, as `origin`'s.
     ///
     /// # Errors
-    /// If `T` is bound already: what one binds no other replaces.
-    pub(super) fn insert<T, F, Fut>(&mut self, face: Face, bind: F) -> Result<()>
+    /// `RegisteredTwice` if `T` is bound already: what one binds no other replaces.
+    pub(super) fn insert<T, F, Fut>(
+        &mut self,
+        face: Face,
+        origin: Origin,
+        bind: F,
+    ) -> Result<(), RegisteredTwice>
     where
         T: ?Sized + Send + Sync + 'static,
         F: Fn(SessionView) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Option<Arc<T>>> + Send + 'static,
     {
-        let key = TypeKey::of::<T>();
-        if self.bindings.contains_key(&key.id) {
-            bail!("The {face} {} is bound already", key.name());
-        }
         let binding: Binding =
             Arc::new(move |session| bind(session).map(|made| made.map(ErasedArc::of)).boxed());
-        self.bindings.insert(key.id, (face, binding));
-        Ok(())
+        self.bindings.insert(TypeKey::of::<T>(), (face, binding), origin)
     }
 
-    /// Lets the writer `T` commit what a turn stages as `C`: handed it when the turn completes
-    /// (`commit`).
+    /// Lets the writer `T` commit what a turn stages as `C`, as `origin`'s: handed it when the turn
+    /// completes (`commit`).
     ///
     /// # Errors
-    /// If no writer is bound as `T`, or what is staged as `C` is committed already.
-    pub(super) fn commits<C, T>(&mut self) -> Result<()>
+    /// If no writer is bound as `T`; `RegisteredTwice` if what is staged as `C` is committed
+    /// already.
+    pub(super) fn commits<C, T>(&mut self, origin: Origin) -> Result<()>
     where
         C: StagedChange,
         T: ?Sized + Committing<C> + 'static,
@@ -87,9 +98,6 @@ impl Extensions {
         let key = TypeKey::of::<T>();
         if !self.binds(Face::Writer, key) {
             bail!("No writer {} is bound to commit what is staged as '{}'", key.name(), C::KIND);
-        }
-        if self.committers.contains_key(C::KIND) {
-            bail!("What is staged as '{}' is committed already", C::KIND);
         }
         let committer: Committer = Arc::new(|made, staged, after| {
             let Some(writer) = made.get::<T>().cloned() else {
@@ -103,8 +111,7 @@ impl Extensions {
                 }
             }
         });
-        self.committers.insert(C::KIND, (key, committer));
-        Ok(())
+        Ok(self.committers.insert(C::KIND, (key, committer), origin)?)
     }
 
     /// Hands what a turn that ended with message `after` staged as `kind` in `staged` to the
@@ -128,7 +135,7 @@ impl Extensions {
 
     /// Whether the type `key` names is bound as `face`.
     pub(super) fn binds(&self, face: Face, key: TypeKey) -> bool {
-        self.bindings.get(&key.id).is_some_and(|(bound, _)| *bound == face)
+        self.bindings.get(&key).is_some_and(|(bound, _)| *bound == face)
     }
 
     /// What is bound as the type `key` names, as `face`, made from `session` as a work reads it -

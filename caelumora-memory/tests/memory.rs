@@ -43,7 +43,8 @@ async fn world_remembering(text: &str) -> World {
         ..make_message(MessageId::new())
     };
     World::with(&[&MemoryPlugin], &[&AgentsLibrary, &MemoryLibrary], |registry| {
-        register_scripted(registry, "remembering", vec![remember, answer]);
+        register_scripted(registry, "remembering", vec![remember, answer])?;
+        Ok(())
     })
     .await
 }

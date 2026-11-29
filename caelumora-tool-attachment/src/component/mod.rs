@@ -9,6 +9,7 @@ use crate::NAMESPACE;
 use caelumora_agents::prompt::{texts_of, writing_for_the_model};
 use caelumora_agents::tool::{tool_text, Tool, ToolProvider};
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_api::workspace::{WorkspaceReader, WorkspaceWriter};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use std::sync::Arc;
@@ -52,7 +53,10 @@ impl AttachmentsComponent {
 
 /// Registers the component kind `attachments`, which reads and writes the agent's workspace and
 /// writes for the agent's model.
-pub(crate) fn register(registry: &mut LibraryComponents<'_>) {
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
     registry.register_async(
         writing_for_the_model(
             ComponentKind::new(ATTACHMENTS_KIND)
@@ -66,5 +70,5 @@ pub(crate) fn register(registry: &mut LibraryComponents<'_>) {
             facets.insert::<dyn ToolProvider>(Arc::new(AttachmentsComponent::new(&texts)?));
             Ok(facets)
         },
-    );
+    )
 }

@@ -166,7 +166,7 @@ mod tests {
     /// one piece of work is gone for the second.
     #[tokio::test]
     async fn an_agent_s_runtime_acts_with_its_owner_s_roles_as_they_are_at_each_call() {
-        let world = World::with(&[], &[&ScriptedAgents(Script::Hangs)], |_| {}).await;
+        let world = World::with(&[], &[&ScriptedAgents(Script::Hangs)], |_| Ok(())).await;
         let personality = world.personality("plain", None, &[]).await;
         let helper = world.agent("helper", world.alice, &personality).await;
         let session = world.shared_session(&[helper], &[]).await;

@@ -9,6 +9,7 @@ use crate::{components, external, prompt, tool};
 use anyhow::Result;
 use caelumora_api::actor::{agent_factory, Actor};
 use caelumora_api::component::LibraryComponents;
+use caelumora_api::error::RegisteredTwice;
 use caelumora_api::library::{Library, LibraryBuilder};
 use caelumora_domain::agent::PersonalityKind;
 
@@ -17,11 +18,14 @@ use caelumora_domain::agent::PersonalityKind;
 /// that runs elsewhere is reached through (`external`) - its model is the kind `language_model` of
 /// the plugin `caelumora-model`, or one a library brings (issue 520). What `AgentsLibrary`
 /// registers, and a test that builds components without a kernel.
-pub fn register_components(registry: &mut LibraryComponents<'_>) {
-    components::register_all(registry);
-    prompt::register_all(registry);
-    tool::register_all(registry);
-    external::register_all(registry);
+///
+/// # Errors
+/// `RegisteredTwice` if one of them is registered already.
+pub fn register_components(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+    components::register_all(registry)?;
+    prompt::register_all(registry)?;
+    tool::register_all(registry)?;
+    external::register_all(registry)
 }
 
 /// The agents, as a library.
@@ -34,7 +38,7 @@ impl Library for AgentsLibrary {
     }
 
     fn register(&self, library: &mut dyn LibraryBuilder) -> Result<()> {
-        register_components(&mut library.components());
+        register_components(&mut library.components())?;
         library.add_prompts(prompt::NAMESPACE, prompt::PROMPTS)?;
         library.register_agent_kind(
             PersonalityKind::Internal,

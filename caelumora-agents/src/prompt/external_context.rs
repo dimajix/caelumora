@@ -17,6 +17,7 @@ use crate::situation::Situation;
 use async_trait::async_trait;
 use caelumora_api::component::ComponentImpl;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, Placement, PromptAt, PromptPart};
 use caelumora_domain::message::MessageRole;
@@ -73,7 +74,7 @@ fn part(
     }
 }
 
-pub fn register(registry: &mut LibraryComponents<'_>) {
+pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
     registry.register_async(
         ComponentKind::new(EXTERNAL_CONTEXT_KIND)
             .provides::<dyn ContextProvider>()
@@ -88,7 +89,7 @@ pub fn register(registry: &mut LibraryComponents<'_>) {
             }));
             Ok(facets)
         },
-    );
+    )
 }
 
 #[cfg(test)]

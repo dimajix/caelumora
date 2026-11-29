@@ -7,6 +7,7 @@ use crate::library::AgentsLibrary;
 use crate::prompt::PromptProvider;
 use anyhow::Result;
 use caelumora_api::component::{ComponentFacets, ComponentKind};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::actor::{ActorEvent, Envelope};
 use caelumora_domain::agent::testing::make_personality;
@@ -88,12 +89,13 @@ async fn external_channel(
     let (context, agent_id, alice) = alice_and_an_agent(&store, "hermes", personality).await;
 
     let read = Arc::clone(&remote.read);
-    let components = move |registry: &mut ComponentRegistry| {
-        register_remote(registry, "test_remote", remote);
-        register_no_secrets(registry);
-        register_heard(registry);
-        register_first_only(registry);
-        register_marking_command(registry);
+    let components = move |registry: &mut ComponentRegistry| -> Result<(), RegisteredTwice> {
+        register_remote(registry, "test_remote", remote)?;
+        register_no_secrets(registry)?;
+        register_heard(registry)?;
+        register_first_only(registry)?;
+        register_marking_command(registry)?;
+        Ok(())
     };
     // In whose name the remote agent is called, its policy sees (`called_as`).
     let access_policy: Arc<dyn AccessPolicy> = Arc::<CallsRead>::clone(&read);
@@ -131,7 +133,7 @@ async fn external_channel(
 }
 
 /// Registers `HeardCount` as the kind `test_heard`.
-fn register_heard(registry: &mut ComponentRegistry) {
+fn register_heard(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
     registry.register(
         ComponentKind::new("test_heard").provides::<dyn PromptProvider>(),
         |_descriptor, _context| {
@@ -139,7 +141,7 @@ fn register_heard(registry: &mut ComponentRegistry) {
             facets.insert::<dyn PromptProvider>(Arc::new(HeardCount));
             Ok(facets)
         },
-    );
+    )
 }
 
 /// Issue 223: an external agent that starts takes in what it missed from

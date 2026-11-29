@@ -9,6 +9,7 @@ use crate::tool::{
 use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
 use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolVisibility};
@@ -90,7 +91,7 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
     ))
 }
 
-pub fn register(registry: &mut LibraryComponents<'_>) {
+pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
     registry.register_async(
         writing_for_the_model(ComponentKind::new(CALCULATOR_KIND).provides::<dyn ToolProvider>()),
         |_descriptor, context| async move {
@@ -99,7 +100,7 @@ pub fn register(registry: &mut LibraryComponents<'_>) {
             facets.insert::<dyn ToolProvider>(Arc::new(tools(&texts)?));
             Ok(facets)
         },
-    );
+    )
 }
 
 #[cfg(test)]

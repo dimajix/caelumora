@@ -5,12 +5,14 @@
 //! singles (issue 445).
 
 use super::container::Planned;
+use crate::registration::{Origin, Registrations};
 use crate::{command, moderator};
 use caelumora_api::component::{
     async_factory, factory, ComponentContext, ComponentFacets, ComponentFactory, ComponentGraph,
     ComponentKind, ComponentKinds, Face, LibraryComponents, Services,
 };
 use caelumora_api::component::{ComponentError, ComponentResult};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::component::{ComponentBundle, ComponentConfig, ComponentDescriptor};
 use caelumora_domain::scope::Scope;
 use caelumora_domain::type_map::TypeKey;
@@ -22,7 +24,6 @@ use futures::future::BoxFuture;
 use serde::Deserialize;
 use serde_json::Value;
 use std::any::TypeId;
-use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fmt::Debug;
@@ -33,49 +34,7 @@ use std::sync::Arc;
 pub(super) struct Registration {
     /// The kind, as it was declared.
     kind: ComponentKind,
-    /// Who registered it.
-    origin: Origin,
     factory: ComponentFactory,
-}
-
-/// Who registered a kind or declared a single (issue 521): the kernel, a plugin or a library -
-/// which is trusted for its honesty alone (issues 516, 656) -, or a test.
-#[derive(Debug, Clone, Copy)]
-pub(crate) enum Origin {
-    Kernel,
-    Plugin(&'static str),
-    Library(&'static str),
-    #[cfg(any(test, feature = "test-support"))]
-    Test,
-}
-
-impl Origin {
-    fn is_library(self) -> bool {
-        matches!(self, Self::Library(_))
-    }
-}
-
-impl fmt::Display for Origin {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Kernel => f.write_str("the kernel"),
-            Self::Plugin(name) => write!(f, "the plugin {name}"),
-            Self::Library(name) => write!(f, "the library {name}"),
-            #[cfg(any(test, feature = "test-support"))]
-            Self::Test => f.write_str("the test"),
-        }
-    }
-}
-
-/// A facet of which there is exactly one per container, with the kind that
-/// is built if no component of the container provides it - if there is one
-/// that makes sense.
-#[derive(Debug, Clone)]
-struct Single {
-    facet: TypeKey,
-    default_kind: Option<String>,
-    /// Who declared it.
-    origin: Origin,
 }
 
 /// Reserved `kind` that stands for the components of a bundle (`ComponentBundle`, issue 455)
@@ -108,13 +67,12 @@ struct DefaultRef {
 }
 
 pub struct ComponentRegistry {
-    kinds: HashMap<String, Registration>,
-    singles: HashMap<TypeId, Single>,
+    kinds: Registrations<String, Registration>,
+    /// The facets of which there is exactly one per container, each with the kind that is built if
+    /// no component of the container provides it - if there is one that makes sense.
+    singles: Registrations<TypeKey, Option<String>>,
     /// Who registers now (`registering`).
     origin: Origin,
-    /// The first kind registered under a name that was taken, or single declared again (issue
-    /// 521), naming who made each: what keeps the kernel from being built.
-    registered_twice: Option<String>,
     /// The configuration's defaults for singles (`AppConfig::component_defaults`),
     /// by the single they provide.
     defaults: HashMap<TypeId, ComponentDescriptor>,
@@ -127,7 +85,7 @@ impl Debug for ComponentRegistry {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ComponentRegistry")
             .field("kind_count", &self.kinds.len())
-            .field("singles", &self.singles.values().map(|s| s.facet.name()).collect::<Vec<_>>())
+            .field("singles", &self.singles.iter().map(|(f, _, _)| f.name()).collect::<Vec<_>>())
             .finish()
     }
 }
@@ -141,10 +99,9 @@ impl ComponentRegistry {
         secrets: Arc<SecretManager>,
     ) -> Self {
         Self {
-            kinds: HashMap::new(),
-            singles: HashMap::new(),
+            kinds: Registrations::new(|kind| format!("The component kind '{kind}'")),
+            singles: Registrations::new(|facet| format!("The single {}", facet.name())),
             origin: Origin::Kernel,
-            registered_twice: None,
             defaults: HashMap::new(),
             bundles,
             secrets,
@@ -157,20 +114,23 @@ impl ComponentRegistry {
     /// (`caelumora_agents::library::AgentsLibrary`, issue 370), those of other libraries and
     /// plugins theirs. A binary passes it to the `KernelBuilder` as it is; a test may register
     /// kinds of its own, such as a stand-in for the model.
+    ///
+    /// # Errors
+    /// `RegisteredTwice` if two of the kernel's kinds have one name.
     pub fn built_in(
         bundles: Arc<dyn EntityStore<ComponentBundle>>,
         secrets: Arc<SecretManager>,
-    ) -> Self {
+    ) -> Result<Self, RegisteredTwice> {
         let mut registry = Self::new(bundles, secrets);
-        command::register_all(&mut registry);
-        moderator::register_all(&mut registry);
-        registry
+        command::register_all(&mut registry)?;
+        moderator::register_all(&mut registry)?;
+        Ok(registry)
     }
 
     /// The extensions the registered kinds declare they need (`ComponentKind::reads`, `writes`),
     /// each with the name of the kind.
     pub(crate) fn extensions_declared(&self) -> impl Iterator<Item = (&str, Face, TypeKey)> {
-        self.kinds.iter().flat_map(|(name, registration)| {
+        self.kinds.iter().flat_map(|(name, registration, _)| {
             registration
                 .kind
                 .extensions()
@@ -194,45 +154,29 @@ impl ComponentRegistry {
     ) -> anyhow::Result<()> {
         let kernel = self.built_for(asked);
         let of_kernel = |facet: &TypeKey| kernel.iter().any(|c| c.id == facet.id);
-        for (kind, registration) in self.kinds.iter().filter(|(_, r)| r.origin.is_library()) {
+        for (kind, registration, origin) in self.kinds.iter().filter(|(_, _, o)| o.is_library()) {
             if let Some(facet) = registration.kind.provided().iter().find(|f| of_kernel(f)) {
                 anyhow::bail!(
-                    "The component kind '{kind}' of {} provides {}, which the kernel builds in its \
-                     own name",
-                    registration.origin,
+                    "The component kind '{kind}' of {origin} provides {}, which the kernel builds \
+                     in its own name",
                     facet.name()
                 );
             }
             if let Some(service) = registration.kind.used().iter().find(|s| !of_libraries(s)) {
                 anyhow::bail!(
-                    "The component kind '{kind}' of {} uses {}, a service of the kernel",
-                    registration.origin,
+                    "The component kind '{kind}' of {origin} uses {}, a service of the kernel",
                     service.name()
                 );
             }
         }
-        let mut of_library = self.singles.values().filter(|single| single.origin.is_library());
-        if let Some(single) = of_library.find(|single| of_kernel(&single.facet)) {
+        let mut of_library = self.singles.iter().filter(|(_, _, origin)| origin.is_library());
+        if let Some((facet, _, origin)) = of_library.find(|(facet, _, _)| of_kernel(facet)) {
             anyhow::bail!(
-                "{} declares {} a single, which the kernel builds in its own name",
-                single.origin,
-                single.facet.name()
+                "{origin} declares {} a single, which the kernel builds in its own name",
+                facet.name()
             );
         }
         Ok(())
-    }
-
-    /// Refuses a registry in which a kind was registered under a name that was taken, or a single
-    /// declared again (issue 521): what a program is built of does not depend on the order its
-    /// plugins and libraries register in.
-    ///
-    /// # Errors
-    /// Naming the first such kind or single, and who registered or declared it each time.
-    pub(crate) fn registered_once(&self) -> anyhow::Result<()> {
-        match &self.registered_twice {
-            Some(twice) => anyhow::bail!("{twice}"),
-            None => Ok(()),
-        }
     }
 
     /// Makes what is registered from now on `origin`'s, until another is named: the kernel's
@@ -249,7 +193,8 @@ impl ComponentRegistry {
         let mut at = 0;
         while at < facets.len() {
             let facet = facets[at];
-            for registration in self.kinds.values().filter(|r| !r.origin.is_library()) {
+            let not_of_libraries = self.kinds.iter().filter(|(_, _, origin)| !origin.is_library());
+            for (_, registration, _) in not_of_libraries {
                 if registration.kind.provided().iter().any(|p| p.id == facet.id) {
                     for need in registration.kind.needed() {
                         if !facets.iter().any(|f| f.id == need.id) {
@@ -264,24 +209,34 @@ impl ComponentRegistry {
     }
 
     /// Registers `kind` with a factory that builds without waiting.
-    pub fn register<F>(&mut self, kind: ComponentKind, build: F)
+    ///
+    /// # Errors
+    /// `RegisteredTwice` if a kind of its name is registered already: the first is kept.
+    pub fn register<F>(&mut self, kind: ComponentKind, build: F) -> Result<(), RegisteredTwice>
     where
         F: Fn(&ComponentDescriptor, &ComponentContext) -> ComponentResult<ComponentFacets>
             + Send
             + Sync
             + 'static,
     {
-        self.add(kind, factory(build));
+        self.add(kind, factory(build))
     }
 
     /// Registers `kind` with a factory that waits: for a remote system, or
     /// for other components (`ComponentContext::all`, `one`).
-    pub fn register_async<F, Fut>(&mut self, kind: ComponentKind, build: F)
+    ///
+    /// # Errors
+    /// As `register`.
+    pub fn register_async<F, Fut>(
+        &mut self,
+        kind: ComponentKind,
+        build: F,
+    ) -> Result<(), RegisteredTwice>
     where
         F: Fn(ComponentDescriptor, ComponentContext) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = ComponentResult<ComponentFacets>> + Send + 'static,
     {
-        self.add(kind, async_factory(build));
+        self.add(kind, async_factory(build))
     }
 
     /// The kinds a library registers with the registry (issue 516), registered as here. The
@@ -292,52 +247,37 @@ impl ComponentRegistry {
         LibraryComponents::new(Box::new(ForLibrary(self)))
     }
 
-    /// Registers `kind`, unless its name is taken: the first registration is kept then, and the
-    /// kernel is not built (`registered_once`).
-    fn add(&mut self, kind: ComponentKind, factory: ComponentFactory) {
-        match self.kinds.entry(kind.name().to_string()) {
-            Entry::Occupied(first) => {
-                let twice = format!(
-                    "The component kind '{}' is registered by {} and again by {}",
-                    first.key(),
-                    first.get().origin,
-                    self.origin
-                );
-                self.registered_twice.get_or_insert(twice);
-            }
-            Entry::Vacant(place) => {
-                place.insert(Registration { kind, origin: self.origin, factory });
-            }
-        }
+    /// Registers `kind` as the kind of its name, built by `factory`, as `origin`'s.
+    fn add(
+        &mut self,
+        kind: ComponentKind,
+        factory: ComponentFactory,
+    ) -> Result<(), RegisteredTwice> {
+        let name = kind.name().to_string();
+        self.kinds.insert(name, Registration { kind, factory }, self.origin)
     }
 
     /// Makes `T` a facet of which there is exactly one per container, built
     /// from `default_kind` - unless the configuration names another default
     /// (`set_defaults`) - if no component of the container provides it. With
     /// no default, a container that is asked for `T` and provides none fails
-    /// to build it (issue 179: a remote agent has no default). Declared
-    /// again, the first declaration is kept, and the kernel is not built
-    /// (`registered_once`, issue 521).
-    pub fn single<T: ?Sized + 'static>(&mut self, default_kind: Option<&str>) {
-        self.single_of(TypeKey::of::<T>(), default_kind);
+    /// to build it (issue 179: a remote agent has no default).
+    ///
+    /// # Errors
+    /// `RegisteredTwice` if `T` is declared a single already: the first declaration is kept.
+    pub fn single<T: ?Sized + 'static>(
+        &mut self,
+        default_kind: Option<&str>,
+    ) -> Result<(), RegisteredTwice> {
+        self.single_of(TypeKey::of::<T>(), default_kind)
     }
 
-    fn single_of(&mut self, facet: TypeKey, default_kind: Option<&str>) {
-        match self.singles.entry(facet.id) {
-            Entry::Occupied(first) => {
-                let twice = format!(
-                    "{} is declared a single by {} and again by {}",
-                    facet.name(),
-                    first.get().origin,
-                    self.origin
-                );
-                self.registered_twice.get_or_insert(twice);
-            }
-            Entry::Vacant(place) => {
-                let default_kind = default_kind.map(str::to_string);
-                place.insert(Single { facet, default_kind, origin: self.origin });
-            }
-        }
+    fn single_of(
+        &mut self,
+        facet: TypeKey,
+        default_kind: Option<&str>,
+    ) -> Result<(), RegisteredTwice> {
+        self.singles.insert(facet, default_kind.map(str::to_string), self.origin)
     }
 
     /// Takes the configuration's defaults (`AppConfig::component_defaults`): each of its components
@@ -398,11 +338,11 @@ impl ComponentRegistry {
                     node.id, node.kind
                 ))
             })?;
-            let singles: Vec<&Single> = registration
+            let singles: Vec<&TypeKey> = registration
                 .kind
                 .provided()
                 .iter()
-                .filter_map(|f| self.singles.get(&f.id))
+                .filter(|f| self.singles.contains(&f.id))
                 .collect();
             if singles.is_empty() {
                 return Err(ComponentError::InvalidConfig(format!(
@@ -411,12 +351,12 @@ impl ComponentRegistry {
                 )));
             }
             for single in singles {
-                if let Some(other) = defaults.insert(single.facet.id, node.clone()) {
+                if let Some(other) = defaults.insert(single.id, node.clone()) {
                     return Err(ComponentError::InvalidConfig(format!(
                         "component defaults '{}' and '{}' both provide {}",
                         other.id,
                         node.id,
-                        single.facet.name()
+                        single.name()
                     )));
                 }
             }
@@ -457,7 +397,7 @@ impl ComponentRegistry {
 
     /// Whether `facet` is a facet of which there is one (`single`).
     pub(super) fn is_single(&self, facet: TypeId) -> bool {
-        self.singles.contains_key(&facet)
+        self.singles.contains(&facet)
     }
 
     /// The facets `kind` provides; `None` for a kind that is not registered.
@@ -478,7 +418,7 @@ impl ComponentRegistry {
         if let Some(descriptor) = self.defaults.get(&facet) {
             return Some(descriptor.clone());
         }
-        let kind = self.singles.get(&facet)?.default_kind.as_deref()?;
+        let kind = self.singles.get(&facet)?.as_deref()?;
         Some(ComponentDescriptor::new(kind, kind))
     }
 
@@ -560,16 +500,16 @@ impl ComponentRegistry {
                 planned.push(Planned { descriptor, provides, brought_by: brought_by.clone() });
             }
         }
-        for single in self.singles.values() {
+        for (single, _, _) in self.singles.iter() {
             let providers: Vec<&str> = planned
                 .iter()
-                .filter(|p| p.provides.iter().any(|f| f.id == single.facet.id))
+                .filter(|p| p.provides.iter().any(|f| f.id == single.id))
                 .map(|p| p.descriptor.id.as_str())
                 .collect();
             if let [first, second, ..] = providers.as_slice() {
                 return Err(ComponentError::InvalidConfig(format!(
                     "components '{first}' and '{second}' both provide {}, of which there is one",
-                    single.facet.name()
+                    single.name()
                 )));
             }
         }
@@ -839,12 +779,20 @@ impl ComponentRegistry {
 struct ForLibrary<'a>(&'a mut ComponentRegistry);
 
 impl ComponentKinds for ForLibrary<'_> {
-    fn register(&mut self, kind: ComponentKind, factory: ComponentFactory) {
-        self.0.add(kind, factory);
+    fn register(
+        &mut self,
+        kind: ComponentKind,
+        factory: ComponentFactory,
+    ) -> Result<(), RegisteredTwice> {
+        self.0.add(kind, factory)
     }
 
-    fn single_of(&mut self, facet: TypeKey, default_kind: Option<&str>) {
-        self.0.single_of(facet, default_kind);
+    fn single_of(
+        &mut self,
+        facet: TypeKey,
+        default_kind: Option<&str>,
+    ) -> Result<(), RegisteredTwice> {
+        self.0.single_of(facet, default_kind)
     }
 }
 
@@ -854,7 +802,7 @@ impl ComponentKinds for ForLibrary<'_> {
 impl ComponentRegistry {
     /// The names of the kinds registered, for a test that asks something of every one of them.
     pub fn registered_kinds(&self) -> Vec<&str> {
-        let mut kinds: Vec<&str> = self.kinds.keys().map(String::as_str).collect();
+        let mut kinds: Vec<&str> = self.kinds.iter().map(|(kind, _, _)| kind.as_str()).collect();
         kinds.sort_unstable();
         kinds
     }
@@ -935,15 +883,17 @@ mod tests {
 
         let store = store_with(&[("shared-marker", &[("marker", "counter")])]).await;
         let mut registry = ComponentRegistry::new(store, no_secrets());
-        registry.register(
-            ComponentKind::new("counter").provides::<dyn Marker>(),
-            move |_node, _context| {
-                counted.fetch_add(1, Ordering::SeqCst);
-                let mut facets = ComponentFacets::empty();
-                facets.insert::<dyn Marker>(Arc::new(MarkerImpl));
-                Ok(facets)
-            },
-        );
+        registry
+            .register(
+                ComponentKind::new("counter").provides::<dyn Marker>(),
+                move |_node, _context| {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                    let mut facets = ComponentFacets::empty();
+                    facets.insert::<dyn Marker>(Arc::new(MarkerImpl));
+                    Ok(facets)
+                },
+            )
+            .expect("registered once");
         let registry = Arc::new(registry);
         let config = ComponentConfig { component_nodes: vec![reference("ref", "shared-marker")] };
 
@@ -965,9 +915,11 @@ mod tests {
     /// id, resolving references in `store`.
     fn named_registry(store: Arc<dyn EntityStore<ComponentBundle>>) -> Arc<ComponentRegistry> {
         let mut registry = ComponentRegistry::new(store, no_secrets());
-        registry.register(ComponentKind::new("named").provides::<dyn Named>(), |node, _| {
-            Ok(named(&node.id))
-        });
+        registry
+            .register(ComponentKind::new("named").provides::<dyn Named>(), |node, _| {
+                Ok(named(&node.id))
+            })
+            .expect("registered once");
         Arc::new(registry)
     }
 
@@ -1293,15 +1245,17 @@ mod tests {
         }
         let (mut registry, built) = choices();
         let counted = Arc::clone(&built);
-        registry.register(
-            ComponentKind::new("bounded").params::<BoundedParams>().provides::<dyn Choice>(),
-            move |descriptor, _| {
-                counted.fetch_add(1, Ordering::SeqCst);
-                let mut facets = ComponentFacets::empty();
-                facets.insert::<dyn Choice>(Arc::new(Name(descriptor.id.clone())));
-                Ok(facets)
-            },
-        );
+        registry
+            .register(
+                ComponentKind::new("bounded").params::<BoundedParams>().provides::<dyn Choice>(),
+                move |descriptor, _| {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                    let mut facets = ComponentFacets::empty();
+                    facets.insert::<dyn Choice>(Arc::new(Name(descriptor.id.clone())));
+                    Ok(facets)
+                },
+            )
+            .expect("registered once");
         let registry = Arc::new(registry);
         let config = ComponentConfig {
             component_nodes: vec![descriptor("mine", "bounded", json!({ "limit": 0 }))],
@@ -1342,36 +1296,42 @@ mod tests {
         let choice = |id: &str| {
             ComponentFacets::empty().with(Arc::new(Name(id.to_string())) as Arc<dyn Choice>)
         };
-        registry.register(
-            ComponentKind::new("part").provides::<dyn Named>(),
-            move |descriptor, _| {
+        registry
+            .register(ComponentKind::new("part").provides::<dyn Named>(), move |descriptor, _| {
                 counted.fetch_add(1, Ordering::SeqCst);
                 Ok(named(&descriptor.id))
-            },
-        );
-        registry.register(ComponentKind::new("stray").provides::<dyn Other>(), |descriptor, _| {
-            Ok(ComponentFacets::empty()
-                .with(Arc::new(Name(descriptor.id.clone())) as Arc<dyn Other>))
-        });
-        registry.register_async(
-            ComponentKind::new("picky").provides::<dyn Named>().needs::<dyn Choice>(),
-            |descriptor, context| async move {
-                context.one::<dyn Choice>().await?;
-                Ok(named(&descriptor.id))
-            },
-        );
-        registry.register_async(
-            ComponentKind::new("choosing").provides::<dyn Choice>().needs::<dyn Other>(),
-            move |descriptor, context| async move {
-                context.all::<dyn Other>().await?;
+            })
+            .expect("registered once");
+        registry
+            .register(ComponentKind::new("stray").provides::<dyn Other>(), |descriptor, _| {
+                Ok(ComponentFacets::empty()
+                    .with(Arc::new(Name(descriptor.id.clone())) as Arc<dyn Other>))
+            })
+            .expect("registered once");
+        registry
+            .register_async(
+                ComponentKind::new("picky").provides::<dyn Named>().needs::<dyn Choice>(),
+                |descriptor, context| async move {
+                    context.one::<dyn Choice>().await?;
+                    Ok(named(&descriptor.id))
+                },
+            )
+            .expect("registered once");
+        registry
+            .register_async(
+                ComponentKind::new("choosing").provides::<dyn Choice>().needs::<dyn Other>(),
+                move |descriptor, context| async move {
+                    context.all::<dyn Other>().await?;
+                    Ok(choice(&descriptor.id))
+                },
+            )
+            .expect("registered once");
+        registry
+            .register(ComponentKind::new("other").provides::<dyn Choice>(), move |descriptor, _| {
                 Ok(choice(&descriptor.id))
-            },
-        );
-        registry.register(
-            ComponentKind::new("other").provides::<dyn Choice>(),
-            move |descriptor, _| Ok(choice(&descriptor.id)),
-        );
-        registry.single::<dyn Choice>(Some("choosing"));
+            })
+            .expect("registered once");
+        registry.single::<dyn Choice>(Some("choosing")).expect("registered once");
         (Arc::new(registry), built)
     }
 
@@ -1399,9 +1359,11 @@ mod tests {
 
         let store = store_with(&[("shared", &[("tracker", "stray")])]).await;
         let mut through_ref = ComponentRegistry::new(store, no_secrets());
-        through_ref.register(ComponentKind::new("stray").provides::<dyn Other>(), |_, _| {
-            unreachable!("refused before it is built")
-        });
+        through_ref
+            .register(ComponentKind::new("stray").provides::<dyn Other>(), |_, _| {
+                unreachable!("refused before it is built")
+            })
+            .expect("registered once");
         let error = (Arc::new(through_ref))
             .build(
                 &ComponentConfig { component_nodes: vec![reference("tools", "shared")] },
@@ -1692,36 +1654,35 @@ mod tests {
         );
     }
 
-    /// A kind registered under a name that is taken, and a single declared again, keep the first
-    /// and refuse the registry, naming who made both (issue 521).
+    /// A kind registered under a name that is taken, and a single declared again, are refused and
+    /// the first kept, naming who made both (issues 521, 635).
     #[test]
-    fn what_is_registered_again_keeps_the_first_and_refuses_the_registry() {
+    fn what_is_registered_again_is_refused_and_the_first_kept() {
         let (mut registry, _) = choices();
-        registry.registered_once().expect("everything once");
-
         registry.registering(Origin::Plugin("late"));
-        registry.single::<dyn Choice>(None);
+        let refused = registry.single::<dyn Choice>(None).expect_err("declared twice").to_string();
+        assert_eq!(
+            refused, "The single Choice is registered by the kernel and again by the plugin late",
+            "{refused}"
+        );
         assert_eq!(
             registry.kind_of::<dyn Choice>(&config(&[])).as_deref(),
             Some("declared"),
             "the first declaration kept"
         );
-        let refused = registry.registered_once().expect_err("declared twice").to_string();
-        assert_eq!(
-            refused, "Choice is declared a single by the kernel and again by the plugin late",
-            "{refused}"
-        );
 
         let (mut registry, _) = choices();
         registry.registering(Origin::Library("late"));
-        registry.register(ComponentKind::new("part"), |_, _| unreachable!("never registered"));
-        assert!(registry.provides("part").is_some_and(|facets| !facets.is_empty()), "the first");
-        let refused = registry.registered_once().expect_err("registered twice").to_string();
+        let refused = registry
+            .register(ComponentKind::new("part"), |_, _| unreachable!("never registered"))
+            .expect_err("registered twice")
+            .to_string();
         assert_eq!(
             refused,
             "The component kind 'part' is registered by the kernel and again by the library late",
             "{refused}"
         );
+        assert!(registry.provides("part").is_some_and(|facets| !facets.is_empty()), "the first");
     }
 
     /// What a kind that reaches a remote side is configured with: where it reaches it, which only
@@ -1743,15 +1704,20 @@ mod tests {
         let mut registry = ComponentRegistry::new(store_with(&[]).await, secrets);
         let built = Arc::new(AtomicUsize::new(0));
         let counted = Arc::clone(&built);
-        registry.register(
-            ComponentKind::new("reaching").params::<Reaching>().reaches().provides::<dyn Marker>(),
-            move |_, _| {
-                counted.fetch_add(1, Ordering::SeqCst);
-                let mut facets = ComponentFacets::empty();
-                facets.insert::<dyn Marker>(Arc::new(MarkerImpl));
-                Ok(facets)
-            },
-        );
+        registry
+            .register(
+                ComponentKind::new("reaching")
+                    .params::<Reaching>()
+                    .reaches()
+                    .provides::<dyn Marker>(),
+                move |_, _| {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                    let mut facets = ComponentFacets::empty();
+                    facets.insert::<dyn Marker>(Arc::new(MarkerImpl));
+                    Ok(facets)
+                },
+            )
+            .expect("registered once");
         let registry = Arc::new(registry);
         let reaching = |url: &str, secret: &str| {
             let auth = json!({ "type": "bearer", "secret": secret });

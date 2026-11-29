@@ -30,7 +30,7 @@ use crate::agent::AgentError;
 use crate::backend::Backends;
 use crate::channel::ChannelLoop;
 use crate::component::testing::no_secrets;
-use crate::component::{ComponentRegistry, Origin};
+use crate::component::ComponentRegistry;
 use crate::controller::WorkspaceController;
 use crate::error::refusal;
 use crate::kernel::{Kernel, KernelBuilder, ParticipantRuntime};
@@ -43,12 +43,14 @@ use crate::procedure::session::{
 };
 use crate::procedure::{channel, Compensation, Deferred, Key, Locks, Procedure};
 use crate::project::ProjectError;
+use crate::registration::Origin;
 use crate::session::testing::{shared_store, SharedLocks};
 use crate::session::{SessionError, SessionLoop, SessionSpec};
 use crate::view::Viewer;
 use anyhow::{Error, Result};
 use async_trait::async_trait;
 use bytes::Bytes;
+use caelumora_api::error::RegisteredTwice;
 use caelumora_api::library::Library;
 use caelumora_api::terminal::{ByteStream, TerminalReader, WorkspacePath};
 use caelumora_api::transport::{EventSender, TransportResult};
@@ -272,6 +274,10 @@ pub fn attributes_of<'a>(action: &ActionType<'a>) -> Option<&'a SecurityAttribut
     }
 }
 
+/// What registers a test's component kinds with the registry (`TestKernel::components`).
+pub type Registering<'a> =
+    Box<dyn FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice> + 'a>;
+
 /// A kernel of a test, built from its parts by the `KernelBuilder` (issue 375): each part has a
 /// default, and a test names only those it differs in -
 /// `TestKernel { plugins: vec![&Notes], ..Default::default() }`. Its secrets are always the vaults
@@ -291,7 +297,7 @@ pub struct TestKernel<'a> {
     /// Registers the component kinds of the test beside the built-in ones, before the plugins
     /// register theirs; none. After the plugins and the libraries, a model that is not to be asked
     /// is registered where none of them declares one (`with_unasked_language_model`).
-    pub components: Box<dyn FnOnce(&mut ComponentRegistry) + 'a>,
+    pub components: Registering<'a>,
     /// None.
     pub plugins: Vec<&'a dyn Plugin>,
     /// Agents that answer "ok" (`ScriptedAgents`), registered after the plugins, as a program
@@ -310,7 +316,7 @@ impl Default for TestKernel<'_> {
             access_policy: Arc::new(AllowAllPolicy::new()),
             confidentiality: Arc::new(ConfidentialityRules::default()),
             config: AppConfig::default(),
-            components: Box::new(|_| {}),
+            components: Box::new(|_| Ok(())),
             plugins: Vec::new(),
             libraries: vec![&*ANSWERING_OK],
         }
@@ -336,7 +342,7 @@ impl TestKernel<'_> {
             &self.config,
             Backends::with_plugins(&self.plugins),
         )?;
-        builder.registering_as(Origin::Test, |builder| (self.components)(builder.components()));
+        builder.registering_as(Origin::Test, |builder| (self.components)(builder.components()))?;
         for plugin in self.plugins {
             builder.plugin(plugin)?;
         }
@@ -344,8 +350,8 @@ impl TestKernel<'_> {
             builder.library(library)?;
         }
         builder.registering_as(Origin::Test, |builder| {
-            with_unasked_language_model(builder.components());
-        });
+            with_unasked_language_model(builder.components())
+        })?;
         builder.build()
     }
 }
@@ -375,7 +381,7 @@ pub struct World {
 
 impl World {
     pub async fn new() -> Self {
-        Self::with(&[], &[], |_| {}).await
+        Self::with(&[], &[], |_| Ok(())).await
     }
 
     /// The files the storage of content "kept" holds of attachments, of every channel.
@@ -402,7 +408,7 @@ impl World {
     pub async fn with(
         plugins: &[&dyn Plugin],
         libraries: &[&dyn Library],
-        register: impl FnOnce(&mut ComponentRegistry),
+        register: impl FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice>,
     ) -> Self {
         Self::configured(plugins, libraries, register, |_| {}).await
     }
@@ -412,7 +418,7 @@ impl World {
     pub async fn configured(
         plugins: &[&dyn Plugin],
         libraries: &[&dyn Library],
-        register: impl FnOnce(&mut ComponentRegistry),
+        register: impl FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice>,
         configure: impl FnOnce(&mut AppConfig),
     ) -> Self {
         let roles = Roles::new([(
@@ -838,6 +844,7 @@ pub fn test_registry(store: &Persistence) -> ComponentRegistry {
         EntityStores::open(store, &Policies::permitting_all()).unwrap().component_bundles,
         no_secrets(),
     )
+    .expect("the kernel's kinds registered once")
 }
 
 /// `lines`, as `World::asked` records them.

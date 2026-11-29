@@ -14,6 +14,7 @@ use caelumora_api::component::{
     ComponentError, ComponentFacets, ComponentKind, ComponentResult, LibraryComponents, Params,
 };
 use caelumora_api::error::describe_request_error;
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::prompt_catalogue::PromptTexts;
 use caelumora_domain::remote::RemoteEndpoint;
@@ -197,7 +198,10 @@ fn provider(
 }
 
 /// Registers the component kind `openapi_server`, which writes for the agent's model.
-pub(crate) fn register(registry: &mut LibraryComponents<'_>) {
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
     registry.register_async(
         writing_for_the_model(
             ComponentKind::new(OPENAPI_SERVER_KIND)
@@ -213,7 +217,7 @@ pub(crate) fn register(registry: &mut LibraryComponents<'_>) {
             facets.insert::<dyn ToolProvider>(Arc::new(provider));
             Ok(facets)
         },
-    );
+    )
 }
 
 #[cfg(test)]

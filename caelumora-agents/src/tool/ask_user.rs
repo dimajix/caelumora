@@ -15,6 +15,7 @@ use crate::tool::{
 use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::{
     Addressee, Answers, Question, Questions, MAX_CHOICES, MAX_HEADER_CHARS, MAX_QUESTIONS,
@@ -133,7 +134,7 @@ impl Tool for AskUserTool {
     }
 }
 
-pub fn register(registry: &mut LibraryComponents<'_>) {
+pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
     registry.register_async(
         writing_for_the_model(ComponentKind::new(ASK_USER_KIND).provides::<dyn ToolProvider>()),
         |_descriptor, context| async move {
@@ -142,7 +143,7 @@ pub fn register(registry: &mut LibraryComponents<'_>) {
             facets.insert::<dyn ToolProvider>(Arc::new(tools(&texts)?));
             Ok(facets)
         },
-    );
+    )
 }
 
 #[cfg(test)]

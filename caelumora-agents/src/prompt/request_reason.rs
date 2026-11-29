@@ -21,6 +21,7 @@ use crate::situation::Situation;
 use crate::tool::turn_end::SILENCE_TOOL_NAME;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::actor::RequestReason;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::prompt_catalogue::{context, PromptTexts};
@@ -62,7 +63,7 @@ impl PromptProvider for RequestReasonComponent {
     }
 }
 
-pub fn register(registry: &mut LibraryComponents<'_>) {
+pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
     registry.register_async(
         writing_for_the_model(
             ComponentKind::new(REQUEST_REASON_KIND)
@@ -80,7 +81,7 @@ pub fn register(registry: &mut LibraryComponents<'_>) {
             }));
             Ok(facets)
         },
-    );
+    )
 }
 
 #[cfg(test)]

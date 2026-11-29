@@ -21,6 +21,7 @@ use crate::prompt::{
 use crate::situation::Situation;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::actor::{ActorDescription, ActorId};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
@@ -125,7 +126,7 @@ fn one_line(introduction: &Introduction) -> String {
     introduction.as_str().split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-pub fn register(registry: &mut LibraryComponents<'_>) {
+pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
     registry.register_async(
         writing_for_the_model(
             ComponentKind::new(CHANNEL_PARTICIPANTS_KIND)
@@ -140,7 +141,7 @@ pub fn register(registry: &mut LibraryComponents<'_>) {
             facets.insert::<dyn PromptProvider>(Arc::new(provider));
             Ok(facets)
         },
-    );
+    )
 }
 
 #[cfg(test)]

@@ -60,9 +60,9 @@ impl Plugin for ModelPlugin {
             kernel.make_named::<dyn DecisionModelProvider>("decision model", &section.decision)?;
         let confidentiality = Arc::clone(kernel.confidentiality());
         kernel.provide(Arc::new(ModelManager::new(language, image, decision, confidentiality)))?;
-        language_model::register_all(kernel.components());
-        image_model::register_all(kernel.components());
-        decision_model::register_all(kernel.components());
+        language_model::register_all(kernel.components())?;
+        image_model::register_all(kernel.components())?;
+        decision_model::register_all(kernel.components())?;
         Ok(())
     }
 }

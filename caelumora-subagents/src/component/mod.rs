@@ -20,6 +20,7 @@ use caelumora_api::command::CommandProvider;
 use caelumora_api::component::{
     ComponentError, ComponentFacets, ComponentKind, ComponentResult, LibraryComponents, Params,
 };
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::value::name::Name;
 use serde::Deserialize;
@@ -93,7 +94,10 @@ impl SubagentsComponent {
 
 /// Registers the component kind `subagents`, which starts, asks and ends sub-agents through the
 /// plugin's writer, and writes for the agent's model.
-pub(crate) fn register(registry: &mut LibraryComponents<'_>) {
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
     registry.register_async(
         writing_for_the_model(
             ComponentKind::new(SUBAGENTS_KIND)
@@ -114,5 +118,5 @@ pub(crate) fn register(registry: &mut LibraryComponents<'_>) {
             facets.insert::<dyn CommandProvider<dyn AgentCommand>>(Arc::new(commands));
             Ok(facets)
         },
-    );
+    )
 }

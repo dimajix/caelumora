@@ -20,6 +20,7 @@ use crate::prompt::{
 use crate::situation::Situation;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::value::name::Name;
@@ -107,7 +108,7 @@ fn render(prompts: &PromptTexts, places: &[PlaceTold<'_>]) -> Result<String, Pro
     prompts.render(TEXT, context! { places })
 }
 
-pub fn register(registry: &mut LibraryComponents<'_>) {
+pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
     registry.register_async(
         writing_for_the_model(
             ComponentKind::new(CHANNEL_BRIEFING_KIND)
@@ -122,7 +123,7 @@ pub fn register(registry: &mut LibraryComponents<'_>) {
             facets.insert::<dyn PromptProvider>(Arc::new(provider));
             Ok(facets)
         },
-    );
+    )
 }
 
 #[cfg(test)]

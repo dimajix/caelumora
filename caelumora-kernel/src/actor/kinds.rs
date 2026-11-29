@@ -8,13 +8,13 @@
 use crate::channel::ChannelError;
 use crate::controller::{AgentController, PersonalityController};
 use crate::kernel::{AgentRuntime, ParticipantRuntime};
-use anyhow::{anyhow, bail, Result};
+use crate::registration::{Origin, Registrations};
+use anyhow::{anyhow, Result};
 use caelumora_api::actor::{Actor, AgentFactory};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::PersonalityKind;
 use caelumora_domain::type_map::TypeKey;
-use std::collections::hash_map::Entry;
-use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
 
@@ -27,37 +27,40 @@ struct Registration {
 /// The kinds of agent a program runs, by the kind of their personality: what
 /// the `KernelBuilder` is given them by, and what the channel builds an
 /// agent's actor with.
-#[derive(Default)]
 pub struct AgentKinds {
-    kinds: HashMap<PersonalityKind, Registration>,
+    kinds: Registrations<PersonalityKind, Registration>,
+}
+
+/// None registered.
+impl Default for AgentKinds {
+    fn default() -> Self {
+        Self { kinds: Registrations::new(|kind| format!("The kind of agent {kind:?}")) }
+    }
 }
 
 impl fmt::Debug for AgentKinds {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("AgentKinds").field("kinds", &self.kinds.keys().collect::<Vec<_>>()).finish()
+        let kinds: Vec<_> = self.kinds.iter().map(|(kind, _, _)| kind).collect();
+        f.debug_struct("AgentKinds").field("kinds", &kinds).finish()
     }
 }
 
 impl AgentKinds {
-    /// Registers the agents of personalities of `kind`: their actor is built
+    /// Registers the agents of personalities of `kind`, as `origin`'s: their actor is built
     /// by `factory` from the agent's runtime (issue 516), their components are asked for `facets`
     /// (issue 337).
     ///
     /// # Errors
-    /// If `kind` is registered already: the first registration is kept (issue 521).
-    pub fn register(
+    /// `RegisteredTwice` if `kind` is registered already: the first registration is kept (issue
+    /// 521).
+    pub(crate) fn register(
         &mut self,
         kind: PersonalityKind,
         facets: &'static [TypeKey],
         factory: AgentFactory,
-    ) -> Result<()> {
-        match self.kinds.entry(kind) {
-            Entry::Occupied(_) => bail!("The kind of agent {kind:?} is registered already"),
-            Entry::Vacant(place) => {
-                place.insert(Registration { facets, factory });
-                Ok(())
-            }
-        }
+        origin: Origin,
+    ) -> Result<(), RegisteredTwice> {
+        self.kinds.insert(kind, Registration { facets, factory }, origin)
     }
 
     /// The facets the components of an agent of `kind` are asked for;
@@ -240,14 +243,21 @@ mod tests {
         let mut kinds = AgentKinds::default();
         assert!(kinds.facets(PersonalityKind::Internal).is_none(), "none unless registered");
         let failing = |why: &'static str| agent_factory(move |_| async move { Err(anyhow!(why)) });
-        kinds.register(PersonalityKind::Internal, &[], failing("built as internal")).unwrap();
-        kinds.register(PersonalityKind::External, &[], failing("built as external")).unwrap();
+        let agents = Origin::Library("agents");
+        kinds
+            .register(PersonalityKind::Internal, &[], failing("built as internal"), agents)
+            .unwrap();
+        kinds
+            .register(PersonalityKind::External, &[], failing("built as external"), agents)
+            .unwrap();
+        let again = failing("built as registered again");
         let refused = kinds
-            .register(PersonalityKind::External, &[], failing("built as registered again"))
+            .register(PersonalityKind::External, &[], again, Origin::Library("again"))
             .expect_err("registered already");
         assert_eq!(
             refused.to_string(),
-            "The kind of agent External is registered already",
+            "The kind of agent External is registered by the library agents and again by the \
+             library again",
             "{refused:#}"
         );
 
@@ -274,7 +284,7 @@ mod tests {
         let helping = agent_factory(|runtime| async move {
             Ok(Box::new(Helping(runtime.actor_id())) as Box<dyn Actor>)
         });
-        kinds.register(PersonalityKind::Internal, &[], helping).unwrap();
+        kinds.register(PersonalityKind::Internal, &[], helping, Origin::Test).unwrap();
         let help = |policy| {
             let help = ComponentImpl {
                 id: "help".to_string(),

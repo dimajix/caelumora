@@ -12,6 +12,7 @@ use crate::command::ChannelCommand;
 use crate::component::ComponentRegistry;
 use caelumora_api::command::CommandProvider;
 use caelumora_api::component::{ComponentFacets, ComponentKind};
+use caelumora_api::error::RegisteredTwice;
 use std::sync::Arc;
 
 /// Component kind of the command group `workspace`: what it gives a person, a shell.
@@ -23,7 +24,10 @@ fn commands() -> Vec<Arc<dyn ChannelCommand>> {
 }
 
 /// Registers the kind `shell` with `registry`.
-pub(super) fn register(registry: &mut ComponentRegistry) {
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub(super) fn register(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
     registry.register(
         ComponentKind::new(SHELL_KIND).provides::<dyn CommandProvider<dyn ChannelCommand>>(),
         |_descriptor, _context| {
@@ -31,5 +35,5 @@ pub(super) fn register(registry: &mut ComponentRegistry) {
             facets.insert::<dyn CommandProvider<dyn ChannelCommand>>(Arc::new(commands()));
             Ok(facets)
         },
-    );
+    )
 }

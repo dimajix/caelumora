@@ -5,9 +5,14 @@ mod web_fetch;
 mod web_search;
 
 use caelumora_api::component::LibraryComponents;
+use caelumora_api::error::RegisteredTwice;
 
 /// Registers the component kinds.
-pub(crate) fn register(registry: &mut LibraryComponents<'_>) {
-    web_fetch::register(registry);
-    web_search::register(registry);
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+    web_fetch::register(registry)?;
+    web_search::register(registry)?;
+    Ok(())
 }

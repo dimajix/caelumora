@@ -7,6 +7,7 @@
 
 use crate::manager::ModelManager;
 use caelumora_api::component::{ComponentFacets, ComponentKind, Params};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_api::image::ImageModelClient;
 use caelumora_kernel::component::ComponentRegistry;
 use caelumora_kernel::kernel::Acting;
@@ -27,7 +28,10 @@ struct ImageModelParams {
 impl Params for ImageModelParams {}
 
 /// Registers the kind `image_model` with `registry`, which provides an `ImageModelClient`.
-pub(crate) fn register_all(registry: &mut ComponentRegistry) {
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub(crate) fn register_all(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
     registry.register(
         ComponentKind::new(IMAGE_MODEL_KIND)
             .params::<ImageModelParams>()
@@ -44,7 +48,7 @@ pub(crate) fn register_all(registry: &mut ComponentRegistry) {
             facets.insert::<dyn ImageModelClient>(Arc::new(client));
             Ok(facets)
         },
-    );
+    )
 }
 
 #[cfg(test)]

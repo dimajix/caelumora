@@ -25,7 +25,7 @@ impl LibraryBuilder for ForLibrary<'_> {
         facets: &'static [TypeKey],
         factory: AgentFactory,
     ) -> Result<()> {
-        self.0.agent_kinds().register(kind, facets, factory)
+        Ok(self.0.register_agent_kind(kind, facets, factory)?)
     }
 
     fn add_prompts(&mut self, namespace: &str, yaml: &str) -> Result<(), PromptError> {
@@ -33,10 +33,10 @@ impl LibraryBuilder for ForLibrary<'_> {
     }
 
     fn section(&mut self, name: &str) -> Result<Option<Value>> {
-        self.0.library_section(name)
+        Ok(self.0.library_section(name)?)
     }
 
     fn provide_erased(&mut self, service: ErasedArc) -> Result<()> {
-        self.0.provide_of_library(service)
+        Ok(self.0.offer(service)?)
     }
 }

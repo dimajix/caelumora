@@ -217,8 +217,10 @@ async fn what_an_agent_notes_is_committed_with_its_turn_and_read_on_the_channels
 #[tokio::test]
 async fn an_agent_that_no_longer_takes_part_takes_its_notes_off_the_board() {
     let world =
-        World::with(&[&NotesPlugin], &[&ScriptedAgents(Script::Answers("ok".to_string()))], |_| {})
-            .await;
+        World::with(&[&NotesPlugin], &[&ScriptedAgents(Script::Answers("ok".to_string()))], |_| {
+            Ok(())
+        })
+        .await;
     let plain = world.personality("plain", Some(world.alice), &[]).await;
     let leaver = world.agent("leaver", world.alice, &plain).await;
     let rester = world.agent("rester", world.alice, &plain).await;
@@ -270,7 +272,7 @@ async fn an_agent_that_no_longer_takes_part_takes_its_notes_off_the_board() {
 /// does not exist, so that nothing can be probed.
 #[tokio::test]
 async fn a_board_read_entry_by_entry_holds_what_was_released_and_else_answers_as_absent() {
-    let world = World::with(&[&NotesPlugin], &[&AgentsLibrary], |_| {}).await;
+    let world = World::with(&[&NotesPlugin], &[&AgentsLibrary], |_| Ok(())).await;
     let global = world.personality("global", None, &[]).await;
     let helper = world.agent("helper", world.alice, &global).await;
     let session = world.shared_session(&[helper], &[]).await;
@@ -321,7 +323,7 @@ async fn released(world: &World, agent: AgentId, channel: ChannelId, text: &str)
 /// participant.
 #[tokio::test]
 async fn an_agents_private_notes_are_read_from_every_channel_of_the_session_by_its_owner() {
-    let world = World::with(&[&NotesPlugin], &[&AgentsLibrary], |_| {}).await;
+    let world = World::with(&[&NotesPlugin], &[&AgentsLibrary], |_| Ok(())).await;
     let global = world.personality("global", None, &[]).await;
     let helper = world.agent("helper", world.alice, &global).await;
     let session = world.shared_session(&[helper], &[]).await;
@@ -373,7 +375,7 @@ async fn an_agents_private_notes_are_read_from_every_channel_of_the_session_by_i
 /// channel it reads from, with the numbers given (`NotesReader`).
 #[tokio::test]
 async fn an_agent_reads_its_own_notes_and_its_private_notes_of_other_channels_through_itself() {
-    let world = World::with(&[&NotesPlugin], &[&AgentsLibrary], |_| {}).await;
+    let world = World::with(&[&NotesPlugin], &[&AgentsLibrary], |_| Ok(())).await;
     let global = world.personality("global", None, &[]).await;
     let helper = world.agent("helper", world.alice, &global).await;
     let session = world.shared_session(&[helper], &[]).await;
@@ -478,7 +480,7 @@ async fn a_change_of_notes_not_the_turns_to_make_is_refused_as_it_is_committed()
 /// when its session is purged (`KeptBehind`).
 #[tokio::test]
 async fn notes_go_with_their_agent_and_with_their_channel_when_purged() {
-    let world = World::with(&[&NotesPlugin], &[&AgentsLibrary], |_| {}).await;
+    let world = World::with(&[&NotesPlugin], &[&AgentsLibrary], |_| Ok(())).await;
     let global = world.personality("global", None, &[]).await;
     let helper = world.agent("helper", world.alice, &global).await;
     let other = world.agent("other", world.alice, &global).await;
@@ -511,7 +513,8 @@ async fn notes_go_with_their_agent_and_with_their_channel_when_purged() {
 async fn channel_notes_shows_what_the_agents_noted_by_their_authors() {
     // Agents that run, so that they take part.
     let answering = ScriptedAgents(Script::Answers("ok".to_string()));
-    let world = World::configured(&[&NotesPlugin], &[&answering], |_| {}, with_agent_notes).await;
+    let world =
+        World::configured(&[&NotesPlugin], &[&answering], |_| Ok(()), with_agent_notes).await;
     let plain = world.personality("plain", Some(world.alice), &[]).await;
     let helper = world.agent("helper", world.alice, &plain).await;
     let scout = world.agent("scout", world.alice, &plain).await;
@@ -553,7 +556,8 @@ async fn channel_notes_shows_what_the_agents_noted_by_their_authors() {
 #[tokio::test]
 async fn channel_notes_asks_what_reading_the_channel_asks() {
     let answering = ScriptedAgents(Script::Answers("ok".to_string()));
-    let world = World::configured(&[&NotesPlugin], &[&answering], |_| {}, with_agent_notes).await;
+    let world =
+        World::configured(&[&NotesPlugin], &[&answering], |_| Ok(()), with_agent_notes).await;
     let hers = world.personality("hers", Some(world.alice), &[]).await;
     let helper = world.agent("helper", world.alice, &hers).await;
     let session = world.shared_session(&[helper], &[]).await;
@@ -605,7 +609,8 @@ async fn channel_notes_asks_what_reading_the_channel_asks() {
 #[tokio::test]
 async fn an_agents_private_notes_are_shown_by_command_to_its_owner_alone() {
     let world = World::with(&[&NotesPlugin], &[&AgentsLibrary, &NotesLibrary], |registry| {
-        register_scripted(registry, "silent", vec![Message::new(Classification::PUBLIC)]);
+        register_scripted(registry, "silent", vec![Message::new(Classification::PUBLIC)])?;
+        Ok(())
     })
     .await;
     let noting = personality_with(&world, "noting", "silent", &[PRIVATE_NOTES_KIND]).await;
@@ -694,7 +699,7 @@ impl AgentCommand for Noting {
 #[tokio::test]
 async fn what_a_turn_given_up_noted_is_not_committed() {
     let world = World::with(&[&NotesPlugin], &[&AgentsLibrary, &NotesLibrary], |registry| {
-        register_scripted(registry, "silent", vec![Message::new(Classification::PUBLIC)]);
+        register_scripted(registry, "silent", vec![Message::new(Classification::PUBLIC)])?;
         registry.register(
             ComponentKind::new("test_noting").provides::<dyn CommandProvider<dyn AgentCommand>>(),
             |_descriptor, _context| {
@@ -710,7 +715,8 @@ async fn what_a_turn_given_up_noted_is_not_committed() {
                 facets.insert::<dyn CommandProvider<dyn AgentCommand>>(Arc::new(commands));
                 Ok(facets)
             },
-        );
+        )?;
+        Ok(())
     })
     .await;
     let jotting = personality_with(&world, "jotting", "silent", &["test_noting"]).await;
@@ -742,7 +748,7 @@ async fn what_a_turn_given_up_noted_is_not_committed() {
 /// not reach them there.
 #[tokio::test]
 async fn an_agent_knows_its_private_notes_of_a_channel_its_owner_may_not_read() {
-    let world = World::with(&[&NotesPlugin], &[&AgentsLibrary], |_| {}).await;
+    let world = World::with(&[&NotesPlugin], &[&AgentsLibrary], |_| Ok(())).await;
     let global = world.personality("global", None, &[]).await;
     let helper = world.agent("helper", world.bob, &global).await;
     let session = world.shared_session(&[helper], &[]).await;

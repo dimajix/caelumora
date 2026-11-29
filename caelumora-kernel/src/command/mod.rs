@@ -36,6 +36,7 @@ use caelumora_api::command::{
     check_arguments, Command, CommandError, CommandProvider, CommandResult, CommandSet,
 };
 use caelumora_api::component::{ComponentImpl, ComponentResult};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_api::reader::ViewError;
 use caelumora_domain::actor::SpanId;
 use caelumora_domain::channel::ThreadId;
@@ -409,12 +410,16 @@ pub(crate) fn names(names: &[String]) -> String {
 }
 
 /// Registers the command kinds with `registry`.
-pub fn register_all(registry: &mut ComponentRegistry) {
-    agent::register(registry);
-    channel::register(registry);
-    help::register(registry);
-    participant::register(registry);
-    workspace::register(registry);
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub fn register_all(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
+    agent::register(registry)?;
+    channel::register(registry)?;
+    help::register(registry)?;
+    participant::register(registry)?;
+    workspace::register(registry)?;
+    Ok(())
 }
 
 #[cfg(test)]

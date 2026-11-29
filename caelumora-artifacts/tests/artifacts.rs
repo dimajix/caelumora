@@ -89,7 +89,7 @@ use tower::ServiceExt;
 
 /// The world with artifacts.
 async fn world() -> World {
-    World::with(&[&ArtifactsPlugin], &[&AgentsLibrary, &ArtifactsLibrary], |_| {}).await
+    World::with(&[&ArtifactsPlugin], &[&AgentsLibrary, &ArtifactsLibrary], |_| Ok(())).await
 }
 
 /// The one owner of artifacts of `world`.
@@ -294,7 +294,7 @@ async fn the_tool_is_not_offered_without_a_storage_of_content() {
     let world = World::configured(
         &[&ArtifactsPlugin],
         &[&AgentsLibrary, &ArtifactsLibrary],
-        |_| {},
+        |_| Ok(()),
         |config| {
             config.content = Default::default();
         },

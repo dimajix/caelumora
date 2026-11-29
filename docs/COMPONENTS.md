@@ -24,13 +24,12 @@ turn is in [AGENT-TURN.md](AGENT-TURN.md).
     before the plugins (`TestKernel::components`). The registry keeps who registered each kind and
     declared each single, so that a library's are known as such (issue 516). A kind is registered
     under its name once, and a single declared once: one registered or declared again - by a
-    plugin, a library, the kernel or a test alike - keeps the kernel from being built, naming
-    whoever made both (issue 521), so that what a program is built of does not depend on the order
-    its parts register in. A test's kernel registers a model that is not to be asked after its
-    plugins and libraries, where none of them declares one. A test that builds components without
-    a kernel starts from `caelumora_kernel::testing::test_registry`, or the agents'
-    `caelumora_agents::testing::test_registry`, with a model that is not to be asked as the
-    default.
+    plugin, a library, the kernel or a test alike - is refused at once and the first kept, as
+    everything registered is (see [PLUGINS.md](PLUGINS.md#what-a-plugin-is)). A test's kernel
+    registers a model that is not to be asked after its plugins and libraries, where none of them
+    declares one. A test that builds components without a kernel starts from
+    `caelumora_kernel::testing::test_registry`, or the agents'
+    `caelumora_agents::testing::test_registry`, with a model that is not to be asked as the default.
 *   **`ComponentContainer`** holds the components of a `ComponentConfig` the registry built for an
     owner (`ComponentRegistry::build`) - an agent, an external agent, a channel, a session's
     commands - and hands out the facets that owner declared it asks for, and no other

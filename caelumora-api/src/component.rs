@@ -6,7 +6,7 @@
 //! registered, a configuration is planned and a graph is built is the kernel's
 //! (`caelumora_kernel::component`).
 
-use crate::error::describe_chain;
+use crate::error::{describe_chain, RegisteredTwice};
 use async_trait::async_trait;
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor, ComponentFailPolicy};
 use caelumora_domain::prompt_catalogue::PromptError;
@@ -453,11 +453,25 @@ where
 /// the kernel.
 pub trait ComponentKinds {
     /// Registers `kind`, built by `factory`.
-    fn register(&mut self, kind: ComponentKind, factory: ComponentFactory);
+    ///
+    /// # Errors
+    /// `RegisteredTwice` if a kind of its name is registered already: the first is kept.
+    fn register(
+        &mut self,
+        kind: ComponentKind,
+        factory: ComponentFactory,
+    ) -> Result<(), RegisteredTwice>;
 
     /// Makes `facet` one of which there is exactly one per container, built from `default_kind`
     /// where no component provides it, as a library declares it.
-    fn single_of(&mut self, facet: TypeKey, default_kind: Option<&str>);
+    ///
+    /// # Errors
+    /// `RegisteredTwice` if `facet` is declared a single already: the first declaration is kept.
+    fn single_of(
+        &mut self,
+        facet: TypeKey,
+        default_kind: Option<&str>,
+    ) -> Result<(), RegisteredTwice>;
 }
 
 /// The component kinds a library registers (issue 516), typed over the kernel's registration
@@ -473,28 +487,44 @@ impl<'a> LibraryComponents<'a> {
     }
 
     /// Registers `kind`, a library's, with a factory that builds without waiting.
-    pub fn register<F>(&mut self, kind: ComponentKind, build: F)
+    ///
+    /// # Errors
+    /// As `ComponentKinds::register`.
+    pub fn register<F>(&mut self, kind: ComponentKind, build: F) -> Result<(), RegisteredTwice>
     where
         F: Fn(&ComponentDescriptor, &ComponentContext) -> ComponentResult<ComponentFacets>
             + Send
             + Sync
             + 'static,
     {
-        self.kinds.register(kind, factory(build));
+        self.kinds.register(kind, factory(build))
     }
 
     /// Registers `kind`, a library's, with a factory that waits.
-    pub fn register_async<F, Fut>(&mut self, kind: ComponentKind, build: F)
+    ///
+    /// # Errors
+    /// As `ComponentKinds::register`.
+    pub fn register_async<F, Fut>(
+        &mut self,
+        kind: ComponentKind,
+        build: F,
+    ) -> Result<(), RegisteredTwice>
     where
         F: Fn(ComponentDescriptor, ComponentContext) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = ComponentResult<ComponentFacets>> + Send + 'static,
     {
-        self.kinds.register(kind, async_factory(build));
+        self.kinds.register(kind, async_factory(build))
     }
 
     /// Makes `T` a facet of which there is exactly one per container, declared by a library.
-    pub fn single<T: ?Sized + 'static>(&mut self, default_kind: Option<&str>) {
-        self.kinds.single_of(TypeKey::of::<T>(), default_kind);
+    ///
+    /// # Errors
+    /// As `ComponentKinds::single_of`.
+    pub fn single<T: ?Sized + 'static>(
+        &mut self,
+        default_kind: Option<&str>,
+    ) -> Result<(), RegisteredTwice> {
+        self.kinds.single_of(TypeKey::of::<T>(), default_kind)
     }
 }
 

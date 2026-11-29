@@ -15,7 +15,7 @@ impl Library for McpToolLibrary {
     }
 
     fn register(&self, library: &mut dyn LibraryBuilder) -> Result<()> {
-        component::register(&mut library.components());
+        component::register(&mut library.components())?;
         Ok(())
     }
 }

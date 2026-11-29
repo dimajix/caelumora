@@ -28,6 +28,7 @@ use caelumora_api::component::LibraryComponents;
 use caelumora_api::component::{ComponentImpl, ComponentResult};
 use caelumora_api::error::AttachmentError;
 use caelumora_api::error::ContentError;
+use caelumora_api::error::RegisteredTwice;
 use caelumora_api::error::StorageGone;
 use caelumora_api::model::ModelError;
 use caelumora_api::reader::ViewError;
@@ -1154,12 +1155,16 @@ impl ToolExecutor {
 }
 
 /// Registers the tool kinds with `registry`.
-pub fn register_all(registry: &mut LibraryComponents<'_>) {
-    ask_user::register(registry);
-    calculator::register(registry);
-    echo::register(registry);
-    sleep::register(registry);
-    turn_end::register(registry);
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub fn register_all(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+    ask_user::register(registry)?;
+    calculator::register(registry)?;
+    echo::register(registry)?;
+    sleep::register(registry)?;
+    turn_end::register(registry)?;
+    Ok(())
 }
 
 #[cfg(test)]

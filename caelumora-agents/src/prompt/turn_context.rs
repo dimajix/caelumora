@@ -9,6 +9,7 @@ use crate::situation::Situation;
 use async_trait::async_trait;
 use caelumora_api::component::ComponentImpl;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, Placement, PromptAt, PromptPart};
@@ -126,7 +127,7 @@ fn joined(parts: Vec<(String, Option<Classification>)>) -> (String, Option<Class
     (texts.join("\n\n"), classification)
 }
 
-pub fn register(registry: &mut LibraryComponents<'_>) {
+pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
     registry.register_async(
         ComponentKind::new(TURN_CONTEXT_KIND)
             .provides::<dyn ContextProvider>()
@@ -143,7 +144,7 @@ pub fn register(registry: &mut LibraryComponents<'_>) {
                 .insert::<dyn ContextProvider>(Arc::new(TurnContextProvider { prompt_providers }));
             Ok(facets)
         },
-    );
+    )
 }
 
 #[cfg(test)]

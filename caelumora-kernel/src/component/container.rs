@@ -362,22 +362,26 @@ mod tests {
                 .component_bundles,
             no_secrets(),
         );
-        registry.register_async(
-            ComponentKind::new("chicken").provides::<dyn Named>().needs::<dyn Other>(),
-            |descriptor, context| async move {
-                context.all::<dyn Other>().await?;
-                Ok(named(&descriptor.id))
-            },
-        );
-        registry.register_async(
-            ComponentKind::new("egg").provides::<dyn Other>().needs::<dyn Named>(),
-            |descriptor, context| async move {
-                context.all::<dyn Named>().await?;
-                let mut facets = ComponentFacets::empty();
-                facets.insert::<dyn Other>(Arc::new(Name(descriptor.id.clone())));
-                Ok(facets)
-            },
-        );
+        registry
+            .register_async(
+                ComponentKind::new("chicken").provides::<dyn Named>().needs::<dyn Other>(),
+                |descriptor, context| async move {
+                    context.all::<dyn Other>().await?;
+                    Ok(named(&descriptor.id))
+                },
+            )
+            .expect("registered once");
+        registry
+            .register_async(
+                ComponentKind::new("egg").provides::<dyn Other>().needs::<dyn Named>(),
+                |descriptor, context| async move {
+                    context.all::<dyn Named>().await?;
+                    let mut facets = ComponentFacets::empty();
+                    facets.insert::<dyn Other>(Arc::new(Name(descriptor.id.clone())));
+                    Ok(facets)
+                },
+            )
+            .expect("registered once");
         let registry = Arc::new(registry);
 
         let error = registry
@@ -404,9 +408,11 @@ mod tests {
                 .component_bundles,
             no_secrets(),
         );
-        registry.register(ComponentKind::new("liar").provides::<dyn Named>(), |_, _| {
-            Ok(ComponentFacets::empty())
-        });
+        registry
+            .register(ComponentKind::new("liar").provides::<dyn Named>(), |_, _| {
+                Ok(ComponentFacets::empty())
+            })
+            .expect("registered once");
         let registry = Arc::new(registry);
 
         let error = registry
@@ -511,19 +517,21 @@ mod tests {
         );
         let built = Arc::new(AtomicUsize::new(0));
         let counted = Arc::clone(&built);
-        registry.register(
-            ComponentKind::new("pair").provides::<dyn Choice>().provides::<dyn Other>(),
-            move |descriptor, _| {
-                counted.fetch_add(1, Ordering::SeqCst);
-                let name = Arc::new(Name(descriptor.id.clone()));
-                let mut facets = ComponentFacets::empty();
-                facets.insert::<dyn Choice>(Arc::<Name>::clone(&name));
-                facets.insert::<dyn Other>(name);
-                Ok(facets)
-            },
-        );
-        registry.single::<dyn Choice>(Some("pair"));
-        registry.single::<dyn Other>(Some("pair"));
+        registry
+            .register(
+                ComponentKind::new("pair").provides::<dyn Choice>().provides::<dyn Other>(),
+                move |descriptor, _| {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                    let name = Arc::new(Name(descriptor.id.clone()));
+                    let mut facets = ComponentFacets::empty();
+                    facets.insert::<dyn Choice>(Arc::<Name>::clone(&name));
+                    facets.insert::<dyn Other>(name);
+                    Ok(facets)
+                },
+            )
+            .expect("registered once");
+        registry.single::<dyn Choice>(Some("pair")).expect("registered once");
+        registry.single::<dyn Other>(Some("pair")).expect("registered once");
         let registry = Arc::new(registry);
         let asked = &[TypeKey::of::<dyn Choice>(), TypeKey::of::<dyn Other>()];
 
@@ -549,7 +557,7 @@ mod tests {
     #[tokio::test]
     async fn a_single_without_a_usable_default_fails_where_it_is_asked_for() {
         let (mut registry, _) = choices();
-        registry.single::<dyn Named>(None);
+        registry.single::<dyn Named>(None).expect("registered once");
         let registry = Arc::new(registry);
         let built = registry
             .build(&config(&[]), ASKED, &test_context())
@@ -566,7 +574,7 @@ mod tests {
         assert_eq!(provided.one::<dyn Named>().await.expect("the container's own").id, "a");
 
         let (mut registry, _) = choices();
-        registry.single::<dyn Named>(Some("missing"));
+        registry.single::<dyn Named>(Some("missing")).expect("registered once");
         let registry = Arc::new(registry);
         let built = registry.build(&config(&[]), ASKED, &test_context()).await.unwrap();
         let message = built

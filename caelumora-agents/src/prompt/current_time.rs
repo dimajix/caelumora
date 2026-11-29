@@ -20,6 +20,7 @@ use crate::prompt::{
 use crate::situation::Situation;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::prompt_catalogue::{context, PromptTexts};
 use chrono::{DateTime, Utc};
@@ -63,7 +64,7 @@ impl PromptProvider for CurrentTimeComponent {
     }
 }
 
-pub fn register(registry: &mut LibraryComponents<'_>) {
+pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
     registry.register_async(
         writing_for_the_model(
             ComponentKind::new(CURRENT_TIME_KIND)
@@ -79,7 +80,7 @@ pub fn register(registry: &mut LibraryComponents<'_>) {
                 .insert::<dyn PromptProvider>(Arc::new(CurrentTimeComponent::new(position, texts)));
             Ok(facets)
         },
-    );
+    )
 }
 
 #[cfg(test)]

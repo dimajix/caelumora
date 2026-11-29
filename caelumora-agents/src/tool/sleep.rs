@@ -14,6 +14,7 @@ use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentError, ComponentResult, Params};
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
 use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolVisibility};
@@ -142,7 +143,7 @@ impl Tool for SleepTool {
     }
 }
 
-pub fn register(registry: &mut LibraryComponents<'_>) {
+pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
     registry.register_async(
         writing_for_the_model(
             ComponentKind::new(SLEEP_KIND).params::<SleepParams>().provides::<dyn ToolProvider>(),
@@ -154,7 +155,7 @@ pub fn register(registry: &mut LibraryComponents<'_>) {
             facets.insert::<dyn ToolProvider>(Arc::new(tools(seconds, requires_approval, &texts)?));
             Ok(facets)
         },
-    );
+    )
 }
 
 #[cfg(test)]

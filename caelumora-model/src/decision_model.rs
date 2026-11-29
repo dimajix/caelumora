@@ -7,6 +7,7 @@
 use crate::manager::ModelManager;
 use caelumora_api::component::{ComponentFacets, ComponentKind, Params};
 use caelumora_api::decision::DecisionModelClient;
+use caelumora_api::error::RegisteredTwice;
 use caelumora_kernel::component::ComponentRegistry;
 use caelumora_kernel::kernel::Acting;
 use serde::Deserialize;
@@ -25,7 +26,10 @@ struct DecisionModelParams {
 impl Params for DecisionModelParams {}
 
 /// Registers the kind `decision_model` with `registry`, which provides a `DecisionModelClient`.
-pub(crate) fn register_all(registry: &mut ComponentRegistry) {
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub(crate) fn register_all(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
     registry.register(
         ComponentKind::new(DECISION_MODEL_KIND)
             .params::<DecisionModelParams>()
@@ -42,7 +46,7 @@ pub(crate) fn register_all(registry: &mut ComponentRegistry) {
             facets.insert::<dyn DecisionModelClient>(client);
             Ok(facets)
         },
-    );
+    )
 }
 
 #[cfg(test)]

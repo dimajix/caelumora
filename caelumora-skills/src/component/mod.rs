@@ -33,6 +33,7 @@ use caelumora_agents::situation::Situation;
 use caelumora_agents::tool::{ApprovalMode, ToolProvider};
 use caelumora_api::command::CommandProvider;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents, Params};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_compaction::KnowledgeRestorer;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
@@ -97,7 +98,10 @@ async fn reader_in(situation: &Situation<'_>) -> Option<Arc<dyn SkillReader>> {
 
 /// Registers the component kind `skills`, which reads and writes skills through the plugin's
 /// reader and writer of them, and writes for the agent's model.
-pub(crate) fn register(registry: &mut LibraryComponents<'_>) {
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
     registry.register_async(
         writing_for_the_model(
             ComponentKind::new(SKILLS_KIND)
@@ -124,5 +128,5 @@ pub(crate) fn register(registry: &mut LibraryComponents<'_>) {
             facets.insert::<dyn KnowledgeRestorer>(component);
             Ok(facets)
         },
-    );
+    )
 }

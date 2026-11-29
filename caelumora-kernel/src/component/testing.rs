@@ -149,20 +149,23 @@ pub fn choices() -> (ComponentRegistry, Arc<AtomicUsize>) {
         facets.insert::<dyn Choice>(Arc::new(Name(id.to_string())));
         facets
     };
-    registry.register(
-        ComponentKind::new("declared").provides::<dyn Choice>(),
-        move |descriptor, _| {
+    registry
+        .register(ComponentKind::new("declared").provides::<dyn Choice>(), move |descriptor, _| {
             counted.fetch_add(1, Ordering::SeqCst);
             Ok(choice(&descriptor.id))
-        },
-    );
-    registry.register(
-        ComponentKind::new("other").params::<ModelParams>().provides::<dyn Choice>(),
-        move |descriptor, _| Ok(choice(&descriptor.id)),
-    );
-    registry.register(ComponentKind::new("part").provides::<dyn Named>(), |descriptor, _| {
-        Ok(named(&descriptor.id))
-    });
-    registry.single::<dyn Choice>(Some("declared"));
+        })
+        .expect("registered once");
+    registry
+        .register(
+            ComponentKind::new("other").params::<ModelParams>().provides::<dyn Choice>(),
+            move |descriptor, _| Ok(choice(&descriptor.id)),
+        )
+        .expect("registered once");
+    registry
+        .register(ComponentKind::new("part").provides::<dyn Named>(), |descriptor, _| {
+            Ok(named(&descriptor.id))
+        })
+        .expect("registered once");
+    registry.single::<dyn Choice>(Some("declared")).expect("registered once");
     (registry, built)
 }

@@ -48,7 +48,7 @@ impl Plugin for NotesPlugin {
             }
         })?;
         kernel.commits::<NoteChange, dyn NotesWriter>()?;
-        command::register(kernel.components());
+        command::register(kernel.components())?;
         Ok(())
     }
 }

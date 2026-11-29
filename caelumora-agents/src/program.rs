@@ -72,7 +72,7 @@ impl Library for ProgramLibrary {
                     Ok(facets)
                 }
             },
-        );
+        )?;
         Ok(())
     }
 }

@@ -403,7 +403,7 @@ mod tests {
         let world = World::configured(
             &[],
             &[&AgentsLibrary],
-            |_| {},
+            |_| Ok(()),
             |config| {
                 config.attachments.max_per_message = 1;
             },
@@ -428,7 +428,7 @@ mod tests {
             saying("read"),
         ];
         let world = World::with(&[], &[&AgentsLibrary, &AttachmentToolLibrary], |registry| {
-            register_scripted(registry, ONCE_MODEL_KIND, answers);
+            register_scripted(registry, ONCE_MODEL_KIND, answers)?;
             registry.register(
                 ComponentKind::new("fetching").provides::<dyn ToolProvider>(),
                 |_, _| {
@@ -444,7 +444,8 @@ mod tests {
                     facets.insert::<dyn ToolProvider>(Arc::new(fetching));
                     Ok(facets)
                 },
-            );
+            )?;
+            Ok(())
         })
         .await;
         let mut working = Personality {

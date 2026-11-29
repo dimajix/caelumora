@@ -772,7 +772,7 @@ async fn agent_create_makes_the_agent_of_a_personality_of_the_channel_in_the_cha
 async fn agent_usage_tells_the_context_and_the_calls_of_each_agent_and_their_totals() {
     // Agents that run, so that they take part.
     let answering = ScriptedAgents(Script::Answers("ok".to_string()));
-    let world = World::with(&[], &[&answering], |_| {}).await;
+    let world = World::with(&[], &[&answering], |_| Ok(())).await;
     let plain = world.personality("plain", Some(world.alice), &[]).await;
     let helper = world.agent("helper", world.alice, &plain).await;
     let scout = world.agent("scout", world.alice, &plain).await;

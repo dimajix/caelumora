@@ -19,9 +19,9 @@ impl Library for CompactionLibrary {
     fn register(&self, library: &mut dyn LibraryBuilder) -> Result<()> {
         library.add_prompts(NAMESPACE, PROMPTS)?;
         let components = &mut library.components();
-        components.single::<dyn CompactionStrategy>(Some(SUMMARY_COMPACTION_KIND));
-        component::register(components);
-        summary_compaction::register(components);
+        components.single::<dyn CompactionStrategy>(Some(SUMMARY_COMPACTION_KIND))?;
+        component::register(components)?;
+        summary_compaction::register(components)?;
         Ok(())
     }
 }

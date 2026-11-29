@@ -16,7 +16,7 @@ impl Library for WorkspaceToolLibrary {
 
     fn register(&self, library: &mut dyn LibraryBuilder) -> Result<()> {
         library.add_prompts(NAMESPACE, PROMPTS)?;
-        component::register(&mut library.components());
+        component::register(&mut library.components())?;
         Ok(())
     }
 }

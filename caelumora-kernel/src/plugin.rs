@@ -173,7 +173,7 @@ mod tests {
                     let notebook = Arc::clone(context.service::<Notebook>()?);
                     Ok(ComponentFacets::empty().with(notebook))
                 },
-            );
+            )?;
             Ok(())
         }
     }
@@ -480,7 +480,12 @@ mod tests {
         let again = TestKernel { plugins: vec![&Notes, &Notes], ..Default::default() }
             .try_build()
             .expect_err("claimed twice");
-        assert!(format!("{again:#}").contains("claimed twice"), "{again:#}");
+        assert_eq!(
+            format!("{again:#}"),
+            "Cannot register the plugin notes: The section 'plugins.notes' of the configuration is \
+             registered by the plugin notes and again by the plugin notes",
+            "{again:#}"
+        );
     }
 
     #[test]

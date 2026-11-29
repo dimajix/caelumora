@@ -285,7 +285,7 @@ async fn an_answer_above_the_bound_is_kept_whole() {
 /// alice's agent, asked by bob, as its turn begins.
 #[tokio::test]
 async fn the_document_is_read_in_the_name_of_whoever_acts() {
-    let world = World::with(&[], &[&AgentsLibrary, &OpenApiToolLibrary], |_| {}).await;
+    let world = World::with(&[], &[&AgentsLibrary, &OpenApiToolLibrary], |_| Ok(())).await;
     let auth = json!({ "type": "bearer", "secret": "test/TRACKER_TOKEN" });
     let tracker = ComponentDescriptor {
         params: json!({

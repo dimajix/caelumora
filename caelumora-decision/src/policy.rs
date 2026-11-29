@@ -28,6 +28,7 @@ use async_trait::async_trait;
 use caelumora_api::component::{ComponentError, ComponentResult, Params};
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::decision::{Answer, DecisionModelClient, Question, MAX_OPTIONS, MAX_QUESTIONS};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_api::model::ModelError;
 use caelumora_domain::actor::{ActorDescription, ActorId, Envelope};
 use caelumora_domain::confidentiality::Classification;
@@ -384,7 +385,7 @@ fn nouls(
         .collect()
 }
 
-pub fn register(registry: &mut ComponentRegistry) {
+pub fn register(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
     registry.register(
         ComponentKind::new(DECISION_POLICY_KIND)
             .params::<DecisionPolicyParams>()
@@ -413,7 +414,7 @@ pub fn register(registry: &mut ComponentRegistry) {
             facets.insert::<dyn ResponderPolicy>(Arc::new(policy));
             Ok(facets)
         },
-    );
+    )
 }
 
 #[cfg(test)]
@@ -881,8 +882,9 @@ mod tests {
                 .unwrap()
                 .component_bundles,
             no_secrets(),
-        );
-        register(&mut registry);
+        )
+        .unwrap();
+        register(&mut registry).unwrap();
         let config = ComponentConfig {
             component_nodes: vec![ComponentDescriptor::new("responders", DECISION_POLICY_KIND)],
         };

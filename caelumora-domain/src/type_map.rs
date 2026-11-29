@@ -3,8 +3,10 @@
 //! (`ErasedArc`).
 
 use std::any::{type_name, Any, TypeId};
+use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::fmt::{self, Debug, Formatter};
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 /// A type, by its id and - for messages - its name: of a facet a component
@@ -28,6 +30,28 @@ impl TypeKey {
     /// `CommandProvider<ChannelCommand>`.
     pub fn name(&self) -> String {
         short_name((self.name)())
+    }
+}
+
+/// Two keys are of one type where their ids are, whatever their names: a key is found by its id
+/// (`Borrow<TypeId>`), and `type_name` may name one type twice.
+impl PartialEq for TypeKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
+impl Eq for TypeKey {}
+
+impl Hash for TypeKey {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.id.hash(state);
+    }
+}
+
+impl Borrow<TypeId> for TypeKey {
+    fn borrow(&self) -> &TypeId {
+        &self.id
     }
 }
 
@@ -107,11 +131,6 @@ impl TypeMap {
     /// Inserts `value`, its type forgotten, under the key of its type (issues 516, 519).
     pub fn insert_erased(&mut self, value: ErasedArc) {
         self.map.insert(value.key().id, value);
-    }
-
-    /// Whether it holds a value of the type `key` names.
-    pub fn contains(&self, key: TypeKey) -> bool {
-        self.map.contains_key(&key.id)
     }
 
     /// It with `value` besides.

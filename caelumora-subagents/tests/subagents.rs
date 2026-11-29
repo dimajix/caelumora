@@ -11,6 +11,7 @@ use caelumora_agents::testing::{
 };
 use caelumora_agents::tool::{tool_text, ToolProvider};
 use caelumora_api::command::CommandError;
+use caelumora_api::error::RegisteredTwice;
 use caelumora_api::library::Library;
 use caelumora_domain::actor::{ActorEvent, ActorId};
 use caelumora_domain::agent::{Agent, AgentId, Personality, PersonalityId, PersonalityKind};
@@ -56,7 +57,7 @@ fn said(text: &str) -> Message {
 /// given, whose model "remarking" remarks on a tool it calls before it answers - "found it", if it
 /// was given its brief framed as one (issue 619) -, and whose model "silent" answers nothing.
 async fn world(leading: Vec<Answer>) -> World {
-    configured_world(leading, |_| {}, |_| {}).await
+    configured_world(leading, |_| Ok(()), |_| {}).await
 }
 
 /// The world `world` makes, with the kind "remote" too: `remote`, the remote agent an external
@@ -70,14 +71,14 @@ async fn world_with_remote(leading: Vec<Answer>, remote: Arc<ScriptedExternalAge
 /// `configure` before the kernel is built.
 async fn configured_world(
     leading: Vec<Answer>,
-    register: impl FnOnce(&mut ComponentRegistry),
+    register: impl FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice>,
     configure: impl FnOnce(&mut AppConfig),
 ) -> World {
     let libraries: [&dyn Library; 2] = [&AgentsLibrary, &SubagentsLibrary];
-    let register = |registry: &mut ComponentRegistry| {
-        register(registry);
-        register_answering(registry, "leading", leading);
-        register_scripted(registry, "researching", vec![said("found it"), said("found more")]);
+    let register = |registry: &mut ComponentRegistry| -> Result<(), RegisteredTwice> {
+        register(registry)?;
+        register_answering(registry, "leading", leading)?;
+        register_scripted(registry, "researching", vec![said("found it"), said("found more")])?;
         let remark = Message {
             content: Some("First I look around.".to_string()),
             ..calling("look_around", serde_json::json!({}))
@@ -90,8 +91,9 @@ async fn configured_world(
                 false => said("not told it was a brief"),
             }
         });
-        register_answering(registry, "remarking", vec![remarked, answered]);
-        register_answering(registry, "silent", Vec::new());
+        register_answering(registry, "remarking", vec![remarked, answered])?;
+        register_answering(registry, "silent", Vec::new())?;
+        Ok(())
     };
     World::configured(&[&SubagentsPlugin], &libraries, register, configure).await
 }
@@ -181,7 +183,7 @@ async fn limited_world(leading: Vec<Answer>, max_open: usize, max_depth: usize) 
     let configure = |config: &mut AppConfig| {
         config.plugins.insert(SUBAGENTS.to_string(), limits);
     };
-    configured_world(leading, |_| {}, configure).await
+    configured_world(leading, |_| Ok(()), configure).await
 }
 
 /// Issue 558: an agent starts a sub-agent of a personality its tool lists - a new agent, named by

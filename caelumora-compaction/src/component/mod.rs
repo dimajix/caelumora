@@ -23,6 +23,7 @@ use caelumora_agents::turn::Turn;
 use caelumora_api::command::CommandProvider;
 use caelumora_api::component::{ComponentError, ComponentResult, Params};
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::error::RegisteredTwice;
 use command::CompactCommand;
 use serde::Deserialize;
 use std::sync::atomic::AtomicBool;
@@ -115,7 +116,10 @@ fn nothing_to_compact(agent_name: &str) -> String {
 }
 
 /// Registers the kind `compaction` with `registry`.
-pub(crate) fn register(registry: &mut LibraryComponents<'_>) {
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
     registry.register_async(
         ComponentKind::new(COMPACTION_KIND)
             .params::<CompactionParams>()
@@ -143,7 +147,7 @@ pub(crate) fn register(registry: &mut LibraryComponents<'_>) {
             facets.insert::<dyn ActivityProvider>(component);
             Ok(facets)
         },
-    );
+    )
 }
 
 #[cfg(test)]

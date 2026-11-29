@@ -12,6 +12,7 @@ use crate::NAMESPACE;
 use caelumora_agents::prompt::{texts_of, writing_for_the_model};
 use caelumora_agents::tool::{tool_text, ApprovalMode, Tool, ToolProvider};
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents, Params};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_api::workspace::WorkspaceReader;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use serde::Deserialize;
@@ -63,7 +64,10 @@ impl ArtifactsComponent {
 
 /// Registers the component kind `artifacts`, which reads the agent's workspace and publishes into
 /// the plugin's artifacts, and writes for the agent's model.
-pub(crate) fn register(registry: &mut LibraryComponents<'_>) {
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
     registry.register_async(
         writing_for_the_model(
             ComponentKind::new(ARTIFACTS_KIND)
@@ -79,5 +83,5 @@ pub(crate) fn register(registry: &mut LibraryComponents<'_>) {
             facets.insert::<dyn ToolProvider>(Arc::new(ArtifactsComponent::new(params, &texts)?));
             Ok(facets)
         },
-    );
+    )
 }

@@ -30,6 +30,7 @@ use async_trait::async_trait;
 use caelumora_api::actor::Actor;
 use caelumora_api::component::{ComponentError, ComponentImpl, ComponentResult, Params};
 use caelumora_api::component::{ComponentFacets, ComponentKind};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::actor::{
     ActorDescription, ActorEvent, ActorId, ActorState, Envelope, RequestReason,
 };
@@ -539,7 +540,7 @@ impl ModeratorActors {
     }
 }
 
-pub fn register(registry: &mut ComponentRegistry) {
+pub fn register(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
     registry.register_async(
         ComponentKind::new(POLICY_MODERATOR_KIND)
             .params::<PolicyModeratorParams>()
@@ -563,7 +564,7 @@ pub fn register(registry: &mut ComponentRegistry) {
             facets.insert::<dyn Moderator>(Arc::new(moderator));
             Ok(facets)
         },
-    );
+    )
 }
 
 #[cfg(test)]

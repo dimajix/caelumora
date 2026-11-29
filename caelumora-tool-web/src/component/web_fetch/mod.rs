@@ -13,6 +13,7 @@ use caelumora_agents::tool::{tool_text, ApprovalMode, FixedTools, KeepWholeAbove
 use caelumora_api::component::{ComponentError, ComponentFacets, ComponentKind};
 use caelumora_api::component::{LibraryComponents, Params};
 use caelumora_api::error::describe_request_error;
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use client::Client;
@@ -71,7 +72,10 @@ fn tools(
 }
 
 /// Registers the component kind `web_fetch`, which writes for the agent's model.
-pub(super) fn register(registry: &mut LibraryComponents<'_>) {
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub(super) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
     registry.register_async(
         writing_for_the_model(
             ComponentKind::new(WEB_FETCH_KIND)
@@ -92,7 +96,7 @@ pub(super) fn register(registry: &mut LibraryComponents<'_>) {
             facets.insert::<dyn ToolProvider>(Arc::new(tools(params, client, prompts)?));
             Ok(facets)
         },
-    );
+    )
 }
 
 #[cfg(test)]

@@ -11,6 +11,7 @@
 
 use async_trait::async_trait;
 use caelumora_api::component::LibraryComponents;
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::external_agent::{ConversationId, TaskId};
 use caelumora_domain::secret::{SecretError, Secrets};
@@ -162,8 +163,11 @@ pub trait ExternalAgent: Send + Sync + Debug {
 /// exactly one. It has no default: a remote agent is always named, and a personality that names
 /// none fails to build where its agent asks for it. The kinds that provide it are registered by the
 /// libraries of their protocols.
-pub fn register_all(registry: &mut LibraryComponents<'_>) {
-    registry.single::<dyn ExternalAgent>(None);
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub fn register_all(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+    registry.single::<dyn ExternalAgent>(None)
 }
 
 /// Stand-ins for a remote agent, for the tests of what uses the facet, of this crate and of
@@ -402,11 +406,14 @@ pub mod testing {
 
     /// `remote`, as the components of the kind `kind` - the remote agent an external personality's
     /// agents are -, registered with `registry`.
+    ///
+    /// # Errors
+    /// `RegisteredTwice` if what it registers is registered already.
     pub fn register_remote(
         registry: &mut ComponentRegistry,
         kind: &str,
         remote: Arc<ScriptedExternalAgent>,
-    ) {
+    ) -> Result<(), RegisteredTwice> {
         registry.register(
             ComponentKind::new(kind)
                 .provides::<dyn ExternalAgent>()
@@ -419,7 +426,7 @@ pub mod testing {
                 ));
                 Ok(facets)
             },
-        );
+        )
     }
 }
 

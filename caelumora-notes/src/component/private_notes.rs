@@ -36,6 +36,7 @@ use caelumora_agents::tool::{tool_text, FixedTools, ToolProvider};
 use caelumora_agents::turn::Turn;
 use caelumora_api::command::{Command, CommandError, CommandProvider, CommandResult};
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::confidentiality::Classification;
@@ -234,7 +235,7 @@ fn render(
     )
 }
 
-pub(crate) fn register(registry: &mut LibraryComponents<'_>) {
+pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
     registry.register_async(
         writing_for_the_model(
             ComponentKind::new(PRIVATE_NOTES_KIND)
@@ -259,7 +260,7 @@ pub(crate) fn register(registry: &mut LibraryComponents<'_>) {
             facets.insert::<dyn CommandProvider<dyn AgentCommand>>(Arc::new(private_notes));
             Ok(facets)
         },
-    );
+    )
 }
 
 #[cfg(test)]

@@ -17,6 +17,7 @@ use crate::prompt::{
 use crate::situation::Situation;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::prompt_catalogue::{context, PromptTexts};
 use caelumora_domain::tool::ToolSet;
@@ -73,7 +74,7 @@ fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-pub fn register(registry: &mut LibraryComponents<'_>) {
+pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
     registry.register_async(
         writing_for_the_model(
             ComponentKind::new(TOOL_SETS_KIND)
@@ -90,7 +91,7 @@ pub fn register(registry: &mut LibraryComponents<'_>) {
             }));
             Ok(facets)
         },
-    );
+    )
 }
 
 #[cfg(test)]

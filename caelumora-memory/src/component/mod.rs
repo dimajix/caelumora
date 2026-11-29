@@ -31,6 +31,7 @@ use caelumora_agents::situation::Situation;
 use caelumora_agents::tool::ToolProvider;
 use caelumora_api::command::CommandProvider;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
@@ -125,7 +126,7 @@ fn render(prompts: &PromptTexts, recalled: &[Memory]) -> Result<String, PromptEr
     )
 }
 
-pub fn register(registry: &mut LibraryComponents<'_>) {
+pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
     registry.register_async(
         writing_for_the_model(
             ComponentKind::new(AGENT_MEMORY_KIND)
@@ -148,7 +149,7 @@ pub fn register(registry: &mut LibraryComponents<'_>) {
             facets.insert::<dyn CommandProvider<dyn AgentCommand>>(Arc::new(memory));
             Ok(facets)
         },
-    );
+    )
 }
 
 #[cfg(test)]

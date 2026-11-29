@@ -55,23 +55,27 @@ mod tests {
                 .component_bundles,
             no_secrets(),
         );
-        registry.register(ComponentKind::new("part").provides::<dyn Named>(), |descriptor, _| {
-            Ok(named(&descriptor.id))
-        });
+        registry
+            .register(ComponentKind::new("part").provides::<dyn Named>(), |descriptor, _| {
+                Ok(named(&descriptor.id))
+            })
+            .expect("registered once");
         let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
         let recorded = Arc::clone(&seen);
         // Provides what it collects, so that it has to leave itself out.
-        registry.register_async(
-            ComponentKind::new("collector").provides::<dyn Named>().needs::<dyn Named>(),
-            move |descriptor, context| {
-                let recorded = Arc::clone(&recorded);
-                async move {
-                    let parts = context.all::<dyn Named>().await?;
-                    recorded.lock().unwrap().extend(parts.iter().map(|part| part.name()));
-                    Ok(named(&descriptor.id))
-                }
-            },
-        );
+        registry
+            .register_async(
+                ComponentKind::new("collector").provides::<dyn Named>().needs::<dyn Named>(),
+                move |descriptor, context| {
+                    let recorded = Arc::clone(&recorded);
+                    async move {
+                        let parts = context.all::<dyn Named>().await?;
+                        recorded.lock().unwrap().extend(parts.iter().map(|part| part.name()));
+                        Ok(named(&descriptor.id))
+                    }
+                },
+            )
+            .expect("registered once");
         let registry = Arc::new(registry);
 
         // Configured before what it collects, which is built for it first.
@@ -109,17 +113,21 @@ mod tests {
                 .component_bundles,
             no_secrets(),
         );
-        registry.register(
-            ComponentKind::new("seeing").provides::<dyn Named>().uses::<dyn AccessPolicy>(),
-            |node, context| {
+        registry
+            .register(
+                ComponentKind::new("seeing").provides::<dyn Named>().uses::<dyn AccessPolicy>(),
+                |node, context| {
+                    context.service::<dyn AccessPolicy>()?;
+                    Ok(named(&node.id))
+                },
+            )
+            .expect("registered once");
+        registry
+            .register(ComponentKind::new("blind").provides::<dyn Named>(), |node, context| {
                 context.service::<dyn AccessPolicy>()?;
                 Ok(named(&node.id))
-            },
-        );
-        registry.register(ComponentKind::new("blind").provides::<dyn Named>(), |node, context| {
-            context.service::<dyn AccessPolicy>()?;
-            Ok(named(&node.id))
-        });
+            })
+            .expect("registered once");
         let registry = Arc::new(registry);
 
         registry
@@ -148,20 +156,24 @@ mod tests {
                 .component_bundles,
             no_secrets(),
         );
-        registry.register_async(
-            ComponentKind::new("greedy").provides::<dyn Named>(),
-            |descriptor, context| async move {
-                context.all::<dyn Named>().await?;
-                Ok(named(&descriptor.id))
-            },
-        );
-        registry.register(
-            ComponentKind::new("part").provides::<dyn Named>().provides::<dyn Other>(),
-            |descriptor, _| {
-                Ok(named(&descriptor.id)
-                    .with(Arc::new(Name(descriptor.id.clone())) as Arc<dyn Other>))
-            },
-        );
+        registry
+            .register_async(
+                ComponentKind::new("greedy").provides::<dyn Named>(),
+                |descriptor, context| async move {
+                    context.all::<dyn Named>().await?;
+                    Ok(named(&descriptor.id))
+                },
+            )
+            .expect("registered once");
+        registry
+            .register(
+                ComponentKind::new("part").provides::<dyn Named>().provides::<dyn Other>(),
+                |descriptor, _| {
+                    Ok(named(&descriptor.id)
+                        .with(Arc::new(Name(descriptor.id.clone())) as Arc<dyn Other>))
+                },
+            )
+            .expect("registered once");
         let registry = Arc::new(registry);
         let error = registry
             .build(&config(&[("greedy", "greedy")]), NAMED, &test_context())

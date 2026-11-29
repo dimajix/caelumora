@@ -18,7 +18,7 @@ impl Plugin for DecisionPlugin {
 
     fn register(&self, kernel: &mut KernelBuilder) -> Result<()> {
         kernel.prompts().add(NAMESPACE, PROMPTS)?;
-        policy::register(kernel.components());
+        policy::register(kernel.components())?;
         Ok(())
     }
 }

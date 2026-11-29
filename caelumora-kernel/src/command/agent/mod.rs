@@ -18,6 +18,7 @@ use crate::component::ComponentRegistry;
 use crate::view::{AgentView, SessionView};
 use caelumora_api::command::{CommandProvider, CommandResult};
 use caelumora_api::component::{ComponentFacets, ComponentKind};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::command::AGENT_GROUP_KIND;
 use std::sync::Arc;
 
@@ -50,7 +51,10 @@ async fn session_agents(
 }
 
 /// Registers the kind `agent` with `registry`.
-pub(super) fn register(registry: &mut ComponentRegistry) {
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub(super) fn register(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
     registry.register(
         ComponentKind::new(AGENT_GROUP_KIND)
             .provides::<dyn CommandProvider<dyn ChannelCommand>>()
@@ -61,5 +65,5 @@ pub(super) fn register(registry: &mut ComponentRegistry) {
             facets.insert::<dyn CommandProvider<dyn ChannelCommand>>(Arc::new(commands(&agents)));
             Ok(facets)
         },
-    );
+    )
 }

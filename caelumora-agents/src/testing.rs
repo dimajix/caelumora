@@ -15,6 +15,7 @@ use crate::turn::Turn;
 use anyhow::Result;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_api::model::{LanguageModelClient, ModelProfileProvider, ModelResult};
 use caelumora_api::runtime::ActorRuntime;
 use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, EventContext};
@@ -63,7 +64,7 @@ use tokio::time::{sleep, timeout};
 
 /// The world with the agents (`AgentsLibrary`) and nothing else.
 pub async fn world() -> World {
-    World::with(&[], &[&AgentsLibrary], |_| {}).await
+    World::with(&[], &[&AgentsLibrary], |_| Ok(())).await
 }
 
 /// A turn of `agent`, of `owner`, in the first channel of `session`,
@@ -295,8 +296,8 @@ pub fn test_registry(store: &Persistence) -> ComponentRegistry {
 /// that is not to be asked as the default (`with_unasked_language_model`) - for tests that build
 /// components without a kernel, with the model a test's kernel gives its agents.
 pub fn with_agent_kinds(registry: &mut ComponentRegistry) {
-    register_components(&mut registry.library_components());
-    with_unasked_language_model(registry);
+    register_components(&mut registry.library_components()).expect("registered once");
+    with_unasked_language_model(registry).expect("registered once");
 }
 
 /// What a scripted model answers to one call, made of the messages it is called with - what an
@@ -477,18 +478,36 @@ pub fn asked_as_a_call_on_the_workspace(asked: &[String]) {
 
 /// A model component of the kind `kind` that gives `answers`, one per call
 /// (`Scripted`), registered with `registry`.
-pub fn register_scripted(registry: &mut ComponentRegistry, kind: &str, answers: Vec<Message>) {
-    register_model(registry, kind, Scripted::new(answers));
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub fn register_scripted(
+    registry: &mut ComponentRegistry,
+    kind: &str,
+    answers: Vec<Message>,
+) -> Result<(), RegisteredTwice> {
+    register_model(registry, kind, Scripted::new(answers))
 }
 
 /// A model component of the kind `kind` that gives each of `answers` made of what it is called
 /// with, one per call (`Scripted::answering`), registered with `registry`.
-pub fn register_answering(registry: &mut ComponentRegistry, kind: &str, answers: Vec<Answer>) {
-    register_model(registry, kind, Scripted::answering(answers));
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub fn register_answering(
+    registry: &mut ComponentRegistry,
+    kind: &str,
+    answers: Vec<Answer>,
+) -> Result<(), RegisteredTwice> {
+    register_model(registry, kind, Scripted::answering(answers))
 }
 
 /// `model`, as a model component of the kind `kind`, registered with `registry`.
-fn register_model(registry: &mut ComponentRegistry, kind: &str, model: Scripted) {
+fn register_model(
+    registry: &mut ComponentRegistry,
+    kind: &str,
+    model: Scripted,
+) -> Result<(), RegisteredTwice> {
     let model = Arc::new(model);
     registry.register(
         ComponentKind::new(kind)
@@ -500,7 +519,8 @@ fn register_model(registry: &mut ComponentRegistry, kind: &str, model: Scripted)
             facets.insert::<dyn ModelProfileProvider>(Arc::<Scripted>::clone(&model));
             Ok(facets)
         },
-    );
+    )?;
+    Ok(())
 }
 
 /// What tests of other crates do with a turn, under names of their own -

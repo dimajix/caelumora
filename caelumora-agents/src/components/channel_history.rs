@@ -16,6 +16,7 @@ use crate::tool::{
 use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::chain::Position;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{calls_in_words, KnowledgeRef, KnowledgeSource};
@@ -179,7 +180,7 @@ fn wanted(query: Option<&str>) -> Filter<HistoryField> {
     }
 }
 
-pub fn register(registry: &mut LibraryComponents<'_>) {
+pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
     registry.register_async(
         writing_for_the_model(
             ComponentKind::new(CHANNEL_HISTORY_KIND).provides::<dyn ToolProvider>(),
@@ -190,7 +191,7 @@ pub fn register(registry: &mut LibraryComponents<'_>) {
             facets.insert::<dyn ToolProvider>(Arc::new(tools(&texts)?));
             Ok(facets)
         },
-    );
+    )
 }
 
 #[cfg(test)]
@@ -278,7 +279,7 @@ mod tests {
         let with_shell = |config: &mut AppConfig| {
             config.commands.component_nodes.push(ComponentDescriptor::new("shell", SHELL_KIND));
         };
-        let world = World::configured(&[], &[&AgentsLibrary], |_| {}, with_shell).await;
+        let world = World::configured(&[], &[&AgentsLibrary], |_| Ok(()), with_shell).await;
         let alice = World::as_user(world.alice);
         let personality = world.personality("plain", None, &[]).await;
         let helper = world.agent("helper", world.alice, &personality).await;

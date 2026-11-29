@@ -18,6 +18,7 @@ pub mod user_driven_policy;
 use crate::component::ComponentRegistry;
 use async_trait::async_trait;
 use caelumora_api::actor::Actor;
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::actor::{ActorDescription, ActorEvent, ActorId, Envelope, RequestReason};
 use caelumora_domain::history::Audience;
 use caelumora_domain::message::{Message, MessageId};
@@ -126,14 +127,18 @@ pub struct Undecided(pub String);
 /// Registers the moderator and policy kinds with `registry`, and the
 /// moderator and its policy as facets of which a channel has exactly one,
 /// with their default kinds.
-pub fn register_all(registry: &mut ComponentRegistry) {
-    registry.single::<dyn Moderator>(Some(policy_moderator::POLICY_MODERATOR_KIND));
-    registry.single::<dyn ResponderPolicy>(Some(round_robin_policy::ROUND_ROBIN_POLICY_KIND));
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub fn register_all(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
+    registry.single::<dyn Moderator>(Some(policy_moderator::POLICY_MODERATOR_KIND))?;
+    registry.single::<dyn ResponderPolicy>(Some(round_robin_policy::ROUND_ROBIN_POLICY_KIND))?;
 
-    broadcast_policy::register(registry);
-    mentions_only_policy::register(registry);
-    policy_moderator::register(registry);
-    random_policy::register(registry);
-    round_robin_policy::register(registry);
-    user_driven_policy::register(registry);
+    broadcast_policy::register(registry)?;
+    mentions_only_policy::register(registry)?;
+    policy_moderator::register(registry)?;
+    random_policy::register(registry)?;
+    round_robin_policy::register(registry)?;
+    user_driven_policy::register(registry)?;
+    Ok(())
 }

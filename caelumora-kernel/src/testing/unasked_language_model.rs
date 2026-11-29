@@ -5,6 +5,7 @@
 use crate::component::ComponentRegistry;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_api::model::{LanguageModelClient, ModelError, ModelProfileProvider, ModelResult};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::context::ModelProfile;
@@ -47,11 +48,16 @@ impl ModelProfileProvider for UnaskedLanguageModel {
 /// facets, unless one of them is declared already: for a test's kernel (`TestKernel`), after its
 /// plugins, one of which may declare another - the models' -, and for a test that builds an agent's
 /// components without a kernel.
-pub fn with_unasked_language_model(registry: &mut ComponentRegistry) {
+///
+/// # Errors
+/// `RegisteredTwice` if its kind is registered already.
+pub fn with_unasked_language_model(
+    registry: &mut ComponentRegistry,
+) -> Result<(), RegisteredTwice> {
     if registry.declares_single::<dyn LanguageModelClient>()
         || registry.declares_single::<dyn ModelProfileProvider>()
     {
-        return;
+        return Ok(());
     }
     registry.register(
         ComponentKind::new(UNASKED_LANGUAGE_MODEL_KIND)
@@ -64,7 +70,8 @@ pub fn with_unasked_language_model(registry: &mut ComponentRegistry) {
             facets.insert::<dyn ModelProfileProvider>(model);
             Ok(facets)
         },
-    );
-    registry.single::<dyn LanguageModelClient>(Some(UNASKED_LANGUAGE_MODEL_KIND));
-    registry.single::<dyn ModelProfileProvider>(Some(UNASKED_LANGUAGE_MODEL_KIND));
+    )?;
+    registry.single::<dyn LanguageModelClient>(Some(UNASKED_LANGUAGE_MODEL_KIND))?;
+    registry.single::<dyn ModelProfileProvider>(Some(UNASKED_LANGUAGE_MODEL_KIND))?;
+    Ok(())
 }

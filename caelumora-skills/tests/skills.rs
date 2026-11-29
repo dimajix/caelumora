@@ -69,7 +69,7 @@ use std::sync::Arc;
 
 /// The world with skills.
 async fn world() -> World {
-    World::with(&[&SkillsPlugin], &[&AgentsLibrary, &SkillsLibrary], |_| {}).await
+    World::with(&[&SkillsPlugin], &[&AgentsLibrary, &SkillsLibrary], |_| Ok(())).await
 }
 
 /// The one writer of skills of `world`.

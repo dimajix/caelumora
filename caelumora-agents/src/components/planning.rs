@@ -14,6 +14,7 @@ use crate::tool::{
 use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::plan::{Plan, PlanId, PlanProgress, PlanState, PlanStep};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
@@ -205,7 +206,7 @@ impl Tool for CreatePlanTool {
     }
 }
 
-pub fn register(registry: &mut LibraryComponents<'_>) {
+pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
     registry.register_async(
         writing_for_the_model(
             ComponentKind::new(PLANNING_KIND)
@@ -221,7 +222,7 @@ pub fn register(registry: &mut LibraryComponents<'_>) {
             facets.insert::<dyn PromptProvider>(Arc::new(PlanningComponent::new(position, texts)));
             Ok(facets)
         },
-    );
+    )
 }
 
 #[cfg(test)]

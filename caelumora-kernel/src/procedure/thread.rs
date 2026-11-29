@@ -336,7 +336,7 @@ mod tests {
     #[tokio::test]
     async fn a_sub_agents_group_handle_addresses_nobody_outside_its_thread() {
         let answering = ScriptedAgents(Script::Answers("@all, found it".to_string()));
-        let world = World::with(&[], &[&answering], |_| {}).await;
+        let world = World::with(&[], &[&answering], |_| Ok(())).await;
         let personality = world.personality("helper", Some(world.alice), &[]).await;
         let helper = ActorId::Agent(world.agent("helper", world.alice, &personality).await);
         let other = ActorId::Agent(world.agent("other", world.alice, &personality).await);
@@ -365,7 +365,7 @@ mod tests {
     #[tokio::test]
     async fn a_delegation_is_announced_once_before_its_first_brief() {
         let answering = ScriptedAgents(Script::Answers("found it".to_string()));
-        let world = World::with(&[], &[&answering], |_| {}).await;
+        let world = World::with(&[], &[&answering], |_| Ok(())).await;
         let personality = world.personality("helper", Some(world.alice), &[]).await;
         let helper = ActorId::Agent(world.agent("helper", world.alice, &personality).await);
         let alice = World::as_user(world.alice);
@@ -414,7 +414,7 @@ mod tests {
     #[tokio::test]
     async fn a_thread_is_closed_with_the_agents_it_owns() {
         let answering = ScriptedAgents(Script::Answers("found it".to_string()));
-        let world = World::with(&[], &[&answering], |_| {}).await;
+        let world = World::with(&[], &[&answering], |_| Ok(())).await;
         let personality = world.personality("helper", Some(world.alice), &[]).await;
         let mut agents = Vec::new();
         for name in ["helper", "left", "stopped", "kept"] {
@@ -481,7 +481,7 @@ mod tests {
     #[tokio::test]
     async fn a_deferred_answer_comes_back_after_its_giver_was_told_that_it_follows() {
         let deferring = ScriptedAgents(Script::Defers("found it".to_string()));
-        let world = World::with(&[], &[&deferring], |_| {}).await;
+        let world = World::with(&[], &[&deferring], |_| Ok(())).await;
         let personality = world.personality("helper", Some(world.alice), &[]).await;
         let helper = ActorId::Agent(world.agent("helper", world.alice, &personality).await);
         let alice = World::as_user(world.alice);
@@ -528,7 +528,7 @@ mod tests {
     #[tokio::test]
     async fn what_is_delegated_comes_back_to_its_giver_and_its_delegate_goes_with_the_thread() {
         let answering = ScriptedAgents(Script::Answers("found it".to_string()));
-        let world = World::with(&[], &[&answering], |_| {}).await;
+        let world = World::with(&[], &[&answering], |_| Ok(())).await;
         let personality = world.personality("helper", Some(world.alice), &[]).await;
         let helper = ActorId::Agent(world.agent("helper", world.alice, &personality).await);
         let alice = World::as_user(world.alice);
@@ -626,7 +626,7 @@ mod tests {
     #[tokio::test]
     async fn a_brief_whose_giver_left_is_dropped_and_the_next_one_given() {
         let hanging = ScriptedAgents(Script::Hangs);
-        let world = World::with(&[], &[&hanging], |_| {}).await;
+        let world = World::with(&[], &[&hanging], |_| Ok(())).await;
         let personality = world.personality("helper", Some(world.alice), &[]).await;
         let helper = ActorId::Agent(world.agent("helper", world.alice, &personality).await);
         let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
@@ -674,7 +674,7 @@ mod tests {
     #[tokio::test]
     async fn a_thread_is_cancelled_and_woken_on_its_own() {
         let hanging = ScriptedAgents(Script::Hangs);
-        let world = World::with(&[], &[&hanging], |_| {}).await;
+        let world = World::with(&[], &[&hanging], |_| Ok(())).await;
         let personality = world.personality("helper", Some(world.alice), &[]).await;
         let lead = world.agent("lead", world.alice, &personality).await;
         let helper = ActorId::Agent(world.agent("helper", world.alice, &personality).await);
@@ -800,7 +800,7 @@ mod tests {
     #[tokio::test]
     async fn a_giver_leaving_lets_its_delegation_go_and_the_follower_closes_its_thread() {
         let answering = ScriptedAgents(Script::Answers("found it".to_string()));
-        let world = World::with(&[], &[&answering], |_| {}).await;
+        let world = World::with(&[], &[&answering], |_| Ok(())).await;
         let (session, thread, helper, announced) = left_by_its_giver(&world).await;
         assert!(announced, "announced as it was recorded");
         let main = Arc::clone(&session.channels()[0]);
@@ -823,7 +823,7 @@ mod tests {
     #[tokio::test]
     async fn a_delegation_let_go_is_announced_again_as_its_channel_starts() {
         let answering = ScriptedAgents(Script::Answers("found it".to_string()));
-        let world = World::with(&[], &[&answering], |_| {}).await.unfollowed();
+        let world = World::with(&[], &[&answering], |_| Ok(())).await.unfollowed();
         let (session, thread, helper, _) = left_by_its_giver(&world).await;
         let alice = World::as_user(world.alice);
 
@@ -843,7 +843,7 @@ mod tests {
     #[tokio::test]
     async fn a_follower_that_lost_events_closes_what_was_let_go() {
         let answering = ScriptedAgents(Script::Answers("found it".to_string()));
-        let world = World::with(&[], &[&answering], |_| {}).await.unfollowed();
+        let world = World::with(&[], &[&answering], |_| Ok(())).await.unfollowed();
         let (session, thread, helper, _) = left_by_its_giver(&world).await;
         let main = Arc::clone(&session.channels()[0]);
 
@@ -867,7 +867,7 @@ mod tests {
     #[tokio::test]
     async fn a_delegate_carries_on_after_a_restart() {
         let hanging = ScriptedAgents(Script::Hangs);
-        let world = World::with(&[], &[&hanging], |_| {}).await;
+        let world = World::with(&[], &[&hanging], |_| Ok(())).await;
         let personality = world.personality("helper", Some(world.alice), &[]).await;
         let helper = ActorId::Agent(world.agent("helper", world.alice, &personality).await);
         let alice = World::as_user(world.alice);
@@ -918,7 +918,7 @@ mod tests {
     #[tokio::test]
     async fn a_thread_is_opened_with_its_founders_and_closed_once_they_are_let_go() {
         let answering = ScriptedAgents(Script::Answers("ok".to_string()));
-        let world = World::with(&[], &[&answering], |_| {}).await;
+        let world = World::with(&[], &[&answering], |_| Ok(())).await;
         let personality = world.personality("helper", Some(world.alice), &[]).await;
         let helper = ActorId::Agent(world.agent("helper", world.alice, &personality).await);
         let alice = World::as_user(world.alice);
@@ -1003,7 +1003,7 @@ mod tests {
     #[tokio::test]
     async fn a_thread_is_founded_by_the_openers_own_who_take_no_part_in_the_channel_yet() {
         let answering = ScriptedAgents(Script::Answers("ok".to_string()));
-        let world = World::with(&[], &[&answering], |_| {}).await;
+        let world = World::with(&[], &[&answering], |_| Ok(())).await;
         let personality = world.personality("helper", Some(world.alice), &[]).await;
         let helper = ActorId::Agent(world.agent("helper", world.alice, &personality).await);
         let alice = World::as_user(world.alice);
@@ -1079,7 +1079,7 @@ mod tests {
     #[tokio::test]
     async fn a_participant_is_taken_into_a_further_thread_and_let_go_from_it_alone() {
         let answering = ScriptedAgents(Script::Answers("ok".to_string()));
-        let world = World::with(&[], &[&answering], |_| {}).await;
+        let world = World::with(&[], &[&answering], |_| Ok(())).await;
         let personality = world.personality("helper", Some(world.alice), &[]).await;
         let helper = ActorId::Agent(world.agent("helper", world.alice, &personality).await);
         let alice = World::as_user(world.alice);
@@ -1153,7 +1153,7 @@ mod tests {
     /// who said nothing there yet; and nobody where its circle is closed.
     #[tokio::test]
     async fn a_thread_opened_at_a_message_takes_its_author_in_unless_its_circle_is_closed() {
-        let world = World::with(&[], &[], |_| {}).await;
+        let world = World::with(&[], &[], |_| Ok(())).await;
         let alice = World::as_user(world.alice);
         let (hers, bob) = (ActorId::User(world.alice), ActorId::User(world.bob));
         let session = world.session_of(&[world.bob], &[], &[]).await;
@@ -1196,7 +1196,7 @@ mod tests {
     #[tokio::test]
     async fn one_in_closed_circles_alone_is_not_drawn_in_and_who_mentioned_them_is_told() {
         let answering = ScriptedAgents(Script::Answers("ok".to_string()));
-        let world = World::with(&[], &[&answering], |_| {}).await;
+        let world = World::with(&[], &[&answering], |_| Ok(())).await;
         let personality = world.personality("helper", Some(world.alice), &[]).await;
         let helper = ActorId::Agent(world.agent("helper", world.alice, &personality).await);
         let alice = World::as_user(world.alice);
@@ -1257,7 +1257,7 @@ mod tests {
     /// thread closed.
     #[tokio::test]
     async fn a_founder_that_cannot_start_takes_back_the_opening_and_whoever_was_founded() {
-        let world = World::with(&[], &[&OneBroken], |_| {}).await;
+        let world = World::with(&[], &[&OneBroken], |_| Ok(())).await;
         let personality = world.personality("helper", Some(world.alice), &[]).await;
         let helper = ActorId::Agent(world.agent("helper", world.alice, &personality).await);
         let broken = ActorId::Agent(world.agent("broken", world.alice, &personality).await);

@@ -11,6 +11,7 @@ use crate::kernel::ChannelRuntime;
 use crate::moderator::{Moderator, Routing};
 use crate::testing::{Script, ScriptedAgent, ScriptedAgents, StandIn, TestKernel};
 use caelumora_api::actor::Actor;
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, RequestReason};
 use caelumora_domain::agent::testing::make_personality;
 use caelumora_domain::agent::AgentId;
@@ -54,7 +55,7 @@ pub(super) async fn channel_of(
         store,
         participants,
         access_policy,
-        |_| {},
+        |_| Ok(()),
         moderation_components(None, Some("broadcast_policy")),
     )
     .await
@@ -66,7 +67,7 @@ async fn channel_built(
     store: Persistence,
     participants: Vec<Participant>,
     access_policy: Arc<dyn AccessPolicy>,
-    register: impl FnOnce(&mut ComponentRegistry),
+    register: impl FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice>,
     components: ComponentConfig,
 ) -> Arc<ChannelLoop> {
     let kernel =
@@ -164,7 +165,7 @@ pub(super) async fn channel_moderated_by(
     let participants =
         record_users(&EntityStores::open(&store, &Policies::permitting_all()).unwrap(), users)
             .await;
-    let register = move |registry: &mut ComponentRegistry| {
+    let register = move |registry: &mut ComponentRegistry| -> Result<(), RegisteredTwice> {
         registry.register(
             ComponentKind::new("test_moderator").provides::<dyn Moderator>(),
             move |_, _| {
@@ -172,7 +173,8 @@ pub(super) async fn channel_moderated_by(
                 facets.insert::<dyn Moderator>(Arc::clone(&moderator));
                 Ok(facets)
             },
-        );
+        )?;
+        Ok(())
     };
     let components = moderation_components(Some("test_moderator"), None);
     channel_built(store, participants, Arc::new(AllowAllPolicy::new()), register, components).await

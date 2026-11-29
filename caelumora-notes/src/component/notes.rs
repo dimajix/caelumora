@@ -26,6 +26,7 @@ use caelumora_agents::tool::{
 };
 use caelumora_agents::turn::Turn;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::confidentiality::Classification;
@@ -447,7 +448,7 @@ fn render<'a>(
     )
 }
 
-pub(crate) fn register(registry: &mut LibraryComponents<'_>) {
+pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
     registry.register_async(
         writing_for_the_model(
             ComponentKind::new(NOTES_KIND)
@@ -466,7 +467,7 @@ pub(crate) fn register(registry: &mut LibraryComponents<'_>) {
             facets.insert::<dyn PromptProvider>(Arc::new(NotesComponent::new(position, texts)));
             Ok(facets)
         },
-    );
+    )
 }
 
 #[cfg(test)]

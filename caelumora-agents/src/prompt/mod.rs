@@ -26,6 +26,7 @@ use crate::situation::Situation;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentContext, ComponentKind, LibraryComponents};
 use caelumora_api::component::{ComponentImpl, ComponentResult, Params};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_api::model::ModelProfileProvider;
 use caelumora_api::reader::ViewError;
 use caelumora_domain::confidentiality::Classification;
@@ -270,20 +271,24 @@ pub enum ContextError {
 /// Registers the component kinds of this directory with `registry`, and the
 /// `ContextProvider` as a facet of which an agent has exactly one, with its
 /// default kind (issue 99).
-pub fn register_all(registry: &mut LibraryComponents<'_>) {
-    registry.single::<dyn ContextProvider>(Some(turn_context::TURN_CONTEXT_KIND));
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub fn register_all(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+    registry.single::<dyn ContextProvider>(Some(turn_context::TURN_CONTEXT_KIND))?;
 
-    channel_briefing::register(registry);
-    channel_language::register(registry);
-    channel_mentions::register(registry);
-    channel_participants::register(registry);
-    current_time::register(registry);
-    external_context::register(registry);
-    request_reason::register(registry);
-    store_places::register(registry);
-    system_prompt::register(registry);
-    tool_sets::register(registry);
-    turn_context::register(registry);
+    channel_briefing::register(registry)?;
+    channel_language::register(registry)?;
+    channel_mentions::register(registry)?;
+    channel_participants::register(registry)?;
+    current_time::register(registry)?;
+    external_context::register(registry)?;
+    request_reason::register(registry)?;
+    store_places::register(registry)?;
+    system_prompt::register(registry)?;
+    tool_sets::register(registry)?;
+    turn_context::register(registry)?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -399,7 +404,7 @@ mod tests {
     /// A kernel with the agents' library and a model of the kind `gemma` (`Gemma`), configured by
     /// `config`.
     fn kernel_with_gemma(config: AppConfig) -> Arc<Kernel> {
-        let components = |registry: &mut ComponentRegistry| {
+        let components = |registry: &mut ComponentRegistry| -> Result<(), RegisteredTwice> {
             registry.register(
                 ComponentKind::new("gemma")
                     .provides::<dyn LanguageModelClient>()
@@ -411,7 +416,8 @@ mod tests {
                     facets.insert::<dyn ModelProfileProvider>(model);
                     Ok(facets)
                 },
-            );
+            )?;
+            Ok(())
         };
         TestKernel {
             store: Persistence::in_memory(),

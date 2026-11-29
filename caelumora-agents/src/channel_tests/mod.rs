@@ -23,6 +23,7 @@ use caelumora_api::command::{Command, CommandProvider, CommandResult};
 use caelumora_api::component::ComponentFacets;
 use caelumora_api::component::ComponentKind;
 use caelumora_api::component::Params;
+use caelumora_api::error::RegisteredTwice;
 use caelumora_api::model::{LanguageModelClient, ModelProfileProvider, ModelResult};
 use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, Rejection};
 use caelumora_domain::actor::{EventContext, RetryTarget};
@@ -220,7 +221,7 @@ pub(super) fn agent_kernel(
 ) -> Arc<Kernel> {
     // The model is a component (issue 130): the stand-in is registered as
     // a kind of its own and made every agent's default.
-    let components = move |registry: &mut ComponentRegistry| {
+    let components = move |registry: &mut ComponentRegistry| -> Result<(), RegisteredTwice> {
         registry.register(
             ComponentKind::new("test_model")
                 .provides::<dyn LanguageModelClient>()
@@ -233,16 +234,17 @@ pub(super) fn agent_kernel(
                 facets.insert::<dyn ModelProfileProvider>(profile);
                 Ok(facets)
             },
-        );
-        register_no_secrets(registry);
-        register_asking_tool(registry);
-        register_marking_command(registry);
-        register_activities(registry);
-        register_first_only(registry);
-        register_dropping_calls(registry);
-        register_failing_emit(registry);
-        register_renaming_calls(registry);
-        register_whispering_tool(registry);
+        )?;
+        register_no_secrets(registry)?;
+        register_asking_tool(registry)?;
+        register_marking_command(registry)?;
+        register_activities(registry)?;
+        register_first_only(registry)?;
+        register_dropping_calls(registry)?;
+        register_failing_emit(registry)?;
+        register_renaming_calls(registry)?;
+        register_whispering_tool(registry)?;
+        Ok(())
     };
     let defaults = ComponentConfig {
         component_nodes: vec![ComponentDescriptor {
@@ -356,7 +358,7 @@ struct FirstOnly {
 
 /// Registers `test_dropping_calls`: emit processors that drop every message calling the tool
 /// `dropped` (issue 557).
-fn register_dropping_calls(registry: &mut ComponentRegistry) {
+fn register_dropping_calls(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
     registry.register(
         ComponentKind::new("test_dropping_calls").provides::<dyn EmitOutProcessor>(),
         |_descriptor, _context| {
@@ -364,7 +366,7 @@ fn register_dropping_calls(registry: &mut ComponentRegistry) {
             facets.insert::<dyn EmitOutProcessor>(Arc::new(DroppingCalls));
             Ok(facets)
         },
-    );
+    )
 }
 
 /// What drops every message calling the tool `dropped` on its way out of the agent.
@@ -383,7 +385,7 @@ impl EmitOutProcessor for DroppingCalls {}
 
 /// Registers `test_renaming_calls`: emit processors that make every call of the tool `draft` one of
 /// `whisper` (issue 557).
-fn register_renaming_calls(registry: &mut ComponentRegistry) {
+fn register_renaming_calls(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
     registry.register(
         ComponentKind::new("test_renaming_calls").provides::<dyn EmitOutProcessor>(),
         |_descriptor, _context| {
@@ -391,7 +393,7 @@ fn register_renaming_calls(registry: &mut ComponentRegistry) {
             facets.insert::<dyn EmitOutProcessor>(Arc::new(RenamingCalls));
             Ok(facets)
         },
-    );
+    )
 }
 
 /// What makes every call of the tool `draft` one of `whisper` on its way out of the agent.
@@ -415,7 +417,7 @@ impl EmitOutProcessor for RenamingCalls {}
 
 /// Registers `test_whispering_tool`: the tool `whisper`, hidden - its call and its result its
 /// owner's - (issue 557).
-fn register_whispering_tool(registry: &mut ComponentRegistry) {
+fn register_whispering_tool(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
     registry.register(
         ComponentKind::new("test_whispering_tool").provides::<dyn ToolProvider>(),
         |_descriptor, _context| {
@@ -423,7 +425,7 @@ fn register_whispering_tool(registry: &mut ComponentRegistry) {
             facets.insert::<dyn ToolProvider>(Arc::new(Whispering::tools()));
             Ok(facets)
         },
-    );
+    )
 }
 
 /// The tool `whisper`, hidden, which answers "psst".
@@ -459,7 +461,7 @@ impl Tool for Whispering {
 }
 
 /// Registers `test_failing_emit`: emit processors that fail, to be given a fail policy (issue 557).
-fn register_failing_emit(registry: &mut ComponentRegistry) {
+fn register_failing_emit(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
     registry.register(
         ComponentKind::new("test_failing_emit").provides::<dyn EmitOutProcessor>(),
         |_descriptor, _context| {
@@ -467,7 +469,7 @@ fn register_failing_emit(registry: &mut ComponentRegistry) {
             facets.insert::<dyn EmitOutProcessor>(Arc::new(FailingEmit));
             Ok(facets)
         },
-    );
+    )
 }
 
 /// What fails at every message on its way out of the agent.
@@ -485,7 +487,7 @@ impl EmitOutProcessor for FailingEmit {}
 
 /// Registers `FirstOnly` as the kind `test_first_only`, at the position its
 /// parameters name, else at the start.
-fn register_first_only(registry: &mut ComponentRegistry) {
+fn register_first_only(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
     registry.register(
         ComponentKind::new("test_first_only")
             .params::<PositionParams>()
@@ -496,7 +498,7 @@ fn register_first_only(registry: &mut ComponentRegistry) {
             facets.insert::<dyn PromptProvider>(Arc::new(FirstOnly { position }));
             Ok(facets)
         },
-    );
+    )
 }
 
 #[async_trait::async_trait]
@@ -605,7 +607,7 @@ impl AgentCommand for Marking {
     }
 }
 
-fn register_marking_command(registry: &mut ComponentRegistry) {
+fn register_marking_command(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
     registry.register(
         ComponentKind::new("test_marking").provides::<dyn CommandProvider<dyn AgentCommand>>(),
         |_descriptor, _context| {
@@ -614,7 +616,7 @@ fn register_marking_command(registry: &mut ComponentRegistry) {
             facets.insert::<dyn CommandProvider<dyn AgentCommand>>(Arc::new(marking));
             Ok(facets)
         },
-    );
+    )
 }
 
 /// An activity that is always due and changes nothing (issue 464), done
@@ -659,7 +661,7 @@ impl ActivityProvider for Hanging {
 
 /// Registers `Tidying` as the kind `test_tidying` and `Hanging` as
 /// `test_hanging`.
-fn register_activities(registry: &mut ComponentRegistry) {
+fn register_activities(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
     registry.register(
         ComponentKind::new("test_tidying").provides::<dyn ActivityProvider>(),
         |descriptor, _context| {
@@ -667,7 +669,7 @@ fn register_activities(registry: &mut ComponentRegistry) {
             facets.insert::<dyn ActivityProvider>(Arc::new(Tidying(descriptor.id.clone())));
             Ok(facets)
         },
-    );
+    )?;
     registry.register(
         ComponentKind::new("test_hanging").provides::<dyn ActivityProvider>(),
         |_descriptor, _context| {
@@ -675,7 +677,8 @@ fn register_activities(registry: &mut ComponentRegistry) {
             facets.insert::<dyn ActivityProvider>(Arc::new(Hanging));
             Ok(facets)
         },
-    );
+    )?;
+    Ok(())
 }
 
 /// What reaches `watch` of a command carried out (issues 269, 299):
@@ -710,7 +713,7 @@ struct AskingParams {
 
 impl Params for AskingParams {}
 
-fn register_asking_tool(registry: &mut ComponentRegistry) {
+fn register_asking_tool(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
     registry.register(
         ComponentKind::new("test_asking_tool")
             .params::<AskingParams>()
@@ -721,10 +724,10 @@ fn register_asking_tool(registry: &mut ComponentRegistry) {
             facets.insert::<dyn ToolProvider>(Arc::new(Asking::tools(sensitive)));
             Ok(facets)
         },
-    );
+    )
 }
 
-fn register_no_secrets(registry: &mut ComponentRegistry) {
+fn register_no_secrets(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
     registry.register(
         ComponentKind::new("test_no_secrets").provides::<dyn PerceiveInProcessor>(),
         |_descriptor, _context| {
@@ -732,5 +735,5 @@ fn register_no_secrets(registry: &mut ComponentRegistry) {
             facets.insert::<dyn PerceiveInProcessor>(Arc::new(NoSecrets));
             Ok(facets)
         },
-    );
+    )
 }

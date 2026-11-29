@@ -1285,7 +1285,7 @@ mod tests {
     /// lost events holds every agent of it.
     #[tokio::test]
     async fn following_holds_the_agent_in_every_running_session() {
-        let world = World::with(&[], &[&ScriptedAgents(Script::Hangs)], |_| {}).await;
+        let world = World::with(&[], &[&ScriptedAgents(Script::Hangs)], |_| Ok(())).await;
         let executor = Arc::clone(world.kernel.procedures());
         let alice = World::as_user(world.alice);
         let personality = world.personality("plain", None, &[]).await;

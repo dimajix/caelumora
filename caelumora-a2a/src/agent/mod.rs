@@ -30,6 +30,7 @@ use caelumora_agents::external::{
 };
 use caelumora_api::component::{ComponentError, Params};
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_api::model::ModelProfileProvider;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{
@@ -291,7 +292,7 @@ impl ModelProfileProvider for A2aAgent {
     }
 }
 
-pub fn register(registry: &mut LibraryComponents<'_>) {
+pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
     registry.register(
         ComponentKind::new(A2A_AGENT_KIND)
             .params::<A2aAgentParams>()
@@ -308,7 +309,7 @@ pub fn register(registry: &mut LibraryComponents<'_>) {
             facets.insert::<dyn ModelProfileProvider>(component);
             Ok(facets)
         },
-    );
+    )
 }
 
 #[cfg(test)]

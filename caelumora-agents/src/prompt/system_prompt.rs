@@ -15,6 +15,7 @@ use crate::situation::Situation;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentError, Params};
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::prompt_catalogue::{context, PromptTexts};
 use serde::Deserialize;
@@ -91,7 +92,7 @@ impl SystemPromptComponent {
     }
 }
 
-pub fn register(registry: &mut LibraryComponents<'_>) {
+pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
     registry.register_async(
         writing_for_the_model(
             ComponentKind::new(SYSTEM_PROMPT_KIND)
@@ -107,7 +108,7 @@ pub fn register(registry: &mut LibraryComponents<'_>) {
             )?));
             Ok(facets)
         },
-    );
+    )
 }
 
 #[cfg(test)]

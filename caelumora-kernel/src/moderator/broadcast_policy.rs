@@ -4,6 +4,7 @@ use crate::component::ComponentRegistry;
 use crate::moderator::{ResponderPolicy, Undecided};
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::actor::{ActorDescription, ActorId, Envelope};
 use caelumora_domain::message::Message;
 use caelumora_security::SecurityContext;
@@ -28,7 +29,7 @@ impl ResponderPolicy for BroadcastPolicy {
     }
 }
 
-pub fn register(registry: &mut ComponentRegistry) {
+pub fn register(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
     registry.register(
         ComponentKind::new(BROADCAST_POLICY_KIND).provides::<dyn ResponderPolicy>(),
         |_descriptor, _context| {
@@ -36,5 +37,5 @@ pub fn register(registry: &mut ComponentRegistry) {
             facets.insert::<dyn ResponderPolicy>(Arc::new(BroadcastPolicy));
             Ok(facets)
         },
-    );
+    )
 }

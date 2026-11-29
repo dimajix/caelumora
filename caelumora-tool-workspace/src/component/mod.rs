@@ -18,6 +18,7 @@ use caelumora_agents::prompt::{texts_of, writing_for_the_model, PromptPosition, 
 use caelumora_agents::tool::{tool_text, ApprovalMode, ToolProvider};
 use caelumora_api::component::{ComponentError, ComponentResult, Params};
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_api::terminal::{WorkspacePath, MAX_OUTPUT_BYTES};
 use caelumora_api::workspace::{WorkspaceReader, WorkspaceWriter};
 use caelumora_compaction::KnowledgeRestorer;
@@ -135,7 +136,10 @@ impl WorkspaceComponent {
 
 /// Registers the component kind `workspace`, which reads and writes the agent's workspace and
 /// writes for the agent's model.
-pub(crate) fn register(registry: &mut LibraryComponents<'_>) {
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
     registry.register_async(
         writing_for_the_model(
             ComponentKind::new(WORKSPACE_KIND)
@@ -156,7 +160,7 @@ pub(crate) fn register(registry: &mut LibraryComponents<'_>) {
             facets.insert::<dyn KnowledgeRestorer>(component);
             Ok(facets)
         },
-    );
+    )
 }
 
 #[cfg(test)]
@@ -186,7 +190,7 @@ mod tests {
         );
         // The agents' kinds, with a model whose profile names the variant.
         with_agent_kinds(&mut registry);
-        register(&mut registry.library_components());
+        register(&mut registry.library_components()).expect("registered once");
         let config = ComponentConfig {
             component_nodes: vec![ComponentDescriptor::new("workspace", WORKSPACE_KIND)],
         };

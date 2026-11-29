@@ -15,7 +15,7 @@ impl Library for A2aLibrary {
     }
 
     fn register(&self, library: &mut dyn LibraryBuilder) -> Result<()> {
-        agent::register(&mut library.components());
+        agent::register(&mut library.components())?;
         Ok(())
     }
 }

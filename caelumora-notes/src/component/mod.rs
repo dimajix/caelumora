@@ -8,9 +8,14 @@ pub mod private_notes;
 mod turn;
 
 use caelumora_api::component::LibraryComponents;
+use caelumora_api::error::RegisteredTwice;
 
 /// Registers the component kinds of the notes with `registry`.
-pub(crate) fn register(registry: &mut LibraryComponents<'_>) {
-    notes::register(registry);
-    private_notes::register(registry);
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+    notes::register(registry)?;
+    private_notes::register(registry)?;
+    Ok(())
 }

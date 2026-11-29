@@ -18,6 +18,7 @@ use crate::command::ChannelCommand;
 use crate::component::ComponentRegistry;
 use caelumora_api::command::CommandProvider;
 use caelumora_api::component::{ComponentFacets, ComponentKind};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::command::CHANNEL_GROUP_KIND;
 use std::sync::Arc;
 
@@ -39,7 +40,10 @@ fn commands() -> Vec<Arc<dyn ChannelCommand>> {
 }
 
 /// Registers the kind `channel` with `registry`.
-pub(super) fn register(registry: &mut ComponentRegistry) {
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub(super) fn register(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
     registry.register(
         ComponentKind::new(CHANNEL_GROUP_KIND)
             .provides::<dyn CommandProvider<dyn ChannelCommand>>(),
@@ -48,5 +52,5 @@ pub(super) fn register(registry: &mut ComponentRegistry) {
             facets.insert::<dyn CommandProvider<dyn ChannelCommand>>(Arc::new(commands()));
             Ok(facets)
         },
-    );
+    )
 }

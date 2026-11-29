@@ -167,7 +167,7 @@ mod tests {
     /// The world with the notes, alice's agent `helper` in the main channel of a session she
     /// shares with bob, and that channel.
     async fn with_a_helper() -> (World, Arc<ChannelLoop>, AgentId) {
-        let world = World::with(&[&NotesPlugin], &[&AgentsLibrary], |_| {}).await;
+        let world = World::with(&[&NotesPlugin], &[&AgentsLibrary], |_| Ok(())).await;
         let global = world.personality("global", None, &[]).await;
         let helper = world.agent("helper", world.alice, &global).await;
         let session = world.shared_session(&[helper], &[]).await;

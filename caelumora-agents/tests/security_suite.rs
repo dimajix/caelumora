@@ -481,13 +481,14 @@ async fn asked_to_keep(
         ..calling("keep", serde_json::json!({ "what": "teal" }))
     };
     let world = World::with(&[], &[&AgentsLibrary], |registry| {
-        register_scripted(registry, ONCE_MODEL_KIND, vec![call]);
+        register_scripted(registry, ONCE_MODEL_KIND, vec![call])?;
         let tools = ComponentKind::new("keeping").provides::<dyn ToolProvider>();
         registry.register(tools, move |_, _| {
             let mut facets = ComponentFacets::empty();
             facets.insert::<dyn ToolProvider>(Arc::new(Keeping::tools(visibility)));
             Ok(facets)
-        });
+        })?;
+        Ok(())
     })
     .await;
     let mut keeping = Personality {
@@ -1455,12 +1456,16 @@ async fn with_a_call_of(
     tool: ComponentDescriptor,
 ) -> (World, Arc<SessionLoop>, Arc<ChannelLoop>, AgentId) {
     let world = World::with(&[], &[&AgentsLibrary], |registry| {
-        register_scripted(registry, ONCE_MODEL_KIND, vec![call]);
-        registry.register(ComponentKind::new("commands").provides::<dyn ToolProvider>(), |_, _| {
-            let mut facets = ComponentFacets::empty();
-            facets.insert::<dyn ToolProvider>(Arc::new(Commands::tools()));
-            Ok(facets)
-        });
+        register_scripted(registry, ONCE_MODEL_KIND, vec![call])?;
+        registry.register(
+            ComponentKind::new("commands").provides::<dyn ToolProvider>(),
+            |_, _| {
+                let mut facets = ComponentFacets::empty();
+                facets.insert::<dyn ToolProvider>(Arc::new(Commands::tools()));
+                Ok(facets)
+            },
+        )?;
+        Ok(())
     })
     .await;
     let mut asking = Personality {
@@ -1561,7 +1566,7 @@ async fn with_a_call_asking_whom(
         ..make_message(MessageId::new())
     };
     let world = World::with(&[], &[&AgentsLibrary], |registry| {
-        register_scripted(registry, ONCE_MODEL_KIND, vec![call]);
+        register_scripted(registry, ONCE_MODEL_KIND, vec![call])?;
         registry.register(
             ComponentKind::new("asking").provides::<dyn ToolProvider>(),
             move |_, _| {
@@ -1569,7 +1574,8 @@ async fn with_a_call_asking_whom(
                 facets.insert::<dyn ToolProvider>(Arc::new(Asking::tools(ask.clone(), sensitive)));
                 Ok(facets)
             },
-        );
+        )?;
+        Ok(())
     })
     .await;
     let mut asking = Personality {
@@ -2276,12 +2282,16 @@ async fn a_tool_whose_remote_side_is_not_cleared_for_the_channel_is_not_offered_
         ..make_message(MessageId::new())
     };
     let world = World::with(&[], &[&AgentsLibrary], |registry| {
-        register_scripted(registry, ONCE_MODEL_KIND, vec![call]);
-        registry.register(ComponentKind::new("outward").provides::<dyn ToolProvider>(), |_, _| {
-            let mut facets = ComponentFacets::empty();
-            facets.insert::<dyn ToolProvider>(Arc::new(Outward::tools()));
-            Ok(facets)
-        });
+        register_scripted(registry, ONCE_MODEL_KIND, vec![call])?;
+        registry.register(
+            ComponentKind::new("outward").provides::<dyn ToolProvider>(),
+            |_, _| {
+                let mut facets = ComponentFacets::empty();
+                facets.insert::<dyn ToolProvider>(Arc::new(Outward::tools()));
+                Ok(facets)
+            },
+        )?;
+        Ok(())
     })
     .await;
     let mut sending = Personality {
@@ -2391,8 +2401,9 @@ async fn an_agent_asked_by_an_agent_acts_for_its_own_owner() {
         ..make_message(MessageId::new())
     };
     let world = World::with(&[], &[&AgentsLibrary], |registry| {
-        register_scripted(registry, "relaying", vec![relayed]);
-        register_scripted(registry, "calling", vec![call]);
+        register_scripted(registry, "relaying", vec![relayed])?;
+        register_scripted(registry, "calling", vec![call])?;
+        Ok(())
     })
     .await;
     let with = |name: &'static str, components: Vec<ComponentDescriptor>| {
@@ -2952,7 +2963,8 @@ async fn bob_speaks_while_alices_turn_works(
                 facets.insert::<dyn ModelProfileProvider>(Arc::<Held>::clone(&model));
                 Ok(facets)
             },
-        );
+        )?;
+        Ok(())
     })
     .await;
     let mut hearing = Personality {
@@ -3278,7 +3290,7 @@ async fn with_remote(
                 let auth = Some(RemoteAuthConfig::Bearer { secret });
                 Ok(remote(RemoteEndpoint { auth, ..RemoteEndpoint::new(REMOTE_AT_WORK) }))
             },
-        );
+        )?;
         registry.register(
             ComponentKind::new("remote_reaching")
                 .params::<RemoteReachingParams>()
@@ -3288,7 +3300,8 @@ async fn with_remote(
             move |descriptor, _| {
                 Ok(reaching(RemoteReachingParams::read(&descriptor.params)?.endpoint))
             },
-        );
+        )?;
+        Ok(())
     })
     .await
 }
@@ -4480,7 +4493,7 @@ async fn with_a_commanded_agent(
 ) -> (World, Arc<SessionLoop>, Arc<ChannelLoop>, Arc<Mutex<Vec<ActorId>>>, ChannelWatch) {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let world = World::with(&[], &[&AgentsLibrary], |registry| {
-        register_scripted(registry, "silent", vec![Message::new(Classification::PUBLIC)]);
+        register_scripted(registry, "silent", vec![Message::new(Classification::PUBLIC)])?;
         let seen = Arc::clone(&seen);
         registry.register(
             ComponentKind::new("commanded").provides::<dyn CommandProvider<dyn AgentCommand>>(),
@@ -4491,7 +4504,8 @@ async fn with_a_commanded_agent(
                 )));
                 Ok(facets)
             },
-        );
+        )?;
+        Ok(())
     })
     .await;
     let mut commanded = Personality {

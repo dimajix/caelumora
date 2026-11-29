@@ -22,6 +22,7 @@ use crate::prompt::{
 use crate::situation::Situation;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::prompt_catalogue::PromptTexts;
 use std::sync::Arc;
@@ -57,7 +58,7 @@ impl PromptProvider for ChannelMentionsComponent {
     }
 }
 
-pub fn register(registry: &mut LibraryComponents<'_>) {
+pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
     registry.register_async(
         writing_for_the_model(
             ComponentKind::new(CHANNEL_MENTIONS_KIND)
@@ -75,7 +76,7 @@ pub fn register(registry: &mut LibraryComponents<'_>) {
             }));
             Ok(facets)
         },
-    );
+    )
 }
 
 #[cfg(test)]

@@ -5,6 +5,7 @@ use crate::component::ComponentRegistry;
 use async_trait::async_trait;
 use caelumora_api::command::{Command, CommandError, CommandProvider, CommandResult};
 use caelumora_api::component::{ComponentFacets, ComponentKind};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::command::{
     self, help_topic, CommandDescription, CommandOutput, CommandParameter, ParameterKind, HELP_KIND,
 };
@@ -115,7 +116,10 @@ impl ChannelCommand for HelpCommand {
 }
 
 /// Registers the kind `help` with `registry`.
-pub fn register(registry: &mut ComponentRegistry) {
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub fn register(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
     registry.register(
         ComponentKind::new(HELP_KIND).provides::<dyn CommandProvider<dyn ChannelCommand>>(),
         |_descriptor, _context| {
@@ -124,5 +128,5 @@ pub fn register(registry: &mut ComponentRegistry) {
             facets.insert::<dyn CommandProvider<dyn ChannelCommand>>(Arc::new(help));
             Ok(facets)
         },
-    );
+    )
 }

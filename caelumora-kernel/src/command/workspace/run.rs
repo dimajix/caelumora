@@ -252,7 +252,7 @@ mod tests {
         let with_shell = |config: &mut AppConfig| {
             config.commands.component_nodes.push(ComponentDescriptor::new("shell", SHELL_KIND));
         };
-        let world = World::configured(&[], &[], |_| {}, with_shell).await;
+        let world = World::configured(&[], &[], |_| Ok(()), with_shell).await;
         let alice = World::as_user(world.alice);
         let session = world.shared_session(&[], &[]).await;
         let actor = session.channels()[0].user_actor(world.alice).unwrap();

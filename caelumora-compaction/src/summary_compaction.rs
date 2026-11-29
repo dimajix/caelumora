@@ -15,6 +15,7 @@ use async_trait::async_trait;
 use caelumora_agents::prompt::{texts_of, writing_for_the_model};
 use caelumora_agents::turn::Turn;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_api::model::LanguageModelClient;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::message::{CallMeasures, Message, MessageEvent, MessageRole};
@@ -176,7 +177,10 @@ fn named_in(answer: &str, given: &[String]) -> Option<Vec<String>> {
 }
 
 /// Registers the kind `summary_compaction` with `registry`.
-pub fn register(registry: &mut LibraryComponents<'_>) {
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
     registry.register_async(
         writing_for_the_model(
             ComponentKind::new(SUMMARY_COMPACTION_KIND)
@@ -194,7 +198,7 @@ pub fn register(registry: &mut LibraryComponents<'_>) {
             }));
             Ok(facets)
         },
-    );
+    )
 }
 
 #[cfg(test)]

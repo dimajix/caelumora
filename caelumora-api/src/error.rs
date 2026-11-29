@@ -1,11 +1,11 @@
 //! The errors the kernel's calls answer a library in, beside those of their own module - what is
 //! kept as content (`ContentError`), an attachment (`AttachmentError`), a storage since removed
-//! (`StorageGone`) -, and how the API's errors are told to a person (issue 02): some are written to
-//! be read by users - they name the component, the endpoint or the entity that failed, and nothing
-//! that must not be disclosed -, others, like a store backend failure, may carry file paths or
-//! other internals and belong in the log only. An error's chain of causes is described as one line
-//! (`describe_chain`), a failed request's without the URL its client writes into it
-//! (`describe_request_error`, issue 188).
+//! (`StorageGone`), a registration under a key that is taken (`RegisteredTwice`) -, and how the
+//! API's errors are told to a person (issue 02): some are written to be read by users - they name
+//! the component, the endpoint or the entity that failed, and nothing that must not be disclosed -,
+//! others, like a store backend failure, may carry file paths or other internals and belong in the
+//! log only. An error's chain of causes is described as one line (`describe_chain`), a failed
+//! request's without the URL its client writes into it (`describe_request_error`, issue 188).
 
 use crate::command::CommandError;
 use crate::component::ComponentError;
@@ -20,7 +20,7 @@ use caelumora_domain::store::StoreError;
 use caelumora_domain::template::TemplateError;
 use caelumora_domain::value::ValueError;
 use std::error::Error;
-use std::io;
+use std::{fmt, io};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ContentError {
@@ -56,6 +56,25 @@ impl ContentError {
 #[derive(Debug, thiserror::Error)]
 #[error("the storage '{0}' is no longer configured")]
 pub struct StorageGone(pub String);
+
+/// A registration under a key that is taken (issues 521, 635): of a component kind, a single, a
+/// service, a section, ... - the first is kept, so that what a program is built of does
+/// not depend on the order its plugins and libraries register in. Its message names what was
+/// registered and who registered it each time.
+#[derive(Debug, thiserror::Error)]
+#[error("{what} is registered by {first} and again by {again}")]
+pub struct RegisteredTwice {
+    what: String,
+    first: String,
+    again: String,
+}
+
+impl RegisteredTwice {
+    /// `what` - "The component kind 'echo'" - registered by `first` and again by `again`.
+    pub fn new(what: String, first: impl fmt::Display, again: impl fmt::Display) -> Self {
+        Self { what, first: first.to_string(), again: again.to_string() }
+    }
+}
 
 /// What uploading, claiming or reading an attachment failed with - written to be read by users
 /// but for `StorageGone`, which is the log's (`error::user_message`).

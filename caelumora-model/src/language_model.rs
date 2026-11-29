@@ -18,6 +18,7 @@
 
 use crate::manager::ModelManager;
 use caelumora_api::component::{ComponentFacets, ComponentKind, Params};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_api::model::{LanguageModelClient, ModelProfileProvider};
 use caelumora_domain::context::{
     message_times_by_default, ModelProfile, ReasoningHistory, SenderFormat, SenderStyle,
@@ -75,9 +76,12 @@ impl ModelProfileProvider for Framing {
 /// Registers the kind `language_model` with `registry`, and the model's facets,
 /// `LanguageModelClient` and `ModelProfileProvider`, as facets of which an agent has exactly one,
 /// with it as their default.
-pub(crate) fn register_all(registry: &mut ComponentRegistry) {
-    registry.single::<dyn LanguageModelClient>(Some(LANGUAGE_MODEL_KIND));
-    registry.single::<dyn ModelProfileProvider>(Some(LANGUAGE_MODEL_KIND));
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub(crate) fn register_all(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
+    registry.single::<dyn LanguageModelClient>(Some(LANGUAGE_MODEL_KIND))?;
+    registry.single::<dyn ModelProfileProvider>(Some(LANGUAGE_MODEL_KIND))?;
     registry.register_async(
         ComponentKind::new(LANGUAGE_MODEL_KIND)
             .params::<LanguageModelParams>()
@@ -107,7 +111,8 @@ pub(crate) fn register_all(registry: &mut ComponentRegistry) {
             facets.insert::<dyn ModelProfileProvider>(Arc::new(Framing(profile)));
             Ok(facets)
         },
-    );
+    )?;
+    Ok(())
 }
 
 #[cfg(test)]

@@ -9,9 +9,14 @@ pub mod channel_history;
 pub mod planning;
 
 use caelumora_api::component::LibraryComponents;
+use caelumora_api::error::RegisteredTwice;
 
 /// Registers the component kinds of this directory with `registry`.
-pub fn register_all(registry: &mut LibraryComponents<'_>) {
-    channel_history::register(registry);
-    planning::register(registry);
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub fn register_all(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+    channel_history::register(registry)?;
+    planning::register(registry)?;
+    Ok(())
 }

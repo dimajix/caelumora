@@ -13,7 +13,7 @@ use crate::backend::{Backends, NamedBackends};
 use crate::behind::{KeepsBehind, KeptBehind};
 use crate::channel::{ChannelLoop, Participation};
 use crate::command::CommandExecutor;
-use crate::component::{ComponentRegistry, Origin};
+use crate::component::ComponentRegistry;
 use crate::content::ContentStorage;
 use crate::controller::ControllerManager;
 use crate::event::EventBus;
@@ -22,6 +22,7 @@ use crate::library::ForLibrary;
 use crate::plugin::Plugin;
 use crate::procedure::ProcedureExecutor;
 use crate::project::ProjectManager;
+use crate::registration::{Origin, Registrations};
 use crate::scoped::{ScopeHolders, ScopeMember, ScopedEntities, ScopedKind, Unowned};
 use crate::seed::SeedSection;
 use crate::session::SessionManager;
@@ -31,13 +32,15 @@ use crate::view::SessionView;
 use crate::workspace::reaper::CommandReaper;
 use crate::workspace::{UsableWorkspace, WorkspaceManager, WorkspaceUse};
 use anyhow::{bail, Context, Result};
+use caelumora_api::actor::AgentFactory;
 use caelumora_api::component::Face;
 use caelumora_api::component::{ComponentResult, Services};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_api::library::Library;
 use caelumora_api::places::StorePlacesReader;
 use caelumora_api::staging::Committing;
 use caelumora_api::workspace::{WorkspaceReader, WorkspaceWriter};
-use caelumora_domain::agent::Agent;
+use caelumora_domain::agent::{Agent, PersonalityKind};
 use caelumora_domain::approval::ApprovalRule;
 use caelumora_domain::channel::Channel;
 use caelumora_domain::component::ComponentConfig;
@@ -56,7 +59,8 @@ use caelumora_store::places::StorePlaces;
 use caelumora_store::{EntityStore, EntityStores, Persistence, PersistenceBackend};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet};
+use std::any::TypeId;
+use std::collections::BTreeMap;
 use std::fmt;
 use std::future::Future;
 use std::mem;
@@ -102,10 +106,9 @@ pub struct KernelBuilder {
     /// The plugins' members of a scope, gone through after the kernel's.
     scope_members: Vec<Arc<dyn ScopedKind>>,
     scope_holders: Arc<ScopeHolders>,
-    services: Services,
+    /// The services offered to the component kinds that use them, to the views and to the routes.
+    services: Registrations<TypeKey, ErasedArc>,
     /// The services the libraries provide (`LibraryBuilder::provide`), which a library's kinds may
-    /// use beside the texts (issue 516).
-    services_of_libraries: Vec<TypeKey>,
     /// What the plugins and the kernel bind to an agent's work (issue 516).
     extensions: Extensions,
     /// The texts given to models, to which the plugins and the libraries add theirs (issue 57); a
@@ -118,7 +121,9 @@ pub struct KernelBuilder {
     plugin_sections: Sections,
     /// The sections of the libraries in the configuration (`libraries`, issue 516).
     library_sections: Sections,
-    seed_sections: BTreeMap<String, Arc<dyn SeedSection>>,
+    seed_sections: Registrations<String, Arc<dyn SeedSection>>,
+    /// Who registers now (`registering_as`).
+    origin: Origin,
 }
 
 /// The sections of the configuration of one kind of what joins the kernel - the plugins' or the
@@ -130,22 +135,24 @@ struct Sections {
     claimant: &'static str,
     /// Those not claimed yet.
     unclaimed: BTreeMap<String, Value>,
-    /// The names of those claimed.
-    claimed: BTreeSet<String>,
+    /// Those claimed, by their keys (`plugins.models`).
+    claimed: Registrations<String, ()>,
 }
 
 impl Sections {
     fn new(key: &'static str, claimant: &'static str, sections: &BTreeMap<String, Value>) -> Self {
-        Self { key, claimant, unclaimed: sections.clone(), claimed: BTreeSet::new() }
+        let claimed = Registrations::new(|key| format!("The section '{key}' of the configuration"));
+        Self { key, claimant, unclaimed: sections.clone(), claimed }
     }
 
-    /// Claims the section `name` and reads it as `C`; left out, it is `C::default()`.
+    /// Claims the section `name` as `origin`'s and reads it as `C`; left out, it is
+    /// `C::default()`.
     ///
     /// # Errors
-    /// If it was claimed before, or it is not a `C`.
-    fn claim<C: DeserializeOwned + Default>(&mut self, name: &str) -> Result<C> {
+    /// `RegisteredTwice` if it was claimed before; if it is not a `C`.
+    fn claim<C: DeserializeOwned + Default>(&mut self, name: &str, origin: Origin) -> Result<C> {
         let key = self.key;
-        match self.claim_value(name)? {
+        match self.claim_value(name, origin)? {
             Some(section) => serde_json::from_value(section).with_context(|| {
                 format!("Cannot read the section '{key}.{name}' of the configuration")
             }),
@@ -153,15 +160,16 @@ impl Sections {
         }
     }
 
-    /// Claims the section `name`, as it stands; `None` if it is left out.
+    /// Claims the section `name` as `origin`'s, as it stands; `None` if it is left out.
     ///
     /// # Errors
-    /// If it was claimed before.
-    fn claim_value(&mut self, name: &str) -> Result<Option<Value>> {
-        let key = self.key;
-        if !self.claimed.insert(name.to_string()) {
-            bail!("The section '{key}.{name}' of the configuration is claimed twice");
-        }
+    /// `RegisteredTwice` if it was claimed before.
+    fn claim_value(
+        &mut self,
+        name: &str,
+        origin: Origin,
+    ) -> Result<Option<Value>, RegisteredTwice> {
+        self.claimed.insert(format!("{}.{name}", self.key), (), origin)?;
         Ok(self.unclaimed.remove(name))
     }
 
@@ -184,7 +192,7 @@ impl Sections {
 impl fmt::Debug for KernelBuilder {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("KernelBuilder")
-            .field("services", &self.services.names())
+            .field("services", &self.services.iter().map(|(s, _, _)| s.name()).collect::<Vec<_>>())
             .finish_non_exhaustive()
     }
 }
@@ -286,19 +294,25 @@ impl KernelBuilder {
             Arc::clone(&event_bus),
             Arc::clone(&access_policy),
         ));
-        let services = Services::empty()
-            .with(Arc::clone(&access_policy))
-            .with(Arc::clone(&confidentiality))
-            .with(Arc::clone(&secret_manager))
-            .with(Arc::clone(&workspaces))
-            .with(Arc::clone(&attachments));
+        let mut services =
+            Registrations::new(|service: &TypeKey| format!("The service {}", service.name()));
+        let kernel_services = [
+            ErasedArc::of(Arc::clone(&access_policy)),
+            ErasedArc::of(Arc::clone(&confidentiality)),
+            ErasedArc::of(Arc::clone(&secret_manager)),
+            ErasedArc::of(Arc::clone(&workspaces)),
+            ErasedArc::of(Arc::clone(&attachments)),
+        ];
+        for service in kernel_services {
+            services.insert(service.key(), service, Origin::Kernel)?;
+        }
         // The kernel's texts, before any plugin adds its own.
         let mut prompts = PromptCatalogue::new();
         prompts.add(KERNEL, KERNEL_PROMPTS)?;
         let component_registry = ComponentRegistry::built_in(
             Arc::clone(&entity_stores.component_bundles),
             Arc::clone(&secret_manager),
-        );
+        )?;
         let extensions = Self::kernel_extensions(persistence.places())?;
         Ok(Self {
             persistence,
@@ -324,13 +338,13 @@ impl KernelBuilder {
             scope_members: Vec::new(),
             scope_holders,
             services,
-            services_of_libraries: Vec::new(),
             extensions,
             prompts,
             prompt_variants: config.prompts.clone(),
             plugin_sections: Sections::new("plugins", "plugin", &config.plugins),
             library_sections: Sections::new("libraries", "library", &config.libraries),
-            seed_sections: BTreeMap::new(),
+            seed_sections: Registrations::new(|name| format!("The section '{name}' of the seed")),
+            origin: Origin::Kernel,
         })
     }
 
@@ -340,20 +354,30 @@ impl KernelBuilder {
     /// keeps them nowhere there, which is offered nowhere then.
     fn kernel_extensions(places: Option<Arc<dyn StorePlaces>>) -> Result<Extensions> {
         let mut extensions = Extensions::default();
-        extensions.insert::<dyn StorePlacesReader, _, _>(Face::Reader, move |session| {
+        let kernel = Origin::Kernel;
+        extensions.insert::<dyn StorePlacesReader, _, _>(Face::Reader, kernel, move |session| {
             let places = places.clone();
             async move {
                 let found = WorkPlaces::of_work(places?.as_ref(), &session).await?;
                 Some(Arc::new(found) as Arc<dyn StorePlacesReader>)
             }
         })?;
-        extensions.insert::<dyn WorkspaceReader, _, _>(Face::Reader, |session| async move {
-            let usable = UsableWorkspace::of_work(&session).await?;
-            Some(Arc::new(usable) as Arc<dyn WorkspaceReader>)
-        })?;
-        extensions.insert::<dyn WorkspaceWriter, _, _>(Face::Writer, |session| async move {
-            WorkspaceUse::of_work(&session).map(|used| Arc::new(used) as Arc<dyn WorkspaceWriter>)
-        })?;
+        extensions.insert::<dyn WorkspaceReader, _, _>(
+            Face::Reader,
+            kernel,
+            |session| async move {
+                let usable = UsableWorkspace::of_work(&session).await?;
+                Some(Arc::new(usable) as Arc<dyn WorkspaceReader>)
+            },
+        )?;
+        extensions.insert::<dyn WorkspaceWriter, _, _>(
+            Face::Writer,
+            kernel,
+            |session| async move {
+                WorkspaceUse::of_work(&session)
+                    .map(|used| Arc::new(used) as Arc<dyn WorkspaceWriter>)
+            },
+        )?;
         Ok(extensions)
     }
 
@@ -403,7 +427,7 @@ impl KernelBuilder {
         Ok(builder)
     }
 
-    /// Registers what `plugin` brings, its component kinds as the plugin's.
+    /// Registers what `plugin` brings, as the plugin's.
     ///
     /// # Errors
     /// Whatever its registration fails with, naming the plugin.
@@ -416,7 +440,7 @@ impl KernelBuilder {
     }
 
     /// Registers what `library` brings, with the part of this builder a library may use
-    /// (`LibraryBuilder`, issue 516), its component kinds as the library's.
+    /// (`LibraryBuilder`, issue 516), as the library's.
     ///
     /// # Errors
     /// Whatever its registration fails with, naming the library.
@@ -428,15 +452,17 @@ impl KernelBuilder {
         })
     }
 
-    /// What `register` answers, the component kinds it registers and the singles it declares made
-    /// `origin`'s (issue 521); what is registered after it is the kernel's again.
+    /// What `register` answers, what it registers made `origin`'s (issues 521, 635); what is
+    /// registered after it is the kernel's again.
     pub(crate) fn registering_as<R>(
         &mut self,
         origin: Origin,
         register: impl FnOnce(&mut Self) -> R,
     ) -> R {
+        self.origin = origin;
         self.component_registry.registering(origin);
         let registered = register(self);
+        self.origin = Origin::Kernel;
         self.component_registry.registering(Origin::Kernel);
         registered
     }
@@ -512,11 +538,19 @@ impl KernelBuilder {
         &mut self.component_registry
     }
 
-    /// The kinds of agent the program runs (issue 370), none to begin with, to register a
-    /// library's with (`LibraryBuilder::agent_kinds`) - the agents'
+    /// Registers the agents of personalities of `kind` (issue 370), a library's
+    /// (`LibraryBuilder::register_agent_kind`) - the agents'
     /// (`caelumora_agents::library::AgentsLibrary`): kinds of agent are the agent side's.
-    pub(crate) fn agent_kinds(&mut self) -> &mut AgentKinds {
-        &mut self.agent_kinds
+    ///
+    /// # Errors
+    /// As `AgentKinds::register`.
+    pub(crate) fn register_agent_kind(
+        &mut self,
+        kind: PersonalityKind,
+        facets: &'static [TypeKey],
+        factory: AgentFactory,
+    ) -> Result<(), RegisteredTwice> {
+        self.agent_kinds.register(kind, facets, factory, self.origin)
     }
 
     /// The texts given to models (issue 57), to add a plugin's with - under its namespace, from the
@@ -529,33 +563,23 @@ impl KernelBuilder {
     /// that use it, to the views and to the routes (`Services`).
     ///
     /// # Errors
-    /// If a service of its type is offered already - by the kernel, a plugin or a library: none
-    /// replaces it (issue 521).
-    pub fn provide<T: ?Sized + Send + Sync + 'static>(&mut self, service: Arc<T>) -> Result<()> {
+    /// `RegisteredTwice` if a service of its type is offered already - by the kernel, a plugin or
+    /// a library: none replaces it (issue 521).
+    pub fn provide<T: ?Sized + Send + Sync + 'static>(
+        &mut self,
+        service: Arc<T>,
+    ) -> Result<(), RegisteredTwice> {
         self.offer(ErasedArc::of(service))
     }
 
-    /// Offers `service`, a library's, its type forgotten, as `provide` offers a plugin's: one that
-    /// the kinds of the libraries may use (`LibraryBuilder::provide_erased`, issue 516).
+    /// Offers `service`, its type forgotten, under the key of its type, as the service of whoever
+    /// registers now (`registering_as`): a library's is one the kinds of the libraries may use
+    /// (`LibraryBuilder::provide_erased`, issue 516).
     ///
     /// # Errors
     /// As `provide`.
-    pub(crate) fn provide_of_library(&mut self, service: ErasedArc) -> Result<()> {
-        let key = service.key();
-        self.offer(service)?;
-        self.services_of_libraries.push(key);
-        Ok(())
-    }
-
-    /// Offers `service` under the key of its type, unless a service of that type is offered
-    /// already.
-    fn offer(&mut self, service: ErasedArc) -> Result<()> {
-        let key = service.key();
-        if self.services.contains(key) {
-            bail!("The service {} is offered already", key.name());
-        }
-        self.services.insert_erased(service);
-        Ok(())
+    pub(crate) fn offer(&mut self, service: ErasedArc) -> Result<(), RegisteredTwice> {
+        self.services.insert(service.key(), service, self.origin)
     }
 
     /// Binds the reader `T` to every piece of work of an agent (`ActorRuntime::reader`, issue 516):
@@ -563,15 +587,15 @@ impl KernelBuilder {
     /// work reads it - `None` where it is not offered -, so that it acts in the work's context.
     ///
     /// # Errors
-    /// If `T` is bound already - by the kernel, or by a plugin registered before: no plugin
-    /// replaces what another binds.
-    pub fn extend_readers<T, F, Fut>(&mut self, bind: F) -> Result<()>
+    /// `RegisteredTwice` if `T` is bound already - by the kernel, or by a plugin registered
+    /// before: no plugin replaces what another binds.
+    pub fn extend_readers<T, F, Fut>(&mut self, bind: F) -> Result<(), RegisteredTwice>
     where
         T: ?Sized + Send + Sync + 'static,
         F: Fn(SessionView) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Option<Arc<T>>> + Send + 'static,
     {
-        self.extensions.insert(Face::Reader, bind)
+        self.extensions.insert(Face::Reader, self.origin, bind)
     }
 
     /// Binds the writer `T` to every piece of work of an agent (`ActorRuntime::writer`): what of a
@@ -579,31 +603,32 @@ impl KernelBuilder {
     ///
     /// # Errors
     /// As `extend_readers`.
-    pub fn extend_writers<T, F, Fut>(&mut self, bind: F) -> Result<()>
+    pub fn extend_writers<T, F, Fut>(&mut self, bind: F) -> Result<(), RegisteredTwice>
     where
         T: ?Sized + Send + Sync + 'static,
         F: Fn(SessionView) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Option<Arc<T>>> + Send + 'static,
     {
-        self.extensions.insert(Face::Writer, bind)
+        self.extensions.insert(Face::Writer, self.origin, bind)
     }
 
     /// Lets the writer `T`, bound by `extend_writers`, commit what a turn stages as `C` (issue
     /// 518): handed it when the turn completes (`ActorRuntime::commit_staged`).
     ///
     /// # Errors
-    /// If no writer is bound as `T`, or what is staged as `C` is committed already.
+    /// If no writer is bound as `T`; `RegisteredTwice` if what is staged as `C` is committed
+    /// already.
     pub fn commits<C, T>(&mut self) -> Result<()>
     where
         C: StagedChange,
         T: ?Sized + Committing<C> + 'static,
     {
-        self.extensions.commits::<C, T>()
+        self.extensions.commits::<C, T>(self.origin)
     }
 
     /// The service `T`, if the kernel or a plugin registered before provides it.
     pub fn service<T: ?Sized + Send + Sync + 'static>(&self) -> Option<&Arc<T>> {
-        self.services.get::<T>()
+        self.services.get(&TypeId::of::<T>()).and_then(ErasedArc::get::<T>)
     }
 
     /// Makes `member` go with what holds the scope it lies in: deleted, restored and purged with
@@ -627,30 +652,31 @@ impl KernelBuilder {
     /// `C`; left out, it is `C::default()`.
     ///
     /// # Errors
-    /// If another plugin claimed it, or it is not a `C`.
+    /// `RegisteredTwice` if another plugin claimed it; if it is not a `C`.
     pub fn config<C: DeserializeOwned + Default>(&mut self, name: &str) -> Result<C> {
-        self.plugin_sections.claim(name)
+        self.plugin_sections.claim(name, self.origin)
     }
 
     /// Claims the section `name` of the libraries in the configuration (`libraries`), as it stands,
     /// as `config` claims a plugin's (`LibraryBuilder::section`, issue 516).
     ///
     /// # Errors
-    /// If another library claimed it.
-    pub(crate) fn library_section(&mut self, name: &str) -> Result<Option<Value>> {
-        self.library_sections.claim_value(name)
+    /// `RegisteredTwice` if another library claimed it.
+    pub(crate) fn library_section(&mut self, name: &str) -> Result<Option<Value>, RegisteredTwice> {
+        self.library_sections.claim_value(name, self.origin)
     }
 
     /// Claims the section `name` of the seed files: `section` seeds what
     /// it holds.
     ///
     /// # Errors
-    /// If another plugin claimed it.
-    pub fn seed_section(&mut self, name: &str, section: Arc<dyn SeedSection>) -> Result<()> {
-        if self.seed_sections.insert(name.to_string(), section).is_some() {
-            bail!("The section '{name}' of the seed is claimed twice");
-        }
-        Ok(())
+    /// `RegisteredTwice` if another plugin claimed it.
+    pub fn seed_section(
+        &mut self,
+        name: &str,
+        section: Arc<dyn SeedSection>,
+    ) -> Result<(), RegisteredTwice> {
+        self.seed_sections.insert(name.to_string(), section, self.origin)
     }
 
     /// Refuses what a library registered that reaches what is the kernel's (issue 516): a kind or a
@@ -667,22 +693,21 @@ impl KernelBuilder {
             channel.chain(CommandExecutor::COMPONENT_FACETS).copied().collect();
         let texts = TypeKey::of::<PromptCatalogue>();
         self.component_registry.keeps_libraries_to_their_side(&asked, |service| {
-            service.id == texts.id || self.services_of_libraries.iter().any(|s| s.id == service.id)
+            service.id == texts.id
+                || self.services.origin_of(service).is_some_and(Origin::is_library)
         })
     }
 
     /// The kernel, with everything registered.
     ///
     /// # Errors
-    /// If a section of the configuration is claimed by no plugin or library; if a component kind
-    /// was registered under a name that was taken, or a single declared twice (issue 521); a
+    /// If a section of the configuration is claimed by no plugin or library; a
     /// `ComponentError` if `component_defaults` cannot replace a default
     /// (see `ComponentRegistry::set_defaults`) - the process does not start
     /// then.
     pub fn build(mut self) -> Result<Arc<Kernel>> {
         self.plugin_sections.all_claimed()?;
         self.library_sections.all_claimed()?;
-        self.component_registry.registered_once()?;
         let unbound = self
             .component_registry
             .extensions_declared()
@@ -730,6 +755,10 @@ impl KernelBuilder {
             Arc::clone(&self.event_bus),
             Arc::clone(&self.groups),
         ));
+        let mut services = Services::empty();
+        for (_, service) in self.services {
+            services.insert_erased(service);
+        }
         Ok(Arc::new_cyclic(|kernel| {
             let sessions = Arc::new(SessionManager::new(
                 Weak::clone(kernel),
@@ -763,10 +792,10 @@ impl KernelBuilder {
                 agents,
                 actors: Arc::new(ActorManager::new()),
                 scoped,
-                services: self.services,
+                services,
                 extensions: self.extensions,
                 prompts,
-                seed_sections: self.seed_sections,
+                seed_sections: self.seed_sections.into_iter().collect(),
                 procedures: Arc::new(ProcedureExecutor::new(Weak::clone(kernel))),
                 sessions,
             }
@@ -840,14 +869,14 @@ mod tests {
         #[derive(Debug)]
         struct OwnService;
         /// What a library does as it registers, besides offering its own service.
-        struct Brings(fn(&mut LibraryComponents<'_>));
+        struct Brings(fn(&mut LibraryComponents<'_>) -> Result<(), RegisteredTwice>);
         impl Library for Brings {
             fn name(&self) -> &'static str {
                 "brings"
             }
             fn register(&self, library: &mut dyn LibraryBuilder) -> Result<()> {
                 library.provide(Arc::new(OwnService))?;
-                (self.0)(&mut library.components());
+                (self.0)(&mut library.components())?;
                 Ok(())
             }
         }
@@ -855,10 +884,10 @@ mod tests {
         fn brought(
             components: &mut LibraryComponents<'_>,
             declare: fn(ComponentKind) -> ComponentKind,
-        ) {
+        ) -> Result<(), RegisteredTwice> {
             components.register(declare(ComponentKind::new("brought")), |_, _| {
                 Ok(ComponentFacets::empty())
-            });
+            })
         }
         let built = |brings: &Brings| {
             TestKernel { libraries: vec![brings], ..Default::default() }.try_build().map(drop)
@@ -884,7 +913,7 @@ mod tests {
             (
                 Brings(|c| {
                     let kind = ComponentKind::new("brought").uses::<SecretManager>();
-                    c.register_async(kind, |_, _| async { Ok(ComponentFacets::empty()) });
+                    c.register_async(kind, |_, _| async { Ok(ComponentFacets::empty()) })
                 }),
                 "uses SecretManager",
             ),
@@ -912,11 +941,18 @@ mod tests {
             .try_build()
             .map(drop)
             .expect_err("the kernel's policy stays");
-        assert!(format!("{refused:#}").contains("AccessPolicy is offered already"), "{refused:#}");
+        assert!(
+            format!("{refused:#}").contains(
+                "The service AccessPolicy is registered by the kernel and again by the library \
+                 replaces"
+            ),
+            "{refused:#}"
+        );
         TestKernel {
             components: Box::new(|registry| {
                 let kind = ComponentKind::new("brought").uses::<dyn AccessPolicy>();
-                registry.register(kind, |_, _| Ok(ComponentFacets::empty()));
+                registry.register(kind, |_, _| Ok(ComponentFacets::empty()))?;
+                Ok(())
             }),
             ..Default::default()
         }
@@ -924,9 +960,9 @@ mod tests {
         .expect("the kernel's own kinds may");
     }
 
-    /// Issue 521: a component kind registered under a name that is taken, and a single declared
-    /// again, keep the kernel from being built, naming who made both - a plugin and a library, the
-    /// kernel and a test alike.
+    /// Issues 521, 635: a component kind registered under a name that is taken, and a single
+    /// declared again, keep the kernel from being built, naming who made both - a plugin and a
+    /// library, the kernel and a test alike.
     #[test]
     fn the_kernel_is_not_built_where_a_kind_or_a_single_is_registered_twice() {
         trait Twice: Send + Sync {}
@@ -939,20 +975,19 @@ mod tests {
             fn register(&self, kernel: &mut KernelBuilder) -> Result<()> {
                 kernel
                     .components()
-                    .register(ComponentKind::new("twice"), |_, _| Ok(ComponentFacets::empty()));
-                kernel.components().single::<dyn Twice>(None);
+                    .register(ComponentKind::new("twice"), |_, _| Ok(ComponentFacets::empty()))?;
+                kernel.components().single::<dyn Twice>(None)?;
                 Ok(())
             }
         }
         /// What a library does as it registers.
-        struct Again(fn(&mut LibraryComponents<'_>));
+        struct Again(fn(&mut LibraryComponents<'_>) -> Result<(), RegisteredTwice>);
         impl Library for Again {
             fn name(&self) -> &'static str {
                 "again"
             }
             fn register(&self, library: &mut dyn LibraryBuilder) -> Result<()> {
-                (self.0)(&mut library.components());
-                Ok(())
+                Ok((self.0)(&mut library.components())?)
             }
         }
         let built = |again: &Again| {
@@ -961,26 +996,26 @@ mod tests {
                 .map(drop)
         };
 
-        built(&Again(|_| {})).expect("everything once");
+        built(&Again(|_| Ok(()))).expect("everything once");
         let refusing: [(Again, &str); 2] = [
             (
                 Again(|c| c.register(ComponentKind::new("twice"), |_, _| unreachable!())),
-                "The component kind 'twice' is registered by the plugin registers and again by \
-                 the library again",
+                "Cannot register the library again: The component kind 'twice' is registered by \
+                 the plugin registers and again by the library again",
             ),
             (
                 Again(|c| c.single::<dyn Twice>(None)),
-                "Twice is declared a single by the plugin registers and again by the library \
-                 again",
+                "Cannot register the library again: The single Twice is registered by the plugin \
+                 registers and again by the library again",
             ),
         ];
         for (again, what) in refusing {
             let refused = built(&again).expect_err(what);
-            assert_eq!(refused.to_string(), what, "{refused:#}");
+            assert_eq!(format!("{refused:#}"), what, "{refused:#}");
         }
         let refused = TestKernel {
             components: Box::new(|registry| {
-                registry.register(ComponentKind::new(HELP_KIND), |_, _| unreachable!());
+                registry.register(ComponentKind::new(HELP_KIND), |_, _| unreachable!())
             }),
             ..Default::default()
         }
@@ -1008,7 +1043,7 @@ mod tests {
                 self.0
             }
             fn register(&self, kernel: &mut KernelBuilder) -> Result<()> {
-                kernel.provide(Arc::new(Offered))
+                Ok(kernel.provide(Arc::new(Offered))?)
             }
         }
         let refused =
@@ -1018,7 +1053,8 @@ mod tests {
                 .expect_err("offered twice");
         assert_eq!(
             format!("{refused:#}"),
-            "Cannot register the plugin second: The service Offered is offered already",
+            "Cannot register the plugin second: The service Offered is registered by the plugin \
+             first and again by the plugin second",
             "{refused:#}"
         );
 
@@ -1030,8 +1066,75 @@ mod tests {
         assert_eq!(
             format!("{refused:#}"),
             "Cannot register the library scripted_agents: The kind of agent Internal is registered \
-             already",
+             by the library scripted_agents and again by the library scripted_agents",
             "{refused:#}"
+        );
+    }
+
+    /// Issue 635: an extension bound again, a section of the seed claimed again and a section of
+    /// the libraries' configuration claimed again are refused, naming who made both.
+    #[test]
+    fn an_extension_or_a_section_registered_again_is_refused() {
+        /// Seeds nothing.
+        #[derive(Debug)]
+        struct Nothing;
+        #[async_trait::async_trait]
+        impl SeedSection for Nothing {
+            async fn seed(&self, _: Value) -> Result<()> {
+                Ok(())
+            }
+        }
+        /// Binds the kernel's reader of the workspace again.
+        struct Binds;
+        impl Plugin for Binds {
+            fn name(&self) -> &'static str {
+                "binds"
+            }
+            fn register(&self, kernel: &mut KernelBuilder) -> Result<()> {
+                Ok(kernel.extend_readers::<dyn WorkspaceReader, _, _>(|_| async { None })?)
+            }
+        }
+        /// Claims the section `notes` of the seed.
+        struct Seeds(&'static str);
+        impl Plugin for Seeds {
+            fn name(&self) -> &'static str {
+                self.0
+            }
+            fn register(&self, kernel: &mut KernelBuilder) -> Result<()> {
+                Ok(kernel.seed_section("notes", Arc::new(Nothing))?)
+            }
+        }
+        /// Claims the section `shared` of the libraries' configuration.
+        struct Claims(&'static str);
+        impl Library for Claims {
+            fn name(&self) -> &'static str {
+                self.0
+            }
+            fn register(&self, library: &mut dyn LibraryBuilder) -> Result<()> {
+                library.section("shared")?;
+                Ok(())
+            }
+        }
+        let refused = |kernel: TestKernel<'_>| {
+            let refused = kernel.try_build().map(drop).expect_err("registered twice");
+            format!("{refused:#}")
+        };
+        assert_eq!(
+            refused(TestKernel { plugins: vec![&Binds], ..Default::default() }),
+            "Cannot register the plugin binds: The extension WorkspaceReader is registered by the \
+             kernel and again by the plugin binds"
+        );
+        let (first, second) = (Seeds("first"), Seeds("second"));
+        assert_eq!(
+            refused(TestKernel { plugins: vec![&first, &second], ..Default::default() }),
+            "Cannot register the plugin second: The section 'notes' of the seed is registered by \
+             the plugin first and again by the plugin second"
+        );
+        let (first, second) = (Claims("first"), Claims("second"));
+        assert_eq!(
+            refused(TestKernel { libraries: vec![&first, &second], ..Default::default() }),
+            "Cannot register the library second: The section 'libraries.shared' of the \
+             configuration is registered by the library first and again by the library second"
         );
     }
 
@@ -1050,10 +1153,10 @@ mod tests {
             fn register(&self, kernel: &mut KernelBuilder) -> Result<()> {
                 match self.0 {
                     Some(Face::Reader) => {
-                        kernel.extend_readers::<dyn Ledger, _, _>(|_| async { None })
+                        Ok(kernel.extend_readers::<dyn Ledger, _, _>(|_| async { None })?)
                     }
                     Some(Face::Writer) => {
-                        kernel.extend_writers::<dyn Ledger, _, _>(|_| async { None })
+                        Ok(kernel.extend_writers::<dyn Ledger, _, _>(|_| async { None })?)
                     }
                     None => Ok(()),
                 }
@@ -1065,7 +1168,8 @@ mod tests {
                     registry.register(
                         ComponentKind::new("ledger_reader").reads::<dyn Ledger>(),
                         |_, _| Ok(ComponentFacets::empty()),
-                    );
+                    )?;
+                    Ok(())
                 }),
                 plugins: vec![binds],
                 ..Default::default()
@@ -1177,16 +1281,21 @@ mod tests {
         impl Saying for Says {}
 
         let mut extensions = Extensions::default();
-        let unbound = extensions.commits::<Said, dyn Saying>().expect_err("no writer bound");
+        let (first, again) = (Origin::Plugin("first"), Origin::Plugin("again"));
+        let unbound = extensions.commits::<Said, dyn Saying>(first).expect_err("no writer bound");
         assert!(format!("{unbound}").starts_with("No writer"), "{unbound}");
         extensions
-            .insert::<dyn Saying, _, _>(Face::Writer, |_| async {
+            .insert::<dyn Saying, _, _>(Face::Writer, first, |_| async {
                 Some(Arc::new(Says) as Arc<dyn Saying>)
             })
             .unwrap();
-        extensions.commits::<Said, dyn Saying>().expect("its writer bound");
-        let again = extensions.commits::<Said, dyn Saying>().expect_err("committed already");
-        assert_eq!(format!("{again}"), "What is staged as 'said' is committed already");
+        extensions.commits::<Said, dyn Saying>(first).expect("its writer bound");
+        let refused = extensions.commits::<Said, dyn Saying>(again).expect_err("committed already");
+        assert_eq!(
+            format!("{refused}"),
+            "The committer of what is staged as 'said' is registered by the plugin first and again \
+             by the plugin again"
+        );
     }
 
     /// Issue 518: what a plugin keeps behind an agent goes when the agent is purged, after the
