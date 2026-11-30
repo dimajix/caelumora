@@ -327,8 +327,7 @@ impl WorkspaceStorage for LocalStorage {
     }
 }
 
-/// The files of one workspace, in its directory, and its shell if the
-/// storage has one.
+/// The files of one workspace, in its directory.
 #[derive(Debug)]
 struct LocalFiles {
     dir: PathBuf,

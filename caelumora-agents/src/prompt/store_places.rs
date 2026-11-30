@@ -1,6 +1,6 @@
 //! The `store_places` component (issue 577): tells the agent where the program keeps its data on
 //! its host - everything, its session's and its channel's -, so that an agent asked how something
-//! was kept can look there with a terminal that reaches it.
+//! was kept can look there with a shell that reaches it.
 //!
 //! What it tells it reads from the kernel's `StorePlacesReader`, bound where the backend of the
 //! stores tells where it keeps what lies in a scope - the home store does -; elsewhere the part is

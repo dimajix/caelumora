@@ -974,7 +974,7 @@ The channel's name is part of the channel, so the part is classified as the chan
 
 `program_log` tells the agent the file the program writes its log to, and that what it writes about
 its session and its channel carries their ids, so that an agent asked what went wrong can search
-for them there with a terminal that reaches the file. Where the log lies only the program knows -
+for them there with a shell that reaches the file. Where the log lies only the program knows -
 its `logging.file`, or its own default ([CONFIGURATION.md](CONFIGURATION.md)) -, so the kind is not
 the agents' library's but `ProgramLibrary`'s, which the program builds with the file it logs to:
 the terminal lists it, the REST server none. The log holds every session, user and channel of the
@@ -984,7 +984,7 @@ program, so the part comes only where a personality wires it, and says so.
 
 `store_places` tells the agent the directory the program keeps its data below, and those of its
 session and its channel, so that an agent asked how something was kept can look there with a
-terminal that reaches them. The layout is the store's: its backend tells where it keeps what lies in
+shell that reaches them. The layout is the store's: its backend tells where it keeps what lies in
 a scope ([STORAGE.md](STORAGE.md#in-a-home-directory)), and the kernel binds what the work is told
 of it as a reader of its own, as it binds the workspace's
 ([PLUGINS.md](PLUGINS.md#what-a-system-service-offers-an-agents-work)). Where the backend tells no

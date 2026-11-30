@@ -125,3 +125,7 @@ Taken with the maintainer on 2026-11-29, after the table was checked against the
   replaced in the code and the documents, but for the agents' prompt texts and the two passages of
   AGENT-TURN.md that tell an agent it reads the program's log and data "with a terminal that
   reaches" them: changing those changes what a model is told.
+- **2026-11-30** — Step 4c: the prompts `program_log` and `store_places`, their passages in
+  AGENT-TURN.md and the module docs of `store_places` tell an agent it reads the program's log and
+  data "with a shell that reaches" them, which is what issue 577 meant: the files of a workspace
+  never leave it. The docs of `LocalFiles` no longer speak of a shell it does not hold.
