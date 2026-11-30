@@ -5,12 +5,12 @@
 //! workspace names - configured, not stored - and its files are no part of
 //! the document: the place is the record.
 //!
-//! Where a command of a workspace's shell stands, and what it printed, is `command`'s; here the
+//! Where a command of a workspace's shell stands, and what it printed, is `process`'s; here the
 //! workspace itself.
 
-mod command;
+mod process;
 
-pub use command::{CommandState, CommandStatus};
+pub use process::{CommandState, CommandStatus};
 
 use crate::actor::ActorId;
 use crate::confidentiality::Classification;

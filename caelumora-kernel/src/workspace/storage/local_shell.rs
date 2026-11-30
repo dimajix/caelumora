@@ -11,12 +11,12 @@
 //!   either way, so that `pwd` tells where it runs, not where Caelumora was started.
 //! - What it prints is kept up to `KEPT_OUTPUT`, the oldest dropped first,
 //!   and the command as long as its storage keeps commands
-//!   (`commands::KEPT_AFTER_END`).
+//!   (`processes::KEPT_AFTER_END`).
 //! - Commands are kept by the storage, not by a call, so that one outlives the call that started
 //!   it - for at most the storage's `max_run`, after which it is killed (issue 254); a command
 //!   still running when Caelumora ends is not killed by it.
 
-use super::commands::{locked, Commands, Kept};
+use super::processes::{locked, Commands, Kept};
 use super::CommandKey;
 use async_trait::async_trait;
 use caelumora_api::workspace::shell::Shell;

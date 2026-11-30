@@ -13,8 +13,9 @@
 //! A storage may have a `Shell`, a capability the storage hands out itself for a scope
 //! (`WorkspaceStorage::shell_for`), not its `WorkspaceFiles`: commands run in the workspace's
 //! directory, each seen only under the scope it was started with - a channel - and kept a while
-//! after it ended. A storage knows its commands (`commands.rs`, issue 254): the storage lists those
-//! that may still run and ends one when told, and none runs longer than the storage's `max_run`.
+//! after it ended. A storage knows its commands (`processes.rs`, issue 254): the storage lists
+//! those that may still run and ends one when told, and none runs longer than the storage's
+//! `max_run`.
 //!
 //! A storage is a backend (issue 324): it is made by the factory registered for its type - `local`
 //! and `directory` here (`register_backends`), others by a plugin, such as the Open Terminal
@@ -25,11 +26,11 @@
 //! storage kept in `Commands`, and its `max_run_secs` and `max_file_bytes` checked as
 //! `check_max_run_secs` and `check_max_file_bytes` check them.
 
-mod commands;
 mod local;
 mod local_shell;
+mod processes;
 
-pub use commands::{CommandKey, Commands, Kept};
+pub use processes::{CommandKey, Commands, Kept};
 
 use crate::backend::Backends;
 use async_trait::async_trait;

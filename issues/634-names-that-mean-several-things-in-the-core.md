@@ -92,6 +92,18 @@ Taken with the maintainer on 2026-11-29, after the table was checked against the
   `StorageError` and `StorageResult`, and `terminal()`, `terminal_for` and `terminal_in` to
   `files()`, `files_for` and `files_in`. "Open Terminal", a product, and the terminal program keep
   their names.
+- **The processes** (step 5), in four commits. 5a moves the modules: `caelumora_domain`'s
+  `workspace/command.rs` becomes `workspace/process.rs`, the kernel's `storage/commands.rs`
+  `storage/processes.rs`. 5b renames the types as decided above, the backends' own after the trait
+  they implement (`LocalProcess`, `LocalProcesses`, `OpenProcess`, `OpenProcesses`),
+  `StorageError::UnknownCommand` to `UnknownProcess`, and the methods and functions that name a
+  process (`processes()`, `end_process`, `end_processes_of`, `process_state()`, the reaper's);
+  `Shell`'s methods, the tools and their structs, `/workspace run` and the terminal's `!` line keep
+  theirs. 5c changes the REST API with the web UI: the route
+  `…/channels/{cid}/commands/{command_id}/kill`, beside the user commands under the same
+  `/commands`, becomes `…/processes/{process_id}/kill`, its error `command_not_found`
+  `process_not_found`. 5d changes what a model is told - the error of an unknown process, the
+  descriptions of the shell's tools - where it means the process, not the command line.
 - **The internal actors** called participants in the kernel's names, found in step 1, are recorded
   in [661](661-delegation-is-followed-twice.md), to be renamed with its decision.
 
@@ -129,3 +141,5 @@ Taken with the maintainer on 2026-11-29, after the table was checked against the
   AGENT-TURN.md and the module docs of `store_places` tell an agent it reads the program's log and
   data "with a shell that reaches" them, which is what issue 577 meant: the files of a workspace
   never leave it. The docs of `LocalFiles` no longer speak of a shell it does not hold.
+- **2026-11-30** — Step 5a: the processes' modules are `caelumora_domain`'s `workspace/process.rs`
+  and the kernel's `workspace/storage/processes.rs`; the names in them are still those of commands.
