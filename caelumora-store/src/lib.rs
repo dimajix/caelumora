@@ -604,6 +604,15 @@ mod tests {
         assert_eq!(changed.name.to_string(), "elsewhere and here", "on what was written");
         let stored = sessions.get(system, session.id).await.unwrap();
         assert_eq!(stored.name, changed.name, "as stored");
+
+        let refused = sessions
+            .change(system, session.id, |_: Session| async {
+                Err::<((), Session), _>(StoreError::Validation("refused".to_string()))
+            })
+            .await;
+        assert!(matches!(refused, Err(StoreError::Validation(_))), "{refused:?}");
+        let after = sessions.get(system, session.id).await.unwrap();
+        assert_eq!(after.record.revision(), stored.record.revision(), "nothing written");
     }
 
     #[tokio::test]

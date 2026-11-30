@@ -101,3 +101,14 @@ seven methods again.
   changes the live copy; `keep_participants`, which also makes or restores the group; and the
   memory, the notes and a user's profile, made with their first change by their kind's lifecycle,
   which the store does not know - the memory's and the notes' loops being copies of each other.
+- **2026-11-30** — Steps 3b and 2 committed, and the findings of their review fixed in a commit
+  of its own: an artifact's pruning of the entries naming a group that is gone (issue 347) has its
+  one owner again, a private `ArtifactManager::change` around the store's; the doc comments of
+  `From<StoreError>` and `From<ProjectError>` for `ApiError` say what they do now; tests hold a
+  `NotFound` of another kind in the errors of projects, groups and artifacts, and that a change
+  that fails writes nothing. Step 3b also changed the detail of `SessionError::Store` holding a
+  refusal, now the refusal's own text where it was "permission denied". Left to the maintainer: a
+  personality missing while a session is loaded answers 404 through a procedure of the session
+  and 500 where it is passed on bare; `purge_behind` is a free function beside the method
+  `EntityStore::change`; whether `EntityStore::change` should touch the entity, as
+  `Writing::change` does.

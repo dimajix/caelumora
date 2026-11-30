@@ -485,6 +485,12 @@ async fn an_artifacts_errors_answer_with_status_and_code() {
         answer(ArtifactError::NotFound(artifact)).await,
         (404, "artifact_not_found".to_string())
     );
+    let gone = StoreError::NotFound { entity: "project", id: "p1".to_string() };
+    assert_eq!(
+        answer(ArtifactError::Store(gone)).await,
+        (404, "project_not_found".to_string()),
+        "what is missing of another kind, named by it"
+    );
     assert_eq!(
         answer(ArtifactError::VersionNotFound { artifact, version: 2 }).await,
         (404, "version_not_found".to_string())

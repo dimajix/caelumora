@@ -45,6 +45,7 @@ use caelumora_store::EntityStore;
 use chrono::Utc;
 use serde::Deserialize;
 use std::fmt;
+use std::future::Future;
 use std::slice;
 use std::sync::Arc;
 use tracing::{info, warn};
@@ -348,16 +349,42 @@ impl ArtifactManager {
     ) -> StoreResult<(Artifact, u32)> {
         let version = &version;
         let (number, artifact) = self
-            .artifacts
-            .store()
             .change(&SecurityContext::system(), id, |mut artifact: Artifact| async move {
                 let number = artifact.add_version(version.clone());
                 artifact.grant_reading(participants);
-                prune_gone_groups(self.groups.as_ref(), artifact.access_lists_mut()).await;
                 Ok::<_, StoreError>((number, artifact))
             })
             .await?;
         Ok((artifact, number))
+    }
+
+    /// Changes artifact `id` on behalf of `ctx` as `change` says, read and written by the store
+    /// (`EntityStore::change`), which is where the permission is asked - its access list and its
+    /// versions' without the entries naming a group that is gone (issue 347), whatever changed.
+    ///
+    /// # Errors
+    /// What reading, `change` or writing fails with; nothing is written then.
+    async fn change<R, E, F>(
+        &self,
+        ctx: &SecurityContext,
+        id: ArtifactId,
+        mut change: impl FnMut(Artifact) -> F + Send,
+    ) -> Result<(R, Artifact), E>
+    where
+        R: Send,
+        E: From<StoreError> + Send,
+        F: Future<Output = Result<(R, Artifact), E>> + Send,
+    {
+        let groups = self.groups.as_ref();
+        let pruned = |artifact| {
+            let changing = change(artifact);
+            async move {
+                let (answer, mut artifact) = changing.await?;
+                prune_gone_groups(groups, artifact.access_lists_mut()).await;
+                Ok((answer, artifact))
+            }
+        };
+        self.artifacts.store().change(ctx, id, pruned).await
     }
 
     /// Removes what was kept as `content` of artifact `artifact` of `project` for a publication
@@ -433,8 +460,6 @@ impl ArtifactManager {
     ) -> ArtifactResult<Artifact> {
         let acl = &acl;
         let ((), artifact) = self
-            .artifacts
-            .store()
             .change(ctx, id, |mut artifact: Artifact| async move {
                 let had = &artifact.security_attributes.acl;
                 require_nameable(self.groups.as_ref(), ctx, had, acl).await?;
@@ -452,7 +477,6 @@ impl ArtifactManager {
                 }
                 artifact.security_attributes.acl = acl.clone();
                 artifact.updated_at = Utc::now();
-                prune_gone_groups(self.groups.as_ref(), artifact.access_lists_mut()).await;
                 Ok::<_, ArtifactError>(((), artifact))
             })
             .await?;
@@ -478,12 +502,9 @@ impl ArtifactManager {
     ) -> ArtifactResult<Artifact> {
         let description = &Description::optional(description)?;
         let ((), artifact) = self
-            .artifacts
-            .store()
             .change(ctx, id, |mut artifact: Artifact| async move {
                 artifact.description = description.clone();
                 artifact.updated_at = Utc::now();
-                prune_gone_groups(self.groups.as_ref(), artifact.access_lists_mut()).await;
                 Ok::<_, ArtifactError>(((), artifact))
             })
             .await?;

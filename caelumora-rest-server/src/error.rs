@@ -191,8 +191,9 @@ impl From<ClassificationError> for ApiError {
 }
 
 impl From<StoreError> for ApiError {
-    /// A store's error as an operation passed it on: not found is what the
-    /// request named, unlike one met on the way (`From<anyhow::Error>`).
+    /// A store's error as an operation passed it on, or its error carries it: not found names
+    /// what is missing, by its kind; one passed on bare in `anyhow` is a server error
+    /// (`From<anyhow::Error>`).
     fn from(error: StoreError) -> Self {
         let detail = error.to_string();
         match error {
@@ -407,7 +408,8 @@ impl From<GroupError> for ApiError {
 
 impl From<ProjectError> for ApiError {
     /// What a project failed with (issue 467): what does not fit is the client's; a session of it
-    /// that could not go answers as that session's error does.
+    /// that could not go answers as that session's error does, as it is told untyped
+    /// (`SessionError::untyped`) - its store's error then passed on bare.
     fn from(error: ProjectError) -> Self {
         let detail = error.to_string();
         match error {
@@ -928,7 +930,7 @@ mod tests {
         assert_eq!(
             answer(personality),
             (500, "internal_error".to_string()),
-            "met on the way, no answer to what was asked"
+            "passed on bare, no answer to what was asked"
         );
         assert_eq!(answer(anyhow::anyhow!("broken")), (500, "internal_error".to_string()));
     }
@@ -1087,6 +1089,13 @@ mod tests {
             (404, "project_not_found".to_string())
         );
         assert_eq!(answer(ProjectError::InvalidScope), (400, "invalid_scope".to_string()));
+        let gone = || StoreError::NotFound { entity: "session", id: "s1".to_string() };
+        assert_eq!(
+            answer(ProjectError::Store(gone())),
+            (404, "session_not_found".to_string()),
+            "what is missing of another kind, named by it"
+        );
+        assert_eq!(answer(GroupError::Store(gone())), (404, "session_not_found".to_string()));
         assert_eq!(
             answer(ProjectError::Store(StoreError::Validation("own".to_string()))),
             (400, "validation_failed".to_string()),
