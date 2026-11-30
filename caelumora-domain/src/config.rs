@@ -288,10 +288,9 @@ pub struct AppConfig {
     pub libraries: BTreeMap<String, Value>,
 }
 
-/// The storages workspaces are made in (issue 253), each by the name a
-/// workspace refers to it with and a backend (`dyn TerminalProvider`), the
-/// provider that makes and reaches the place of each (issue 251, part A) -
-/// how large a file a person may put into one is each storage's parameter
+/// The storages workspaces are made in (issue 253), each by the name a workspace refers to it with
+/// and a backend (`dyn WorkspaceStorage`), which makes and reaches the place of each (issue 251,
+/// part A) - how large a file a person may put into one is each storage's parameter
 /// (`max_file_bytes`, issue 516).
 #[derive(Debug, Deserialize, Clone, Default)]
 #[serde(default, deny_unknown_fields)]

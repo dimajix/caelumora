@@ -154,7 +154,7 @@ that runs too - is refused (`ProcedureError::ShuttingDown`, issue 593), as one t
 session another process runs is (`SessionError::RunsElsewhere`, issue 554). Once the procedures
 under way are done, every running session is stopped as `procedure::session::Stop` stops it, all at
 once, so that each actor keeps what it is in the middle of. Of the commands, only what does not
-outlive the process ends: each storage decides (`TerminalProvider::shutdown`) - the `local` shell
+outlive the process ends: each storage decides (`WorkspaceStorage::shutdown`) - the `local` shell
 ends its commands, an Open Terminal instance keeps them, which the model can follow after a restart
 and their bound ends. The whole takes at most `SHUTDOWN_BOUND`, eight seconds, within the ten Docker
 leaves between SIGTERM and SIGKILL; what is still under way then ends with the process.

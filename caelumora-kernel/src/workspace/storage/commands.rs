@@ -1,6 +1,6 @@
 //! The commands of the workspaces of one storage (issue 254): each by its workspace, the scope it
 //! was started with and its id. A storage's shells enter a command as they start it, so that none
-//! is started past it, and its provider lists those that may still run - for the kernel, which ends
+//! is started past it, and the storage lists those that may still run - for the kernel, which ends
 //! what may no longer run where it was started. What a shell keeps of a command besides is its own
 //! (`C`).
 //!
@@ -8,10 +8,10 @@
 //! ended, so that its output can still be asked for - as Open Terminal
 //! keeps its processes.
 //!
-//! `Commands` and `Kept` are public, so that a provider outside the kernel keeps its commands as
-//! the kernel's do (issue 327).
+//! `Commands` and `Kept` are public, so that a storage outside the kernel keeps its commands as the
+//! kernel's do (issue 327).
 
-use caelumora_api::workspace::{TerminalError, TerminalResult};
+use caelumora_api::workspace::{StorageError, StorageResult};
 use caelumora_domain::workspace::WorkspaceId;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -72,8 +72,8 @@ impl<C: Kept + Clone> Commands<C> {
     ///
     /// # Errors
     /// `UnknownCommand` if it was never started, or ended a while ago.
-    pub fn get(&self, key: &CommandKey) -> TerminalResult<C> {
-        self.kept().get(key).cloned().ok_or_else(|| TerminalError::UnknownCommand(key.2.clone()))
+    pub fn get(&self, key: &CommandKey) -> StorageResult<C> {
+        self.kept().get(key).cloned().ok_or_else(|| StorageError::UnknownCommand(key.2.clone()))
     }
 
     /// The commands that may still run.
@@ -126,14 +126,14 @@ mod tests {
         assert!(
             matches!(
                 commands.get(&key(other, "long ended")),
-                Err(TerminalError::UnknownCommand(id)) if id == "long ended"
+                Err(StorageError::UnknownCommand(id)) if id == "long ended"
             ),
             "forgotten after that"
         );
         assert!(
             matches!(
                 commands.get(&(workspace, "elsewhere".to_string(), "running".to_string())),
-                Err(TerminalError::UnknownCommand(_))
+                Err(StorageError::UnknownCommand(_))
             ),
             "under its scope alone"
         );

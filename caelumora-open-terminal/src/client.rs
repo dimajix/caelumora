@@ -5,7 +5,7 @@
 //! credentials.
 
 use caelumora_api::error::describe_request_error;
-use caelumora_api::workspace::{TerminalError, TerminalResult};
+use caelumora_api::workspace::{StorageError, StorageResult};
 use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_security::secret::SecretManager;
 use caelumora_security::SecurityContext;
@@ -56,7 +56,7 @@ impl Client {
     ///
     /// # Errors
     /// `Unavailable` for a client that cannot be made.
-    pub(crate) fn new(endpoint: RemoteEndpoint, key: Key, direct: bool) -> TerminalResult<Self> {
+    pub(crate) fn new(endpoint: RemoteEndpoint, key: Key, direct: bool) -> StorageResult<Self> {
         let builder = HttpClient::builder();
         let http = match direct {
             true => builder.no_proxy(),
@@ -64,7 +64,7 @@ impl Client {
         }
         .build()
         .map_err(|e| {
-            TerminalError::Unavailable(format!(
+            StorageError::Unavailable(format!(
                 "no client for Open Terminal: {}",
                 describe_request_error(e)
             ))
@@ -82,9 +82,9 @@ impl Client {
     ///
     /// # Errors
     /// `Unavailable` for an endpoint that is no URL.
-    fn url(&self, segments: &[&str], query: &[(&str, String)]) -> TerminalResult<Url> {
+    fn url(&self, segments: &[&str], query: &[(&str, String)]) -> StorageResult<Url> {
         let mut url = self.endpoint.url_of(segments).ok_or_else(|| {
-            TerminalError::Unavailable("the storage's endpoint is no URL".to_string())
+            StorageError::Unavailable("the storage's endpoint is no URL".to_string())
         })?;
         if !query.is_empty() {
             url.query_pairs_mut().extend_pairs(query);
@@ -108,7 +108,7 @@ impl Client {
         scope: Option<&str>,
         wait: Duration,
         build: impl FnOnce(RequestBuilder) -> RequestBuilder,
-    ) -> TerminalResult<Response> {
+    ) -> StorageResult<Response> {
         *self.used.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Instant::now();
         let url = self.url(segments, query)?;
         let key = match &self.key {
@@ -118,7 +118,7 @@ impl Client {
                 let secrets = secrets.for_context(SecurityContext::system());
                 self.endpoint.bearer_token(&secrets, url.as_str()).await.map_err(|e| {
                     warn!(endpoint = %self.endpoint.shown(), "The key of an Open Terminal storage could not be read: {e}");
-                    TerminalError::Unavailable("the storage's key could not be read".to_string())
+                    StorageError::Unavailable("the storage's key could not be read".to_string())
                 })?
             }
             #[cfg(feature = "docker")]
@@ -137,12 +137,12 @@ impl Client {
         let answer = build(request).send().await.map_err(|e| {
             let why = describe_request_error(e);
             warn!(endpoint = %self.endpoint.shown(), "Open Terminal was not reached: {why}");
-            TerminalError::Unavailable(format!("Open Terminal was not reached: {why}"))
+            StorageError::Unavailable(format!("Open Terminal was not reached: {why}"))
         })?;
         // 403 is a file the instance may not touch, not the key.
         if answer.status() == StatusCode::UNAUTHORIZED {
             warn!(endpoint = %self.endpoint.shown(), "Open Terminal refused the storage's key");
-            return Err(TerminalError::Unavailable(
+            return Err(StorageError::Unavailable(
                 "Open Terminal refused the storage's key".to_string(),
             ));
         }
@@ -154,17 +154,17 @@ impl Client {
     /// # Errors
     /// `Unavailable` for a status that is no success or a body that does
     /// not fit, naming what did not.
-    pub(crate) async fn parsed<T: DeserializeOwned>(&self, answer: Response) -> TerminalResult<T> {
+    pub(crate) async fn parsed<T: DeserializeOwned>(&self, answer: Response) -> StorageResult<T> {
         let answer = self.success(answer)?;
         let body = answer.bytes().await.map_err(|e| {
-            TerminalError::Unavailable(format!(
+            StorageError::Unavailable(format!(
                 "Open Terminal's answer broke off: {}",
                 describe_request_error(e)
             ))
         })?;
         serde_json::from_slice(&body).map_err(|e| {
             warn!(endpoint = %self.endpoint.shown(), "Open Terminal answered in a form not understood: {e}");
-            TerminalError::Unavailable(format!("Open Terminal answered in a form not understood: {e}"))
+            StorageError::Unavailable(format!("Open Terminal answered in a form not understood: {e}"))
         })
     }
 
@@ -172,7 +172,7 @@ impl Client {
     ///
     /// # Errors
     /// `Unavailable`, naming the status - never what the instance wrote.
-    pub(crate) fn success(&self, answer: Response) -> TerminalResult<Response> {
+    pub(crate) fn success(&self, answer: Response) -> StorageResult<Response> {
         match answer.status() {
             status if status.is_success() => Ok(answer),
             status => Err(self.refused(status)),
@@ -180,8 +180,8 @@ impl Client {
     }
 
     /// That the instance answered `status` where it should not have.
-    pub(crate) fn refused(&self, status: StatusCode) -> TerminalError {
+    pub(crate) fn refused(&self, status: StatusCode) -> StorageError {
         warn!(endpoint = %self.endpoint.shown(), %status, "Open Terminal refused a request");
-        TerminalError::Unavailable(format!("Open Terminal answered {status}"))
+        StorageError::Unavailable(format!("Open Terminal answered {status}"))
     }
 }

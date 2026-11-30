@@ -66,8 +66,8 @@ So a session for a request can have a channel with the person who asked, classif
 workspace or with the switch off, and channels with helpers that work on its files. A view of a
 channel offers the workspace only where it may be used there, and says nothing of it otherwise.
 Using it in a channel is asked by its `WorkspaceController`, which the running session holds, of the
-session and the channel as they are then (`WorkspaceController::terminal_in`, `shell_in`): as the
-views ask - whether the caller may read the session and the channel, whether the workspace is usable
+session and the channel as they are then (`WorkspaceController::files_in`, `shell_in`): as the views
+ask - whether the caller may read the session and the channel, whether the workspace is usable
 there - and for changing files `WriteWorkspace`. Whoever holds the running session hands the
 documents over: for an agent's work the kernel's extension of the workspace - a reader the situation
 hands out (`WorkspaceReader`: what is usable there, its files to read), a writer the turn
@@ -76,44 +76,44 @@ server from the session it opened.
 
 ## Storages
 
-The files of workspaces lie in the configured storages, each served by one `TerminalProvider`, which
-makes and removes the place of a workspace and hands out its `Terminal`, the one handle to its
-files, which writes no file larger than the storage takes (`max_file_bytes`, a parameter of the
-storage). What only reads is handed the reading part of it, a `TerminalReader`: it lists, looks at
-and reads, and can change nothing (issue 516). A shell is not the terminal's: the provider hands it
-out for a scope (`shell_for`), which the workspace's controller alone asks for, for the scope of a
-channel. A path a caller writes is made a `WorkspacePath` - relative, without `..` - before any
-provider sees it.
+The files of workspaces lie in the configured storages, each a `WorkspaceStorage`, which makes and
+removes the place of a workspace and hands out its `WorkspaceFiles`, the one handle to its files,
+which writes no file larger than the storage takes (`max_file_bytes`, a parameter of the storage).
+What only reads is handed the reading part of it, a `WorkspaceFilesReader`: it lists, looks at and
+reads, and can change nothing (issue 516). A shell is no part of the `WorkspaceFiles`: the storage
+hands it out for a scope (`shell_for`), which the workspace's controller alone asks for, for the
+scope of a channel. A path a caller writes is made a `WorkspacePath` - relative, without `..` -
+before any storage sees it.
 
-The providers - `local`, `directory` (every workspace in the one directory a program of one person
+The storages - `local`, `directory` (every workspace in the one directory a program of one person
 was started in, issue 554), `open_terminal_shared` (one Open Terminal instance started outside
 Caelumora) and `open_terminal_docker` (a volume and a container per workspace, started by
 Caelumora) - differ in what their backend does; how each meets the rules of this document is in
 their module docs (`caelumora-open-terminal/src/terminal.rs` for Open Terminal). A workspace of
 `directory` is named by a link to that directory, so that it is found there after the program was
-started elsewhere; what works in it - its terminal, a command, the environment of one - is handed
-the directory itself, never the link, so that a path a model is shown is the one it works in. A
+started elsewhere; what works in it - its files, a command, the environment of one - is handed the
+directory itself, never the link, so that a path a model is shown is the one it works in. A
 storage's key is resolved through its vault in the system's name, since the storage is the
 operator's, to be sent to the storage's origin.
 
-A storage is a backend (issue 324, see [ARCHITECTURE.md](ARCHITECTURE.md#backends)): its provider is
-made by the factory registered for its `type`, which reads and checks its parameters. The kernel
-brings `local` and `directory`, registered by `storage::register_backends` beside their provider in
+A storage is a backend (issue 324, see [ARCHITECTURE.md](ARCHITECTURE.md#backends)): it is made by
+the factory registered for its `type`, which reads and checks its parameters. The kernel brings
+`local` and `directory`, registered by `storage::register_backends` beside their code in
 `caelumora-kernel/src/workspace/storage/`, which tests, development and the terminal program need.
 The two Open Terminal storages are the plugin `caelumora-open-terminal` (issue 327), which the
 programs list; the Docker one, with `bollard`, is behind its feature `docker`, on by default, so
 that a deployment with one shared instance builds without it. Another sandbox - a pod, a remote
-machine - is added the same way, by a plugin that registers a `TerminalProvider` of its own.
+machine - is added the same way, by a plugin that registers a `WorkspaceStorage` of its own.
 
-What a provider has to offer is the public API of `caelumora_kernel::workspace::storage`, with the
+What a storage has to offer is the public API of `caelumora_kernel::workspace::storage`, with the
 handles of `caelumora_api::workspace` it hands out:
 
-*   a `TerminalProvider`: making and removing the place of a workspace, its `Terminal` for the
-    largest file a workspace takes, its `Shell` for one scope if it has one - whose `end` ends a
-    command as a provider is told to -, whether it has a shell, the commands that may still run and
+*   a `WorkspaceStorage`: making and removing the place of a workspace, its `WorkspaceFiles` for
+    the largest file a workspace takes, its `Shell` for one scope if it has one - whose `end` ends
+    a command as a storage is told to -, whether it has a shell, the commands that may still run and
     ending one (`CommandKey`), and its `destination`;
-*   the `Terminal` it hands out, a `TerminalReader` besides, on `WorkspacePath`s, with files as
-    `ByteStream`s and its failures as `TerminalError`s;
+*   the `WorkspaceFiles` it hands out, a `WorkspaceFilesReader` besides, on `WorkspacePath`s, with
+    files as `ByteStream`s and its failures as `StorageError`s;
 *   the commands of its storage, kept in `Commands` by what its shells keep of each (`Kept`), so
     that they are listed and forgotten as the kernel's are;
 *   its parameter `max_run_secs`, read with `default_max_run_secs` and checked with
@@ -135,19 +135,19 @@ blanks in what it starts, can still be read from the server's process and opens 
 file of the instance. So: one classification per such storage, and a storage per classification
 where there are several. An `open_terminal_docker` storage gives every workspace a container of its
 own: a command reaches its workspace and the container's network, and its key opens that container
-alone. A `directory` storage keeps all its workspaces in the same files, reached by the terminal of
+alone. A `directory` storage keeps all its workspaces in the same files, reached by the files of
 each, a shell or none; with `environment: inherit` a command is handed the program's environment as
 well, and what the secret backend `env` reads there. A classification says who may read a workspace;
 it does not keep a command in it.
 
 ## Commands
 
-A storage may have a `Shell`, which its provider hands out, not its terminal: commands started in
-the workspace, followed by what they print and killed with everything they started. A shell is made
-for one scope - for the kernel, the channel - and sees only the commands started under it. A storage
-knows the commands it started, so that none is started past it, and ends one when told, without
-asking anything. Agents start commands with their tool, people with `/workspace run` (see
-[COMMANDS.md](COMMANDS.md#a-command-run-in-the-workspace)), both through the channel's shell.
+A storage may have a `Shell`, which the storage hands out itself, not its `WorkspaceFiles`: commands
+started in the workspace, followed by what they print and killed with everything they started. A
+shell is made for one scope - for the kernel, the channel - and sees only the commands started under
+it. A storage knows the commands it started, so that none is started past it, and ends one when
+told, without asking anything. Agents start commands with their tool, people with `/workspace run`
+(see [COMMANDS.md](COMMANDS.md#a-command-run-in-the-workspace)), both through the channel's shell.
 
 **Commands live with the storage**, not with a call or a turn: a command handed back to an agent as
 running outlives the call that started it. A command is its channel's, not its starter's: it runs on
@@ -171,6 +171,6 @@ A command nobody ends is ended by the kernel:
 The list of commands lives in memory, so what a restart leaves running is named, not closed:
 `open_terminal_docker` stops at start what an earlier run left; a command of an earlier run in an
 `open_terminal_shared` instance ends only at `max_run_secs`; one of the `local` shell is ended as
-the process shuts down in order (`TerminalProvider::shutdown`, issue 297), and is not bounded at
-all if it does not - after SIGKILL, a crash or the OOM killer. A command that leaves its process
-group escapes the time bound of an Open Terminal instance.
+the process shuts down in order (`WorkspaceStorage::shutdown`, issue 297), and is not bounded at all
+if it does not - after SIGKILL, a crash or the OOM killer. A command that leaves its process group
+escapes the time bound of an Open Terminal instance.

@@ -276,7 +276,7 @@ the plugin's own handlers; to the kernel, a plugin answers in the kernel's types
     itself.
 *   **A storage's failure** is answered alike whatever the storage keeps - the files of a
     workspace, an artifact's versions, the attachments of a message -: each kind carries its
-    storage's error (`TerminalError`, `ContentError`), which answers itself once. Content larger
+    storage's error (`StorageError`, `ContentError`), which answers itself once. Content larger
     than allowed is `413 file_too_large`, content other than the request said it was
     `400 changed`, a storage that failed `503 storage_unavailable`, telling what happened, never
     where. A storage not configured depends on who named it: the client, for a workspace made in

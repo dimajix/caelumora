@@ -1,6 +1,6 @@
 //! What tests that reach a workspace share: a running session whose channel "main" an agent takes
-//! part in, with a workspace attached that its storage gives a shell; and the workspace's terminal
-//! and shell in a channel, as a frontend reaches them.
+//! part in, with a workspace attached that its storage gives a shell; and the workspace's files and
+//! shell in a channel, as a frontend reaches them.
 #![expect(clippy::unwrap_used, reason = "test code: what fails here fails the test that runs it")]
 
 use crate::command::SHELL_KIND;
@@ -8,7 +8,7 @@ use crate::kernel::Kernel;
 use crate::session::SessionLoop;
 use crate::testing::TestKernel;
 use crate::workspace::WorkspaceSpec;
-use caelumora_api::workspace::files::{Terminal, TerminalReader};
+use caelumora_api::workspace::files::{WorkspaceFiles, WorkspaceFilesReader};
 use caelumora_api::workspace::shell::Shell;
 use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
 use caelumora_domain::actor::ActorId;
@@ -123,33 +123,33 @@ pub async fn session_with_workspace() -> WithWorkspace {
     WithWorkspace { files, session, agent: agent.id, context, workspace, kernel }
 }
 
-/// The session's workspace and its terminal in channel `channel` of `session`, to change its files,
-/// as a frontend reaches them (`WorkspaceController::terminal_in`): of the session and the channel
-/// as the running session holds them.
+/// The session's workspace and its files in channel `channel` of `session`, to change them, as a
+/// frontend reaches them (`WorkspaceController::files_in`): of the session and the channel as the
+/// running session holds them.
 ///
 /// # Errors
 /// `NotUsableInChannel` where no workspace is attached (`SessionLoop::workspace`) or the channel
-/// does not run, else what `terminal_in` reports.
-pub async fn terminal_in(
+/// does not run, else what `files_in` reports.
+pub async fn files_in(
     session: &SessionLoop,
     channel: ChannelId,
     ctx: &SecurityContext,
-) -> WorkspaceResult<(Workspace, Arc<dyn Terminal>)> {
+) -> WorkspaceResult<(Workspace, Arc<dyn WorkspaceFiles>)> {
     let workspace = session.workspace()?;
     let (session, channel) = documents_of(session, channel)?;
-    workspace.terminal_in(ctx, &session, &channel).await
+    workspace.files_in(ctx, &session, &channel).await
 }
 
-/// The session's workspace and its files to read in channel `channel` of `session`, as
-/// `terminal_in` reaches its terminal (`WorkspaceController::reader_in`).
+/// The session's workspace and its files to read in channel `channel` of `session`, as `files_in`
+/// reaches its files (`WorkspaceController::reader_in`).
 ///
 /// # Errors
-/// As `terminal_in`.
+/// As `files_in`.
 pub async fn reader_in(
     session: &SessionLoop,
     channel: ChannelId,
     ctx: &SecurityContext,
-) -> WorkspaceResult<(Workspace, Arc<dyn TerminalReader>)> {
+) -> WorkspaceResult<(Workspace, Arc<dyn WorkspaceFilesReader>)> {
     let workspace = session.workspace()?;
     let (session, channel) = documents_of(session, channel)?;
     workspace.reader_in(ctx, &session, &channel).await
@@ -159,7 +159,7 @@ pub async fn reader_in(
 /// reaches them (`WorkspaceController::shell_in`).
 ///
 /// # Errors
-/// As `terminal_in`.
+/// As `files_in`.
 pub async fn shell_in(
     session: &SessionLoop,
     channel: ChannelId,

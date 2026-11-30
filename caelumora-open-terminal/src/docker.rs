@@ -1,18 +1,15 @@
-//! The `open_terminal_docker` provider (issue 251, part A): a volume and an
-//! Open Terminal container per workspace, started by Caelumora over the
-//! Docker daemon its environment names (`DOCKER_HOST`, else the local
-//! socket). A workspace's commands are kept to its container; what the
-//! container's network reaches, they reach.
+//! The `open_terminal_docker` storage (issue 251, part A): a volume and an Open Terminal container
+//! per workspace, started by Caelumora over the Docker daemon its environment names (`DOCKER_HOST`,
+//! else the local socket). A workspace's commands are kept to its container; what the container's
+//! network reaches, they reach.
 //!
 //! - `create` makes the volume `caelumora-ws-<id>`; `remove` takes the
 //!   container and the volume away.
-//! - `terminal_for` and `shell_for` start the container on first use - the
-//!   image pulled if it is missing, the volume at `/workspace`, made
-//!   writable for the image's user, labelled with the storage and the
-//!   workspace, with a key made for it - and wait until it answers. The key
-//!   lives in the container's configuration, where only who holds the
-//!   daemon reads it, so a container outlives Caelumora and is found again
-//!   after a restart.
+//! - `files_for` and `shell_for` start the container on first use - the image pulled if it is
+//!   missing, the volume at `/workspace`, made writable for the image's user, labelled with the
+//!   storage and the workspace, with a key made for it - and wait until it answers. The key lives
+//!   in the container's configuration, where only who holds the daemon reads it, so a container
+//!   outlives Caelumora and is found again after a restart.
 //! - Every container is reached directly, without a proxy, at its address
 //!   in `network`.
 //! - A task stops a container unused for `idle_stop`, and any running
@@ -36,16 +33,16 @@ use bollard::query_parameters::{
 use bollard::Docker;
 use caelumora_api::component::{ComponentError, ComponentResult, Params};
 use caelumora_api::error::RegisteredTwice;
-use caelumora_api::workspace::files::Terminal;
+use caelumora_api::workspace::files::WorkspaceFiles;
 use caelumora_api::workspace::shell::Shell;
-use caelumora_api::workspace::{TerminalError, TerminalResult};
+use caelumora_api::workspace::{StorageError, StorageResult};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_domain::workspace::WorkspaceId;
 use caelumora_kernel::backend::Backends;
 use caelumora_kernel::workspace::storage::{
     check_max_file_bytes, check_max_run_secs, default_max_file_bytes, default_max_run_secs,
-    CommandKey, TerminalProvider,
+    CommandKey, WorkspaceStorage,
 };
 use futures::StreamExt;
 use reqwest::Method;
@@ -139,11 +136,11 @@ impl Params for DockerStorageConfig {
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
 pub(crate) fn register_backend(backends: &mut Backends) -> Result<(), RegisteredTwice> {
-    backends.register::<dyn TerminalProvider, _, _>(
+    backends.register::<dyn WorkspaceStorage, _, _>(
         "open_terminal_docker",
-        |storage, config: DockerStorageConfig, _| {
-            let provider = DockerProvider::new(
-                storage,
+        |storage_name, config: DockerStorageConfig, _| {
+            let storage = DockerStorage::new(
+                storage_name,
                 &config.image,
                 &config.network,
                 Duration::from_secs(config.idle_stop_secs),
@@ -152,7 +149,7 @@ pub(crate) fn register_backend(backends: &mut Backends) -> Result<(), Registered
                 config.destination,
             )
             .map_err(|e| ComponentError::InvalidConfig(e.to_string()))?;
-            Ok(Arc::new(provider))
+            Ok(Arc::new(storage))
         },
     )
 }
@@ -161,7 +158,7 @@ pub(crate) fn register_backend(backends: &mut Backends) -> Result<(), Registered
 type Slot = Arc<Mutex<Option<Arc<Client>>>>;
 
 #[derive(Debug)]
-pub(crate) struct DockerProvider {
+pub(crate) struct DockerStorage {
     inner: Arc<Inner>,
 }
 
@@ -181,7 +178,7 @@ struct Inner {
     destination: Classification,
     /// The workspaces used here, each with its instance while it runs.
     slots: StdMutex<HashMap<WorkspaceId, Slot>>,
-    /// The task that stops what is not used; ends with the provider.
+    /// The task that stops what is not used; ends with the storage.
     reaper: OnceLock<AbortOnDropHandle<()>>,
 }
 
@@ -197,39 +194,37 @@ fn missing(error: &DockerError) -> bool {
 
 /// That the daemon failed to `what`: logged in full, told without what the
 /// daemon wrote - it names paths of the host.
-fn failed(what: &str, error: DockerError) -> TerminalError {
+fn failed(what: &str, error: DockerError) -> StorageError {
     warn!("Docker could not {what}: {error}");
-    TerminalError::Unavailable(format!("Docker could not {what}"))
+    StorageError::Unavailable(format!("Docker could not {what}"))
 }
 
-impl DockerProvider {
-    /// The provider of the storage `storage`, whose containers run `image`
-    /// in `network` and stop after `idle_stop` unused, and whose commands
-    /// run for `max_run` at most, and whose files are of `max_file_bytes` at most; what may be put
-    /// into it at most
-    /// `destination`, `public` unless given. Starts the task that stops
-    /// what is not used - also what an earlier run left running.
+impl DockerStorage {
+    /// The storage `storage_name`, whose containers run `image` in `network` and stop after
+    /// `idle_stop` unused, and whose commands run for `max_run` at most, and whose files are of
+    /// `max_file_bytes` at most; what may be put into it at most `destination`, `public` unless
+    /// given. Starts the task that stops what is not used - also what an earlier run left running.
     ///
     /// # Errors
     /// `Unavailable` outside a Tokio runtime, or where no Docker daemon can
     /// be addressed.
     pub(crate) fn new(
-        storage: &str,
+        storage_name: &str,
         image: &str,
         network: &str,
         idle_stop: Duration,
         max_run: Duration,
         max_file_bytes: u64,
         destination: Option<Classification>,
-    ) -> TerminalResult<Self> {
+    ) -> StorageResult<Self> {
         let runtime = Handle::try_current().map_err(|_| {
-            TerminalError::Unavailable("a Docker storage needs a running runtime".to_string())
+            StorageError::Unavailable("a Docker storage needs a running runtime".to_string())
         })?;
         let docker =
             Docker::connect_with_local_defaults().map_err(|e| failed("be addressed", e))?;
         let inner = Arc::new(Inner {
             docker,
-            storage: storage.to_string(),
+            storage: storage_name.to_string(),
             image: image.to_string(),
             network: network.to_string(),
             idle_stop,
@@ -284,7 +279,7 @@ impl Inner {
     }
 
     /// The client of workspace `id`'s instance, started if it does not run.
-    async fn instance(&self, id: WorkspaceId) -> TerminalResult<Arc<Client>> {
+    async fn instance(&self, id: WorkspaceId) -> StorageResult<Arc<Client>> {
         let slot = self.slot(id);
         let mut held = slot.lock().await;
         if let Some(client) = held.as_ref() {
@@ -297,7 +292,7 @@ impl Inner {
 
     /// Starts the container of workspace `id`, made if there is none, and
     /// answers its client once it answers.
-    async fn start(&self, id: WorkspaceId) -> TerminalResult<Client> {
+    async fn start(&self, id: WorkspaceId) -> StorageResult<Client> {
         let name = name(id);
         let container = match self.docker.inspect_container(&name, None).await {
             Ok(container) => container,
@@ -310,7 +305,7 @@ impl Inner {
         let labels = container.config.as_ref().and_then(|c| c.labels.as_ref());
         if labels.and_then(|l| l.get(STORAGE_LABEL)) != Some(&self.storage) {
             warn!(workspace = %id, container = %name, "A container of a workspace's name is not of its storage");
-            return Err(TerminalError::Unavailable(
+            return Err(StorageError::Unavailable(
                 "a container of its name belongs to something else".to_string(),
             ));
         }
@@ -321,7 +316,7 @@ impl Inner {
             .and_then(|env| env.iter().find_map(|var| var.strip_prefix("OPEN_TERMINAL_API_KEY=")))
             .filter(|key| !key.is_empty())
             .ok_or_else(|| {
-                TerminalError::Unavailable("a workspace's container has no key".to_string())
+                StorageError::Unavailable("a workspace's container has no key".to_string())
             })?
             .to_string();
         let container = match container.state.as_ref().and_then(|s| s.running) {
@@ -344,7 +339,7 @@ impl Inner {
             .and_then(|endpoint| endpoint.ip_address.clone())
             .filter(|address| !address.is_empty())
             .ok_or_else(|| {
-                TerminalError::Unavailable(format!(
+                StorageError::Unavailable(format!(
                     "a workspace's container has no address in the network '{}'",
                     self.network
                 ))
@@ -358,7 +353,7 @@ impl Inner {
         Ok(client)
     }
 
-    async fn inspect(&self, name: &str) -> TerminalResult<ContainerInspectResponse> {
+    async fn inspect(&self, name: &str) -> StorageResult<ContainerInspectResponse> {
         self.docker
             .inspect_container(name, None)
             .await
@@ -367,7 +362,7 @@ impl Inner {
 
     /// Makes the container of workspace `id`, with a key of its own; the
     /// image pulled first if the daemon does not have it.
-    async fn make(&self, id: WorkspaceId) -> TerminalResult<()> {
+    async fn make(&self, id: WorkspaceId) -> StorageResult<()> {
         let name = name(id);
         let key = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
         let body = ContainerCreateBody {
@@ -407,7 +402,7 @@ impl Inner {
 
     /// Makes the workspace writable for the image's user: a volume is
     /// made owned by root.
-    async fn give_workspace(&self, name: &str) -> TerminalResult<()> {
+    async fn give_workspace(&self, name: &str) -> StorageResult<()> {
         let exec = CreateExecOptions {
             cmd: Some(vec!["chown", "user:user", BASE]),
             user: Some("root"),
@@ -433,12 +428,12 @@ impl Inner {
                 (Some(false), Some(0)) => return Ok(()),
                 (Some(false), code) => {
                     warn!(container = %name, ?code, "Giving the workspace to the image's user failed");
-                    return Err(TerminalError::Unavailable(
+                    return Err(StorageError::Unavailable(
                         "a workspace's container could not be prepared".to_string(),
                     ));
                 }
                 _ if Instant::now() >= deadline => {
-                    return Err(TerminalError::Unavailable(
+                    return Err(StorageError::Unavailable(
                         "a workspace's container was not prepared in time".to_string(),
                     ))
                 }
@@ -448,7 +443,7 @@ impl Inner {
     }
 
     /// Waits until the instance behind `client` answers.
-    async fn ready(&self, client: &Client) -> TerminalResult<()> {
+    async fn ready(&self, client: &Client) -> StorageResult<()> {
         let deadline = Instant::now() + START_WAIT;
         loop {
             if let Ok(answer) =
@@ -459,7 +454,7 @@ impl Inner {
                 }
             }
             if Instant::now() >= deadline {
-                return Err(TerminalError::Unavailable(
+                return Err(StorageError::Unavailable(
                     "a workspace's container did not answer in time".to_string(),
                 ));
             }
@@ -536,8 +531,8 @@ impl Inner {
 }
 
 #[async_trait]
-impl TerminalProvider for DockerProvider {
-    async fn create(&self, id: WorkspaceId) -> TerminalResult<()> {
+impl WorkspaceStorage for DockerStorage {
+    async fn create(&self, id: WorkspaceId) -> StorageResult<()> {
         let volume = VolumeCreateRequest {
             name: Some(name(id)),
             labels: Some(self.inner.labels(id)),
@@ -551,7 +546,7 @@ impl TerminalProvider for DockerProvider {
             .map_err(|e| failed("make a workspace's volume", e))
     }
 
-    async fn remove(&self, id: WorkspaceId) -> TerminalResult<()> {
+    async fn remove(&self, id: WorkspaceId) -> StorageResult<()> {
         let slot = self.inner.slot(id);
         let mut held = slot.lock().await;
         *held = None;
@@ -580,7 +575,7 @@ impl TerminalProvider for DockerProvider {
         Ok(())
     }
 
-    async fn terminal_for(&self, id: WorkspaceId) -> TerminalResult<Arc<dyn Terminal>> {
+    async fn files_for(&self, id: WorkspaceId) -> StorageResult<Arc<dyn WorkspaceFiles>> {
         let client = self.inner.instance(id).await?;
         let place = self.inner.place_of(id, client);
         Ok(Arc::new(OpenFiles { place, max_file_bytes: self.inner.max_file_bytes }))
@@ -590,7 +585,7 @@ impl TerminalProvider for DockerProvider {
         &self,
         id: WorkspaceId,
         scope: &str,
-    ) -> TerminalResult<Option<Arc<dyn Shell>>> {
+    ) -> StorageResult<Option<Arc<dyn Shell>>> {
         let client = self.inner.instance(id).await?;
         Ok(Some(self.inner.place_of(id, client).shell(scope)))
     }
@@ -603,7 +598,7 @@ impl TerminalProvider for DockerProvider {
         self.inner.commands.running()
     }
 
-    async fn end_command(&self, (workspace, scope, id): &CommandKey) -> TerminalResult<()> {
+    async fn end_command(&self, (workspace, scope, id): &CommandKey) -> StorageResult<()> {
         let slot = self
             .inner
             .slots
@@ -675,9 +670,9 @@ mod tests {
         }
         let image = env::var("CAELUMORA_DOCKER_IMAGE")
             .unwrap_or_else(|_| "ghcr.io/open-webui/open-terminal:0.14.0".to_string());
-        let storage = format!("test-{}", Uuid::new_v4().simple());
-        let provider = DockerProvider::new(
-            &storage,
+        let storage_name = format!("test-{}", Uuid::new_v4().simple());
+        let storage = DockerStorage::new(
+            &storage_name,
             &image,
             "bridge",
             Duration::from_secs(3),
@@ -686,17 +681,17 @@ mod tests {
             None,
         )
         .unwrap();
-        let docker = provider.inner.docker.clone();
+        let docker = storage.inner.docker.clone();
         let id = WorkspaceId::new();
-        provider.create(id).await.unwrap();
+        storage.create(id).await.unwrap();
 
-        let terminal = provider.terminal_for(id).await.expect("started");
+        let files = storage.files_for(id).await.expect("started");
         assert!(running(&docker, id).await);
-        terminal
+        files
             .write(&path("docs/a.md"), content("hello"))
             .await
             .expect("the workspace is the image user's to write");
-        let shell = provider.shell_for(id, "c").await.unwrap().unwrap();
+        let shell = storage.shell_for(id, "c").await.unwrap().unwrap();
         let started = shell
             .start("cat docs/a.md; echo; pwd; echo \"[$OPEN_TERMINAL_API_KEY]\"; touch made")
             .await
@@ -708,11 +703,10 @@ mod tests {
         );
         let long = shell.start("sleep 600").await.unwrap();
         let key = (id, "c".to_string(), long);
-        assert_eq!(provider.commands(), slice::from_ref(&key), "what may still run");
+        assert_eq!(storage.commands(), slice::from_ref(&key), "what may still run");
 
-        // Unused, it is stopped, with the commands in it; used again,
-        // started with the same key and the same files - also by a provider
-        // of a later run.
+        // Unused, it is stopped, with the commands in it; used again, started with the same key and
+        // the same files - also by a storage of a later run.
         timeout(Duration::from_secs(30), async {
             while running(&docker, id).await {
                 sleep(Duration::from_millis(500)).await
@@ -720,11 +714,11 @@ mod tests {
         })
         .await
         .expect("stopped when unused");
-        assert!(provider.commands().is_empty(), "ended with its container");
-        provider.end_command(&key).await.expect("one that ended is no error");
+        assert!(storage.commands().is_empty(), "ended with its container");
+        storage.end_command(&key).await.expect("one that ended is no error");
         assert!(!running(&docker, id).await, "and its container is not started for it");
-        let later = DockerProvider::new(
-            &storage,
+        let later = DockerStorage::new(
+            &storage_name,
             &image,
             "bridge",
             Duration::from_secs(600),
@@ -733,15 +727,10 @@ mod tests {
             None,
         )
         .unwrap();
-        drop(provider);
-        let terminal = later.terminal_for(id).await.expect("started again");
-        let listed: Vec<String> = terminal
-            .list(&WorkspacePath::root())
-            .await
-            .unwrap()
-            .into_iter()
-            .map(|e| e.name)
-            .collect();
+        drop(storage);
+        let files = later.files_for(id).await.expect("started again");
+        let listed: Vec<String> =
+            files.list(&WorkspacePath::root()).await.unwrap().into_iter().map(|e| e.name).collect();
         assert_eq!(listed, ["docs", "made"]);
 
         later.remove(id).await.unwrap();
@@ -766,9 +755,9 @@ mod tests {
         }
         let image = env::var("CAELUMORA_DOCKER_IMAGE")
             .unwrap_or_else(|_| "ghcr.io/open-webui/open-terminal:0.14.0".to_string());
-        let storage = format!("test-{}", Uuid::new_v4().simple());
-        let earlier = DockerProvider::new(
-            &storage,
+        let storage_name = format!("test-{}", Uuid::new_v4().simple());
+        let earlier = DockerStorage::new(
+            &storage_name,
             &image,
             "bridge",
             Duration::from_secs(600),
@@ -780,12 +769,12 @@ mod tests {
         let docker = earlier.inner.docker.clone();
         let id = WorkspaceId::new();
         earlier.create(id).await.unwrap();
-        earlier.terminal_for(id).await.unwrap();
+        earlier.files_for(id).await.unwrap();
         drop(earlier);
         assert!(running(&docker, id).await, "left running");
 
-        let later = DockerProvider::new(
-            &storage,
+        let later = DockerStorage::new(
+            &storage_name,
             &image,
             "bridge",
             Duration::from_secs(600),
@@ -814,9 +803,9 @@ mod tests {
         }
         let image = env::var("CAELUMORA_DOCKER_IMAGE")
             .unwrap_or_else(|_| "ghcr.io/open-webui/open-terminal:0.14.0".to_string());
-        let storage = format!("test-{}", Uuid::new_v4().simple());
-        let provider = DockerProvider::new(
-            &storage,
+        let storage_name = format!("test-{}", Uuid::new_v4().simple());
+        let storage = DockerStorage::new(
+            &storage_name,
             &image,
             "bridge",
             Duration::from_secs(600),
@@ -826,8 +815,8 @@ mod tests {
         )
         .unwrap();
         let id = WorkspaceId::new();
-        provider.create(id).await.unwrap();
-        let shell = provider.shell_for(id, "c").await.unwrap().unwrap();
+        storage.create(id).await.unwrap();
+        let shell = storage.shell_for(id, "c").await.unwrap().unwrap();
 
         let long = shell.start("echo \"begun 'quoted'\"; sleep 41 & sleep 41").await.unwrap();
         let ended = shell.output(&long, 0, Duration::from_secs(20)).await.unwrap();
@@ -836,14 +825,14 @@ mod tests {
             (CommandStatus::Killed, "begun 'quoted'\n"),
             "{ended:?}"
         );
-        assert!(provider.commands().is_empty(), "no longer listed");
+        assert!(storage.commands().is_empty(), "no longer listed");
         let left = shell.start("pgrep -c -f '[s]leep 41' || true").await.unwrap();
         assert_eq!(
             shell.output(&left, 0, Duration::from_secs(10)).await.unwrap().output.trim(),
             "0",
             "what it started went with it"
         );
-        provider.remove(id).await.unwrap();
+        storage.remove(id).await.unwrap();
     }
 
     #[test]
@@ -880,7 +869,7 @@ mod tests {
         .into();
         let refused = Backends::with_plugins(&[&OpenTerminalPlugin])
             .unwrap()
-            .make_named::<dyn TerminalProvider>(
+            .make_named::<dyn WorkspaceStorage>(
                 "storage of workspaces",
                 &storages,
                 &Services::empty(),

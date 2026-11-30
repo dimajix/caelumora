@@ -29,7 +29,7 @@ use crate::session::SessionManager;
 use crate::user::{UserBackend, UserManager};
 use crate::view::SessionView;
 use crate::workspace::reaper::CommandReaper;
-use crate::workspace::storage::TerminalProvider;
+use crate::workspace::storage::WorkspaceStorage;
 use crate::workspace::{UsableWorkspace, WorkspaceManager, WorkspaceUse};
 use anyhow::{bail, Context, Result};
 use caelumora_api::actor::AgentFactory;
@@ -242,7 +242,7 @@ impl KernelBuilder {
             .with(Arc::clone(&confidentiality))
             .with(Arc::clone(&secret_manager))
             .with(Arc::clone(&entity_stores.users));
-        let storages = Arc::new(backends.make_named::<dyn TerminalProvider>(
+        let storages = Arc::new(backends.make_named::<dyn WorkspaceStorage>(
             "storage of workspaces",
             &config.workspaces.storage,
             &backend_services,

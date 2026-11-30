@@ -99,10 +99,9 @@ async fn an_agents_move_of_a_file_asks_what_a_change_asks() {
     asked_as_a_call_on_the_workspace(&asked);
 }
 
-/// An agent reaches the workspace of a session its owner does not take
-/// part in (issue 264): carol's agent, in alice's session with bob, reaches
-/// the terminal through the session it takes part in itself - read as
-/// carol, by the agent's own taking part.
+/// An agent reaches the workspace of a session its owner does not take part in (issue 264): carol's
+/// agent, in alice's session with bob, reaches its files through the session it takes part in
+/// itself - read as carol, by the agent's own taking part.
 #[tokio::test]
 async fn an_agent_reaches_the_workspace_of_a_session_its_owner_does_not_take_part_in() {
     let asked = asked_for_a_call_on_the_workspace(

@@ -82,9 +82,9 @@ variants of `prompts` when the kernel is built.
 
 Every storage takes `max_run_secs` (3600), how long a command in one of its workspaces may run
 before it is killed with what it started, `max_file_bytes` (50 MiB), the largest file a person may
-put into one of its workspaces - its terminal refuses a larger one -, and `destination`, the most a
+put into one of its workspaces - the storage refuses a larger one -, and `destination`, the most a
 workspace there may be classified (see [WORKSPACE.md](WORKSPACE.md#storages), which also says how
-far each provider keeps its workspaces apart).
+far each storage keeps its workspaces apart).
 
 | `type` | Workspaces | Parameters |
 |---|---|---|

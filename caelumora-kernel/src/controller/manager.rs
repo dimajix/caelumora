@@ -8,7 +8,7 @@ use super::{
 };
 use crate::backend::NamedBackends;
 use crate::event::EventBus;
-use crate::workspace::storage::TerminalProvider;
+use crate::workspace::storage::WorkspaceStorage;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{Agent, AgentId, PersonalityId};
 use caelumora_domain::channel::{Channel, ChannelId};
@@ -59,7 +59,7 @@ pub struct ControllerManager {
     /// The storages of workspaces, by name, shared with the
     /// `WorkspaceManager` and the `CommandReaper`: a workspace's controller
     /// holds its own.
-    storages: Arc<NamedBackends<dyn TerminalProvider>>,
+    storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
     /// The states and their histories: a user's controller keeps what the
     /// user read of each channel (issue 404).
     states: Arc<dyn StateStore>,
@@ -79,7 +79,7 @@ impl ControllerManager {
         stores: EntityStores,
         event_bus: Arc<EventBus>,
         policies: &Policies,
-        storages: Arc<NamedBackends<dyn TerminalProvider>>,
+        storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
         states: Arc<dyn StateStore>,
         histories: Arc<dyn HistoryStore>,
     ) -> Self {
@@ -228,10 +228,10 @@ impl ControllerManager {
             return Ok(controller);
         }
         let workspace = self.stores.workspaces.get(&SecurityContext::system(), id).await?;
-        let provider = self.storages.get(&workspace.storage).cloned();
+        let storage = self.storages.get(&workspace.storage).cloned();
         let controller = Arc::new(WorkspaceController::new(
             workspace,
-            provider,
+            storage,
             Arc::<EventBus>::clone(&self.event_bus),
             &self.stores,
             &self.policies,
@@ -819,22 +819,22 @@ mod tests {
     }
 
     /// A workspace whose storage was removed from the configuration has its controller, but no
-    /// terminal: its storage is gone, which is the server's, not that the caller named a storage
+    /// files: its storage is gone, which is the server's, not that the caller named a storage
     /// unknown (issue 466).
     #[tokio::test]
-    async fn a_workspace_whose_storage_is_gone_has_no_terminal() {
+    async fn a_workspace_whose_storage_is_gone_has_no_files() {
         let (store, _, manager) = manager();
         let workspace = workspace_in(&store, "removed").await;
         let controller = manager.workspace_controller(workspace.id).await.unwrap();
 
-        let terminal = controller.reader(&SecurityContext::system()).await;
+        let files = controller.reader(&SecurityContext::system()).await;
         assert!(
             matches!(
-                &terminal,
+                &files,
                 Err(WorkspaceError::StorageGone(StorageGone(name))) if name == "removed"
             ),
             "{:?}",
-            terminal.err()
+            files.err()
         );
     }
 

@@ -18,8 +18,10 @@ use axum::body::Body;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use caelumora_api::workspace::files::{FileEntry, Terminal, TerminalReader, WorkspacePath};
-use caelumora_api::workspace::TerminalError;
+use caelumora_api::workspace::files::{
+    FileEntry, WorkspaceFiles, WorkspaceFilesReader, WorkspacePath,
+};
+use caelumora_api::workspace::StorageError;
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::security::Grant;
@@ -220,7 +222,7 @@ pub(super) async fn upload_file(
     user: AuthenticatedUser,
     body: Body,
 ) -> Result<StatusCode, ApiError> {
-    upload(terminal(&state, &user, workspace_id).await?.as_ref(), &path, body).await
+    upload(files_to_change(&state, &user, workspace_id).await?.as_ref(), &path, body).await
 }
 
 pub(super) async fn delete_file(
@@ -228,7 +230,7 @@ pub(super) async fn delete_file(
     Path((workspace_id, path)): Path<(WorkspaceId, String)>,
     user: AuthenticatedUser,
 ) -> Result<StatusCode, ApiError> {
-    remove(terminal(&state, &user, workspace_id).await?.as_ref(), &path).await
+    remove(files_to_change(&state, &user, workspace_id).await?.as_ref(), &path).await
 }
 
 /// Gives the workspace the access list in the body (issue 23), replacing
@@ -294,7 +296,7 @@ pub(super) async fn kill_command(
         .shell_in(&user.security_context(), &session.session(), &channel.channel())
         .await?;
     // Where its storage gives no shell, no command is known there.
-    let shell = shell.ok_or_else(|| TerminalError::UnknownCommand(command_id.clone()))?;
+    let shell = shell.ok_or_else(|| StorageError::UnknownCommand(command_id.clone()))?;
     Ok(Json(shell.kill(&command_id, 0).await?))
 }
 
@@ -330,22 +332,22 @@ async fn owned(
     Ok(workspace.snapshot().await.into())
 }
 
-/// The files of workspace `id` to read, through a terminal that reads alone (issues 23, 516).
+/// The files of workspace `id` to read, through a reader that changes nothing (issues 23, 516).
 async fn reader(
     state: &Arc<AppState>,
     user: &AuthenticatedUser,
     id: WorkspaceId,
-) -> Result<Arc<dyn TerminalReader>, ApiError> {
+) -> Result<Arc<dyn WorkspaceFilesReader>, ApiError> {
     Ok(controller(state, id).await?.reader(&user.security_context()).await?)
 }
 
-/// The terminal of workspace `id`, to change its files (issue 23).
-async fn terminal(
+/// The files of workspace `id`, to change them (issue 23).
+async fn files_to_change(
     state: &Arc<AppState>,
     user: &AuthenticatedUser,
     id: WorkspaceId,
-) -> Result<Arc<dyn Terminal>, ApiError> {
-    Ok(controller(state, id).await?.terminal(&user.security_context()).await?)
+) -> Result<Arc<dyn WorkspaceFiles>, ApiError> {
+    Ok(controller(state, id).await?.files(&user.security_context()).await?)
 }
 
 /// `text` as a path inside the workspace.
@@ -354,29 +356,33 @@ fn path(text: &str) -> Result<WorkspacePath, ApiError> {
 }
 
 async fn list(
-    terminal: &dyn TerminalReader,
+    files: &dyn WorkspaceFilesReader,
     dir: &str,
 ) -> Result<Json<Vec<FileResponse>>, ApiError> {
-    let entries = terminal.list(&path(dir)?).await?;
+    let entries = files.list(&path(dir)?).await?;
     Ok(Json(entries.into_iter().map(file_response).collect()))
 }
 
 /// The file, streamed, as an attachment under its name.
-async fn download(terminal: &dyn TerminalReader, file: &str) -> Result<Response, ApiError> {
+async fn download(files: &dyn WorkspaceFilesReader, file: &str) -> Result<Response, ApiError> {
     let file = path(file)?;
-    let (size, content) = terminal.read(&file).await?;
+    let (size, content) = files.read(&file).await?;
     Ok(attachment_response(size, content, file.file_name().unwrap_or("file")))
 }
 
 /// The request's body as the file, replacing what was there; `201`.
-async fn upload(terminal: &dyn Terminal, file: &str, body: Body) -> Result<StatusCode, ApiError> {
+async fn upload(
+    files: &dyn WorkspaceFiles,
+    file: &str,
+    body: Body,
+) -> Result<StatusCode, ApiError> {
     let content = Box::pin(body.into_data_stream().map_err(Error::other));
-    terminal.write(&path(file)?, content).await?;
+    files.write(&path(file)?, content).await?;
     Ok(StatusCode::CREATED)
 }
 
-async fn remove(terminal: &dyn Terminal, file: &str) -> Result<StatusCode, ApiError> {
-    terminal.delete(&path(file)?).await?;
+async fn remove(files: &dyn WorkspaceFiles, file: &str) -> Result<StatusCode, ApiError> {
+    files.delete(&path(file)?).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

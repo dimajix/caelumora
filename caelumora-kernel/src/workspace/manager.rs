@@ -7,7 +7,7 @@ use crate::backend::NamedBackends;
 use crate::event::EventBus;
 use crate::lifecycle::Lifecycle;
 use crate::scoped::{found_or_made, ScopeHolders, ScopeMember};
-use crate::workspace::storage::TerminalProvider;
+use crate::workspace::storage::WorkspaceStorage;
 use async_trait::async_trait;
 use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
 use caelumora_domain::actor::ActorId;
@@ -35,7 +35,7 @@ pub struct WorkspaceManager {
     /// The storages, by name, in which it makes and removes places; shared
     /// with the `ControllerManager`, which gives a workspace's controller
     /// its own, and the `CommandReaper`.
-    storages: Arc<NamedBackends<dyn TerminalProvider>>,
+    storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
 }
 
 impl fmt::Debug for WorkspaceManager {
@@ -53,7 +53,7 @@ impl WorkspaceManager {
         holders: Arc<ScopeHolders>,
         events: Arc<EventBus>,
         policies: &Policies,
-        storages: Arc<NamedBackends<dyn TerminalProvider>>,
+        storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
     ) -> Self {
         Self {
             workspaces: Lifecycle::new(&stores.workspaces, events),
@@ -66,7 +66,7 @@ impl WorkspaceManager {
     /// The configured storages, by name, each with whether its workspaces
     /// have a shell - the kind of workspace it makes (issue 266).
     pub fn storages(&self) -> impl Iterator<Item = (&str, bool)> {
-        self.storages.iter().map(|(name, provider)| (name, provider.has_shell()))
+        self.storages.iter().map(|(name, storage)| (name, storage.has_shell()))
     }
 
     /// Makes the workspace `spec` asks for, of the user `ctx` acts for: the document, then its
@@ -82,34 +82,33 @@ impl WorkspaceManager {
     /// before anything of others.
     ///
     /// # Errors
-    /// `OwnerNotAUser`, `UnknownStorage`, `Invalid` for a name or
-    /// description that does not fit, `ClassificationRefused`, `NotCleared`,
-    /// a `StoreError` - `PermissionDenied` if they may not make it,
-    /// `NotFound` if there is no such session, channel or project they may
-    /// read, `NameTaken`, and `Validation` for a scope a workspace does not
-    /// lie in - a channel's or a project's they may read - or a
-    /// `TerminalError` of making the place.
+    /// `OwnerNotAUser`, `UnknownStorage`, `Invalid` for a name or description that does not fit,
+    /// `ClassificationRefused`, `NotCleared`, a `StoreError` - `PermissionDenied` if they may not
+    /// make it, `NotFound` if there is no such session, channel or project they may read,
+    /// `NameTaken`, and `Validation` for a scope a workspace does not lie in - a channel's or a
+    /// project's they may read - or a `StorageError` of making the place.
     pub async fn create(
         &self,
         ctx: &SecurityContext,
         spec: WorkspaceSpec,
     ) -> WorkspaceResult<Workspace> {
-        let WorkspaceSpec { name, scope, storage, description, classification } = spec;
+        let WorkspaceSpec { name, scope, storage: storage_name, description, classification } =
+            spec;
         let ActorId::User(owner) = ctx.principal_id else {
             return Err(WorkspaceError::OwnerNotAUser);
         };
-        let provider = self
+        let storage = self
             .storages
-            .get(&storage)
-            .ok_or_else(|| WorkspaceError::UnknownStorage(storage.clone()))?;
+            .get(&storage_name)
+            .ok_or_else(|| WorkspaceError::UnknownStorage(storage_name.clone()))?;
         let mut workspace =
-            Workspace::new(ScopedName::new(&name, scope)?, &storage, classification, owner);
+            Workspace::new(ScopedName::new(&name, scope)?, &storage_name, classification, owner);
         workspace.description = Description::optional(description.as_deref())?;
         require_classification(
             self.policies.confidentiality().as_ref(),
             ctx,
-            &storage,
-            provider.as_ref(),
+            &storage_name,
+            storage.as_ref(),
             &workspace.classification,
         )?;
         if let Scope::SessionScope { .. } = workspace.name.scope {
@@ -125,7 +124,7 @@ impl WorkspaceManager {
         self.holders.require(ctx, &workspace.name.scope).await?;
 
         self.workspaces.create(ctx, &mut workspace).await?;
-        if let Err(e) = provider.create(workspace.id).await {
+        if let Err(e) = storage.create(workspace.id).await {
             warn!(workspace = %workspace.id, "The place of a new workspace could not be made: {e}");
             // Announced deleted, as it was announced made.
             if let Err(cleanup) = self.workspaces.discard(&workspace).await {
@@ -134,7 +133,7 @@ impl WorkspaceManager {
             return Err(e.into());
         }
         self.holders.keep_made(self, &workspace).await?;
-        info!(workspace = %workspace.id, storage, by = %ctx.caller_id, "Workspace created");
+        info!(workspace = %workspace.id, storage = storage_name, by = %ctx.caller_id, "Workspace created");
         Ok(workspace)
     }
 
@@ -211,7 +210,7 @@ impl WorkspaceManager {
     /// deleted the caller could see.
     ///
     /// # Errors
-    /// `PermissionDenied`, `StorageGone` if its storage is no longer configured, a `TerminalError`
+    /// `PermissionDenied`, `StorageGone` if its storage is no longer configured, a `StorageError`
     /// of removing the place, or whatever the store reports.
     pub async fn purge(&self, ctx: &SecurityContext, id: WorkspaceId) -> WorkspaceResult<bool> {
         let purged = self
@@ -227,7 +226,7 @@ impl WorkspaceManager {
     /// Removes the place of `workspace`, which is about to be purged.
     ///
     /// # Errors
-    /// `StorageGone` if its storage is no longer configured, or a `TerminalError` of removing it.
+    /// `StorageGone` if its storage is no longer configured, or a `StorageError` of removing it.
     async fn remove_place(&self, workspace: &Workspace) -> WorkspaceResult<()> {
         self.storages.kept_in(&workspace.storage)?.remove(workspace.id).await?;
         Ok(())

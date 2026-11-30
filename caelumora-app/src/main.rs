@@ -307,7 +307,7 @@ mod tests {
     use caelumora_kernel::channel::ChannelLoop;
     use caelumora_kernel::component::BuildContext;
     use caelumora_kernel::seed::{self, Seed};
-    use caelumora_kernel::workspace::storage::TerminalProvider;
+    use caelumora_kernel::workspace::storage::WorkspaceStorage;
     use caelumora_model::plugin::{IMAGE, LANGUAGE, MODEL};
     use caelumora_model_ollama::client::OLLAMA_BACKEND;
     use caelumora_security::confidentiality::ConfidentialityRules;
@@ -721,7 +721,7 @@ mod tests {
         let secrets = Arc::new(SecretManager::without_vaults(Arc::new(AllowAllPolicy::new())));
         let services = Services::empty().with(secrets);
         let storages = backends
-            .make_named::<dyn TerminalProvider>(
+            .make_named::<dyn WorkspaceStorage>(
                 "storage of workspaces",
                 &config.workspaces.storage,
                 &services,
@@ -734,7 +734,7 @@ mod tests {
         )]
         .into();
         let refused = backends
-            .make_named::<dyn TerminalProvider>("storage of workspaces", &docker, &services)
+            .make_named::<dyn WorkspaceStorage>("storage of workspaces", &docker, &services)
             .map(|_| ())
             .unwrap_err()
             .to_string();

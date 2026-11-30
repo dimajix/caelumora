@@ -56,7 +56,7 @@ use caelumora_api::content::ByteStream;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::library::Library;
 use caelumora_api::transport::{EventSender, TransportResult};
-use caelumora_api::workspace::files::{TerminalReader, WorkspacePath};
+use caelumora_api::workspace::files::{WorkspaceFilesReader, WorkspacePath};
 use caelumora_api::workspace::WorkspaceError;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::actor::{ActorEvent, Envelope};
@@ -860,14 +860,14 @@ pub fn test_registry() -> ComponentRegistry {
     ComponentRegistry::built_in().expect("the kernel's kinds registered once")
 }
 
-/// The content of a file to write, as a terminal is given it.
+/// The content of a file to write, as a workspace's files are given it.
 pub fn file(text: &'static str) -> ByteStream {
     Box::pin(stream::iter([Ok(Bytes::from_static(text.as_bytes()))]))
 }
 
-/// The content of the file `path` of `terminal`, as text.
-pub async fn read(terminal: &dyn TerminalReader, path: &str) -> String {
-    let (_, content) = terminal.read(&WorkspacePath::parse(path).unwrap()).await.unwrap();
+/// The content of the file `path` of `files`, as text.
+pub async fn read(files: &dyn WorkspaceFilesReader, path: &str) -> String {
+    let (_, content) = files.read(&WorkspacePath::parse(path).unwrap()).await.unwrap();
     let chunks: Vec<_> = content.collect().await;
     String::from_utf8(chunks.into_iter().flat_map(|chunk| chunk.unwrap().to_vec()).collect())
         .unwrap()

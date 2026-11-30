@@ -1,9 +1,9 @@
 //! The files of a workspace as a library is handed them (issue 251): the handle to them
-//! (`Terminal`), its reading part (`TerminalReader`), the paths inside a workspace
+//! (`WorkspaceFiles`), its reading part (`WorkspaceFilesReader`), the paths inside a workspace
 //! (`WorkspacePath`) and what a directory lists (`FileEntry`); how they are served is the kernel's
 //! (`caelumora_kernel::workspace::storage`).
 
-use super::{TerminalError, TerminalResult};
+use super::{StorageError, StorageResult};
 use crate::content::ByteStream;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -23,9 +23,9 @@ impl WorkspacePath {
     /// the same; a leading `/`, a `..`, a drive or a NUL byte is refused.
     ///
     /// # Errors
-    /// `TerminalError::InvalidPath`, naming `text`.
-    pub fn parse(text: &str) -> TerminalResult<Self> {
-        let invalid = || TerminalError::InvalidPath(text.to_string());
+    /// `StorageError::InvalidPath`, naming `text`.
+    pub fn parse(text: &str) -> StorageResult<Self> {
+        let invalid = || StorageError::InvalidPath(text.to_string());
         if text.contains('\0') {
             return Err(invalid());
         }
@@ -95,32 +95,32 @@ pub struct FileEntry {
 /// inside the workspace, and what a path names that is not there `NotFound`. What a work that only
 /// reads is handed: it can change nothing.
 #[async_trait]
-pub trait TerminalReader: Send + Sync + Debug {
+pub trait WorkspaceFilesReader: Send + Sync + Debug {
     /// The entries of the directory `dir`, by name.
-    async fn list(&self, dir: &WorkspacePath) -> TerminalResult<Vec<FileEntry>>;
+    async fn list(&self, dir: &WorkspacePath) -> StorageResult<Vec<FileEntry>>;
     /// What `path` names.
-    async fn stat(&self, path: &WorkspacePath) -> TerminalResult<FileEntry>;
+    async fn stat(&self, path: &WorkspacePath) -> StorageResult<FileEntry>;
     /// The content of the file `path`, with its size.
-    async fn read(&self, path: &WorkspacePath) -> TerminalResult<(u64, ByteStream)>;
-    /// The largest file the workspace's storage takes (its `max_file_bytes`): what its `Terminal`
-    /// writes beyond it is refused.
+    async fn read(&self, path: &WorkspacePath) -> StorageResult<(u64, ByteStream)>;
+    /// The largest file the workspace's storage takes (its `max_file_bytes`): what its
+    /// `WorkspaceFiles` writes beyond it is refused.
     fn max_file_bytes(&self) -> u64;
 }
 
 /// The one handle to a workspace's files (issue 251): what it reads, and what changes them. Its
-/// shell is not its: a provider hands it out, for a scope (`TerminalProvider::shell_for`).
+/// shell is not its: its storage hands it out, for a scope (`WorkspaceStorage::shell_for`).
 #[async_trait]
-pub trait Terminal: TerminalReader {
+pub trait WorkspaceFiles: WorkspaceFilesReader {
     /// Writes `content` to the file `path`, replacing what was there, and makes the directories it
     /// lies in; at most `max_file_bytes`, or nothing is written. Answers how many bytes were
     /// written.
-    async fn write(&self, path: &WorkspacePath, content: ByteStream) -> TerminalResult<u64>;
+    async fn write(&self, path: &WorkspacePath, content: ByteStream) -> StorageResult<u64>;
     /// Removes the file `path`, or the directory if it is empty.
-    async fn delete(&self, path: &WorkspacePath) -> TerminalResult<()>;
+    async fn delete(&self, path: &WorkspacePath) -> StorageResult<()>;
     /// Makes the directory `path`, and those it lies in.
-    async fn mkdir(&self, path: &WorkspacePath) -> TerminalResult<()>;
+    async fn mkdir(&self, path: &WorkspacePath) -> StorageResult<()>;
     /// Moves `from` to `to`, which must not exist.
-    async fn move_entry(&self, from: &WorkspacePath, to: &WorkspacePath) -> TerminalResult<()>;
+    async fn move_entry(&self, from: &WorkspacePath, to: &WorkspacePath) -> StorageResult<()>;
 }
 
 #[cfg(test)]
@@ -140,7 +140,7 @@ mod tests {
         for refused in ["/etc/passwd", "../x", "a/../../x", "a/..", "a\0b"] {
             let error = WorkspacePath::parse(refused).expect_err(refused);
             assert!(
-                matches!(&error, TerminalError::InvalidPath(written) if written == refused),
+                matches!(&error, StorageError::InvalidPath(written) if written == refused),
                 "{refused:?}: {error}"
             );
         }

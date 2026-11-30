@@ -525,25 +525,25 @@ kernel's, what an agent is given to work on them is built on the public API of
 names its `read_file`, are one kind (issue 532): the part tells nothing true without the tools.
 `caelumora-app` and `caelumora-tui` list the library.
 
-**Files.** The file tools work over the workspace's terminal, whatever its storage, without a shell:
-those that only read over the `TerminalReader` the workspace's reader hands out, those that change
-over the `Terminal` of its writer (issue 516). A path is relative to the workspace's top; one that
-leaves the workspace is the model's to correct, as is a file that is not there or not text. Reading
-is bounded, and says where to read on: a text is given a page at a time, in whole lines (`page_of`).
-A line too long for a page by itself is cut between characters and read on inside it, by
-`start_offset`, so that a page never holds more than its bytes and a line keeps its number, which
-`grep_files` names. A replacement must find its text exactly once, unless every occurrence is to be
-replaced. Nothing is moved over, which would be a deletion, and the workspace's
-top is neither moved nor moved over. What was read is knowledge, by its path, a file's content with
-its digest (see [MEMORY.md](MEMORY.md#recording-what-was-read)); so is what `write_file` and
-`replace_in_file` wrote, by its path and the digest of what they wrote - what the agent knows of the
-file now, not what it found before a replacement -, and a file moved, where it lies now, by its
-content as the agent knew it where it did. A file the agent last knew otherwise than it is now - a
-person, a command or an agent of another channel changed it since - is neither written nor replaced
-in, and the model is told to read it again (`AgentChannelState::last_known`): a workspace is used by
-several channels and people at once, and a stale write would destroy their work unnoticed. A file
-never known - a listing, a search or an offer tells no content -, or gone since, is written as now.
-A refused call wrote nothing; the next is approved as any call. The check and the write are not one
+**Files.** The file tools work over the workspace's files, whatever its storage, without a shell:
+those that only read over the `WorkspaceFilesReader` the workspace's reader hands out, those that
+change over the `WorkspaceFiles` of its writer (issue 516). A path is relative to the workspace's
+top; one that leaves the workspace is the model's to correct, as is a file that is not there or not
+text. Reading is bounded, and says where to read on: a text is given a page at a time, in whole
+lines (`page_of`). A line too long for a page by itself is cut between characters and read on inside
+it, by `start_offset`, so that a page never holds more than its bytes and a line keeps its number,
+which `grep_files` names. A replacement must find its text exactly once, unless every occurrence is
+to be replaced. Nothing is moved over, which would be a deletion, and the workspace's top is neither
+moved nor moved over. What was read is knowledge, by its path, a file's content with its digest (see
+[MEMORY.md](MEMORY.md#recording-what-was-read)); so is what `write_file` and `replace_in_file`
+wrote, by its path and the digest of what they wrote - what the agent knows of the file now, not
+what it found before a replacement -, and a file moved, where it lies now, by its content as the
+agent knew it where it did. A file the agent last knew otherwise than it is now - a person, a
+command or an agent of another channel changed it since - is neither written nor replaced in, and
+the model is told to read it again (`AgentChannelState::last_known`): a workspace is used by several
+channels and people at once, and a stale write would destroy their work unnoticed. A file never
+known - a listing, a search or an offer tells no content -, or gone since, is written as now. A
+refused call wrote nothing; the next is approved as any call. The check and the write are not one
 step: what changes the file between them is overwritten. The approver reads a change whole, and a
 rule derived from an approved change covers the file, whatever is written into it - for a move, both
 places.

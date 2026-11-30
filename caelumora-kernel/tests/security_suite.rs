@@ -14,7 +14,7 @@ use anyhow::Error;
 use caelumora_api::command::CommandError;
 use caelumora_api::reader::ViewError;
 use caelumora_api::workspace::files::WorkspacePath;
-use caelumora_api::workspace::{TerminalError, WorkspaceError};
+use caelumora_api::workspace::{StorageError, WorkspaceError};
 use caelumora_domain::actor::{ActorEvent, ActorId, Rejection};
 use caelumora_domain::agent::{Agent, AgentId, Personality};
 use caelumora_domain::approval::{ApprovalRule, Reach, RuleDecision, ToolMatcher};
@@ -63,7 +63,7 @@ use caelumora_kernel::testing::{
     ScriptedAgents, World, STAFF,
 };
 use caelumora_kernel::view::Viewer;
-use caelumora_kernel::workspace::testing::{reader_in, shell_in, terminal_in};
+use caelumora_kernel::workspace::testing::{files_in, reader_in, shell_in};
 use caelumora_kernel::workspace::WorkspaceSpec;
 use caelumora_security::SecurityContext;
 use caelumora_store::testing::record_users;
@@ -4027,7 +4027,7 @@ async fn kill(
     id: &str,
 ) -> Result<CommandState, WorkspaceError> {
     let (_, shell) = shell_in(session, channel, ctx).await?;
-    let shell = shell.ok_or_else(|| TerminalError::UnknownCommand(id.to_string()))?;
+    let shell = shell.ok_or_else(|| StorageError::UnknownCommand(id.to_string()))?;
     Ok(shell.kill(id, 0).await?)
 }
 
@@ -4195,7 +4195,7 @@ async fn a_workspace_one_is_not_cleared_for_is_not_found() {
     // Alice without the role that clears her for internal.
     let uncleared =
         SecurityContext::new(ActorId::User(world.alice), Default::default(), Default::default());
-    let (reached, asked) = world.asked(workspace(&world, docs.id).await.terminal(&uncleared)).await;
+    let (reached, asked) = world.asked(workspace(&world, docs.id).await.files(&uncleared)).await;
     assert!(
         matches!(reached, Err(WorkspaceError::NotFound(id)) if id == docs.id),
         "not found, not refused: {:?}",
@@ -4206,7 +4206,7 @@ async fn a_workspace_one_is_not_cleared_for_is_not_found() {
         permissions(&["alice: Cleared(alice) no"]),
         "not cleared - and not asked whether she may change it"
     );
-    let (reached, asked) = world.asked(workspace(&world, docs.id).await.terminal(&alice)).await;
+    let (reached, asked) = world.asked(workspace(&world, docs.id).await.files(&alice)).await;
     assert!(reached.is_ok(), "cleared, she reaches it");
     assert_eq!(
         asked.permissions(),
@@ -4469,7 +4469,7 @@ async fn a_workspace_is_used_in_a_channel_by_its_participants_as_its_list_lets_t
         "its list, then both ways: {asked:?}"
     );
     assert_eq!(bobs.id(), docs.id);
-    let his = || terminal_in(&session, main, &bob);
+    let his = || files_in(&session, main, &bob);
     assert!(
         matches!(his().await, Err(WorkspaceError::ReadOnly { .. })),
         "reading, not changing, where it grants reading"
@@ -4479,8 +4479,8 @@ async fn a_workspace_is_used_in_a_channel_by_its_participants_as_its_list_lets_t
         .share(&alice, Subject::Group(GroupId::of_session(session_id)), Grant::Write)
         .await
         .unwrap();
-    let (_, terminal) = his().await.expect("and reaches its files");
-    terminal.write(&WorkspacePath::parse("notes/a.md").unwrap(), file("from bob")).await.unwrap();
+    let (_, files) = his().await.expect("and reaches its files");
+    files.write(&WorkspacePath::parse("notes/a.md").unwrap(), file("from bob")).await.unwrap();
     let owned = workspace(&world, docs.id).await.reader(&alice).await.unwrap();
     assert_eq!(
         read(owned.as_ref(), "notes/a.md").await,
@@ -4667,7 +4667,7 @@ async fn a_command_is_ended_in_its_channel_by_who_may_change_the_workspace_there
     );
     let unknown = kill(&session, main, &bob, &elsewhere).await;
     assert!(
-        matches!(unknown, Err(WorkspaceError::Terminal(TerminalError::UnknownCommand(_)))),
+        matches!(unknown, Err(WorkspaceError::Storage(StorageError::UnknownCommand(_)))),
         "not one of another channel: {unknown:?}"
     );
     other.kill(&elsewhere, 0).await.unwrap();
@@ -4804,7 +4804,7 @@ async fn a_workspace_is_reached_by_its_list_wherever_one_acts() {
     workspace(&world, docs.id).await.reader(&elsewhere).await.expect("its files");
     assert!(
         matches!(
-            workspace(&world, docs.id).await.terminal(&elsewhere).await,
+            workspace(&world, docs.id).await.files(&elsewhere).await,
             Err(WorkspaceError::ReadOnly { .. })
         ),
         "not to change them"
@@ -4839,11 +4839,7 @@ async fn a_workspace_is_reached_by_its_list_wherever_one_acts() {
         .granting(Subject::Actor(ActorId::User(world.bob)), Grant::Write)
         .acl;
     workspace(&world, docs.id).await.update_access(&alice, writers).await.unwrap();
-    workspace(&world, docs.id)
-        .await
-        .terminal(&bob)
-        .await
-        .expect("where it grants writing, he writes");
+    workspace(&world, docs.id).await.files(&bob).await.expect("where it grants writing, he writes");
     let agent = SecurityAttributes::owned_by(ActorId::User(world.alice))
         .granting(Subject::Actor(ActorId::Agent(AgentId::new())), Grant::Read)
         .acl;

@@ -2,7 +2,7 @@
 //! a reader - what of the workspace of its session the work may use in its channel it reads, and
 //! its files to read (`WorkspaceReader`) - and a writer - its files to change and its shell
 //! (`WorkspaceWriter`) -, what using a workspace fails with (`WorkspaceError`), its files (`files`)
-//! and its commands (`shell`), and what its storage answers them with (`TerminalError`). The kernel
+//! and its commands (`shell`), and what its storage answers them with (`StorageError`). The kernel
 //! binds the reader and the writer to every piece of work and asks in the work's context at every
 //! use (`caelumora_kernel::workspace::extension`).
 
@@ -18,7 +18,7 @@ use caelumora_domain::value::name::Name;
 use caelumora_domain::value::text::Description;
 use caelumora_domain::value::ValueError;
 use caelumora_domain::workspace::{Workspace, WorkspaceId};
-use files::{Terminal, TerminalReader};
+use files::{WorkspaceFiles, WorkspaceFilesReader};
 use shell::Shell;
 use std::sync::Arc;
 
@@ -65,7 +65,7 @@ pub enum WorkspaceError {
     #[error(transparent)]
     Invalid(#[from] ValueError),
     #[error(transparent)]
-    Terminal(#[from] TerminalError),
+    Storage(#[from] StorageError),
     #[error(transparent)]
     Store(#[from] StoreError),
 }
@@ -73,7 +73,7 @@ pub enum WorkspaceError {
 pub type WorkspaceResult<T> = Result<T, WorkspaceError>;
 
 #[derive(Debug, thiserror::Error)]
-pub enum TerminalError {
+pub enum StorageError {
     /// A path that is not one inside a workspace, as the caller wrote it.
     #[error("'{0}' is not a path inside the workspace")]
     InvalidPath(String),
@@ -99,7 +99,7 @@ pub enum TerminalError {
     UnknownCommand(String),
 }
 
-pub type TerminalResult<T> = Result<T, TerminalError>;
+pub type StorageResult<T> = Result<T, StorageError>;
 
 /// The workspace of its session an agent's work may use in its channel, as the work reads it.
 #[async_trait]
@@ -122,12 +122,12 @@ pub trait WorkspaceReader: Send + Sync {
     /// Whether the work may change its files.
     async fn may_write(&self) -> bool;
 
-    /// The workspace as it is now and its files to read - asked as reading them is asked -,
-    /// through a terminal that reads alone.
+    /// The workspace as it is now and its files to read - asked as reading them is asked -, through
+    /// a reader of its files, which changes nothing.
     ///
     /// # Errors
     /// As `WorkspaceController::reader_in`.
-    async fn terminal(&self) -> WorkspaceResult<(Workspace, Arc<dyn TerminalReader>)>;
+    async fn files(&self) -> WorkspaceResult<(Workspace, Arc<dyn WorkspaceFilesReader>)>;
 }
 
 /// The workspace of its session an agent's work acts on in its channel: what a tool of a turn
@@ -135,13 +135,13 @@ pub trait WorkspaceReader: Send + Sync {
 /// made. Reading goes through the reader, in a tool too.
 #[async_trait]
 pub trait WorkspaceWriter: Send + Sync {
-    /// The workspace and its terminal, to change its files - asked as changing them is asked
+    /// The workspace and its files, to change them - asked as changing them is asked
     /// (`WriteWorkspace`). A handle that carries the right to change them, and writes no file
     /// larger than the workspaces take.
     ///
     /// # Errors
-    /// As `WorkspaceController::terminal_in`.
-    async fn terminal(&self) -> WorkspaceResult<(Workspace, Arc<dyn Terminal>)>;
+    /// As `WorkspaceController::files_in`.
+    async fn files(&self) -> WorkspaceResult<(Workspace, Arc<dyn WorkspaceFiles>)>;
 
     /// The workspace and its shell as the work's channel sees it, the shell `None` where its
     /// storage runs no commands.

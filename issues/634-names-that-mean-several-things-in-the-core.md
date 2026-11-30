@@ -118,3 +118,10 @@ Taken with the maintainer on 2026-11-29, after the table was checked against the
   `caelumora_kernel::workspace::storage`. `ByteStream`, which content, attachments and artifacts
   use as well, is `caelumora_api::content::ByteStream`, and `write_whole`, which the local storages
   of workspaces and of content share, the kernel's `local_file`, no longer public.
+- **2026-11-30** — Step 4b: `WorkspaceFiles`, `WorkspaceFilesReader`, `WorkspaceStorage` with
+  `LocalStorage`, `DockerStorage`, `SharedStorage` and `LocalFiles`, `StorageError` and
+  `StorageResult` - `WorkspaceError::Storage` holding it -, and `files()`, `files_for` and
+  `files_in`; "provider" and "terminal" in the sense of a workspace's storage and files are
+  replaced in the code and the documents, but for the agents' prompt texts and the two passages of
+  AGENT-TURN.md that tell an agent it reads the program's log and data "with a terminal that
+  reaches" them: changing those changes what a model is told.

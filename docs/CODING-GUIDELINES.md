@@ -419,7 +419,7 @@ holds (`Session`, `Channel`) share their work by three rules:
     of a manager or a controller on what lies in a channel takes the channel by its coordinates - an
     id, an `Address<Channel>` - or by its document (`Session`, `Channel`), the properties it needs;
     never by a view, which is a layer of access reached in someone's name, nor by a loop, which is
-    where messages are exchanged (`AttachmentManager::create`, `WorkspaceController::terminal_in`,
+    where messages are exchanged (`AttachmentManager::create`, `WorkspaceController::files_in`,
     `ArtifactManager::publish`; issue 468). Whoever holds the live documents hands them over - a
     frontend from the loops it opened (`SessionLoop::channel_for`), an actor from its
     runtime - and decided, in reaching them, that the caller reads the channel; the manager

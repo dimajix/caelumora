@@ -1,4 +1,4 @@
-//! Backends (issue 324): what serves a service - a storage of workspaces (`dyn TerminalProvider`)
+//! Backends (issue 324): what serves a service - a storage of workspaces (`dyn WorkspaceStorage`)
 //! or of content (`dyn ContentStorage`, issue 282), a user backend (`dyn UserBackend`), a secret
 //! backend (`dyn SecretBackend`), what the stores keep their data in (`dyn PersistenceBackend`,
 //! issue 446), and a service of a plugin - the models of `caelumora-model` (issue 520) - named in
@@ -322,7 +322,7 @@ mod tests {
     use super::*;
     use crate::kernel::KernelBuilder;
     use crate::user::{Credential, UserBackend, UserManager};
-    use crate::workspace::storage::TerminalProvider;
+    use crate::workspace::storage::WorkspaceStorage;
     use caelumora_domain::config::VaultConfig;
     use caelumora_domain::role::{RoleId, Roles};
     use caelumora_domain::user::{User, UserId};
@@ -437,7 +437,7 @@ mod tests {
                 "twice"
             }
             fn backends(&self, backends: &mut Backends) -> Result<(), RegisteredTwice> {
-                backends.register::<dyn TerminalProvider, _, _>("local", |_, _: NoParams, _| {
+                backends.register::<dyn WorkspaceStorage, _, _>("local", |_, _: NoParams, _| {
                     unreachable!("never registered")
                 })
             }
@@ -463,7 +463,7 @@ mod tests {
         let refused = Backends::with_plugins(&[&Shadows]).map(drop);
         assert_eq!(
             refused.expect_err("the kernel's").to_string(),
-            "The backend 'local' of TerminalProvider is registered by the kernel and again by the \
+            "The backend 'local' of WorkspaceStorage is registered by the kernel and again by the \
              plugin twice"
         );
         let (first, second) = (Greets("first"), Greets("second"));

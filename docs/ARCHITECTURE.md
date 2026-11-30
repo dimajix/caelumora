@@ -41,9 +41,9 @@ drawn in [CRATES.md](CRATES.md):
     channel through its runtime alone. What a library is given and declares - the kernel's API - is
     a crate of its own, `caelumora-api`.
 *   **`caelumora-api`** - the kernel's API (issue 516): what a library is given and declares - an
-    actor and its `ActorRuntime`, the readers, a workspace's terminal, the components as a library
-    declares and is given them, the `LibraryBuilder`, the facets of the language model and its
-    profile, of an image model and of a decision model - and the errors they answer in, with how
+    actor and its `ActorRuntime`, the readers, a workspace's files and shell, the components as a
+    library declares and is given them, the `LibraryBuilder`, the facets of the language model and
+    its profile, of an image model and of a decision model - and the errors they answer in, with how
     they are told to a person. The models' facets are here, though a plugin serves them, since the
     models belong to the platform; an optional feature gives its faces in its own crate (see
     [PLUGINS.md](PLUGINS.md#what-a-plugin-is)). It depends on the domain alone; the kernel
@@ -207,7 +207,7 @@ Details: [PLUGINS.md](PLUGINS.md).
 
 Some services of the kernel are served by one of a choice of **backends**, named in the
 configuration by their `type` (issue 324): the stores (`PersistenceBackend`, issue 446), the
-storages of workspaces (`TerminalProvider`), the storages of binary content (`ContentStorage`, issue
+storages of workspaces (`WorkspaceStorage`), the storages of binary content (`ContentStorage`, issue
 282), the vaults of secrets (`SecretBackend`) and the sources of users (`UserBackend`); a plugin's
 service may be served so too - the models of `caelumora-model` (`LanguageModelBackend`, issue 520;
 `ImageModelBackend`, issue 525; `DecisionModelBackend`, issue 551), which it makes of its section
@@ -280,10 +280,10 @@ taken into a running session; if that fails, the session is taken back
 
 A session may have a **workspace** attached: a tree of files that belongs to a user, with one
 classification, used by the participants of those channels of the session where it and the channel
-flow both ways. Its files lie in a configured storage and are reached through a `Terminal`. What an
-agent hands over to keep it publishes as an **artifact** (the plugin `caelumora-artifacts`): a fixed
-copy of a file, in a version of an artifact that belongs to a user, its content kept in a storage
-of content beyond the workspace and downloaded where it was published. Details:
+flow both ways. Its files lie in a configured storage and are reached through `WorkspaceFiles`. What
+an agent hands over to keep it publishes as an **artifact** (the plugin `caelumora-artifacts`): a
+fixed copy of a file, in a version of an artifact that belongs to a user, its content kept in a
+storage of content beyond the workspace and downloaded where it was published. Details:
 [WORKSPACE.md](WORKSPACE.md), [TOOLS.md](TOOLS.md#artifacts).
 
 Every session has a **project**, which its results go to: one of its own, made with it and gone with

@@ -733,10 +733,10 @@ The REST server only maps snapshots to responses and asks the `AccessPolicy` not
 never asks the access questions itself.
 
 A node is data the viewer was allowed to reach; it decides nothing, and it does nothing: a view is
-read, and offers nothing that changes something or acts in someone's name - not a terminal, not a
-command - which is its owner's, the manager's. An operation never relies on a node: it checks its
-own permission when it acts. Where it acts in a channel, it asks first whether the caller may read
-the channel, as the views reach one: `view::channel_reading`, the one place that decides how a
+read, and offers nothing that changes something or acts in someone's name - not a workspace's files,
+not a command - which is its owner's, the manager's. An operation never relies on a node: it checks
+its own permission when it acts. Where it acts in a channel, it asks first whether the caller may
+read the channel, as the views reach one: `view::channel_reading`, the one place that decides how a
 channel is read.
 
 The agent side reads through **readers** (`SessionReader`, `ChannelReader`, `ParticipantReader`,

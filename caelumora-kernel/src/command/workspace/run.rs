@@ -8,7 +8,7 @@ use caelumora_api::command::{Command, CommandError, CommandResult};
 use caelumora_api::workspace::shell::{
     kill_on_drop, run_description, Shell, MAX_OUTPUT_BYTES, RUN_COMMAND, SHELL_PRESENTATION,
 };
-use caelumora_api::workspace::TerminalResult;
+use caelumora_api::workspace::StorageResult;
 use caelumora_domain::command::{CommandDescription, CommandOutput, CommandParameter};
 use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
 use caelumora_domain::value::command_name::CommandName;
@@ -111,8 +111,8 @@ impl ChannelCommand for RunCommand {
 /// The command `id` of `shell`, followed until it ended, with the end of all it printed.
 ///
 /// # Errors
-/// A `TerminalError` of reaching it.
-async fn followed(shell: &dyn Shell, id: &str) -> TerminalResult<CommandState> {
+/// A `StorageError` of reaching it.
+async fn followed(shell: &dyn Shell, id: &str) -> StorageResult<CommandState> {
     let mut state = shell.output(id, 0, FOLLOW_FOR).await?.keeping_last(MAX_OUTPUT_BYTES);
     while state.status == CommandStatus::Running {
         let next = shell.output(id, state.next_offset, FOLLOW_FOR).await?;
@@ -140,7 +140,7 @@ mod tests {
     use crate::testing::World;
     use crate::workspace::testing::session_with_workspace;
     use crate::workspace::WorkspaceSpec;
-    use caelumora_api::workspace::TerminalError;
+    use caelumora_api::workspace::StorageError;
     use caelumora_domain::actor::{ActorEvent, ActorId};
     use caelumora_domain::component::ComponentDescriptor;
     use caelumora_domain::config::AppConfig;
@@ -210,11 +210,11 @@ mod tests {
 
     #[async_trait]
     impl Shell for Printing {
-        async fn start(&self, _command: &str) -> TerminalResult<String> {
+        async fn start(&self, _command: &str) -> StorageResult<String> {
             Ok("x".to_string())
         }
 
-        async fn output(&self, id: &str, offset: u64, _: Duration) -> TerminalResult<CommandState> {
+        async fn output(&self, id: &str, offset: u64, _: Duration) -> StorageResult<CommandState> {
             let mut chunks = self.chunks.lock().unwrap();
             let output = chunks.remove(0);
             let ended = chunks.is_empty();
@@ -228,8 +228,8 @@ mod tests {
             })
         }
 
-        async fn kill(&self, id: &str, _offset: u64) -> TerminalResult<CommandState> {
-            Err(TerminalError::UnknownCommand(id.to_string()))
+        async fn kill(&self, id: &str, _offset: u64) -> StorageResult<CommandState> {
+            Err(StorageError::UnknownCommand(id.to_string()))
         }
     }
 

@@ -81,10 +81,10 @@ impl Tool for PublishFileTool {
         _answers: Option<&Answers>,
         turn: &mut Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let (workspace, terminal) = reading(turn).await?;
+        let (workspace, files) = reading(turn).await?;
         let Publish { path: at, name, description } = arguments(params)?;
         let at = path(&at)?;
-        let found = terminal.stat(&at).await?;
+        let found = files.stat(&at).await?;
         if found.is_dir {
             return Err(ToolError::InvalidParameter(format!(
                 "'{at}' is a directory; only a file can be offered"
@@ -100,7 +100,7 @@ impl Tool for PublishFileTool {
         {
             return Err(ToolError::InvalidParameter(format!("'{name}' is no name to offer a file under: at most {MAX_NAME_CHARS} characters, no slashes")));
         }
-        let (size, digest) = digest(terminal.as_ref(), &at).await?;
+        let (size, digest) = digest(files.as_ref(), &at).await?;
         let mut result = json!({ "workspace": workspace.id, "path": at.to_string(), "name": name, "size": size, "modified": found.modified, "digest": digest.to_string() });
         if let Some(description) =
             description.map(|d| d.trim().to_string()).filter(|d| !d.is_empty())

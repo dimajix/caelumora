@@ -74,9 +74,9 @@ impl Tool for ListFilesTool {
         _answers: Option<&Answers>,
         turn: &mut Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let (workspace, terminal) = reading(turn).await?;
+        let (workspace, files) = reading(turn).await?;
         let at = path(&arguments::<At>(params)?.path.unwrap_or_default())?;
-        let entries = terminal.list(&at).await?;
+        let entries = files.list(&at).await?;
         let listed: Vec<Value> = entries.iter().take(MAX_ENTRIES).map(entry).collect();
         let value = json!({ "path": at.to_string(), "entries": listed, "complete": entries.len() <= MAX_ENTRIES });
         Ok(of_file(turn, workspace, &at, None, value))

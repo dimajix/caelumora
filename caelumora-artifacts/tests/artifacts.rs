@@ -64,7 +64,7 @@ use caelumora_kernel::testing::{lines, permissions, quiet, TestKernel, World, ST
 use caelumora_kernel::user::accept_any::AcceptAnyUserBackend;
 use caelumora_kernel::user::UserManager;
 use caelumora_kernel::view::Viewer;
-use caelumora_kernel::workspace::testing::{reader_in, terminal_in};
+use caelumora_kernel::workspace::testing::{files_in, reader_in};
 use caelumora_kernel::workspace::WorkspaceSpec;
 use caelumora_rest_server::auth::{Auth, TokenService};
 use caelumora_rest_server::error::ApiError;
@@ -621,9 +621,9 @@ async fn the_routes_serve_artifacts_as_the_web_ui_knows_them() {
     let session = world.shared_session(&[], &[]).await;
     session.update_workspace(&alice, Some(docs.id), Some(Grant::Write)).await.unwrap();
     let (session_id, main) = (session.id(), session.channels()[0].id());
-    let (_, terminal) = terminal_in(&session, main, &alice).await.unwrap();
+    let (_, files) = files_in(&session, main, &alice).await.unwrap();
     let at = WorkspacePath::parse("report.csv").unwrap();
-    terminal.write(&at, file("a,b")).await.unwrap();
+    files.write(&at, file("a,b")).await.unwrap();
     let (artifact, _) =
         publish(&world, &alice, session_id, main, &at, "report.csv", Some("The figures"))
             .await
@@ -697,9 +697,9 @@ async fn publish(
     let running = world.kernel.open_session(&World::system(), session).await.expect("the session");
     let name =
         ScopedName::new(name, Scope::ProjectScope { project_id: running.session().project })?;
-    let (workspace, terminal) =
+    let (workspace, files) =
         reader_in(&running, channel, ctx).await.expect("the workspace, to read");
-    let content = terminal.read(at).await.expect("the file");
+    let content = files.read(at).await.expect("the file");
     manager(world)
         .publish(ctx, (session, channel), content, &workspace.classification, &name, description)
         .await
@@ -730,9 +730,9 @@ async fn an_artifact_shared_with_a_team_is_among_its_members_artifacts() {
     let session = world.shared_session(&[], &[]).await;
     session.update_workspace(&alice, Some(docs.id), Some(Grant::Write)).await.unwrap();
     let (session_id, main) = (session.id(), session.channels()[0].id());
-    let (_, terminal) = terminal_in(&session, main, &alice).await.expect("hers to use");
+    let (_, files) = files_in(&session, main, &alice).await.expect("hers to use");
     let at = WorkspacePath::parse("report.md").unwrap();
-    terminal.write(&at, file("final")).await.unwrap();
+    files.write(&at, file("final")).await.unwrap();
     let (whole, _) = publish(&world, &alice, session_id, main, &at, "report.md", None)
         .await
         .expect("one to share with its versions");
@@ -852,9 +852,9 @@ async fn an_artifact_is_published_in_a_channel_for_its_publisher_and_read_by_who
         let views = world.kernel.views(Viewer::new(ctx.clone()));
         async move { views.channel(session_id, main).await.unwrap() }
     };
-    let (_, terminal) = terminal_in(&session, main, &alice).await.expect("hers to use");
+    let (_, files) = files_in(&session, main, &alice).await.expect("hers to use");
     let at = WorkspacePath::parse("out/report.csv").unwrap();
-    terminal.write(&at, file("a,b")).await.unwrap();
+    files.write(&at, file("a,b")).await.unwrap();
 
     let (published, asked) = world
         .asked(publish(&world, &alice, session_id, main, &at, "report.csv", Some("The figures")))
@@ -879,7 +879,7 @@ async fn an_artifact_is_published_in_a_channel_for_its_publisher_and_read_by_who
             && !artifact.versions[0].acl.contains(&members),
         "the project's members read the artifact, not the version"
     );
-    terminal.write(&at, file("a,b\n1,2")).await.unwrap();
+    files.write(&at, file("a,b\n1,2")).await.unwrap();
     let (published, asked) =
         world.asked(publish(&world, &alice, session_id, main, &at, "report.csv", None)).await;
     let asked = asked.lines();
@@ -1002,9 +1002,9 @@ async fn session_with_artifacts(world: &World) -> (Arc<SessionLoop>, Artifact, A
     let session = world.shared_session(&[], &[]).await;
     session.update_workspace(&alice, Some(docs.id), Some(Grant::Write)).await.unwrap();
     let (session_id, main) = (session.id(), session.channels()[0].id());
-    let (_, terminal) = terminal_in(&session, main, &alice).await.unwrap();
+    let (_, files) = files_in(&session, main, &alice).await.unwrap();
     let at = WorkspacePath::parse("out/report.csv").unwrap();
-    terminal.write(&at, file("a,b")).await.unwrap();
+    files.write(&at, file("a,b")).await.unwrap();
     let (hers, _) = publish(world, &alice, session_id, main, &at, "hers.csv", None).await.unwrap();
     let (his, _) = publish(world, &bob, session_id, main, &at, "his.csv", None).await.unwrap();
     assert_eq!((hers.owner(), his.owner()), (Some(world.alice), Some(world.bob)));
@@ -1121,9 +1121,9 @@ async fn what_goes_and_comes_back_with_a_session_is_announced_to_whoever_reads_i
     let session = world.shared_session(&[], &[]).await;
     session.update_workspace(&alice, Some(docs.id), Some(Grant::Write)).await.unwrap();
     let (session_id, main) = (session.id(), session.channels()[0].id());
-    let (_, terminal) = terminal_in(&session, main, &alice).await.unwrap();
+    let (_, files) = files_in(&session, main, &alice).await.unwrap();
     let at = WorkspacePath::parse("out/report.csv").unwrap();
-    terminal.write(&at, file("a,b")).await.unwrap();
+    files.write(&at, file("a,b")).await.unwrap();
     let (artifact, _) =
         publish(&world, &alice, session_id, main, &at, "report.csv", None).await.unwrap();
     let id = artifact.id;
@@ -1192,8 +1192,8 @@ async fn drafts_of_an_artifact_stay_with_the_channel_they_were_published_in() {
     let write_in = |channel, text| {
         let (alice, session) = (&alice, &session);
         async move {
-            let (_, terminal) = terminal_in(session, channel, alice).await.expect("hers to use");
-            terminal.write(&WorkspacePath::parse("report.md").unwrap(), file(text)).await.unwrap();
+            let (_, files) = files_in(session, channel, alice).await.expect("hers to use");
+            files.write(&WorkspacePath::parse("report.md").unwrap(), file(text)).await.unwrap();
         }
     };
     let at = WorkspacePath::parse("report.md").unwrap();
@@ -1313,9 +1313,9 @@ async fn an_artifact_of_a_lifted_project_drops_its_channel_once_the_session_is_p
     session.update_workspace(&alice, Some(docs.id), Some(Grant::Write)).await.unwrap();
     let session_id = session.id();
     let main = session.channels()[0].id();
-    let (_, terminal) = terminal_in(&session, main, &alice).await.expect("hers to use");
+    let (_, files) = files_in(&session, main, &alice).await.expect("hers to use");
     let at = WorkspacePath::parse("report.md").unwrap();
-    terminal.write(&at, file("final")).await.unwrap();
+    files.write(&at, file("final")).await.unwrap();
     let (artifact, _) =
         publish(&world, &alice, session_id, main, &at, "report.md", None).await.unwrap();
     let project = session.session().project;
@@ -1380,9 +1380,9 @@ async fn an_artifact_of_a_shared_project_outlives_the_session_it_was_published_i
     session.update_workspace(&alice, Some(docs.id), Some(Grant::Write)).await.unwrap();
     world.kernel.move_session(&alice, session.id(), Some(project.id)).await.unwrap();
     let (session_id, main) = (session.id(), session.channels()[0].id());
-    let (_, terminal) = terminal_in(&session, main, &alice).await.unwrap();
+    let (_, files) = files_in(&session, main, &alice).await.unwrap();
     let at = WorkspacePath::parse("report.md").unwrap();
-    terminal.write(&at, file("final")).await.unwrap();
+    files.write(&at, file("final")).await.unwrap();
     let (artifact, _) =
         publish(&world, &alice, session_id, main, &at, "report.md", None).await.unwrap();
     assert_eq!(artifact.project(), Some(project.id), "in the shared project");

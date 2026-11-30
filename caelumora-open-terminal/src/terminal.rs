@@ -4,8 +4,7 @@
 //! serves both, over the same instance, so that what a command writes is
 //! what the panel reads.
 //!
-//! What Open Terminal does differently from the `local` provider, and how it
-//! is met:
+//! What Open Terminal does differently from the `local` storage, and how it is met:
 //!
 //! - It follows links without asking where they lead, and a command reaches
 //!   the whole instance: there is no boundary between the workspaces of an
@@ -39,9 +38,11 @@ use crate::wire;
 use async_trait::async_trait;
 use caelumora_api::content::ByteStream;
 use caelumora_api::error::describe_request_error;
-use caelumora_api::workspace::files::{FileEntry, Terminal, TerminalReader, WorkspacePath};
+use caelumora_api::workspace::files::{
+    FileEntry, WorkspaceFiles, WorkspaceFilesReader, WorkspacePath,
+};
 use caelumora_api::workspace::shell::Shell;
-use caelumora_api::workspace::{TerminalError, TerminalResult};
+use caelumora_api::workspace::{StorageError, StorageResult};
 use caelumora_domain::workspace::{CommandState, CommandStatus, WorkspaceId};
 use caelumora_kernel::workspace::storage::{CommandKey, Commands, Kept};
 use chrono::{DateTime, Utc};
@@ -112,7 +113,7 @@ impl OpenPlace {
     pub(crate) async fn listing(
         &self,
         dir: &WorkspacePath,
-    ) -> TerminalResult<Option<Vec<FileEntry>>> {
+    ) -> StorageResult<Option<Vec<FileEntry>>> {
         let answer = self
             .client
             .send(
@@ -148,7 +149,7 @@ impl OpenPlace {
     }
 
     /// What `path` names, if anything.
-    async fn found(&self, path: &WorkspacePath) -> TerminalResult<Option<FileEntry>> {
+    async fn found(&self, path: &WorkspacePath) -> StorageResult<Option<FileEntry>> {
         if path.is_root() {
             return match self.listing(path).await? {
                 Some(_) => Ok(Some(FileEntry {
@@ -157,7 +158,7 @@ impl OpenPlace {
                     size: 0,
                     modified: None,
                 })),
-                None => Err(TerminalError::Unavailable("its place is gone".to_string())),
+                None => Err(StorageError::Unavailable("its place is gone".to_string())),
             };
         }
         let name = path.file_name().unwrap_or_default();
@@ -167,22 +168,21 @@ impl OpenPlace {
             .and_then(|entries| entries.into_iter().find(|entry| entry.name == name)))
     }
 
-    /// Why a request about `path` was refused with `status`, told as the
-    /// `local` provider would: by what `path` and the directory it lies in
-    /// are, asked again.
-    async fn why(&self, path: &WorkspacePath, status: StatusCode) -> TerminalError {
+    /// Why a request about `path` was refused with `status`, told as the `local` storage would: by
+    /// what `path` and the directory it lies in are, asked again.
+    async fn why(&self, path: &WorkspacePath, status: StatusCode) -> StorageError {
         match self.found(&path.parent()).await {
             Ok(Some(parent)) if !parent.is_dir => {
-                TerminalError::NotADirectory(path.parent().to_string())
+                StorageError::NotADirectory(path.parent().to_string())
             }
-            Ok(None) if !path.is_root() => TerminalError::NotFound(path.parent().to_string()),
+            Ok(None) if !path.is_root() => StorageError::NotFound(path.parent().to_string()),
             _ => self.client.refused(status),
         }
     }
 
     /// The state of command `id` from `process`, its output joined and its
     /// carriage returns - a pseudo-terminal's - dropped.
-    fn state(id: &str, process: wire::Process) -> TerminalResult<CommandState> {
+    fn state(id: &str, process: wire::Process) -> StorageResult<CommandState> {
         let (status, exit_code) = match (process.status.as_str(), process.exit_code) {
             ("running", _) => (CommandStatus::Running, None),
             ("killed", code) => (CommandStatus::Killed, code),
@@ -190,7 +190,7 @@ impl OpenPlace {
             // A negative code is a signal the command was not sent here.
             ("done", _) => (CommandStatus::Failed, None),
             (other, _) => {
-                return Err(TerminalError::Unavailable(format!(
+                return Err(StorageError::Unavailable(format!(
                     "Open Terminal answered the unknown status '{other}' for a command"
                 )))
             }
@@ -216,12 +216,12 @@ impl OpenPlace {
 impl OpenPlace {
     /// Its shell as `scope` sees it.
     pub(crate) fn shell(&self, scope: &str) -> Arc<dyn Shell> {
-        Arc::new(OpenTerminalShell { terminal: self.clone(), scope: scope.to_string() })
+        Arc::new(OpenTerminalShell { place: self.clone(), scope: scope.to_string() })
     }
 }
 
-/// The files of one workspace in an instance, as a terminal hands them out: writing no file larger
-/// than `max_file_bytes`.
+/// The files of one workspace in an instance (`WorkspaceFiles`): writing no file larger than
+/// `max_file_bytes`.
 #[derive(Debug)]
 pub(crate) struct OpenFiles {
     pub(crate) place: OpenPlace,
@@ -229,22 +229,22 @@ pub(crate) struct OpenFiles {
 }
 
 #[async_trait]
-impl TerminalReader for OpenFiles {
-    async fn list(&self, dir: &WorkspacePath) -> TerminalResult<Vec<FileEntry>> {
+impl WorkspaceFilesReader for OpenFiles {
+    async fn list(&self, dir: &WorkspacePath) -> StorageResult<Vec<FileEntry>> {
         match self.place.listing(dir).await? {
             Some(entries) => Ok(entries),
             None => match self.place.found(dir).await? {
-                Some(entry) if !entry.is_dir => Err(TerminalError::NotADirectory(dir.to_string())),
-                _ => Err(TerminalError::NotFound(dir.to_string())),
+                Some(entry) if !entry.is_dir => Err(StorageError::NotADirectory(dir.to_string())),
+                _ => Err(StorageError::NotFound(dir.to_string())),
             },
         }
     }
 
-    async fn stat(&self, path: &WorkspacePath) -> TerminalResult<FileEntry> {
-        self.place.found(path).await?.ok_or_else(|| TerminalError::NotFound(path.to_string()))
+    async fn stat(&self, path: &WorkspacePath) -> StorageResult<FileEntry> {
+        self.place.found(path).await?.ok_or_else(|| StorageError::NotFound(path.to_string()))
     }
 
-    async fn read(&self, path: &WorkspacePath) -> TerminalResult<(u64, ByteStream)> {
+    async fn read(&self, path: &WorkspacePath) -> StorageResult<(u64, ByteStream)> {
         let answer = self
             .place
             .client
@@ -259,8 +259,8 @@ impl TerminalReader for OpenFiles {
             .await?;
         if answer.status() == StatusCode::NOT_FOUND {
             return Err(match self.place.found(path).await? {
-                Some(entry) if entry.is_dir => TerminalError::IsADirectory(path.to_string()),
-                _ => TerminalError::NotFound(path.to_string()),
+                Some(entry) if entry.is_dir => StorageError::IsADirectory(path.to_string()),
+                _ => StorageError::NotFound(path.to_string()),
             });
         }
         let answer = self.place.client.success(answer)?;
@@ -278,25 +278,22 @@ impl TerminalReader for OpenFiles {
 }
 
 #[async_trait]
-impl Terminal for OpenFiles {
-    async fn write(&self, path: &WorkspacePath, mut content: ByteStream) -> TerminalResult<u64> {
+impl WorkspaceFiles for OpenFiles {
+    async fn write(&self, path: &WorkspacePath, mut content: ByteStream) -> StorageResult<u64> {
         let limit = self.max_file_bytes;
         let Some(name) = path.file_name() else {
-            return Err(TerminalError::IsADirectory(path.to_string()));
+            return Err(StorageError::IsADirectory(path.to_string()));
         };
         if self.place.found(path).await?.is_some_and(|entry| entry.is_dir) {
-            return Err(TerminalError::IsADirectory(path.to_string()));
+            return Err(StorageError::IsADirectory(path.to_string()));
         }
         let mut held = Vec::new();
         while let Some(chunk) = content.next().await {
             let chunk = chunk.map_err(|e| {
-                TerminalError::Unavailable(format!(
-                    "what was to be written broke off: {}",
-                    e.kind()
-                ))
+                StorageError::Unavailable(format!("what was to be written broke off: {}", e.kind()))
             })?;
             if held.len() as u64 + chunk.len() as u64 > limit {
-                return Err(TerminalError::TooLarge { limit });
+                return Err(StorageError::TooLarge { limit });
             }
             held.extend_from_slice(&chunk);
         }
@@ -321,14 +318,14 @@ impl Terminal for OpenFiles {
         }
     }
 
-    async fn delete(&self, path: &WorkspacePath) -> TerminalResult<()> {
+    async fn delete(&self, path: &WorkspacePath) -> StorageResult<()> {
         if path.is_root() {
-            return Err(TerminalError::InvalidPath(path.to_string()));
+            return Err(StorageError::InvalidPath(path.to_string()));
         }
         let entry = self.stat(path).await?;
         // Open Terminal would remove a directory with everything in it.
         if entry.is_dir && !self.list(path).await?.is_empty() {
-            return Err(TerminalError::NotEmpty(path.to_string()));
+            return Err(StorageError::NotEmpty(path.to_string()));
         }
         let answer = self
             .place
@@ -344,16 +341,16 @@ impl Terminal for OpenFiles {
             .await?;
         match answer.status() {
             status if status.is_success() => Ok(()),
-            StatusCode::NOT_FOUND => Err(TerminalError::NotFound(path.to_string())),
+            StatusCode::NOT_FOUND => Err(StorageError::NotFound(path.to_string())),
             status => Err(self.place.client.refused(status)),
         }
     }
 
-    async fn mkdir(&self, path: &WorkspacePath) -> TerminalResult<()> {
+    async fn mkdir(&self, path: &WorkspacePath) -> StorageResult<()> {
         if let Some(entry) = self.place.found(path).await? {
             return match entry.is_dir {
                 true => Ok(()),
-                false => Err(TerminalError::Exists(path.to_string())),
+                false => Err(StorageError::Exists(path.to_string())),
             };
         }
         let at = self.place.at(path);
@@ -370,17 +367,17 @@ impl Terminal for OpenFiles {
         }
     }
 
-    async fn move_entry(&self, from: &WorkspacePath, to: &WorkspacePath) -> TerminalResult<()> {
+    async fn move_entry(&self, from: &WorkspacePath, to: &WorkspacePath) -> StorageResult<()> {
         if from.is_root() || to.is_root() {
-            return Err(TerminalError::InvalidPath(
+            return Err(StorageError::InvalidPath(
                 if from.is_root() { from } else { to }.to_string(),
             ));
         }
         self.stat(from).await?;
         if self.place.found(to).await?.is_some() {
-            return Err(TerminalError::Exists(to.to_string()));
+            return Err(StorageError::Exists(to.to_string()));
         }
-        // As the `local` provider does: the directory it goes to is made.
+        // As the `local` storage does: the directory it goes to is made.
         self.mkdir(&to.parent()).await?;
         let (source, destination) = (self.place.at(from), self.place.at(to));
         let request = wire::MoveRequest { source: &source, destination: &destination };
@@ -391,8 +388,8 @@ impl Terminal for OpenFiles {
             .await?;
         match answer.status() {
             status if status.is_success() => Ok(()),
-            StatusCode::NOT_FOUND => Err(TerminalError::NotFound(from.to_string())),
-            StatusCode::CONFLICT => Err(TerminalError::Exists(to.to_string())),
+            StatusCode::NOT_FOUND => Err(StorageError::NotFound(from.to_string())),
+            StatusCode::CONFLICT => Err(StorageError::Exists(to.to_string())),
             status => Err(self.place.client.refused(status)),
         }
     }
@@ -403,24 +400,24 @@ impl Terminal for OpenFiles {
 /// that scope alone.
 #[derive(Debug)]
 struct OpenTerminalShell {
-    terminal: OpenPlace,
+    place: OpenPlace,
     scope: String,
 }
 
 impl OpenTerminalShell {
     fn key(&self, id: &str) -> CommandKey {
-        (self.terminal.workspace, self.scope.clone(), id.to_string())
+        (self.place.workspace, self.scope.clone(), id.to_string())
     }
 
     /// `asked`, what the instance told of command `id`, as the storage
     /// keeps it: a command seen to have ended, or no longer known, has
     /// ended; one that ended by a signal once it ran as long as it may was
     /// killed by its `timeout`.
-    fn seen(&self, id: &str, asked: TerminalResult<CommandState>) -> TerminalResult<CommandState> {
-        let started = self.terminal.commands.get(&self.key(id)).ok();
+    fn seen(&self, id: &str, asked: StorageResult<CommandState>) -> StorageResult<CommandState> {
+        let started = self.place.commands.get(&self.key(id)).ok();
         let ended = match &asked {
             Ok(state) => state.status != CommandStatus::Running,
-            Err(error) => matches!(error, TerminalError::UnknownCommand(_)),
+            Err(error) => matches!(error, StorageError::UnknownCommand(_)),
         };
         if let Some(started) = started.as_ref().filter(|_| ended) {
             started.ended.get_or_init(Instant::now);
@@ -438,12 +435,12 @@ impl OpenTerminalShell {
 
 #[async_trait]
 impl Shell for OpenTerminalShell {
-    async fn start(&self, command: &str) -> TerminalResult<String> {
-        let OpenTerminalShell { terminal, scope } = self;
+    async fn start(&self, command: &str) -> StorageResult<String> {
+        let OpenTerminalShell { place, scope } = self;
         let env = BTreeMap::from([
             ("TERM", "dumb".to_string()),
             ("NO_COLOR", "1".to_string()),
-            ("CAELUMORA_WORKSPACE", terminal.workspace.to_string()),
+            ("CAELUMORA_WORKSPACE", place.workspace.to_string()),
             // The instance's own key, which it hands every command else.
             ("OPEN_TERMINAL_API_KEY", String::new()),
             ("CAELUMORA_COMMAND", command.to_string()),
@@ -452,12 +449,12 @@ impl Shell for OpenTerminalShell {
         // so that nothing of it needs quoting.
         let bounded = format!(
             "exec timeout -s KILL {} bash -c \"$CAELUMORA_COMMAND\"",
-            terminal.max_run.as_secs_f64()
+            place.max_run.as_secs_f64()
         );
-        let request = wire::ExecRequest { command: &bounded, cwd: &terminal.base, env };
+        let request = wire::ExecRequest { command: &bounded, cwd: &place.base, env };
         let at = Instant::now();
         // `wait=0` answers at once, whatever the instance's own default.
-        let answer = terminal
+        let answer = place
             .client
             .send(
                 Method::POST,
@@ -468,16 +465,16 @@ impl Shell for OpenTerminalShell {
                 |r| r.json(&request),
             )
             .await?;
-        let process: wire::Process = terminal.client.parsed(answer).await?;
-        terminal.commands.insert(
+        let process: wire::Process = place.client.parsed(answer).await?;
+        place.commands.insert(
             self.key(&process.id),
-            Arc::new(Started { at, max_run: terminal.max_run, ended: OnceLock::new() }),
+            Arc::new(Started { at, max_run: place.max_run, ended: OnceLock::new() }),
         );
         Ok(process.id)
     }
 
-    async fn output(&self, id: &str, offset: u64, wait: Duration) -> TerminalResult<CommandState> {
-        let client = &self.terminal.client;
+    async fn output(&self, id: &str, offset: u64, wait: Duration) -> StorageResult<CommandState> {
+        let client = &self.place.client;
         let wait = wait.min(MAX_WAIT);
         let query = [
             ("offset", offset.to_string()),
@@ -488,14 +485,14 @@ impl Shell for OpenTerminalShell {
             .send(Method::GET, &["execute", id, "status"], &query, Some(&self.scope), wait, |r| r)
             .await?;
         let asked = match answer.status() {
-            StatusCode::NOT_FOUND => Err(TerminalError::UnknownCommand(id.to_string())),
+            StatusCode::NOT_FOUND => Err(StorageError::UnknownCommand(id.to_string())),
             _ => client.parsed(answer).await.and_then(|process| OpenPlace::state(id, process)),
         };
         self.seen(id, asked)
     }
 
-    async fn kill(&self, id: &str, offset: u64) -> TerminalResult<CommandState> {
-        let client = &self.terminal.client;
+    async fn kill(&self, id: &str, offset: u64) -> StorageResult<CommandState> {
+        let client = &self.place.client;
         // SIGKILL to its process group, as the `local` shell sends.
         let answer = client
             .send(
@@ -508,7 +505,7 @@ impl Shell for OpenTerminalShell {
             )
             .await?;
         if answer.status() == StatusCode::NOT_FOUND {
-            return self.seen(id, Err(TerminalError::UnknownCommand(id.to_string())));
+            return self.seen(id, Err(StorageError::UnknownCommand(id.to_string())));
         }
         client.success(answer)?;
         self.output(id, offset, KILL_WAIT).await

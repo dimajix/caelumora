@@ -37,7 +37,7 @@ use caelumora_agents::tool::{
     ToolResult,
 };
 use caelumora_agents::turn::Turn;
-use caelumora_api::workspace::files::{Terminal, TerminalReader};
+use caelumora_api::workspace::files::{WorkspaceFiles, WorkspaceFilesReader};
 use caelumora_api::workspace::shell::Shell;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolPresentation, ToolVisibility};
@@ -117,22 +117,22 @@ pub(super) enum Use {
     Shell,
 }
 
-/// The workspace a tool that only reads its files reads in `turn`, and its terminal: through the
+/// The workspace a tool that only reads its files reads in `turn`, and its files: through the
 /// workspace's reader, what reading it asks (`Use::Read`).
 ///
 /// # Errors
 /// What reaching it failed with.
-async fn reading(turn: &Turn<'_>) -> ToolResult<(Workspace, Arc<dyn TerminalReader>)> {
-    Ok(workspace_reader(&turn.situation()).await?.terminal().await?)
+async fn reading(turn: &Turn<'_>) -> ToolResult<(Workspace, Arc<dyn WorkspaceFilesReader>)> {
+    Ok(workspace_reader(&turn.situation()).await?.files().await?)
 }
 
-/// The workspace a tool that changes its files changes in `turn`, and its terminal: through the
+/// The workspace a tool that changes its files changes in `turn`, and its files: through the
 /// workspace's writer, what changing it asks (`Use::Change`).
 ///
 /// # Errors
 /// What reaching it failed with.
-async fn changing(turn: &Turn<'_>) -> ToolResult<(Workspace, Arc<dyn Terminal>)> {
-    Ok(workspace_writer(turn).await?.terminal().await?)
+async fn changing(turn: &Turn<'_>) -> ToolResult<(Workspace, Arc<dyn WorkspaceFiles>)> {
+    Ok(workspace_writer(turn).await?.files().await?)
 }
 
 /// The workspace a shell tool runs commands in for `turn`, and its shell as the turn's channel

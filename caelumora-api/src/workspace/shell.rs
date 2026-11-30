@@ -5,7 +5,7 @@
 //! while it waits (`kill_on_drop`); how it is served is the kernel's
 //! (`caelumora_kernel::workspace::storage`).
 
-use super::{TerminalError, TerminalResult};
+use super::{StorageError, StorageResult};
 use crate::end_on_drop::EndOnDrop;
 use async_trait::async_trait;
 use caelumora_domain::tool::{ToolCallResult, ToolPresentation};
@@ -52,28 +52,28 @@ pub fn kill_on_drop(shell: Arc<dyn Shell>, id: String) -> EndOnDrop {
 
 /// Commands in a workspace (issue 251) as one scope sees them: started at once, followed by what
 /// they print, killed with everything they started. A shell is bound to its scope when it is made
-/// (`TerminalProvider::shell_for`, issue 296) and sees the commands started under it alone; for a
+/// (`WorkspaceStorage::shell_for`, issue 296) and sees the commands started under it alone; for a
 /// storage a scope is any text.
 #[async_trait]
 pub trait Shell: Send + Sync + Debug {
     /// Starts `command` in the workspace's directory; answers its id at once.
-    async fn start(&self, command: &str) -> TerminalResult<String>;
+    async fn start(&self, command: &str) -> StorageResult<String>;
     /// What command `id` printed since `offset`, once it ended or `wait` is
     /// over, whichever is first.
-    async fn output(&self, id: &str, offset: u64, wait: Duration) -> TerminalResult<CommandState>;
+    async fn output(&self, id: &str, offset: u64, wait: Duration) -> StorageResult<CommandState>;
     /// Ends command `id` and what it started; what it printed since
     /// `offset`.
-    async fn kill(&self, id: &str, offset: u64) -> TerminalResult<CommandState>;
+    async fn kill(&self, id: &str, offset: u64) -> StorageResult<CommandState>;
 
-    /// Ends command `id` with everything it started, as a provider ends one
-    /// when told (`TerminalProvider::end_command`): one that ended
-    /// meanwhile, or is no longer known, is no error.
+    /// Ends command `id` with everything it started, as a storage ends one when told
+    /// (`WorkspaceStorage::end_command`): one that ended meanwhile, or is no longer known, is no
+    /// error.
     ///
     /// # Errors
-    /// A `TerminalError` of reaching its place.
-    async fn end(&self, id: &str) -> TerminalResult<()> {
+    /// A `StorageError` of reaching its place.
+    async fn end(&self, id: &str) -> StorageResult<()> {
         match self.kill(id, 0).await {
-            Ok(_) | Err(TerminalError::UnknownCommand(_)) => Ok(()),
+            Ok(_) | Err(StorageError::UnknownCommand(_)) => Ok(()),
             Err(e) => Err(e),
         }
     }

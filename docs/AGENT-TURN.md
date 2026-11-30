@@ -263,9 +263,9 @@ began with (see [MEMORY.md](MEMORY.md#reading-other-channels)). The readers only
 and its own channel (`Situation::session`, `channel`) are the readers of views (`SessionReader`,
 `ChannelReader`, issue 516), named after what they read, and answer alike - nothing where the work
 reaches no session, an error where it may not read what it reaches. What is done with the
-workspace's files goes through a handle instead, named after the handle: its terminal, to read them,
-through the reader of the workspace the situation hands out (`WorkspaceReader::terminal`), and to
-change them or run commands, through its writer the turn hands out (`WorkspaceWriter::terminal`,
+workspace's files goes through a handle instead, named after the handle: its files, to read them,
+through the reader of the workspace the situation hands out (`WorkspaceReader::files`), and to
+change them or run commands, through its writer the turn hands out (`WorkspaceWriter::files`,
 `shell`). A system service's extensions are cut the same way (issue 516, see
 [PLUGINS.md](PLUGINS.md#what-a-system-service-offers-an-agents-work)): what the work reads by is the
 situation's to hand out (`Situation::reader`, the skills' `SkillReader`), what it acts by the turn's

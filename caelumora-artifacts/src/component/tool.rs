@@ -158,8 +158,8 @@ impl Tool for PublishArtifactTool {
         })?;
         let name = ScopedName::new(name, Scope::ProjectScope { project_id: session.project() })
             .map_err(ArtifactError::from)?;
-        let (workspace, terminal) = workspace_reader(&turn.situation()).await?.terminal().await?;
-        let content = terminal.read(&at).await?;
+        let (workspace, files) = workspace_reader(&turn.situation()).await?.files().await?;
+        let content = files.read(&at).await?;
         let publisher =
             turn.writer::<dyn ArtifactPublisher>().await.ok_or(ArtifactError::NotConfigured)?;
         let (artifact, number) = publisher

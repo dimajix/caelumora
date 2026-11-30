@@ -1,4 +1,4 @@
-//! The shell of the `local` provider (issue 251): commands run with `bash -c` in the workspace's
+//! The shell of the `local` storage (issue 251): commands run with `bash -c` in the workspace's
 //! directory on Caelumora's host, as its user - so it is opt-in (`shell` of the storage) and meant
 //! for development, tests, and a program of one person, whose commands are its user's.
 //!
@@ -12,16 +12,15 @@
 //! - What it prints is kept up to `KEPT_OUTPUT`, the oldest dropped first,
 //!   and the command as long as its storage keeps commands
 //!   (`commands::KEPT_AFTER_END`).
-//! - Commands are kept by the provider, not by a call, so that one outlives
-//!   the call that started it - for at most the storage's `max_run`, after
-//!   which it is killed (issue 254); a command still running when
-//!   Caelumora ends is not killed by it.
+//! - Commands are kept by the storage, not by a call, so that one outlives the call that started
+//!   it - for at most the storage's `max_run`, after which it is killed (issue 254); a command
+//!   still running when Caelumora ends is not killed by it.
 
 use super::commands::{locked, Commands, Kept};
 use super::CommandKey;
 use async_trait::async_trait;
 use caelumora_api::workspace::shell::Shell;
-use caelumora_api::workspace::{TerminalError, TerminalResult};
+use caelumora_api::workspace::{StorageError, StorageResult};
 use caelumora_domain::workspace::WorkspaceId;
 use caelumora_domain::workspace::{CommandState, CommandStatus};
 use nix::sys::signal::{killpg, Signal};
@@ -186,7 +185,7 @@ fn state(id: &str, running: &Running, offset: u64) -> CommandState {
 
 #[async_trait]
 impl Shell for LocalShell {
-    async fn start(&self, command: &str) -> TerminalResult<String> {
+    async fn start(&self, command: &str) -> StorageResult<String> {
         let mut bash = process::Command::new("bash");
         bash.arg("-c").arg(command).current_dir(&self.dir);
         if self.environment == Environment::Isolated {
@@ -206,7 +205,7 @@ impl Shell for LocalShell {
             .kill_on_drop(true)
             .spawn()
             .map_err(|e| {
-                TerminalError::Unavailable(format!("the shell could not be started: {}", e.kind()))
+                StorageError::Unavailable(format!("the shell could not be started: {}", e.kind()))
             })?;
         let group = child.id().and_then(|pid| i32::try_from(pid).ok()).map(Pid::from_raw);
         let running = Arc::new(Running {
@@ -250,14 +249,14 @@ impl Shell for LocalShell {
         Ok(id)
     }
 
-    async fn output(&self, id: &str, offset: u64, wait: Duration) -> TerminalResult<CommandState> {
+    async fn output(&self, id: &str, offset: u64, wait: Duration) -> StorageResult<CommandState> {
         let command = self.commands.get(&self.key(id))?;
         let mut end = command.running.end.subscribe();
         let _ = time::timeout(wait, end.wait_for(Option::is_some)).await;
         Ok(state(id, &command.running, offset))
     }
 
-    async fn kill(&self, id: &str, offset: u64) -> TerminalResult<CommandState> {
+    async fn kill(&self, id: &str, offset: u64) -> StorageResult<CommandState> {
         let command = self.commands.get(&self.key(id))?;
         command.running.kill(command.group);
         let mut end = command.running.end.subscribe();
@@ -355,7 +354,7 @@ mod tests {
         let shell = shell(dir.path());
         let id = shell.start("true").await.unwrap();
         let elsewhere = seen_from(&shell, "other").output(&id, 0, Duration::ZERO).await;
-        assert!(matches!(elsewhere, Err(TerminalError::UnknownCommand(_))), "{elsewhere:?}");
+        assert!(matches!(elsewhere, Err(StorageError::UnknownCommand(_))), "{elsewhere:?}");
     }
 
     #[tokio::test]

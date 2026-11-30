@@ -1,13 +1,13 @@
 //! How the kernel serves the workspace an agent's work uses (issue 516): an extension of the
 //! kernel's, its reader and its writer (`caelumora_api::workspace`) bound to the session of every
 //! piece of work as the work reads it, and the workspace's controller asking in the work's context
-//! at every use of a terminal or a shell (`WorkspaceController::terminal_in`, `shell_in`).
+//! at every use of its files or its shell (`WorkspaceController::files_in`, `shell_in`).
 
 use crate::controller::WorkspaceController;
 use crate::session::SessionLoop;
 use crate::view::{ChannelView, SessionView, WorkspaceView};
 use async_trait::async_trait;
-use caelumora_api::workspace::files::{Terminal, TerminalReader};
+use caelumora_api::workspace::files::{WorkspaceFiles, WorkspaceFilesReader};
 use caelumora_api::workspace::shell::Shell;
 use caelumora_api::workspace::{WorkspaceError, WorkspaceReader, WorkspaceResult, WorkspaceWriter};
 use caelumora_domain::channel::{Channel, ChannelId};
@@ -73,7 +73,7 @@ impl WorkspaceReader for UsableWorkspace {
         self.workspace.may_write().await
     }
 
-    async fn terminal(&self) -> WorkspaceResult<(Workspace, Arc<dyn TerminalReader>)> {
+    async fn files(&self) -> WorkspaceResult<(Workspace, Arc<dyn WorkspaceFilesReader>)> {
         let session = self.channel.session().as_session();
         let context = self.channel.views().context();
         self.controller.reader_in(context, session, self.channel.document()).await
@@ -110,10 +110,10 @@ impl WorkspaceUse {
 
 #[async_trait]
 impl WorkspaceWriter for WorkspaceUse {
-    async fn terminal(&self) -> WorkspaceResult<(Workspace, Arc<dyn Terminal>)> {
+    async fn files(&self) -> WorkspaceResult<(Workspace, Arc<dyn WorkspaceFiles>)> {
         let (session, channel) = self.documents()?;
         let controller = self.session.workspace()?;
-        controller.terminal_in(&self.context, &session, &channel).await
+        controller.files_in(&self.context, &session, &channel).await
     }
 
     async fn shell(&self) -> WorkspaceResult<(Workspace, Option<Arc<dyn Shell>>)> {

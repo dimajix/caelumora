@@ -1,9 +1,9 @@
 //! The file tools of `workspace` (issue 251, step 9), each a type of its own (issue 584): the
-//! workspace's files through its terminal, whatever its storage - a shell is not needed -, those
-//! that only read through a `TerminalReader` (`reading`, issue 516), those that change through a
-//! `Terminal` (`changing`). Paths are relative to the workspace's top directory and made
-//! `WorkspacePath`s before anything is asked. Each tool lies in a file of its own, named after it;
-//! this module holds what several of them share, and makes them all (`tools`).
+//! workspace's files through `WorkspaceFiles`, whatever its storage - a shell is not needed -,
+//! those that only read through a `WorkspaceFilesReader` (`reading`, issue 516), those that change
+//! through a `WorkspaceFiles` (`changing`). Paths are relative to the workspace's top directory and
+//! made `WorkspacePath`s before anything is asked. Each tool lies in a file of its own, named after
+//! it; this module holds what several of them share, and makes them all (`tools`).
 //!
 //! - `list_files`, `read_file` and `grep_files` only read; what they read they give with their
 //!   output as knowledge (`ToolOutput::knowledge`, issue 538), by its path within the workspace
@@ -38,7 +38,7 @@ use bytes::Bytes;
 use caelumora_agents::tool::{Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
 use caelumora_api::content::ByteStream;
-use caelumora_api::workspace::files::{Terminal, TerminalReader, WorkspacePath};
+use caelumora_api::workspace::files::{WorkspaceFiles, WorkspaceFilesReader, WorkspacePath};
 use caelumora_domain::approval::{ArgumentMatcher, ToolMatcher};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
@@ -123,8 +123,8 @@ fn changing_alike(tool: &ToolDescription, keys: &[&str], params: &Value) -> Tool
 }
 
 /// The bytes of the file `at`, at most `READ_LIMIT`.
-async fn content(terminal: &dyn TerminalReader, at: &WorkspacePath) -> ToolResult<Vec<u8>> {
-    let (size, mut stream) = terminal.read(at).await?;
+async fn content(files: &dyn WorkspaceFilesReader, at: &WorkspacePath) -> ToolResult<Vec<u8>> {
+    let (size, mut stream) = files.read(at).await?;
     if size > READ_LIMIT {
         return Err(ToolError::InvalidParameter(format!("'{at}' is {size} bytes, more than the {READ_LIMIT} a file may be read with; search it with {GREP_FILES}, or read part of it with a command")));
     }
@@ -145,10 +145,10 @@ async fn content(terminal: &dyn TerminalReader, at: &WorkspacePath) -> ToolResul
 
 /// The file `at` as text, with the digest of its content.
 pub(in crate::component) async fn text(
-    terminal: &dyn TerminalReader,
+    files: &dyn WorkspaceFilesReader,
     at: &WorkspacePath,
 ) -> ToolResult<(String, Digest)> {
-    let bytes = content(terminal, at).await?;
+    let bytes = content(files, at).await?;
     let digest = digest::content(&bytes);
     let text = String::from_utf8(bytes)
         .map_err(|_| ToolError::InvalidParameter(format!("'{at}' is no text (not UTF-8)")))?;
@@ -157,20 +157,20 @@ pub(in crate::component) async fn text(
 
 /// Writes `content` to the file `at`: how many bytes were written, and the digest of what was.
 async fn write(
-    terminal: &dyn Terminal,
+    files: &dyn WorkspaceFiles,
     at: &WorkspacePath,
     content: String,
 ) -> ToolResult<(u64, Digest)> {
     let digest = digest::content(content.as_bytes());
     let stream: ByteStream = Box::pin(stream::iter([Ok(Bytes::from(content))]));
-    let written = terminal.write(at, stream).await.map_err(ToolError::from)?;
+    let written = files.write(at, stream).await.map_err(ToolError::from)?;
     Ok((written, digest))
 }
 
 /// The digest of the file `at`, read in parts, at most the largest file a workspace takes.
-async fn digest(terminal: &dyn TerminalReader, at: &WorkspacePath) -> ToolResult<(u64, Digest)> {
-    let limit = terminal.max_file_bytes();
-    let (size, mut stream) = terminal.read(at).await?;
+async fn digest(files: &dyn WorkspaceFilesReader, at: &WorkspacePath) -> ToolResult<(u64, Digest)> {
+    let limit = files.max_file_bytes();
+    let (size, mut stream) = files.read(at).await?;
     if size > limit {
         return Err(ToolError::InvalidParameter(format!(
             "'{at}' is {size} bytes, more than the {limit} a file of the workspace may hold"

@@ -1,9 +1,7 @@
-//! The `open_terminal_shared` provider (issue 251, part A): one Open
-//! Terminal instance, started outside Caelumora, that has the storage at
-//! `mount`; a workspace is the directory `<mount>/<id>` there. Every
-//! workspace of the storage lies in the one instance, so a command in one
-//! reaches every other: fit for a trusted team, one classification per
-//! storage.
+//! The `open_terminal_shared` storage (issue 251, part A): one Open Terminal instance, started
+//! outside Caelumora, that has the storage at `mount`; a workspace is the directory `<mount>/<id>`
+//! there. Every workspace of the storage lies in the one instance, so a command in one reaches
+//! every other: fit for a trusted team, one classification per storage.
 
 use crate::client::{Client, Key};
 use crate::terminal::{OpenCommands, OpenFiles, OpenPlace};
@@ -12,16 +10,16 @@ use async_trait::async_trait;
 use caelumora_api::component::service_of;
 use caelumora_api::component::{ComponentError, ComponentResult, Params};
 use caelumora_api::error::RegisteredTwice;
-use caelumora_api::workspace::files::{Terminal, WorkspacePath};
+use caelumora_api::workspace::files::{WorkspaceFiles, WorkspacePath};
 use caelumora_api::workspace::shell::Shell;
-use caelumora_api::workspace::{TerminalError, TerminalResult};
+use caelumora_api::workspace::{StorageError, StorageResult};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_domain::workspace::WorkspaceId;
 use caelumora_kernel::backend::Backends;
 use caelumora_kernel::workspace::storage::{
     check_max_file_bytes, check_max_run_secs, default_max_file_bytes, default_max_run_secs,
-    CommandKey, TerminalProvider,
+    CommandKey, WorkspaceStorage,
 };
 use caelumora_security::secret::SecretManager;
 use reqwest::{Method, StatusCode};
@@ -76,11 +74,11 @@ impl Params for SharedStorageConfig {
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
 pub(crate) fn register_backend(backends: &mut Backends) -> Result<(), RegisteredTwice> {
-    backends.register::<dyn TerminalProvider, _, _>(
+    backends.register::<dyn WorkspaceStorage, _, _>(
         "open_terminal_shared",
         |_, config: SharedStorageConfig, services| {
             let secrets = Arc::clone(service_of::<SecretManager>(services)?);
-            let provider = SharedProvider::new(
+            let storage = SharedStorage::new(
                 config.endpoint.clone(),
                 &config.mount,
                 Duration::from_secs(config.max_run_secs),
@@ -89,13 +87,13 @@ pub(crate) fn register_backend(backends: &mut Backends) -> Result<(), Registered
                 secrets,
             )
             .map_err(|e| ComponentError::InvalidConfig(e.to_string()))?;
-            Ok(Arc::new(provider))
+            Ok(Arc::new(storage))
         },
     )
 }
 
 #[derive(Debug)]
-pub(crate) struct SharedProvider {
+pub(crate) struct SharedStorage {
     client: Arc<Client>,
     /// Absolute in the instance, without a trailing `/`.
     mount: String,
@@ -108,12 +106,12 @@ pub(crate) struct SharedProvider {
     destination: Classification,
 }
 
-impl SharedProvider {
-    /// The provider of a storage at `mount` in the instance at `endpoint`, whose key is resolved
-    /// through `secrets`, whose commands run for `max_run` at most and whose files are of
-    /// `max_file_bytes` at most; what may be put into it at most
-    /// `destination`, `public` unless given - a command may send anything anywhere. `endpoint` and
-    /// `mount` are as its parameters checked them (`SharedStorageConfig`).
+impl SharedStorage {
+    /// The storage at `mount` in the instance at `endpoint`, whose key is resolved through
+    /// `secrets`, whose commands run for `max_run` at most and whose files are of `max_file_bytes`
+    /// at most; what may be put into it at most `destination`, `public` unless given - a command
+    /// may send anything anywhere. `endpoint` and `mount` are as its parameters checked them
+    /// (`SharedStorageConfig`).
     ///
     /// # Errors
     /// `Unavailable` for a client that cannot be made.
@@ -124,7 +122,7 @@ impl SharedProvider {
         max_file_bytes: u64,
         destination: Option<Classification>,
         secrets: Arc<SecretManager>,
-    ) -> TerminalResult<Self> {
+    ) -> StorageResult<Self> {
         let mount = mount.trim_end_matches('/').to_string();
         let client = Arc::new(Client::new(endpoint, Key::Endpoint(secrets), false)?);
         Ok(Self {
@@ -142,13 +140,13 @@ impl SharedProvider {
     }
 
     /// The place of workspace `id`, if it is there; a place gone is logged.
-    async fn found(&self, id: WorkspaceId) -> TerminalResult<OpenPlace> {
+    async fn found(&self, id: WorkspaceId) -> StorageResult<OpenPlace> {
         let place = self.place_of(id);
         match place.listing(&WorkspacePath::root()).await? {
             Some(_) => Ok(place),
             None => {
                 warn!(workspace = %id, "The place of a workspace is gone from its Open Terminal");
-                Err(TerminalError::Unavailable("its place is gone".to_string()))
+                Err(StorageError::Unavailable("its place is gone".to_string()))
             }
         }
     }
@@ -165,8 +163,8 @@ impl SharedProvider {
 }
 
 #[async_trait]
-impl TerminalProvider for SharedProvider {
-    async fn create(&self, id: WorkspaceId) -> TerminalResult<()> {
+impl WorkspaceStorage for SharedStorage {
+    async fn create(&self, id: WorkspaceId) -> StorageResult<()> {
         let place = self.base_of(id);
         let answer = self
             .client
@@ -177,7 +175,7 @@ impl TerminalProvider for SharedProvider {
         self.client.success(answer).map(|_| ())
     }
 
-    async fn remove(&self, id: WorkspaceId) -> TerminalResult<()> {
+    async fn remove(&self, id: WorkspaceId) -> StorageResult<()> {
         // Nothing of it goes on writing into what is being removed.
         self.end_commands_of(id).await?;
         let answer = self
@@ -197,7 +195,7 @@ impl TerminalProvider for SharedProvider {
         }
     }
 
-    async fn terminal_for(&self, id: WorkspaceId) -> TerminalResult<Arc<dyn Terminal>> {
+    async fn files_for(&self, id: WorkspaceId) -> StorageResult<Arc<dyn WorkspaceFiles>> {
         let place = self.found(id).await?;
         Ok(Arc::new(OpenFiles { place, max_file_bytes: self.max_file_bytes }))
     }
@@ -206,7 +204,7 @@ impl TerminalProvider for SharedProvider {
         &self,
         id: WorkspaceId,
         scope: &str,
-    ) -> TerminalResult<Option<Arc<dyn Shell>>> {
+    ) -> StorageResult<Option<Arc<dyn Shell>>> {
         Ok(Some(self.found(id).await?.shell(scope)))
     }
 
@@ -218,7 +216,7 @@ impl TerminalProvider for SharedProvider {
         self.commands.running()
     }
 
-    async fn end_command(&self, (workspace, scope, id): &CommandKey) -> TerminalResult<()> {
+    async fn end_command(&self, (workspace, scope, id): &CommandKey) -> StorageResult<()> {
         self.place_of(*workspace).shell(scope).end(id).await
     }
 
@@ -233,7 +231,7 @@ mod tests {
     use crate::stand_in::{self, StandIn, KEY, MOUNT};
     use bytes::Bytes;
     use caelumora_api::content::ByteStream;
-    use caelumora_api::workspace::files::TerminalReader;
+    use caelumora_api::workspace::files::WorkspaceFilesReader;
     use caelumora_domain::remote::RemoteAuthConfig;
     use caelumora_domain::secret::SecretResult;
     use caelumora_domain::value::secret_ref::SecretRef;
@@ -276,22 +274,22 @@ mod tests {
 
     const MAX_RUN: Duration = Duration::from_secs(3600);
 
-    async fn workspace() -> (StandIn, SharedProvider, Arc<dyn Terminal>, WorkspaceId) {
+    async fn workspace() -> (StandIn, SharedStorage, Arc<dyn WorkspaceFiles>, WorkspaceId) {
         bounded(MAX_RUN).await
     }
 
     /// A workspace whose commands run for `max_run` at most.
     async fn bounded(
         max_run: Duration,
-    ) -> (StandIn, SharedProvider, Arc<dyn Terminal>, WorkspaceId) {
+    ) -> (StandIn, SharedStorage, Arc<dyn WorkspaceFiles>, WorkspaceId) {
         let stand_in = stand_in::start().await;
-        let provider =
-            SharedProvider::new(endpoint(&stand_in.url), MOUNT, max_run, 100, None, secrets(KEY))
+        let storage =
+            SharedStorage::new(endpoint(&stand_in.url), MOUNT, max_run, 100, None, secrets(KEY))
                 .unwrap();
         let id = WorkspaceId::new();
-        provider.create(id).await.unwrap();
-        let terminal = provider.terminal_for(id).await.unwrap();
-        (stand_in, provider, terminal, id)
+        storage.create(id).await.unwrap();
+        let files = storage.files_for(id).await.unwrap();
+        (stand_in, storage, files, id)
     }
 
     fn path(text: &str) -> WorkspacePath {
@@ -302,8 +300,8 @@ mod tests {
         Box::pin(stream::iter([Ok(Bytes::from_static(text.as_bytes()))]))
     }
 
-    async fn text(terminal: &dyn TerminalReader, at: &str) -> String {
-        let (size, stream) = terminal.read(&path(at)).await.expect(at);
+    async fn text(files: &dyn WorkspaceFilesReader, at: &str) -> String {
+        let (size, stream) = files.read(&path(at)).await.expect(at);
         let bytes: Vec<u8> = stream
             .collect::<Vec<_>>()
             .await
@@ -316,121 +314,118 @@ mod tests {
 
     #[tokio::test]
     async fn files_are_written_read_listed_moved_and_deleted_as_locally() {
-        let (stand_in, _, terminal, id) = workspace().await;
+        let (stand_in, _, files, id) = workspace().await;
         assert!(
             stand_in.root.path().join(id.to_string()).is_dir(),
             "its place made under the mount"
         );
         assert_eq!(
-            terminal.write(&path("docs/a.md"), content("hello")).await.unwrap(),
+            files.write(&path("docs/a.md"), content("hello")).await.unwrap(),
             5,
             "and its directory made"
         );
-        assert_eq!(text(terminal.as_ref(), "docs/a.md").await, "hello");
-        terminal.write(&path("docs/a.md"), content("again")).await.expect("replaced");
-        assert_eq!(text(terminal.as_ref(), "docs/a.md").await, "again");
+        assert_eq!(text(files.as_ref(), "docs/a.md").await, "hello");
+        files.write(&path("docs/a.md"), content("again")).await.expect("replaced");
+        assert_eq!(text(files.as_ref(), "docs/a.md").await, "again");
 
-        let listed = terminal.list(&WorkspacePath::root()).await.unwrap();
+        let listed = files.list(&WorkspacePath::root()).await.unwrap();
         assert_eq!(
             listed.iter().map(|e| (e.name.as_str(), e.is_dir, e.size)).collect::<Vec<_>>(),
             [("docs", true, 0)]
         );
         assert!(listed[0].modified.is_some());
-        assert_eq!(terminal.stat(&path("docs/a.md")).await.unwrap().size, 5);
+        assert_eq!(files.stat(&path("docs/a.md")).await.unwrap().size, 5);
         assert!(matches!(
-            terminal.list(&path("docs/a.md")).await,
-            Err(TerminalError::NotADirectory(p)) if p == "docs/a.md"
+            files.list(&path("docs/a.md")).await,
+            Err(StorageError::NotADirectory(p)) if p == "docs/a.md"
         ));
         assert!(matches!(
-            terminal.list(&path("nowhere")).await,
-            Err(TerminalError::NotFound(p)) if p == "nowhere"
+            files.list(&path("nowhere")).await,
+            Err(StorageError::NotFound(p)) if p == "nowhere"
         ));
-        assert!(matches!(terminal.read(&path("docs")).await, Err(TerminalError::IsADirectory(_))));
+        assert!(matches!(files.read(&path("docs")).await, Err(StorageError::IsADirectory(_))));
         assert!(matches!(
-            terminal.write(&path("docs"), content("x")).await,
-            Err(TerminalError::IsADirectory(_))
+            files.write(&path("docs"), content("x")).await,
+            Err(StorageError::IsADirectory(_))
         ));
         assert!(matches!(
-            terminal.write(&path("docs/a.md/x"), content("x")).await,
-            Err(TerminalError::NotADirectory(p)) if p == "docs/a.md"
+            files.write(&path("docs/a.md/x"), content("x")).await,
+            Err(StorageError::NotADirectory(p)) if p == "docs/a.md"
         ));
 
-        terminal
+        files
             .move_entry(&path("docs/a.md"), &path("archive/2026/a.md"))
             .await
             .expect("its directory made");
         assert!(matches!(
-            terminal.stat(&path("docs/a.md")).await,
-            Err(TerminalError::NotFound(p)) if p == "docs/a.md"
+            files.stat(&path("docs/a.md")).await,
+            Err(StorageError::NotFound(p)) if p == "docs/a.md"
         ));
-        terminal.write(&path("docs/b.md"), content("b")).await.unwrap();
+        files.write(&path("docs/b.md"), content("b")).await.unwrap();
         assert!(
             matches!(
-                terminal.move_entry(&path("docs/b.md"), &path("archive/2026/a.md")).await,
-                Err(TerminalError::Exists(_))
+                files.move_entry(&path("docs/b.md"), &path("archive/2026/a.md")).await,
+                Err(StorageError::Exists(_))
             ),
             "nothing is moved over"
         );
         assert!(matches!(
-            terminal.move_entry(&path("gone"), &path("x")).await,
-            Err(TerminalError::NotFound(p)) if p == "gone"
+            files.move_entry(&path("gone"), &path("x")).await,
+            Err(StorageError::NotFound(p)) if p == "gone"
         ));
 
         assert!(
-            matches!(terminal.delete(&path("docs")).await, Err(TerminalError::NotEmpty(_))),
+            matches!(files.delete(&path("docs")).await, Err(StorageError::NotEmpty(_))),
             "not removed with what is in it"
         );
         assert!(stand_in.root.path().join(id.to_string()).join("docs/b.md").is_file());
-        terminal.delete(&path("docs/b.md")).await.unwrap();
-        terminal.delete(&path("docs")).await.expect("empty now");
-        assert!(matches!(terminal.delete(&path("docs")).await, Err(TerminalError::NotFound(_))));
+        files.delete(&path("docs/b.md")).await.unwrap();
+        files.delete(&path("docs")).await.expect("empty now");
+        assert!(matches!(files.delete(&path("docs")).await, Err(StorageError::NotFound(_))));
         assert!(
-            matches!(
-                terminal.delete(&WorkspacePath::root()).await,
-                Err(TerminalError::InvalidPath(_))
-            ),
+            matches!(files.delete(&WorkspacePath::root()).await, Err(StorageError::InvalidPath(_))),
             "not the workspace itself"
         );
-        terminal.mkdir(&path("x/y")).await.unwrap();
-        terminal.mkdir(&path("x/y")).await.expect("there already is no error");
+        files.mkdir(&path("x/y")).await.unwrap();
+        files.mkdir(&path("x/y")).await.expect("there already is no error");
         assert!(matches!(
-            terminal.mkdir(&path("archive/2026/a.md")).await,
-            Err(TerminalError::Exists(_))
+            files.mkdir(&path("archive/2026/a.md")).await,
+            Err(StorageError::Exists(_))
         ));
     }
 
     #[tokio::test]
     async fn a_write_beyond_the_limit_sends_nothing() {
         let stand_in = stand_in::start().await;
-        let provider =
-            SharedProvider::new(endpoint(&stand_in.url), MOUNT, MAX_RUN, 4, None, secrets(KEY))
+        let storage =
+            SharedStorage::new(endpoint(&stand_in.url), MOUNT, MAX_RUN, 4, None, secrets(KEY))
                 .unwrap();
         let id = WorkspaceId::new();
-        provider.create(id).await.unwrap();
-        let terminal = provider.terminal_for(id).await.unwrap();
-        terminal.write(&path("a.txt"), content("old")).await.unwrap();
+        storage.create(id).await.unwrap();
+        let files = storage.files_for(id).await.unwrap();
+        files.write(&path("a.txt"), content("old")).await.unwrap();
         assert!(matches!(
-            terminal.write(&path("a.txt"), content("far too long")).await,
-            Err(TerminalError::TooLarge { limit: 4 })
+            files.write(&path("a.txt"), content("far too long")).await,
+            Err(StorageError::TooLarge { limit: 4 })
         ));
-        assert_eq!(text(terminal.as_ref(), "a.txt").await, "old");
+        assert_eq!(text(files.as_ref(), "a.txt").await, "old");
     }
 
     #[tokio::test]
     async fn a_place_is_made_and_removed_with_everything_in_it() {
-        let (stand_in, provider, terminal, id) = workspace().await;
-        terminal.write(&path("a/b/c.txt"), content("c")).await.unwrap();
-        provider.remove(id).await.unwrap();
+        let (stand_in, storage, files, id) = workspace().await;
+        files.write(&path("a/b/c.txt"), content("c")).await.unwrap();
+        storage.remove(id).await.unwrap();
         assert!(!stand_in.root.path().join(id.to_string()).exists());
-        provider.remove(id).await.expect("nothing there is no error");
-        assert!(matches!(provider.terminal_for(id).await, Err(TerminalError::Unavailable(_))));
+        storage.remove(id).await.expect("nothing there is no error");
+        assert!(matches!(storage.files_for(id).await, Err(StorageError::Unavailable(_))));
     }
 
     #[tokio::test]
     async fn a_command_runs_in_the_workspace_with_the_instance_s_key_blanked() {
-        let (stand_in, provider, _, id) = workspace().await;
+        let (stand_in, storage, _, id) = workspace().await;
         let shell =
-            provider.shell_for(id, "channel-a").await.unwrap().expect("an instance has a shell");
+            storage.shell_for(id, "channel-a").await.unwrap().expect("an instance has a shell");
         let started = shell.start("echo made > made.txt; printf 'line\\n'; echo \"key=$OPEN_TERMINAL_API_KEY\"; exit 3").await.unwrap();
         let state = shell.output(&started, 0, Duration::from_secs(5)).await.unwrap();
         assert_eq!((state.status, state.exit_code), (CommandStatus::Completed, Some(3)));
@@ -453,14 +448,14 @@ mod tests {
         assert_eq!(again.output, "", "nothing new after the offset");
         assert!(
             matches!(
-                provider
+                storage
                     .shell_for(id, "channel-b")
                     .await
                     .unwrap()
                     .unwrap()
                     .output(&started, 0, Duration::ZERO)
                     .await,
-                Err(TerminalError::UnknownCommand(c)) if c == started
+                Err(StorageError::UnknownCommand(c)) if c == started
             ),
             "not seen from another channel"
         );
@@ -468,34 +463,34 @@ mod tests {
 
     #[tokio::test]
     async fn a_long_command_is_followed_and_killed_with_what_it_started() {
-        let (_stand_in, provider, _, place) = workspace().await;
-        let shell = provider.shell_for(place, "c").await.unwrap().unwrap();
+        let (_stand_in, storage, _, place) = workspace().await;
+        let shell = storage.shell_for(place, "c").await.unwrap().unwrap();
         let id = shell.start("echo begun; sleep 30 & sleep 30").await.unwrap();
         let state = shell.output(&id, 0, Duration::from_millis(300)).await.unwrap();
         assert_eq!((state.status, state.output.as_str()), (CommandStatus::Running, "begun\n"));
         let killed = shell.kill(&id, state.next_offset).await.unwrap();
         assert_eq!(killed.status, CommandStatus::Killed);
-        assert!(matches!(shell.kill("nonesuch", 0).await, Err(TerminalError::UnknownCommand(_))));
+        assert!(matches!(shell.kill("nonesuch", 0).await, Err(StorageError::UnknownCommand(_))));
     }
 
     #[tokio::test]
     async fn the_commands_it_started_are_listed_and_ended_when_told() {
-        let (_stand_in, provider, _, id) = workspace().await;
-        let shell = provider.shell_for(id, "c").await.unwrap().unwrap();
+        let (_stand_in, storage, _, id) = workspace().await;
+        let shell = storage.shell_for(id, "c").await.unwrap().unwrap();
         let long = shell.start("sleep 30").await.unwrap();
         let short = shell.start("true").await.unwrap();
         shell.output(&short, 0, Duration::from_secs(5)).await.unwrap();
 
         let key = (id, "c".to_string(), long.clone());
-        assert_eq!(provider.commands(), slice::from_ref(&key), "what may still run");
-        provider.end_command(&key).await.unwrap();
+        assert_eq!(storage.commands(), slice::from_ref(&key), "what may still run");
+        storage.end_command(&key).await.unwrap();
         assert_eq!(
             shell.output(&long, 0, Duration::ZERO).await.unwrap().status,
             CommandStatus::Killed
         );
-        assert!(provider.commands().is_empty());
-        provider.end_command(&key).await.expect("one that ended is no error");
-        provider
+        assert!(storage.commands().is_empty());
+        storage.end_command(&key).await.expect("one that ended is no error");
+        storage
             .end_command(&(id, "c".to_string(), "nonesuch".to_string()))
             .await
             .expect("nor one not known");
@@ -503,21 +498,21 @@ mod tests {
 
     #[tokio::test]
     async fn what_runs_in_a_place_is_ended_before_it_is_removed() {
-        let (_stand_in, provider, _, id) = workspace().await;
-        let shell = provider.shell_for(id, "c").await.unwrap().unwrap();
+        let (_stand_in, storage, _, id) = workspace().await;
+        let shell = storage.shell_for(id, "c").await.unwrap().unwrap();
         let long = shell.start("sleep 30").await.unwrap();
-        provider.remove(id).await.unwrap();
+        storage.remove(id).await.unwrap();
         assert_eq!(
             shell.output(&long, 0, Duration::ZERO).await.unwrap().status,
             CommandStatus::Killed
         );
-        assert!(provider.commands().is_empty());
+        assert!(storage.commands().is_empty());
     }
 
     #[tokio::test]
     async fn the_instance_kills_a_command_that_runs_as_long_as_it_may() {
-        let (_stand_in, provider, _, place) = bounded(Duration::from_millis(500)).await;
-        let shell = provider.shell_for(place, "c").await.unwrap().unwrap();
+        let (_stand_in, storage, _, place) = bounded(Duration::from_millis(500)).await;
+        let shell = storage.shell_for(place, "c").await.unwrap().unwrap();
         let id = shell.start("echo \"begun 'quoted'\"; sleep 37 & sleep 37").await.unwrap();
         let ended = shell.output(&id, 0, Duration::from_secs(10)).await.unwrap();
         assert_eq!(
@@ -525,7 +520,7 @@ mod tests {
             (CommandStatus::Killed, "begun 'quoted'\n"),
             "the command as written, killed"
         );
-        assert!(provider.commands().is_empty(), "no longer listed");
+        assert!(storage.commands().is_empty(), "no longer listed");
         let left = shell.start("pgrep -c -f '[s]leep 37' || true").await.unwrap();
         assert_eq!(
             shell.output(&left, 0, Duration::from_secs(5)).await.unwrap().output.trim(),
@@ -537,7 +532,7 @@ mod tests {
     #[tokio::test]
     async fn a_refused_key_and_an_instance_out_of_reach_are_told_without_the_endpoint() {
         let stand_in = stand_in::start().await;
-        let refused = SharedProvider::new(
+        let refused = SharedStorage::new(
             endpoint(&stand_in.url),
             MOUNT,
             MAX_RUN,
@@ -550,11 +545,11 @@ mod tests {
         assert!(
             matches!(
                 &error,
-                TerminalError::Unavailable(why) if why.contains("refused the storage's key")
+                StorageError::Unavailable(why) if why.contains("refused the storage's key")
             ),
             "{error}"
         );
-        let away = SharedProvider::new(
+        let away = SharedStorage::new(
             endpoint("http://user:secret@127.0.0.1:9"),
             MOUNT,
             MAX_RUN,
@@ -571,20 +566,20 @@ mod tests {
             "{error}"
         );
         let nowhere =
-            SharedProvider::new(endpoint("no url"), MOUNT, MAX_RUN, 100, None, secrets(KEY))
+            SharedStorage::new(endpoint("no url"), MOUNT, MAX_RUN, 100, None, secrets(KEY))
                 .unwrap();
         assert!(matches!(
             nowhere.create(WorkspaceId::new()).await,
-            Err(TerminalError::Unavailable(why)) if why.contains("no URL")
+            Err(StorageError::Unavailable(why)) if why.contains("no URL")
         ));
         assert_eq!(refused.destination(), Some(&Classification::PUBLIC), "public unless given");
     }
 
     #[tokio::test]
     async fn an_error_of_the_instance_names_nothing_inside_it() {
-        let (_stand_in, _, terminal, _) = workspace().await;
-        terminal.write(&path("f"), content("x")).await.unwrap();
-        let error = terminal.mkdir(&path("f/g")).await.unwrap_err().to_string();
+        let (_stand_in, _, files, _) = workspace().await;
+        files.write(&path("f"), content("x")).await.unwrap();
+        let error = files.mkdir(&path("f/g")).await.unwrap_err().to_string();
         assert!(!error.contains(MOUNT) && !error.contains("/tmp"), "{error}");
     }
 
@@ -600,7 +595,7 @@ mod tests {
             FileSecretBackend::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../local/secrets.json"));
         let secrets =
             Arc::new(SecretManager::of_test_vault(Arc::new(file), Arc::new(AllowAllPolicy::new())));
-        let provider = SharedProvider::new(
+        let storage = SharedStorage::new(
             endpoint(&url),
             "/tmp/caelumora-workspaces",
             MAX_RUN,
@@ -610,13 +605,13 @@ mod tests {
         )
         .unwrap();
         let id = WorkspaceId::new();
-        provider.create(id).await.unwrap();
-        let terminal = provider.terminal_for(id).await.unwrap();
+        storage.create(id).await.unwrap();
+        let files = storage.files_for(id).await.unwrap();
 
-        terminal.write(&path("docs/a.md"), content("hello")).await.unwrap();
-        assert_eq!(text(terminal.as_ref(), "docs/a.md").await, "hello");
+        files.write(&path("docs/a.md"), content("hello")).await.unwrap();
+        assert_eq!(text(files.as_ref(), "docs/a.md").await, "hello");
         assert_eq!(
-            terminal
+            files
                 .list(&path("docs"))
                 .await
                 .unwrap()
@@ -626,15 +621,15 @@ mod tests {
             ["a.md"]
         );
         assert!(matches!(
-            terminal.list(&path("docs/a.md")).await,
-            Err(TerminalError::NotADirectory(_))
+            files.list(&path("docs/a.md")).await,
+            Err(StorageError::NotADirectory(_))
         ));
-        assert!(matches!(terminal.read(&path("docs")).await, Err(TerminalError::IsADirectory(_))));
-        assert!(matches!(terminal.delete(&path("docs")).await, Err(TerminalError::NotEmpty(_))));
-        terminal.move_entry(&path("docs/a.md"), &path("b/a.md")).await.unwrap();
+        assert!(matches!(files.read(&path("docs")).await, Err(StorageError::IsADirectory(_))));
+        assert!(matches!(files.delete(&path("docs")).await, Err(StorageError::NotEmpty(_))));
+        files.move_entry(&path("docs/a.md"), &path("b/a.md")).await.unwrap();
 
         let scope = Uuid::new_v4().to_string();
-        let shell = provider.shell_for(id, &scope).await.unwrap().unwrap();
+        let shell = storage.shell_for(id, &scope).await.unwrap().unwrap();
         let started = shell
             .start("cat b/a.md; echo; echo \"key=[$OPEN_TERMINAL_API_KEY]\"; pwd; exit 3")
             .await
@@ -647,14 +642,14 @@ mod tests {
         );
         assert_eq!(state.output, format!("hello\nkey=[]\n/tmp/caelumora-workspaces/{id}\n"));
         assert!(matches!(
-            provider
+            storage
                 .shell_for(id, "elsewhere")
                 .await
                 .unwrap()
                 .unwrap()
                 .output(&started, 0, Duration::ZERO)
                 .await,
-            Err(TerminalError::UnknownCommand(_))
+            Err(StorageError::UnknownCommand(_))
         ));
 
         let long = shell.start("echo begun; sleep 60 & sleep 60").await.unwrap();
@@ -666,8 +661,8 @@ mod tests {
         let left = shell.output(&left, 0, Duration::from_secs(10)).await.unwrap();
         assert_eq!(left.output.trim(), "0", "what it started went with it");
 
-        provider.remove(id).await.unwrap();
-        assert!(matches!(provider.terminal_for(id).await, Err(TerminalError::Unavailable(_))));
+        storage.remove(id).await.unwrap();
+        assert!(matches!(storage.files_for(id).await, Err(StorageError::Unavailable(_))));
     }
 
     #[test]

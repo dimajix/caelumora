@@ -3,9 +3,9 @@
 //! followed, how much a result holds, which calls ask, where its prompt part goes and which files
 //! say how to work on a workspace. It serves three facets: the tools on the workspace's files and
 //! its shell (`tool`), the prompt part that tells the agent which workspace that is (`prompt`), and
-//! the files the agent knew given again after a compaction (`knowledge`, issue 538).
-//! Generic over the terminal: what it can do is what the workspace's storage gives, and the
-//! component knows no provider.
+//! the files the agent knew given again after a compaction (`knowledge`, issue 538). Generic over
+//! the workspace's files: what it can do is what the workspace's storage gives, and the component
+//! knows no storage.
 
 mod knowledge;
 mod prompt;

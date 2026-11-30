@@ -8,7 +8,7 @@ use super::{changing_alike, digest, last_known, of_file, path, unchanged, write}
 use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, Tool, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::workspace::TerminalError;
+use caelumora_api::workspace::StorageError;
 use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
@@ -70,18 +70,18 @@ impl Tool for WriteFileTool {
         _answers: Option<&Answers>,
         turn: &mut Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let (workspace, terminal) = changing(turn).await?;
+        let (workspace, files) = changing(turn).await?;
         let Write { path: at, content } = arguments(params)?;
         let at = path(&at)?;
         if let Some(knew) = last_known(turn, &workspace, &at) {
-            match terminal.stat(&at).await {
+            match files.stat(&at).await {
                 // A file that is gone takes what is written: nothing is lost.
-                Err(TerminalError::NotFound(_)) => {}
+                Err(StorageError::NotFound(_)) => {}
                 Err(e) => return Err(e.into()),
-                Ok(_) => unchanged(&at, knew, digest(terminal.as_ref(), &at).await?.1)?,
+                Ok(_) => unchanged(&at, knew, digest(files.as_ref(), &at).await?.1)?,
             }
         }
-        let (written, digest) = write(terminal.as_ref(), &at, content).await?;
+        let (written, digest) = write(files.as_ref(), &at, content).await?;
         let value = json!({ "path": at.to_string(), "bytes": written });
         Ok(of_file(turn, workspace, &at, Some(digest), value))
     }

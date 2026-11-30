@@ -34,7 +34,7 @@ use caelumora_api::model::ModelError;
 use caelumora_api::reader::ViewError;
 use caelumora_api::runtime::{ActorRuntime, CallPermit};
 use caelumora_api::workspace::{
-    TerminalError, WorkspaceError, WorkspaceReader, WorkspaceResult, WorkspaceWriter,
+    StorageError, WorkspaceError, WorkspaceReader, WorkspaceResult, WorkspaceWriter,
 };
 use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::confidentiality::{Classification, Compartment, Confidentiality};
@@ -143,13 +143,13 @@ fn not_kept(error: AttachmentError) -> ToolError {
 }
 
 /// That the workspace could not be used as a call needs it, as the model is told it: the tool's
-/// failure - a storage no longer configured without its name -, and what its place reported as a
-/// terminal's error is told.
+/// failure - a storage no longer configured without its name -, and what its storage reported is
+/// told.
 impl From<WorkspaceError> for ToolError {
     fn from(error: WorkspaceError) -> Self {
         match error {
             WorkspaceError::StorageGone(e) => e.into(),
-            WorkspaceError::Terminal(e) => e.into(),
+            WorkspaceError::Storage(e) => e.into(),
             error => ToolError::ExecutionFailed(error.to_string()),
         }
     }
@@ -181,21 +181,20 @@ impl From<ContentError> for ToolError {
     }
 }
 
-/// What a terminal reports, as the model is told it: what names something
-/// that is not there, or is not what the call needs, is the model's to
-/// correct; that the storage failed is not.
-impl From<TerminalError> for ToolError {
-    fn from(error: TerminalError) -> Self {
+/// What a workspace's storage reports, as the model is told it: what names something that is not
+/// there, or is not what the call needs, is the model's to correct; that the storage failed is not.
+impl From<StorageError> for ToolError {
+    fn from(error: StorageError) -> Self {
         match error {
-            TerminalError::Unavailable(_) => ToolError::ExecutionFailed(error.to_string()),
-            TerminalError::InvalidPath(_)
-            | TerminalError::NotFound(_)
-            | TerminalError::Exists(_)
-            | TerminalError::IsADirectory(_)
-            | TerminalError::NotADirectory(_)
-            | TerminalError::NotEmpty(_)
-            | TerminalError::TooLarge { .. }
-            | TerminalError::UnknownCommand(_) => ToolError::InvalidParameter(error.to_string()),
+            StorageError::Unavailable(_) => ToolError::ExecutionFailed(error.to_string()),
+            StorageError::InvalidPath(_)
+            | StorageError::NotFound(_)
+            | StorageError::Exists(_)
+            | StorageError::IsADirectory(_)
+            | StorageError::NotADirectory(_)
+            | StorageError::NotEmpty(_)
+            | StorageError::TooLarge { .. }
+            | StorageError::UnknownCommand(_) => ToolError::InvalidParameter(error.to_string()),
         }
     }
 }

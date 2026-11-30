@@ -20,7 +20,7 @@ use async_trait::async_trait;
 use caelumora_agents::prompt::{ContextError, Prompt, PromptPosition, PromptProvider};
 use caelumora_agents::situation::Situation;
 use caelumora_api::workspace::files::WorkspacePath;
-use caelumora_api::workspace::{TerminalError, WorkspaceReader};
+use caelumora_api::workspace::{StorageError, WorkspaceReader};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use futures::future;
@@ -34,22 +34,22 @@ impl WorkspaceComponent {
         if self.instruction_files.is_empty() {
             return Vec::new();
         }
-        let terminal = match workspace.terminal().await {
-            Ok((_, terminal)) => terminal,
+        let files = match workspace.files().await {
+            Ok((_, files)) => files,
             Err(error) => {
                 warn!(workspace = %workspace.id(), "Looking for the instruction files of a workspace failed: {error}");
                 return Vec::new();
             }
         };
         let found = future::join_all(self.instruction_files.iter().map(|file| {
-            let terminal = Arc::clone(&terminal);
-            async move { (file, terminal.stat(file).await) }
+            let files = Arc::clone(&files);
+            async move { (file, files.stat(file).await) }
         }))
         .await;
         found.into_iter()
             .filter_map(|(file, entry)| match entry {
                 Ok(entry) => (!entry.is_dir).then_some(file),
-                Err(TerminalError::NotFound(_)) => None,
+                Err(StorageError::NotFound(_)) => None,
                 Err(error) => {
                     warn!(workspace = %workspace.id(), "Looking for an instruction file of a workspace failed: {error}");
                     None
