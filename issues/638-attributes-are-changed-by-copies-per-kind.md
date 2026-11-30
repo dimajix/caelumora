@@ -84,3 +84,20 @@ seven methods again.
   REST answers 500 where `?` now answers 404; and the REST mappings and the plugins' routes answer
   a `NotFound` of another kind as their own kind's, `AgentError` as the store's, `SessionError` as
   a server error.
+- **2026-11-30** — Step 3 committed. Decided with the maintainer on its two open points, as step
+  3b, implemented, not committed yet: every error type answers a `NotFound` of another kind it
+  carries as `AgentError` did, `<that kind>_not_found`, naming what is missing - the REST mappings
+  of workspaces, groups, projects and sessions, and the routes of skills and artifacts, which
+  answered it as their own kind's or, for a session, as a server error; REST-SERVER.md says so.
+  And `From<anyhow::Error> for SessionError` makes a store's error the session's through
+  `From<StoreError>`, so that a session's `NotFound` carried through `anyhow` is its own.
+- **2026-11-30** — Step 2 implemented, not committed yet: `EntityStore::change` reads an entity,
+  has `change` make it anew and writes it on the revision it read, again where it was written
+  meanwhile. `change` is given the entity by value and gives it back with an answer of its own, as
+  `Writing::change` answers one: a closure that borrows it would not be `Send` (an `AsyncFnMut` is
+  not general enough for `async_trait`). `GroupManager::update` and the artifacts' `set_access`,
+  `describe` and `add_version` use it - the last reads the artifact once more than before, as it
+  was handed one read already. Left as they are, with their reasons: `Writing::change`, which
+  changes the live copy; `keep_participants`, which also makes or restores the group; and the
+  memory, the notes and a user's profile, made with their first change by their kind's lifecycle,
+  which the store does not know - the memory's and the notes' loops being copies of each other.

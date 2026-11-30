@@ -326,8 +326,10 @@ storage, also of another process - and refuses it otherwise (`StoreError::Outdat
 overwritten unseen, and the policy was asked about exactly what is replaced. `update` is given a
 document the caller read and changed, and leaves the refusal to the caller, who reads again and
 makes the change again, on the document as written: a controller through `Writing::change`, which
-reads the document again as stored and applies the change to that alone; a manager by reading the
-entity again (`StoreResultExt::written` tells the refusal apart). A change is so written to no
+reads the document again as stored and applies the change to that alone; a manager by
+`EntityStore::change`, which reads the entity, has it changed and writes it, and reads it again
+where it was refused - or, where it makes the entity with its first change, by reading it again
+itself (`StoreResultExt::written` tells the refusal apart). A change is so written to no
 document it was applied to before. `delete`, `restore` and `purge` read what they write themselves,
 in the store, and do so again if it was changed meanwhile - what was restored while a purge was
 asked about is then not the caller's to purge, and stays. Every write writes the revision after

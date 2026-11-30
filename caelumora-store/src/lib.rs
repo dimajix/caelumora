@@ -34,7 +34,7 @@ use caelumora_domain::project::Project;
 use caelumora_domain::query::{Page, Query};
 use caelumora_domain::removal::{Removal, RemovalId};
 use caelumora_domain::session::Session;
-use caelumora_domain::store::{EntityKind, StoreError, StoreResult, Stored};
+use caelumora_domain::store::{EntityKind, StoreError, StoreResult, StoreResultExt, Stored};
 use caelumora_domain::template::SessionTemplate;
 use caelumora_domain::type_map::TypeKey;
 use caelumora_domain::user::{User, UserChannelState, UserId, UserProfile};
@@ -43,6 +43,7 @@ use caelumora_domain::workspace::Workspace;
 use caelumora_security::{Policies, SecurityContext, Verb};
 use std::collections::HashMap;
 use std::fmt::Debug;
+use std::future::Future;
 use std::ptr;
 use std::sync::Arc;
 use std::sync::{Mutex, PoisonError};
@@ -186,6 +187,38 @@ pub trait EntityStore<T: Stored>: Debug + Send + Sync {
     /// The one of `name`, in exactly that scope, among what the caller may
     /// read (issue 178).
     async fn find_by_name(&self, ctx: &SecurityContext, name: &ScopedName) -> StoreResult<T>;
+}
+
+impl<T: Stored> dyn EntityStore<T> + '_ {
+    /// Changes entity `id` on behalf of `ctx` as `change` says (issue 492): read as `ctx` reaches
+    /// it, handed to `change`, which answers what it makes of it and the entity changed, and
+    /// written on the revision it was read at - which is where the permission is asked; written
+    /// meanwhile elsewhere, read again and changed once more. Answers what `change` answered, and
+    /// the entity as written.
+    ///
+    /// `change` is given the entity and gives it back, rather than changing it in place, so that
+    /// it may ask what it needs of others, asynchronously, as it changes it.
+    ///
+    /// # Errors
+    /// What reading, `change` or writing fails with; nothing is written then.
+    pub async fn change<R, E, F>(
+        &self,
+        ctx: &SecurityContext,
+        id: T::Id,
+        mut change: impl FnMut(T) -> F + Send,
+    ) -> Result<(R, T), E>
+    where
+        E: From<StoreError>,
+        F: Future<Output = Result<(R, T), E>> + Send,
+    {
+        loop {
+            let read = self.get(ctx, id.clone()).await?;
+            let (answer, mut changed) = change(read).await?;
+            if self.update(ctx, &mut changed).await.written()?.is_some() {
+                return Ok((answer, changed));
+            }
+        }
+    }
 }
 
 /// Purges the deleted entity `id` of `store` on behalf of `ctx`, what lies behind it first: its
@@ -539,7 +572,39 @@ mod tests {
     use caelumora_domain::value::name::Name;
     use caelumora_security::{OwnershipPolicy, SecurityContext};
     use serde::{Deserialize, Serialize};
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
+
+    /// A change of an entity written meanwhile elsewhere is made again on the entity as stored,
+    /// and overwrites nothing (issue 492).
+    #[tokio::test]
+    async fn a_change_written_meanwhile_elsewhere_is_made_again() {
+        let stores = EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all());
+        let sessions = &stores.unwrap().sessions;
+        let system = &SecurityContext::system();
+        let mut session = bare_session(SessionId::new());
+        sessions.create(system, &mut session).await.unwrap();
+        let tries = &AtomicUsize::new(0);
+
+        let (tried, changed) = sessions
+            .change(system, session.id, |mut read: Session| async move {
+                let tried = tries.fetch_add(1, Ordering::SeqCst) + 1;
+                if tried == 1 {
+                    let mut elsewhere = read.clone();
+                    elsewhere.name = Name::new("elsewhere")?;
+                    sessions.update(system, &mut elsewhere).await?;
+                }
+                read.name = Name::new(format!("{} and here", read.name))?;
+                Ok::<_, StoreError>((tried, read))
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(tried, 2, "made again once it was written meanwhile");
+        assert_eq!(changed.name.to_string(), "elsewhere and here", "on what was written");
+        let stored = sessions.get(system, session.id).await.unwrap();
+        assert_eq!(stored.name, changed.name, "as stored");
+    }
 
     #[tokio::test]
     async fn list_sessions_works() {

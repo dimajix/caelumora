@@ -120,47 +120,49 @@ impl GroupManager {
         event: GroupUpdateEvent,
         members: Option<Vec<UserId>>,
     ) -> GroupResult<Group> {
-        let (group, mut told) = loop {
-            let mut group = self.groups.store().get(ctx, id).await?;
-            if !group.is_team() {
-                return Err(GroupError::NotATeam(id));
-            }
-            let told: Vec<ActorId> = group.members.clone();
-            match &event {
-                GroupUpdateEvent::NameChanged(name) => {
-                    group.name = ScopedName::new(name, group.name.scope.clone())?
+        let (event, members) = (&event, members.as_deref());
+        let (mut told, group) = self
+            .groups
+            .store()
+            .change(ctx, id, |mut group: Group| async move {
+                if !group.is_team() {
+                    return Err(GroupError::NotATeam(id));
                 }
-                GroupUpdateEvent::MembersChanged => {}
-            }
-            if let Some(members) = &members {
-                self.access_policy
-                    .require(
-                        ctx,
-                        ActionType::update(Group::KIND, &group.security_attributes),
-                        StoreError::PermissionDenied,
-                    )
-                    .await?;
-                let system = SecurityContext::system();
-                let mut actors = Vec::with_capacity(members.len());
-                for user in members {
-                    if self.users.get(&system, *user).await.optional()?.is_none() {
-                        return Err(GroupError::UnknownMember(*user));
+                let told: Vec<ActorId> = group.members.clone();
+                match event {
+                    GroupUpdateEvent::NameChanged(name) => {
+                        group.name = ScopedName::new(name, group.name.scope.clone())?
                     }
-                    if !actors.contains(&ActorId::User(*user)) {
-                        actors.push(ActorId::User(*user));
-                    }
+                    GroupUpdateEvent::MembersChanged => {}
                 }
-                group.members = actors;
-            }
-            group.updated_at = Utc::now();
-            if self.groups.store().update(ctx, &mut group).await.written()?.is_some() {
-                break (group, told);
-            }
-        };
+                if let Some(members) = members {
+                    self.access_policy
+                        .require(
+                            ctx,
+                            ActionType::update(Group::KIND, &group.security_attributes),
+                            StoreError::PermissionDenied,
+                        )
+                        .await?;
+                    let system = SecurityContext::system();
+                    let mut actors = Vec::with_capacity(members.len());
+                    for user in members {
+                        if self.users.get(&system, *user).await.optional()?.is_none() {
+                            return Err(GroupError::UnknownMember(*user));
+                        }
+                        if !actors.contains(&ActorId::User(*user)) {
+                            actors.push(ActorId::User(*user));
+                        }
+                    }
+                    group.members = actors;
+                }
+                group.updated_at = Utc::now();
+                Ok((told, group))
+            })
+            .await?;
         // Who left is told too: they read it no longer once it is stored.
         told.retain(|actor| !group.has_member(*actor));
         self.events.announce_also_to(
-            GlobalEvent::updated::<Group>(&id, &event),
+            GlobalEvent::updated::<Group>(&id, event),
             &group,
             told.into_iter().map(Subject::Actor),
         );
