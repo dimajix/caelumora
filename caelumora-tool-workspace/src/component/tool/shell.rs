@@ -205,7 +205,7 @@ impl Tool for RunCommandTool {
     }
 }
 
-/// `command_output`: follows a command handed back as running further.
+/// `command_output`: follows a process handed back as running further.
 #[derive(Debug)]
 struct CommandOutputTool {
     description: ToolDescription,
@@ -232,7 +232,7 @@ impl Tool for CommandOutputTool {
     }
 
     fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        arguments::<Follow>(params).map(|follow| Some(format!("Follow command {}", follow.id)))
+        arguments::<Follow>(params).map(|follow| Some(format!("Follow process {}", follow.id)))
     }
 
     fn matcher(&self, params: &Value) -> ToolMatcher {
@@ -240,7 +240,7 @@ impl Tool for CommandOutputTool {
     }
 }
 
-/// `kill_command`: ends a command handed back as running.
+/// `kill_command`: ends a process handed back as running.
 #[derive(Debug)]
 struct KillCommandTool {
     description: ToolDescription,
@@ -267,7 +267,7 @@ impl Tool for KillCommandTool {
     }
 
     fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        arguments::<Follow>(params).map(|follow| Some(format!("Kill command {}", follow.id)))
+        arguments::<Follow>(params).map(|follow| Some(format!("Kill process {}", follow.id)))
     }
 
     fn matcher(&self, params: &Value) -> ToolMatcher {

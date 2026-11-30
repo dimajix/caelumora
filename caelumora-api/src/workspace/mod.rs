@@ -95,7 +95,7 @@ pub enum StorageError {
     Unavailable(String),
     /// A process not known under the scope it was asked for - never started there, or forgotten a
     /// while after it ended.
-    #[error("no command '{0}' is known here: it was never started here, or ended a while ago and its output was given then")]
+    #[error("no process '{0}' is known here: it was never started here, or ended a while ago and its output was given then")]
     UnknownProcess(String),
 }
 

@@ -157,3 +157,8 @@ Taken with the maintainer on 2026-11-29, after the table was checked against the
   `404 process_not_found`; the web UI calls it so (`api.killProcess`) and names what it shows of a
   process after it - `ProcessState`, `processState`, `endedProcesses`, `onKillProcess` -, its card
   saying "Follows process" and "End this process".
+- **2026-11-30** — Step 5d: what a model is told of a process says "process" where it means what
+  runs: `run_command` returns one still running "as a process with its id", `command_output` and
+  `kill_command` take "the id of the process", and an unknown one is "no process '…' is known
+  here", as is the status Open Terminal answers unknown; a person reads a call that follows or
+  ends one as "Follow process" and "Kill process". The tools' names and "a shell command" stay.

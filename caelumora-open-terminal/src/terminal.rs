@@ -190,7 +190,7 @@ impl OpenPlace {
             ("done", _) => (ProcessStatus::Failed, None),
             (other, _) => {
                 return Err(StorageError::Unavailable(format!(
-                    "Open Terminal answered the unknown status '{other}' for a command"
+                    "Open Terminal answered the unknown status '{other}' for a process"
                 )))
             }
         };
