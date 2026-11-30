@@ -14,7 +14,7 @@ use crate::digest;
 use crate::digest::Digest;
 use crate::external_agent::RemoteState;
 use crate::history::{Heard, HistoryEntry};
-use crate::kept::Kept;
+use crate::kept::{Kept, KeptKind};
 use crate::message::{executed_calls, CallMeasures, Message, MessageId, MessageRole, TokenUsage};
 use crate::prompt_catalogue::PromptCatalogue;
 use crate::question::QuestionRequest;
@@ -112,6 +112,13 @@ pub struct AgentChannelState {
 }
 
 impl AgentChannelState {
+    /// The kind of its prompt texts (`prompts`), as a store keeps them (issue 657).
+    pub const PROMPTS: KeptKind<String> = KeptKind::new("prompts");
+    /// The kind of the tool sets offered to it (`offered_tools`).
+    pub const OFFERED_TOOLS: KeptKind<Vec<ToolSet>> = KeptKind::new("offered_tools");
+    /// The kind of the frames of its contexts (`frames`).
+    pub const FRAMES: KeptKind<FrameRef> = KeptKind::new("frames");
+
     /// The agent's part of `thread`, `None` if it has none there yet.
     pub fn thread(&self, thread: ThreadId) -> Option<&AgentThreadState> {
         self.threads.get(&thread)

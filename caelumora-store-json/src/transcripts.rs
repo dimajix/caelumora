@@ -6,8 +6,9 @@
 //!
 //! Beside it the prompt texts and the tool sets the agent's model was given (issue 383), and the
 //! frames of the contexts its messages were produced from (issue 426), in `<agent>.given`: a file
-//! per digest, `prompt-<digest>.json`, `tools-<digest>.json` and `frame-<digest>.json`, read by its
-//! digest and written once - one there already is not written again.
+//! per digest, named by its kind (`KeptKind`) - `prompts-<digest>.json`,
+//! `offered_tools-<digest>.json`, `frames-<digest>.json` -, read by its digest and written once -
+//! one there already is not written again.
 
 use super::chains::{
     self, read_chain, read_end, read_head, segment_before, segment_of, ChainHead, SEGMENT,
@@ -18,30 +19,29 @@ use async_trait::async_trait;
 use caelumora_domain::agent::{AgentChannelState, AgentId};
 use caelumora_domain::chain::{Node, Position};
 use caelumora_domain::channel::{ChannelId, ThreadId};
-use caelumora_domain::context::FrameRef;
 use caelumora_domain::digest::Digest;
-use caelumora_domain::kept::Kept;
+use caelumora_domain::kept::{Kept, KeptKind};
 use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::store::{StoreError, StoreResult};
-use caelumora_domain::tool::ToolSet;
 use caelumora_domain::transcript::{known, Transcript, TranscriptEntry};
 use caelumora_store::transcript::{transcript_of, TranscriptStore};
 use serde::Serialize;
+use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use tokio::fs;
 use tracing::debug;
 
-/// The file of the value of kind `kind` with the digest `digest` in `dir`.
+/// The file of the value of the kind named `kind` with the digest `digest` in `dir`.
 fn given_path(dir: &Path, kind: &str, digest: Digest) -> PathBuf {
     dir.join(format!("{kind}-{digest}.json"))
 }
 
-/// Writes what `kept` added since it was last stored into `dir`, as values
-/// of kind `kind`, each digest once.
+/// Writes what `kept` added since it was last stored into `dir`, as values of `kind`, each digest
+/// once.
 async fn write_kept<V: Serialize + Clone>(
     dir: &Path,
-    kind: &str,
+    kind: KeptKind<V>,
     kept: &Kept<V>,
 ) -> StoreResult<()> {
     let changes = kept.changes();
@@ -50,7 +50,7 @@ async fn write_kept<V: Serialize + Clone>(
     }
     fs::create_dir_all(dir).await.map_err(to_backend_error)?;
     for (digest, value) in changes {
-        let path = given_path(dir, kind, digest);
+        let path = given_path(dir, kind.name(), digest);
         if size_of(&path).await?.is_none() {
             debug!("Writing the {} {}", kind, digest);
             write_json_atomic(&path, &value).await?;
@@ -97,9 +97,9 @@ impl JsonStates {
         state: &mut AgentChannelState,
     ) -> StoreResult<()> {
         let dir = self.given_dir(agent, channel).await?;
-        write_kept(&dir, "prompt", &state.prompts).await?;
-        write_kept(&dir, "tools", &state.offered_tools).await?;
-        write_kept(&dir, "frame", &state.frames).await?;
+        write_kept(&dir, AgentChannelState::PROMPTS, &state.prompts).await?;
+        write_kept(&dir, AgentChannelState::OFFERED_TOOLS, &state.offered_tools).await?;
+        write_kept(&dir, AgentChannelState::FRAMES, &state.frames).await?;
         state.prompts.mark_stored();
         state.offered_tools.mark_stored();
         state.frames.mark_stored();
@@ -173,37 +173,20 @@ impl TranscriptStore for JsonStates {
         }
         Ok(found)
     }
-    async fn prompts(
+    async fn kept_values(
         &self,
         agent: AgentId,
         channel: ChannelId,
+        kind: &'static str,
         digests: &[Digest],
-    ) -> StoreResult<BTreeMap<Digest, String>> {
+    ) -> StoreResult<BTreeMap<Digest, Value>> {
         let dir = self.given_dir(agent, channel).await?;
-        let mut prompts = BTreeMap::new();
+        let mut found = BTreeMap::new();
         for &digest in digests {
-            if let Some(text) = read_json_opt(&given_path(&dir, "prompt", digest)).await? {
-                prompts.insert(digest, text);
+            if let Some(value) = read_json_opt(&given_path(&dir, kind, digest)).await? {
+                found.insert(digest, value);
             }
         }
-        Ok(prompts)
-    }
-
-    async fn offered_tools(
-        &self,
-        agent: AgentId,
-        channel: ChannelId,
-        digest: Digest,
-    ) -> StoreResult<Option<Vec<ToolSet>>> {
-        read_json_opt(&given_path(&self.given_dir(agent, channel).await?, "tools", digest)).await
-    }
-
-    async fn frame(
-        &self,
-        agent: AgentId,
-        channel: ChannelId,
-        digest: Digest,
-    ) -> StoreResult<Option<FrameRef>> {
-        read_json_opt(&given_path(&self.given_dir(agent, channel).await?, "frame", digest)).await
+        Ok(found)
     }
 }

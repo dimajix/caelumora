@@ -1,13 +1,50 @@
-//! Values kept once by digest (issues 47, 137, 426): the texts of an agent's
-//! prompt parts, the sets of tools its model was offered and the frames of
-//! its contexts, which the messages in its history point to. Added to,
-//! and - like a chain - keeping what was added since it was last stored
-//! (issue 193), so that a store writes that, apart from the state's
-//! document (issue 383).
+//! Values kept once by digest (issues 47, 137, 426): the texts of an agent's prompt parts, the sets
+//! of tools its model was offered and the frames of its contexts, which the messages in its history
+//! point to. Added to, and - like a chain - keeping what was added since it was last stored (issue
+//! 193), so that a store writes that, apart from the state's document (issue 383). Each kind of
+//! them is told by its `KeptKind`, which a store keeps them under and reads them by (issue 657).
 
 use crate::digest::Digest;
 use std::collections::btree_map::Entry;
 use std::collections::BTreeMap;
+use std::fmt;
+use std::fmt::Display;
+use std::marker::PhantomData;
+
+/// A kind of values kept by digest beside a state (issue 657): the name a store keeps them under,
+/// unique among those of the state, and the type `V` they are read back as.
+#[derive(Debug)]
+pub struct KeptKind<V> {
+    name: &'static str,
+    values: PhantomData<fn() -> V>,
+}
+
+impl<V> KeptKind<V> {
+    /// The kind named `name`, written in `snake_case`.
+    pub const fn new(name: &'static str) -> Self {
+        Self { name, values: PhantomData }
+    }
+
+    /// Its name, which a store keeps its values under.
+    pub fn name(self) -> &'static str {
+        self.name
+    }
+}
+
+impl<V> Clone for KeptKind<V> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<V> Copy for KeptKind<V> {}
+
+/// Written as its name, as errors give it.
+impl<V> Display for KeptKind<V> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name)
+    }
+}
 
 /// Values by digest, each kept once.
 #[derive(Debug, Clone)]

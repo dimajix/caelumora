@@ -706,16 +706,19 @@ document as the transcript is (issue 383):
 *   **Once by digest, idempotent.** A text kept again - the same system prompt in the next turn - is
     written as the same: a digest there already is not written again. A text nothing names any
     more, that of a turn cut off before it said anything, stays.
-*   **Read by digest, through the `TranscriptStore`**: the texts of some digests, the sets of an
-    offer, a frame, a message's context with its frame (`context`), and the texts and sets some
-    `ContextRef`s name (`named_by`) - what the context of an older message is resolved with.
+*   **Read by kind and digest, through the `TranscriptStore`**: each kind is told by its
+    `KeptKind` - the name a store keeps it under, and the type it is read as
+    (`AgentChannelState::PROMPTS`, `OFFERED_TOOLS`, `FRAMES`) -, and one read serves every kind
+    (`kept`): those of some digests that are kept. Composed of it, a message's context with its
+    frame (`context`), and the texts and sets some `ContextRef`s name (`named_by`) - what the
+    context of an older message is resolved with.
 *   **The holder keeps what its turns under way name**, and lets go of the rest after every put
     (`keep_window`); between turns it holds none, and a state loaded holds those its turns name
     (`load_named_by_turns`), so that a turn cut off by a crash is resumed with them. A frame it lets
     go of at once: the turn under way holds its own whole, in its context.
 *   **`JsonStates`** keeps them in `<agent>.given/` beside the agent's snapshot, one file per
-    digest (`prompt-<digest>.json`, `tools-<digest>.json`, `frame-<digest>.json`), and looks for
-    the file before it writes one. In Postgres each is a table keyed by agent, channel and digest,
+    digest named by its kind (`<kind>-<digest>.json`), and looks for the file before it writes
+    one. In Postgres they are the table `kept_values`, keyed by agent, channel, kind and digest,
     written with `ON CONFLICT DO NOTHING`.
 
 ### An agent's memory has one keeper per process

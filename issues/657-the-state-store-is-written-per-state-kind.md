@@ -1,6 +1,6 @@
 # 657 — The state store is written per kind of state, and every backend spells out each state's parts
 
-**Status:** open
+**Status:** in progress
 **Type:** refactoring
 **Priority:** medium
 **Area:** Persistence
@@ -39,6 +39,29 @@ methods.
 - Issue [65](65-generic-component-state.md) rejected a generic layer for component state as
   provision for what had not come; three kinds of state in three backends are here today.
 
+## Decided
+
+With the maintainer on 2026-11-30: the full rebuild, not a `State` trait over the methods per kind
+of today. Every backend implements one untyped core of the states - a document with its journal,
+chains, values kept by digest, items derived from a chain, the index of the work under way,
+deleting by channel and by holder -, and the order of a put, the marking stored and the reading of
+parts stand once above it, in `caelumora-store`. Both read sides become one implementation each
+over that core: `TranscriptStore` folds over the nodes it reads, as its holder does
+(`as_they_stand`, `known`); `HistoryStore` reads the items the put derived, folded as they are
+written (`StandingItems`), since its pages are judged by a `Filter` on how an item stands now. In
+steps, each a commit of its own: one read of the values kept by digest (`KeptKind`); `session_locks`
+and `directories` out of `PersistenceBackend`; then the core, the memory store first, then the JSON
+and home stores, then Postgres, then the read sides.
+
+As recommended, also decided on 2026-11-30: one handle, `StateStore`, its object-safe core what a
+backend implements and the typed methods generic on `dyn StateStore` (`get`, `put`, `under_way`,
+deleting by channel and by holder), as `EntityStore::change` is; `get` answers `Option<S>`, so that
+a state not stored is no error of one kind and a default of another; a put marks the state and its
+parts stored once everything is written, as Postgres does today - appending a chain or kept values
+again is idempotent; the JSON layout and the Postgres tables generic, a state's place told by its
+kind, its channel and its holder; `session_locks` and `directories` kinds of backends of their own
+in `Backends`, made with the configuration of the entity store.
+
 ## Done when
 
 - A new part or kind of state changes no backend's code; the read side of histories and
@@ -49,3 +72,10 @@ methods.
 - **2026-11-29** — Opened from the architecture review of the core
   ([work/2026-11-29-architecture-review.md](../work/2026-11-29-architecture-review.md), T8 and the
   storage reviewer's F3, F4, F8).
+- **2026-11-30** — Step 1: the values kept by digest beside an agent's transcript are read by one
+  method, `kept`, for every kind, told by its `KeptKind` (`AgentChannelState::PROMPTS`,
+  `OFFERED_TOOLS`, `FRAMES`); the three getters are gone, and `context` and `named_by` are composed
+  of it. The backends keep them by the name of their kind: the JSON store as
+  `<kind>-<digest>.json`, Postgres in one table `kept_values`, its migration changed in place.
+  Stored data to delete: the `<agent>.given/` directories of the JSON and home stores, and a
+  Postgres database migrated before.

@@ -12,13 +12,16 @@ use async_trait::async_trait;
 use caelumora_domain::agent::{AgentChannelState, AgentId};
 use caelumora_domain::chain::Node;
 use caelumora_domain::channel::ChannelId;
-use caelumora_domain::context::{ContextRef, FrameRef};
+use caelumora_domain::context::ContextRef;
 use caelumora_domain::digest::Digest;
-use caelumora_domain::kept::Kept;
+use caelumora_domain::kept::{Kept, KeptKind};
 use caelumora_domain::message::{Message, MessageId};
-use caelumora_domain::store::StoreResult;
+use caelumora_domain::store::{StoreError, StoreResult};
 use caelumora_domain::tool::ToolSet;
 use caelumora_domain::transcript::TranscriptEntry;
+use serde::de::DeserializeOwned;
+use serde::Serialize;
+use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 use std::fmt::Debug;
 
@@ -63,66 +66,82 @@ pub trait TranscriptStore: Debug + Send + Sync {
         ids: &[MessageId],
     ) -> StoreResult<HashSet<MessageId>>;
 
-    /// The prompt texts of those of `digests` that are kept, each by its
-    /// digest (issue 383).
-    async fn prompts(
+    /// The values of the kind named `kind` of those of `digests` that are kept, each by its digest,
+    /// as they were written (issue 657); read typed by `kept`.
+    async fn kept_values(
         &self,
         agent: AgentId,
         channel: ChannelId,
+        kind: &'static str,
         digests: &[Digest],
-    ) -> StoreResult<BTreeMap<Digest, String>>;
+    ) -> StoreResult<BTreeMap<Digest, Value>>;
+}
 
-    /// The tool sets of the offer `digest` names (issue 383); `None` if it
-    /// is not kept.
-    async fn offered_tools(
+/// What is read of values kept by digest, typed, and composed of them.
+impl dyn TranscriptStore + '_ {
+    /// The values of `kind` - the prompt texts, the tool sets or the frames of `agent` in
+    /// `channel` (issues 383, 426) - of those of `digests` that are kept, each by its digest.
+    ///
+    /// # Errors
+    /// Whatever reading them fails with, or `Backend` if one is not of its kind.
+    pub async fn kept<V: DeserializeOwned>(
         &self,
         agent: AgentId,
         channel: ChannelId,
-        digest: Digest,
-    ) -> StoreResult<Option<Vec<ToolSet>>>;
-
-    /// The frame `digest` names (issue 426); `None` if it is not kept.
-    async fn frame(
-        &self,
-        agent: AgentId,
-        channel: ChannelId,
-        digest: Digest,
-    ) -> StoreResult<Option<FrameRef>>;
+        kind: KeptKind<V>,
+        digests: &[Digest],
+    ) -> StoreResult<BTreeMap<Digest, V>> {
+        let values = self.kept_values(agent, channel, kind.name(), digests).await?;
+        let typed = values.into_iter().map(|(digest, value)| {
+            let value = serde_json::from_value(value).map_err(|e| {
+                StoreError::Backend(format!(
+                    "the {kind} {digest} kept beside {} cannot be read: {e}",
+                    transcript_of(agent, channel)
+                ))
+            })?;
+            Ok((digest, value))
+        });
+        typed.collect()
+    }
 
     /// The context a message of `agent` in `channel` was produced from, as
     /// it names it (`Message::produced_from`, issue 426): the digest
     /// `transcript` of the transcript before it, and the frame `frame`
     /// names, read. `None` if the frame is not kept.
-    async fn context(
+    ///
+    /// # Errors
+    /// As `kept`.
+    pub async fn context(
         &self,
         agent: AgentId,
         channel: ChannelId,
         transcript: Option<Digest>,
         frame: Digest,
     ) -> StoreResult<Option<ContextRef>> {
-        Ok(self.frame(agent, channel, frame).await?.map(|frame| ContextRef { transcript, frame }))
+        let mut frames = self.kept(agent, channel, AgentChannelState::FRAMES, &[frame]).await?;
+        Ok(frames.remove(&frame).map(|frame| ContextRef { transcript, frame }))
     }
 
     /// The prompt texts and the tool sets `references` name, of `agent` in `channel`, with nothing
     /// pending (issue 383): what a context is resolved with besides its transcript
     /// (`ContextResolver`). What they name and is not kept is not there.
-    async fn named_by(
+    ///
+    /// # Errors
+    /// As `kept`.
+    pub async fn named_by(
         &self,
         agent: AgentId,
         channel: ChannelId,
         references: &[&ContextRef],
     ) -> StoreResult<(Kept<String>, Kept<Vec<ToolSet>>)> {
-        let digests: Vec<Digest> = references
+        let texts: Vec<Digest> = references
             .iter()
             .flat_map(|reference| reference.frame.prompts.iter().map(|prompt| prompt.text))
             .collect();
-        let prompts = self.prompts(agent, channel, &digests).await?;
-        let mut offered = Vec::new();
-        for digest in references.iter().filter_map(|reference| reference.frame.tools) {
-            if let Some(sets) = self.offered_tools(agent, channel, digest).await? {
-                offered.push((digest, sets));
-            }
-        }
+        let offers: Vec<Digest> =
+            references.iter().filter_map(|reference| reference.frame.tools).collect();
+        let prompts = self.kept(agent, channel, AgentChannelState::PROMPTS, &texts).await?;
+        let offered = self.kept(agent, channel, AgentChannelState::OFFERED_TOOLS, &offers).await?;
         Ok((Kept::stored(prompts), Kept::stored(offered)))
     }
 }
@@ -144,6 +163,27 @@ pub async fn load_named_by_turns(
     state.prompts = prompts;
     state.offered_tools = offered_tools;
     Ok(())
+}
+
+/// What `kept` of `kind` added since it was last stored, each value as a store writes it beside
+/// the transcript `transcript` names (issue 657).
+///
+/// # Errors
+/// `Backend` if a value cannot be written.
+pub fn kept_to_write<V: Serialize + Clone>(
+    kind: KeptKind<V>,
+    kept: &Kept<V>,
+    transcript: &str,
+) -> StoreResult<Vec<(Digest, Value)>> {
+    let values = kept.changes().into_iter().map(|(digest, value)| {
+        let value = serde_json::to_value(value).map_err(|e| {
+            StoreError::Backend(format!(
+                "the {kind} {digest} kept beside {transcript} cannot be written: {e}"
+            ))
+        })?;
+        Ok((digest, value))
+    });
+    values.collect()
 }
 
 /// How a transcript is named where something about it fails.

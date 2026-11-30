@@ -38,6 +38,7 @@ use caelumora_domain::history::testing::items_of;
 use caelumora_domain::history::{
     Attended, Audience, History, HistoryEntry, HistoryPage, Reader, Recorded, EVERY_POSITION,
 };
+use caelumora_domain::kept::KeptKind;
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::project::{Project, ProjectId};
@@ -2118,24 +2119,32 @@ pub async fn given_store_behaves(states: &dyn StateStore, transcripts: &dyn Tran
     assert!(state.offered_tools.changes().is_empty(), "the tool sets are marked stored");
     assert!(state.frames.changes().is_empty(), "the frames too");
 
-    let read = transcripts
-        .prompts(agent, channel, &[before.text, system.text, digest::prompt("never")])
-        .await
-        .unwrap();
+    let prompts = [before.text, system.text, digest::prompt("never")];
+    let read = transcripts.kept(agent, channel, AgentChannelState::PROMPTS, &prompts).await;
     let expected: BTreeMap<_, _> =
         [(before.text, "before".to_string()), (system.text, "system".to_string())]
             .into_iter()
             .collect();
-    assert_eq!(read, expected, "those kept, by their digests");
-    assert_eq!(transcripts.offered_tools(agent, channel, offer).await.unwrap(), Some(sets.clone()));
-    assert!(transcripts
-        .offered_tools(agent, channel, digest::prompt("never"))
-        .await
-        .unwrap()
-        .is_none());
+    assert_eq!(read.unwrap(), expected, "those kept, by their digests");
+    let offers = [offer, digest::prompt("never")];
     assert_eq!(
-        transcripts.frame(agent, channel, frame).await.unwrap(),
-        Some(context.frame.clone())
+        transcripts.kept(agent, channel, AgentChannelState::OFFERED_TOOLS, &offers).await.unwrap(),
+        BTreeMap::from([(offer, sets.clone())])
+    );
+    assert!(
+        transcripts
+            .kept(agent, channel, AgentChannelState::OFFERED_TOOLS, &[system.text])
+            .await
+            .unwrap()
+            .is_empty(),
+        "each by its kind"
+    );
+    let misread = KeptKind::<Vec<ToolSet>>::new(AgentChannelState::PROMPTS.name());
+    let read = transcripts.kept(agent, channel, misread, &[system.text]).await;
+    assert!(matches!(read, Err(StoreError::Backend(_))), "not read as what it is not");
+    assert_eq!(
+        transcripts.kept(agent, channel, AgentChannelState::FRAMES, &[frame]).await.unwrap(),
+        BTreeMap::from([(frame, context.frame.clone())])
     );
     assert_eq!(
         transcripts.context(agent, channel, context.transcript, frame).await.unwrap(),
@@ -2178,7 +2187,7 @@ pub async fn given_store_behaves(states: &dyn StateStore, transcripts: &dyn Tran
         .expect("a text kept again is written as the same");
     assert_eq!(
         transcripts
-            .prompts(agent, channel, &[system.text])
+            .kept(agent, channel, AgentChannelState::PROMPTS, &[system.text])
             .await
             .unwrap()
             .get(&system.text)
@@ -2192,20 +2201,19 @@ pub async fn given_store_behaves(states: &dyn StateStore, transcripts: &dyn Tran
     );
 
     states.delete_channel_state(channel).await.expect("delete");
-    assert!(
-        transcripts.prompts(agent, channel, &[system.text]).await.unwrap().is_empty(),
-        "gone with the channel's state"
-    );
-    assert!(transcripts.frame(agent, channel, frame).await.unwrap().is_none(), "the frames too");
+    let prompts =
+        transcripts.kept(agent, channel, AgentChannelState::PROMPTS, &[system.text]).await;
+    assert!(prompts.unwrap().is_empty(), "gone with the channel's state");
+    let frames = transcripts.kept(agent, channel, AgentChannelState::FRAMES, &[frame]).await;
+    assert!(frames.unwrap().is_empty(), "the frames too");
     let elsewhere = ChannelId::new();
     let mut other = AgentChannelState::default();
     other.keep_prompt(MessageRole::System, "system".to_string(), PromptAt::Start, None);
     states.put_agent_channel_state(agent, elsewhere, &mut other).await.expect("put");
     states.delete_agent_channel_states(agent).await.expect("delete");
-    assert!(
-        transcripts.prompts(agent, elsewhere, &[system.text]).await.unwrap().is_empty(),
-        "and with the agent"
-    );
+    let prompts =
+        transcripts.kept(agent, elsewhere, AgentChannelState::PROMPTS, &[system.text]).await;
+    assert!(prompts.unwrap().is_empty(), "and with the agent");
 }
 
 /// Every write is judged on the revision it was read at (issue 492), in every storage, and writes

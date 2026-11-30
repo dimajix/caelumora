@@ -50,34 +50,17 @@ CREATE TABLE transcript_entries (
 CREATE INDEX transcript_entries_channel ON transcript_entries (channel_id);
 CREATE INDEX transcript_entries_message ON transcript_entries (agent_id, channel_id, message_id) WHERE message_id IS NOT NULL;
 
--- What an agent's model was given beside its transcript (issues 383, 426),
--- each once by its digest.
-CREATE TABLE prompt_texts (
+-- What an agent's model was given beside its transcript (issues 383, 426), each once by its kind
+-- (`KeptKind`: the prompt texts, the tool sets, the frames, issue 657) and its digest.
+CREATE TABLE kept_values (
     agent_id text NOT NULL,
     channel_id text NOT NULL,
+    kind text NOT NULL,
     digest text NOT NULL,
-    text text NOT NULL,
-    PRIMARY KEY (agent_id, channel_id, digest)
+    value jsonb NOT NULL,
+    PRIMARY KEY (agent_id, channel_id, kind, digest)
 );
-CREATE INDEX prompt_texts_channel ON prompt_texts (channel_id);
-
-CREATE TABLE offered_tools (
-    agent_id text NOT NULL,
-    channel_id text NOT NULL,
-    digest text NOT NULL,
-    sets jsonb NOT NULL,
-    PRIMARY KEY (agent_id, channel_id, digest)
-);
-CREATE INDEX offered_tools_channel ON offered_tools (channel_id);
-
-CREATE TABLE frames (
-    agent_id text NOT NULL,
-    channel_id text NOT NULL,
-    digest text NOT NULL,
-    frame jsonb NOT NULL,
-    PRIMARY KEY (agent_id, channel_id, digest)
-);
-CREATE INDEX frames_channel ON frames (channel_id);
+CREATE INDEX kept_values_channel ON kept_values (channel_id);
 
 -- The histories of the channels (issue 379): the chain, its head and its
 -- attendance (issue 417) - kept whole, as `Attendance` takes the entries

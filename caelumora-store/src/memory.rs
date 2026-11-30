@@ -3,20 +3,18 @@ use crate::history::{
     answer_of, page_of, seen, seen_nodes, Attendance, HistoryStore, StandingItems,
 };
 use crate::kept_chain::KeptChain;
-use crate::transcript::{load_named_by_turns, transcript_of, TranscriptStore};
+use crate::transcript::{kept_to_write, load_named_by_turns, transcript_of, TranscriptStore};
 use crate::{PersistenceBackend, Presence, StateStore};
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{AgentChannelState, AgentId};
 use caelumora_domain::chain::{Node, Position};
 use caelumora_domain::channel::{ChannelId, ChannelState, ThreadId};
-use caelumora_domain::context::FrameRef;
 use caelumora_domain::digest::Digest;
 use caelumora_domain::history::{Attended, History, HistoryField, HistoryPage, Reader, Recorded};
 use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::query::{ordered_after, FieldPath, Filter};
 use caelumora_domain::store::{EntityKind, Journaled, Revision, StoreError, StoreResult};
-use caelumora_domain::tool::ToolSet;
 use caelumora_domain::transcript::{known, Transcript, TranscriptEntry};
 use caelumora_domain::user::{UserChannelState, UserId};
 use caelumora_domain::value::name::ScopedName;
@@ -47,14 +45,10 @@ pub struct MemoryStore {
     given: RwLock<HashMap<(AgentId, ChannelId), KeptGiven>>,
 }
 
-/// The prompt texts, the tool sets and the frames an agent's model was
-/// given in a channel, as the memory store keeps them: every one, each once.
-#[derive(Debug, Default)]
-struct KeptGiven {
-    prompts: BTreeMap<Digest, String>,
-    offered_tools: BTreeMap<Digest, Vec<ToolSet>>,
-    frames: BTreeMap<Digest, FrameRef>,
-}
+/// The prompt texts, the tool sets and the frames an agent's model was given in a channel, as the
+/// memory store keeps them: every one, each once, by the name of its kind (`KeptKind`), as it was
+/// written.
+type KeptGiven = HashMap<&'static str, BTreeMap<Digest, Value>>;
 
 /// A transcript as the memory store keeps it: its nodes whole, and the head
 /// of every thread, by its position.
@@ -138,22 +132,35 @@ impl MemoryStore {
     /// Keeps the prompt texts, the tool sets and the frames `state`, that of
     /// `agent` in `channel`, kept since they were last stored, and marks them
     /// stored.
-    fn append_given(&self, agent: AgentId, channel: ChannelId, state: &mut AgentChannelState) {
+    fn append_given(
+        &self,
+        agent: AgentId,
+        channel: ChannelId,
+        state: &mut AgentChannelState,
+    ) -> StoreResult<()> {
+        let transcript = transcript_of(agent, channel);
+        let prompts = kept_to_write(AgentChannelState::PROMPTS, &state.prompts, &transcript)?;
+        let offered_tools =
+            kept_to_write(AgentChannelState::OFFERED_TOOLS, &state.offered_tools, &transcript)?;
+        let frames = kept_to_write(AgentChannelState::FRAMES, &state.frames, &transcript)?;
+        let written = [
+            (AgentChannelState::PROMPTS.name(), prompts),
+            (AgentChannelState::OFFERED_TOOLS.name(), offered_tools),
+            (AgentChannelState::FRAMES.name(), frames),
+        ];
         write_lock(&self.given, |all| {
             let kept = all.entry((agent, channel)).or_default();
-            for (digest, text) in state.prompts.changes() {
-                kept.prompts.entry(digest).or_insert(text);
-            }
-            for (digest, sets) in state.offered_tools.changes() {
-                kept.offered_tools.entry(digest).or_insert(sets);
-            }
-            for (digest, frame) in state.frames.changes() {
-                kept.frames.entry(digest).or_insert(frame);
+            for (kind, values) in written {
+                let of_kind = kept.entry(kind).or_default();
+                for (digest, value) in values {
+                    of_kind.entry(digest).or_insert(value);
+                }
             }
         });
         state.prompts.mark_stored();
         state.offered_tools.mark_stored();
         state.frames.mark_stored();
+        Ok(())
     }
 
     /// The transcript of `agent` in `channel`, as its state holds it: the
@@ -397,7 +404,7 @@ impl StateStore for MemoryStore {
         channel_id: ChannelId,
         state: &mut AgentChannelState,
     ) -> StoreResult<()> {
-        self.append_given(agent_id, channel_id, state);
+        self.append_given(agent_id, channel_id, state)?;
         self.append_transcript(agent_id, channel_id, &mut state.transcript)?;
         // Marked first: the copy kept is the state as stored, with nothing pending.
         state.mark_stored();
@@ -633,43 +640,19 @@ impl TranscriptStore for MemoryStore {
         }))
     }
 
-    async fn prompts(
+    async fn kept_values(
         &self,
         agent: AgentId,
         channel: ChannelId,
+        kind: &'static str,
         digests: &[Digest],
-    ) -> StoreResult<BTreeMap<Digest, String>> {
+    ) -> StoreResult<BTreeMap<Digest, Value>> {
         Ok(read_lock(&self.given, |all| {
-            all.get(&(agent, channel))
-                .into_iter()
-                .flat_map(|kept| {
-                    digests.iter().filter_map(|digest| {
-                        kept.prompts.get(digest).map(|text| (*digest, text.clone()))
-                    })
-                })
-                .collect()
-        }))
-    }
-
-    async fn offered_tools(
-        &self,
-        agent: AgentId,
-        channel: ChannelId,
-        digest: Digest,
-    ) -> StoreResult<Option<Vec<ToolSet>>> {
-        Ok(read_lock(&self.given, |all| {
-            all.get(&(agent, channel)).and_then(|kept| kept.offered_tools.get(&digest).cloned())
-        }))
-    }
-
-    async fn frame(
-        &self,
-        agent: AgentId,
-        channel: ChannelId,
-        digest: Digest,
-    ) -> StoreResult<Option<FrameRef>> {
-        Ok(read_lock(&self.given, |all| {
-            all.get(&(agent, channel)).and_then(|kept| kept.frames.get(&digest).cloned())
+            let of_kind = all.get(&(agent, channel)).and_then(|kept| kept.get(kind));
+            let found = digests
+                .iter()
+                .filter_map(|digest| of_kind?.get(digest).map(|value| (*digest, value.clone())));
+            found.collect()
         }))
     }
 }
