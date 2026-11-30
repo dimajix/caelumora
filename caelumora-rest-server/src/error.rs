@@ -468,7 +468,7 @@ impl From<StorageError> for ApiError {
                 Self::new(StatusCode::PAYLOAD_TOO_LARGE, "file_too_large", detail)
             }
             StorageError::Unavailable(_) => Self::unavailable("storage_unavailable", detail),
-            StorageError::UnknownProcess(_) => Self::not_found("command_not_found", detail),
+            StorageError::UnknownProcess(_) => Self::not_found("process_not_found", detail),
         }
     }
 }
@@ -1307,7 +1307,7 @@ mod tests {
         assert_eq!(
             answer(WorkspaceError::ReadOnly { id, refused: refused("workspace") }),
             (403, "read_only".to_string()),
-            "a command ended where the files are only read (issue 294)"
+            "a process ended where the files are only read (issue 294)"
         );
         assert_eq!(
             answer(Error::new(WorkspaceError::ReadOnly { id, refused: refused("workspace") })),
@@ -1336,7 +1336,7 @@ mod tests {
         );
         assert_eq!(
             answer(StorageError::UnknownProcess("7".to_string())),
-            (404, "command_not_found".to_string()),
+            (404, "process_not_found".to_string()),
             "nor one not started in the channel"
         );
     }

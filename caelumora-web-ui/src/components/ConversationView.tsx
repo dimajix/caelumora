@@ -30,7 +30,7 @@ import {MessageView, Reasoning} from './MessageView';
 import {Notice} from './Notice';
 import {Timestamp} from './Timestamp';
 import {PlanSteps} from './PlanSteps';
-import {attachedByTurn, chatRows, endedCommands, formatTimestamp, isOwn, joinsSteps, mayBeAnsweredAgain, mergeToolResults, rowTurn, threadOrigins, turnGroups, withoutQuietCalls, type ChatRow} from '../messages';
+import {attachedByTurn, chatRows, endedProcesses, formatTimestamp, isOwn, joinsSteps, mayBeAnsweredAgain, mergeToolResults, rowTurn, threadOrigins, turnGroups, withoutQuietCalls, type ChatRow} from '../messages';
 import {actorKey, sameActor} from '../actor';
 import type {Answer, Conversation} from '../conversation';
 import {ShownChannelContext, useShownChannel, type ShownChannel} from '../shownChannel';
@@ -176,11 +176,11 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const merged = useMemo(() => mergeToolResults(conversation.messages), [conversation.messages]);
   const shown = useMemo(() => withoutQuietCalls(merged), [merged]);
   // What its messages need of the channel, with what is the conversation's own (issues 294, 535):
-  // the commands a result in it, or the user, ended, and what the messages of each turn carry.
+  // the processes a result in it, or the user, ended, and what the messages of each turn carry.
   const outer = useShownChannel();
-  const byUser = outer.endedCommands;
+  const byUser = outer.endedProcesses;
   const ended = useMemo(() => {
-    const ids = endedCommands(merged);
+    const ids = endedProcesses(merged);
     byUser?.forEach(id => ids.add(id));
     return ids;
   }, [merged, byUser]);
@@ -218,7 +218,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     document.addEventListener('visibilitychange', mark);
     return () => document.removeEventListener('visibilitychange', mark);
   }, [readMark]);
-  const shownChannel: ShownChannel = {...outer, endedCommands: ended, digestsByTurn};
+  const shownChannel: ShownChannel = {...outer, endedProcesses: ended, digestsByTurn};
   const [isLoadingEarlier, setIsLoadingEarlier] = useState(false);
   // The user's own message being edited, and the one whose taking back waits for a second click
   // (issue 234).

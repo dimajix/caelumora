@@ -358,8 +358,8 @@ fn session_routes() -> Router<Arc<AppState>> {
             routing::put(workspaces::set_uses_workspace),
         )
         .route(
-            "/sessions/{id}/channels/{cid}/commands/{command_id}/kill",
-            post(workspaces::kill_command),
+            "/sessions/{id}/channels/{cid}/processes/{process_id}/kill",
+            post(workspaces::kill_process),
         )
         .route(
             "/sessions/{id}/channels/{cid}/messages/{mid}",

@@ -21,7 +21,7 @@ pub enum ProcessStatus {
 /// 586, 587): what the shell answers, what a call of a shell tool or a person's command gives - the
 /// end of its output (`keeping_last`), and from a tool how to go on with one still running, which
 /// is no part of it -, and what the REST API answers. The web UI reads a shell tool's result as
-/// one, in `commandState` (`caelumora-web-ui/src/messages.ts`), and tells an exit code not given by
+/// one, in `processState` (`caelumora-web-ui/src/messages.ts`), and tells an exit code not given by
 /// its key being absent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProcessState {

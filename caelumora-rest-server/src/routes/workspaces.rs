@@ -1,7 +1,6 @@
-//! Workspaces (issue 253): its owner lists, makes, changes, shares, deletes
-//! and restores theirs; whoever its access list lets reads its files, or
-//! changes them (issue 23) - by the workspace, never through a channel. A
-//! command of its shell is ended through the channel it was started in
+//! Workspaces (issue 253): its owner lists, makes, changes, shares, deletes and restores theirs;
+//! whoever its access list lets reads its files, or changes them (issue 23) - by the workspace,
+//! never through a channel. A process of its shell is ended through the channel it was started in
 //! (issue 294), by whoever may change the files there.
 //!
 //! Downloads are always served as attachments (`routes::attachment_response`),
@@ -282,12 +281,11 @@ pub(super) async fn set_uses_workspace(
     Ok(Json(channel_response(&state, &user, session_id, channel_id).await?))
 }
 
-/// Ends command `command_id` of the workspace's shell, started in the
-/// channel (issue 294): whoever may change the workspace's files there.
-/// Answers how the command stands, with what it printed.
-pub(super) async fn kill_command(
+/// Ends process `process_id` of the workspace's shell, started in the channel (issue 294): whoever
+/// may change the workspace's files there. Answers how the process stands, with what it printed.
+pub(super) async fn kill_process(
     State(state): State<Arc<AppState>>,
-    Path((session_id, channel_id, command_id)): Path<(SessionId, ChannelId, String)>,
+    Path((session_id, channel_id, process_id)): Path<(SessionId, ChannelId, String)>,
     user: AuthenticatedUser,
 ) -> Result<Json<ProcessState>, ApiError> {
     let (session, channel) = open_channel(&state, &user, session_id, channel_id).await?;
@@ -295,9 +293,9 @@ pub(super) async fn kill_command(
         .workspace()?
         .shell_in(&user.security_context(), &session.session(), &channel.channel())
         .await?;
-    // Where its storage gives no shell, no command is known there.
-    let shell = shell.ok_or_else(|| StorageError::UnknownProcess(command_id.clone()))?;
-    Ok(Json(shell.kill(&command_id, 0).await?))
+    // Where its storage gives no shell, no process is known there.
+    let shell = shell.ok_or_else(|| StorageError::UnknownProcess(process_id.clone()))?;
+    Ok(Json(shell.kill(&process_id, 0).await?))
 }
 
 async fn update_workspace(

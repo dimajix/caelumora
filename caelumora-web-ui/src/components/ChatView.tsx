@@ -243,8 +243,8 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
   const [fetchedWorkspace, setFetchedWorkspace] = useState<{id: string; workspace: WorkspaceResponse | null} | null>(null);
   // `undefined` while it is fetched, `null` where there is none to use.
   const workspace = !workspaceId ? null : fetchedWorkspace?.id === workspaceId ? fetchedWorkspace.workspace : undefined;
-  // The commands the user ended here (issue 294), until a result shows them ended.
-  const [killedCommands, setKilledCommands] = useState<{channelId: string; ids: ReadonlySet<string>} | null>(null);
+  // The processes the user ended here (issue 294), until a result shows them ended.
+  const [killedProcesses, setKilledProcesses] = useState<{channelId: string; ids: ReadonlySet<string>} | null>(null);
   // The channel's artifacts as this user reaches them: what a call published is downloaded from
   // them (issue 271).
   const channelArtifacts = useMemo(() => api.channelArtifacts(sessionId, channelId), [sessionId, channelId]);
@@ -884,20 +884,19 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
 
 
   /**
-   * Ends the command `commandId` a call handed back as running, with what it
-   * started (issue 294): offered to who may change the workspace's files.
-   * The agent learns it the next time it follows the command. One the
-   * workspace no longer knows is not offered again either.
+   * Ends the process `processId` a call handed back as running, with what it started (issue 294):
+   * offered to who may change the workspace's files. The agent learns it the next time it follows
+   * the process. One the workspace no longer knows is not offered again either.
    */
-  const killCommand = async (commandId: string) => {
-    const done = () => setKilledCommands(prev => ({channelId, ids: new Set([...(prev?.channelId === channelId ? prev.ids : []), commandId])}));
+  const killProcess = async (processId: string) => {
+    const done = () => setKilledProcesses(prev => ({channelId, ids: new Set([...(prev?.channelId === channelId ? prev.ids : []), processId])}));
     try {
-      await api.killCommand(sessionId, channelId, commandId);
+      await api.killProcess(sessionId, channelId, processId);
       done();
       setWorkspaceVersion(v => v + 1);
     } catch (error) {
-      if (error instanceof ApiRequestError && error.code === 'command_not_found') done();
-      reportError('Failed to end the command', error);
+      if (error instanceof ApiRequestError && error.code === 'process_not_found') done();
+      reportError('Failed to end the process', error);
     }
   };
 
@@ -908,9 +907,9 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
     filesVersion: workspaceVersion,
     artifacts: channelArtifacts,
     onSelectPage,
-    onKillCommand: workspace?.can_write ? (commandId) => void killCommand(commandId) : undefined,
-    // The commands the user ended here; a conversation adds those its results show ended.
-    endedCommands: killedCommands?.channelId === channelId ? killedCommands.ids : undefined,
+    onKillProcess: workspace?.can_write ? (processId) => void killProcess(processId) : undefined,
+    // The processes the user ended here; a conversation adds those its results show ended.
+    endedProcesses: killedProcesses?.channelId === channelId ? killedProcesses.ids : undefined,
   };
 
   /**

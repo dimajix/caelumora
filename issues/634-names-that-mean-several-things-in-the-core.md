@@ -152,3 +152,8 @@ Taken with the maintainer on 2026-11-29, after the table was checked against the
   `#commands` is `#processes` -, and "the process" where it meant Caelumora's own is "Caelumora".
   The REST route and the web UI are 5c's, the error a model is told and the descriptions of the
   shell's tools 5d's.
+- **2026-11-30** — Step 5c: the REST route that ends a process is
+  `POST …/channels/{cid}/processes/{process_id}/kill` (`kill_process`), its error
+  `404 process_not_found`; the web UI calls it so (`api.killProcess`) and names what it shows of a
+  process after it - `ProcessState`, `processState`, `endedProcesses`, `onKillProcess` -, its card
+  saying "Follows process" and "End this process".

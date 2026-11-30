@@ -176,12 +176,10 @@ async fn main() -> Result<()> {
 /// shut down and the streams ended (issue 297).
 const CONNECTIONS_CLOSE: Duration = Duration::from_secs(1);
 
-/// Waits for SIGINT or SIGTERM, then shuts down in order (issue 297): the
-/// sessions are stopped, their actors keeping what they are in the middle
-/// of, and the `local` shell's commands ended, within `SHUTDOWN_BOUND` -
-/// meanwhile requests are still answered, but one that reaches a session, a
-/// procedure, refused; then `shutdown` ends every stream, and the server takes
-/// no new request.
+/// Waits for SIGINT or SIGTERM, then shuts down in order (issue 297): the sessions are stopped,
+/// their actors keeping what they are in the middle of, and the `local` shell's processes ended,
+/// within `SHUTDOWN_BOUND` - meanwhile requests are still answered, but one that reaches a session,
+/// a procedure, refused; then `shutdown` ends every stream, and the server takes no new request.
 async fn shutdown_on_signal(procedures: Arc<ProcedureExecutor>, shutdown: CancellationToken) {
     signalled().await;
     tracing::info!("Caelumora is shutting down");

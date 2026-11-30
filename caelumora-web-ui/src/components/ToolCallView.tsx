@@ -11,7 +11,7 @@ import {BookOpen, CheckCircle2, Download, EyeOff, Globe, ImageIcon, Package, Pap
 import type {ApprovalDecision, ArtifactResponse, Question, ToolCall, ToolPresentation, ToolResult, ToolResultStatus, ToolVisibility} from '../types';
 import {api, type WorkspaceFiles} from '../api';
 import {ApiRequestError} from '../errors';
-import {commandState, formatArguments, formatSize, formatTimestamp, ownerOnly, presentationOf, type CommandState} from '../messages';
+import {processState, formatArguments, formatSize, formatTimestamp, ownerOnly, presentationOf, type ProcessState} from '../messages';
 import {AnswersRecord, ChoiceRows, QuestionHeading} from './QuestionView';
 import {MarkdownMessage} from './MarkdownMessage';
 import {AttachmentList} from './AttachmentList';
@@ -119,26 +119,26 @@ function argumentsObject(args: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
 
-/** The words that tell where `command` stands, as its result says. */
-function commandStatusLabel(command: CommandState): string {
-  switch (command.status) {
-    case 'running': return `Still running as ${command.id}`;
+/** The words that tell where `process` stands, as its result says. */
+function processStatusLabel(process: ProcessState): string {
+  switch (process.status) {
+    case 'running': return `Still running as ${process.id}`;
     case 'killed': return 'Killed';
     case 'failed': return 'Failed';
-    default: return command.exit_code === undefined ? 'Completed' : `Exit code ${command.exit_code}`;
+    default: return process.exit_code === undefined ? 'Completed' : `Exit code ${process.exit_code}`;
   }
 }
 
 /**
  * A shell command (issue 251): the command as a line of code, what it printed as a terminal shows
- * it, and where it stands. A call that follows or ends a command started before names it by its id.
+ * it, and where it stands. A call that follows or ends a process started before names it by its id.
  */
 const ShellToolCallContent: React.FC<ToolCallContentProps> = ({call, result}) => {
-  const {onKillCommand, endedCommands} = useShownChannel();
+  const {onKillProcess, endedProcesses} = useShownChannel();
   const args = argumentsObject(call.arguments);
   const command = typeof args?.command === 'string' ? args.command : null;
   const followed = typeof args?.id === 'string' ? args.id : null;
-  const answered = result && commandState(result);
+  const answered = result && processState(result);
   const failed = answered && (answered.status === 'failed' || (answered.exit_code ?? 0) !== 0);
   return (
     <>
@@ -148,7 +148,7 @@ const ShellToolCallContent: React.FC<ToolCallContentProps> = ({call, result}) =>
         <pre className="text-[11px] font-mono whitespace-pre-wrap break-all"><span className="select-none opacity-50">$ </span>{command}</pre>
       ) : followed !== null ? (
         <div className="text-[11px] opacity-70">
-          {call.function_name === 'kill_command' ? 'Ends' : 'Follows'} command <code className="font-mono">{followed}</code>
+          {call.function_name === 'kill_command' ? 'Ends' : 'Follows'} process <code className="font-mono">{followed}</code>
         </div>
       ) : (
         <code className="text-[11px] font-mono break-all">{formatArguments(call.arguments)}</code>
@@ -164,14 +164,14 @@ const ShellToolCallContent: React.FC<ToolCallContentProps> = ({call, result}) =>
             </pre>
           )}
           <div className="mt-1 flex items-center gap-1 text-[11px]">
-            <span className={failed ? 'text-amber-600 dark:text-amber-400' : 'opacity-60'}>{commandStatusLabel(answered)}</span>
-            {answered.status === 'running' && onKillCommand && !endedCommands?.has(answered.id) && (
+            <span className={failed ? 'text-amber-600 dark:text-amber-400' : 'opacity-60'}>{processStatusLabel(answered)}</span>
+            {answered.status === 'running' && onKillProcess && !endedProcesses?.has(answered.id) && (
               <button
                 type="button"
-                onClick={() => onKillCommand(answered.id)}
+                onClick={() => onKillProcess(answered.id)}
                 className="p-0.5 rounded-sm text-gray-400 hover:text-red-600 dark:hover:text-red-400 transition-colors"
-                title="End this command and what it started"
-                aria-label="End this command"
+                title="End this process and what it started"
+                aria-label="End this process"
               >
                 <Square size={10} fill="currentColor" />
               </button>

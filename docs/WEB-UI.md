@@ -78,7 +78,7 @@ What a subtree shares and reads deep below is a React context, provided once at 
 where it is used, not a prop each component on the way takes only to hand it on; what is a
 component's own - its message, its call - stays a prop. `ShownChannel` is such a context: what a
 message and its cards need of the channel - its attachments, the workspace's files, the artifacts,
-the commands ended, what each turn carries, opening a page and ending a command. The chat provides
+the processes ended, what each turn carries, opening a page and ending a process. The chat provides
 all of it; the context and history panels, a record, provide the attachments alone. The chat
 provides a second, `ChatChannel`: who takes part and what the user may do there - ask for
 another answer, change or take back a message, stop an answer -, which a conversation's list and
@@ -475,7 +475,7 @@ A channel that does not run, its components unreadable, says so and why above th
     pane the turns in that thread alone - also where the user may not write there, as in a
     sub-agent's -; the stop icon on an answer under
     way ends that agent's turn alone; a tool call that runs has a stop icon that interrupts that
-    call alone, and the agent goes on. A command a call handed back as still running can be ended by
+    call alone, and the agent goes on. A process a call handed back as still running can be ended by
     whoever may change the workspace's files.
 *   **Input.** A line starting with `/` is sent as a command, `//` as a literal slash. Typing `@`
     completes the participants' handles, `/` the commands the user may see - the channel's, and the
@@ -542,7 +542,7 @@ for by such a rule says so on its card.
 The channel panel's "Files" shows the session's workspace as the channel names it - where the
 channel uses it and the user may read it - and its files, by the workspace; or that no workspace is
 used here, without why. The files are loaded again when a tool call of the channel ended, when the
-user ended a command, and when the channel's switch to use the workspace changes.
+user ended a process, and when the channel's switch to use the workspace changes.
 
 ### The channel's attachments
 
