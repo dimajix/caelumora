@@ -160,8 +160,8 @@ impl SessionError {
 }
 
 /// What a building block of a session, which answers `anyhow`, failed with, as a procedure of the
-/// session answers it (issue 593): the session's own error or the store's as they are, anything
-/// else as `Failed`.
+/// session answers it (issue 593): the session's own error as it is, the store's as the session's
+/// error makes it (`From<StoreError>`), anything else as `Failed`.
 impl From<anyhow::Error> for SessionError {
     fn from(error: anyhow::Error) -> Self {
         let error = match error.downcast::<SessionError>() {
@@ -169,7 +169,7 @@ impl From<anyhow::Error> for SessionError {
             Err(error) => error,
         };
         match error.downcast::<StoreError>() {
-            Ok(store) => SessionError::Store(store),
+            Ok(store) => store.into(),
             Err(error) => SessionError::Failed(error),
         }
     }
@@ -604,6 +604,7 @@ fn renamed(global_event: &GlobalEvent) -> Option<(ActorId, Name)> {
 
 #[cfg(test)]
 mod tests {
+    use super::SessionError;
     use crate::kernel::Kernel;
     use crate::session::testing::*;
     use crate::view::Viewer;
@@ -616,8 +617,8 @@ mod tests {
     use caelumora_domain::security::SecurityAttributes;
     use caelumora_domain::security::{Grant, Subject};
     use caelumora_domain::session::testing::make_session;
-    use caelumora_domain::session::Session;
-    use caelumora_domain::store::StoreError;
+    use caelumora_domain::session::{Session, SessionId};
+    use caelumora_domain::store::{StoreError, Stored};
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::{User, UserUpdateEvent};
     use caelumora_security::SecurityContext;
@@ -801,5 +802,21 @@ mod tests {
             "shown to everyone who takes part"
         );
         kernel.stop_session(&SecurityContext::system(), session.id()).await.unwrap();
+    }
+
+    /// A store's error carried through `anyhow` is made the session's as a plain `?` makes it: a
+    /// session's `NotFound` the session's own, another kind's the store's.
+    #[test]
+    fn a_store_error_carried_through_anyhow_is_made_the_sessions() {
+        let id = SessionId::new();
+        let gone = StoreError::NotFound { entity: Session::KIND.name(), id: id.to_string() };
+        let made = SessionError::from(anyhow::Error::new(gone));
+        assert!(matches!(made, SessionError::NotFound(found) if found == id), "{made:?}");
+        let other = StoreError::NotFound { entity: "personality", id: "p1".to_string() };
+        let made = SessionError::from(anyhow::Error::new(other));
+        assert!(
+            matches!(made, SessionError::Store(StoreError::NotFound { entity: "personality", .. })),
+            "{made:?}"
+        );
     }
 }

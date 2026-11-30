@@ -19,7 +19,6 @@ use axum::Router;
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::project::ProjectId;
 use caelumora_domain::session::SessionId;
-use caelumora_domain::store::StoreError;
 use caelumora_rest_api::access::AccessEntry;
 use caelumora_rest_api::deleted::{DeletedResponse, ListOptions};
 use caelumora_rest_api::scope::ItemDescriptionRequest;
@@ -66,9 +65,7 @@ impl From<ArtifactError> for ApiError {
     fn from(error: ArtifactError) -> Self {
         let detail = error.to_string();
         match error {
-            ArtifactError::NotFound(_) | ArtifactError::Store(StoreError::NotFound { .. }) => {
-                Self::not_found("artifact_not_found", detail)
-            }
+            ArtifactError::NotFound(_) => Self::not_found("artifact_not_found", detail),
             ArtifactError::VersionNotFound { .. } => Self::not_found("version_not_found", detail),
             ArtifactError::NotConfigured => Self::bad_request("artifacts_not_configured", detail),
             ArtifactError::StorageNotCleared(_) => Self::bad_request("storage_not_cleared", detail),

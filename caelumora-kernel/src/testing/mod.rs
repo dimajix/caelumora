@@ -800,7 +800,10 @@ pub fn quiet() -> ComponentConfig {
 /// also what is answered for what the caller may not see or reach.
 pub fn not_found(error: &Error) -> bool {
     matches!(error.downcast_ref::<StoreError>(), Some(StoreError::NotFound { .. }))
-        || matches!(error.downcast_ref::<WorkspaceError>(), Some(WorkspaceError::NotFound(_)))
+        || matches!(
+            error.downcast_ref::<WorkspaceError>(),
+            Some(WorkspaceError::NotFound(_) | WorkspaceError::Store(StoreError::NotFound { .. }))
+        )
         || matches!(
             error.downcast_ref::<AgentError>(),
             Some(AgentError::NotFound(_) | AgentError::Store(StoreError::NotFound { .. }))
@@ -813,7 +816,10 @@ pub fn not_found(error: &Error) -> bool {
                     | SessionError::Store(StoreError::NotFound { .. })
             )
         )
-        || matches!(error.downcast_ref::<ProjectError>(), Some(ProjectError::NotFound(_)))
+        || matches!(
+            error.downcast_ref::<ProjectError>(),
+            Some(ProjectError::NotFound(_) | ProjectError::Store(StoreError::NotFound { .. }))
+        )
 }
 
 /// A refusal, with what was refused (issue 323).
