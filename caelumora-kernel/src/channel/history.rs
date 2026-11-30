@@ -3,7 +3,7 @@
 //! from its end only as far back as is needed; whose attendance is still open is what a channel
 //! reconciles as it is built.
 
-use super::{ActorChange, ChannelLoop};
+use super::{ChannelLoop, ChannelLoopChange};
 use arc_swap::ArcSwap;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::chain::Position;
@@ -92,9 +92,9 @@ impl ChannelLoop {
 
     /// The position from which on a participant granted `access` now sees the history (`start_of`,
     /// issue 417): fixed as it joins, so that what it is given does not move with what is said
-    /// after. `None` - what is said from its start on, as a founder (`ActorChange::Start`) - where
-    /// the view begins at the join (`HistoryStart::Join`), and where the message it begins at is
-    /// gone meanwhile, so that nothing is seen rather than more than was granted.
+    /// after. `None` - what is said from its start on, as a founder (`ChannelLoopChange::Start`) -
+    /// where the view begins at the join (`HistoryStart::Join`), and where the message it begins at
+    /// is gone meanwhile, so that nothing is seen rather than more than was granted.
     ///
     /// # Errors
     /// If the store cannot be read.
@@ -146,12 +146,12 @@ impl ChannelLoop {
     /// Brings the channel's history in line with its document as it is built (reconciling, issue
     /// 590): whoever the document keeps as a former participant with a range of attendance still
     /// open in its history - let go while the channel did not run, in its stored document - is
-    /// handed to `run` as leaving (`ActorChange::Leave`), in the kernel's name, in the threads of
-    /// those ranges, ahead of every actor it starts: `run` announces it before anything else, as
-    /// though it had happened while the channel ran. Who let them go and when, the document keeps
-    /// (`FormerParticipant::left`). Where the history was recorded on after they were let go - an
-    /// actor removed whose task had not ended as its session stopped - their attendance ends only
-    /// here.
+    /// handed to `run` as leaving (`ChannelLoopChange::Leave`), in the kernel's name, in the
+    /// threads of those ranges, ahead of every actor it starts: `run` announces it before anything
+    /// else, as though it had happened while the channel ran. Who let them go and when, the
+    /// document keeps (`FormerParticipant::left`). Where the history was recorded on after they
+    /// were let go - an actor removed whose task had not ended as its session stopped - their
+    /// attendance ends only here.
     pub(super) async fn reconcile(&self, attending: &HashMap<ActorId, BTreeSet<ThreadId>>) {
         for former in &self.channel().former {
             let participant = former.participant.actor_id();
@@ -160,7 +160,7 @@ impl ChannelLoop {
             info!("{} left channel {} while it did not run: recorded now", participant, self.id);
             let system = SecurityContext::system();
             let threads = Arc::new(ArcSwap::from_pointee(threads.clone()));
-            let leave = ActorChange::Leave(participant, name, system, threads);
+            let leave = ChannelLoopChange::Leave(participant, name, system, threads);
             let _ = self.request(leave);
         }
     }

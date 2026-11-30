@@ -181,3 +181,6 @@ Taken with the maintainer on 2026-11-29, after the table was checked against the
   actor for good because it left the channel, is `Actor::end`, and the agents' `RunControl::leave`
   `end` beside `stop`. What names the reason - the channel's `Ending::Leave`, the run control's
   `Interrupt::Leave` and its flag `left` - keeps its name, as do the acts of leaving a channel.
+- **2026-11-30** — Step 9b: the changes handed to a channel's run loop - its actors, its threads,
+  a delegation - are `ChannelLoopChange`, no longer `ActorChange`; `Request`, `request` and
+  `Answer` keep their names.

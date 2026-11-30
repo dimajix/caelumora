@@ -2,7 +2,9 @@
 //! appending to the history what they send.
 
 use super::inbox::{Behind, Inbox, InboxReceiver, CAPACITY};
-use super::{joined_in, stopped, ActorChange, ChannelActor, ChannelLoop, Request, ThreadChange};
+use super::{
+    joined_in, stopped, ChannelActor, ChannelLoop, ChannelLoopChange, Request, ThreadChange,
+};
 use crate::actor::ChannelAnswering;
 use crate::moderator::Routing;
 use crate::transport::{InMemoryEventSender, OriginEventSender};
@@ -35,11 +37,10 @@ use tracing::{debug, error, info, trace, warn, Instrument};
 /// sends one more waits until it takes them (issue 626).
 const INPUT_CAPACITY: usize = 100;
 
-/// The task of a running actor and its inbox. Owned by `run`, which keeps
-/// them apart from `ChannelLoop::actors`: that table says who takes part and
-/// is read from anywhere; this one is `run`'s, whose `JoinSet` owns the
-/// tasks - so that they end with the channel's own task - and which starts and
-/// stops them as `ActorChange`s tell it (issue 91).
+/// The task of a running actor and its inbox. Owned by `run`, which keeps them apart from
+/// `ChannelLoop::actors`: that table says who takes part and is read from anywhere; this one is
+/// `run`'s, whose `JoinSet` owns the tasks - so that they end with the channel's own task - and
+/// which starts and stops them as `ChannelLoopChange`s tell it (issue 91).
 pub(super) struct RunningActor {
     id: ActorId,
     abort_handle: AbortHandle,
@@ -52,14 +53,14 @@ pub(super) struct RunningActor {
     /// in, its farewell - and `run` announces the removal once the task has ended.
     leaving: Option<Leaving>,
     /// Whom `run` answers once its task has ended, with every other actor it was asked to wait for
-    /// with it (`ActorChange::End`): each answered as the last of them has ended.
+    /// with it (`ChannelLoopChange::End`): each answered as the last of them has ended.
     ended: Vec<Arc<Ended>>,
 }
 
-/// Whom `run` answers once every actor it was asked to wait for (`ActorChange::End`) has ended:
-/// held by each of them while its task runs - what it sends until then is routed first -, and
-/// answered as the last task ends, by itself or aborted after `STOP_GRACE` (`let_go`); at once if
-/// none runs. Never answered if `run` ends first, as no change under way then is.
+/// Whom `run` answers once every actor it was asked to wait for (`ChannelLoopChange::End`) has
+/// ended: held by each of them while its task runs - what it sends until then is routed first -,
+/// and answered as the last task ends, by itself or aborted after `STOP_GRACE` (`let_go`); at once
+/// if none runs. Never answered if `run` ends first, as no change under way then is.
 struct Ended(oneshot::Sender<()>);
 
 impl Ended {
@@ -213,7 +214,7 @@ impl ChannelLoop {
     ) {
         let Request { change, carried_out } = request;
         match change {
-            ActorChange::Start(started, from, joined) => {
+            ChannelLoopChange::Start(started, from, joined) => {
                 // Removed again before `run` got to start it: never started,
                 // so that it cannot run next to whoever joins under its id
                 // after it (issue 171).
@@ -275,7 +276,7 @@ impl ChannelLoop {
                 }
                 let _ = carried_out.send(());
             }
-            ActorChange::Leave(id, name, remover, threads) => {
+            ChannelLoopChange::Leave(id, name, remover, threads) => {
                 // Nothing is delivered to it from here on (issue 417), in every thread its actor
                 // takes part in now: one may have drawn it in while it was let go (issue 602).
                 let until = self.state.lock().await.history.end();
@@ -284,19 +285,19 @@ impl ChannelLoop {
                 let leaving = Leaving { remover, name, until, threads, carried_out };
                 self.take_leave(id, leaving, running).await;
             }
-            ActorChange::Thread(id, name, thread, change, by) => {
+            ChannelLoopChange::Thread(id, name, thread, change, by) => {
                 if self.change_thread(id, name, thread, change, by, running).await {
                     let _ = carried_out.send(());
                 }
             }
-            ActorChange::DrawIn(thread, drawn, by) => {
+            ChannelLoopChange::DrawIn(thread, drawn, by) => {
                 self.draw_in(thread, drawn, &by, running).await;
                 let _ = carried_out.send(());
             }
-            ActorChange::End => self.wait_for_end(carried_out, running),
+            ChannelLoopChange::End => self.wait_for_end(carried_out, running),
             // A thread opened or closed (issue 557) is of the whole channel: announced in its
             // line, and recorded among the threads open with its entry, which stores them.
-            ActorChange::Open(thread, opening, by) => {
+            ChannelLoopChange::Open(thread, opening, by) => {
                 let origin = opening.origin;
                 let state = ThreadState { opening: Some(opening), closed: false, delegation: None };
                 self.state.lock().await.threads.insert(thread, state);
@@ -307,7 +308,7 @@ impl ChannelLoop {
             // Its delegate goes as it is closed (issue 557): it has nothing more to give, and what
             // was open is dropped. Answered either way; left open while someone takes part, whom
             // it drew in since closing it was asked (issue 602).
-            ActorChange::Close(thread, by) => {
+            ChannelLoopChange::Close(thread, by) => {
                 if !self.runs_anyone_in(thread, &[]) {
                     self.let_delegate_go(thread, running).await;
                     self.close(thread, by, running).await;
@@ -315,7 +316,7 @@ impl ChannelLoop {
                 let _ = carried_out.send(());
             }
             // Answered only if the brief was taken (issue 598): the delegating caller asks why not.
-            ActorChange::Delegate(thread, delegation, by) => {
+            ChannelLoopChange::Delegate(thread, delegation, by) => {
                 if self.hand_to_delegate(thread, delegation, by, running).await {
                     let _ = carried_out.send(());
                 }
@@ -323,13 +324,13 @@ impl ChannelLoop {
         }
     }
 
-    /// Has `id` leave as `leaving` says (`ActorChange::Leave`). Dropping its inbox closes it; told
-    /// to end (`Actor::end`), the actor ends its task itself once its state is stored consistent.
-    /// Only if it does not - a tool that hangs - is it aborted. It keeps running until then: what
-    /// it sends is taken (`handle_actor_event`), and the removal is announced once its task has
-    /// ended (issue 262). The moderators of the threads it leaves ask it no more, also of one it
-    /// was drawn into while it was let go (issue 602). An actor never started has nothing to say:
-    /// announced at once.
+    /// Has `id` leave as `leaving` says (`ChannelLoopChange::Leave`). Dropping its inbox closes it;
+    /// told to end (`Actor::end`), the actor ends its task itself once its state is stored
+    /// consistent. Only if it does not - a tool that hangs - is it aborted. It keeps running until
+    /// then: what it sends is taken (`handle_actor_event`), and the removal is announced once its
+    /// task has ended (issue 262). The moderators of the threads it leaves ask it no more, also of
+    /// one it was drawn into while it was let go (issue 602). An actor never started has nothing to
+    /// say: announced at once.
     async fn take_leave(
         &self,
         id: ActorId,
@@ -428,7 +429,7 @@ impl ChannelLoop {
         }
     }
 
-    /// Waits for every actor that runs to end (`ActorChange::End`), told by whoever asked
+    /// Waits for every actor that runs to end (`ChannelLoopChange::End`), told by whoever asked
     /// (`ChannelLoop::end_actors`): each ends its task itself once its state is stored consistent,
     /// and only one that does not, as a tool that hangs, is aborted after `STOP_GRACE`. Until then
     /// what it sends is taken and routed (`handle_actor_event`), before its task's end is seen:
@@ -1587,7 +1588,7 @@ mod tests {
     use crate::actor::Shown;
     use crate::channel::tests::*;
     use crate::channel::{
-        require_opening, ActorChange, ChannelError, Ending, ResolvedParticipant, ThreadSpec,
+        require_opening, ChannelError, ChannelLoopChange, Ending, ResolvedParticipant, ThreadSpec,
     };
     use crate::moderator::broadcast_policy::BroadcastPolicy;
     use crate::moderator::{Moderator, Notice, ResponderPolicy, Routing};
@@ -2986,7 +2987,7 @@ mod tests {
         let hers = ActorId::User(alice.id);
         assert!(running.contains_key(&hers), "her actor runs");
 
-        let ended = tokio::spawn(channel.request(ActorChange::End).carried_out());
+        let ended = tokio::spawn(channel.request(ChannelLoopChange::End).carried_out());
         carry_out_requests(&channel, &mut running, &event_tx, &mut join_set).await;
         time::sleep(Duration::from_millis(20)).await;
         assert!(!ended.is_finished(), "not while it runs");
@@ -2999,7 +3000,7 @@ mod tests {
         channel.task_ended(actor, &running).await;
         assert!(ended.await.unwrap(), "once it has");
 
-        let ended = tokio::spawn(channel.request(ActorChange::End).carried_out());
+        let ended = tokio::spawn(channel.request(ChannelLoopChange::End).carried_out());
         carry_out_requests(&channel, &mut running, &event_tx, &mut join_set).await;
         assert!(ended.await.unwrap(), "at once where none runs");
     }
@@ -3084,13 +3085,13 @@ mod tests {
         let line = ThreadId::line(channel.id);
         let gone = ActorId::Agent(AgentId::new());
         let in_line = Arc::new(ArcSwap::from_pointee(BTreeSet::from([line])));
-        let leave = ActorChange::Leave(gone, "gone".to_string(), system.clone(), in_line);
+        let leave = ChannelLoopChange::Leave(gone, "gone".to_string(), system.clone(), in_line);
         let left = channel.request(leave);
         let origin = ThreadOrigin { thread: line, message: MessageId::new() };
         let thread = ThreadId::new();
         let opening =
             Opening { origin, by: system.caller_id, circle: Circle::Closed, owned: Vec::new() };
-        let opened = channel.request(ActorChange::Open(thread, opening, system.clone()));
+        let opened = channel.request(ChannelLoopChange::Open(thread, opening, system.clone()));
         let briefs = VecDeque::new();
         let delegation = Delegation {
             giver: gone,
@@ -3099,7 +3100,7 @@ mod tests {
             briefs,
             word: Word::NotDue,
         };
-        let delegating = ActorChange::Delegate(thread, delegation, system.clone());
+        let delegating = ChannelLoopChange::Delegate(thread, delegation, system.clone());
         let delegated = channel.request(delegating);
         let mut running = HashMap::new();
         carry_out_requests(&channel, &mut running, &event_tx, &mut join_set).await;
@@ -3110,7 +3111,7 @@ mod tests {
             "a brief dropped for a thread the channel holds not: answered at once as not taken"
         );
 
-        let close = channel.request(ActorChange::Close(thread, system.clone()));
+        let close = channel.request(ChannelLoopChange::Close(thread, system.clone()));
         carry_out_requests(&channel, &mut running, &event_tx, &mut join_set).await;
         assert!(close.carried_out().await, "a closing, announced");
     }
@@ -3130,7 +3131,8 @@ mod tests {
         channel.open_thread(&system, thread, &ThreadSpec::new(origin)).await.expect("opened");
         let gone = ActorId::Agent(AgentId::new());
         let both = Arc::new(ArcSwap::from_pointee(BTreeSet::from([line, thread])));
-        let left = channel.request(ActorChange::Leave(gone, "gone".to_string(), system, both));
+        let left =
+            channel.request(ChannelLoopChange::Leave(gone, "gone".to_string(), system, both));
         carry_out_requests(&channel, &mut HashMap::new(), &event_tx, &mut join_set).await;
         assert!(left.carried_out().await, "announced");
 
@@ -3206,7 +3208,7 @@ mod tests {
 
         let line = ThreadId::line(channel.id);
         let gone = ActorId::Agent(AgentId::new());
-        let late = channel.request(ActorChange::Leave(
+        let late = channel.request(ChannelLoopChange::Leave(
             gone,
             "gone".to_string(),
             SecurityContext::system(),
@@ -3234,7 +3236,12 @@ mod tests {
 
         let threads = Arc::new(ArcSwap::from_pointee(in_line.clone()));
         let leave = || {
-            ActorChange::Leave(helper, "helper".to_string(), system.clone(), Arc::clone(&threads))
+            ChannelLoopChange::Leave(
+                helper,
+                "helper".to_string(),
+                system.clone(),
+                Arc::clone(&threads),
+            )
         };
         let left = tokio::spawn(channel.request(leave()).carried_out());
         let again = tokio::spawn(channel.request(leave()).carried_out());
@@ -3298,7 +3305,7 @@ mod tests {
             leaving.carried_out.push(left);
         }
         let mut running = HashMap::from([(participant, old)]);
-        let change = ActorChange::Start(joined, Some(Position::START), Some(context.clone()));
+        let change = ChannelLoopChange::Start(joined, Some(Position::START), Some(context.clone()));
         let (carried_out, started) = oneshot::channel();
         channel
             .apply_change(Request { change, carried_out }, &mut running, &event_tx, &mut join_set)
