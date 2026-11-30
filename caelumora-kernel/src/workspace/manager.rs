@@ -2,7 +2,7 @@
 //! stored first, then announced -, each with its place in its storage, and reaching them for the
 //! kernel's other operations.
 
-use super::{require_classification, store_error, WorkspaceSpec};
+use super::{require_classification, WorkspaceSpec};
 use crate::backend::NamedBackends;
 use crate::event::EventBus;
 use crate::lifecycle::Lifecycle;
@@ -197,7 +197,7 @@ impl WorkspaceManager {
         ctx: &SecurityContext,
         id: WorkspaceId,
     ) -> WorkspaceResult<Workspace> {
-        let workspace = self.holders.restore(self, ctx, id).await.map_err(store_error(id))?;
+        let workspace = self.holders.restore(self, ctx, id).await?;
         info!(workspace = %id, by = %ctx.caller_id, "Workspace restored");
         Ok(workspace)
     }
@@ -239,7 +239,7 @@ impl WorkspaceManager {
     /// `NotFound` if there is none they may read or are cleared for, so
     /// that nothing can be probed; or whatever else the store reports.
     async fn reached(&self, ctx: &SecurityContext, id: WorkspaceId) -> WorkspaceResult<Workspace> {
-        self.workspaces.store().get(ctx, id).await.map_err(store_error(id))
+        self.workspaces.store().get(ctx, id).await.map_err(WorkspaceError::from)
     }
 
     /// Workspace `id` as `ctx` reaches it to attach it to a session (issue 253): reached as

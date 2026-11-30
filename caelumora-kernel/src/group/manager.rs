@@ -3,7 +3,7 @@
 //! project (issues 286, 348, 467).
 
 use super::keep_participants;
-use super::{store_error, GroupError, GroupResult, GroupSpec};
+use super::{GroupError, GroupResult, GroupSpec};
 use crate::event::EventBus;
 use crate::lifecycle::Lifecycle;
 use caelumora_domain::actor::ActorId;
@@ -121,7 +121,7 @@ impl GroupManager {
         members: Option<Vec<UserId>>,
     ) -> GroupResult<Group> {
         let (group, mut told) = loop {
-            let mut group = self.groups.store().get(ctx, id).await.map_err(store_error(id))?;
+            let mut group = self.groups.store().get(ctx, id).await?;
             if !group.is_team() {
                 return Err(GroupError::NotATeam(id));
             }
@@ -153,15 +153,7 @@ impl GroupManager {
                 group.members = actors;
             }
             group.updated_at = Utc::now();
-            if self
-                .groups
-                .store()
-                .update(ctx, &mut group)
-                .await
-                .written()
-                .map_err(store_error(id))?
-                .is_some()
-            {
+            if self.groups.store().update(ctx, &mut group).await.written()?.is_some() {
                 break (group, told);
             }
         };
@@ -206,12 +198,11 @@ impl GroupManager {
     /// it belongs to, or whatever else the store reports - `NameTaken`
     /// among it.
     pub async fn restore(&self, ctx: &SecurityContext, id: GroupId) -> GroupResult<Group> {
-        let Deleted { entity: deleted, .. } =
-            self.groups.store().get_deleted(ctx, id).await.map_err(store_error(id))?;
+        let Deleted { entity: deleted, .. } = self.groups.store().get_deleted(ctx, id).await?;
         if !deleted.is_team() {
             return Err(GroupError::NotATeam(id));
         }
-        let group = self.groups.restore(ctx, id).await.map_err(store_error(id))?;
+        let group = self.groups.restore(ctx, id).await?;
         info!(group = %id, by = %ctx.caller_id, "Group restored");
         Ok(group)
     }

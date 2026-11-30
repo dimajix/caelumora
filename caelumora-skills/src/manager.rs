@@ -18,7 +18,7 @@ use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::event::GlobalEvent;
 use caelumora_domain::removal::Removal;
 use caelumora_domain::scope::Scope;
-use caelumora_domain::store::{StoreError, StoreResultExt};
+use caelumora_domain::store::StoreResultExt;
 use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::value::text::Description;
 use caelumora_kernel::event::EventBus;
@@ -31,15 +31,6 @@ use chrono::Utc;
 use std::fmt;
 use std::sync::Arc;
 use tracing::info;
-
-/// `error` of the store about skill `id`: not found is one case with not
-/// readable.
-fn store_error(id: SkillId) -> impl FnOnce(StoreError) -> SkillError {
-    move |error| match error {
-        StoreError::NotFound { .. } => SkillError::NotFound(id),
-        error => SkillError::Store(error),
-    }
-}
 
 pub struct SkillManager {
     /// The lifecycle of skills: each made, deleted and restored by it, announced as each is (issue
@@ -207,7 +198,7 @@ impl SkillManager {
             self.require_flow(ctx, classification)?;
         }
         let (skill, had) = loop {
-            let mut skill = self.skills.store().get(ctx, id).await.map_err(store_error(id))?;
+            let mut skill = self.skills.store().get(ctx, id).await?;
             // Announced to who reaches it as it was, too: who no longer does
             // learns so (issue 312).
             let had = skill.classification.clone();
@@ -224,15 +215,7 @@ impl SkillManager {
                 }
             }
             skill.updated_at = Utc::now();
-            if self
-                .skills
-                .store()
-                .update(ctx, &mut skill)
-                .await
-                .written()
-                .map_err(store_error(id))?
-                .is_some()
-            {
+            if self.skills.store().update(ctx, &mut skill).await.written()?.is_some() {
                 break (skill, had);
             }
         };
@@ -269,7 +252,7 @@ impl SkillManager {
     /// purge is begun (issue 492), or if what holds its scope is gone, or
     /// whatever else the store reports - `NameTaken` among it.
     pub async fn restore(&self, ctx: &SecurityContext, id: SkillId) -> SkillResult<Skill> {
-        let skill = self.holders.restore(self, ctx, id).await.map_err(store_error(id))?;
+        let skill = self.holders.restore(self, ctx, id).await?;
         info!(skill = %id, by = %ctx.caller_id, "Skill restored");
         Ok(skill)
     }

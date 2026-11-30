@@ -14,7 +14,7 @@ use super::session::{
 use super::{all_or_nothing, Compensation, Deferred, Key, Locks, Procedure};
 use crate::error::is_forbidden;
 use crate::kernel::Kernel;
-use crate::project::{store_error, ProjectError, ProjectResult};
+use crate::project::{ProjectError, ProjectResult};
 use crate::scoped::ScopeNotEmpty;
 use crate::session::SessionError;
 use async_trait::async_trait;
@@ -166,7 +166,7 @@ impl Procedure for Restore {
         let projects = kernel.project_manager().lifecycle();
         // What went with it carries its mark (issue 469).
         let Deleted { entity: deleted, removal } =
-            projects.store().get_deleted(&context, id).await.map_err(store_error(id))?;
+            projects.store().get_deleted(&context, id).await?;
         // One whose purge is begun is the store's to refuse, as it would: refused before anything
         // else is asked or restored.
         if deleted.record().purging() {
@@ -195,7 +195,7 @@ impl Procedure for Restore {
                 Ok(groups.delete_participants(slice::from_ref(&holder), &removal).await?)
             });
         }
-        let project = projects.restore(&context, id).await.map_err(store_error(id))?;
+        let project = projects.restore(&context, id).await?;
         for session in with_it.items {
             let restored = all_or_nothing("restoring a session", async |log| {
                 restore_session(log, kernel, &context, session.id).await
@@ -317,7 +317,7 @@ impl Procedure for Lift {
         let store = kernel.project_manager().lifecycle().store();
         let project = match store.get(&SecurityContext::system(), self.id).await {
             Ok(project) => project,
-            Err(error) => return Ok(Err(store_error(self.id)(error))),
+            Err(error) => return Ok(Err(ProjectError::from(error))),
         };
         let Scope::SessionScope { session_id } = project.name.scope else {
             return Ok(Ok(None));
@@ -342,7 +342,7 @@ impl Procedure for Lift {
             log.keep(sessions.hold(session_id).map_err(ProjectError::Session)?);
         }
         let found = kernel.controller_manager().project_controller(id).await;
-        found.map_err(store_error(id))?.lift(&context, &name, scope).await
+        found?.lift(&context, &name, scope).await
     }
 }
 

@@ -14,7 +14,7 @@
 //! `ChannelLoop::follow_agent`), a channel that starts leaves it out, and
 //! the views show it as a former participant, removed as its mark says.
 
-use super::{store_error, AgentError, AgentResult, AgentSpec};
+use super::{AgentError, AgentResult, AgentSpec};
 use crate::behind::KeptBehind;
 use crate::event::EventBus;
 use crate::lifecycle::Lifecycle;
@@ -187,7 +187,7 @@ impl AgentManager {
     /// if they may but not restore it, `StoreError::NameTaken` if another
     /// agent took its name in its scope meanwhile (issue 250).
     pub async fn restore(&self, context: &SecurityContext, id: AgentId) -> AgentResult<Agent> {
-        let agent = self.holders.restore(self, context, id).await.map_err(store_error(id))?;
+        let agent = self.holders.restore(self, context, id).await?;
         info!(agent = %id, by = %context.caller_id, "Agent restored");
         Ok(agent)
     }

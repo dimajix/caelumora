@@ -68,3 +68,19 @@ seven methods again.
   registry in turn; what kind and id are is the document's (`type Document`), and a change is
   followed by default where it is an update of it. A personality, read anew whenever it is asked
   for, is read with its registry held (`LiveRegistry::read_anew`), as before.
+- **2026-11-30** — Step 1 committed. Steps 2 and 3 swapped with the maintainer: the generic retry
+  answers what the store fails with through `From<StoreError>`, which has to make a kind's
+  `NotFound` first. Step 3 implemented, not committed yet: `StoreError::not_found::<T>()` tells the
+  id of a kind's entity that is not there, and each kind's error - of agents, groups, projects,
+  workspaces, sessions, skills and artifacts - makes its `NotFound` of it in `From<StoreError>`,
+  in place of the seven copies of `store_error` and their 40 calls. That checks the kind: a
+  `NotFound` of another kind stays the store's, where `store_error` made any one the caller's own.
+  Where that mattered, the owner now says what it means - `ScopeHolders::restore` answers the
+  `NotFound` of what it restores when the holder of its scope went, not the holder's, as
+  CODING-GUIDELINES asks of a restoring.
+  After its review, a session's template is read the same way (`TemplateNotFound`), and the rule
+  stands in CODING-GUIDELINES, *A module's manager*. Left to the maintainer: `From<anyhow::Error>
+  for SessionError` makes a session's own `NotFound` carried through `anyhow` the store's, which
+  REST answers 500 where `?` now answers 404; and the REST mappings and the plugins' routes answer
+  a `NotFound` of another kind as their own kind's, `AgentError` as the store's, `SessionError` as
+  a server error.

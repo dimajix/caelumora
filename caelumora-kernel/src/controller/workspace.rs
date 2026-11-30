@@ -6,7 +6,7 @@ use crate::group::require_nameable;
 use crate::view::{channel_reading, ReadingBasis};
 use crate::workspace::reaper::scope_of;
 use crate::workspace::storage::WorkspaceStorage;
-use crate::workspace::{require_classification, require_write, store_error};
+use crate::workspace::{require_classification, require_write};
 use arc_swap::Guard;
 use async_trait::async_trait;
 use caelumora_api::error::StorageGone;
@@ -323,13 +323,13 @@ impl WorkspaceController {
         acl: Vec<AclEntry>,
     ) -> WorkspaceResult<()> {
         let mut writing = self.workspace.write().await;
-        let workspace = writing.reached(ctx).await.map_err(store_error(self.id()))?;
+        let workspace = writing.reached(ctx).await?;
         require_nameable(self.groups.as_ref(), ctx, &workspace.security_attributes.acl, &acl)
             .await?;
         writing
             .change_access(ctx, &WorkspaceUpdateEvent::AccessChanged, |list| *list = acl.clone())
             .await
-            .map_err(store_error(self.id()))
+            .map_err(WorkspaceError::from)
     }
 
     /// Shares the workspace with `subject` as far as `grant` reaches, on
@@ -345,7 +345,7 @@ impl WorkspaceController {
         grant: Grant,
     ) -> WorkspaceResult<()> {
         let mut writing = self.workspace.write().await;
-        let workspace = writing.reached(ctx).await.map_err(store_error(self.id()))?;
+        let workspace = writing.reached(ctx).await?;
         let acl = &workspace.security_attributes.acl;
         if acl.iter().any(|entry| entry.subject == subject && entry.grant.covers(grant)) {
             return Ok(());
@@ -358,7 +358,7 @@ impl WorkspaceController {
                 list.push(entry);
             })
             .await
-            .map_err(store_error(self.id()))
+            .map_err(WorkspaceError::from)
     }
 
     /// The workspace as `ctx` reaches it, as stored now: read and cleared
@@ -368,7 +368,7 @@ impl WorkspaceController {
     /// `NotFound` if they do not reach it, or whatever else the store
     /// reports.
     async fn reached(&self, ctx: &SecurityContext) -> WorkspaceResult<Workspace> {
-        self.workspace.reached(ctx).await.map_err(store_error(self.id()))
+        self.workspace.reached(ctx).await.map_err(WorkspaceError::from)
     }
 
     /// The storage `workspace` - this one, as reached - lies in.
@@ -395,7 +395,7 @@ impl WorkspaceController {
         event: WorkspaceUpdateEvent,
     ) -> WorkspaceResult<()> {
         let mut writing = self.workspace.write().await;
-        let workspace = writing.reached(ctx).await.map_err(store_error(self.id()))?;
+        let workspace = writing.reached(ctx).await?;
         if let WorkspaceUpdateEvent::ClassificationChanged(classification) = &event {
             let storage = self.storage(&workspace)?;
             require_classification(
@@ -406,7 +406,7 @@ impl WorkspaceController {
                 classification,
             )?;
         }
-        let workspace = writing.apply(ctx, &event).await.map_err(store_error(self.id()))?;
+        let workspace = writing.apply(ctx, &event).await?;
         writing.announce_update(&event, &workspace);
         Ok(())
     }

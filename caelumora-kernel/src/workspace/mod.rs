@@ -40,20 +40,11 @@ pub use spec::WorkspaceSpec;
 
 use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
 use caelumora_domain::confidentiality::Classification;
-use caelumora_domain::store::{StoreError, Stored};
-use caelumora_domain::workspace::{Workspace, WorkspaceId};
+use caelumora_domain::store::Stored;
+use caelumora_domain::workspace::Workspace;
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityQuestions};
 use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext, WRITE};
 use storage::WorkspaceStorage;
-
-/// `error` of the store about workspace `id`: not found is one case with
-/// not readable.
-pub(crate) fn store_error(id: WorkspaceId) -> impl FnOnce(StoreError) -> WorkspaceError {
-    move |error| match error {
-        StoreError::NotFound { .. } => WorkspaceError::NotFound(id),
-        error => WorkspaceError::Store(error),
-    }
-}
 
 /// Whether `classification` may be given at all, and whether `storage`, configured as
 /// `storage_name`, may hold what is so classified - what is so classified flows into its

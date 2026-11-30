@@ -20,7 +20,7 @@ use crate::procedure::{ProcedureError, ProcedureExecutor};
 use crate::scoped::ScopeNotEmpty;
 use crate::view::{Viewer, Views};
 use crate::workspace::WorkspaceManager;
-use anyhow::{anyhow, Error, Result};
+use anyhow::{anyhow, Result};
 use arc_swap::ArcSwapOption;
 use caelumora_api::component::ComponentError;
 use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
@@ -122,7 +122,7 @@ pub enum SessionError {
     Procedure(#[from] ProcedureError),
     /// What a store reported.
     #[error(transparent)]
-    Store(#[from] StoreError),
+    Store(StoreError),
     /// What anything else a procedure of a session asked failed with - a template, a workspace,
     /// a channel -, judged further along its chain.
     #[error("{0}")]
@@ -131,6 +131,18 @@ pub enum SessionError {
     /// deleted, restored or purged here meanwhile.
     #[error("The session {0} runs in another process")]
     RunsElsewhere(SessionId),
+}
+
+/// What the store reports, as the session's error: that it is not there - or not the caller's to
+/// see - is its `NotFound`, what was asked for and not found (issue 323); any other error stays
+/// the store's.
+impl From<StoreError> for SessionError {
+    fn from(error: StoreError) -> Self {
+        match error.not_found::<Session>() {
+            Some(id) => Self::NotFound(id),
+            None => Self::Store(error),
+        }
+    }
 }
 
 impl SessionError {
@@ -256,16 +268,6 @@ pub struct SessionLoop {
     /// What the participants it takes in are followed by on `subscription` (issue 590), from
     /// wherever it takes them in.
     following: Following,
-}
-
-/// `error` of the store about session `id`: that there is none - or none
-/// the caller may see - is the session's own error, what the request named
-/// and did not find (issue 323).
-pub(crate) fn store_error(id: SessionId) -> impl FnOnce(StoreError) -> Error {
-    move |error| match error {
-        StoreError::NotFound { .. } => SessionError::NotFound(id).into(),
-        error => error.into(),
-    }
 }
 
 /// Asks whether `context` may attach the workspace `id` to the session `session_id` (issue 253):

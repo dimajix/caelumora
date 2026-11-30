@@ -89,14 +89,6 @@ fn versions_key_of(artifact: &Artifact) -> ArtifactResult<String> {
     Ok(versions_key(project, artifact.id))
 }
 
-/// `NotFound` for artifact `id` where the store found nothing.
-fn store_error(id: ArtifactId) -> impl FnOnce(StoreError) -> ArtifactError {
-    move |e| match e {
-        StoreError::NotFound { .. } => ArtifactError::NotFound(id),
-        e => ArtifactError::Store(e),
-    }
-}
-
 pub struct ArtifactManager {
     /// The lifecycle of artifacts: each deleted, restored and purged by it, announced as each is
     /// (issue 593); made by publishing, announced with the version it is made with.
@@ -449,8 +441,7 @@ impl ArtifactManager {
         versions: bool,
     ) -> ArtifactResult<Artifact> {
         let artifact = loop {
-            let mut artifact =
-                self.artifacts.store().get(ctx, id).await.map_err(store_error(id))?;
+            let mut artifact = self.artifacts.store().get(ctx, id).await?;
             require_nameable(self.groups.as_ref(), ctx, &artifact.security_attributes.acl, &acl)
                 .await?;
             if versions {
@@ -499,8 +490,7 @@ impl ArtifactManager {
     ) -> ArtifactResult<Artifact> {
         let description = Description::optional(description)?;
         let artifact = loop {
-            let mut artifact =
-                self.artifacts.store().get(ctx, id).await.map_err(store_error(id))?;
+            let mut artifact = self.artifacts.store().get(ctx, id).await?;
             artifact.description = description.clone();
             artifact.updated_at = Utc::now();
             if self.update(ctx, &mut artifact).await.written()?.is_some() {
@@ -544,7 +534,7 @@ impl ArtifactManager {
     /// purge is begun (issue 492), or if its project is gone, or whatever
     /// else the store reports - `NameTaken` among it.
     pub async fn restore(&self, ctx: &SecurityContext, id: ArtifactId) -> ArtifactResult<Artifact> {
-        let artifact = self.holders.restore(self, ctx, id).await.map_err(store_error(id))?;
+        let artifact = self.holders.restore(self, ctx, id).await?;
         info!(artifact = %id, by = %ctx.caller_id, "Artifact restored");
         Ok(artifact)
     }

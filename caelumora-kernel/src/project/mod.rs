@@ -17,7 +17,7 @@ pub use spec::ProjectSpec;
 use crate::procedure::ProcedureError;
 use crate::scoped::ScopeNotEmpty;
 use anyhow::Error;
-use caelumora_domain::project::ProjectId;
+use caelumora_domain::project::{Project, ProjectId};
 use caelumora_domain::store::StoreError;
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::ValueError;
@@ -43,7 +43,7 @@ pub enum ProjectError {
     #[error(transparent)]
     Invalid(#[from] ValueError),
     #[error(transparent)]
-    Store(#[from] StoreError),
+    Store(StoreError),
     /// What the executor of procedures failed with (issue 593).
     #[error(transparent)]
     Procedure(#[from] ProcedureError),
@@ -52,12 +52,16 @@ pub enum ProjectError {
     Session(#[source] Error),
 }
 
-pub type ProjectResult<T> = Result<T, ProjectError>;
-
-/// `error` of the store about project `id`: not found is one case with not readable.
-pub(crate) fn store_error(id: ProjectId) -> impl FnOnce(StoreError) -> ProjectError {
-    move |error| match error {
-        StoreError::NotFound { .. } => ProjectError::NotFound(id),
-        error => ProjectError::Store(error),
+/// What the store reports, as the project's error: that it is not there - or not the caller's to
+/// see - is its `NotFound`, what was asked for and not found (issue 323); any other error stays
+/// the store's.
+impl From<StoreError> for ProjectError {
+    fn from(error: StoreError) -> Self {
+        match error.not_found::<Project>() {
+            Some(id) => Self::NotFound(id),
+            None => Self::Store(error),
+        }
     }
 }
+
+pub type ProjectResult<T> = Result<T, ProjectError>;

@@ -9,7 +9,7 @@ mod spec;
 pub use manager::AgentManager;
 pub use spec::AgentSpec;
 
-use caelumora_domain::agent::AgentId;
+use caelumora_domain::agent::{Agent, AgentId};
 use caelumora_domain::store::StoreError;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::value::ValueError;
@@ -35,16 +35,19 @@ pub enum AgentError {
     #[error(transparent)]
     Invalid(#[from] ValueError),
     #[error(transparent)]
-    Store(#[from] StoreError),
+    Store(StoreError),
+}
+
+/// What the store reports, as the agent's error: that it is not there - or not the caller's to
+/// see - is its `NotFound`, what was asked for and not found (issue 323); any other error stays
+/// the store's.
+impl From<StoreError> for AgentError {
+    fn from(error: StoreError) -> Self {
+        match error.not_found::<Agent>() {
+            Some(id) => Self::NotFound(id),
+            None => Self::Store(error),
+        }
+    }
 }
 
 pub type AgentResult<T> = Result<T, AgentError>;
-
-/// `error` of the store about agent `id`: not found is one case with not
-/// readable.
-fn store_error(id: AgentId) -> impl FnOnce(StoreError) -> AgentError {
-    move |error| match error {
-        StoreError::NotFound { .. } => AgentError::NotFound(id),
-        error => AgentError::Store(error),
-    }
-}

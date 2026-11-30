@@ -14,11 +14,11 @@ use super::{all_or_nothing, Compensation, Deferred, Key, Locks, Procedure, Proce
 use crate::channel::Ending;
 use crate::group::GroupManager;
 use crate::kernel::Kernel;
-use crate::project;
+use crate::project::ProjectError;
 use crate::scoped::ScopeNotEmpty;
 use crate::session::{
-    require_attachable, require_classification, store_error, Found, SessionError, SessionLoop,
-    SessionManager, SessionSpec,
+    require_attachable, require_classification, Found, SessionError, SessionLoop, SessionManager,
+    SessionSpec,
 };
 use crate::template::{
     resolve_participants, resolve_workspace, take_in_participants, TemplateParticipants,
@@ -174,9 +174,11 @@ async fn make_from_template(
     let time_zone = TimeZone::optional(spec.time_zone.as_deref()).map_err(Error::from)?;
     let stores = kernel.entity_stores();
     let template =
-        stores.session_templates.get(context, template_id).await.map_err(|e| match e {
-            StoreError::NotFound { .. } => SessionError::TemplateNotFound(template_id),
-            e => SessionError::Store(e),
+        stores.session_templates.get(context, template_id).await.map_err(|e| match e
+            .not_found::<SessionTemplate>()
+        {
+            Some(id) => SessionError::TemplateNotFound(id),
+            None => SessionError::Store(e),
         })?;
     let attributes = Session::attributes_of(id, owner, &template.access);
     let creating = ActionType::create(Session::KIND, &attributes);
@@ -758,7 +760,7 @@ pub(crate) async fn restore(
         });
     }
     let restoring = sessions.session_lifecycle().restore(context, id);
-    let session = restoring.await.map_err(store_error(id))?;
+    let session = restoring.await?;
     {
         let (sessions, restored, again) = (Arc::clone(sessions), session.clone(), removal.clone());
         log.record("taking the session's mark away", async move {
@@ -800,8 +802,7 @@ async fn to_restore(
     let stores = kernel.entity_stores();
     let system = SecurityContext::system();
     // As `context`, so that whoever may not see it learns nothing more.
-    let Deleted { entity: deleted, removal } =
-        stores.sessions.get_deleted(context, id).await.map_err(store_error(id))?;
+    let Deleted { entity: deleted, removal } = stores.sessions.get_deleted(context, id).await?;
     // One whose purge is begun is the store's to refuse, as it would; refused before anything else
     // is asked, so that its own project, purged already, is not taken for a shared one deleted.
     if deleted.record().purging() {
@@ -1139,8 +1140,7 @@ async fn project_to_move_to(
     let stores = kernel.entity_stores();
     let target = match project {
         Some(id) => {
-            let target =
-                stores.projects.get(context, id).await.map_err(project::store_error(id))?;
+            let target = stores.projects.get(context, id).await.map_err(ProjectError::from)?;
             let theirs = Scope::SessionScope { session_id: session.id() };
             match target {
                 own if own.is_own() && own.name.scope != theirs => {
