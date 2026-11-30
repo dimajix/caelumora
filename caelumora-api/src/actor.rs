@@ -170,7 +170,7 @@ pub trait Actor: Any + Debug + Send + Sync {
     /// (issue 262). Otherwise as `stop`: the consequence of a checked act,
     /// synchronous, its task ended by itself or aborted after the grace,
     /// and no default.
-    fn leave(&self);
+    fn end(&self);
 }
 
 /// The context an actor speaks in when it answers: that of the request, continued in its name - for

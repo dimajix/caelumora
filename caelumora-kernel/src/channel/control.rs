@@ -191,8 +191,8 @@ impl ChannelLoop {
 
     /// Ends every actor of the channel as `ending` says: told at once, past what is queued, to stop
     /// (`Actor::stop`), for a channel that stops with its session (issue 377) - what they are in
-    /// the middle of is kept, to be resumed when the channel runs again -, or to leave for good
-    /// (`Actor::leave`), for a channel deleted by itself or with its session - nothing of it is
+    /// the middle of is kept, to be resumed when the channel runs again -, or to end for good
+    /// (`Actor::end`), for a channel deleted by itself or with its session - nothing of it is
     /// resumed, and whoever follows it through their actor is told it ended, whether or not its
     /// task ever ran (issue 104) -, as a participant let go is told (`drop_actor`). Then waits for
     /// `run` (`ActorChange::End`), which answers once their tasks have ended - what they sent until
@@ -203,7 +203,7 @@ impl ChannelLoop {
         for ChannelActor { actor, .. } in self.actors.load().values() {
             match ending {
                 Ending::Stop => actor.stop(),
-                Ending::Leave => actor.leave(),
+                Ending::Leave => actor.end(),
             }
         }
         let ended = self.request(ActorChange::End);

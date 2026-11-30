@@ -294,7 +294,7 @@ impl ExternalAgentActor {
         // was given (issue 135).
         let (answering, work) = self.body.work_for(request);
         let mut work = work.given_as(self.body.profile);
-        // A turn of its own, whose token `cancel`, `stop` and `leave` reach.
+        // A turn of its own, whose token `cancel`, `stop` and `end` reach.
         self.body.control.begin_turn(self.thread(), work.turn_id);
         let token = self.body.control.token();
         self.go_to(ActorState::Planning, output).await;
@@ -1400,10 +1400,10 @@ impl Actor for ExternalAgentActor {
         self.body.control.stop();
     }
 
-    fn leave(&self) {
+    fn end(&self) {
         info!("Stopping external agent {} {}: it left the channel", self.id(), self.name());
         // The answer under way ends too, and so does `run`.
-        self.body.control.leave();
+        self.body.control.end();
     }
 }
 

@@ -324,12 +324,12 @@ impl ChannelLoop {
     }
 
     /// Has `id` leave as `leaving` says (`ActorChange::Leave`). Dropping its inbox closes it; told
-    /// to leave (`Actor::leave`), the actor ends its task itself once its state is stored
-    /// consistent. Only if it does not - a tool that hangs - is it aborted. It keeps running until
-    /// then: what it sends is taken (`handle_actor_event`), and the removal is announced once its
-    /// task has ended (issue 262). The moderators of the threads it leaves ask it no more, also of
-    /// one it was drawn into while it was let go (issue 602). An actor never started has nothing to
-    /// say: announced at once.
+    /// to end (`Actor::end`), the actor ends its task itself once its state is stored consistent.
+    /// Only if it does not - a tool that hangs - is it aborted. It keeps running until then: what
+    /// it sends is taken (`handle_actor_event`), and the removal is announced once its task has
+    /// ended (issue 262). The moderators of the threads it leaves ask it no more, also of one it
+    /// was drawn into while it was let go (issue 602). An actor never started has nothing to say:
+    /// announced at once.
     async fn take_leave(
         &self,
         id: ActorId,
@@ -3398,7 +3398,7 @@ mod tests {
             ActorState::Idle
         }
         fn stop(&self) {}
-        fn leave(&self) {}
+        fn end(&self) {}
     }
 
     #[tokio::test]

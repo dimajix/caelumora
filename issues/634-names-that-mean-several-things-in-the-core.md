@@ -177,3 +177,7 @@ Taken with the maintainer on 2026-11-29, after the table was checked against the
   `ToolCallStatus`, is gone; `ToolExecutor::admit` answers the `ToolCallState` the call starts
   with - `Finished`, `WaitingApproval`, `WaitingUser` or `Ready` -, which the agent registers as
   it is. `security::Admission` is the one `Admission` left.
+- **2026-11-30** — Step 9a, the first of four commits of step 9: `Actor::leave`, which ends an
+  actor for good because it left the channel, is `Actor::end`, and the agents' `RunControl::leave`
+  `end` beside `stop`. What names the reason - the channel's `Ending::Leave`, the run control's
+  `Interrupt::Leave` and its flag `left` - keeps its name, as do the acts of leaving a channel.

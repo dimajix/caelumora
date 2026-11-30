@@ -262,21 +262,17 @@ impl AgentActor {
         Ok(next)
     }
 
-    /// Idle and Sleeping wait for the next event alike, and take it in with
-    /// everything queued behind it (`AgentBody::hear`, issue 222): what others said
-    /// is perceived - no turn, nothing asked of the policy (issues 85, 90) -
-    /// and at most one turn starts, unless the agent sleeps, where only
-    /// `wakeup()` ends the sleep. The channel woke the agent for the
-    /// requests to answer again (issues 234, 235): one of them is judged
-    /// (`retry`) - the one of the turn `given_up_for` it, whose answer is
-    /// gone already, else the last - and the others are refused as asked
-    /// again. A retry accepted and a request to respond in the same batch
-    /// are one turn, answering the conversation as it stands, in the
-    /// context of the request; a retry alone begins one in its own. A
-    /// command is carried out where it came in the batch, asleep or not
-    /// (issue 269). `None` once the actor's input is closed; where it
-    /// stands, untouched, once `stop` or `leave` ask the run loop to end
-    /// (issue 377) - the channel's input stays open then.
+    /// Idle and Sleeping wait for the next event alike, and take it in with everything queued
+    /// behind it (`AgentBody::hear`, issue 222): what others said is perceived - no turn, nothing
+    /// asked of the policy (issues 85, 90) - and at most one turn starts, unless the agent sleeps,
+    /// where only `wakeup()` ends the sleep. The channel woke the agent for the requests to answer
+    /// again (issues 234, 235): one of them is judged (`retry`) - the one of the turn
+    /// `given_up_for` it, whose answer is gone already, else the last - and the others are refused
+    /// as asked again. A retry accepted and a request to respond in the same batch are one turn,
+    /// answering the conversation as it stands, in the context of the request; a retry alone begins
+    /// one in its own. A command is carried out where it came in the batch, asleep or not (issue
+    /// 269). `None` once the actor's input is closed; where it stands, untouched, once `stop` or
+    /// `end` ask the run loop to end (issue 377) - the channel's input stays open then.
     async fn handle_waiting(
         &self,
         state: &mut AgentChannelState,
@@ -1191,14 +1187,12 @@ impl Actor for AgentActor {
                 Err(e) => return Err(e),
             };
 
-            // What `cancel`, `stop` or `leave` asked for is decided here,
-            // after the step it interrupted, and nowhere else (issue 152).
-            // Told to leave, the actor is leaving the channel: a turn under
-            // way is not resumed later, so it is given up rather than stored
-            // to be resumed (issues 75, 145), and the channel is told - its
-            // farewell, which the channel takes until its task has ended
-            // (issue 262). Told to stop, it stores the step that comes next
-            // below and ends there (issue 377).
+            // What `cancel`, `stop` or `end` asked for is decided here, after the step it
+            // interrupted, and nowhere else (issue 152). Told to leave, the actor is leaving the
+            // channel: a turn under way is not resumed later, so it is given up rather than stored
+            // to be resumed (issues 75, 145), and the channel is told - its farewell, which the
+            // channel takes until its task has ended (issue 262). Told to stop, it stores the step
+            // that comes next below and ends there (issue 377).
             let interrupt = self.body.control.take_interrupt();
             if interrupt == Some(Interrupt::Leave) {
                 self.give_up(&mut state, GivenUpReason::Left, &*output).await;
@@ -1345,9 +1339,9 @@ impl Actor for AgentActor {
         self.body.control.stop();
     }
 
-    fn leave(&self) {
+    fn end(&self) {
         info!("Stopping agent {} {}: it left the channel", self.id(), self.body.scoped_name());
-        self.body.control.leave();
+        self.body.control.end();
     }
 }
 

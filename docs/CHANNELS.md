@@ -118,8 +118,8 @@ changed and the change announced:
     that the caller may not restore.
 *   **Purging** is not a channel's: a deleted channel is removed for good with its session.
 
-A deleted channel has its actors leave before its task is aborted: every actor is told to `leave`
-and given up to `STOP_GRACE` to end, in which an external agent cancels its open remote tasks and
+A deleted channel has its actors leave before its task is aborted: every actor is told to `end`
+and given up to `STOP_GRACE` to do so, in which an external agent cancels its open remote tasks and
 every actor stores its state.
 
 ### Ending an actor
@@ -130,9 +130,9 @@ that an actor cannot forget one:
 *   **`stop`** - the channel stops, because its session is stopped or the process shuts down. The
     actor keeps what it is in the middle of, to be resumed when the channel runs again: an agent
     stores its turn at the step it stands at, an external agent keeps its remote tasks.
-*   **`leave`** - the actor leaves the channel for good: removed from it, or the channel or its
-    session deleted. An agent gives its turn up and says so, an external agent cancels its remote
-    tasks.
+*   **`end`** - the actor ends for good, because it left the channel: removed from it, or the
+    channel or its session deleted. An agent gives its turn up and says so, an external agent
+    cancels its remote tasks.
 
 Both are synchronous and go past the events, like `cancel`: they take effect at once, not after
 what is queued - also for an actor whose task never ran, so that whoever follows it learns it ended
@@ -1284,7 +1284,7 @@ An **actor** is anything that sends and receives events in a channel.
 
 *   **`Actor`** (`caelumora_api::actor`) is the trait of all actors: `AgentActor`,
     `UserActor`, `ApproverActor` and `ExternalAgentActor`. Its task, `run`, receives envelopes and
-    sends its output through the transport it is given. `wakeup`, `cancel`, `stop` and `leave` are
+    sends its output through the transport it is given. `wakeup`, `cancel`, `stop` and `end` are
     synchronous, because they come from other tasks and must take effect at once. The trait is
     public, so that a kind of agent can be built in a crate of its own (issue 370); only the channel
     controls its actors, after the operation that does it checked its permission - a rule for linked
@@ -1347,9 +1347,9 @@ An **actor** is anything that sends and receives events in a channel.
     runtime - which builds in whose name it acts there at every call (issue 516) -, its
     `AgentChannelState`, how it takes in what it hears, its context provider, the commands it
     carries out itself, and its `RunControl` - where its actor stands and what `cancel`, `stop` and
-    `leave` asked of it (issue 363). The two actors differ in their mind:
+    `end` asked of it (issue 363). The two actors differ in their mind:
     a model run here with its tools, or the remote agent, whose every answer is a turn of the run
-    control, ended by `cancel`, `stop` and `leave` as an agent's turn is - one whose answer is
+    control, ended by `cancel`, `stop` and `end` as an agent's turn is - one whose answer is
     deferred set aside while its task goes on (`Aside::GoingOn`, issue 591), as an agent's turn
     waiting for a person is (`Aside::WaitingForAPerson`). Both tell where they stand the same way;
     an external agent tells the begin and end of an answer at once.

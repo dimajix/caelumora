@@ -52,7 +52,7 @@ pub(crate) struct DelegateActor {
     delegation: sync::Mutex<Delegation>,
     /// Woken as the delegation changes.
     changed: Notify,
-    /// Cancelled by `stop` and `leave`: its run ends.
+    /// Cancelled by `stop` and `end`: its run ends.
     ended: CancellationToken,
 }
 
@@ -348,7 +348,7 @@ impl Actor for DelegateActor {
         self.ended.cancel();
     }
 
-    fn leave(&self) {
+    fn end(&self) {
         self.ended.cancel();
     }
 }

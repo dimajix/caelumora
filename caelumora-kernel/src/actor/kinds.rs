@@ -214,7 +214,7 @@ mod tests {
 
         fn stop(&self) {}
 
-        fn leave(&self) {}
+        fn end(&self) {}
     }
 
     /// An agent of a kind the program runs none of cannot take part: its

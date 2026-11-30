@@ -1052,7 +1052,7 @@ impl Actor for UserActor {
 
     /// Ends the actor: it left the channel (issue 46). Its task ends, which
     /// it tells whoever follows it.
-    fn leave(&self) {
+    fn end(&self) {
         self.ended.cancel();
         self.end_run(Run::Before);
     }
@@ -1281,7 +1281,7 @@ mod tests {
     async fn an_actor_ended_before_it_ran_shows_its_end_alone() {
         let (actor, _channel) = user_actor().await;
         let mut following = actor.watch();
-        actor.leave();
+        actor.end();
         assert!(
             matches!(following.next().await, Ok(Shown::Ended)),
             "its followers are told at once (issue 386)"

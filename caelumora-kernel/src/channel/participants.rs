@@ -288,10 +288,9 @@ impl ChannelLoop {
         Some(true)
     }
 
-    /// Makes `running`, the actor of `participant`, leave (`Actor::leave`),
-    /// and takes it out of the channel's actors, its threads and the
-    /// mentions; `run` announces it in the name of `remover` once its task
-    /// has ended, and answers then (`left`). The document is the caller's.
+    /// Ends `running`, the actor of `participant` (`Actor::end`), and takes it out of the channel's
+    /// actors, its threads and the mentions; `run` announces it in the name of `remover` once its
+    /// task has ended, and answers then (`left`). The document is the caller's.
     fn leave_actor(
         &self,
         participant: ActorId,
@@ -305,9 +304,8 @@ impl ChannelLoop {
     }
 
     /// Takes `actor`, of `id`, out of the channel's actors, of the `threads` it takes part in and
-    /// of the mentions, and makes it leave (`Actor::leave`): what letting it go means for the
-    /// running channel, a participant's actor (`leave_actor`) or a thread's delegate
-    /// (`let_delegate_go`).
+    /// of the mentions, and ends it (`Actor::end`): what letting it go means for the running
+    /// channel, a participant's actor (`leave_actor`) or a thread's delegate (`let_delegate_go`).
     pub(super) fn drop_actor(
         &self,
         id: ActorId,
@@ -323,7 +321,7 @@ impl ChannelLoop {
             taking_part.remove_actor(id);
         }
         self.rebuild_mentions();
-        actor.leave();
+        actor.end();
     }
 
     /// Waits until `run` carried out the leave of `participant` it answers with `left` (issue

@@ -182,7 +182,7 @@ mod tests {
 
         let control = executing(turn);
         control.stop();
-        control.leave();
+        control.end();
         assert_eq!(interruption(&control, control.token(), None).await, Interruption::TurnEnded);
     }
 }

@@ -575,7 +575,7 @@ changed:
 The store asks again as it stores (rule 2): that pair is the rule, not a double.
 
 **Actors are controlled only through such operations.** `Actor::cancel`, `retry_turn`,
-`interrupt_tool_call`, `wakeup`, `stop` and `leave` check nothing: they are the consequence of an
+`interrupt_tool_call`, `wakeup`, `stop` and `end` check nothing: they are the consequence of an
 act that was checked - cancelling or waking a channel or an actor, interrupting a tool call,
 removing a participant or leaving, deleting a channel, stopping or deleting a session, a request to
 answer again the channel admitted - and know no caller. Only the channel calls them: the `Actor`
