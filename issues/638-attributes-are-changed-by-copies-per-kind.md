@@ -146,3 +146,6 @@ seven methods again.
   store holds it. Left to the maintainer: that what was changed when could be the store's own
   record (`StoreRecord`) rather than a field and a method of six kinds - nothing reads
   `updated_at` but one test.
+- **2026-11-30** — Steps 3c and 2b committed. `updated_at` stays as it is, a field of the six kinds
+  that keep it, noted by the store as it writes, though nothing but tests reads it today; neither
+  moved into `StoreRecord` nor removed. Step 5 waits for 659, as planned.
