@@ -1,6 +1,6 @@
 # 636 — A procedure is defined as a change of a lifecycle, and its steps are written out by copy
 
-**Status:** open
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -55,6 +55,14 @@ review:
 - **What stays here:** the definition, in ARCHITECTURE.md, CODING-GUIDELINES.md,
   PERMISSION-CHECKS.md and the module docs; and the facade, not decided yet (History,
   2026-11-30).
+- **No public facade** (2026-11-30, as proposed in the History): the entry points keep naming their
+  procedure by its constructor and running it by `ProcedureExecutor::run`, which stays public for
+  the plugins' own procedures; a facade of verbs beside it would name every procedure twice. The
+  test facades stay, for their own reason (601, 633). The lifecycles context goes with
+  [639](639-a-kinds-lifecycle-is-assembled-from-five-pieces.md), which moves the
+  `SessionManager`'s lifecycles. The point of *Done when* on the managers is void: none of those
+  named is a building block of procedures alone, and `Kernel::session_manager` and the lifecycles
+  are `pub(crate)` already.
 
 ## Considerations
 
@@ -110,3 +118,5 @@ review:
   and `ScopeHolders` is named as the guarded structural change that stays beside the procedures
   (639). REST-SERVER.md, PLUGINS.md, the field of `Kernel` and the first sentences of the
   procedures' modules no longer speak of lifecycles where they mean procedures.
+- **2026-11-30** — Done: the definition in step 1; no public facade, the lifecycles context with
+  639, the step type and the workspace with 659 (*Decided*).
