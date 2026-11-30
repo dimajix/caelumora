@@ -49,8 +49,10 @@ Decided with the maintainer on 2026-11-29, by twelve answers recorded in section
 
 ## Recommended order
 
-Steps without a change of behaviour come before those with one; each issue is reviewed and
-committed step by step.
+Within a phase, steps without a change of behaviour come before those with one; each issue is
+reviewed and committed step by step. The state and the runtime come before the rest of the machinery
+of entity kinds, since `ChannelLoop` is where most issues of the later phases would change code that
+658 then moves again (History, 2026-11-30).
 
 1. **First, no change of behaviour.**
    [633](633-the-security-suite-asserts-literal-transcripts.md) (the suites, first, since it makes
@@ -60,20 +62,26 @@ committed step by step.
    [635](635-backends-registered-twice-replace-without-a-word.md),
    [636](636-a-procedure-is-defined-as-a-lifecycle-change.md),
    [637](637-every-kind-carries-the-stores-bookkeeping.md).
-2. **The machinery of entity kinds.**
-   [638](638-attributes-are-changed-by-copies-per-kind.md),
+2. **The controllers.** [638](638-attributes-are-changed-by-copies-per-kind.md), whose one registry
+   of controllers lets a session's and a channel's controllers be reached whether they run or not.
+3. **State and runtime.**
+   [657](657-the-state-store-is-written-per-state-kind.md),
+   [658](658-the-channel-loop-holds-state-and-runtime-at-once.md),
+   [659](659-procedures-start-a-session-to-change-it.md).
+4. **The rest of the machinery of entity kinds.**
+   [641](641-who-may-own-what-is-made-is-decided-in-twelve-places.md) (once its interface is
+   decided, before 639 if it can be),
    [639](639-a-kinds-lifecycle-is-assembled-from-five-pieces.md),
    [640](640-views-and-access-questions-are-written-per-kind.md),
-   [641](641-who-may-own-what-is-made-is-decided-in-twelve-places.md),
    [642](642-kernel-acts-are-variants-instead-of-verbs.md).
-3. **Actors and operations.**
+5. **Actors and operations.**
    [643](643-the-actor-trait-is-an-agents-trait.md),
    [644](644-the-actor-runtime-takes-the-work-at-every-call.md),
    [645](645-tools-and-commands-are-described-twice.md),
    [649](649-users-and-agents-differ-without-a-reason.md),
    [648](648-approvals-and-questions-are-implemented-twice.md),
    [646](646-a-persons-invocation-of-an-agents-operation-is-a-command-turn.md).
-4. **The record.**
+6. **The record.**
    [650](650-the-history-records-a-copy-of-the-event.md),
    [651](651-who-sees-what-is-decided-by-method-pairs.md),
    [652](652-a-person-is-told-by-the-chat-role.md),
@@ -81,13 +89,10 @@ committed step by step.
    [654](654-a-clearance-is-not-the-flow-rule.md),
    [655](655-a-person-reads-a-channel-whole-or-not-at-all.md) (its questions first); then
    [647](647-agents-cannot-invoke-the-kernels-operations.md).
-5. **State and runtime.**
-   [657](657-the-state-store-is-written-per-state-kind.md),
-   [658](658-the-channel-loop-holds-state-and-runtime-at-once.md),
-   [659](659-procedures-start-a-session-to-change-it.md),
+7. **The moderator and delegation.**
    [660](660-the-moderator-is-a-facet-nobody-can-implement.md),
    [661](661-delegation-is-followed-twice.md) (its check first).
-6. **Addressing.** The containment address is decided within issue
+8. **Addressing.** The containment address is decided within issue
    [556](556-what-an-id-lies-in-is-found-by-searching.md) (the review's T8: one typed locator for
    stable containment, passed beside opaque ids); then
    [662](662-participation-is-written-per-place.md).
@@ -96,11 +101,6 @@ At any time, when the module is changed anyway:
 [663](663-component-registry-and-kinds-small-findings.md),
 [664](664-views-hand-out-running-loops.md),
 [665](665-smaller-findings-of-the-architecture-review.md).
-
-**Revised on 2026-11-30** with the maintainer (History): after 636 and 637, the state and runtime
-come before the rest of the machinery of entity kinds - 638, then 657, 658 and 659 -, followed by
-639, 640 and 642, then the phases 3 and 4, then 660 and 661, then phase 6. 641 is put in once its
-interface is decided, before 639 if it can be.
 
 ## Recorded decisions this epic reopens
 
@@ -127,3 +127,4 @@ and 71 (640), 520 step 1 (663), 557 T2 (664), T3 (661) and "a person branches on
   is recorded and who sees it), 660 (the moderator) -; taken apart first, it receives their changes
   in their place. 641 depends on no other issue, and done before 639 takes the scattered ownership
   checks out of the managers before they are rebuilt.
+- **2026-11-30** — The recommended order rewritten as revised above, at the maintainer's request.

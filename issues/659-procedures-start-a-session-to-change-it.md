@@ -71,6 +71,11 @@ With the maintainer on 2026-11-30, as issue
   controller -; and attaching the session's workspace, which no running loop does any more
   (`SessionLoop::update_workspace`): the session's controller changes the document, the
   workspace's shares it, and the loop holds the new one as it reconciles.
+- **Attaching the workspace is a procedure**, by the definition of 636: it shares the workspace
+  with the group of the session's participants, which deleting the session deletes, so it has to
+  hold the session against that - a guarded structural change. Its name and interface are put
+  before the maintainer with the plan. Holding the session, it writes the session's document by
+  its controller and shares the workspace by the workspace's, as above; it starts no session.
 - **After 658**, whose `ChannelStateController` is the writer of a stopped channel's state this
   needs: without it, a controller made to be thrown away would be a second writer, which the
   `StateStore` forbids.
@@ -115,3 +120,5 @@ With the maintainer on 2026-11-30, as issue
 - **2026-11-30** — With the maintainer, as 636 was looked at: no state controller of the session,
   procedures wait for the reconciling, entries of the history written at once; the step type and
   the workspace taken over from 636, after 658 (*Decided*).
+- **2026-11-30** — Attaching the session's workspace decided to be a procedure, as the definition
+  of 636 makes it one (*Decided*).
