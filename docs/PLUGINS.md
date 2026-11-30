@@ -228,8 +228,9 @@ does with its kind it offers as **extensions**, by one pattern:
     artifacts' writer where no storage of content is configured, the workspace's reader where the
     work may use none, the directories of the stores where their backend tells none. A face that
     acts on a running channel acts through the running session the work's `SessionView` gives out
-    (`session_loop`), reaching the channel as a frontend does (`channel_for`). What changes a
-    lifecycle there it carries out as a procedure of its own (issue 593) - or as one of the kernel's
+    (`session_loop`), reaching the channel as a frontend does (`channel_for`). What it changes there
+    that has to hold objects against other such changes it carries out as a procedure of its own
+    (issue 593) - or as one of the kernel's
     (`procedure::thread::Close`, issue 598) -: built of what the kernel's procedures share
     (`procedure::thread::open`) and the methods of its objects (`ChannelLoop::delegate`), given the
     kernel as the executor hands it over, carried out by that executor, which the running session

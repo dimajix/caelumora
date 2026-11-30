@@ -75,11 +75,14 @@ against this list, rule by rule, before it is reported (the self-review of
 *   An operation of a manager or a controller takes a channel by its coordinates or its document,
     never by a view or a loop; a loop acts on no other resource for its callers
     ([Running objects and their entities](#running-objects-and-their-entities)).
-*   A change of a lifecycle that touches several objects - of a session, a channel or a shared
-    project, someone taken in or let go, a thread opened or closed - is a procedure, which an entry
-    point makes and the kernel's `ProcedureExecutor` carries out; the objects keep building blocks
-    that neither lock nor check, undo or announce across objects - but for the guards that stay
-    beside the procedures -, and no procedure announces anything or carries out another
+*   A guarded structural change - one that has to hold objects a `Key` names against other such
+    changes: the lifecycle of a session, a channel or a shared project, someone taken in or let go,
+    a thread opened or closed, a session put into another project - is a procedure, which an entry
+    point makes and the kernel's `ProcedureExecutor` carries out; an attribute that conflicts only
+    with another write of it is kept apart by its revision. The objects keep building blocks that
+    know nothing of locking, neither undo nor announce across objects - but for the guards that stay
+    beside the procedures - and enforce what they do themselves; no procedure announces anything or
+    carries out another
     ([A module's manager](#a-modules-manager);
     [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers)).
 *   Rust code is laid out by rustfmt: `cargo fmt --all --check` passes. What it leaves as written -
@@ -278,8 +281,9 @@ Test helpers the module offers to other modules' tests are its `testing.rs` (iss
 
 Its methods are named by the verbs of the lifecycle, without the kind - the manager names it:
 `create`, `delete`, `restore` and `purge`, and for what runs, `start` (`AgentManager::delete`,
-`SessionManager::start`; issue 354). A lifecycle that touches several objects - a session's, a
-shared project's - is a procedure's (issue 593): each verb a type named so in the module `procedure`
+`SessionManager::start`; issue 354). A lifecycle whose changes hold objects against each other - a
+session's, a shared project's - is a procedure's (issue 593): each verb a type named so in the
+module `procedure`
 of the kind (`procedure::session::Open`, `procedure::project::Delete`), which an entry point makes
 and the kernel's `ProcedureExecutor` carries out. The procedures carry the change out themselves,
 by the `Lifecycle` the manager holds (`ProjectManager::lifecycle`,

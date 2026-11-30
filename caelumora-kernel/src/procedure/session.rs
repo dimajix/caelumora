@@ -1,4 +1,4 @@
-//! The procedures of a session's lifecycle (issue 593): creating, opening, stopping, deleting,
+//! The procedures of a session (issue 593): creating, opening, stopping, deleting,
 //! restoring and purging it, moving it into another project, and stopping every session as the
 //! process ends.
 //!

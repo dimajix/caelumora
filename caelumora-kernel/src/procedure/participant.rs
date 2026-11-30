@@ -1,4 +1,4 @@
-//! The procedures of a participant's lifecycle (issue 593): taking someone into a session - and
+//! The procedures of a participant (issue 593): taking someone into a session - and
 //! into a channel of it -, or a participant of a channel into a further thread of it (issue 602),
 //! added or joining, letting them go, removed or leaving, from the session with every channel of
 //! it, from one channel or from one thread, and following an agent's deletion and restoring in the
