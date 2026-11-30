@@ -265,8 +265,8 @@ impl Kernel {
         &self.workspaces
     }
 
-    /// What carries out every change of a lifecycle - one per process (issue 593): for the entry
-    /// points, which make the procedures, never for a building block of one.
+    /// What carries out the procedures - one per process (issue 593): for the entry points, which
+    /// make them, never for a building block of one.
     pub fn procedures(&self) -> &Arc<ProcedureExecutor> {
         &self.procedures
     }

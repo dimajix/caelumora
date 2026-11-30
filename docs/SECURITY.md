@@ -503,7 +503,7 @@ asks what, in whose name and by which reason is mapped, check by check, in
 
 Who enforces is who acts; one place decides (issue 593). What an object does itself it enforces
 itself, in the method that does it: a channel its `cancel`, opening and closing a thread,
-reclassifying. An operation across objects - taking someone in, letting them go, creating, deleting
+reclassifying. A guarded structural change - taking someone in, letting them go, creating, deleting
 or restoring a channel or a session - is a procedure's, and the procedure enforces it, in the order
 of the rules above; a store or a controller enforces as it writes (rule 1). None of them holds the
 decision: whoever enforces asks the place that decides - the `AccessPolicy` by

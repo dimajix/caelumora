@@ -97,6 +97,11 @@ At any time, when the module is changed anyway:
 [664](664-views-hand-out-running-loops.md),
 [665](665-smaller-findings-of-the-architecture-review.md).
 
+**Revised on 2026-11-30** with the maintainer (History): after 636 and 637, the state and runtime
+come before the rest of the machinery of entity kinds - 638, then 657, 658 and 659 -, followed by
+639, 640 and 642, then the phases 3 and 4, then 660 and 661, then phase 6. 641 is put in once its
+interface is decided, before 639 if it can be.
+
 ## Recorded decisions this epic reopens
 
 Each is recorded in the issue concerned's History as the step that changes it is decided: 28
@@ -114,3 +119,11 @@ and 71 (640), 520 step 1 (663), 557 T2 (664), T3 (661) and "a person branches on
 
 - **2026-11-29** — Opened from the architecture review of the core and the maintainer's answers to
   its twelve questions, as the bracket around the issues opened from it.
+- **2026-11-30** — The order revised with the maintainer, as 636 was looked at: 659 builds on the
+  one registry of controllers of 638, so that a session's and a channel's controllers are reached
+  whether they run or not, and on the `ChannelStateController` of 658, which builds on 657. And
+  `ChannelLoop` is where most issues of the phases 3 and 4 would change code that 658 then moves
+  again - 643 (capabilities by kind of actor), 649 (nudges, mentions, threads), 650 to 652 (what
+  is recorded and who sees it), 660 (the moderator) -; taken apart first, it receives their changes
+  in their place. 641 depends on no other issue, and done before 639 takes the scattered ownership
+  checks out of the managers before they are rebuilt.

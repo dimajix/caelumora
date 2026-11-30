@@ -75,9 +75,11 @@ against this list, rule by rule, before it is reported (the self-review of
 *   An operation of a manager or a controller takes a channel by its coordinates or its document,
     never by a view or a loop; a loop acts on no other resource for its callers
     ([Running objects and their entities](#running-objects-and-their-entities)).
-*   A change of a lifecycle that touches several objects - of a session, a channel or a shared
-    project, someone taken in or let go, a thread opened or closed - is a procedure, which an entry
-    point makes and the kernel's `ProcedureExecutor` carries out; the objects keep building blocks
+*   A change that has to hold objects of the session and project tree against other such changes -
+    the lifecycle of a session, a channel or a shared project, someone taken in or let go, a thread
+    opened or closed, a session put into another project - is a procedure, which an entry point
+    makes and the kernel's `ProcedureExecutor` carries out; an attribute that conflicts only with
+    another write of it is kept apart by its revision. The objects keep building blocks
     that neither lock nor check, undo or announce across objects - but for the guards that stay
     beside the procedures -, and no procedure announces anything or carries out another
     ([A module's manager](#a-modules-manager);

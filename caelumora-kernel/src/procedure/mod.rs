@@ -1,15 +1,22 @@
-//! Procedures (issue 593): every change of a lifecycle - a session or a project made, started,
-//! stopped, deleted, restored, purged, someone taken into a session or let go from it, a channel
-//! created, deleted, restored, built again or reclassified, a thread opened or closed - as one
-//! procedure, which the `ProcedureExecutor` carries out while the procedure holds the objects it
-//! changes.
+//! Procedures (issue 593): every change that has to hold objects of the session and project tree
+//! against other such changes - a session or a project made, started, stopped, deleted, restored,
+//! purged, a session put into another project, someone taken into a session or let go from it, a
+//! channel created, deleted, restored, built again or reclassified, a thread opened or closed - as
+//! one procedure, which the `ProcedureExecutor` carries out while the procedure holds the objects
+//! it changes.
+//!
+//! Whether a change is one is decided by that conflict, not by what it changes: putting a session
+//! into another project changes an attribute, and is a procedure since deleting the project
+//! enumerates the sessions that lie in it. An attribute that conflicts only with another write of
+//! it is kept apart by its revision (issue 492), without a procedure.
 //!
 //! A procedure is first only asked for. Carried out in a task of the executor's, it enumerates
 //! what it would change from the top down and locks it as it finds it (`Procedure::enumerate`):
 //! exclusively what it changes, shared what only has to stay as it is - and the parents of every
 //! key shared with it, which the key names by its path (`Key`). An object it finds locked defers
 //! it: it lets go of everything, waits until that object is free and enumerates again. Holding its
-//! objects, it checks the state it finds - permissions too, once - and carries the change out or
+//! objects, it checks the state it finds and the permissions of its act, before it asks anything of
+//! others - the building blocks ask again what they do themselves -, and carries the change out or
 //! refuses it (`Procedure::carry_out`), recording how to undo each step (`Compensation`), which
 //! the executor undoes, the last first, if a later step fails. Nothing waits while it holds
 //! anything, so no order of locks is needed; a key at which a deferred procedure waits admits
@@ -101,8 +108,8 @@ impl fmt::Display for Key {
     }
 }
 
-/// One change of a lifecycle across the objects it touches, carried out by the
-/// `ProcedureExecutor` in a task of its own.
+/// A change that has to hold objects of the session and project tree against other such changes,
+/// carried out by the `ProcedureExecutor` in a task of its own.
 #[async_trait]
 pub trait Procedure: Send + Sync + 'static {
     /// What enumerating found and carrying the procedure out needs - what reading failed at too.

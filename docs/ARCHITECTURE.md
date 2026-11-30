@@ -503,11 +503,17 @@ What changes an entity is split by what it changes:
     and its manager changes its attributes too. A controller is made for a kind once
     something holds it live, not for the sake of this split.
 
-A **procedure** is one change of a lifecycle across the objects it touches (issue
-[593](../issues/593-every-lifecycle-change-is-guarded-in-a-way-of-its-own.md)): a session created,
-opened, stopped, deleted, restored, purged or put into another project, its own project lifted into
-a shared one, a shared project deleted, restored or purged, someone taken into a session or let go
-from it, an agent's deletion or restoring followed in its channels, a channel created, deleted,
+A **procedure** is a guarded structural change (issue
+[593](../issues/593-every-lifecycle-change-is-guarded-in-a-way-of-its-own.md)): a change of objects
+of the session and project tree that has to hold some of them against other such changes while it is
+carried out. Whether a change is one is decided by that conflict, not by what it changes - what
+exists, what runs, who takes part where, an attribute: putting a session into another project
+changes an attribute, and is a procedure since deleting the project enumerates the sessions that lie
+in it; an attribute that conflicts only with another write of it is kept apart by its revision
+(below). The procedures are: a session created, opened, stopped, deleted, restored, purged or put
+into another project, its own project lifted into a shared one, a shared project deleted, restored
+or purged, someone taken into a session or let go from it, an agent's deletion or restoring followed
+in its channels, a channel created, deleted,
 restored, built again or reclassified, a thread opened or closed. An entry point - a REST handler,
 the terminal, a command run in a channel, a plugin's writer, the session follower of an agent's
 deletion or restoring and of a delegation let go (`procedure::follower::SessionFollower`, which a
@@ -522,9 +528,11 @@ object's path (`Key`), each key's parents shared with it: exclusively what it ch
 has to stay as it is. An object it finds locked defers it: it lets go of everything, waits for that
 object and enumerates again, so that nothing waits while it holds anything and no order of locks is
 needed; who waits at an object admits nobody after them. Holding its objects, it checks the state it
-finds and the permissions, once, and carries the change out by the building blocks of the objects,
-which know nothing of locking - what holds them lies around them, in the executor -; how to undo
-each step it records, and the executor undoes it if a later step fails (`Compensation`). No
+finds and the permissions of its act, before it asks anything of others, and carries the change out
+by the building blocks of the objects, which ask again what they do themselves (who acts enforces,
+see [SECURITY.md](SECURITY.md#where-permission-checks-go)) and know nothing of locking - what holds
+them lies around them, in the executor -; how to undo each step it records, and the executor undoes
+it if a later step fails (`Compensation`). No
 procedure is carried out within another - it would wait for itself -, and the executor refuses it. A
 procedure that a channel's `run` carries a step out for holds its objects until `run` answers. The
 REST server, as it opens a session for a request, has its channels left out as it started built
@@ -542,9 +550,9 @@ lifecycle changes one object: they ask the holder of the scope before they make 
 it is written, and once they restored it (`ScopeHolders`, issue 458), so that nothing is left in the
 scope of a holder deleted meanwhile. A writer writes on the revision it read (issue 492), which
 keeps apart two changes of one document that no procedure orders - an attribute its controller
-changes. And what guards no lifecycle is no procedure: the ordinary flow of a channel's `run` - what
-is said, cancelling, waking, delegating into an open thread, an actor that ends by itself -, and the
-handles of a channel's participants, built under a lock of their own
+changes. And what holds nothing against such changes is no procedure: the ordinary flow of a
+channel's `run` - what is said, cancelling, waking, delegating into an open thread, an actor that
+ends by itself -, and the handles of a channel's participants, built under a lock of their own
 (`ChannelLoop::building_mentions`).
 
 An attachment is no entity: it is part of its message, read and taken back with it. The lifecycle

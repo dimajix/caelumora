@@ -987,3 +987,9 @@ case; it is decided there, and may make this unnecessary.
   the code, and the layers of PERMISSION-CHECKS.md count the rules as its map does. With it, what
   *Done when* asks is done; a channel that rests is left to issue
   [381](381-inactive-channels-held-in-memory.md), as recorded above.
+- **2026-11-30** — The definition of a procedure corrected by issue
+  [636](636-a-procedure-is-defined-as-a-lifecycle-change.md): not "a change of a lifecycle", which
+  moving a session, reclassifying a channel and following an agent's deletion are not, but a
+  guarded structural change - one that has to hold objects of the session and project tree against
+  other such changes -; and not "checks the permissions, once", which step 5r's "who acts enforces"
+  contradicts.

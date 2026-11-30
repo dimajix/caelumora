@@ -41,6 +41,40 @@ With the maintainer on 2026-11-29 (answers 8 and 9 of the architecture review):
   runs in exactly one instance; everything else stays in step through stored state and global
   events.
 
+With the maintainer on 2026-11-30, as issue
+[636](636-a-procedure-is-defined-as-a-lifecycle-change.md) was looked at:
+
+- **No state controller of the session.** A session has no state beside its document
+  (`StateStore` keeps a channel's, and an agent's and a user's in a channel). What is missing is
+  that its `SessionController`, as a channel's `ChannelController`, is made by
+  `ControllerManager::new_*` and owned by the loop, beside controllers made to be thrown away
+  (`kernel/channel.rs`, `let_go_where_not_running`). Both are held live per process by the
+  `ControllerManager`, as the controllers of agents, workspaces and projects are, with the
+  `ChannelStateController` of 658 - by the one registry of
+  [638](638-attributes-are-changed-by-copies-per-kind.md) -, and the running loop holds the same.
+- **A procedure waits for the reconciling.** Where the session runs in this process, a procedure
+  that changed its documents or a channel's state asks the loop to reconcile and waits for its
+  answer, holding its locks, as it waits for `run` today: its caller sees the effect once
+  answered, and what fails in reconciling - an actor that cannot be built - is undone by the
+  compensation. This narrows the first point of *Considerations*. Where another process runs the
+  session, the procedure refuses (`RunsElsewhere`): the writer of its state is there.
+- **Entries of the history are written at once, not caught up.** In a channel that does not run, a
+  procedure records joins and leaves, threads opened and closed, by the `ChannelStateController`
+  at the end of the history: nothing is said meanwhile, and a leave's `until` is that end. In a
+  channel that runs, the loop records them as it reconciles, by the same controller, where `run`
+  records them today: a join as the actor starts, a leave once its task has ended, after what it
+  sent (262, 417). No list of entries waits for the start: it would be a second place for one
+  fact, and the readers of a stopped channel would miss them. This also records the leave that
+  `let_go_where_not_running` records nowhere today.
+- **Taken over from 636:** the step type for procedures within a session (`InSession<P>`), whose
+  copied lines are gone once nothing opens - locking the session is a key's path, reaching it a
+  controller -; and attaching the session's workspace, which no running loop does any more
+  (`SessionLoop::update_workspace`): the session's controller changes the document, the
+  workspace's shares it, and the loop holds the new one as it reconciles.
+- **After 658**, whose `ChannelStateController` is the writer of a stopped channel's state this
+  needs: without it, a controller made to be thrown away would be a second writer, which the
+  `StateStore` forbids.
+
 ## Considerations
 
 - The effects of a procedure on running actors become asynchronous - a participant let go is ended
@@ -52,14 +86,31 @@ With the maintainer on 2026-11-29 (answers 8 and 9 of the architecture review):
 - `ScopeHolders` could become a lock once the lock table is cross-process; it folds into
   `Lifecycle` first ([639](639-a-kinds-lifecycle-is-assembled-from-five-pieces.md)).
 - Reopens 593's *Done when* on the holds beside the procedures, for the procedure-lifetime part.
+- **As a session starts**, its loop reconciles what changed while it stood, its history aside. A
+  participant who joined meanwhile has no state yet and is started as a newcomer, hearing from its
+  join as recorded (`HistoryShared`, `ParticipantJoined`), not from the start - today "an actor
+  that starts again with its channel joins nothing". An agent let go meanwhile whose state still
+  has work under way (`StateStore::channels_with_work_under_way`) is not resumed; who gives that
+  work up, and whether a `TurnGivenUp` is recorded for it - the loop as it starts, or the agent
+  side (516) -, is to be decided.
+- **Behaviour that changes:** an agent whose components cannot be built is taken into a stopped
+  session without an error, and found as it starts - left unavailable
+  (`let_go_where_unavailable`).
 
 ## Done when
 
 - No procedure starts a session to change it; a stopped session is held through the lock table; the
   running objects reconcile on change; ARCHITECTURE.md and STORAGE.md describe it.
+- No procedure opens its session by copied lines; no running loop changes the session's workspace
+  (taken over from 636).
+- The history of a stopped channel records what procedures changed in it, as that of a running
+  one does.
 
 ## History
 
 - **2026-11-29** — Opened from the architecture review of the core
   ([work/2026-11-29-architecture-review.md](../work/2026-11-29-architecture-review.md), T7.8 and
   F5), with the maintainer's answers to its questions 8 and 9.
+- **2026-11-30** — With the maintainer, as 636 was looked at: no state controller of the session,
+  procedures wait for the reconciling, entries of the history written at once; the step type and
+  the workspace taken over from 636, after 658 (*Decided*).
