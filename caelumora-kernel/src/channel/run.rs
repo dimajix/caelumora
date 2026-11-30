@@ -3011,8 +3011,8 @@ mod tests {
     async fn the_actors_of_a_channel_that_never_ran_are_told_to_leave() {
         let alice = make_user("alice");
         let channel = channel_with(&[&alice], Arc::new(AllowAllPolicy::new())).await;
-        let actors = channel.runtime.kernel().actor_manager();
-        let mut following = ChannelWatch::of(&actors.outbox(channel.id, ActorId::User(alice.id)));
+        let outboxes = channel.runtime.kernel().outbox_manager();
+        let mut following = ChannelWatch::of(&outboxes.outbox(channel.id, ActorId::User(alice.id)));
         channel.end_actors(Ending::Leave).await;
         channel.never_to_run();
         let shown = time::timeout(Duration::from_secs(1), following.next()).await;

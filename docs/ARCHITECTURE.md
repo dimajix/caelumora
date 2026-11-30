@@ -297,7 +297,7 @@ Sessions and channels hold their users and agents by reference - `Participant::U
 leaves out a participant whose record no longer exists, and runs without it. A deleted agent rests
 in its channels so: they keep it, show it as a former participant and run it again once it is
 restored. What of an actor outlives its run - the outbox a user follows a channel through, while the
-channel is stopped too - is the `ActorManager`'s (issue 386). Making, deleting, restoring and
+channel is stopped too - is the `OutboxManager`'s (issue 386). Making, deleting, restoring and
 purging an agent are the `AgentManager`'s - finding one by its name or making it too
 (`find_or_create`), for a template -, renaming it its `AgentController`'s. What lies in a session's
 or a channel's scope goes with it, deleted, restored and purged by the manager of its kind; so an

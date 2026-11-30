@@ -557,7 +557,7 @@ are of - the line shows the user both of another thread, which its calls wait fo
 threads](#its-threads)) -; a change of a message, which is of the whole channel, in the line.
 
 What the actor shows its user - what it is routed, and what its user says, as it forwards it - goes
-to the user's outbox in the channel, which the `ActorManager` keeps across the actor's runs (issue
+to the user's outbox in the channel, which the `OutboxManager` keeps across the actor's runs (issue
 386). A frontend follows the channel through it (`ChannelView::user_follow`, a `ChannelWatch`),
 also while the channel does not run, without starting it. Each run of the actor begins and ends in
 it (`Shown::Started`, `Shown::Ended`): what a run showed comes after its start and before its end,

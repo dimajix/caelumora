@@ -1,7 +1,6 @@
-//! What of an actor outlives its run (issue 386): the outbox it shows its
-//! user what happens in a channel through, which whoever follows the
-//! channel keeps while the channel is stopped, and which the actor of the
-//! next run shows to again.
+//! The outboxes of actors, which outlive their runs (issue 386): what an actor shows its user what
+//! happens in a channel through, which whoever follows the channel keeps while the channel is
+//! stopped, and which the actor of the next run shows to again.
 
 use caelumora_domain::actor::{ActorId, Envelope};
 use caelumora_domain::channel::ChannelId;
@@ -33,17 +32,16 @@ pub enum Shown {
     Ended,
 }
 
-/// The one owner of what of an actor outlives its run (issue 386). Kept
-/// by the `Kernel`, since a session - and with #381 a channel - is
-/// unloaded while someone follows it.
+/// The one owner of the actors' outboxes, which outlive their runs (issue 386). Kept by the
+/// `Kernel`, since a session - and with #381 a channel - is unloaded while someone follows it.
 #[derive(Debug, Default)]
-pub struct ActorManager {
+pub struct OutboxManager {
     /// The outbox of each actor of each channel, held by its actor and by
     /// whoever follows it: gone once none of them holds it.
     outboxes: Mutex<HashMap<(ChannelId, ActorId), WeakSender<Shown>>>,
 }
 
-impl ActorManager {
+impl OutboxManager {
     pub fn new() -> Self {
         Self::default()
     }
@@ -69,7 +67,7 @@ mod tests {
 
     #[test]
     fn an_outbox_is_shared_while_held_and_gone_after() {
-        let manager = ActorManager::new();
+        let manager = OutboxManager::new();
         let (channel, actor) = (ChannelId::new(), ActorId::User(UserId::new()));
         let held = manager.outbox(channel, actor);
         let mut following = held.subscribe();

@@ -32,8 +32,8 @@ pub use agent::AgentRuntime;
 pub use builder::KernelBuilder;
 pub use channel::ChannelRuntime;
 
-use crate::actor::ActorManager;
 use crate::actor::AgentKinds;
+use crate::actor::OutboxManager;
 use crate::agent::AgentManager;
 use crate::attachment::AttachmentManager;
 use crate::channel::Participation;
@@ -112,8 +112,8 @@ pub struct Kernel {
     projects: Arc<ProjectManager>,
     /// The one owner of agents' lifecycle (issue 314).
     agents: Arc<AgentManager>,
-    /// The one owner of what of an actor outlives its run (issue 386).
-    actors: Arc<ActorManager>,
+    /// The one owner of the actors' outboxes, which outlive their runs (issue 386).
+    outboxes: Arc<OutboxManager>,
     /// What deletes, restores and purges what lies in a scope with what
     /// holds it (issues 178, 319).
     scoped: Arc<ScopedEntities>,
@@ -312,9 +312,9 @@ impl Kernel {
         &self.agents
     }
 
-    /// The one owner of what of an actor outlives its run (issue 386).
-    pub(crate) fn actor_manager(&self) -> &Arc<ActorManager> {
-        &self.actors
+    /// The one owner of the actors' outboxes, which outlive their runs (issue 386).
+    pub(crate) fn outbox_manager(&self) -> &Arc<OutboxManager> {
+        &self.outboxes
     }
 
     /// What deletes, restores and purges what lies in a scope with what

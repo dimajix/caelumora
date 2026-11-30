@@ -208,7 +208,8 @@ impl ChannelView {
     /// `Failed` if the channel cannot be read.
     pub async fn user_follow(&self) -> ViewResult<Option<ChannelWatch>> {
         let viewer @ ActorId::User(_) = self.views().context().caller_id else { return Ok(None) };
-        let watch = ChannelWatch::of(&self.views().actor_manager().outbox(self.channel.id, viewer));
+        let watch =
+            ChannelWatch::of(&self.views().outbox_manager().outbox(self.channel.id, viewer));
         let listed = self.session.document_now(self.channel.id).await?;
         Ok(listed.filter(|(channel, _)| channel.lists(viewer)).map(|_| watch))
     }

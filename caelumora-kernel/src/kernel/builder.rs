@@ -5,8 +5,8 @@
 use super::directories::WorkDirectories;
 use super::extension::Extensions;
 use super::Kernel;
-use crate::actor::ActorManager;
 use crate::actor::AgentKinds;
+use crate::actor::OutboxManager;
 use crate::agent::AgentManager;
 use crate::attachment::AttachmentManager;
 use crate::backend::{Backends, NamedBackends};
@@ -798,7 +798,7 @@ impl KernelBuilder {
                 groups: self.groups,
                 projects,
                 agents,
-                actors: Arc::new(ActorManager::new()),
+                outboxes: Arc::new(OutboxManager::new()),
                 scoped,
                 services,
                 extensions: self.extensions,

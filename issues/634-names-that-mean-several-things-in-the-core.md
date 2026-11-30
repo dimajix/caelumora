@@ -184,3 +184,6 @@ Taken with the maintainer on 2026-11-29, after the table was checked against the
 - **2026-11-30** — Step 9b: the changes handed to a channel's run loop - its actors, its threads,
   a delegation - are `ChannelLoopChange`, no longer `ActorChange`; `Request`, `request` and
   `Answer` keep their names.
+- **2026-11-30** — Step 9c: what keeps the actors' outboxes across their runs is the
+  `OutboxManager` (`actor::outbox`, `Kernel::outbox_manager`, `Views::outbox_manager`), no longer
+  the `ActorManager`, which named the actors it does not manage.
