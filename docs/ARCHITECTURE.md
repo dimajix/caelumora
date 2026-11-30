@@ -132,7 +132,8 @@ drawn in [CRATES.md](CRATES.md):
     [STORAGE.md](STORAGE.md#the-entity-store).
 *   **`caelumora-store-home`** - the stores of a program of one person below a data directory
     (`HomeStore`), every session a directory of its own, a plugin that brings nothing but the
-    backends `home` of the stores and of the content, built on `caelumora-store-json` (issue 554).
+    backends `home` of the stores, of what goes with them - what holds their sessions, where they
+    keep what lies in a scope - and of the content, built on `caelumora-store-json` (issue 554).
     See [STORAGE.md](STORAGE.md#in-a-home-directory).
 *   **`caelumora-store-postgres`** - the stores in Postgres (`PostgresStore`, with `sqlx`), a plugin
     that brings nothing but the backend `postgres` of the stores, which keeps the entities and the
@@ -239,7 +240,11 @@ The stores are such backends since what a backend keeps is not generic: document
 states, each offered by a method of its own (`PersistenceBackend`, issue 448); the stores, one
 `Persistence`, are made of the backend of the entities and the backend of the states, and the kernel
 opens its stores of them by the policies it is given, the only ones they check by (issue 449, see
-[STORAGE.md](STORAGE.md#the-entity-store)).
+[STORAGE.md](STORAGE.md#the-entity-store)). What goes with the stores without being one - what
+holds their sessions against other processes (`SessionLocks`), where they keep what lies in a scope
+on the host (`StoreDirectories`) - is a backend of its own, which no section names: the builder
+makes it beside the entity store, of the type and the parameters the configuration names for that,
+where the type has one (`Backends::make_beside`, issue 657); `home` has both, the others neither.
 
 Details: [CONFIGURATION.md](CONFIGURATION.md#backends).
 

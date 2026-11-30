@@ -13,8 +13,10 @@ pub use crate::testing::participant_runtime_in;
 
 use crate::actor::user::ChannelWatch;
 use crate::actor::Shown;
+use crate::backend::Backends;
 use crate::channel::{ChannelLoop, ThreadSpec};
-use crate::kernel::{ChannelRuntime, Kernel, ParticipantRuntime};
+use crate::kernel::{ChannelRuntime, Kernel, KernelBuilder, ParticipantRuntime};
+use crate::plugin::Plugin;
 use crate::procedure::participant::{LetGo, LetGoFromThread, TakeIn, TakeIntoThread};
 use crate::procedure::session::persist as persist_new;
 use crate::procedure::{channel, thread};
@@ -22,10 +24,13 @@ use crate::session::{ChannelSpec, SessionError, SessionLoop};
 use crate::testing::TestKernel;
 use anyhow::Result;
 use async_trait::async_trait;
+use caelumora_api::component::NoParams;
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::actor::{ActorEvent, Rejection};
 use caelumora_domain::channel::testing::main_channel;
 use caelumora_domain::channel::{Channel, ChannelId, HistoryAccess, ThreadId};
+use caelumora_domain::config::{AppConfig, BackendConfig};
 use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::query::{FieldPath, Filter};
 use caelumora_domain::scope::Scope;
@@ -47,7 +52,7 @@ use caelumora_store::testing::record_users;
 use caelumora_store::transcript::TranscriptStore;
 use caelumora_store::Persistence;
 use caelumora_store::{PersistenceBackend, Presence, StateStore};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -193,21 +198,56 @@ pub fn failing_kernel(kind: EntityKind) -> (Arc<Kernel>, Arc<AtomicUsize>) {
     (TestKernel { store, ..Default::default() }.build(), passing)
 }
 
-/// A kernel whose stores another process shares (issue 554), as `shared_store` makes them.
+/// A kernel whose stores another process shares (issue 554), as `SharedStore` makes them.
 pub fn shared_kernel() -> (Arc<Kernel>, Arc<SharedLocks>) {
-    let (store, locks) = shared_store();
-    (TestKernel { store, ..Default::default() }.build(), locks)
+    let shared = SharedStore::default();
+    let mut config = AppConfig::default();
+    SharedStore::configure(&mut config);
+    let kernel = TestKernel { config, plugins: vec![&shared], ..Default::default() }.build();
+    (kernel, Arc::clone(&shared.locks))
 }
 
-/// Stores in memory that behave as the home store does (`HomeLikeBackend`): another process
-/// shares them (issue 554), their holds of sessions `SharedLocks` - what tests tell them the other
-/// holds, and what they held and let go of -, and they tell where they keep what lies in a scope
-/// (issue 577).
-pub fn shared_store() -> (Persistence, Arc<SharedLocks>) {
-    let locks = Arc::new(SharedLocks::default());
-    let entities =
-        Arc::new(HomeLikeBackend { inner: MemoryStore::new(), locks: Arc::clone(&locks) });
-    (Persistence::new(entities, Arc::new(MemoryStore::new())).unwrap(), locks)
+/// The type of the backends `SharedStore` brings, which a configuration names as its entity store.
+const SHARED: &str = "shared";
+
+/// What makes the stores of a test kernel behave as the home store does, as a plugin: another
+/// process shares them (issue 554), their holds of sessions `locks` - what tests tell them the
+/// other holds, and what they held and let go of -, and they tell where they keep what lies in a
+/// scope (`HomeLikeDirectories`, issue 577). Its backends are made beside the entity store a
+/// configuration names `shared` (`configure`), as those of `home` are (issue 657).
+#[derive(Debug, Default)]
+pub struct SharedStore {
+    /// What holds the sessions, which the test tells what the other process holds.
+    pub locks: Arc<SharedLocks>,
+}
+
+impl SharedStore {
+    /// Names `shared` the entity store of `config`, so that the kernel makes the backends of a
+    /// `SharedStore` beside it. `shared` names no store: a test gives its stores apart
+    /// (`TestKernel::store`), and a kernel built from such a configuration is refused.
+    pub fn configure(config: &mut AppConfig) {
+        config.persistence.entity_store = BackendConfig::new(SHARED, json!({}));
+    }
+}
+
+impl Plugin for SharedStore {
+    fn name(&self) -> &'static str {
+        "shared_store"
+    }
+
+    fn backends(&self, backends: &mut Backends) -> Result<(), RegisteredTwice> {
+        let locks = Arc::clone(&self.locks);
+        backends.register::<dyn SessionLocks, _, _>(SHARED, move |_, _: NoParams, _| {
+            Ok(Arc::<SharedLocks>::clone(&locks))
+        })?;
+        backends.register::<dyn StoreDirectories, _, _>(SHARED, |_, _: NoParams, _| {
+            Ok(Arc::new(HomeLikeDirectories))
+        })
+    }
+
+    fn register(&self, _kernel: &mut KernelBuilder) -> Result<()> {
+        Ok(())
+    }
 }
 
 /// The holds of sessions of a `shared_kernel`, as the lock of a file would keep them.
@@ -254,47 +294,13 @@ impl Drop for HeldHere {
     }
 }
 
-/// A backend of the entities in memory that behaves as the home store does: it holds sessions by
-/// `SharedLocks`, and keeps what lies in a scope, as it tells (`StoreDirectories`), below `/data` -
-/// a session in `sessions/<id>`, a channel in `channels/<id>` of its session's.
+/// Where the stores of a `SharedStore` keep what lies in a scope, as the home store tells it:
+/// below `/data`, a session in `sessions/<id>`, a channel in `channels/<id>` of its session's.
 #[derive(Debug)]
-struct HomeLikeBackend {
-    inner: MemoryStore,
-    locks: Arc<SharedLocks>,
-}
-
-impl PersistenceBackend for HomeLikeBackend {
-    fn documents(
-        &self,
-        kind: EntityKind,
-        document_of: DocumentOf,
-    ) -> StoreResult<Arc<dyn DocumentStorage>> {
-        self.inner.documents(kind, document_of)
-    }
-
-    fn state_store(self: Arc<Self>) -> StoreResult<Arc<dyn StateStore>> {
-        Err(StoreError::Backend("the entities alone".to_string()))
-    }
-
-    fn history_store(self: Arc<Self>) -> StoreResult<Arc<dyn HistoryStore>> {
-        Err(StoreError::Backend("the entities alone".to_string()))
-    }
-
-    fn transcript_store(self: Arc<Self>) -> StoreResult<Arc<dyn TranscriptStore>> {
-        Err(StoreError::Backend("the entities alone".to_string()))
-    }
-
-    fn session_locks(self: Arc<Self>) -> Option<Arc<dyn SessionLocks>> {
-        Some(Arc::<SharedLocks>::clone(&self.locks))
-    }
-
-    fn directories(self: Arc<Self>) -> Option<Arc<dyn StoreDirectories>> {
-        Some(self)
-    }
-}
+struct HomeLikeDirectories;
 
 #[async_trait]
-impl StoreDirectories for HomeLikeBackend {
+impl StoreDirectories for HomeLikeDirectories {
     fn data_dir(&self) -> &Path {
         Path::new("/data")
     }

@@ -1,6 +1,7 @@
 //! The backends of a program of one person (issue 554), each laying out what it keeps below one
 //! data directory: the stores (`HomeStore`), every session a directory of its own and what lies in
-//! a scope in that scope's directory, and the content (`HomeContent`), with what it belongs to;
+//! a scope in that scope's directory, with what holds their sessions (`HomeLocks`) and tells those
+//! directories (`Places`), and the content (`HomeContent`), with what it belongs to;
 //! registered as the backends `home` by its plugin (`HomeStorePlugin`).
 
 mod content;
@@ -14,11 +15,8 @@ pub use definitions::{
     DefinitionFiles, DefinitionProblem, DefinitionProblemKind, FileFormat, Identity,
 };
 
-use async_trait::async_trait;
-use caelumora_domain::scope::Scope;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::{EntityKind, StoreResult, Stored};
-use caelumora_store::directories::StoreDirectories;
 use caelumora_store::documents::{DocumentOf, DocumentStorage};
 use caelumora_store::history::HistoryStore;
 use caelumora_store::sessions::{SessionHold, SessionLocks};
@@ -59,6 +57,13 @@ pub struct HomeStoreConfig {
     pub within: BTreeMap<String, String>,
 }
 
+impl HomeStoreConfig {
+    /// Where the backends of this configuration find what lies below its directories.
+    fn places(&self) -> Places {
+        Places::new(self.data_dir.clone(), Some(self.config_dir.clone()), self.within.clone())
+    }
+}
+
 /// The stores of a program of one person, each kind where `Places` says. Several programs may use
 /// one data directory at a time, a lock per kind keeping their writes apart.
 #[derive(Debug)]
@@ -80,11 +85,7 @@ impl HomeStore {
         for (kind, files) in &config.definitions {
             files.check(kind)?;
         }
-        let places = Arc::new(Places::new(
-            config.data_dir.clone(),
-            Some(config.config_dir.clone()),
-            config.within.clone(),
-        ));
+        let places = Arc::new(config.places());
         fs::create_dir_all(places.locks()).map_err(to_backend_error)?;
         let states =
             JsonStates::new(Arc::new(HomeStates::new(Arc::clone(&places))), DEFAULT_JOURNAL_FLOOR);
@@ -165,33 +166,33 @@ impl PersistenceBackend for HomeStore {
     fn transcript_store(self: Arc<Self>) -> StoreResult<Arc<dyn TranscriptStore>> {
         Ok(Arc::<JsonStates>::clone(&self.states))
     }
-
-    fn session_locks(self: Arc<Self>) -> Option<Arc<dyn SessionLocks>> {
-        Some(self)
-    }
-
-    fn directories(self: Arc<Self>) -> Option<Arc<dyn StoreDirectories>> {
-        Some(self)
-    }
 }
 
-/// Everything lies below the data directory, what lies in a scope in that scope's directory
-/// (`Places`), which an agent may be told (issue 577).
-#[async_trait]
-impl StoreDirectories for HomeStore {
-    fn data_dir(&self) -> &Path {
-        self.places.data_dir()
-    }
+/// What holds the sessions of the stores of a configuration against the other programs over the
+/// same data directory (issue 554). Made beside the `HomeStore` of the same configuration, as the
+/// backend `home` of `SessionLocks`.
+#[derive(Debug)]
+pub(crate) struct HomeLocks {
+    places: Places,
+}
 
-    async fn directory_of(&self, scope: &Scope) -> StoreResult<PathBuf> {
-        self.places.directory_of(scope).await
+impl HomeLocks {
+    /// What holds the sessions of the stores of `config`.
+    ///
+    /// # Errors
+    /// If the directory of the locks cannot be made, so that a path that cannot be written fails
+    /// the start.
+    pub(crate) fn new(config: &HomeStoreConfig) -> StoreResult<Self> {
+        let places = config.places();
+        fs::create_dir_all(places.locks()).map_err(to_backend_error)?;
+        Ok(Self { places })
     }
 }
 
 /// A session is held by the lock of its file of the file system (`Places::session_lock`), which
 /// every program over the same data directory asks, and the end of the process lets go of - also
 /// one that crashed. The file stays until the session is purged.
-impl SessionLocks for HomeStore {
+impl SessionLocks for HomeLocks {
     fn try_hold(&self, id: SessionId) -> StoreResult<Option<SessionHold>> {
         let file = lock_file(&self.places.session_lock(id)).map_err(to_backend_error)?;
         match file.try_lock() {
@@ -233,6 +234,7 @@ mod tests {
     use caelumora_domain::value::text::Briefing;
     use caelumora_domain::value::text::Description;
     use caelumora_security::{OwnershipPolicy, Policies, SecurityContext};
+    use caelumora_store::directories::StoreDirectories;
     use caelumora_store::{suite, EntityStores, Persistence};
     use definitions::derived_id;
     use std::os::unix::fs::symlink;
@@ -486,7 +488,7 @@ mod tests {
         stores.channels.create(&system, &mut channel).await.unwrap();
         states.put_channel_state(channel.id, &mut ChannelState::new(channel.id)).await.unwrap();
 
-        let directories = Arc::clone(&store).directories().expect("it keeps its data in files");
+        let directories: Arc<dyn StoreDirectories> = Arc::new(config(dir.path()).places());
         assert_eq!(directories.data_dir(), dir.path());
         let in_session = Scope::SessionScope { session_id: session };
         let session_dir = directories.directory_of(&in_session).await.unwrap();
@@ -1062,7 +1064,7 @@ mod tests {
     #[test]
     fn a_session_is_held_once_until_it_is_let_go() {
         let dir = tempfile::tempdir().unwrap();
-        let locks = store(dir.path()).session_locks().expect("shared by processes");
+        let locks = HomeLocks::new(&config(dir.path())).unwrap();
         let (one, other) = (SessionId::new(), SessionId::new());
 
         let held = locks.try_hold(one).unwrap().expect("held");

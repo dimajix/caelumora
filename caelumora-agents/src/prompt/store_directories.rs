@@ -2,9 +2,9 @@
 //! on its host - everything, its session's and its channel's -, so that an agent asked how
 //! something was kept can look there with a shell that reaches it.
 //!
-//! What it tells it reads from the kernel's `StoreDirectoriesReader`, bound where the backend of
-//! the stores tells where it keeps what lies in a scope - the home store does -; elsewhere the part
-//! is empty. Below the data directory lies every session, user and channel of the program, so the
+//! What it tells it reads from the kernel's `StoreDirectoriesReader`, bound where a backend beside
+//! the stores tells where they keep what lies in a scope - `home` has one -; elsewhere the part is
+//! empty. Below the data directory lies every session, user and channel of the program, so the
 //! part comes only where a personality wires the kind, and says so. It never changes: in the system
 //! prompt by default (parameter `position`). It names the channel's directory, and is classified as
 //! the channel.
@@ -155,8 +155,8 @@ mod tests {
         assert_eq!(prompt.text, "", "an agent that takes no part in the channel");
     }
 
-    /// Where the backend of the stores tells no directories - the stores in memory -, the part is
-    /// empty, in a channel the work reads.
+    /// Where no backend beside the stores tells directories - beside the stores in memory -, the
+    /// part is empty, in a channel the work reads.
     #[tokio::test]
     async fn nothing_is_told_where_the_stores_tell_no_places() {
         let kernel = TestKernel { libraries: vec![&AgentsLibrary], ..Default::default() }.build();

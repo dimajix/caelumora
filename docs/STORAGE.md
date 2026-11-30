@@ -89,6 +89,14 @@ in memory, which cannot fail, since the memory store is the three state stores i
 writes before it runs what it tests, it writes through stores it opens by policies it names - most
 by `Policies::permitting_all()` -, while the kernel it runs checks by its own.
 
+What goes with the stores without being one - what holds their sessions against other processes
+(`SessionLocks`), where they keep what lies in a scope on the host (`StoreDirectories`) - is a
+backend of its own: `KernelBuilder::new` makes it beside the entity store, of the type and the
+parameters `persistence.entity_store` names, where that type has one (`Backends::make_beside`,
+issue 657) - `home` has both, the others neither. So a kernel of stores of its own gets them too,
+and a test that shares its stores with another process names the backends of its plugin there
+(`SharedStore`).
+
 Every stored type says what it is to its store (`Stored`): its kind, `Stored::KIND`, an `EntityKind`
 named by a string (`"skill"`) that is unique among the kinds; its id - a UUID under a type of its
 kind's (`define_id!`), so that every store keys every kind alike - and the fields a query names; the
@@ -214,12 +222,13 @@ and states as the JSON store does (`FileDocuments`, `JsonStates`), in places of 
     reads, though it hears of nothing. A session runs in one of them, held by the lock of its file
     `locks/sessions/<id>` (`SessionLocks`, see [Several instances](#several-instances)), which stays
     until the session is purged.
-*   **It tells where it keeps what lies in a scope** (`StoreDirectories`, offered by its backend as
-    `PersistenceBackend::directories`): the data directory, and the directory of a session or a
-    channel. The kernel tells an agent's work its session's and its channel's by a reader of its own
-    (`StoreDirectoriesReader`), which the kind `store_directories` puts into the prompt where a
-    personality wires it (see [AGENT-TURN.md](AGENT-TURN.md#where-the-program-keeps-its-data));
-    `json` and `postgres` tell nothing.
+*   **It tells where it keeps what lies in a scope** (`StoreDirectories`, the backend `home` of its
+    own beside the store's, made with the entity store's configuration): the data directory, and
+    the directory of a session or a channel. The kernel tells an agent's work its session's and its
+    channel's by a reader of its own (`StoreDirectoriesReader`), which the kind `store_directories`
+    puts into the prompt where a personality wires it (see
+    [AGENT-TURN.md](AGENT-TURN.md#where-the-program-keeps-its-data)); `json` and `postgres` tell
+    nothing.
 *   **Content lies with what it belongs to** (`HomeContent`, the storage of content `home`): a key
     whose key space the program names in `spaces` lies in `content/` of the directory of what its
     second segment names - `attachments/<channel>/…` in the channel's, `artifacts/<project>/…` in
@@ -875,9 +884,10 @@ The kernel is cut so that this stays possible:
     controllers. Requests for a session go to the instance that runs it. Where several processes
     share one store - the terminal program, started in two terminals (issue
     [554](../issues/554-the-terminal-program-keeps-its-data-like-a-server.md)) -, the store holds a
-    session for the process that runs it (`SessionLocks`, offered by its backend): the
-    `SessionManager` holds it as it starts the session and lets go as it stops, and neither starts,
-    deletes, restores nor purges one another process holds (`SessionError::RunsElsewhere`). The
+    session for the process that runs it (`SessionLocks`, a backend made beside the entity store's
+    with its configuration, where its type has one): the `SessionManager` holds it as it starts
+    the session and lets go as it stops, and neither starts, deletes, restores nor purges one
+    another process holds (`SessionError::RunsElsewhere`). The
     backend `home` holds a session by the lock of a file of the file system, which the end of a
     process lets go of; `json` and `postgres` hold none, though `json` keeps its writes apart
     between processes: a session of theirs is held within its process alone.

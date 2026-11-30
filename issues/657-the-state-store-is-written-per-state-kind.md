@@ -79,3 +79,11 @@ in `Backends`, made with the configuration of the entity store.
   `<kind>-<digest>.json`, Postgres in one table `kept_values`, its migration changed in place.
   Stored data to delete: the `<agent>.given/` directories of the JSON and home stores, and a
   Postgres database migrated before.
+- **2026-11-30** — Step 1 verified against the test database of Postgres too. Step 2:
+  `PersistenceBackend` is persistence alone. What holds the sessions and tells the directories of
+  the store are backends of their own (`dyn SessionLocks`, `dyn StoreDirectories`), which `home`
+  registers beside its store (`HomeLocks`, `Places`). With the maintainer, `KernelBuilder`
+  holds them, not `Persistence`, which stays the stores alone: `KernelBuilder::new` makes them of
+  the entity store's configuration where its type has them (`Backends::make_beside`), as it makes
+  the storages and the user backends; the tests that share their stores with another process name
+  the backends of a plugin of the tests there (`SharedStore`). No stored data changes.

@@ -1,7 +1,8 @@
 //! Backends (issue 324): what serves a service - a storage of workspaces (`dyn WorkspaceStorage`)
 //! or of content (`dyn ContentStorage`, issue 282), a user backend (`dyn UserBackend`), a secret
 //! backend (`dyn SecretBackend`), what the stores keep their data in (`dyn PersistenceBackend`,
-//! issue 446), and a service of a plugin - the models of `caelumora-model` (issue 520) - named in
+//! issue 446) and what goes with it (`dyn SessionLocks`, `dyn StoreDirectories`, issue 657), and a
+//! service of a plugin - the models of `caelumora-model` (issue 520) - named in
 //! the configuration by its type (`BackendConfig`) and made by the factory registered under that
 //! type for the service: the kernel's (`Backends::built_in`) or a plugin's (`Plugin::backends`). A
 //! type is registered for a service once (issue 635): a second factory is refused, not put in place
@@ -282,6 +283,34 @@ impl Backends {
         self.make(&format!("the {what}"), name, config, services)
     }
 
+    /// The backend of `T` of the type `config` names, configured as `name`, if that type has one
+    /// for `T`: what serves beside the backend of another service configured so - what holds the
+    /// sessions and tells the directories beside the entity store (issue 657). `what` names it in
+    /// messages - "session locks".
+    ///
+    /// # Errors
+    /// `ComponentError::Backend` naming it if its type has one and it cannot be made.
+    pub fn make_beside<T: ?Sized + 'static>(
+        &self,
+        what: &str,
+        name: &str,
+        config: &BackendConfig,
+        services: &Services,
+    ) -> ComponentResult<Option<Arc<T>>> {
+        let known =
+            self.factories::<T>().is_some_and(|factories| factories.get(&config.kind).is_some());
+        if !known {
+            return Ok(None);
+        }
+        self.make(&format!("the {what}"), name, config, services).map(Some)
+    }
+
+    /// The factories of the backends of `T`, if any is registered.
+    fn factories<T: ?Sized + 'static>(&self) -> Option<&Factories<T>> {
+        let (_, factories) = self.factories.get(&TypeId::of::<T>())?;
+        factories.downcast_ref::<Factories<T>>()
+    }
+
     /// The backend `config` names, configured as `name`, described as
     /// `backend` in messages.
     fn make<T: ?Sized + 'static>(
@@ -291,10 +320,7 @@ impl Backends {
         config: &BackendConfig,
         services: &Services,
     ) -> ComponentResult<Arc<T>> {
-        let factories = self
-            .factories
-            .get(&TypeId::of::<T>())
-            .and_then(|(_, factories)| factories.downcast_ref::<Factories<T>>());
+        let factories = self.factories::<T>();
         let made = match factories.and_then(|factories| factories.get(&config.kind)) {
             Some(factory) => factory(name, &Value::Object(config.params.clone()), services),
             None => {

@@ -2,6 +2,7 @@
 //! ids, names and scopes: a kind's documents are found by looking through the directories things
 //! can lie in, and what is found is remembered.
 
+use async_trait::async_trait;
 use caelumora_domain::channel::Channel;
 use caelumora_domain::group::Group;
 use caelumora_domain::project::Project;
@@ -10,6 +11,7 @@ use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::{EntityKind, StoreError, StoreResult, Stored};
 use caelumora_domain::user::User;
 use caelumora_domain::value::name::ScopedName;
+use caelumora_store::directories::StoreDirectories;
 use caelumora_store_json::{entries_in, id_named, to_backend_error};
 use futures::stream::{self, BoxStream};
 use futures::{Stream, StreamExt, TryStreamExt};
@@ -366,6 +368,20 @@ impl Places {
             all.extend(paths_of_ids(session.join(&channels)).await?);
         }
         Ok(all)
+    }
+}
+
+/// Where the stores of a configuration keep what lies in a scope (issue 577), which an agent may be
+/// told: made beside the `HomeStore` of the same configuration, as the backend `home` of
+/// `StoreDirectories`.
+#[async_trait]
+impl StoreDirectories for Places {
+    fn data_dir(&self) -> &Path {
+        Places::data_dir(self)
+    }
+
+    async fn directory_of(&self, scope: &Scope) -> StoreResult<PathBuf> {
+        Places::directory_of(self, scope).await
     }
 }
 

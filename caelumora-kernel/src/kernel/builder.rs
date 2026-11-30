@@ -56,6 +56,7 @@ use caelumora_security::secret::SecretManager;
 use caelumora_security::{AccessPolicy, Policies};
 use caelumora_store::directories::StoreDirectories;
 use caelumora_store::memberships::StoreMemberships;
+use caelumora_store::sessions::SessionLocks;
 use caelumora_store::{EntityStore, EntityStores, Persistence, PersistenceBackend};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -77,6 +78,9 @@ use std::sync::{Arc, Weak};
 /// plugins'.
 pub struct KernelBuilder {
     persistence: Persistence,
+    /// What holds the sessions against the other processes that share the stores, made beside the
+    /// entity store of the configuration where its type has it (issue 657).
+    session_locks: Option<Arc<dyn SessionLocks>>,
     entity_stores: EntityStores,
     secret_manager: Arc<SecretManager>,
     user_manager: Arc<UserManager>,
@@ -214,13 +218,14 @@ impl KernelBuilder {
     /// (`ComponentRegistry::built_in`); a plugin adds its own, and a test stand-ins, such as a
     /// model of its own (issue 130), through `components`. Their configurations are built with the
     /// bundles in the builder's stores (`ComponentBuilder`). `backends` makes the
-    /// storages and the user backends `config` names (issue 324), and what the services of the
-    /// plugins are served by (`make_named`): `Backends::with_plugins` of the plugins registered
-    /// afterwards.
+    /// storages and the user backends `config` names (issue 324), what holds the sessions and tells
+    /// the directories beside the entity store it names, where its type has them (`make_beside`,
+    /// issue 657), and what the services of the plugins are served by (`make_named`):
+    /// `Backends::with_plugins` of the plugins registered afterwards.
     ///
     /// # Errors
-    /// If a store of the kernel's kinds cannot be opened, or a storage of workspaces or of content
-    /// or a user backend cannot be made.
+    /// If a store of the kernel's kinds cannot be opened, or a storage of workspaces or of content,
+    /// a user backend, or what holds the sessions or tells the directories cannot be made.
     #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
     pub fn new(
         persistence: Persistence,
@@ -242,6 +247,20 @@ impl KernelBuilder {
             .with(Arc::clone(&confidentiality))
             .with(Arc::clone(&secret_manager))
             .with(Arc::clone(&entity_stores.users));
+        // What goes with the entity store, of its configuration, where its type has it (issue 657).
+        let entity_store = &config.persistence.entity_store;
+        let session_locks = backends.make_beside::<dyn SessionLocks>(
+            "session locks",
+            "entity_store",
+            entity_store,
+            &backend_services,
+        )?;
+        let directories = backends.make_beside::<dyn StoreDirectories>(
+            "store directories",
+            "entity_store",
+            entity_store,
+            &backend_services,
+        )?;
         let storages = Arc::new(backends.make_named::<dyn WorkspaceStorage>(
             "storage of workspaces",
             &config.workspaces.storage,
@@ -311,9 +330,10 @@ impl KernelBuilder {
         let mut prompts = PromptCatalogue::new();
         prompts.add(KERNEL, KERNEL_PROMPTS)?;
         let component_registry = ComponentRegistry::built_in()?;
-        let extensions = Self::kernel_extensions(persistence.directories())?;
+        let extensions = Self::kernel_extensions(directories)?;
         Ok(Self {
             persistence,
+            session_locks,
             entity_stores,
             secret_manager,
             user_manager,
@@ -347,9 +367,9 @@ impl KernelBuilder {
     }
 
     /// The kernel's own extensions (issue 516): the workspace a work may use in its channel, as a
-    /// reader and a writer, and where `directories`, those of the backend of the entities, keep the
-    /// work's session and channel on the host (issue 577) - a reader bound also where the backend
-    /// keeps them nowhere there, which is offered nowhere then.
+    /// reader and a writer, and where `directories`, the backend made beside the entity store where
+    /// its type has one, keep the work's session and channel on the host (issue 577) - a reader
+    /// bound also where there is none, which is offered nowhere then.
     fn kernel_extensions(directories: Option<Arc<dyn StoreDirectories>>) -> Result<Extensions> {
         let mut extensions = Extensions::default();
         let kernel = Origin::Kernel;
@@ -771,7 +791,7 @@ impl KernelBuilder {
             let sessions = Arc::new(SessionManager::new(
                 Weak::clone(kernel),
                 &self.entity_stores,
-                self.persistence.session_locks(),
+                self.session_locks,
                 &self.policies,
                 Arc::clone(&self.event_bus),
                 Arc::clone(&self.groups),
