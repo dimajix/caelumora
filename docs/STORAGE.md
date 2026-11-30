@@ -846,15 +846,14 @@ since, a join would list one let go after it (issue
 whether its participants are renamed, which decides whom a mention addresses; whether its agents are
 deleted or restored, which decides which actors run in its channels, the session follower follows
 for every running session (`procedure::follower::SessionFollower`, see [CHANNELS.md](CHANNELS.md)).
-The `ControllerManager` takes every announced change to an agent, a user, a workspace or a project
-into its live controller (`SharedController`), once per instance - the place where changes made in
-other instances will arrive (see [Several instances](#several-instances)). An event carries the
-resulting value, so taking over an instance's own change again changes nothing; a workspace and a
-project are read again as stored instead, since the announcement of a new access list does not carry
-it. A text in it that does not fit the domain's value is left out and logged. Changes whose
-announcements it lost it makes up for by reading every live controller again as stored (issue 502).
-Reading again holds the lock of a change, so that a change of this instance under way is not set
-back by what was read before it.
+The `ControllerManager` has the live controller of an agent, a user, a workspace or a project read
+its document anew as stored on every change announced about it (`SharedController::reload`), once
+per instance - the place where changes made in other instances will arrive (see
+[Several instances](#several-instances)). One rule for every kind: an announcement need not carry
+what it changed - a new access list does not -, and an instance's own change coming back changes
+nothing; it costs one read of the store per change. Changes whose announcements it lost it makes up
+for by reading every live controller anew the same way (issue 502). Reading anew holds the lock of a
+change, so that a change of this instance under way is not set back by what was read before it.
 
 No change of a personality is announced. Its `LivePersonality` takes in the personality as stored
 whenever it is asked for - as an agent of it is resolved to take part, and by the `ProcessReaper` -,
@@ -882,7 +881,9 @@ The kernel is cut so that this stays possible:
     instances share.
 *   **Writes across instances** cannot be serialised by a lock in one process. The stores refuse a
     write made on an outdated revision (issue
-    [492](../issues/492-a-document-is-written-under-two-locks.md)); events will have to carry the
-    revision they result in, so that an instance skips one older than what it has. A project's
+    [492](../issues/492-a-document-is-written-under-two-locks.md)); the shared controllers read
+    what an event announces anew as stored, and so take nothing older from it - but a running
+    session takes a participant's new name from its event, which will have to carry the revision
+    it results in, so that an instance skips one older than what it has. A project's
     deletion and restoring are still serialised by a lock in one process alone: a project does not
     run in one instance, as a session does. Its purge holds by its record, as every purge does.

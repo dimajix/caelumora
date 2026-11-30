@@ -1,7 +1,7 @@
 //! `UserController`: the live user of this instance, with their profile and their states in
 //! channels (issues 121, 404).
 
-use super::document::{log_changed, take_over};
+use super::document::log_changed;
 use super::follower::SharedController;
 use arc_swap::{ArcSwap, Guard};
 use async_trait::async_trait;
@@ -25,15 +25,15 @@ use tracing::debug;
 
 /// The live user of this instance, shared by all the user's actors in all
 /// sessions (issue 121), with their profile. The user record is not changed
-/// through it - it belongs to the system (issue 94) and is only kept current
-/// when a change is announced, or read again when announcements were lost
-/// (issue 502) - but the profile is: the controller is its one writer in
-/// this instance (issue 13).
+/// through it - it belongs to the system (issue 94) and is only read anew, with
+/// the profile, on every change announced about either and where announcements
+/// were lost (issue 502) - but the profile is: the controller is its one writer
+/// in this instance (issue 13).
 ///
 /// Unlike the others, it holds no `LiveDocument` (issue 358): the user it
 /// does not write, and the profile is created with its first change rather
 /// than changed, and announced as it then stands rather than by an update
-/// event. It takes the user's changes over and logs its own alike.
+/// event. It logs its own changes as the others do.
 ///
 /// It is also the one writer of the user's states in channels in this
 /// instance (issue 404): up to where they read each - whether the channel
@@ -46,8 +46,8 @@ pub struct UserController {
     /// while they never wrote one (issue 500).
     profile: ArcSwap<UserProfile>,
     event_publisher: Arc<dyn EventPublisher>,
-    /// Where the user is read again, for changes whose announcements were
-    /// lost (issue 502).
+    /// Where the user and their profile are read anew, on a change announced
+    /// about either and where announcements were lost (issue 502).
     users: Arc<dyn EntityStore<User>>,
     profiles: Arc<dyn EntityStore<UserProfile>>,
     /// Where a channel the user marks read is reached, as they read it.
@@ -55,7 +55,7 @@ pub struct UserController {
     states: Arc<dyn StateStore>,
     histories: Arc<dyn HistoryStore>,
     /// Held while the profile is changed and stored, like the other
-    /// controllers.
+    /// controllers, and while the user and their profile are read anew.
     write_lock: Mutex<()>,
     /// Held while a state of the user in a channel is read, changed and
     /// stored: its puts never overlap.
@@ -281,21 +281,6 @@ impl UserController {
         Ok(())
     }
 
-    /// Takes over a change made elsewhere - already stored there - once it
-    /// is announced: of the user as a `LiveDocument` takes it over, of the
-    /// profile as it now stands. An event carries the resulting value, so
-    /// taking over this controller's own change again changes nothing.
-    pub fn process_global_event(&self, event: &GlobalEvent) {
-        take_over(&self.user, &self.id, event);
-        if let Some(profile) = event
-            .about::<UserProfile>()
-            .filter(|(uid, _)| *uid == self.id)
-            .and_then(|(_, change)| change.update::<UserProfile>())
-        {
-            self.profile.store(Arc::new(profile));
-        }
-    }
-
     /// The user `id` and their profile as stored, read in the kernel's name - an empty one of
     /// theirs while they never wrote one: what a controller of them is made from and read again
     /// from.
@@ -318,13 +303,11 @@ impl UserController {
     }
 }
 
-/// A user's controller follows the changes of the user and of their profile announced elsewhere by
-/// the event, and reads both anew as stored where they were lost.
 #[async_trait]
 impl SharedController for UserController {
     type Document = User;
 
-    /// An update of the user or of their profile.
+    /// An update of the user or of their profile, which it reads anew together.
     fn changed(event: &GlobalEvent) -> Option<UserId> {
         event
             .about::<User>()
@@ -337,13 +320,7 @@ impl SharedController for UserController {
         self.id
     }
 
-    async fn follow(&self, event: &GlobalEvent) -> StoreResult<()> {
-        self.process_global_event(event);
-        Ok(())
-    }
-
-    /// Read in the kernel's name and under the lock of the profile's changes.
-    async fn catch_up(&self) -> StoreResult<()> {
+    async fn reload(&self) -> StoreResult<()> {
         let _lock = self.write_lock.lock().await;
         let (user, profile) =
             Self::load_stored(self.users.as_ref(), self.profiles.as_ref(), self.id).await?;
@@ -468,32 +445,30 @@ mod tests {
         assert_eq!(told, Some("I run the budget and the team."), "announced");
     }
 
-    /// Issue 306: the roles the `UserManager` stored and announced are the
-    /// controller's, too; another user's change is not.
-    #[test]
-    fn the_roles_follow_their_announcement() {
-        let user = make_user("alice");
-        let controller = controller_in(
-            &Persistence::in_memory(),
-            &Policies::permitting_all(),
-            &user,
-            Arc::new(Announced::default()),
-        );
+    /// Issue 306: the roles the `UserManager` stored are the controller's, too, once it read the
+    /// user anew; another user's change names that user.
+    #[tokio::test]
+    async fn the_roles_are_read_anew_as_stored() {
+        let store = Persistence::in_memory();
+        let policies = Policies::permitting_all();
+        let users = EntityStores::open(&store, &policies).unwrap().users;
+        let system = SecurityContext::system();
+        let mut user = make_user("alice");
+        users.create(&system, &mut user).await.unwrap();
+        let controller = controller_in(&store, &policies, &user, Arc::new(()));
         let staff = RoleId::new();
-        controller.process_global_event(&GlobalEvent::updated::<User>(
-            &UserId::new(),
-            &UserUpdateEvent::RolesChanged(vec![staff]),
-        ));
-        assert!(controller.load().roles.is_empty(), "not someone else's");
-        controller.process_global_event(&GlobalEvent::updated::<User>(
-            &user.id,
-            &UserUpdateEvent::RolesChanged(vec![staff]),
-        ));
+        let other = UserId::new();
+        let elsewhere =
+            GlobalEvent::updated::<User>(&other, &UserUpdateEvent::RolesChanged(vec![]));
+        assert_eq!(UserController::changed(&elsewhere), Some(other), "someone else's is theirs");
+
+        user.roles = vec![staff];
+        users.update(&system, &mut user).await.unwrap();
+        controller.reload().await.unwrap();
         assert_eq!(controller.load().roles, [staff], "given");
-        controller.process_global_event(&GlobalEvent::updated::<User>(
-            &user.id,
-            &UserUpdateEvent::RolesChanged(Vec::new()),
-        ));
+        user.roles = Vec::new();
+        users.update(&system, &mut user).await.unwrap();
+        controller.reload().await.unwrap();
         assert!(controller.load().roles.is_empty(), "and taken");
     }
 
@@ -589,24 +564,22 @@ mod tests {
         assert!(controller.profile().approval_rules().is_empty());
     }
 
+    /// A profile written elsewhere is the controller's once it read the user anew.
     #[tokio::test]
-    async fn a_profile_changed_elsewhere_is_taken_over() {
-        let user = make_user("alice");
-        let controller = controller_in(
-            &Persistence::in_memory(),
-            &Policies::permitting_all(),
-            &user,
-            Arc::new(()),
-        );
-        let changed =
+    async fn a_profile_written_elsewhere_is_read_anew() {
+        let store = Persistence::in_memory();
+        let policies = Policies::permitting_all();
+        let stores = EntityStores::open(&store, &policies).unwrap();
+        let system = SecurityContext::system();
+        let mut user = make_user("alice");
+        stores.users.create(&system, &mut user).await.unwrap();
+        let controller = controller_in(&store, &policies, &user, Arc::new(()));
+        let mut changed =
             UserProfile::new(user.id, Some(Introduction::new("I run the budget.").unwrap()));
 
-        controller.process_global_event(&GlobalEvent::updated::<UserProfile>(
-            &UserId::new(),
-            &UserProfile::new(UserId::new(), Some(Introduction::new("not hers").unwrap())),
-        ));
-        assert_eq!(controller.profile().introduction, None, "another user's");
-        controller.process_global_event(&GlobalEvent::updated::<UserProfile>(&user.id, &changed));
+        stores.user_profiles.create(&system, &mut changed).await.unwrap();
+        assert_eq!(controller.profile().introduction, None, "not before it is read anew");
+        controller.reload().await.unwrap();
         assert_eq!(
             controller.profile().introduction.as_ref().map(Introduction::as_str),
             Some("I run the budget.")

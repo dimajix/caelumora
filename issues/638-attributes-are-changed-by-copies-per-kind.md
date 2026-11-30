@@ -112,3 +112,18 @@ seven methods again.
   and 500 where it is passed on bare; `purge_behind` is a free function beside the method
   `EntityStore::change`; whether `EntityStore::change` should touch the entity, as
   `Writing::change` does.
+- **2026-11-30** — Step 4 implemented, not committed yet: every shared controller reads its
+  document anew as stored on a change announced about it, as workspaces and projects did -
+  agents' and users' no longer apply the event. `SharedController` keeps one method for it,
+  `reload`, for an announced change and for changes whose announcements were lost alike;
+  `LiveDocument::take_over`, the free `take_over` and `UserController::process_global_event` are
+  gone. It costs one read of the store per change, also for one of the instance's own changes
+  coming back. Events still carry what changed, for whoever else reads them - a running session
+  takes a participant's new name from it. Tests that announced a change without storing it now
+  store it first, as every writer does; `testing::World::take_roles` stores, announces and waits
+  for the user's controller.
+  After its review: `impl Updatable for User` goes, which nothing applied any more -
+  `SharedController::Document` is a `Stored` kind, and by default a controller follows every
+  update of it -; the bounds `take_over` needed on `LiveDocument` go; `Follows::take` is
+  `reload_changed`; EVENTS.md no longer says a change made elsewhere is made of its event, and
+  STORAGE.md says which reader of an event still needs the revision it results in.

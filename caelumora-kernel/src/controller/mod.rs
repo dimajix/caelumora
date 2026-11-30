@@ -7,10 +7,11 @@
 //! Every controller holds its document as a `LiveDocument` (issue 358), which keeps it live, holds
 //! a lock while it is changed, stores it - with when it was changed (`Updatable::touch`) -,
 //! announces it, and notes each change in the log. The controllers the `ControllerManager` keeps
-//! take over changes made elsewhere (`SharedController`); a session's and a channel's are the one
-//! writer of their document where the session runs, and take over none (issue 590). What a
-//! controller does besides, it does between the steps of a `Writing`. The user's writes the user's
-//! profile; the user record itself belongs to the system and is not changed through it.
+//! read their document anew on every change made elsewhere (`SharedController`); a session's and a
+//! channel's are the one writer of their document where the session runs, and follow none (issue
+//! 590). What a controller does besides, it does between the steps of a `Writing`. The user's
+//! writes the user's profile; the user record itself belongs to the system and is not changed
+//! through it.
 //!
 //! A session and its channels run in one instance, and so do their controllers. Agents and users
 //! do not belong to a session: one of them takes part in several, perhaps in several instances. Nor

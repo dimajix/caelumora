@@ -1,10 +1,12 @@
 //! How the controllers this instance shares follow the changes made elsewhere (issues 121, 502):
-//! announced on the event bus, or read anew where their announcements were lost.
+//! each reads its document anew as stored, on every change announced about it on the event bus,
+//! and where the announcements were lost.
 
 use super::registry::LiveRegistry;
 use async_trait::async_trait;
+use caelumora_domain::event::EntityChange;
 use caelumora_domain::event::GlobalEvent;
-use caelumora_domain::store::{NoEntity, StoreResult, Stored, Updatable};
+use caelumora_domain::store::{NoEntity, StoreResult, Stored};
 use std::sync::Arc;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::broadcast::Receiver;
@@ -20,40 +22,36 @@ pub(super) type IdOf<C> = <<C as SharedController>::Document as Stored>::Id;
 #[async_trait]
 pub(super) trait SharedController: Send + Sync + 'static {
     /// The kind of document it holds.
-    type Document: Updatable<Within = NoEntity>;
+    type Document: Stored<Within = NoEntity>;
 
     /// The id of the document whose change `event` announces, if it is one this kind follows: by
     /// default an update of its document.
     fn changed(event: &GlobalEvent) -> Option<IdOf<Self>> {
         event
             .about::<Self::Document>()
-            .filter(|(_, change)| {
-                change.update::<<Self::Document as Updatable>::Update>().is_some()
-            })
+            .filter(|(_, change)| matches!(change, EntityChange::Updated(_)))
             .map(|(id, _)| id)
     }
 
     /// The id of the document it holds.
     fn id(&self) -> IdOf<Self>;
 
-    /// Takes over the change `event` announces, made elsewhere and already stored there.
-    ///
-    /// # Errors
-    /// Whatever the store reports where the document is read anew; it is then unchanged.
-    async fn follow(&self, event: &GlobalEvent) -> StoreResult<()>;
-
-    /// Reads the document anew as stored, for changes whose announcements were lost (issue 502).
+    /// Reads the document anew as stored, in the kernel's name and under the lock of its changes,
+    /// so that a change of this instance under way is not set back: for a change announced about
+    /// it, and for changes whose announcements were lost (issue 502). An announcement need not
+    /// carry what it changed - a new access list does not -, and one of this instance's own changes
+    /// coming back changes nothing.
     ///
     /// # Errors
     /// Whatever the store reports; it is then unchanged.
-    async fn catch_up(&self) -> StoreResult<()>;
+    async fn reload(&self) -> StoreResult<()>;
 }
 
 /// The live registry of a kind of shared controller, as the follower asks it.
 #[async_trait]
 pub(super) trait Follows: Send + Sync {
-    /// Has the live controller `event` is about take it over, if one lives.
-    async fn take(&self, event: &GlobalEvent);
+    /// Has the live controller `event` announces a change of read it anew, if one lives.
+    async fn reload_changed(&self, event: &GlobalEvent);
 
     /// Has every live controller read anew as stored. One that cannot be read is logged and stays
     /// as it was.
@@ -62,11 +60,11 @@ pub(super) trait Follows: Send + Sync {
 
 #[async_trait]
 impl<C: SharedController> Follows for LiveRegistry<IdOf<C>, C> {
-    async fn take(&self, event: &GlobalEvent) {
+    async fn reload_changed(&self, event: &GlobalEvent) {
         let Some(id) = C::changed(event) else { return };
-        // Taken over without holding the registry.
+        // Read anew without holding the registry.
         if let Some(controller) = self.live(&id).await {
-            if let Err(e) = controller.follow(event).await {
+            if let Err(e) = controller.reload().await {
                 let kind = <C::Document as Stored>::KIND;
                 warn!(%kind, %id, "A change made elsewhere could not be taken over: {e}");
             }
@@ -75,7 +73,7 @@ impl<C: SharedController> Follows for LiveRegistry<IdOf<C>, C> {
 
     async fn catch_up(&self) {
         for controller in self.all_live().await {
-            if let Err(e) = controller.catch_up().await {
+            if let Err(e) = controller.reload().await {
                 let kind = <C::Document as Stored>::KIND;
                 warn!(%kind, id = %controller.id(), "It could not be read again: {e}");
             }
@@ -83,16 +81,16 @@ impl<C: SharedController> Follows for LiveRegistry<IdOf<C>, C> {
     }
 }
 
-/// Follows `events` for the live controllers of `registries` in a task of its own: each event is
-/// taken into the live controller it is about, if one lives; events it fell behind on are made up
-/// for by reading every live controller anew (issue 502).
+/// Follows `events` for the live controllers of `registries` in a task of its own: the live
+/// controller an event is about, if one lives, reads its document anew; events it fell behind on
+/// are made up for by reading every live controller anew (issue 502).
 pub(super) fn follow(mut events: Receiver<Arc<GlobalEvent>>, registries: Vec<Arc<dyn Follows>>) {
     tokio::spawn(async move {
         loop {
             match events.recv().await {
                 Ok(event) => {
                     for registry in &registries {
-                        registry.take(&event).await;
+                        registry.reload_changed(&event).await;
                     }
                 }
                 Err(RecvError::Lagged(lost)) => {

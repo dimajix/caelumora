@@ -557,14 +557,24 @@ impl World {
         user.id
     }
 
-    /// Takes every role from `user`, as an administrator does, through their controller: the
-    /// next context built of them holds none (issue 516).
+    /// Takes every role from `user`, as an administrator does: stored and announced, as the
+    /// `UserManager` stores and announces roles that changed, and waited for until their
+    /// controller has read it anew - the next context built of them holds none (issue 516).
     pub async fn take_roles(&self, user: UserId) {
         let controller = self.kernel.controller_manager().user_controller(user).await.unwrap();
-        controller.process_global_event(&GlobalEvent::updated::<User>(
-            &user,
-            &UserUpdateEvent::RolesChanged(Vec::new()),
-        ));
+        let users = &self.kernel.entity_stores().users;
+        let system = SecurityContext::system();
+        let mut stored = users.get(&system, user).await.unwrap();
+        stored.roles.clear();
+        users.update(&system, &mut stored).await.unwrap();
+        let taken = GlobalEvent::updated::<User>(&user, &UserUpdateEvent::RolesChanged(Vec::new()));
+        self.kernel.event_bus().publish(taken, SecurityAttributes::systems());
+        let read = async {
+            while !controller.load().roles.is_empty() {
+                sleep(Duration::from_millis(10)).await;
+            }
+        };
+        timeout(Duration::from_secs(5), read).await.expect("read anew by their controller");
     }
 
     /// What the policy was asked in someone's name while `action` ran - a user's, or an agent's on

@@ -16,7 +16,7 @@ use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::Channel;
 use caelumora_domain::confidentiality::{Classification, Place};
-use caelumora_domain::event::{EventPublisher, GlobalEvent};
+use caelumora_domain::event::EventPublisher;
 use caelumora_domain::group::Group;
 use caelumora_domain::privacy::SessionPrivacy;
 use caelumora_domain::scope::Scope;
@@ -412,9 +412,6 @@ impl WorkspaceController {
     }
 }
 
-/// A workspace's controller reads the workspace anew as stored (`LiveDocument::take_stored`) on
-/// every update announced elsewhere - the announcement of a new access list does not carry it -
-/// and where the announcements were lost.
 #[async_trait]
 impl SharedController for WorkspaceController {
     type Document = Workspace;
@@ -423,11 +420,7 @@ impl SharedController for WorkspaceController {
         WorkspaceController::id(self)
     }
 
-    async fn follow(&self, _: &GlobalEvent) -> StoreResult<()> {
-        self.workspace.take_stored().await
-    }
-
-    async fn catch_up(&self) -> StoreResult<()> {
+    async fn reload(&self) -> StoreResult<()> {
         self.workspace.take_stored().await
     }
 }

@@ -263,9 +263,6 @@ impl ProjectController {
     }
 }
 
-/// A project's controller reads the project anew as stored (`LiveDocument::take_stored`) on every
-/// update announced elsewhere - the announcement of a new access list does not carry it - and where
-/// the announcements were lost.
 #[async_trait]
 impl SharedController for ProjectController {
     type Document = Project;
@@ -274,11 +271,7 @@ impl SharedController for ProjectController {
         ProjectController::id(self)
     }
 
-    async fn follow(&self, _: &GlobalEvent) -> StoreResult<()> {
-        self.project.take_stored().await
-    }
-
-    async fn catch_up(&self) -> StoreResult<()> {
+    async fn reload(&self) -> StoreResult<()> {
         self.project.take_stored().await
     }
 }

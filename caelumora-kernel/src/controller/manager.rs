@@ -282,14 +282,12 @@ impl ControllerManager {
         Ok(self.agent_controller(id).await?.load().security_attributes.clone())
     }
 
-    /// Starts the task that takes the changes announced about agents,
-    /// users, workspaces and projects into their live controllers - once per instance, not once per
-    /// session that uses them, and the one place where changes made in
-    /// other instances will arrive. Started before the first controller is
-    /// loaded, so that nothing announced after loading is missed; an event
-    /// that arrives while a controller is being loaded waits for it, since
-    /// the registry is locked meanwhile. Events it fell behind on are made up
-    /// for by reading every live controller anew (issue 502).
+    /// Starts the task that has the live controllers of agents, users, workspaces and projects read
+    /// their documents anew on the changes announced about them (`follower::follow`) - once per
+    /// instance, not once per session that uses them, and the one place where changes made in other
+    /// instances will arrive. Started before the first controller is loaded, so that nothing
+    /// announced after loading is missed; an event that arrives while a controller is being loaded
+    /// waits for it, since the registry is locked meanwhile.
     fn start_follower(&self) {
         self.follower.get_or_init(|| {
             let events = self.event_bus.subscribe_all().into_receiver();
@@ -567,7 +565,26 @@ mod tests {
         let agents_controller = manager.agent_controller(agent.id).await.unwrap();
         let users_controller = manager.user_controller(user.id).await.unwrap();
 
-        // As another instance, or whoever changes users, would announce them.
+        // Stored and announced, as another instance, or whoever changes users, would - the
+        // profile first, alone, so that its own announcement is seen to reach the user's.
+        let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
+        let system = SecurityContext::system();
+        let mut profile = UserProfile::new(user.id, None);
+        profile.preferred_language = Language::optional(Some("de")).unwrap();
+        stores.user_profiles.create(&system, &mut profile).await.unwrap();
+        bus.publish(
+            GlobalEvent::updated::<UserProfile>(&user.id, &profile),
+            SecurityAttributes::systems(),
+        );
+        eventually(|| users_controller.profile().preferred_language == profile.preferred_language)
+            .await;
+
+        let mut renamed = Agent::clone(&agents_controller.load());
+        renamed.name.name = Name::new("from elsewhere").unwrap();
+        stores.agents.update(&system, &mut renamed).await.unwrap();
+        let mut renamed = User::clone(&users_controller.load());
+        renamed.username = Name::new("alice b.").unwrap();
+        stores.users.update(&system, &mut renamed).await.unwrap();
         bus.publish(
             GlobalEvent::updated::<Agent>(
                 &agent.id,
@@ -582,17 +599,9 @@ mod tests {
             ),
             SecurityAttributes::systems(),
         );
-        let mut profile = UserProfile::new(user.id, None);
-        profile.preferred_language = Language::optional(Some("de")).unwrap();
-        bus.publish(
-            GlobalEvent::updated::<UserProfile>(&user.id, &profile),
-            SecurityAttributes::systems(),
-        );
-
         eventually(|| {
             agents_controller.name() == "from elsewhere"
                 && users_controller.username() == "alice b."
-                && users_controller.profile().preferred_language == profile.preferred_language
         })
         .await;
     }
@@ -605,8 +614,8 @@ mod tests {
 
         controller.update_name(&SecurityContext::system(), "first").await.unwrap();
         controller.update_name(&SecurityContext::system(), "second").await.unwrap();
-        // Both announcements come back through the follower; each carries
-        // the name it set, so the last one leaves the last name.
+        // Both announcements come back through the follower, which reads
+        // the agent anew as stored each time: the last name stays.
         time::sleep(Duration::from_millis(50)).await;
         assert_eq!(controller.name(), "second");
     }
