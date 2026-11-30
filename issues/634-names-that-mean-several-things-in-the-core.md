@@ -1,6 +1,6 @@
 # 634 — Names in the core mean several things, and some code and documents have no reader left
 
-**Status:** in progress
+**Status:** done
 **Type:** refactoring
 **Priority:** low
 **Area:** Code structure
@@ -187,3 +187,6 @@ Taken with the maintainer on 2026-11-29, after the table was checked against the
 - **2026-11-30** — Step 9c: what keeps the actors' outboxes across their runs is the
   `OutboxManager` (`actor::outbox`, `Kernel::outbox_manager`, `Views::outbox_manager`), no longer
   the `ActorManager`, which named the actors it does not manage.
+- **2026-11-30** — Step 9d, the last: the live copy of a personality, which has no writer, is the
+  `LivePersonality` (`ControllerManager::live_personality`), no longer a `PersonalityController`;
+  STORAGE.md counts it beside the controllers, not among them.

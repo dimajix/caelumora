@@ -1,9 +1,7 @@
 //! `ResolvedParticipant`: a participant as a document names it, resolved to what it is in this
 //! instance - what its actor is built from, and what its context and clearances follow from.
 
-use crate::controller::{
-    AgentController, ControllerManager, PersonalityController, UserController,
-};
+use crate::controller::{AgentController, ControllerManager, LivePersonality, UserController};
 use anyhow::Result;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::approval::Approver;
@@ -29,16 +27,16 @@ pub(crate) struct ResolvedParticipant {
     channel_id: Option<ChannelId>,
 }
 
-/// What a participant is resolved to: the instance's controller of its
-/// user or agent (issue 121) - or, for an internal actor of the channel
-/// (issue 420), the approver itself, or the thread a delegate delegates into (issue 557). An
-/// agent comes with the controller of its personality (issue 406), whose kind says how its
-/// actor is built (issue 179, `AgentKinds`). What it is cleared for follows
-/// from it as well (`ResolvedParticipant::clearances`).
+/// What a participant is resolved to: the instance's controller of its user or agent (issue 121) -
+/// or, for an internal actor of the channel (issue 420), the approver itself, or the thread a
+/// delegate delegates into (issue 557). An agent comes with its personality as it lives
+/// (`LivePersonality`, issue 406), whose kind says how its actor is built (issue 179,
+/// `AgentKinds`). What it is cleared for follows from it as well
+/// (`ResolvedParticipant::clearances`).
 #[derive(Debug, Clone)]
 pub(crate) enum ResolvedKind {
     User(Arc<UserController>),
-    Agent(Arc<AgentController>, Arc<PersonalityController>),
+    Agent(Arc<AgentController>, Arc<LivePersonality>),
     Approver(Approver),
     Delegate(ThreadId),
 }
@@ -78,7 +76,7 @@ impl ResolvedParticipant {
                 }
             }
         };
-        let personality = controllers.personality_controller(agent.load().personality_id).await?;
+        let personality = controllers.live_personality(agent.load().personality_id).await?;
         Ok(Some(at(ResolvedKind::Agent(agent, personality))))
     }
 

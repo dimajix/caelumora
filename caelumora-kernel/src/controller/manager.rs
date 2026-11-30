@@ -3,8 +3,8 @@
 //! (issues 121, 406, 467) -, and whether an agent exists, which its controller cannot tell.
 
 use super::{
-    AgentController, ChannelController, PersonalityController, ProjectController,
-    SessionController, UserController, WorkspaceController,
+    AgentController, ChannelController, LivePersonality, ProjectController, SessionController,
+    UserController, WorkspaceController,
 };
 use crate::backend::NamedBackends;
 use crate::event::EventBus;
@@ -64,7 +64,7 @@ pub struct ControllerManager {
     states: Arc<dyn StateStore>,
     histories: Arc<dyn HistoryStore>,
     agents: Registry<AgentId, AgentController>,
-    personalities: Registry<PersonalityId, PersonalityController>,
+    personalities: Registry<PersonalityId, LivePersonality>,
     users: Registry<UserId, UserController>,
     workspaces: Registry<WorkspaceId, WorkspaceController>,
     projects: Registry<ProjectId, ProjectController>,
@@ -154,30 +154,25 @@ impl ControllerManager {
         Ok(controller)
     }
 
-    /// The controller of personality `id` in this instance, like
-    /// `agent_controller`: what the actors of its agents are built from and
-    /// answer by (issue 406). Personalities are changed in the store, and no
-    /// change of one is announced: the personality is read as stored now
-    /// every time its controller is asked for, and taken over into the one
-    /// that lives, for every running agent of it.
+    /// Personality `id` as this instance holds it live, kept like `agent_controller`'s controllers:
+    /// what the actors of its agents are built from and answer by (issue 406). Personalities are
+    /// changed in the store, and no change of one is announced: the personality is read as stored
+    /// now every time it is asked for, and taken over into the copy that lives, for every running
+    /// agent of it.
     ///
     /// # Errors
-    /// `StoreError::NotFound` if the personality no longer exists - the
-    /// controller that lives, if one does, then keeps it as it was for the
-    /// agents that run -, or whatever else the store reports.
-    pub async fn personality_controller(
-        &self,
-        id: PersonalityId,
-    ) -> StoreResult<Arc<PersonalityController>> {
+    /// `StoreError::NotFound` if the personality no longer exists - the copy that lives, if one
+    /// does, then keeps it as it was for the agents that run -, or whatever else the store reports.
+    pub async fn live_personality(&self, id: PersonalityId) -> StoreResult<Arc<LivePersonality>> {
         let mut personalities = self.personalities.lock().await;
         let personality = self.stores.personalities.get(&SecurityContext::system(), id).await?;
-        if let Some(controller) = personalities.get(&id).and_then(Weak::upgrade) {
-            controller.take_over(personality);
-            return Ok(controller);
+        if let Some(live) = personalities.get(&id).and_then(Weak::upgrade) {
+            live.take_over(personality);
+            return Ok(live);
         }
-        let controller = Arc::new(PersonalityController::new(personality));
-        remember(&mut personalities, id, &controller);
-        Ok(controller)
+        let live = Arc::new(LivePersonality::new(personality));
+        remember(&mut personalities, id, &live);
+        Ok(live)
     }
 
     /// The controller of user `id` in this instance, like
@@ -650,20 +645,17 @@ mod tests {
         let agent = agent_in(&store).await;
         let system = SecurityContext::system();
 
-        let first = manager.personality_controller(agent.personality_id).await.unwrap();
+        let first = manager.live_personality(agent.personality_id).await.unwrap();
         assert!(
-            Arc::ptr_eq(
-                &first,
-                &manager.personality_controller(agent.personality_id).await.unwrap()
-            ),
-            "every agent of it gets the same controller"
+            Arc::ptr_eq(&first, &manager.live_personality(agent.personality_id).await.unwrap()),
+            "every agent of it gets the same copy"
         );
 
         let mut narrowed = Personality::clone(&first.load());
         narrowed.roles = Some(vec![RoleId::new()]);
         stores.personalities.update(&system, &mut narrowed).await.unwrap();
         assert_eq!(first.load().roles, None, "not taken in by itself");
-        manager.personality_controller(agent.personality_id).await.unwrap();
+        manager.live_personality(agent.personality_id).await.unwrap();
         assert_eq!(
             first.load().roles,
             narrowed.roles,
@@ -675,14 +667,14 @@ mod tests {
             .delete(&system, agent.personality_id, &Removal::now(system.caller_id))
             .await
             .unwrap();
-        let deleted = manager.personality_controller(agent.personality_id).await;
+        let deleted = manager.live_personality(agent.personality_id).await;
         assert!(
             matches!(deleted, Err(StoreError::NotFound { .. })),
             "a deleted one is not handed out, got {deleted:?}"
         );
         assert_eq!(first.load().roles, narrowed.roles, "but kept for those that hold it");
 
-        let gone = manager.personality_controller(PersonalityId::new()).await;
+        let gone = manager.live_personality(PersonalityId::new()).await;
         assert!(
             matches!(gone, Err(StoreError::NotFound { .. })),
             "a personality that does not exist has none, got {gone:?}"

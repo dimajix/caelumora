@@ -186,7 +186,7 @@ impl ProcessReaper {
                         Some(agent) => {
                             let personality = self
                                 .controllers
-                                .personality_controller(agent.load().personality_id)
+                                .live_personality(agent.load().personality_id)
                                 .await
                                 .optional()?;
                             let personality = personality.as_ref().map(|p| p.load());

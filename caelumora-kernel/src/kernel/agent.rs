@@ -3,7 +3,7 @@
 
 use super::{Kernel, ParticipantRuntime};
 use crate::component::BuildContext;
-use crate::controller::{AgentController, PersonalityController};
+use crate::controller::{AgentController, LivePersonality};
 use crate::view::{SessionView, Viewer, Views};
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
@@ -50,7 +50,7 @@ pub struct AgentRuntime {
     kernel: Arc<Kernel>,
     participant: ParticipantRuntime,
     agent: Arc<AgentController>,
-    personality: Arc<PersonalityController>,
+    personality: Arc<LivePersonality>,
 }
 
 impl AgentRuntime {
@@ -59,7 +59,7 @@ impl AgentRuntime {
     pub(crate) fn new(
         participant: ParticipantRuntime,
         agent: Arc<AgentController>,
-        personality: Arc<PersonalityController>,
+        personality: Arc<LivePersonality>,
     ) -> Self {
         let kernel = Arc::clone(participant.kernel());
         Self { kernel, participant, agent, personality }
@@ -165,7 +165,7 @@ impl AgentRuntime {
 
     /// This runtime, of an agent of `personality` - in a test of what a personality decides.
     pub fn with_personality(self, personality: Personality) -> Self {
-        Self { personality: Arc::new(PersonalityController::new(personality)), ..self }
+        Self { personality: Arc::new(LivePersonality::new(personality)), ..self }
     }
 
     /// The controllers of an agent "agent" of the id of `participant`'s actor, of a plain
@@ -174,9 +174,7 @@ impl AgentRuntime {
     /// # Panics
     /// If `participant`'s actor is no agent.
     #[expect(clippy::expect_used, reason = "test code: what fails here fails the test")]
-    fn made_up(
-        participant: &ParticipantRuntime,
-    ) -> (Arc<AgentController>, Arc<PersonalityController>) {
+    fn made_up(participant: &ParticipantRuntime) -> (Arc<AgentController>, Arc<LivePersonality>) {
         use caelumora_domain::agent::testing::make_personality;
         use caelumora_domain::scope::Scope;
         use caelumora_domain::user::UserId;
@@ -189,7 +187,7 @@ impl AgentRuntime {
         let agent = Agent { id, ..Agent::new(name, personality.id, owner) };
         let stores = participant.kernel().entity_stores();
         let agent = AgentController::new(agent, None, Arc::new(()), stores);
-        (Arc::new(agent), Arc::new(PersonalityController::new(personality)))
+        (Arc::new(agent), Arc::new(LivePersonality::new(personality)))
     }
 }
 
