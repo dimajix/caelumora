@@ -83,7 +83,9 @@ mod fixtures {
                 .collect();
             let deleted = self.deleted.contains(&id).then(|| Removal::now(ActorId::System));
             let name = ScopedName::new("known", Scope::GlobalScope).ok()?;
-            Some(Group { id, members, deleted, ..Group::team(name, UserId::new()) })
+            let mut group = Group { id, members, ..Group::team(name, UserId::new()) };
+            group.record.set_deleted(deleted);
+            Some(group)
         }
     }
 

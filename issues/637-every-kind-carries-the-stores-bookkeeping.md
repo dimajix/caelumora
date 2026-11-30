@@ -1,6 +1,6 @@
 # 637 — Every kind carries the store's bookkeeping in fields and methods of its own
 
-**Status:** open
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Persistence
@@ -50,3 +50,13 @@ the entity). `Deleted<T>` stays, the typed promise of a mark, read from the reco
 - **2026-11-29** — Opened from the architecture review of the core
   ([work/2026-11-29-architecture-review.md](../work/2026-11-29-architecture-review.md), T1.1),
   with the maintainer's answer to its question 11.
+- **2026-11-30** — Done. Decided with the maintainer: the type is named
+  `StoreRecord`, not `Record`, since "record" names the record of what happened in the review's
+  vocabulary (`Recorded`, `AgentRecord`); its fields are private, with `deleted`, `set_deleted`,
+  `revision`, `set_revision`, `purging` and `begin_purge` (was `Stored::set_purging`); `Stored`
+  asks `record()` and `record_mut()` and offers no defaults that read the record again. Each kind
+  holds it as `#[serde(flatten)] pub record`, the stored form unchanged
+  (`a_record_is_stored_as_three_fields`, `a_kind_stores_its_record_among_its_fields`);
+  `Document::of` and `Document::read` share one constructor. The defaults for `unique_name` and
+  `address` were left out: Rust cannot write them as defaults of `Stored` - one depends on
+  `Scoped`, the other on `Within` - without specialization.

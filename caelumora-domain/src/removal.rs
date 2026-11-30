@@ -1,7 +1,7 @@
 //! Deleting marks (issue 164): what a user deletes stays stored with a `Removal` - which deletion,
 //! who and when - and is hidden from every read of the stores except those that ask for what was
 //! deleted. Removing it for good is a purge, an administrator's act or a retention policy's (issue
-//! 07): an act of its own, which the entity records apart from the mark (`Stored::purging`). A
+//! 07): an act of its own, which the entity records apart from the mark (`StoreRecord::purging`). A
 //! participant that leaves a channel is marked the same way.
 
 use crate::actor::ActorId;

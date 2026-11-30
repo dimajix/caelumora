@@ -124,7 +124,7 @@ impl Admission {
     /// where `deleted_groups` says so.
     async fn admits_members_of(&self, group: GroupId, memberships: &dyn Memberships) -> bool {
         let Some(group) = memberships.group(group).await else { return false };
-        (group.deleted().is_none() || self.deleted_groups)
+        (group.record().deleted().is_none() || self.deleted_groups)
             && self.actors.iter().any(|actor| group.members.contains(actor))
     }
 }

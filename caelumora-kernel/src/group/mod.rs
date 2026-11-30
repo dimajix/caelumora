@@ -514,13 +514,13 @@ mod tests {
             .replace(
                 Document {
                     id: unreadable.id.into(),
-                    revision: unreadable.revision.next(),
+                    revision: unreadable.record.revision().next(),
                     name: None,
                     removal_id: None,
                     security_attributes: SecurityAttributes::systems(),
                     body: Value::from("not a group"),
                 },
-                unreadable.revision,
+                unreadable.record.revision(),
             )
             .await
             .unwrap();

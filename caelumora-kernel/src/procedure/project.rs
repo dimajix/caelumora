@@ -169,7 +169,7 @@ impl Procedure for Restore {
             projects.store().get_deleted(&context, id).await.map_err(store_error(id))?;
         // One whose purge is begun is the store's to refuse, as it would: refused before anything
         // else is asked or restored.
-        if deleted.purging() {
+        if deleted.record().purging() {
             return Err(ProjectError::NotFound(id));
         }
         if deleted.is_own() {
@@ -657,7 +657,7 @@ mod tests {
             .await
             .expect_err("its session's channel cannot go");
         let left = stores.projects.get_deleted(&system, project.id).await.expect("it is left");
-        assert!(left.entity.purging(), "its purge begun");
+        assert!(left.entity.record().purging(), "its purge begun");
         assert!(executor.run(Restore::new(&ctx, project.id)).await.is_err(), "not to be restored");
 
         passing.store(usize::MAX, Ordering::SeqCst);

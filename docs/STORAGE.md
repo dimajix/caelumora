@@ -95,9 +95,13 @@ kind's (`define_id!`), so that every store keys every kind alike - and the field
 kind of entity it lies in, `Stored::Within` - a channel in a `Session`, every other kind of the
 kernel in `NoEntity` -, by which its events name where it lies (issue 335, see
 [EVENTS.md](EVENTS.md#the-form-of-an-event)); and, if its kind is `Scoped`, the name that is unique
-in its scope (`Stored::unique_name`). The stores take all of it from the type they read and write:
-what is asked of the `AccessPolicy` (`ActionType::get(T::KIND, …)`), the name in errors, logs and
-the JSON store's directory, and which names to keep unique. A stored type can be copied and
+in its scope (`Stored::unique_name`); and what the store keeps of it beside its content, one field
+of every kind (`StoreRecord`, reached by `Stored::record`): its revision, the mark of its deletion
+and whether its purge has begun (below), flattened into its stored form, so that a new concern of
+the store changes that type and not every kind. The record travels with the entity through every
+read and write, and only the store changes it. The stores take all of it from the type they read and
+write: what is asked of the `AccessPolicy` (`ActionType::get(T::KIND, …)`), the name in errors, logs
+and the JSON store's directory, and which names to keep unique. A stored type can be copied and
 serialized (`Stored` requires it), which is all a backend needs to keep it. A new kind is added
 without a change to the stores or to `EntityKind`.
 
@@ -315,7 +319,7 @@ a session's name is not unique.
 
 **Every write is judged on the revision it read** (issue
 [492](../issues/492-a-document-is-written-under-two-locks.md)). Every entity carries its revision
-(`Stored::revision`, a `Revision`), counted up by every write of it, and a write names the
+(`StoreRecord::revision`, a `Revision`), counted up by every write of it, and a write names the
 revision it was read at: the storage writes only if that is still the one stored - in the same
 step as the write, as it keeps the names unique, so that it holds against every writer of the
 storage, also of another process - and refuses it otherwise (`StoreError::Outdated`). Nothing is
@@ -421,9 +425,7 @@ cannot say yet - a lookup by normalized name, a viewer's clearance - stays code 
 What a user deletes is kept, marked, and removed for good only by a purge - an administrator's act
 or a retention policy's. Every kind is marked so - sessions, channels, agents, users, user profiles,
 personalities, session templates, component bundles, workspaces, projects, groups and the kinds of
-the plugins -, and carries who deleted it and when: `Stored::deleted` reads the mark,
-`Stored::set_deleted` sets it, and a kind that is `Stored` implements both. Apart from the mark, a
-kind records whether its purge has begun (`Stored::purging`, `set_purging`; see below).
+the plugins -, and carries who deleted it and when, in its record (`StoreRecord::deleted`, above).
 
 A marked document is not there for the ordinary operations, before anything is asked: not read,
 listed, found by name, changed or deleted again - also not by the system, so that no caller has to
@@ -444,14 +446,14 @@ by operations of its own, each with a permission of its own:
 | `get_deleted`, `list_deleted` | `ReadDeleted` | read the marked documents, each with its mark (`Deleted`); what is not marked is not found |
 | `list_deleted_with` | `ReadDeleted` | lists what was deleted with one deletion, by the id of its mark: what restoring takes back with what it restores |
 | `restore` | `ReadDeleted`, then `Restore` | takes the mark away and returns the restored document |
-| `begin_purge` | `ReadDeleted`, then `Purge` | marks the purge begun (`Stored::purging`): no restoring takes it back from then on |
+| `begin_purge` | `ReadDeleted`, then `Purge` | marks the purge begun (`StoreRecord::purging`): no restoring takes it back from then on |
 | `purge` | `ReadDeleted`, then `Purge` | removes the document for good - only if it is marked, also when it is removed |
 
 Which of a kind's entities an operation is about - those there, those deleted, or those deleted
 with one deletion - is its `Presence`: it tells them by their mark and names the verb reading them
-asks, `Get` or `ReadDeleted`, so that the store reads and lists all of them by the same checks. The
-mark is the storage's, as the name and the access entries are (`Document::removal_id`), not a field
-of the kind's: a storage narrows a list to one deletion as it narrows it to what is there.
+asks, `Get` or `ReadDeleted`, so that the store reads and lists all of them by the same checks. A
+storage keeps the mark's id beside the body, as it keeps the name and the access entries
+(`Document::removal_id`): it narrows a list to one deletion as it narrows it to what is there.
 
 For what is classified - a channel, a workspace, a skill, an artifact -, every operation also asks
 whether the caller is cleared for it, the deleted alike (issue 322, see
@@ -463,7 +465,7 @@ something lies behind an entity - an agent's states in its channels and its memo
 place, an artifact's content, a session's channels with their states and attachments, a project's
 sessions -, its purge is begun first (`begin_purge`, issue
 [492](../issues/492-a-document-is-written-under-two-locks.md)): the entity records it, apart from
-the mark of its deletion (`Stored::purging`) - deleting and purging are two acts, each with a
+the mark of its deletion (`StoreRecord::purging`) - deleting and purging are two acts, each with a
 permission of its own -, and no restoring takes it back from then on; then what lies behind it is
 removed, then the document. The order is written once, in `store::purge_behind`, which every such
 purge goes through: a manager's in its caller's name and in its own errors, what goes with the

@@ -1,8 +1,9 @@
 //! What the domain says of being stored (issues 93, 323, 523): what an entity is to be stored
-//! (`Stored`) - its kind (`EntityKind`), its revision (`Revision`), what encloses it
-//! (`Enclosing`) -, what a state the stores keep tells of its changes (`Journaled`), and how a
-//! store fails (`StoreError`). What a query of a store asks is `query`'s, what a page of a history
-//! is filtered by is `history`'s; the stores themselves are `caelumora-store`'s (issue 517).
+//! (`Stored`) - its kind (`EntityKind`), what the store keeps of it (`StoreRecord`, its `Revision`
+//! among it), what encloses it (`Enclosing`) -, what a state the stores keep tells of its changes
+//! (`Journaled`), and how a store fails (`StoreError`). What a query of a store asks is `query`'s,
+//! what a page of a history is filtered by is `history`'s; the stores themselves are
+//! `caelumora-store`'s (issue 517).
 
 #[cfg(test)]
 pub(crate) mod testing;
@@ -20,6 +21,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::fmt;
 use std::fmt::{Debug, Display};
 use std::hash::Hash;
+use std::ops::Not;
 use std::str::FromStr;
 use uuid::Uuid;
 
@@ -205,11 +207,62 @@ impl Revision {
     }
 }
 
+/// What the store keeps of an entity beside its content (issues 164, 492): its revision, the mark
+/// of its deletion and whether its purge has begun - one field of every kind (`Stored::record`),
+/// flattened into its stored form, so that a new concern of the store changes this type and not
+/// every kind. It travels with the entity through every read and write, as the revision check
+/// needs; only the store changes it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoreRecord {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    deleted: Option<Removal>,
+    #[serde(default)]
+    revision: Revision,
+    #[serde(default, skip_serializing_if = "Not::not")]
+    purging: bool,
+}
+
+impl StoreRecord {
+    /// Whether, and by whom and when, it was deleted (issue 164).
+    pub fn deleted(&self) -> Option<&Removal> {
+        self.deleted.as_ref()
+    }
+
+    /// Marks it deleted, or with `None` takes the mark away.
+    pub fn set_deleted(&mut self, deleted: Option<Removal>) {
+        self.deleted = deleted;
+    }
+
+    /// Its revision (issue 492): as it was read, what a write of it is judged against - the first
+    /// if it was never stored -; once the store wrote it, the one it was written as.
+    pub fn revision(&self) -> Revision {
+        self.revision
+    }
+
+    /// Sets its revision: the store's, as it writes it.
+    pub fn set_revision(&mut self, revision: Revision) {
+        self.revision = revision;
+    }
+
+    /// Whether its purge has begun (issue 492): what lies behind it is being removed, and no
+    /// restoring takes it back any more. Begun today only for what was deleted, which then stays
+    /// deleted until it is purged.
+    pub fn purging(&self) -> bool {
+        self.purging
+    }
+
+    /// Marks its purge begun: the store's, as it begins it (`EntityStore::begin_purge`).
+    pub fn begin_purge(&mut self) {
+        self.purging = true;
+    }
+}
+
 /// An entity the `EntityStore` keeps: what the stores are generic over, besides `Secured`. Every
 /// kind is marked when it is deleted, not removed (issue 164): what holds content, an identity, or
 /// a definition that is managed. A store keeps it as it is serialized, and hands out copies, so
-/// that a backend can keep any kind (issue 323). Every kind carries its revision (issue 492), by
-/// which a write of it is judged.
+/// that a backend can keep any kind (issue 323). Every kind carries what the store keeps of it in
+/// one field (`StoreRecord`) - its revision (issue 492), by which a write of it is judged, among
+/// it.
 pub trait Stored: Secured + Clone + Serialize + DeserializeOwned + Send + Sync + 'static {
     /// Its kind (issue 323), by which what is done with it is asked and
     /// named.
@@ -251,26 +304,12 @@ pub trait Stored: Secured + Clone + Serialize + DeserializeOwned + Send + Sync +
         None
     }
 
-    /// Whether, and by whom and when, it was deleted (issue 164).
-    fn deleted(&self) -> Option<&Removal>;
+    /// What the store keeps of it beside its content: its revision, the mark of its deletion and
+    /// whether its purge has begun.
+    fn record(&self) -> &StoreRecord;
 
-    /// Marks it deleted, or with `None` takes the mark away.
-    fn set_deleted(&mut self, deleted: Option<Removal>);
-
-    /// Its revision (issue 492): as it was read, what a write of it is judged against - the first
-    /// if it was never stored -; once the store wrote it, the one it was written as.
-    fn revision(&self) -> Revision;
-
-    /// Sets its revision: the store's, as it writes it.
-    fn set_revision(&mut self, revision: Revision);
-
-    /// Whether its purge has begun (issue 492): what lies behind it is being removed, and no
-    /// restoring takes it back any more. Begun today only for what was deleted, which then stays
-    /// deleted until it is purged.
-    fn purging(&self) -> bool;
-
-    /// Marks its purge begun: the store's, as it begins it (`EntityStore::begin_purge`).
-    fn set_purging(&mut self);
+    /// The same, for the store to change as it writes.
+    fn record_mut(&mut self) -> &mut StoreRecord;
 
     /// Nothing if it may be stored as it is; why not otherwise, which the
     /// store answers as `StoreError::Validation` when it is created or
@@ -367,6 +406,54 @@ pub type Address<T> = <<T as Stored>::Within as Enclosing>::Address<<T as Stored
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::actor::ActorId;
+    use crate::agent::testing::make_personality;
+    use crate::channel::testing::make_channel;
+    use crate::group::Group;
+    use crate::scope::Scope;
+    use crate::session::testing::bare_session;
+    use crate::session::SessionId;
+    use crate::template::testing::make_template;
+    use crate::user::testing::make_user;
+    use crate::user::UserId;
+    use crate::value::name::ScopedName;
+    use serde_json::{json, Value};
+
+    /// What the store keeps of an entity is stored as three fields of its own: the revision
+    /// always, the mark and the purge only once they are set.
+    #[test]
+    fn a_record_is_stored_as_three_fields() {
+        let fresh = StoreRecord::default();
+        assert_eq!(serde_json::to_value(&fresh).unwrap(), json!({ "revision": 0 }));
+        let mut purged = StoreRecord::default();
+        let removal = Removal::now(ActorId::System);
+        purged.set_deleted(Some(removal.clone()));
+        purged.set_revision(Revision::default().next());
+        purged.begin_purge();
+        let stored = serde_json::to_value(&purged).unwrap();
+        let expected = json!({ "deleted": removal, "revision": 1, "purging": true });
+        assert_eq!(stored, expected);
+        assert_eq!(serde_json::from_value::<StoreRecord>(stored).unwrap(), purged);
+        assert_eq!(serde_json::from_value::<StoreRecord>(json!({})).unwrap(), fresh);
+    }
+
+    /// Every kind stores its record flattened among its own fields, not as a field of its own.
+    #[test]
+    fn a_kind_stores_its_record_among_its_fields() {
+        fn flattened<T: Stored>(value: &T) {
+            let stored: Value = serde_json::to_value(value).unwrap();
+            assert!(stored.get("revision").is_some(), "a {} stores its revision", T::KIND);
+            assert!(stored.get("record").is_none(), "a {} keeps no record apart", T::KIND);
+        }
+        let session = SessionId::new();
+        flattened(&bare_session(session));
+        flattened(&make_channel(session, "general"));
+        flattened(&make_template("research"));
+        flattened(&make_personality("analyst"));
+        flattened(&make_user("alice"));
+        let name = ScopedName::new("friends", Scope::GlobalScope).unwrap();
+        flattened(&Group::team(name, UserId::new()));
+    }
 
     #[test]
     fn what_is_not_found_is_none_and_every_other_error_stays_one() {

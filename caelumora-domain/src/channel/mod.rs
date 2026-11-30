@@ -31,13 +31,12 @@ use crate::removal::Removal;
 use crate::scope::{Scope, Scoped};
 use crate::security::{Grant, Secured, SecuredMut, SecurityAttributes, Subject};
 use crate::session::{Session, SessionId};
-use crate::store::{EntityKind, Revision, Stored, Updatable};
+use crate::store::{EntityKind, StoreRecord, Stored, Updatable};
 use crate::value::language::Language;
 use crate::value::name::{Name, ScopedName};
 use crate::value::text::{Briefing, Summary};
 use crate::value::ValueError;
 use serde::{Deserialize, Serialize};
-use std::ops::Not;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ChannelUpdateEvent {
@@ -172,16 +171,9 @@ pub struct Channel {
     /// here only where it and the channel flow both ways.
     #[serde(default = "uses_workspace_by_default")]
     pub uses_workspace: bool,
-    /// Set when it was deleted (issue 164): it stays stored, hidden from
-    /// every read but those for what was deleted.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub deleted: Option<Removal>,
-    /// Its revision (issue 492), counted up by every write of it.
-    #[serde(default)]
-    pub revision: Revision,
-    /// Whether its purge has begun (issue 492): set by the store alone.
-    #[serde(default, skip_serializing_if = "Not::not")]
-    pub purging: bool,
+    /// What the store keeps of it beside its content.
+    #[serde(flatten)]
+    pub record: StoreRecord,
 }
 
 impl Stored for Channel {
@@ -202,28 +194,12 @@ impl Stored for Channel {
         Some(self.scoped_name())
     }
 
-    fn deleted(&self) -> Option<&Removal> {
-        self.deleted.as_ref()
+    fn record(&self) -> &StoreRecord {
+        &self.record
     }
 
-    fn set_deleted(&mut self, deleted: Option<Removal>) {
-        self.deleted = deleted;
-    }
-
-    fn revision(&self) -> Revision {
-        self.revision
-    }
-
-    fn set_revision(&mut self, revision: Revision) {
-        self.revision = revision;
-    }
-
-    fn purging(&self) -> bool {
-        self.purging
-    }
-
-    fn set_purging(&mut self) {
-        self.purging = true;
+    fn record_mut(&mut self) -> &mut StoreRecord {
+        &mut self.record
     }
 
     fn classification(&self) -> Option<&Classification> {
@@ -353,9 +329,7 @@ impl Channel {
             former: Vec::new(),
             approval_rules: Vec::new(),
             uses_workspace: uses_workspace_by_default(),
-            deleted: None,
-            revision: Default::default(),
-            purging: false,
+            record: StoreRecord::default(),
         }
     }
 

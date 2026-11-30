@@ -12,11 +12,10 @@ use crate::chain::Position;
 use crate::channel::ThreadId;
 use crate::message::MessageId;
 use crate::query::{Field, NoField};
-use crate::removal::Removal;
 use crate::role::RoleId;
 use crate::scope::{Scope, Scoped};
 use crate::security::{Secured, SecurityAttributes};
-use crate::store::{EntityKind, Journaled, NoEntity, Revision, Stored, Updatable};
+use crate::store::{EntityKind, Journaled, NoEntity, StoreRecord, Stored, Updatable};
 use crate::value::language::Language;
 use crate::value::name::{Name, ScopedName};
 use crate::value::text::Introduction;
@@ -24,7 +23,6 @@ use crate::value::ValueError;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::ops::Not;
 
 define_id!(UserId);
 
@@ -53,16 +51,9 @@ pub struct User {
     /// What the user is (issue 142), by the roles' ids (issue 23): given by the user backend, never
     /// by the user.
     pub roles: Vec<RoleId>,
-    /// Set when it was deleted (issue 164): it stays stored, hidden from
-    /// every read but those for what was deleted.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub deleted: Option<Removal>,
-    /// Its revision (issue 492), counted up by every write of it.
-    #[serde(default)]
-    pub revision: Revision,
-    /// Whether its purge has begun (issue 492): set by the store alone.
-    #[serde(default, skip_serializing_if = "Not::not")]
-    pub purging: bool,
+    /// What the store keeps of it beside its content.
+    #[serde(flatten)]
+    pub record: StoreRecord,
 }
 
 /// A user record belongs to the system, not to the user (issue 94): everybody may read it - it is
@@ -81,9 +72,7 @@ impl User {
             username,
             email: String::new(),
             roles: Vec::new(),
-            deleted: None,
-            revision: Default::default(),
-            purging: false,
+            record: StoreRecord::default(),
         }
     }
 }
@@ -102,28 +91,12 @@ impl Stored for User {
         self.id()
     }
 
-    fn deleted(&self) -> Option<&Removal> {
-        self.deleted.as_ref()
+    fn record(&self) -> &StoreRecord {
+        &self.record
     }
 
-    fn set_deleted(&mut self, deleted: Option<Removal>) {
-        self.deleted = deleted;
-    }
-
-    fn revision(&self) -> Revision {
-        self.revision
-    }
-
-    fn set_revision(&mut self, revision: Revision) {
-        self.revision = revision;
-    }
-
-    fn purging(&self) -> bool {
-        self.purging
-    }
-
-    fn set_purging(&mut self) {
-        self.purging = true;
+    fn record_mut(&mut self) -> &mut StoreRecord {
+        &mut self.record
     }
 
     fn unique_name(&self) -> Option<ScopedName> {
@@ -160,28 +133,12 @@ impl Stored for UserProfile {
         self.id()
     }
 
-    fn deleted(&self) -> Option<&Removal> {
-        self.deleted.as_ref()
+    fn record(&self) -> &StoreRecord {
+        &self.record
     }
 
-    fn set_deleted(&mut self, deleted: Option<Removal>) {
-        self.deleted = deleted;
-    }
-
-    fn revision(&self) -> Revision {
-        self.revision
-    }
-
-    fn set_revision(&mut self, revision: Revision) {
-        self.revision = revision;
-    }
-
-    fn purging(&self) -> bool {
-        self.purging
-    }
-
-    fn set_purging(&mut self) {
-        self.purging = true;
+    fn record_mut(&mut self) -> &mut StoreRecord {
+        &mut self.record
     }
 }
 
@@ -230,16 +187,9 @@ pub struct UserProfile {
     /// only through `add_approval_rule` and `remove_approval_rule`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     approval_rules: Vec<ApprovalRule>,
-    /// Set when it was deleted (issue 164): it stays stored, hidden from
-    /// every read but those for what was deleted.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub deleted: Option<Removal>,
-    /// Its revision (issue 492), counted up by every write of it.
-    #[serde(default)]
-    pub revision: Revision,
-    /// Whether its purge has begun (issue 492): set by the store alone.
-    #[serde(default, skip_serializing_if = "Not::not")]
-    pub purging: bool,
+    /// What the store keeps of it beside its content.
+    #[serde(flatten)]
+    pub record: StoreRecord,
     #[serde(skip)]
     security_attributes: SecurityAttributes,
 }
@@ -254,9 +204,7 @@ impl UserProfile {
             introduction,
             preferred_language: None,
             approval_rules: Vec::new(),
-            deleted: None,
-            revision: Default::default(),
-            purging: false,
+            record: StoreRecord::default(),
             security_attributes,
         }
     }
@@ -328,12 +276,9 @@ struct UserProfileFields {
     preferred_language: Option<Language>,
     #[serde(default)]
     approval_rules: Vec<ApprovalRule>,
-    #[serde(default)]
-    deleted: Option<Removal>,
-    #[serde(default)]
-    revision: Revision,
-    #[serde(default)]
-    purging: bool,
+    /// What the store keeps of it beside its content.
+    #[serde(flatten)]
+    record: StoreRecord,
 }
 
 impl From<UserProfileFields> for UserProfile {
@@ -341,9 +286,7 @@ impl From<UserProfileFields> for UserProfile {
         UserProfile {
             preferred_language: fields.preferred_language,
             approval_rules: fields.approval_rules,
-            deleted: fields.deleted,
-            revision: fields.revision,
-            purging: fields.purging,
+            record: fields.record,
             ..UserProfile::new(fields.user_id, fields.introduction)
         }
     }

@@ -9,9 +9,8 @@ use crate::group::GroupId;
 use crate::privacy::PrivacyConfig;
 use crate::project::{Project, ProjectId};
 use crate::query::{Field, Filter};
-use crate::removal::Removal;
 use crate::security::{AclEntry, Grant, Secured, SecuredMut, SecurityAttributes, Subject};
-use crate::store::{EntityKind, NoEntity, Revision, Stored, Updatable};
+use crate::store::{EntityKind, NoEntity, StoreRecord, Stored, Updatable};
 use crate::user::UserId;
 use crate::value::language::Language;
 use crate::value::name::Name;
@@ -21,7 +20,6 @@ use crate::value::ValueError;
 use crate::workspace::WorkspaceId;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use std::ops::Not;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum SessionUpdateEvent {
@@ -113,16 +111,9 @@ pub struct Session {
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub security_attributes: SecurityAttributes,
-    /// Set when it was deleted (issue 164): it stays stored, hidden from
-    /// every read but those for what was deleted.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub deleted: Option<Removal>,
-    /// Its revision (issue 492), counted up by every write of it.
-    #[serde(default)]
-    pub revision: Revision,
-    /// Whether its purge has begun (issue 492): set by the store alone.
-    #[serde(default, skip_serializing_if = "Not::not")]
-    pub purging: bool,
+    /// What the store keeps of it beside its content.
+    #[serde(flatten)]
+    pub record: StoreRecord,
 }
 
 impl Stored for Session {
@@ -139,28 +130,12 @@ impl Stored for Session {
         self.id()
     }
 
-    fn deleted(&self) -> Option<&Removal> {
-        self.deleted.as_ref()
+    fn record(&self) -> &StoreRecord {
+        &self.record
     }
 
-    fn set_deleted(&mut self, deleted: Option<Removal>) {
-        self.deleted = deleted;
-    }
-
-    fn revision(&self) -> Revision {
-        self.revision
-    }
-
-    fn set_revision(&mut self, revision: Revision) {
-        self.revision = revision;
-    }
-
-    fn purging(&self) -> bool {
-        self.purging
-    }
-
-    fn set_purging(&mut self) {
-        self.purging = true;
+    fn record_mut(&mut self) -> &mut StoreRecord {
+        &mut self.record
     }
 }
 
@@ -388,9 +363,7 @@ pub mod testing {
             created_at: now,
             updated_at: now,
             security_attributes: SecurityAttributes::systems(),
-            deleted: None,
-            revision: Default::default(),
-            purging: false,
+            record: StoreRecord::default(),
         }
     }
 }

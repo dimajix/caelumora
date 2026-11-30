@@ -10,6 +10,7 @@ use caelumora_api::component::{service_of, ComponentError, Params};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::config::parse_yaml;
 use caelumora_domain::role::Roles;
+use caelumora_domain::store::StoreRecord;
 use caelumora_domain::user::{User, UserId};
 use caelumora_domain::value::name::Name;
 use caelumora_security::confidentiality::ConfidentialityPolicy;
@@ -159,9 +160,7 @@ impl FileUserBackend {
                     username: entry.username,
                     email: entry.email,
                     roles,
-                    deleted: None,
-                    revision: Default::default(),
-                    purging: false,
+                    record: StoreRecord::default(),
                 };
                 Ok(Known { user, password_hash })
             })

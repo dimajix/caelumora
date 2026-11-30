@@ -804,7 +804,7 @@ async fn to_restore(
         stores.sessions.get_deleted(context, id).await.map_err(store_error(id))?;
     // One whose purge is begun is the store's to refuse, as it would; refused before anything else
     // is asked, so that its own project, purged already, is not taken for a shared one deleted.
-    if deleted.purging() {
+    if deleted.record().purging() {
         return Err(SessionError::NotFound(id));
     }
     let own = stores.projects.list_deleted_with(&system, removal.id, &lying_in(id)).await?;
@@ -2553,7 +2553,7 @@ mod tests {
         passing.store(0, Ordering::SeqCst);
         kernel.purge_session(&ctx, id).await.expect_err("its channel cannot be marked");
         let left = stores.sessions.get_deleted(&system, id).await.expect("the session is left");
-        assert!(left.entity.purging(), "its purge begun");
+        assert!(left.entity.record().purging(), "its purge begun");
         assert!(stores.channels.get(&system, channel_id).await.is_ok(), "with its channel");
         assert!(
             states.get_channel_state(channel_id).await.is_err(),

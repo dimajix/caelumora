@@ -210,7 +210,7 @@ impl<'a> Access<'a> {
     /// not marked, its purge has begun (issue 492) or they may not read it
     /// as deleted, refused if they may but not restore it.
     pub(crate) async fn restore<T: Stored>(&self, stored: Option<T>, id: String) -> StoreResult<T> {
-        let purging = stored.as_ref().is_some_and(Stored::purging);
+        let purging = stored.as_ref().is_some_and(|stored| stored.record().purging());
         let stored = self.read(stored, id.clone(), Presence::Deleted).await?;
         if purging {
             return Err(StoreError::NotFound { entity: T::KIND.name(), id });
@@ -235,13 +235,13 @@ impl<'a> Access<'a> {
 /// Refuses `value` if it carries the mark of a deletion or has its purge begun: only deleting
 /// and beginning its purge set them (issues 164, 492), not whoever writes a document.
 fn unmarked<T: Stored>(value: &T) -> StoreResult<()> {
-    if value.deleted().is_some() {
+    if value.record().deleted().is_some() {
         return Err(StoreError::Validation(format!(
             "a {} is marked deleted only by deleting it",
             T::KIND
         )));
     }
-    if value.purging() {
+    if value.record().purging() {
         return Err(StoreError::Validation(format!(
             "a {}'s purge is begun only by beginning it",
             T::KIND

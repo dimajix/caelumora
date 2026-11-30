@@ -832,7 +832,7 @@ impl Views {
                 id: entity.id(),
                 name: name(&entity),
                 // One whose purge is begun is restored by nobody (issue 492).
-                can_restore: !entity.purging()
+                can_restore: !entity.record().purging()
                     && self
                         .policies
                         .access_policy()

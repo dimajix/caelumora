@@ -357,7 +357,7 @@ mod tests {
         sessions.create(&system, &mut session).await.unwrap();
         let text = fs::read_to_string(path_of::<Session>(dir.path(), &session.id)).await.unwrap();
         assert!(!text.contains("deleted"), "{text}");
-        assert!(sessions.get(&system, session.id).await.unwrap().deleted.is_none());
+        assert!(sessions.get(&system, session.id).await.unwrap().record.deleted().is_none());
     }
 
     /// Writes of two processes are kept apart by the lock of the file system, as those of one are.

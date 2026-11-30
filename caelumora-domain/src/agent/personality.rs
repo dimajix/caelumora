@@ -4,16 +4,14 @@ use crate::chain::Position;
 use crate::component::ComponentConfig;
 use crate::confidentiality::Visibility;
 use crate::message::Message;
-use crate::removal::Removal;
 use crate::role::RoleId;
 use crate::scope::{ScopeField, Scoped};
 use crate::security::{Secured, SecurityAttributes};
-use crate::store::{EntityKind, NoEntity, Revision, Stored};
+use crate::store::{EntityKind, NoEntity, StoreRecord, Stored};
 use crate::value::name::ScopedName;
 use crate::value::text::{Description, Introduction};
 use crate::work::Work;
 use serde::{Deserialize, Serialize};
-use std::ops::Not;
 
 /// What kind of agent a personality makes (issue 179), and so which actor
 /// runs it in a channel.
@@ -241,16 +239,9 @@ pub struct Personality {
     /// nobody unless named.
     #[serde(default)]
     pub hears_during_turn: HearsDuringTurn,
-    /// Set when it was deleted (issue 164): it stays stored, hidden from
-    /// every read but those for what was deleted.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub deleted: Option<Removal>,
-    /// Its revision (issue 492), counted up by every write of it.
-    #[serde(default)]
-    pub revision: Revision,
-    /// Whether its purge has begun (issue 492): set by the store alone.
-    #[serde(default, skip_serializing_if = "Not::not")]
-    pub purging: bool,
+    /// What the store keeps of it beside its content.
+    #[serde(flatten)]
+    pub record: StoreRecord,
 }
 
 impl Personality {
@@ -284,28 +275,12 @@ impl Stored for Personality {
         self.id()
     }
 
-    fn deleted(&self) -> Option<&Removal> {
-        self.deleted.as_ref()
+    fn record(&self) -> &StoreRecord {
+        &self.record
     }
 
-    fn set_deleted(&mut self, deleted: Option<Removal>) {
-        self.deleted = deleted;
-    }
-
-    fn revision(&self) -> Revision {
-        self.revision
-    }
-
-    fn set_revision(&mut self, revision: Revision) {
-        self.revision = revision;
-    }
-
-    fn purging(&self) -> bool {
-        self.purging
-    }
-
-    fn set_purging(&mut self) {
-        self.purging = true;
+    fn record_mut(&mut self) -> &mut StoreRecord {
+        &mut self.record
     }
 
     fn unique_name(&self) -> Option<ScopedName> {
