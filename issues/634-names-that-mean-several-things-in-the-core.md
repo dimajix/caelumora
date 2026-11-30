@@ -173,3 +173,7 @@ Taken with the maintainer on 2026-11-29, after the table was checked against the
   (`StoreDirectoriesComponent`, its text `agents.store_directories`), as the maintainer decided
   without compatibility code: a personality that names `store_places` names `store_directories`
   now. The home store's own `Places`, its layout, keeps its name.
+- **2026-11-30** — Step 8: the tool call's `Admission` of `caelumora-agents`, which mirrored
+  `ToolCallStatus`, is gone; `ToolExecutor::admit` answers the `ToolCallState` the call starts
+  with - `Finished`, `WaitingApproval`, `WaitingUser` or `Ready` -, which the agent registers as
+  it is. `security::Admission` is the one `Admission` left.

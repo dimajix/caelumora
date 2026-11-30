@@ -658,8 +658,7 @@ impl AgentActor {
         }
         let mut states = Vec::with_capacity(tool_calls.len());
         for call in tool_calls {
-            let admission = self.tool_executor.admit(call, turn).await;
-            states.push(admission.state(call.clone()));
+            states.push(self.tool_executor.admit(call, turn).await);
         }
         for request in turn.tool_calls().register(states) {
             turn.send_event(request, output).await?;

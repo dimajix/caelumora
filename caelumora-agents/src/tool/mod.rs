@@ -712,38 +712,6 @@ pub async fn workspace_writer(turn: &Turn<'_>) -> WorkspaceResult<Arc<dyn Worksp
     turn.writer::<dyn WorkspaceWriter>().await.ok_or(WorkspaceError::NotUsableInChannel)
 }
 
-/// How a tool call of the model is admitted, before anything runs
-/// (`ToolExecutor::admit`, issue 155).
-#[derive(Debug)]
-pub enum Admission {
-    /// A user decides first, shown the call - by what its tool says it does, where it says it,
-    /// and its arguments. `explicit` if a rule of a place asked for it: a decision of their own
-    /// (issue 13). `suggested` is what a rule derived from the call would match, if one can be kept
-    /// (issue 400). Approved, it asks `questions`, if it has any (issue 165).
-    Ask { explicit: bool, suggested: Option<ToolMatcher>, questions: Option<Questions> },
-    /// The users answer its questions first (issue 165), as put to them.
-    Await(Questions),
-    /// It runs as it is.
-    Run,
-    /// It cannot succeed and is answered at once, without asking anyone -
-    /// boxed, since a result is much larger than the other variants.
-    Answered(Box<ToolCallResult>),
-}
-
-impl Admission {
-    /// The state `call` starts with, admitted so.
-    pub fn state(self, call: ToolCall) -> ToolCallState {
-        match self {
-            Admission::Ask { explicit, suggested, questions } => {
-                ToolCallState::pending(call, explicit, suggested, questions)
-            }
-            Admission::Await(questions) => ToolCallState::asking(call, questions),
-            Admission::Run => ToolCallState::approved(call),
-            Admission::Answered(result) => ToolCallState::answered(call, *result),
-        }
-    }
-}
-
 /// Which calls of a provider's tools require human approval, as configured
 /// in its `requires_approval`: `true` (all of them, the default), `false`
 /// (none), or `"unless_read_only"` - all but those of the tools that only
@@ -1021,39 +989,40 @@ impl ToolExecutor {
             .map_err(not_kept)
     }
 
-    /// How `call`, made by the model in `turn`, is admitted: a call that cannot succeed is answered
-    /// at once rather than put to a user who could only approve it in vain - in the order `execute`
-    /// would find out: first what the kernel decides of it (`ActorRuntime::admit_tool_call`, issue
-    /// 516) - the policy (`CallTool`) and a rule of a place that denies it (issue 13; `execute`
-    /// asks the rules again) -, then the call itself (issue 118) and the questions it asks (issue
-    /// 165). Otherwise a user is asked if a rule of a place asks for it - explicitly, for a
-    /// decision of their own - or if its tool, as the turn began with it (issue 137), requires
-    /// approval; the questions are asked once it is approved, or at once. A call that comes so far
-    /// is stamped with what its tool says it does (`ToolCall::description`, issue 586), which
-    /// whoever decides on it is shown and its channel shows with it; one answered before has none.
-    pub async fn admit(&self, call: &mut ToolCall, turn: &Turn<'_>) -> Admission {
+    /// The state `call`, made by the model in `turn`, starts with, as it is admitted (issue 155): a
+    /// call that cannot succeed is answered at once (`Finished`) rather than put to a user who
+    /// could only approve it in vain - in the order `execute` would find out: first what the kernel
+    /// decides of it (`ActorRuntime::admit_tool_call`, issue 516) - the policy (`CallTool`) and a
+    /// rule of a place that denies it (issue 13; `execute` asks the rules again) -, then the call
+    /// itself (issue 118) and the questions it asks (issue 165). Otherwise a user is asked
+    /// (`WaitingApproval`) if a rule of a place asks for it - explicitly, for a decision of their
+    /// own - or if its tool, as the turn began with it (issue 137), requires approval; the
+    /// questions are asked once it is approved, or at once (`WaitingUser`), and a call that asks
+    /// nothing is `Ready`. A call that comes so far is stamped with what its tool says it does
+    /// (`ToolCall::description`, issue 586), which whoever decides on it is shown and its channel
+    /// shows with it; one answered before has none.
+    pub async fn admit(&self, call: &mut ToolCall, turn: &Turn<'_>) -> ToolCallState {
         let agent = turn.situation().agent_id();
         if !offered(call, turn) {
             info!(
                 "Tool call '{}' by agent {} names a tool it was not offered",
                 call.function_name, agent
             );
-            return Admission::Answered(Box::new(self.failed(
-                call,
-                ToolError::UnknownTool(call.function_name.clone()),
-                turn,
-            )));
+            let result =
+                self.failed(call, ToolError::UnknownTool(call.function_name.clone()), turn);
+            return ToolCallState::answered(call.clone(), result);
         }
         // The one question of the call's permission (issue 304, rule 4) is asked as it is admitted,
         // not again when it runs: the kernel's.
         let permit = self.runtime.admit_tool_call(turn.situation().initiator(), call).await;
         let forbidden = || {
-            Admission::Answered(Box::new(ToolCallResult::of(
+            let result = ToolCallResult::of(
                 call,
                 ToolResultStatus::Forbidden,
                 forbidden_result(&turn.situation().texts()),
                 turn.situation().label(),
-            )))
+            );
+            ToolCallState::answered(call.clone(), result)
         };
         match permit {
             CallPermit::Forbidden => {
@@ -1075,17 +1044,15 @@ impl ToolExecutor {
                 "Tool call '{}' by agent {} names a tool that is gone",
                 call.function_name, agent
             );
-            return Admission::Answered(Box::new(self.failed(
-                call,
-                ToolError::UnknownTool(call.function_name.clone()),
-                turn,
-            )));
+            let result =
+                self.failed(call, ToolError::UnknownTool(call.function_name.clone()), turn);
+            return ToolCallState::answered(call.clone(), result);
         };
         call.description = match tool.describe(&call.arguments) {
             Ok(description) => description,
             Err(e @ ToolError::InvalidParameter(_)) => {
                 info!("Tool call '{}' by agent {} cannot run: {}", call.function_name, agent, e);
-                return Admission::Answered(Box::new(self.failed(call, e, turn)));
+                return ToolCallState::answered(call.clone(), self.failed(call, e, turn));
             }
             Err(e) => {
                 warn!("Cannot describe tool call '{}': {}", call.function_name, e);
@@ -1099,7 +1066,7 @@ impl ToolExecutor {
                     "Tool call '{}' by agent {} cannot ask its questions: {}",
                     call.function_name, agent, e
                 );
-                return Admission::Answered(Box::new(self.failed(call, e, turn)));
+                return ToolCallState::answered(call.clone(), self.failed(call, e, turn));
             }
         };
         let explicit = permit == CallPermit::Ask;
@@ -1107,10 +1074,11 @@ impl ToolExecutor {
             explicit || turn.tools().any(|t| t.name == call.function_name && t.requires_approval);
         match questions {
             _ if asks => {
-                Admission::Ask { explicit, suggested: suggested(tool.as_ref(), call), questions }
+                let suggested = suggested(tool.as_ref(), call);
+                ToolCallState::pending(call.clone(), explicit, suggested, questions)
             }
-            Some(questions) => Admission::Await(questions),
-            None => Admission::Run,
+            Some(questions) => ToolCallState::asking(call.clone(), questions),
+            None => ToolCallState::approved(call.clone()),
         }
     }
 
@@ -1622,7 +1590,7 @@ mod tests {
         assert!(
             matches!(
                 denied,
-                Admission::Answered(ref r)
+                ToolCallState { status: ToolCallStatus::Finished(ref r), .. }
                     if r.status == ToolResultStatus::Forbidden
                         && r.content == forbidden_result(&testing::prompts())
             ),
@@ -1641,7 +1609,13 @@ mod tests {
         )
         .await;
         assert!(
-            matches!(asked, Admission::Ask { explicit: true, .. }),
+            matches!(
+                asked,
+                ToolCallState {
+                    status: ToolCallStatus::WaitingApproval { explicit: true, .. },
+                    ..
+                }
+            ),
             "the channel's, of a tool that would not ask: {asked:?}"
         );
         let both = admitted(
@@ -1658,7 +1632,11 @@ mod tests {
         )
         .await;
         assert!(
-            matches!(both, Admission::Answered(ref r) if r.status == ToolResultStatus::Forbidden),
+            matches!(
+                both,
+                ToolCallState { status: ToolCallStatus::Finished(ref r), .. }
+                    if r.status == ToolResultStatus::Forbidden
+            ),
             "the strongest of all places: {both:?}"
         );
         let other = admitted(
@@ -1670,10 +1648,19 @@ mod tests {
             .await,
         )
         .await;
-        assert!(matches!(other, Admission::Run), "a rule about another tool: {other:?}");
+        assert!(
+            matches!(other, ToolCallState { status: ToolCallStatus::Ready { .. }, .. }),
+            "a rule about another tool: {other:?}"
+        );
         let default = admitted(guarded(access_policy, true, Places::default()).await).await;
         assert!(
-            matches!(default, Admission::Ask { explicit: false, .. }),
+            matches!(
+                default,
+                ToolCallState {
+                    status: ToolCallStatus::WaitingApproval { explicit: false, .. },
+                    ..
+                }
+            ),
             "the tool's own default is no rule: {default:?}"
         );
     }
@@ -1686,7 +1673,7 @@ mod tests {
         let mut turn = Turn::under_way(AgentId::new(), &mut agent_channel_state);
         assert!(matches!(
             executor.admit(&mut call("test_tool"), &turn).await,
-            Admission::Ask { .. }
+            ToolCallState { status: ToolCallStatus::WaitingApproval { .. }, .. }
         ));
 
         // Set through its controller, as the running session's are.
@@ -1713,7 +1700,7 @@ mod tests {
         assert!(
             matches!(
                 admitted,
-                Admission::Answered(ref r)
+                ToolCallState { status: ToolCallStatus::Finished(ref r), .. }
                     if r.status == ToolResultStatus::Forbidden
                         && r.content == forbidden_result(&testing::prompts())
             ),
@@ -1740,7 +1727,9 @@ mod tests {
         let with =
             |text: String| ToolCall { arguments: json!({ "text": text }), ..call("test_tool") };
         let suggested = |admitted| match admitted {
-            Admission::Ask { suggested, .. } => suggested,
+            ToolCallState { status: ToolCallStatus::WaitingApproval { suggested, .. }, .. } => {
+                suggested
+            }
             other => panic!("its tool requires approval, got {other:?}"),
         };
         let long =
@@ -1761,7 +1750,13 @@ mod tests {
         let turn = Turn::under_way(AgentId::new(), &mut agent_channel_state);
         let mut asked = call("test_tool");
         assert!(
-            matches!(asking.admit(&mut asked, &turn).await, Admission::Ask { explicit: false, .. }),
+            matches!(
+                asking.admit(&mut asked, &turn).await,
+                ToolCallState {
+                    status: ToolCallStatus::WaitingApproval { explicit: false, .. },
+                    ..
+                }
+            ),
             "its tool requires approval"
         );
         assert_eq!(asked.description, None, "its tool says nothing of it beyond its arguments");
@@ -1773,7 +1768,7 @@ mod tests {
             "stamped with what its tool says it does"
         );
         match asking.admit(&mut call("does_not_exist"), &turn).await {
-            Admission::Answered(result) => {
+            ToolCallState { status: ToolCallStatus::Finished(result), .. } => {
                 assert_eq!(result.status, ToolResultStatus::UnknownTool);
                 assert!(
                     result.content.contains("Available tools: test_tool"),
@@ -1790,7 +1785,8 @@ mod tests {
         assert!(
             matches!(
                 refusing.admit(&mut call("test_tool"), &turn).await,
-                Admission::Answered(r) if r.status == ToolResultStatus::Forbidden
+                ToolCallState { status: ToolCallStatus::Finished(r), .. }
+                    if r.status == ToolResultStatus::Forbidden
             ),
             "first the policy"
         );
@@ -1799,9 +1795,10 @@ mod tests {
         let mut agent_channel_state = agent_turn(&running).await;
         let turn = Turn::under_way(AgentId::new(), &mut agent_channel_state);
         let admitted = running.admit(&mut call("test_tool"), &turn).await;
-        assert!(matches!(admitted, Admission::Run), "no approval needed");
-        let state = admitted.state(call("test_tool"));
-        assert!(matches!(state.status, ToolCallStatus::Ready { answers: None }), "to be run");
+        assert!(
+            matches!(admitted.status, ToolCallStatus::Ready { answers: None }),
+            "no approval needed: to be run"
+        );
     }
 
     /// A tool whose arguments go to a remote side cleared for `destination` (issue 180).
@@ -1883,7 +1880,8 @@ mod tests {
         assert!(
             matches!(
                 &admitted,
-                Admission::Answered(r) if r.status == ToolResultStatus::UnknownTool
+                ToolCallState { status: ToolCallStatus::Finished(r), .. }
+                    if r.status == ToolResultStatus::UnknownTool
             ),
             "not called by its name: {admitted:?}"
         );
@@ -2036,7 +2034,10 @@ mod tests {
         let mut agent_channel_state = agent_turn(&executor).await;
         let mut turn = Turn::under_way(AgentId::new(), &mut agent_channel_state);
         assert!(
-            matches!(executor.admit(&mut call("vanishing_tool"), &turn).await, Admission::Run),
+            matches!(
+                executor.admit(&mut call("vanishing_tool"), &turn).await,
+                ToolCallState { status: ToolCallStatus::Ready { .. }, .. }
+            ),
             "admitted while it is there"
         );
 
@@ -2045,7 +2046,8 @@ mod tests {
         assert!(
             matches!(
                 &admitted,
-                Admission::Answered(r) if r.status == ToolResultStatus::UnknownTool
+                ToolCallState { status: ToolCallStatus::Finished(r), .. }
+                    if r.status == ToolResultStatus::UnknownTool
             ),
             "{admitted:?}"
         );
