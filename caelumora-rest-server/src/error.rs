@@ -468,7 +468,7 @@ impl From<StorageError> for ApiError {
                 Self::new(StatusCode::PAYLOAD_TOO_LARGE, "file_too_large", detail)
             }
             StorageError::Unavailable(_) => Self::unavailable("storage_unavailable", detail),
-            StorageError::UnknownCommand(_) => Self::not_found("command_not_found", detail),
+            StorageError::UnknownProcess(_) => Self::not_found("command_not_found", detail),
         }
     }
 }
@@ -1335,7 +1335,7 @@ mod tests {
             (503, "storage_unavailable".to_string())
         );
         assert_eq!(
-            answer(StorageError::UnknownCommand("7".to_string())),
+            answer(StorageError::UnknownProcess("7".to_string())),
             (404, "command_not_found".to_string()),
             "nor one not started in the channel"
         );

@@ -50,7 +50,7 @@ use crate::seed::{self, SeedSection};
 use crate::session::SessionManager;
 use crate::user::UserManager;
 use crate::view::{Viewer, Views};
-use crate::workspace::reaper::CommandReaper;
+use crate::workspace::reaper::ProcessReaper;
 use crate::workspace::WorkspaceManager;
 use anyhow::Result;
 use caelumora_api::command::CommandProvider;
@@ -102,8 +102,8 @@ pub struct Kernel {
     approval_rules: Arc<[ApprovalRule]>,
     /// The one owner of workspaces and their places (issue 253).
     workspaces: Arc<WorkspaceManager>,
-    /// What ends the commands nobody may run any longer (issues 254, 344).
-    command_reaper: Arc<CommandReaper>,
+    /// What ends the processes nobody may run any longer (issues 254, 344).
+    process_reaper: Arc<ProcessReaper>,
     /// The one owner of the content of attachments (issue 282).
     attachments: Arc<AttachmentManager>,
     /// The one writer of teams (issue 286).
@@ -283,9 +283,9 @@ impl Kernel {
         Views::new(self, Arc::<SessionManager>::clone(&self.sessions), viewer)
     }
 
-    /// What ends the commands nobody may run any longer (issues 254, 344).
-    pub(crate) fn command_reaper(&self) -> &Arc<CommandReaper> {
-        &self.command_reaper
+    /// What ends the processes nobody may run any longer (issues 254, 344).
+    pub(crate) fn process_reaper(&self) -> &Arc<ProcessReaper> {
+        &self.process_reaper
     }
 
     /// The one owner of the content of attachments (issue 282).

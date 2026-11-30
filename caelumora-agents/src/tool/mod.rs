@@ -194,7 +194,7 @@ impl From<StorageError> for ToolError {
             | StorageError::NotADirectory(_)
             | StorageError::NotEmpty(_)
             | StorageError::TooLarge { .. }
-            | StorageError::UnknownCommand(_) => ToolError::InvalidParameter(error.to_string()),
+            | StorageError::UnknownProcess(_) => ToolError::InvalidParameter(error.to_string()),
         }
     }
 }

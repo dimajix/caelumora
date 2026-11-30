@@ -28,7 +28,7 @@ use crate::seed::SeedSection;
 use crate::session::SessionManager;
 use crate::user::{UserBackend, UserManager};
 use crate::view::SessionView;
-use crate::workspace::reaper::CommandReaper;
+use crate::workspace::reaper::ProcessReaper;
 use crate::workspace::storage::WorkspaceStorage;
 use crate::workspace::{UsableWorkspace, WorkspaceManager, WorkspaceUse};
 use anyhow::{bail, Context, Result};
@@ -90,7 +90,7 @@ pub struct KernelBuilder {
     event_bus: Arc<EventBus>,
     controller_manager: Arc<ControllerManager>,
     workspaces: Arc<WorkspaceManager>,
-    command_reaper: Arc<CommandReaper>,
+    process_reaper: Arc<ProcessReaper>,
     /// The storages of content (issue 282), which their owners - a
     /// plugin's manager - are made with.
     content_storages: Arc<NamedBackends<dyn ContentStorage>>,
@@ -255,7 +255,7 @@ impl KernelBuilder {
             Arc::clone(&state_store),
             persistence.history_store(),
         ));
-        let command_reaper = CommandReaper::new(
+        let process_reaper = ProcessReaper::new(
             &entity_stores,
             &event_bus,
             Arc::clone(&controller_manager),
@@ -326,7 +326,7 @@ impl KernelBuilder {
             event_bus,
             controller_manager,
             workspaces,
-            command_reaper,
+            process_reaper,
             content_storages,
             backends,
             backend_services,
@@ -789,7 +789,7 @@ impl KernelBuilder {
                 commands: self.commands,
                 approval_rules: self.approval_rules,
                 workspaces: self.workspaces,
-                command_reaper: self.command_reaper,
+                process_reaper: self.process_reaper,
                 attachments: self.attachments,
                 groups: self.groups,
                 projects,

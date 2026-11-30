@@ -1,9 +1,9 @@
-//! The shell tools of `workspace`, each a type of its own (issue 584): commands in the workspace,
+//! The shell tools of `workspace`, each a type of its own (issue 584): processes in the workspace,
 //! through the `Shell` the workspace's writer hands out (`WorkspaceWriter::shell`, reached by
-//! `shell`), which sees the commands started in that channel alone.
+//! `shell`), which sees the processes started in that channel alone.
 //!
-//! A call dropped while it waits for its command - the turn cancelled or stopped (issue 161) -
-//! kills the command (`kill_on_drop`): the one thing a tool does after its future is gone. One
+//! A call dropped while it waits for its process - the turn cancelled or stopped (issue 161) -
+//! kills the process (`kill_on_drop`): the one thing a tool does after its future is gone. One
 //! handed back as running is the model's to end, or a user's (issue 294): `kill_command` ends it
 //! through the same shell of the channel (`WorkspaceController::shell_in`) as the REST server does
 //! for them.
@@ -21,7 +21,7 @@ use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
 use caelumora_domain::tool::{ToolDescription, ToolParameters};
 use caelumora_domain::workspace::Workspace;
-use caelumora_domain::workspace::{CommandState, CommandStatus};
+use caelumora_domain::workspace::{ProcessState, ProcessStatus};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -30,7 +30,7 @@ use std::time::Duration;
 pub(super) const COMMAND_OUTPUT: &str = "command_output";
 pub(super) const KILL_COMMAND: &str = "kill_command";
 
-/// The longest a call may follow a command - Open Terminal's own bound.
+/// The longest a call may follow a process - Open Terminal's own bound.
 const MAX_WAIT_SECS: u64 = 300;
 
 fn wait(params: &WorkspaceParams, asked: Option<f64>) -> Duration {
@@ -39,11 +39,11 @@ fn wait(params: &WorkspaceParams, asked: Option<f64>) -> Duration {
 }
 
 /// `state` as the model is given it, by `params` and the texts `prompts`: the output cut from the
-/// front to what a result may hold, and for a command still running how to go on with it
-/// (`next`): a JSON object whose keys stand sorted, as `serde_json` keeps them, and which is read
-/// back as the `CommandState` it holds (`command_state`).
-fn result(params: &WorkspaceParams, prompts: &PromptTexts, state: CommandState) -> Value {
-    let running = state.status == CommandStatus::Running;
+/// front to what a result may hold, and for a process still running how to go on with it (`next`):
+/// a JSON object whose keys stand sorted, as `serde_json` keeps them, and which is read back as the
+/// `ProcessState` it holds (`process_state`).
+fn result(params: &WorkspaceParams, prompts: &PromptTexts, state: ProcessState) -> Value {
+    let running = state.status == ProcessStatus::Running;
     let mut result = json!(state.keeping_last(params.max_output_bytes));
     if running {
         if let Some(next) = next(
@@ -150,12 +150,12 @@ fn followed_alike(tool: &ToolDescription, params: &Value) -> ToolMatcher {
     matcher
 }
 
-/// The result of a shell tool configured by `params`, worded by `prompts`: how a command stands
+/// The result of a shell tool configured by `params`, worded by `prompts`: how a process stands
 /// (`state`), classified as `workspace`.
 fn standing(
     params: &WorkspaceParams,
     prompts: &PromptTexts,
-    state: CommandState,
+    state: ProcessState,
     workspace: Workspace,
 ) -> ToolOutput {
     of_workspace(result(params, prompts, state).into(), workspace)
@@ -282,12 +282,12 @@ mod tests {
     use crate::component::WorkspaceComponent;
     use caelumora_agents::testing::{tool_named, workspace_turn};
     use caelumora_agents::tool::ToolProvider;
-    use caelumora_api::workspace::shell::command_state;
+    use caelumora_api::workspace::shell::process_state;
     use caelumora_domain::agent::AgentChannelState;
     use caelumora_domain::approval::ArgumentMatcher;
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolPresentation, ToolResultStatus};
-    use caelumora_domain::workspace::testing::make_command_state;
+    use caelumora_domain::workspace::testing::make_process_state;
     use caelumora_kernel::workspace::testing::session_with_workspace;
     use std::collections::BTreeMap;
     use tokio::time;
@@ -302,9 +302,9 @@ mod tests {
         ToolCallResult::of(&call, status, value.to_string(), Default::default())
     }
 
-    /// The state of the command a call answered `value` of, read back as a frontend reads it.
-    fn read_back(value: &Value) -> CommandState {
-        command_state(&ended(value, ToolResultStatus::Ok)).expect("a command's state")
+    /// The state of the process a call answered `value` of, read back as a frontend reads it.
+    fn read_back(value: &Value) -> ProcessState {
+        process_state(&ended(value, ToolResultStatus::Ok)).expect("a process's state")
     }
 
     #[tokio::test]
@@ -328,7 +328,7 @@ mod tests {
         let state = read_back(&ran.value);
         assert_eq!(
             (state.status, state.exit_code, state.output.as_str()),
-            (CommandStatus::Completed, Some(0), "draft\nnotes.md\n")
+            (ProcessStatus::Completed, Some(0), "draft\nnotes.md\n")
         );
         assert_eq!(
             ran.classification.as_ref(),
@@ -338,26 +338,26 @@ mod tests {
         assert!(world.dir().join("notes.md").is_file(), "written into the workspace");
     }
 
-    /// A result is read back as a command's state only of a call presented `shell` that answered
+    /// A result is read back as a process's state only of a call presented `shell` that answered
     /// with one.
     #[test]
-    fn a_result_is_a_command_s_state_only_of_a_shell_call_that_answered_one() {
-        let state = make_command_state(CommandStatus::Completed);
+    fn a_result_is_a_process_s_state_only_of_a_shell_call_that_answered_one() {
+        let state = make_process_state(ProcessStatus::Completed);
         let written = json!(state);
-        assert_eq!(command_state(&ended(&written, ToolResultStatus::Ok)), Some(state));
+        assert_eq!(process_state(&ended(&written, ToolResultStatus::Ok)), Some(state));
         let failed = ended(&written, ToolResultStatus::Failed);
-        assert_eq!(command_state(&failed), None, "a call that did not answer");
+        assert_eq!(process_state(&failed), None, "a call that did not answer");
         let presented_otherwise = ToolCallResult {
             presentation: ToolPresentation::DEFAULT,
             ..ended(&written, ToolResultStatus::Ok)
         };
-        assert_eq!(command_state(&presented_otherwise), None, "a call presented otherwise");
+        assert_eq!(process_state(&presented_otherwise), None, "a call presented otherwise");
         let plain = ended(&json!("done"), ToolResultStatus::Ok);
-        assert_eq!(command_state(&plain), None, "an answer that is no command's state");
+        assert_eq!(process_state(&plain), None, "an answer that is no process's state");
     }
 
     #[tokio::test]
-    async fn a_long_command_is_handed_back_followed_and_killed() {
+    async fn a_long_process_is_handed_back_followed_and_killed() {
         let world = session_with_workspace().await;
         let mut state = AgentChannelState::default();
         let mut turn = workspace_turn(&world, &mut state);
@@ -373,7 +373,7 @@ mod tests {
         assert!(running.value["next"].as_str().unwrap().contains(COMMAND_OUTPUT));
         assert!(running.value.get("exit_code").is_none(), "no exit code: no key");
         let begun = read_back(&running.value);
-        assert_eq!((begun.status, begun.exit_code), (CommandStatus::Running, None));
+        assert_eq!((begun.status, begun.exit_code), (ProcessStatus::Running, None));
         let followed = tool_named(&tool, COMMAND_OUTPUT)
             .execute(
                 &json!({ "id": begun.id, "offset": begun.next_offset, "wait_secs": 0.1 }),
@@ -385,7 +385,7 @@ mod tests {
         let followed = read_back(&followed.value);
         assert_eq!(
             (followed.status, followed.output.as_str()),
-            (CommandStatus::Running, ""),
+            (ProcessStatus::Running, ""),
             "nothing new"
         );
         let killed = tool_named(&tool, KILL_COMMAND)
@@ -393,7 +393,7 @@ mod tests {
             .await
             .unwrap();
         let killed = read_back(&killed.value);
-        assert_eq!(killed.status, CommandStatus::Killed);
+        assert_eq!(killed.status, ProcessStatus::Killed);
         let unknown = tool_named(&tool, COMMAND_OUTPUT)
             .execute(&json!({ "id": "nonesuch" }), None, &mut turn)
             .await;
@@ -404,7 +404,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_interrupted_call_kills_its_command() {
+    async fn an_interrupted_call_kills_its_process() {
         let world = session_with_workspace().await;
         let mut state = AgentChannelState::default();
         let mut turn = workspace_turn(&world, &mut state);
@@ -418,7 +418,7 @@ mod tests {
         .await;
         assert!(interrupted.is_err(), "dropped while it waited");
         time::sleep(Duration::from_millis(2500)).await;
-        assert!(!marker.exists(), "the command was killed with the call");
+        assert!(!marker.exists(), "the process was killed with the call");
     }
 
     #[test]

@@ -56,9 +56,8 @@ pub struct ControllerManager {
     /// asks who may change its files, and of a new classification (issue
     /// 304).
     policies: Policies,
-    /// The storages of workspaces, by name, shared with the
-    /// `WorkspaceManager` and the `CommandReaper`: a workspace's controller
-    /// holds its own.
+    /// The storages of workspaces, by name, shared with the `WorkspaceManager` and the
+    /// `ProcessReaper`: a workspace's controller holds its own.
     storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
     /// The states and their histories: a user's controller keeps what the
     /// user read of each channel (issue 404).

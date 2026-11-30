@@ -207,7 +207,7 @@ impl WorkspaceController {
         Ok((workspace, files))
     }
 
-    /// The workspace and its shell as `channel` sees it - the commands started in that channel
+    /// The workspace and its shell as `channel` sees it - the processes started in that channel
     /// alone (issues 251, 296) -, if whoever `ctx` acts for may change its files there, as
     /// `files_in` asks; no shell where its storage gives none. The one place that makes a channel
     /// the scope of a shell.

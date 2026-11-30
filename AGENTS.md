@@ -36,7 +36,7 @@ change something, read the document on its subject:
 | the REST API, login and tokens, server-sent event streams | [REST-SERVER.md](docs/REST-SERVER.md) |
 | the web UI | [WEB-UI.md](docs/WEB-UI.md) |
 | stores, controllers, persistence | [STORAGE.md](docs/STORAGE.md) |
-| workspaces, their storages, commands run in them | [WORKSPACE.md](docs/WORKSPACE.md) |
+| workspaces, their storages, processes run in them | [WORKSPACE.md](docs/WORKSPACE.md) |
 | permissions, ownership, the views, users, authentication, secrets | [SECURITY.md](docs/SECURITY.md) |
 | where a permission is checked, in whose name, by which concept | [PERMISSION-CHECKS.md](docs/PERMISSION-CHECKS.md) |
 | confidentiality levels and labels | [CONFIDENTIALITY.md](docs/CONFIDENTIALITY.md) |

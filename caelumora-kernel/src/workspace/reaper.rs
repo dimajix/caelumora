@@ -1,17 +1,15 @@
-//! The `CommandReaper` (issues 254, 344): ends the commands of the storages
-//! that nobody may run any longer, and those of a stopped session's
-//! channels.
+//! The `ProcessReaper` (issues 254, 344): ends the processes of the storages that nobody may run
+//! any longer, and those of a stopped session's channels.
 //!
-//! A command in a workspace is its channel's - the scope of its shell - and
-//! runs on only as long as some current participant of the channel could start
-//! it there, as `WorkspaceController::shell_in` asks: a task ends every
-//! other command its storage lists, at each event that can change the
-//! answer and besides every `COMMANDS_CHECKED_EVERY`.
+//! A process in a workspace is its channel's - the scope of its shell - and runs on only as long as
+//! some current participant of the channel could start it there, as `WorkspaceController::shell_in`
+//! asks: a task ends every other process its storage lists, at each event that can change the
+//! answer and besides every `PROCESSES_CHECKED_EVERY`.
 
 use crate::backend::NamedBackends;
 use crate::controller::ControllerManager;
 use crate::event::EventBus;
-use crate::workspace::storage::{CommandKey, WorkspaceStorage};
+use crate::workspace::storage::{ProcessKey, WorkspaceStorage};
 use caelumora_api::component::{ComponentError, ComponentResult};
 use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
 use caelumora_domain::actor::ActorId;
@@ -37,12 +35,12 @@ use tokio_util::task::AbortOnDropHandle;
 use tracing::{info, warn};
 use uuid::Uuid;
 
-/// How often the commands of the storages are checked besides the events
-/// that can change who may run them (issue 254).
-const COMMANDS_CHECKED_EVERY: Duration = Duration::from_secs(60);
+/// How often the processes of the storages are checked besides the events that can change who may
+/// run them (issue 254).
+const PROCESSES_CHECKED_EVERY: Duration = Duration::from_secs(60);
 
-/// The scope of the shell a workspace has in channel `id`: a command is its
-/// channel's (issues 251, 296).
+/// The scope of the shell a workspace has in channel `id`: a process is its channel's (issues 251,
+/// 296).
 pub(crate) fn scope_of(id: ChannelId) -> String {
     id.to_string()
 }
@@ -52,30 +50,28 @@ fn channel_of(scope: &str) -> Option<ChannelId> {
     scope.parse::<Uuid>().ok().map(ChannelId::from)
 }
 
-pub(crate) struct CommandReaper {
+pub(crate) struct ProcessReaper {
     sessions: Arc<dyn EntityStore<Session>>,
     channels: Arc<dyn EntityStore<Channel>>,
     /// Where the contexts of a channel's participants are built, with their
     /// roles as they are now (issue 304), and the workspaces asked.
     controllers: Arc<ControllerManager>,
-    /// The storages, by name, whose commands it ends.
+    /// The storages, by name, whose processes it ends.
     storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
-    /// The task that ends the commands nobody may run any longer; ends with
-    /// the reaper.
+    /// The task that ends the processes nobody may run any longer; ends with the reaper.
     checker: OnceLock<AbortOnDropHandle<()>>,
 }
 
-impl fmt::Debug for CommandReaper {
+impl fmt::Debug for ProcessReaper {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("CommandReaper").field("storages", &self.storages).finish_non_exhaustive()
+        f.debug_struct("ProcessReaper").field("storages", &self.storages).finish_non_exhaustive()
     }
 }
 
-impl CommandReaper {
-    /// The reaper of the commands of `storages`, asking what `stores` hold
-    /// and `controllers` give. Where one of the storages has a shell, it
-    /// starts the task that ends the commands nobody may run any longer,
-    /// woken by `events`.
+impl ProcessReaper {
+    /// The reaper of the processes of `storages`, asking what `stores` hold and `controllers` give.
+    /// Where one of the storages has a shell, it starts the task that ends the processes nobody may
+    /// run any longer, woken by `events`.
     ///
     /// # Errors
     /// `ComponentError::InvalidConfig` for a storage with a shell outside a
@@ -102,49 +98,47 @@ impl CommandReaper {
             })?;
             let subscription = events.subscribe_all().into_receiver();
             let _ = reaper.checker.set(AbortOnDropHandle::new(
-                runtime.spawn(check_commands(Arc::downgrade(&reaper), subscription)),
+                runtime.spawn(check_processes(Arc::downgrade(&reaper), subscription)),
             ));
         }
         Ok(reaper)
     }
 
-    /// Ends every command started in one of `channels`, with what it
-    /// started, without asking anything: what stops a session ends what
-    /// runs in its channels (issue 254).
-    pub(crate) async fn end_commands_in(&self, channels: &[ChannelId]) {
+    /// Ends every process started in one of `channels`, with what it started, without asking
+    /// anything: what stops a session ends what runs in its channels (issue 254).
+    pub(crate) async fn end_processes_in(&self, channels: &[ChannelId]) {
         let scopes: Vec<String> = channels.iter().copied().map(scope_of).collect();
         for (_, storage) in self.storages.iter() {
             let ending = storage
-                .commands()
+                .processes()
                 .into_iter()
                 .filter(|(_, scope, _)| scopes.contains(scope))
                 .collect();
-            end_commands(storage.as_ref(), ending, "its session stopped").await;
+            end_processes(storage.as_ref(), ending, "its session stopped").await;
         }
     }
 
-    /// Ends, as the process ends, what the storages ran that does not outlive it (issue 297): each
+    /// Ends, as Caelumora ends, what the storages ran that does not outlive it (issue 297): each
     /// storage decides what that is (`WorkspaceStorage::shutdown`).
     pub(crate) async fn shutdown(&self) {
         join_all(self.storages.iter().map(|(_, storage)| storage.shutdown())).await;
     }
 
-    /// Ends every command of the storages that nobody may run any longer
-    /// where it was started (issue 254). One whose question cannot be
-    /// answered now runs on until it can.
-    async fn end_unusable_commands(&self) {
+    /// Ends every process of the storages that nobody may run any longer where it was started
+    /// (issue 254). One whose question cannot be answered now runs on until it can.
+    async fn end_unusable_processes(&self) {
         for (_, storage) in self.storages.iter() {
             let mut ending = Vec::new();
-            for key in storage.commands() {
+            for key in storage.processes() {
                 match self.may_run(&key).await {
                     Ok(true) => {}
                     Ok(false) => ending.push(key),
                     Err(e) => {
-                        warn!(workspace = %key.0, command = %key.2, "Whether a command may still run could not be asked: {e}")
+                        warn!(workspace = %key.0, process = %key.2, "Whether a process may still run could not be asked: {e}")
                     }
                 }
             }
-            end_commands(
+            end_processes(
                 storage.as_ref(),
                 ending,
                 "nobody may run it any longer where it was started",
@@ -153,14 +147,14 @@ impl CommandReaper {
         }
     }
 
-    /// Whether some current participant of the channel command `key` was started in - its scope -
-    /// could start it there, as `shell_in` asks: a command is its channel's, not its starter's
+    /// Whether some current participant of the channel process `key` was started in - its scope -
+    /// could start it there, as `shell_in` asks: a process is its channel's, not its starter's
     /// (issue 254). The session and the channel are read as they are stored now, in the kernel's
     /// name; asked in each participant's name, with the kernel as initiator: it asks on its own.
     ///
     /// # Errors
     /// What the store reports.
-    async fn may_run(&self, (workspace, scope, _): &CommandKey) -> WorkspaceResult<bool> {
+    async fn may_run(&self, (workspace, scope, _): &ProcessKey) -> WorkspaceResult<bool> {
         let system = SecurityContext::system();
         let Some(channel_id) = channel_of(scope) else { return Ok(false) };
         let Some(channel) = self.channels.get(&system, channel_id).await.optional()? else {
@@ -217,26 +211,25 @@ impl CommandReaper {
     }
 }
 
-/// Ends the commands `keys` of `storage`, for the reason `why`; one that cannot be ended runs on,
+/// Ends the processes `keys` of `storage`, for the reason `why`; one that cannot be ended runs on,
 /// logged.
-async fn end_commands(storage: &dyn WorkspaceStorage, keys: Vec<CommandKey>, why: &str) {
+async fn end_processes(storage: &dyn WorkspaceStorage, keys: Vec<ProcessKey>, why: &str) {
     for key in keys {
-        info!(workspace = %key.0, command = %key.2, "Ending a command: {why}");
-        if let Err(e) = storage.end_command(&key).await {
-            warn!(workspace = %key.0, command = %key.2, "A command to end could not be ended: {e}");
+        info!(workspace = %key.0, process = %key.2, "Ending a process: {why}");
+        if let Err(e) = storage.end_process(&key).await {
+            warn!(workspace = %key.0, process = %key.2, "A process to end could not be ended: {e}");
         }
     }
 }
 
-/// Ends, at every event that can change who may use a workspace in a
-/// channel and besides every `COMMANDS_CHECKED_EVERY`, the commands nobody
-/// may run any longer (issue 254), until `reaper` or the bus is gone.
-/// Events it fell behind on are a reason to check, as any is.
-async fn check_commands(
-    reaper: Weak<CommandReaper>,
+/// Ends, at every event that can change who may use a workspace in a channel and besides every
+/// `PROCESSES_CHECKED_EVERY`, the processes nobody may run any longer (issue 254), until `reaper`
+/// or the bus is gone. Events it fell behind on are a reason to check, as any is.
+async fn check_processes(
+    reaper: Weak<ProcessReaper>,
     mut events: broadcast::Receiver<Arc<GlobalEvent>>,
 ) {
-    let mut every = time::interval(COMMANDS_CHECKED_EVERY);
+    let mut every = time::interval(PROCESSES_CHECKED_EVERY);
     loop {
         tokio::select! {
             received = events.recv() => match received {
@@ -247,12 +240,12 @@ async fn check_commands(
             _ = every.tick() => {}
         }
         let Some(reaper) = reaper.upgrade() else { return };
-        reaper.end_unusable_commands().await;
+        reaper.end_unusable_processes().await;
     }
 }
 
-/// Whether `event` can change who may run a command in a channel: the
-/// session, the channel, its participants, the workspace or who someone is.
+/// Whether `event` can change who may run a process in a channel: the session, the channel, its
+/// participants, the workspace or who someone is.
 fn changes_who_may_run(event: &GlobalEvent) -> bool {
     match event.change {
         EntityChange::Updated(_) | EntityChange::Deleted => {
@@ -270,10 +263,9 @@ mod tests {
     use crate::workspace::testing::{session_with_workspace, shell_in, WithWorkspace};
     use caelumora_api::workspace::shell::Shell;
     use caelumora_domain::channel::ChannelUpdateEvent;
-    use caelumora_domain::workspace::CommandStatus;
+    use caelumora_domain::workspace::ProcessStatus;
 
-    /// A command started by the agent in the session's channel, still
-    /// running, with its shell.
+    /// A process started by the agent in the session's channel, still running, with its shell.
     async fn running(w: &WithWorkspace) -> (Arc<dyn Shell>, String) {
         let main = w.session.channels()[0].id();
         let (_, shell) = shell_in(&w.session, main, &w.context).await.unwrap();
@@ -302,31 +294,31 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_command_runs_on_while_its_channel_may_use_the_workspace_and_ends_once_it_may_not() {
+    async fn a_process_runs_on_while_its_channel_may_use_the_workspace_and_ends_once_it_may_not() {
         let w = session_with_workspace().await;
-        let reaper = w.kernel.command_reaper();
+        let reaper = w.kernel.process_reaper();
         let (shell, id) = running(&w).await;
 
-        reaper.end_unusable_commands().await;
+        reaper.end_unusable_processes().await;
         assert_eq!(
             shell.output(&id, 0, Duration::ZERO).await.unwrap().status,
-            CommandStatus::Running,
+            ProcessStatus::Running,
             "the channel may still use it"
         );
 
         use_workspace(&w, false).await;
-        reaper.end_unusable_commands().await;
+        reaper.end_unusable_processes().await;
         assert_eq!(
             shell.output(&id, 0, Duration::ZERO).await.unwrap().status,
-            CommandStatus::Killed,
+            ProcessStatus::Killed,
             "the channel no longer uses the workspace"
         );
     }
 
     #[tokio::test]
-    async fn a_command_runs_on_as_long_as_some_participant_could_start_it_there() {
+    async fn a_process_runs_on_as_long_as_some_participant_could_start_it_there() {
         let w = session_with_workspace().await;
-        let reaper = w.kernel.command_reaper();
+        let reaper = w.kernel.process_reaper();
         let (shell, id) = running(&w).await;
         let mut channel = w
             .kernel
@@ -343,10 +335,10 @@ mod tests {
             .update(&SecurityContext::system(), &mut channel)
             .await
             .unwrap();
-        reaper.end_unusable_commands().await;
+        reaper.end_unusable_processes().await;
         assert_eq!(
             shell.output(&id, 0, Duration::ZERO).await.unwrap().status,
-            CommandStatus::Running,
+            ProcessStatus::Running,
             "the agent that started it left, the owner may still start it there"
         );
 
@@ -357,28 +349,28 @@ mod tests {
             .update(&SecurityContext::system(), &mut channel)
             .await
             .unwrap();
-        reaper.end_unusable_commands().await;
+        reaper.end_unusable_processes().await;
         assert_eq!(
             shell.output(&id, 0, Duration::ZERO).await.unwrap().status,
-            CommandStatus::Killed,
+            ProcessStatus::Killed,
             "nobody left who could"
         );
     }
 
     #[tokio::test]
-    async fn a_shutdown_ends_the_commands_that_would_outlive_the_process() {
+    async fn a_shutdown_ends_the_processes_that_would_outlive_caelumora() {
         let w = session_with_workspace().await;
         let (shell, id) = running(&w).await;
-        w.kernel.command_reaper().shutdown().await;
+        w.kernel.process_reaper().shutdown().await;
         assert_eq!(
             shell.output(&id, 0, Duration::ZERO).await.unwrap().status,
-            CommandStatus::Killed,
-            "a `local` shell's, whose process nothing would know of after a restart (issue 297)"
+            ProcessStatus::Killed,
+            "a `local` shell's, which nothing would know of after a restart (issue 297)"
         );
     }
 
     #[tokio::test]
-    async fn a_change_announced_ends_a_command_at_once() {
+    async fn a_change_announced_ends_a_process_at_once() {
         let w = session_with_workspace().await;
         let (shell, id) = running(&w).await;
         let channel = use_workspace(&w, false).await;
@@ -390,6 +382,6 @@ mod tests {
             channel.security_attributes.clone(),
         );
         let ended = shell.output(&id, 0, Duration::from_secs(10)).await.unwrap();
-        assert_eq!(ended.status, CommandStatus::Killed, "not only at the next round");
+        assert_eq!(ended.status, ProcessStatus::Killed, "not only at the next round");
     }
 }

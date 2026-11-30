@@ -12,7 +12,7 @@
 //!   caller cleared for its classification (issue 23);
 //! - *in a channel* of the session it is attached to (`WorkspaceController::files_in`): by a
 //!   current participant of the channel, if the channel uses the workspace and the workspace and
-//!   the channel flow both ways - what a command prints reaches the channel, and what was seen
+//!   the channel flow both ways - what a process prints reaches the channel, and what was seen
 //!   there may go into a command.
 //!
 //! A workspace lies in a scope as an agent does (issue 251, decision 13):
@@ -21,7 +21,7 @@
 //! (`scoped`, the `WorkspaceManager` its `ScopeMember`) - its place removed
 //! before it is purged.
 //!
-//! The commands run in workspaces are ended by the `CommandReaper` (`reaper`) once nobody may run
+//! The processes run in workspaces are ended by the `ProcessReaper` (`reaper`) once nobody may run
 //! them any longer (issue 254). An agent's work uses the workspace of its channel through the
 //! kernel's extensions, a reader and a writer (`extension`, issue 516). Where a workspace's place
 //! lies, and how its files and its shell are reached, is its storage's (`storage`).

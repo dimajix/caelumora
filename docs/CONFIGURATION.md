@@ -80,7 +80,7 @@ variants of `prompts` when the kernel is built.
 
 ### Workspace storages
 
-Every storage takes `max_run_secs` (3600), how long a command in one of its workspaces may run
+Every storage takes `max_run_secs` (3600), how long a process in one of its workspaces may run
 before it is killed with what it started, `max_file_bytes` (50 MiB), the largest file a person may
 put into one of its workspaces - the storage refuses a larger one -, and `destination`, the most a
 workspace there may be classified (see [WORKSPACE.md](WORKSPACE.md#storages), which also says how
@@ -89,7 +89,7 @@ far each storage keeps its workspaces apart).
 | `type` | Workspaces | Parameters |
 |---|---|---|
 | `local` | a directory per workspace under `root` on Caelumora's host | `shell` (default `false`); `destination` public by default where `shell` is on, else none |
-| `directory` | every workspace in `dir`, the directory a program of one person was started in, named by a link under `root` - removing one removes the link, never `dir` | `dir`; `shell` (default `false`); `destination`, which has to be given; `environment` (`isolated` by default, as `local`'s shell; `inherit` hands a command the program's environment, its `HOME` too) |
+| `directory` | every workspace in `dir`, the directory a program of one person was started in, named by a link under `root` - removing one removes the link, never `dir` | `dir`; `shell` (default `false`); `destination`, which has to be given; `environment` (`isolated` by default, as `local`'s shell; `inherit` hands a process the program's environment, its `HOME` too) |
 | `open_terminal_shared` | every workspace in one Open Terminal instance started outside Caelumora (see `examples/docker-compose.yml`) | `endpoint` (as a component's, see [COMPONENTS.md](COMPONENTS.md#remote-endpoints); timeout 10 s by default), `mount` (an absolute path in the instance); `destination` public by default |
 | `open_terminal_docker` | a volume and an Open Terminal container per workspace, started by Caelumora | `image` (pin it: the API is 0.x), `network` (`bridge` by default: the Docker network the containers run in and are reached at - it reaches what the agents are meant to reach, not Caelumora's own API), `idle_stop_secs` (900); `destination` public by default |
 

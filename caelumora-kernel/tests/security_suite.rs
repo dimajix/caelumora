@@ -45,7 +45,7 @@ use caelumora_domain::user::testing::make_user;
 use caelumora_domain::user::{UserId, UserProfile};
 use caelumora_domain::value::name::{Name, NameMatch, ScopedName};
 use caelumora_domain::value::text::{Description, Introduction};
-use caelumora_domain::workspace::{CommandState, CommandStatus, Workspace, WorkspaceId};
+use caelumora_domain::workspace::{ProcessState, ProcessStatus, Workspace, WorkspaceId};
 use caelumora_kernel::actor::user::UserActor;
 use caelumora_kernel::agent::{AgentError, AgentSpec};
 use caelumora_kernel::channel::testing::as_command_error;
@@ -4017,17 +4017,16 @@ async fn who_may_not_add_to_a_channel_is_refused_before_the_agent_is_looked_at()
 
 // --- Workspaces (issues 251, 253) ---
 
-/// Ends command `id` as the REST server does (issue 294): through the
-/// shell of channel `channel` of `session`, where it was started, as `ctx`
-/// reaches it there (`WorkspaceController::shell_in`).
+/// Ends process `id` as the REST server does (issue 294): through the shell of channel `channel` of
+/// `session`, where it was started, as `ctx` reaches it there (`WorkspaceController::shell_in`).
 async fn kill(
     session: &SessionLoop,
     channel: ChannelId,
     ctx: &SecurityContext,
     id: &str,
-) -> Result<CommandState, WorkspaceError> {
+) -> Result<ProcessState, WorkspaceError> {
     let (_, shell) = shell_in(session, channel, ctx).await?;
-    let shell = shell.ok_or_else(|| StorageError::UnknownCommand(id.to_string()))?;
+    let shell = shell.ok_or_else(|| StorageError::UnknownProcess(id.to_string()))?;
     Ok(shell.kill(id, 0).await?)
 }
 
@@ -4520,12 +4519,12 @@ async fn a_workspace_is_used_in_a_channel_by_its_participants_as_its_list_lets_t
     world.kernel.stop_session(&alice, session.id()).await.unwrap();
 }
 
-/// Issue 254: a command is its channel's, and runs on only as long as some current participant
+/// Issue 254: a process is its channel's, and runs on only as long as some current participant
 /// could start it there. The kernel asks so on its own, in each participant's name, at every event
 /// that can change the answer - the first participant who may suffices; once nobody may, it ends
-/// the command.
+/// the process.
 #[tokio::test]
-async fn a_command_runs_on_only_while_some_participant_could_start_it_in_its_channel() {
+async fn a_process_runs_on_only_while_some_participant_could_start_it_in_its_channel() {
     let world = World::new().await;
     let workspaces = world.kernel.workspace_manager();
     let alice = World::as_user(world.alice);
@@ -4580,7 +4579,7 @@ async fn a_command_runs_on_only_while_some_participant_could_start_it_in_its_cha
     let asked: Vec<String> =
         asked.into_iter().filter(|line| line.contains("asked by system")).collect();
     assert!(rounds(&asked, &may), "{asked:#?}");
-    assert_eq!(shell.output(&id, 0, Duration::ZERO).await.unwrap().status, CommandStatus::Running);
+    assert_eq!(shell.output(&id, 0, Duration::ZERO).await.unwrap().status, ProcessStatus::Running);
 
     // Once the channel no longer uses the workspace, nobody may.
     let channel = Arc::clone(&session.channels()[0]);
@@ -4591,7 +4590,7 @@ async fn a_command_runs_on_only_while_some_participant_could_start_it_in_its_cha
         })
         .await;
     let asked = asked.lines();
-    assert_eq!(ended.status, CommandStatus::Killed);
+    assert_eq!(ended.status, ProcessStatus::Killed);
     let asked: Vec<String> =
         asked.into_iter().filter(|line| line.contains("asked by system")).collect();
     let nobody = [reaching("alice"), reaching("bob")].concat();
@@ -4607,17 +4606,16 @@ async fn a_command_runs_on_only_while_some_participant_could_start_it_in_its_cha
     let (stopped, asked) = world.asked(world.kernel.stop_session(&alice, session.id())).await;
     assert!(stopped.unwrap());
     assert_eq!(asked.permissions(), permissions(&["alice: StopSession(alice's) yes"]));
-    assert_eq!(shell.output(&id, 0, Duration::ZERO).await.unwrap().status, CommandStatus::Killed);
+    assert_eq!(shell.output(&id, 0, Duration::ZERO).await.unwrap().status, ProcessStatus::Killed);
 }
 
-/// Issue 294: a command an agent's call handed back as running is ended by a
-/// user through the workspace as the channel offers it - by whoever may
-/// change its files there, who could have started the command; not by who
-/// only reads them. A command is seen only in the channel it was started
-/// in, and ended only there (issues 296, 344: by the workspace the channel
-/// offers, asked as the views ask it).
+/// Issue 294: a process an agent's call handed back as running is ended by a user through the
+/// workspace as the channel offers it - by whoever may change its files there, who could have
+/// started the process; not by who only reads them. A process is seen only in the channel it was
+/// started in, and ended only there (issues 296, 344: by the workspace the channel offers, asked as
+/// the views ask it).
 #[tokio::test]
-async fn a_command_is_ended_in_its_channel_by_who_may_change_the_workspace_there() {
+async fn a_process_is_ended_in_its_channel_by_who_may_change_the_workspace_there() {
     let world = World::new().await;
     let workspaces = world.kernel.workspace_manager();
     let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
@@ -4660,14 +4658,14 @@ async fn a_command_is_ended_in_its_channel_by_who_may_change_the_workspace_there
         .await
         .unwrap();
     let (killed, asked) = world.asked(kill(&session, main, &bob, &started)).await;
-    assert_eq!(killed.expect("by who may change them").status, CommandStatus::Killed);
+    assert_eq!(killed.expect("by who may change them").status, ProcessStatus::Killed);
     assert_eq!(
         asked.permissions(),
         permissions(&["bob: Publish yes", "bob: WriteWorkspace(alice's) yes"])
     );
     let unknown = kill(&session, main, &bob, &elsewhere).await;
     assert!(
-        matches!(unknown, Err(WorkspaceError::Storage(StorageError::UnknownCommand(_)))),
+        matches!(unknown, Err(WorkspaceError::Storage(StorageError::UnknownProcess(_)))),
         "not one of another channel: {unknown:?}"
     );
     other.kill(&elsewhere, 0).await.unwrap();

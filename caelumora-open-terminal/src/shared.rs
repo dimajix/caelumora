@@ -1,10 +1,10 @@
 //! The `open_terminal_shared` storage (issue 251, part A): one Open Terminal instance, started
 //! outside Caelumora, that has the storage at `mount`; a workspace is the directory `<mount>/<id>`
-//! there. Every workspace of the storage lies in the one instance, so a command in one reaches
+//! there. Every workspace of the storage lies in the one instance, so a process in one reaches
 //! every other: fit for a trusted team, one classification per storage.
 
 use crate::client::{Client, Key};
-use crate::terminal::{OpenCommands, OpenFiles, OpenPlace};
+use crate::terminal::{OpenFiles, OpenPlace, OpenProcesses};
 use crate::wire::PathRequest;
 use async_trait::async_trait;
 use caelumora_api::component::service_of;
@@ -19,7 +19,7 @@ use caelumora_domain::workspace::WorkspaceId;
 use caelumora_kernel::backend::Backends;
 use caelumora_kernel::workspace::storage::{
     check_max_file_bytes, check_max_run_secs, default_max_file_bytes, default_max_run_secs,
-    CommandKey, WorkspaceStorage,
+    ProcessKey, WorkspaceStorage,
 };
 use caelumora_security::secret::SecretManager;
 use reqwest::{Method, StatusCode};
@@ -36,12 +36,12 @@ struct SharedStorageConfig {
     endpoint: RemoteEndpoint,
     /// Where the instance has the storage: absolute, in the instance.
     mount: String,
-    /// What may be put into this storage; `public` unless given - a
-    /// command may send anything anywhere.
+    /// What may be put into this storage; `public` unless given - a process may send anything
+    /// anywhere.
     #[serde(default)]
     destination: Option<Classification>,
-    /// How long a command may run (issue 254), bounded by the instance
-    /// itself: one an earlier run of Caelumora left ends then too.
+    /// How long a process may run (issue 254), bounded by the instance itself: one an earlier run
+    /// of Caelumora left ends then too.
     #[serde(default = "default_max_run_secs")]
     max_run_secs: u64,
     /// The largest file a person may put into a workspace of it.
@@ -52,7 +52,7 @@ struct SharedStorageConfig {
 impl Params for SharedStorageConfig {
     /// # Errors
     /// `InvalidConfig` if `mount` is not absolute or does not stay where it says, or if
-    /// `max_run_secs` is no time a command may run, or `max_file_bytes` no size a file may have.
+    /// `max_run_secs` is no time a process may run, or `max_file_bytes` no size a file may have.
     fn check(&self) -> ComponentResult<()> {
         let mount = &self.mount;
         if !mount.starts_with('/')
@@ -97,9 +97,8 @@ pub(crate) struct SharedStorage {
     client: Arc<Client>,
     /// Absolute in the instance, without a trailing `/`.
     mount: String,
-    /// The commands its workspaces were given, which run for `max_run` at
-    /// most.
-    commands: Arc<OpenCommands>,
+    /// The processes its workspaces were given, which run for `max_run` at most.
+    processes: Arc<OpenProcesses>,
     max_run: Duration,
     /// The largest file a workspace of it takes.
     max_file_bytes: u64,
@@ -108,8 +107,8 @@ pub(crate) struct SharedStorage {
 
 impl SharedStorage {
     /// The storage at `mount` in the instance at `endpoint`, whose key is resolved through
-    /// `secrets`, whose commands run for `max_run` at most and whose files are of `max_file_bytes`
-    /// at most; what may be put into it at most `destination`, `public` unless given - a command
+    /// `secrets`, whose processes run for `max_run` at most and whose files are of `max_file_bytes`
+    /// at most; what may be put into it at most `destination`, `public` unless given - a process
     /// may send anything anywhere. `endpoint` and `mount` are as its parameters checked them
     /// (`SharedStorageConfig`).
     ///
@@ -128,7 +127,7 @@ impl SharedStorage {
         Ok(Self {
             client,
             mount,
-            commands: Arc::default(),
+            processes: Arc::default(),
             max_run,
             max_file_bytes,
             destination: destination.unwrap_or(Classification::PUBLIC),
@@ -156,7 +155,7 @@ impl SharedStorage {
             client: Arc::clone(&self.client),
             base: self.base_of(id),
             workspace: id,
-            commands: Arc::clone(&self.commands),
+            processes: Arc::clone(&self.processes),
             max_run: self.max_run,
         }
     }
@@ -177,7 +176,7 @@ impl WorkspaceStorage for SharedStorage {
 
     async fn remove(&self, id: WorkspaceId) -> StorageResult<()> {
         // Nothing of it goes on writing into what is being removed.
-        self.end_commands_of(id).await?;
+        self.end_processes_of(id).await?;
         let answer = self
             .client
             .send(
@@ -212,11 +211,11 @@ impl WorkspaceStorage for SharedStorage {
         true
     }
 
-    fn commands(&self) -> Vec<CommandKey> {
-        self.commands.running()
+    fn processes(&self) -> Vec<ProcessKey> {
+        self.processes.running()
     }
 
-    async fn end_command(&self, (workspace, scope, id): &CommandKey) -> StorageResult<()> {
+    async fn end_process(&self, (workspace, scope, id): &ProcessKey) -> StorageResult<()> {
         self.place_of(*workspace).shell(scope).end(id).await
     }
 
@@ -235,7 +234,7 @@ mod tests {
     use caelumora_domain::remote::RemoteAuthConfig;
     use caelumora_domain::secret::SecretResult;
     use caelumora_domain::value::secret_ref::SecretRef;
-    use caelumora_domain::workspace::CommandStatus;
+    use caelumora_domain::workspace::ProcessStatus;
     use caelumora_kernel::secret::file::FileSecretBackend;
     use caelumora_kernel::workspace::storage::DEFAULT_MAX_RUN_SECS;
     use caelumora_security::secret::SecretBackend;
@@ -278,7 +277,7 @@ mod tests {
         bounded(MAX_RUN).await
     }
 
-    /// A workspace whose commands run for `max_run` at most.
+    /// A workspace whose processes run for `max_run` at most.
     async fn bounded(
         max_run: Duration,
     ) -> (StandIn, SharedStorage, Arc<dyn WorkspaceFiles>, WorkspaceId) {
@@ -428,7 +427,7 @@ mod tests {
             storage.shell_for(id, "channel-a").await.unwrap().expect("an instance has a shell");
         let started = shell.start("echo made > made.txt; printf 'line\\n'; echo \"key=$OPEN_TERMINAL_API_KEY\"; exit 3").await.unwrap();
         let state = shell.output(&started, 0, Duration::from_secs(5)).await.unwrap();
-        assert_eq!((state.status, state.exit_code), (CommandStatus::Completed, Some(3)));
+        assert_eq!((state.status, state.exit_code), (ProcessStatus::Completed, Some(3)));
         assert_eq!(state.output, "line\nkey=\n", "carriage returns dropped, the key not given");
         assert!(
             stand_in.root.path().join(id.to_string()).join("made.txt").is_file(),
@@ -455,26 +454,26 @@ mod tests {
                     .unwrap()
                     .output(&started, 0, Duration::ZERO)
                     .await,
-                Err(StorageError::UnknownCommand(c)) if c == started
+                Err(StorageError::UnknownProcess(c)) if c == started
             ),
             "not seen from another channel"
         );
     }
 
     #[tokio::test]
-    async fn a_long_command_is_followed_and_killed_with_what_it_started() {
+    async fn a_long_process_is_followed_and_killed_with_what_it_started() {
         let (_stand_in, storage, _, place) = workspace().await;
         let shell = storage.shell_for(place, "c").await.unwrap().unwrap();
         let id = shell.start("echo begun; sleep 30 & sleep 30").await.unwrap();
         let state = shell.output(&id, 0, Duration::from_millis(300)).await.unwrap();
-        assert_eq!((state.status, state.output.as_str()), (CommandStatus::Running, "begun\n"));
+        assert_eq!((state.status, state.output.as_str()), (ProcessStatus::Running, "begun\n"));
         let killed = shell.kill(&id, state.next_offset).await.unwrap();
-        assert_eq!(killed.status, CommandStatus::Killed);
-        assert!(matches!(shell.kill("nonesuch", 0).await, Err(StorageError::UnknownCommand(_))));
+        assert_eq!(killed.status, ProcessStatus::Killed);
+        assert!(matches!(shell.kill("nonesuch", 0).await, Err(StorageError::UnknownProcess(_))));
     }
 
     #[tokio::test]
-    async fn the_commands_it_started_are_listed_and_ended_when_told() {
+    async fn the_processes_it_started_are_listed_and_ended_when_told() {
         let (_stand_in, storage, _, id) = workspace().await;
         let shell = storage.shell_for(id, "c").await.unwrap().unwrap();
         let long = shell.start("sleep 30").await.unwrap();
@@ -482,16 +481,16 @@ mod tests {
         shell.output(&short, 0, Duration::from_secs(5)).await.unwrap();
 
         let key = (id, "c".to_string(), long.clone());
-        assert_eq!(storage.commands(), slice::from_ref(&key), "what may still run");
-        storage.end_command(&key).await.unwrap();
+        assert_eq!(storage.processes(), slice::from_ref(&key), "what may still run");
+        storage.end_process(&key).await.unwrap();
         assert_eq!(
             shell.output(&long, 0, Duration::ZERO).await.unwrap().status,
-            CommandStatus::Killed
+            ProcessStatus::Killed
         );
-        assert!(storage.commands().is_empty());
-        storage.end_command(&key).await.expect("one that ended is no error");
+        assert!(storage.processes().is_empty());
+        storage.end_process(&key).await.expect("one that ended is no error");
         storage
-            .end_command(&(id, "c".to_string(), "nonesuch".to_string()))
+            .end_process(&(id, "c".to_string(), "nonesuch".to_string()))
             .await
             .expect("nor one not known");
     }
@@ -504,23 +503,23 @@ mod tests {
         storage.remove(id).await.unwrap();
         assert_eq!(
             shell.output(&long, 0, Duration::ZERO).await.unwrap().status,
-            CommandStatus::Killed
+            ProcessStatus::Killed
         );
-        assert!(storage.commands().is_empty());
+        assert!(storage.processes().is_empty());
     }
 
     #[tokio::test]
-    async fn the_instance_kills_a_command_that_runs_as_long_as_it_may() {
+    async fn the_instance_kills_a_process_that_runs_as_long_as_it_may() {
         let (_stand_in, storage, _, place) = bounded(Duration::from_millis(500)).await;
         let shell = storage.shell_for(place, "c").await.unwrap().unwrap();
         let id = shell.start("echo \"begun 'quoted'\"; sleep 37 & sleep 37").await.unwrap();
         let ended = shell.output(&id, 0, Duration::from_secs(10)).await.unwrap();
         assert_eq!(
             (ended.status, ended.output.as_str()),
-            (CommandStatus::Killed, "begun 'quoted'\n"),
+            (ProcessStatus::Killed, "begun 'quoted'\n"),
             "the command as written, killed"
         );
-        assert!(storage.commands().is_empty(), "no longer listed");
+        assert!(storage.processes().is_empty(), "no longer listed");
         let left = shell.start("pgrep -c -f '[s]leep 37' || true").await.unwrap();
         assert_eq!(
             shell.output(&left, 0, Duration::from_secs(5)).await.unwrap().output.trim(),
@@ -637,7 +636,7 @@ mod tests {
         let state = shell.output(&started, 0, Duration::from_secs(10)).await.unwrap();
         assert_eq!(
             (state.status, state.exit_code),
-            (CommandStatus::Completed, Some(3)),
+            (ProcessStatus::Completed, Some(3)),
             "{state:?}"
         );
         assert_eq!(state.output, format!("hello\nkey=[]\n/tmp/caelumora-workspaces/{id}\n"));
@@ -649,14 +648,14 @@ mod tests {
                 .unwrap()
                 .output(&started, 0, Duration::ZERO)
                 .await,
-            Err(StorageError::UnknownCommand(_))
+            Err(StorageError::UnknownProcess(_))
         ));
 
         let long = shell.start("echo begun; sleep 60 & sleep 60").await.unwrap();
         let running = shell.output(&long, 0, Duration::from_millis(500)).await.unwrap();
-        assert_eq!((running.status, running.output.as_str()), (CommandStatus::Running, "begun\n"));
+        assert_eq!((running.status, running.output.as_str()), (ProcessStatus::Running, "begun\n"));
         let killed = shell.kill(&long, running.next_offset).await.unwrap();
-        assert_eq!(killed.status, CommandStatus::Killed);
+        assert_eq!(killed.status, ProcessStatus::Killed);
         let left = shell.start("pgrep -c -f '[s]leep 60' || true").await.unwrap();
         let left = shell.output(&left, 0, Duration::from_secs(10)).await.unwrap();
         assert_eq!(left.output.trim(), "0", "what it started went with it");

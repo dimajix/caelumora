@@ -1,33 +1,32 @@
-//! Open Terminal (issue 251): an instance that has a storage's workspaces
-//! at a path of its own, reached over its REST API - the files through
-//! `/files/*`, the shell through `/execute`. One handle per workspace
-//! serves both, over the same instance, so that what a command writes is
-//! what the panel reads.
+//! Open Terminal (issue 251): an instance that has a storage's workspaces at a path of its own,
+//! reached over its REST API - the files through `/files/*`, the shell through `/execute`. One
+//! handle per workspace serves both, over the same instance, so that what a process writes is what
+//! the panel reads.
 //!
 //! What Open Terminal does differently from the `local` storage, and how it is met:
 //!
-//! - It follows links without asking where they lead, and a command reaches
-//!   the whole instance: there is no boundary between the workspaces of an
-//!   instance, nor between a workspace and the instance (CONFIDENTIALITY.md).
-//! - It has no `stat`: what a path names is read from its directory's list.
-//!   It removes a directory with everything in it: emptiness is checked
-//!   first, which a command between the check and the removal can undo.
+//! - It follows links without asking where they lead, and a process reaches the whole instance:
+//!   there is no boundary between the workspaces of an instance, nor between a workspace and the
+//!   instance (CONFIDENTIALITY.md).
+//! - It has no `stat`: what a path names is read from its directory's list. It removes a directory
+//!   with everything in it: emptiness is checked first, which a process between the check and the
+//!   removal can undo.
 //! - It writes a file in place, from memory: a write that breaks off may
 //!   leave it half written, and what is written is held here up to the
 //!   limit before it is sent.
 //! - Its offsets count pieces of output, not bytes; the tool only hands
 //!   them back. A piece is decoded on its own, so a character split between
 //!   two is replaced.
-//! - Its commands get its own environment, the instance's key among it: the
-//!   key is blanked in what a command is given, but a command can read it
-//!   from the server's process. Commands are told apart by `X-Session-Id`,
-//!   which keeps the tool's channels apart, not a command from the API.
-//! - It lists its commands only by `X-Session-Id`, and does not say which
-//!   workspace one runs in (issue 254): the storage keeps the commands it
-//!   started itself (`Commands`), and forgets them when Caelumora ends.
-//! - It bounds no command: a command is started under `timeout`, which
-//!   kills its process group once it ran for the storage's `max_run` - by
-//!   the instance itself, also when Caelumora no longer knows the command.
+//! - Its processes get its own environment, the instance's key among it: the key is blanked in
+//!   what a process is given, but a process can read it from the server's process. Processes are
+//!   told apart by `X-Session-Id`, which keeps the tool's channels apart, not a process from the
+//!   API.
+//! - It lists its processes only by `X-Session-Id`, and does not say which workspace one runs in
+//!   (issue 254): the storage keeps the processes it started itself (`Processes`), and forgets
+//!   them when Caelumora ends.
+//! - It bounds no process: a command is started under `timeout`, which kills its process group
+//!   once it ran for the storage's `max_run` - by the instance itself, also when Caelumora no
+//!   longer knows the process.
 //!   The instance tells that as a signal it was not sent, told here as
 //!   killed.
 //!
@@ -43,8 +42,8 @@ use caelumora_api::workspace::files::{
 };
 use caelumora_api::workspace::shell::Shell;
 use caelumora_api::workspace::{StorageError, StorageResult};
-use caelumora_domain::workspace::{CommandState, CommandStatus, WorkspaceId};
-use caelumora_kernel::workspace::storage::{CommandKey, Commands, Kept};
+use caelumora_domain::workspace::{ProcessState, ProcessStatus, WorkspaceId};
+use caelumora_kernel::workspace::storage::{Process, ProcessKey, Processes};
 use chrono::{DateTime, Utc};
 use futures::{StreamExt, TryStreamExt};
 use reqwest::multipart::{Form, Part};
@@ -60,43 +59,43 @@ use std::time::{Duration, Instant};
 const KEPT_ENTRIES: u32 = 256;
 /// The longest wait Open Terminal takes.
 const MAX_WAIT: Duration = Duration::from_secs(300);
-/// How long a kill waits for the command's last output and exit code.
+/// How long a kill waits for the process's last output and exit code.
 const KILL_WAIT: Duration = Duration::from_secs(2);
 
-/// A command as it was started here (issue 254): it may run until it is
-/// seen to have ended, or for `max_run` at most.
+/// A process as it was started here (issue 254): it may run until it is seen to have ended, or for
+/// `max_run` at most.
 #[derive(Debug)]
-pub(crate) struct Started {
+pub(crate) struct OpenProcess {
     at: Instant,
     max_run: Duration,
     /// When it was seen to have ended; set once.
     ended: OnceLock<Instant>,
 }
 
-impl Started {
+impl OpenProcess {
     /// Whether it ran as long as it may.
     fn ran_out(&self) -> bool {
         self.at.elapsed() >= self.max_run
     }
 }
 
-impl Kept for Started {
+impl Process for OpenProcess {
     fn ended(&self) -> Option<Instant> {
         self.ended.get().copied().or_else(|| self.ran_out().then(|| self.at + self.max_run))
     }
 }
 
-/// The commands the workspaces of an Open Terminal storage were given.
-pub(crate) type OpenCommands = Commands<Arc<Started>>;
+/// The processes the workspaces of an Open Terminal storage were given.
+pub(crate) type OpenProcesses = Processes<Arc<OpenProcess>>;
 
-/// One workspace in an instance: its directory there, `base`, and the
-/// commands of its storage, which run for `max_run` at most.
+/// One workspace in an instance: its directory there, `base`, and the processes of its storage,
+/// which run for `max_run` at most.
 #[derive(Debug, Clone)]
 pub(crate) struct OpenPlace {
     pub(crate) client: Arc<Client>,
     pub(crate) base: String,
     pub(crate) workspace: WorkspaceId,
-    pub(crate) commands: Arc<OpenCommands>,
+    pub(crate) processes: Arc<OpenProcesses>,
     pub(crate) max_run: Duration,
 }
 
@@ -180,15 +179,15 @@ impl OpenPlace {
         }
     }
 
-    /// The state of command `id` from `process`, its output joined and its
-    /// carriage returns - a pseudo-terminal's - dropped.
-    fn state(id: &str, process: wire::Process) -> StorageResult<CommandState> {
+    /// The state of process `id` from `process`, its output joined and its carriage returns - a
+    /// pseudo-terminal's - dropped.
+    fn state(id: &str, process: wire::Process) -> StorageResult<ProcessState> {
         let (status, exit_code) = match (process.status.as_str(), process.exit_code) {
-            ("running", _) => (CommandStatus::Running, None),
-            ("killed", code) => (CommandStatus::Killed, code),
-            ("done", Some(code)) if code >= 0 => (CommandStatus::Completed, Some(code)),
-            // A negative code is a signal the command was not sent here.
-            ("done", _) => (CommandStatus::Failed, None),
+            ("running", _) => (ProcessStatus::Running, None),
+            ("killed", code) => (ProcessStatus::Killed, code),
+            ("done", Some(code)) if code >= 0 => (ProcessStatus::Completed, Some(code)),
+            // A negative code is a signal the process was not sent here.
+            ("done", _) => (ProcessStatus::Failed, None),
             (other, _) => {
                 return Err(StorageError::Unavailable(format!(
                     "Open Terminal answered the unknown status '{other}' for a command"
@@ -202,7 +201,7 @@ impl OpenPlace {
             .map(|entry| entry.data)
             .collect::<String>()
             .replace('\r', "");
-        Ok(CommandState {
+        Ok(ProcessState {
             id: id.to_string(),
             status,
             exit_code,
@@ -395,9 +394,8 @@ impl WorkspaceFiles for OpenFiles {
     }
 }
 
-/// The shell of one workspace in an instance, as one scope sees it: the
-/// scope goes with every request, and the instance shows the commands of
-/// that scope alone.
+/// The shell of one workspace in an instance, as one scope sees it: the scope goes with every
+/// request, and the instance shows the processes of that scope alone.
 #[derive(Debug)]
 struct OpenTerminalShell {
     place: OpenPlace,
@@ -405,28 +403,27 @@ struct OpenTerminalShell {
 }
 
 impl OpenTerminalShell {
-    fn key(&self, id: &str) -> CommandKey {
+    fn key(&self, id: &str) -> ProcessKey {
         (self.place.workspace, self.scope.clone(), id.to_string())
     }
 
-    /// `asked`, what the instance told of command `id`, as the storage
-    /// keeps it: a command seen to have ended, or no longer known, has
-    /// ended; one that ended by a signal once it ran as long as it may was
-    /// killed by its `timeout`.
-    fn seen(&self, id: &str, asked: StorageResult<CommandState>) -> StorageResult<CommandState> {
-        let started = self.place.commands.get(&self.key(id)).ok();
+    /// `asked`, what the instance told of process `id`, as the storage keeps it: a process seen to
+    /// have ended, or no longer known, has ended; one that ended by a signal once it ran as long as
+    /// it may was killed by its `timeout`.
+    fn seen(&self, id: &str, asked: StorageResult<ProcessState>) -> StorageResult<ProcessState> {
+        let process = self.place.processes.get(&self.key(id)).ok();
         let ended = match &asked {
-            Ok(state) => state.status != CommandStatus::Running,
-            Err(error) => matches!(error, StorageError::UnknownCommand(_)),
+            Ok(state) => state.status != ProcessStatus::Running,
+            Err(error) => matches!(error, StorageError::UnknownProcess(_)),
         };
-        if let Some(started) = started.as_ref().filter(|_| ended) {
-            started.ended.get_or_init(Instant::now);
+        if let Some(process) = process.as_ref().filter(|_| ended) {
+            process.ended.get_or_init(Instant::now);
         }
         asked.map(|mut state| {
-            if state.status == CommandStatus::Failed
-                && started.is_some_and(|started| started.ran_out())
+            if state.status == ProcessStatus::Failed
+                && process.is_some_and(|process| process.ran_out())
             {
-                state.status = CommandStatus::Killed;
+                state.status = ProcessStatus::Killed;
             }
             state
         })
@@ -441,7 +438,7 @@ impl Shell for OpenTerminalShell {
             ("TERM", "dumb".to_string()),
             ("NO_COLOR", "1".to_string()),
             ("CAELUMORA_WORKSPACE", place.workspace.to_string()),
-            // The instance's own key, which it hands every command else.
+            // The instance's own key, which it hands every process else.
             ("OPEN_TERMINAL_API_KEY", String::new()),
             ("CAELUMORA_COMMAND", command.to_string()),
         ]);
@@ -466,14 +463,14 @@ impl Shell for OpenTerminalShell {
             )
             .await?;
         let process: wire::Process = place.client.parsed(answer).await?;
-        place.commands.insert(
+        place.processes.insert(
             self.key(&process.id),
-            Arc::new(Started { at, max_run: place.max_run, ended: OnceLock::new() }),
+            Arc::new(OpenProcess { at, max_run: place.max_run, ended: OnceLock::new() }),
         );
         Ok(process.id)
     }
 
-    async fn output(&self, id: &str, offset: u64, wait: Duration) -> StorageResult<CommandState> {
+    async fn output(&self, id: &str, offset: u64, wait: Duration) -> StorageResult<ProcessState> {
         let client = &self.place.client;
         let wait = wait.min(MAX_WAIT);
         let query = [
@@ -485,13 +482,13 @@ impl Shell for OpenTerminalShell {
             .send(Method::GET, &["execute", id, "status"], &query, Some(&self.scope), wait, |r| r)
             .await?;
         let asked = match answer.status() {
-            StatusCode::NOT_FOUND => Err(StorageError::UnknownCommand(id.to_string())),
+            StatusCode::NOT_FOUND => Err(StorageError::UnknownProcess(id.to_string())),
             _ => client.parsed(answer).await.and_then(|process| OpenPlace::state(id, process)),
         };
         self.seen(id, asked)
     }
 
-    async fn kill(&self, id: &str, offset: u64) -> StorageResult<CommandState> {
+    async fn kill(&self, id: &str, offset: u64) -> StorageResult<ProcessState> {
         let client = &self.place.client;
         // SIGKILL to its process group, as the `local` shell sends.
         let answer = client
@@ -505,7 +502,7 @@ impl Shell for OpenTerminalShell {
             )
             .await?;
         if answer.status() == StatusCode::NOT_FOUND {
-            return self.seen(id, Err(StorageError::UnknownCommand(id.to_string())));
+            return self.seen(id, Err(StorageError::UnknownProcess(id.to_string())));
         }
         client.success(answer)?;
         self.output(id, offset, KILL_WAIT).await

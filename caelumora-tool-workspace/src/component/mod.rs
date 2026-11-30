@@ -1,5 +1,5 @@
 //! The component kind `workspace` (issues 251, part C, 532 and 534): the session's workspace, for
-//! the agents of the channels that may use it - what it is configured with: how long a command is
+//! the agents of the channels that may use it - what it is configured with: how long a process is
 //! followed, how much a result holds, which calls ask, where its prompt part goes and which files
 //! say how to work on a workspace. It serves three facets: the tools on the workspace's files and
 //! its shell (`tool`), the prompt part that tells the agent which workspace that is (`prompt`), and
@@ -45,20 +45,18 @@ fn default_instruction_files() -> Vec<String> {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct WorkspaceParams {
-    /// How long a call follows a command at most, in seconds: 60 unless
-    /// configured, never more than 300.
+    /// How long a call follows a process at most, in seconds: 60 unless configured, never more than
+    /// 300.
     #[serde(default = "default_wait_secs")]
     max_wait_secs: u64,
-    /// How much of a command's output, or of a file, one result holds at
-    /// most. 64 KiB unless configured.
+    /// How much of a process's output, or of a file, one result holds at most. 64 KiB unless
+    /// configured.
     #[serde(default = "default_output_bytes")]
     max_output_bytes: usize,
-    /// Which calls need approval - unless configured, all that may: a
-    /// command may act anywhere its place reaches (issue 150).
-    /// `"unless_read_only"` spares the tools that only read files.
-    /// `command_output` and `kill_command` concern a command that ran
-    /// already, and never do; nor does `publish_file`, which gives nothing
-    /// away (issue 275).
+    /// Which calls need approval - unless configured, all that may: a process may act anywhere its
+    /// place reaches (issue 150). `"unless_read_only"` spares the tools that only read files.
+    /// `command_output` and `kill_command` concern a process that ran already, and never do; nor
+    /// does `publish_file`, which gives nothing away (issue 275).
     #[serde(default)]
     requires_approval: ApprovalMode,
     /// What the tool set is for, written for a model (issue 194); a text of

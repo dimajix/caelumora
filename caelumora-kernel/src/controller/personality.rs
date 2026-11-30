@@ -12,12 +12,10 @@ use std::sync::Arc;
 /// different one could make it a different kind of agent with different
 /// components, which only a new actor can be.
 ///
-/// The personality is not changed through it: personalities are written to
-/// the store directly. What is stored is taken in whenever the
-/// `ControllerManager` is asked for the controller - as an agent of it is
-/// resolved to take part, and by the `CommandReaper` - and from then on
-/// holds for every running agent of it; only their components stay as
-/// they were built.
+/// The personality is not changed through it: personalities are written to the store directly. What
+/// is stored is taken in whenever the `ControllerManager` is asked for the controller - as an agent
+/// of it is resolved to take part, and by the `ProcessReaper` - and from then on holds for every
+/// running agent of it; only their components stay as they were built.
 #[derive(Debug)]
 pub struct PersonalityController {
     personality: ArcSwap<Personality>,

@@ -264,7 +264,7 @@ A storage - of workspaces or of content - bounds what may be put into it by its 
 making or raising a workspace there, before the clearance, and keeping an artifact's version there
 ask one question, whether its classification may be published into the destination
 (`require_storable`); a storage without one takes anything. A classification says who may read a
-workspace; it does not keep a command in it - how far a storage keeps its workspaces apart is in
+workspace; it does not keep a process in it - how far a storage keeps its workspaces apart is in
 [WORKSPACE.md](WORKSPACE.md#storages).
 
 Reclassifying a workspace is its owner's: lowering releases every file in it; which channels may use

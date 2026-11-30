@@ -672,7 +672,7 @@ The design repeats a few decisions; new code follows them.
     event streams.
 *   [WEB-UI.md](WEB-UI.md) - the browser frontend: how it talks to the server and what it shows.
 *   [STORAGE.md](STORAGE.md) - entity and state store, controllers, several instances.
-*   [WORKSPACE.md](WORKSPACE.md) - workspaces, their storages and the commands run in them.
+*   [WORKSPACE.md](WORKSPACE.md) - workspaces, their storages and the processes run in them.
 *   [SECURITY.md](SECURITY.md) - the access policy, ownership, views, users, authentication,
     secrets.
 *   [CONFIDENTIALITY.md](CONFIDENTIALITY.md) - classifications, compartments and the flow rule, what

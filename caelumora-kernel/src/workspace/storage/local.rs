@@ -2,13 +2,13 @@
 //! host, read and written by Caelumora itself - or, as the storage `directory` (issue 554), every
 //! workspace in the one directory a program of one person was started in. A symbolic link inside a
 //! workspace is followed only where its target stays inside: it is checked when a path is used, so
-//! a link made between the check and the use - by a command running in the workspace - is the one
-//! gap, closed only by a storage that keeps commands elsewhere.
+//! a link made between the check and the use - by a process running in the workspace - is the one
+//! gap, closed only by a storage that runs its processes elsewhere.
 
-use super::local_shell::{Environment, LocalCommands, LocalShell};
+use super::local_shell::{Environment, LocalProcesses, LocalShell};
 use super::{
     check_max_file_bytes, check_max_run_secs, default_max_file_bytes, default_max_run_secs,
-    CommandKey, WorkspaceStorage,
+    ProcessKey, WorkspaceStorage,
 };
 use crate::backend::Backends;
 use crate::local_file::{write_whole, WriteFailure};
@@ -44,14 +44,13 @@ struct LocalStorageConfig {
     root: PathBuf,
     #[serde(default)]
     shell: bool,
-    /// What may be put into this storage (issue 251): the classification a
-    /// workspace in it may have at most. Without it, `public` where it has
-    /// a shell - a command may send anything anywhere - and no bound where
-    /// it has none, since nothing then leaves the process.
+    /// What may be put into this storage (issue 251): the classification a workspace in it may have
+    /// at most. Without it, `public` where it has a shell - a process may send anything anywhere -
+    /// and no bound where it has none, since nothing then leaves Caelumora.
     #[serde(default)]
     destination: Option<Classification>,
-    /// How long a command may run (issue 254): killed, with what it
-    /// started, once it ran so long. Of use only with `shell`.
+    /// How long a process may run (issue 254): killed, with what it started, once it ran so long.
+    /// Of use only with `shell`.
     #[serde(default = "default_max_run_secs")]
     max_run_secs: u64,
     /// The largest file a person may put into a workspace of it.
@@ -61,7 +60,7 @@ struct LocalStorageConfig {
 
 impl Params for LocalStorageConfig {
     /// # Errors
-    /// `InvalidConfig` if `max_run_secs` is no time a command may run, or `max_file_bytes` no size
+    /// `InvalidConfig` if `max_run_secs` is no time a process may run, or `max_file_bytes` no size
     /// a file may have.
     fn check(&self) -> ComponentResult<()> {
         check_max_run_secs(self.max_run_secs)?;
@@ -86,10 +85,10 @@ struct DirectoryStorageConfig {
     /// What may be put into this storage, named, since the one where it is left out, `public` with
     /// a shell, is not what a person's own directory is for.
     destination: Classification,
-    /// What a command is given of the program's environment: nothing of it unless named.
+    /// What a process is given of the program's environment: nothing of it unless named.
     #[serde(default)]
     environment: Environment,
-    /// How long a command may run (issue 254). Of use only with `shell`.
+    /// How long a process may run (issue 254). Of use only with `shell`.
     #[serde(default = "default_max_run_secs")]
     max_run_secs: u64,
     /// The largest file a person may put into a workspace of it.
@@ -159,11 +158,11 @@ enum Placement {
 pub(crate) struct LocalStorage {
     root: PathBuf,
     placement: Placement,
-    /// What a command of its shells is given of the environment.
+    /// What a process of its shells is given of the environment.
     environment: Environment,
-    /// The commands of its workspaces, if it has a shell.
-    commands: Option<Arc<LocalCommands>>,
-    /// How long a command may run.
+    /// The processes of its workspaces, if it has a shell.
+    processes: Option<Arc<LocalProcesses>>,
+    /// How long a process may run.
     max_run: Duration,
     /// The largest file a workspace of it takes.
     max_file_bytes: u64,
@@ -171,9 +170,9 @@ pub(crate) struct LocalStorage {
 }
 
 impl LocalStorage {
-    /// The storage whose workspaces lie under `root`, with a shell if `shell`, its commands running
-    /// for `max_run` at most and its files of `max_file_bytes` at most; what may be put into it at
-    /// most `destination`, or `public` with a shell and no bound without one.
+    /// The storage whose workspaces lie under `root`, with a shell if `shell`, its processes
+    /// running for `max_run` at most and its files of `max_file_bytes` at most; what may be put
+    /// into it at most `destination`, or `public` with a shell and no bound without one.
     pub(crate) fn new(
         root: PathBuf,
         shell: bool,
@@ -186,14 +185,14 @@ impl LocalStorage {
             root,
             placement: Placement::Own,
             environment: Environment::Isolated,
-            commands: shell.then(Arc::default),
+            processes: shell.then(Arc::default),
             max_run,
             max_file_bytes,
             destination,
         }
     }
 
-    /// The storage as one whose workspaces all lie in `dir`, its commands given `environment`.
+    /// The storage as one whose workspaces all lie in `dir`, its processes given `environment`.
     fn sharing(self, dir: PathBuf, environment: Environment) -> Self {
         Self { placement: Placement::Shared(dir), environment, ..self }
     }
@@ -258,7 +257,7 @@ impl WorkspaceStorage for LocalStorage {
     /// Of a shared directory the link alone.
     async fn remove(&self, id: WorkspaceId) -> StorageResult<()> {
         // Nothing of it goes on writing into what is being removed.
-        self.end_commands_of(id).await?;
+        self.end_processes_of(id).await?;
         let removed = match self.placement {
             Placement::Own => fs::remove_dir_all(self.place(id)).await,
             Placement::Shared(_) => fs::remove_file(self.place(id)).await,
@@ -280,44 +279,44 @@ impl WorkspaceStorage for LocalStorage {
         id: WorkspaceId,
         scope: &str,
     ) -> StorageResult<Option<Arc<dyn Shell>>> {
-        let Some(commands) = self.commands.as_ref() else { return Ok(None) };
+        let Some(processes) = self.processes.as_ref() else { return Ok(None) };
         Ok(Some(Arc::new(LocalShell {
             dir: self.found(id).await?,
             workspace: id,
             scope: scope.to_string(),
-            commands: Arc::clone(commands),
+            processes: Arc::clone(processes),
             max_run: self.max_run,
             environment: self.environment,
         })))
     }
 
     fn has_shell(&self) -> bool {
-        self.commands.is_some()
+        self.processes.is_some()
     }
 
-    fn commands(&self) -> Vec<CommandKey> {
-        self.commands.as_ref().map(|commands| commands.running()).unwrap_or_default()
+    fn processes(&self) -> Vec<ProcessKey> {
+        self.processes.as_ref().map(|processes| processes.running()).unwrap_or_default()
     }
 
-    async fn end_command(&self, (workspace, scope, id): &CommandKey) -> StorageResult<()> {
-        let Some(commands) = &self.commands else { return Ok(()) };
+    async fn end_process(&self, (workspace, scope, id): &ProcessKey) -> StorageResult<()> {
+        let Some(processes) = &self.processes else { return Ok(()) };
         let shell = LocalShell {
             dir: self.place(*workspace),
             workspace: *workspace,
             scope: scope.clone(),
-            commands: Arc::clone(commands),
+            processes: Arc::clone(processes),
             max_run: self.max_run,
             environment: self.environment,
         };
         shell.end(id).await
     }
 
-    /// Ends every command of its shells, all at once: their processes
-    /// would outlive the process unknown to anybody.
+    /// Ends every process of its shells, all at once: they would outlive Caelumora unknown to
+    /// anybody.
     async fn shutdown(&self) {
-        join_all(self.commands().into_iter().map(|key| async move {
-            if let Err(e) = self.end_command(&key).await {
-                warn!(workspace = %key.0, command = %key.2, "A command could not be ended as Caelumora ends: {e}");
+        join_all(self.processes().into_iter().map(|key| async move {
+            if let Err(e) = self.end_process(&key).await {
+                warn!(workspace = %key.0, process = %key.2, "A process could not be ended as Caelumora ends: {e}");
             }
         })).await;
     }
@@ -474,7 +473,7 @@ mod tests {
     use bytes::Bytes;
     use caelumora_api::component::Services;
     use caelumora_domain::config::BackendConfig;
-    use caelumora_domain::workspace::CommandStatus;
+    use caelumora_domain::workspace::ProcessStatus;
     use futures::{stream, StreamExt};
     use serde_json::{json, Value};
     use std::env;
@@ -621,7 +620,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_commands_of_its_workspaces_are_listed_and_ended_when_told() {
+    async fn the_processes_of_its_workspaces_are_listed_and_ended_when_told() {
         let root = tempfile::tempdir().unwrap();
         let storage = LocalStorage::new(
             root.path().to_path_buf(),
@@ -638,16 +637,16 @@ mod tests {
         shell.output(&short, 0, Duration::from_secs(10)).await.unwrap();
 
         let key = (id, "channel".to_string(), long.clone());
-        assert_eq!(storage.commands(), slice::from_ref(&key), "what may still run");
-        storage.end_command(&key).await.unwrap();
+        assert_eq!(storage.processes(), slice::from_ref(&key), "what may still run");
+        storage.end_process(&key).await.unwrap();
         assert_eq!(
             shell.output(&long, 0, Duration::ZERO).await.unwrap().status,
-            CommandStatus::Killed
+            ProcessStatus::Killed
         );
-        assert!(storage.commands().is_empty());
-        storage.end_command(&key).await.expect("one that ended is no error");
+        assert!(storage.processes().is_empty());
+        storage.end_process(&key).await.expect("one that ended is no error");
         storage
-            .end_command(&(id, "channel".to_string(), "nonesuch".to_string()))
+            .end_process(&(id, "channel".to_string(), "nonesuch".to_string()))
             .await
             .expect("nor one not known");
     }
@@ -670,14 +669,14 @@ mod tests {
         let writing = shell.start("while true; do date > out.txt; sleep 0.05; done").await.unwrap();
         let untouched = elsewhere.start("sleep 30").await.unwrap();
 
-        storage.remove(id).await.expect("removed while a command writes into it");
+        storage.remove(id).await.expect("removed while a process writes into it");
         assert_eq!(
             shell.output(&writing, 0, Duration::ZERO).await.unwrap().status,
-            CommandStatus::Killed
+            ProcessStatus::Killed
         );
         assert!(!root.path().join(id.to_string()).exists(), "and nothing written again");
         assert_eq!(
-            storage.commands(),
+            storage.processes(),
             [(other, "channel".to_string(), untouched.clone())],
             "those of another workspace run on"
         );
@@ -829,7 +828,7 @@ mod tests {
         storage.remove(id).await.unwrap();
 
         let ended = shell.output(&running, 0, Duration::ZERO).await.unwrap();
-        assert_eq!(ended.status, CommandStatus::Killed);
+        assert_eq!(ended.status, ProcessStatus::Killed);
     }
 
     /// A storage `directory` names its directory, which has to be one, and its destination.

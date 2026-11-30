@@ -143,8 +143,8 @@ it with its result - and the model is told to check its effect before calling it
 A user may also interrupt one call alone and let the turn go on (see
 [CHANNELS.md](CHANNELS.md#cancelling)). A call interrupted while it runs is dropped as above and
 answered as `interrupted`, saying who interrupted it and that the turn goes on; one interrupted
-before it runs is answered as `not_executed`. The other calls of the step run. A shell command
-handed back as running is no call any more; a user ends it as a command (see [The
+before it runs is answered as `not_executed`. The other calls of the step run. A process
+handed back as running is no call any more; a user ends it in its channel (see [The
 workspace](#the-workspace)).
 
 Dropping a future is all the stopping a tool gets: none of its code runs after the `await` it stood
@@ -154,15 +154,15 @@ at, and what the future holds is released. A tool therefore:
 *   binds whatever it starts to its own future: a task it spawns is aborted on drop (a plain
     `JoinHandle` only detaches it), a child process is killed on drop, and work on a thread of its
     own cannot be interrupted at all;
-*   ends on drop what it started outside the process and that would go on without it, in a task
+*   ends on drop what it started outside Caelumora and that would go on without it, in a task
     of its own, bounded and logged, which the drop does not await
-    (`caelumora_api::end_on_drop::EndOnDrop`): the commands of `workspace`, which live with the
+    (`caelumora_api::end_on_drop::EndOnDrop`): the processes of `workspace`, which live with the
     storage, and the prompts an image model of the backend `comfyui` runs for `image_generation`,
     which hold its server;
 *   does not block: code that never reaches an `await` cannot be interrupted, and holds up the
     agent's whole task, which even the abort after the stop's grace does not end.
 
-What happened outside the process - a request the remote side already received - is not undone,
+What happened outside Caelumora - a request the remote side already received - is not undone,
 and whether the remote side stops depends on it, unless the tool ends it as above.
 
 ### Results
@@ -492,7 +492,7 @@ and their approval defaults in [COMPONENTS.md](COMPONENTS.md#the-components); wh
 of each - its description and arguments - is the tool's own, in the code. How frontends show the
 calls of a tool is said by its `ToolPresentation`: a name, defined as a constant next to the tools
 shown so (`SKILL_PRESENTATION`, …) with what it shows of their arguments and results - the shell's,
-`SHELL_PRESENTATION`, with how a command is called, answered and read back (`command_state`) in
+`SHELL_PRESENTATION`, with how a process is called, answered and read back (`process_state`) in
 `caelumora_api::workspace::shell`; a frontend shows those it knows, and every other as `default`
 (issue 323). Two are any tool's, the type's own: `default`, and `quiet`, for a call that ends at
 once and whose effect shows elsewhere - not shown while it runs and where it succeeded, as `default`
@@ -509,7 +509,7 @@ waits at most 60 seconds, for testing a cancel or a stop while a tool runs.
 `workspace` gives an agent its session's workspace, where its channel may use it
 ([CHANNELS.md](CHANNELS.md#its-workspace)): its files, and a shell where its storage gives one. What
 its access list grants decides which of its tools may be called: the tools that only read files need
-reading (`GetWorkspace`), the others and every shell tool changing (`WriteWorkspace`) - a command
+reading (`GetWorkspace`), the others and every shell tool changing (`WriteWorkspace`) - a process
 may change anything its place reaches. A turn is offered those it may call: none where there is no
 workspace it may use in its channel - the set is unavailable, saying so -, none that change where
 the list grants reading alone, and no shell tool where its storage gives none; its prompt part says
@@ -539,7 +539,7 @@ moved nor moved over. What was read is knowledge, by its path, a file's content 
 wrote, by its path and the digest of what they wrote - what the agent knows of the file now, not
 what it found before a replacement -, and a file moved, where it lies now, by its content as the
 agent knew it where it did. A file the agent last knew otherwise than it is now - a person, a
-command or an agent of another channel changed it since - is neither written nor replaced in, and
+process or an agent of another channel changed it since - is neither written nor replaced in, and
 the model is told to read it again (`AgentChannelState::last_known`): a workspace is used by several
 channels and people at once, and a stale write would destroy their work unnoticed. A file never
 known - a listing, a search or an offer tells no content -, or gone since, is written as now. A
@@ -561,26 +561,26 @@ changes nothing and hands nothing to anyone who could not download the file alre
 and never needs approval, whatever is configured. What is to be kept as it was offered is published
 with `publish_artifact`.
 
-**Commands.** A command runs in the workspace's directory, every one anew - a `cd` does not carry
-over - and is seen only from the channel it was started in. A call follows its command for
-`wait_secs`; one still running then is handed back with its id, and the model follows it with
-`command_output` or ends it with `kill_command`. What a call answers - what the command printed
+**Processes.** A command runs in the workspace's directory as a process, every one anew - a `cd`
+does not carry over - and is seen only from the channel it was started in. A call follows its
+process for `wait_secs`; one still running then is handed back with its id, and the model follows it
+with `command_output` or ends it with `kill_command`. What a call answers - what the process printed
 since the offset asked for, cut from the front to what a result holds, where it stands and its exit
-code - is a `CommandState`, which a frontend reads back to show a call presented `shell`. The
-result is classified as the workspace. The approver reads the command whole, and a rule derived
-from an approved command covers the commands beginning with its first two words, however long a
-call waits. Following and ending a command need no approval, since only a command that was approved
-is followed or ended.
+code - is a `ProcessState`, which a frontend reads back to show a call presented `shell`. The result
+is classified as the workspace. The approver reads the command whole, and a rule derived from an
+approved command covers the commands beginning with its first two words, however long a call waits.
+Following and ending a process need no approval, since only a process whose command was approved is
+followed or ended.
 
-A call dropped while it waits for its command - the turn cancelled or stopped - kills the command,
+A call dropped while it waits for its process - the turn cancelled or stopped - kills the process,
 in a task of its own, bounded and logged, that the drop does not await, as a tool ends what it
-started outside the process (see [Running tool calls](#running-tool-calls)): a command lives with
+started outside Caelumora (see [Running tool calls](#running-tool-calls)): a process lives with
 the storage, so that one handed back as running outlives the call, and one left running by a
 dropped call would go on writing into the workspace after the turn that started it.
 
-A command handed back as running is ended by the model, or by a user who may change the workspace's
-files in the channel; the agent sees `killed` the next time it follows the command. How long a
-command lives and when the kernel ends it is in [WORKSPACE.md](WORKSPACE.md#commands).
+A process handed back as running is ended by the model, or by a user who may change the workspace's
+files in the channel; the agent sees `killed` the next time it follows the process. How long a
+process lives and when the kernel ends it is in [WORKSPACE.md](WORKSPACE.md#processes).
 
 ### Attachments
 

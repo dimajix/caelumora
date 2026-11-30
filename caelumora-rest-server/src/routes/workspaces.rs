@@ -26,7 +26,7 @@ use caelumora_domain::channel::ChannelId;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::security::Grant;
 use caelumora_domain::session::SessionId;
-use caelumora_domain::workspace::{CommandState, WorkspaceId};
+use caelumora_domain::workspace::{ProcessState, WorkspaceId};
 use caelumora_kernel::controller::WorkspaceController;
 use caelumora_kernel::workspace::WorkspaceSpec;
 use caelumora_rest_api::access::AccessEntry;
@@ -289,14 +289,14 @@ pub(super) async fn kill_command(
     State(state): State<Arc<AppState>>,
     Path((session_id, channel_id, command_id)): Path<(SessionId, ChannelId, String)>,
     user: AuthenticatedUser,
-) -> Result<Json<CommandState>, ApiError> {
+) -> Result<Json<ProcessState>, ApiError> {
     let (session, channel) = open_channel(&state, &user, session_id, channel_id).await?;
     let (_, shell) = session
         .workspace()?
         .shell_in(&user.security_context(), &session.session(), &channel.channel())
         .await?;
     // Where its storage gives no shell, no command is known there.
-    let shell = shell.ok_or_else(|| StorageError::UnknownCommand(command_id.clone()))?;
+    let shell = shell.ok_or_else(|| StorageError::UnknownProcess(command_id.clone()))?;
     Ok(Json(shell.kill(&command_id, 0).await?))
 }
 

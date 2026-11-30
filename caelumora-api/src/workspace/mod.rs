@@ -2,7 +2,7 @@
 //! a reader - what of the workspace of its session the work may use in its channel it reads, and
 //! its files to read (`WorkspaceReader`) - and a writer - its files to change and its shell
 //! (`WorkspaceWriter`) -, what using a workspace fails with (`WorkspaceError`), its files (`files`)
-//! and its commands (`shell`), and what its storage answers them with (`StorageError`). The kernel
+//! and its processes (`shell`), and what its storage answers them with (`StorageError`). The kernel
 //! binds the reader and the writer to every piece of work and asks in the work's context at every
 //! use (`caelumora_kernel::workspace::extension`).
 
@@ -93,10 +93,10 @@ pub enum StorageError {
     /// where on the host.
     #[error("the workspace's storage failed: {0}")]
     Unavailable(String),
-    /// A command not known under the scope it was asked for - never
-    /// started there, or forgotten a while after it ended.
+    /// A process not known under the scope it was asked for - never started there, or forgotten a
+    /// while after it ended.
     #[error("no command '{0}' is known here: it was never started here, or ended a while ago and its output was given then")]
-    UnknownCommand(String),
+    UnknownProcess(String),
 }
 
 pub type StorageResult<T> = Result<T, StorageError>;
@@ -116,7 +116,7 @@ pub trait WorkspaceReader: Send + Sync {
     /// How its files are classified.
     fn classification(&self) -> &Classification;
 
-    /// Whether commands can be run in it (issue 344).
+    /// Whether processes can be run in it (issue 344).
     fn has_shell(&self) -> bool;
 
     /// Whether the work may change its files.
@@ -131,7 +131,7 @@ pub trait WorkspaceReader: Send + Sync {
 }
 
 /// The workspace of its session an agent's work acts on in its channel: what a tool of a turn
-/// changes its files by and runs its commands by, each use asked in the work's context as it is
+/// changes its files by and runs its processes by, each use asked in the work's context as it is
 /// made. Reading goes through the reader, in a tool too.
 #[async_trait]
 pub trait WorkspaceWriter: Send + Sync {
@@ -144,7 +144,7 @@ pub trait WorkspaceWriter: Send + Sync {
     async fn files(&self) -> WorkspaceResult<(Workspace, Arc<dyn WorkspaceFiles>)>;
 
     /// The workspace and its shell as the work's channel sees it, the shell `None` where its
-    /// storage runs no commands.
+    /// storage runs no processes.
     ///
     /// # Errors
     /// As `WorkspaceController::shell_in`.

@@ -143,3 +143,12 @@ Taken with the maintainer on 2026-11-29, after the table was checked against the
   never leave it. The docs of `LocalFiles` no longer speak of a shell it does not hold.
 - **2026-11-30** — Step 5a: the processes' modules are `caelumora_domain`'s `workspace/process.rs`
   and the kernel's `workspace/storage/processes.rs`; the names in them are still those of commands.
+- **2026-11-30** — Step 5b: `ProcessState`, `ProcessStatus`, `ProcessKey`, `Processes`,
+  `ProcessReaper` and the trait `Process`, the backends' `LocalProcess`, `LocalProcesses`,
+  `OpenProcess` and `OpenProcesses`, `StorageError::UnknownProcess`, and `processes()`,
+  `end_process`, `end_processes_of`, `process_state()`, `end_processes_in`,
+  `end_unusable_processes`, `process_reaper` and `make_process_state`; "command" where it means
+  what runs is "process" in the code, the logs and the documents - WORKSPACE.md's section
+  `#commands` is `#processes` -, and "the process" where it meant Caelumora's own is "Caelumora".
+  The REST route and the web UI are 5c's, the error a model is told and the descriptions of the
+  shell's tools 5d's.

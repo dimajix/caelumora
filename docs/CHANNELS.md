@@ -147,17 +147,17 @@ interrupt it, the call recorded as having run, and the agent ends within the gra
 
 ### Shutting down
 
-As the process ends - SIGINT or SIGTERM to the server, a signal, `/exit` or an error to the TUI -
+As Caelumora ends - SIGINT or SIGTERM to the server, a signal, `/exit` or an error to the TUI -
 the sessions are shut down in order (`procedure::session::shut_down`, issue 297). From then on the
 kernel's `ProcedureExecutor` admits no procedure: a request that reaches a session - opening one
 that runs too - is refused (`ProcedureError::ShuttingDown`, issue 593), as one that would start a
 session another process runs is (`SessionError::RunsElsewhere`, issue 554). Once the procedures
 under way are done, every running session is stopped as `procedure::session::Stop` stops it, all at
-once, so that each actor keeps what it is in the middle of. Of the commands, only what does not
-outlive the process ends: each storage decides (`WorkspaceStorage::shutdown`) - the `local` shell
-ends its commands, an Open Terminal instance keeps them, which the model can follow after a restart
+once, so that each actor keeps what it is in the middle of. Of the processes, only what does not
+outlive Caelumora ends: each storage decides (`WorkspaceStorage::shutdown`) - the `local` shell
+ends its processes, an Open Terminal instance keeps them, which the model can follow after a restart
 and their bound ends. The whole takes at most `SHUTDOWN_BOUND`, eight seconds, within the ten Docker
-leaves between SIGTERM and SIGKILL; what is still under way then ends with the process.
+leaves between SIGTERM and SIGKILL; what is still under way then ends with Caelumora.
 
 ### Starting again after a restart
 
@@ -439,8 +439,8 @@ ends, or handed in after, is answered with nothing: the channel stopped, its act
 *   Stopping the session stops the actors of every channel (`SessionLoop::end_actors`), all at once,
     waits until they have ended - those not ended after `STOP_GRACE` aborted - and then aborts every
     channel, announcing each it started stopped (`channel::STOPPED`) before the session; the
-    commands started in its workspace shell are ended. A stop therefore takes as long as its slowest
-    actor needs to store its state. Deleting the session has the actors leave instead
+    processes started in its workspace shell are ended. A stop therefore takes as long as its
+    slowest actor needs to store its state. Deleting the session has the actors leave instead
     (`Ending::Leave`), as deleting a channel does.
 *   Deleting a channel aborts that channel's task; its state is kept until it is purged. A channel
     deleted while it waits to be started is never started. A channel just created and taken back,

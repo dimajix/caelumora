@@ -1,6 +1,6 @@
 //! The `open_terminal_docker` storage (issue 251, part A): a volume and an Open Terminal container
 //! per workspace, started by Caelumora over the Docker daemon its environment names (`DOCKER_HOST`,
-//! else the local socket). A workspace's commands are kept to its container; what the container's
+//! else the local socket). A workspace's processes are kept to its container; what the container's
 //! network reaches, they reach.
 //!
 //! - `create` makes the volume `caelumora-ws-<id>`; `remove` takes the
@@ -12,14 +12,13 @@
 //!   outlives Caelumora and is found again after a restart.
 //! - Every container is reached directly, without a proxy, at its address
 //!   in `network`.
-//! - A task stops a container unused for `idle_stop`, and any running
-//!   container of the storage that no workspace in use here holds - one
-//!   left from an earlier run. Stopping a container ends the commands in it,
-//!   which are forgotten then; ending one when told (issue 254) does not
-//!   start a container that is not running.
+//! - A task stops a container unused for `idle_stop`, and any running container of the storage that
+//!   no workspace in use here holds - one left from an earlier run. Stopping a container ends the
+//!   processes in it, which are forgotten then; ending one when told (issue 254) does not start a
+//!   container that is not running.
 
 use crate::client::{Client, Key};
-use crate::terminal::{OpenCommands, OpenFiles, OpenPlace};
+use crate::terminal::{OpenFiles, OpenPlace, OpenProcesses};
 use async_trait::async_trait;
 use bollard::errors::Error as DockerError;
 use bollard::exec::{CreateExecOptions, StartExecOptions};
@@ -42,7 +41,7 @@ use caelumora_domain::workspace::WorkspaceId;
 use caelumora_kernel::backend::Backends;
 use caelumora_kernel::workspace::storage::{
     check_max_file_bytes, check_max_run_secs, default_max_file_bytes, default_max_run_secs,
-    CommandKey, WorkspaceStorage,
+    ProcessKey, WorkspaceStorage,
 };
 use futures::StreamExt;
 use reqwest::Method;
@@ -85,12 +84,11 @@ struct DockerStorageConfig {
     network: String,
     #[serde(default = "default_idle_stop_secs")]
     idle_stop_secs: u64,
-    /// What may be put into this storage; `public` unless given - a
-    /// command reaches whatever its network does.
+    /// What may be put into this storage; `public` unless given - a process reaches whatever its
+    /// network does.
     #[serde(default)]
     destination: Option<Classification>,
-    /// How long a command may run (issue 254), bounded by its container
-    /// itself.
+    /// How long a process may run (issue 254), bounded by its container itself.
     #[serde(default = "default_max_run_secs")]
     max_run_secs: u64,
     /// The largest file a person may put into a workspace of it.
@@ -110,7 +108,7 @@ impl Params for DockerStorageConfig {
     /// # Errors
     /// `ComponentError::InvalidConfig` naming what does not fit: no image is named, the network
     /// gives a container no address of its own, a container may not stay unused a while, or a
-    /// command may not run at all, or no file may be put into it.
+    /// process may not run at all, or no file may be put into it.
     fn check(&self) -> ComponentResult<()> {
         let invalid = |why: String| Err(ComponentError::InvalidConfig(why));
         if self.image.trim().is_empty() {
@@ -169,9 +167,8 @@ struct Inner {
     image: String,
     network: String,
     idle_stop: Duration,
-    /// The commands its workspaces were given, which run for `max_run` at
-    /// most.
-    commands: Arc<OpenCommands>,
+    /// The processes its workspaces were given, which run for `max_run` at most.
+    processes: Arc<OpenProcesses>,
     max_run: Duration,
     /// The largest file a workspace of it takes.
     max_file_bytes: u64,
@@ -201,7 +198,7 @@ fn failed(what: &str, error: DockerError) -> StorageError {
 
 impl DockerStorage {
     /// The storage `storage_name`, whose containers run `image` in `network` and stop after
-    /// `idle_stop` unused, and whose commands run for `max_run` at most, and whose files are of
+    /// `idle_stop` unused, and whose processes run for `max_run` at most, and whose files are of
     /// `max_file_bytes` at most; what may be put into it at most `destination`, `public` unless
     /// given. Starts the task that stops what is not used - also what an earlier run left running.
     ///
@@ -228,7 +225,7 @@ impl DockerStorage {
             image: image.to_string(),
             network: network.to_string(),
             idle_stop,
-            commands: Arc::default(),
+            processes: Arc::default(),
             max_run,
             max_file_bytes,
             destination: destination.unwrap_or(Classification::PUBLIC),
@@ -268,7 +265,7 @@ impl Inner {
             client,
             base: BASE.to_string(),
             workspace: id,
-            commands: Arc::clone(&self.commands),
+            processes: Arc::clone(&self.processes),
             max_run: self.max_run,
         }
     }
@@ -487,7 +484,7 @@ impl Inner {
             let Ok(mut held) = slot.try_lock() else { continue };
             if held.as_ref().is_some_and(|client| client.idle_for() >= self.idle_stop) {
                 self.stop(&name(*id)).await;
-                self.commands.forget(*id);
+                self.processes.forget(*id);
                 *held = None;
             }
         }
@@ -569,7 +566,7 @@ impl WorkspaceStorage for DockerStorage {
             Err(e) if missing(&e) => {}
             Err(e) => return Err(failed("remove a workspace's volume", e)),
         }
-        self.inner.commands.forget(id);
+        self.inner.processes.forget(id);
         drop(held);
         self.inner.slots.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&id);
         Ok(())
@@ -594,11 +591,11 @@ impl WorkspaceStorage for DockerStorage {
         true
     }
 
-    fn commands(&self) -> Vec<CommandKey> {
-        self.inner.commands.running()
+    fn processes(&self) -> Vec<ProcessKey> {
+        self.inner.processes.running()
     }
 
-    async fn end_command(&self, (workspace, scope, id): &CommandKey) -> StorageResult<()> {
+    async fn end_process(&self, (workspace, scope, id): &ProcessKey) -> StorageResult<()> {
         let slot = self
             .inner
             .slots
@@ -612,7 +609,7 @@ impl WorkspaceStorage for DockerStorage {
         };
         // Not running: what ran in it ended with it.
         let Some(client) = client else {
-            self.inner.commands.forget(*workspace);
+            self.inner.processes.forget(*workspace);
             return Ok(());
         };
         self.inner.place_of(*workspace, client).shell(scope).end(id).await
@@ -632,7 +629,7 @@ mod tests {
     use caelumora_api::content::ByteStream;
     use caelumora_api::workspace::files::WorkspacePath;
     use caelumora_domain::config::BackendConfig;
-    use caelumora_domain::workspace::CommandStatus;
+    use caelumora_domain::workspace::ProcessStatus;
     use caelumora_kernel::workspace::storage::DEFAULT_MAX_RUN_SECS;
     use futures::stream;
     use serde_json::json;
@@ -699,14 +696,14 @@ mod tests {
         let state = shell.output(&started, 0, Duration::from_secs(10)).await.unwrap();
         assert_eq!(
             (state.status, state.output.as_str()),
-            (CommandStatus::Completed, "hello\n/workspace\n[]\n")
+            (ProcessStatus::Completed, "hello\n/workspace\n[]\n")
         );
         let long = shell.start("sleep 600").await.unwrap();
         let key = (id, "c".to_string(), long);
-        assert_eq!(storage.commands(), slice::from_ref(&key), "what may still run");
+        assert_eq!(storage.processes(), slice::from_ref(&key), "what may still run");
 
-        // Unused, it is stopped, with the commands in it; used again, started with the same key and
-        // the same files - also by a storage of a later run.
+        // Unused, it is stopped, with the processes in it; used again, started with the same key
+        // and the same files - also by a storage of a later run.
         timeout(Duration::from_secs(30), async {
             while running(&docker, id).await {
                 sleep(Duration::from_millis(500)).await
@@ -714,8 +711,8 @@ mod tests {
         })
         .await
         .expect("stopped when unused");
-        assert!(storage.commands().is_empty(), "ended with its container");
-        storage.end_command(&key).await.expect("one that ended is no error");
+        assert!(storage.processes().is_empty(), "ended with its container");
+        storage.end_process(&key).await.expect("one that ended is no error");
         assert!(!running(&docker, id).await, "and its container is not started for it");
         let later = DockerStorage::new(
             &storage_name,
@@ -793,11 +790,11 @@ mod tests {
         later.remove(id).await.unwrap();
     }
 
-    /// A command that runs as long as it may is killed by its container
-    /// itself, with what it started (issue 254).
+    /// A process that runs as long as it may is killed by its container itself, with what it
+    /// started (issue 254).
     #[tokio::test]
     #[ignore = "needs a Docker daemon"]
-    async fn a_command_is_killed_by_its_container_once_it_ran_as_long_as_it_may() {
+    async fn a_process_is_killed_by_its_container_once_it_ran_as_long_as_it_may() {
         if env::var_os("CAELUMORA_DOCKER_TESTS").is_none() {
             return eprintln!("CAELUMORA_DOCKER_TESTS is not set");
         }
@@ -822,10 +819,10 @@ mod tests {
         let ended = shell.output(&long, 0, Duration::from_secs(20)).await.unwrap();
         assert_eq!(
             (ended.status, ended.output.as_str()),
-            (CommandStatus::Killed, "begun 'quoted'\n"),
+            (ProcessStatus::Killed, "begun 'quoted'\n"),
             "{ended:?}"
         );
-        assert!(storage.commands().is_empty(), "no longer listed");
+        assert!(storage.processes().is_empty(), "no longer listed");
         let left = shell.start("pgrep -c -f '[s]leep 41' || true").await.unwrap();
         assert_eq!(
             shell.output(&left, 0, Duration::from_secs(10)).await.unwrap().output.trim(),

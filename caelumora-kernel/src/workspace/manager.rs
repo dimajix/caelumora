@@ -32,9 +32,8 @@ pub struct WorkspaceManager {
     /// Who may make and change a workspace in a scope, and what may flow where and who is cleared
     /// for what (issue 304).
     policies: Policies,
-    /// The storages, by name, in which it makes and removes places; shared
-    /// with the `ControllerManager`, which gives a workspace's controller
-    /// its own, and the `CommandReaper`.
+    /// The storages, by name, in which it makes and removes places; shared with the
+    /// `ControllerManager`, which gives a workspace's controller its own, and the `ProcessReaper`.
     storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
 }
 

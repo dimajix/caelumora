@@ -1,9 +1,9 @@
 # Workspaces
 
 A **workspace** is a tree of files a user owns, which agents and people work on together: attached
-to a session, used by its channels, and served by a storage that may also run commands in it. This
+to a session, used by its channels, and served by a storage that may also run processes in it. This
 document describes what a workspace is, how a session and its channels come to use one, the storages
-its files lie in and how far they keep workspaces apart, and the commands run there. Who may read
+its files lie in and how far they keep workspaces apart, and the processes run there. Who may read
 and change it is in [SECURITY.md](SECURITY.md#ownership), who is cleared for it in
 [CONFIDENTIALITY.md](CONFIDENTIALITY.md#workspaces), the tools agents use on it in
 [TOOLS.md](TOOLS.md#the-workspace), and its storages are configured in
@@ -91,7 +91,7 @@ Caelumora) and `open_terminal_docker` (a volume and a container per workspace, s
 Caelumora) - differ in what their backend does; how each meets the rules of this document is in
 their module docs (`caelumora-open-terminal/src/terminal.rs` for Open Terminal). A workspace of
 `directory` is named by a link to that directory, so that it is found there after the program was
-started elsewhere; what works in it - its files, a command, the environment of one - is handed the
+started elsewhere; what works in it - its files, a process, the environment of one - is handed the
 directory itself, never the link, so that a path a model is shown is the one it works in. A
 storage's key is resolved through its vault in the system's name, since the storage is the
 operator's, to be sent to the storage's origin.
@@ -110,67 +110,68 @@ handles of `caelumora_api::workspace` it hands out:
 
 *   a `WorkspaceStorage`: making and removing the place of a workspace, its `WorkspaceFiles` for
     the largest file a workspace takes, its `Shell` for one scope if it has one - whose `end` ends
-    a command as a storage is told to -, whether it has a shell, the commands that may still run and
-    ending one (`CommandKey`), and its `destination`;
+    a process as a storage is told to -, whether it has a shell, the processes that may still run
+    and ending one (`ProcessKey`), and its `destination`;
 *   the `WorkspaceFiles` it hands out, a `WorkspaceFilesReader` besides, on `WorkspacePath`s, with
     files as `ByteStream`s and its failures as `StorageError`s;
-*   the commands of its storage, kept in `Commands` by what its shells keep of each (`Kept`), so
-    that they are listed and forgotten as the kernel's are;
+*   the processes of its storage, kept in `Processes` by what its shells keep of each (`Process`),
+    so that they are listed and forgotten as the kernel's are;
 *   its parameter `max_run_secs`, read with `default_max_run_secs` and checked with
     `check_max_run_secs` in the `Params::check` of its parameters, so that every storage bounds its
-    commands alike.
+    processes alike.
 
 A storage bounds what may be put into it: its `destination`, the classification a workspace in it
-may have at most - where its files go, and for a storage with a shell where what a command reads can
-go, since a command reaches whatever its host or container reaches; making or raising a workspace
+may have at most - where its files go, and for a storage with a shell where what a process reads can
+go, since a process reaches whatever its host or container reaches; making or raising a workspace
 there is checked against it (see [CONFIDENTIALITY.md](CONFIDENTIALITY.md#workspaces)). A `local`
 storage with a shell is bounded to public unless it names its own; one without a shell, and without
 a `destination`, is not bounded. A `directory` storage has to name its own.
 
 The isolation between workspaces is the storage's, not the classification's. A `local` shell runs on
 Caelumora's host as its user, and reaches every workspace of every storage there, and Caelumora's
-own files. An `open_terminal_shared` storage keeps all its workspaces in one instance, so a command
+own files. An `open_terminal_shared` storage keeps all its workspaces in one instance, so a process
 in one reaches every other, and whatever the instance's network reaches; its key, which Caelumora
-blanks in what it starts, can still be read from the server's process and opens every command and
+blanks in what it starts, can still be read from the server's process and opens every process and
 file of the instance. So: one classification per such storage, and a storage per classification
 where there are several. An `open_terminal_docker` storage gives every workspace a container of its
-own: a command reaches its workspace and the container's network, and its key opens that container
+own: a process reaches its workspace and the container's network, and its key opens that container
 alone. A `directory` storage keeps all its workspaces in the same files, reached by the files of
-each, a shell or none; with `environment: inherit` a command is handed the program's environment as
+each, a shell or none; with `environment: inherit` a process is handed the program's environment as
 well, and what the secret backend `env` reads there. A classification says who may read a workspace;
-it does not keep a command in it.
+it does not keep a process in it.
 
-## Commands
+## Processes
 
-A storage may have a `Shell`, which the storage hands out itself, not its `WorkspaceFiles`: commands
-started in the workspace, followed by what they print and killed with everything they started. A
-shell is made for one scope - for the kernel, the channel - and sees only the commands started under
-it. A storage knows the commands it started, so that none is started past it, and ends one when
-told, without asking anything. Agents start commands with their tool, people with `/workspace run`
-(see [COMMANDS.md](COMMANDS.md#a-command-run-in-the-workspace)), both through the channel's shell.
+A storage may have a `Shell`, which the storage hands out itself, not its `WorkspaceFiles`:
+processes started in the workspace, followed by what they print and killed with everything they
+started. A shell is made for one scope - for the kernel, the channel - and sees only the processes
+started under it. A storage knows the processes it started, so that none is started past it, and
+ends one when told, without asking anything. Agents start commands with their tool, people with
+`/workspace run` (see [COMMANDS.md](COMMANDS.md#a-command-run-in-the-workspace)), both through the
+channel's shell.
 
-**Commands live with the storage**, not with a call or a turn: a command handed back to an agent as
-running outlives the call that started it. A command is its channel's, not its starter's: it runs on
+**Processes live with the storage**, not with a call or a turn: a process handed back to an agent as
+running outlives the call that started it. A process is its channel's, not its starter's: it runs on
 as long as some current participant of the channel could start it there, and an agent removed from
-the channel leaves its command to the participants who remain. Whoever ends a command reaches the
-shell bound to the channel (`WorkspaceController::shell_in`), so that who may end a command is who
+the channel leaves its process to the participants who remain. Whoever ends a process reaches the
+shell bound to the channel (`WorkspaceController::shell_in`), so that who may end a process is who
 could have started it there.
 
-A command nobody ends is ended by the kernel:
+A process nobody ends is ended by the kernel:
 
 *   once it ran for its storage's `max_run_secs`;
-*   once its session is stopped, or its workspace purged - removing a place ends the commands in it
+*   once its session is stopped, or its workspace purged - removing a place ends the processes in it
     first;
-*   once nobody may run it any longer where it was started. The `CommandReaper`, woken by the events
+*   once nobody may run it any longer where it was started. The `ProcessReaper`, woken by the events
     that can change who may use a workspace in a channel and besides every minute, asks for each
-    command whether some current participant of its channel could start it there, in that
+    process whether some current participant of its channel could start it there, in that
     participant's name with the kernel as initiator, of the session and the channel as they are
-    stored. A command whose question cannot be answered for now is kept. It also ends the commands
+    stored. A process whose question cannot be answered for now is kept. It also ends the processes
     of a stopped session.
 
-The list of commands lives in memory, so what a restart leaves running is named, not closed:
-`open_terminal_docker` stops at start what an earlier run left; a command of an earlier run in an
+The list of processes lives in memory, so what a restart leaves running is named, not closed:
+`open_terminal_docker` stops at start what an earlier run left; a process of an earlier run in an
 `open_terminal_shared` instance ends only at `max_run_secs`; one of the `local` shell is ended as
-the process shuts down in order (`WorkspaceStorage::shutdown`, issue 297), and is not bounded at all
-if it does not - after SIGKILL, a crash or the OOM killer. A command that leaves its process group
+Caelumora shuts down in order (`WorkspaceStorage::shutdown`, issue 297), and is not bounded at all
+if it does not - after SIGKILL, a crash or the OOM killer. A process that leaves its process group
 escapes the time bound of an Open Terminal instance.

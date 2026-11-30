@@ -344,8 +344,8 @@ mod tests {
     use caelumora_domain::tool::{ToolResultStatus, ToolVisibility};
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::name::Name;
-    use caelumora_domain::workspace::testing::make_command_state;
-    use caelumora_domain::workspace::{CommandState, CommandStatus};
+    use caelumora_domain::workspace::testing::make_process_state;
+    use caelumora_domain::workspace::{ProcessState, ProcessStatus};
     use serde_json::json;
     use serde_json::Value;
 
@@ -504,23 +504,23 @@ mod tests {
         assert_eq!(ended(ToolResultStatus::Denied, "denied by a user"), "terminal was denied");
     }
 
-    /// A result presented `shell` ends by where its command stands and how much it printed; one
-    /// that failed, or is no command's state, as any other.
+    /// A result presented `shell` ends by where its process stands and how much it printed; one
+    /// that failed, or is no process's state, as any other.
     #[test]
-    fn a_shell_result_ends_by_where_its_command_stands() {
+    fn a_shell_result_ends_by_where_its_process_stands() {
         let call = ToolCall { presentation: SHELL_PRESENTATION, ..make_tool_call("run_command") };
         let ended = |status, content: &str| {
             let classification = Default::default();
             result_line(&ToolCallResult::of(&call, status, content.to_string(), classification))
         };
-        let written = |state: &CommandState| serde_json::to_string(state).unwrap();
+        let written = |state: &ProcessState| serde_json::to_string(state).unwrap();
         let completed =
-            CommandState { exit_code: Some(1), ..make_command_state(CommandStatus::Completed) };
+            ProcessState { exit_code: Some(1), ..make_process_state(ProcessStatus::Completed) };
         assert_eq!(
             ended(ToolResultStatus::Ok, &written(&completed)),
             "run_command exit code 1, 2 lines"
         );
-        let running = written(&make_command_state(CommandStatus::Running));
+        let running = written(&make_process_state(ProcessStatus::Running));
         assert_eq!(
             ended(ToolResultStatus::Ok, &running),
             "run_command still running as c1, 2 lines"

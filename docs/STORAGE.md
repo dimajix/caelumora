@@ -852,7 +852,7 @@ Reading again holds the lock of a change, so that a change of this instance unde
 back by what was read before it.
 
 No change of a personality is announced. Its controller takes in the personality as stored whenever
-it is asked for - as an agent of it is resolved to take part, and by the `CommandReaper` - and from
+it is asked for - as an agent of it is resolved to take part, and by the `ProcessReaper` - and from
 then on every running agent of it answers by that: its limiting roles, who sees its reasoning, its
 introduction. Only an agent's components stay as they were built, until its actor is built again.
 

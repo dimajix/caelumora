@@ -137,7 +137,7 @@ list. This is the one place ownership and access are recorded; see [Access lists
     the workspace, wherever they act, cleared for its classification. One made for a session lets
     the group of the session's participants read and write it; one of its owner's grants nobody
     anything until shared. An agent uses it through a channel besides, where the channel uses it and
-    the classifications let it (see [CHANNELS.md](CHANNELS.md#its-workspace)). A command of its
+    the classifications let it (see [CHANNELS.md](CHANNELS.md#its-workspace)). A process of its
     shell is seen only in the channel it was started in, and ended there by whom may change the
     files there - who could have started it.
 *   A skill is owned by the user it was made for - by an agent's tool, its owner - or by the system
@@ -848,7 +848,7 @@ vault that names `origins` lets it go only where the URL's origin - its scheme, 
 among them - an empty list lets them go nowhere, to what the server uses itself alone -; one
 without, anywhere. What the server uses itself, sent nowhere - the signing key of its tokens, a
 database's URL, which is the secret itself - is resolved with no URL. A refused origin, like a
-refused use, is not passed over to a fallback. A command of a workspace storage that hands on the
+refused use, is not passed over to a fallback. A process of a workspace storage that hands on the
 program's environment (`environment: inherit`, for a program of one person, see
 [WORKSPACE.md](WORKSPACE.md#storages)) reads it without asking, what the backend `env` reads among
 it. A component of a library holds no `SecretManager`: it is handed the secrets that may be read in

@@ -25,7 +25,7 @@ that a client reads them without the server (issue 323). A response is made ther
 entities and snapshots, by `From` or an `of`. What only the kernel knows - the names of the places a
 message's knowledge was read in, a file of a workspace - the handler puts into the response itself.
 Where the domain's type is itself the wire, written as `serde` writes it, the API answers it as it
-is: a `Message`, a `CommandState`.
+is: a `Message`, a `ProcessState`.
 
 ### The program
 

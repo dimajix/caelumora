@@ -8,7 +8,7 @@
 //! holds the lifecycles of sessions and their channels (`Lifecycle`), each change announced as it
 //! is stored -, by the `ProjectManager`, which holds the lifecycle of their own projects, by the
 //! session's loop and controller, and by the services of the kernel: the groups of the
-//! participants, what lies in a scope, the commands, the state of the channels.
+//! participants, what lies in a scope, the processes, the state of the channels.
 
 use super::{all_or_nothing, Compensation, Deferred, Key, Locks, Procedure, ProcedureExecutor};
 use crate::channel::Ending;
@@ -51,7 +51,7 @@ use std::time::Duration;
 use tracing::{info, warn};
 
 /// How long shutting the sessions down takes at most (issue 297): within the ten seconds Docker
-/// leaves between SIGTERM and SIGKILL, with the actors' `STOP_GRACE` and the time a command's kill
+/// leaves between SIGTERM and SIGKILL, with the actors' `STOP_GRACE` and the time a process's kill
 /// waits.
 pub(crate) const SHUTDOWN_BOUND: Duration = Duration::from_secs(8);
 
@@ -495,10 +495,10 @@ pub(crate) async fn open_to_take_in(
     open(kernel, &system, id).await
 }
 
-/// Stops session `id` on behalf of `context` without deleting it: its channels and actors stop,
-/// for everybody in it (`StopSession`) - each actor keeps what it is in the middle of, to be
-/// resumed when the session runs again, and is given up to `STOP_GRACE` to store it (issue 377) -,
-/// and the commands of its channels end (issue 254). Answers whether it ran.
+/// Stops session `id` on behalf of `context` without deleting it: its channels and actors stop, for
+/// everybody in it (`StopSession`) - each actor keeps what it is in the middle of, to be resumed
+/// when the session runs again, and is given up to `STOP_GRACE` to store it (issue 377) -, and the
+/// processes of its channels end (issue 254). Answers whether it ran.
 pub struct Stop {
     context: SecurityContext,
     id: SessionId,
@@ -542,7 +542,7 @@ impl Procedure for Stop {
             return Ok(false);
         }
         let Some(stopped) = sessions.stop_running(id, Ending::Stop).await else { return Ok(false) };
-        kernel.command_reaper().end_commands_in(&stopped.session().channels).await;
+        kernel.process_reaper().end_processes_in(&stopped.session().channels).await;
         Ok(true)
     }
 }
@@ -638,7 +638,7 @@ impl Procedure for Restore {
 /// something is left, or the project or the groups cannot go, `log` takes the marks away again, in
 /// the kernel's name - the deletion was permitted -, and the session runs on if it ran, without
 /// what was deleted. Once all of it went, its actors leave, as those of a deleted channel do (issue
-/// 377), and the commands of its channels end (issue 254). Each mark is announced as it is set or
+/// 377), and the processes of its channels end (issue 254). Each mark is announced as it is set or
 /// taken away (`SessionManager::session_lifecycle`, `ProjectManager::lifecycle`). `false` if there
 /// is no such session or `context` may not read it, as every deletion answers (issue 510).
 ///
@@ -684,7 +684,7 @@ pub(crate) async fn delete(
     ScopeNotEmpty::require_empty(&Scope::SessionScope { session_id: id }, left)?;
     kernel.group_manager().delete_participants(&holders, removal).await?;
     if let Some(stopped) = sessions.stop_running(id, Ending::Leave).await {
-        kernel.command_reaper().end_commands_in(&stopped.session().channels).await;
+        kernel.process_reaper().end_processes_in(&stopped.session().channels).await;
     }
     info!(session = %id, by = %context.caller_id, "Session deleted");
     Ok(true)
@@ -1162,11 +1162,11 @@ async fn project_to_move_to(
     Ok((target.project().id != document.project).then_some(target))
 }
 
-/// Stops every session that runs as the process ends (issue 297), as `Stop` stops one, all at
-/// once - each actor keeping what it is in the middle of, to be resumed when its session runs
-/// again -, then ends, of the commands, only what does not outlive the process
-/// (`CommandReaper::shutdown`): an Open Terminal instance keeps its commands, unlike at a stop.
-/// The last procedure of the executor (`shut_down`).
+/// Stops every session that runs as Caelumora ends (issue 297), as `Stop` stops one, all at once -
+/// each actor keeping what it is in the middle of, to be resumed when its session runs again -,
+/// then ends, of the processes, only what does not outlive Caelumora (`ProcessReaper::shutdown`):
+/// an Open Terminal instance keeps its processes, unlike at a stop. The last procedure of the
+/// executor (`shut_down`).
 struct ShutDown;
 
 #[async_trait]
@@ -1198,7 +1198,7 @@ impl Procedure for ShutDown {
     ) -> Result<(), SessionError> {
         let sessions = kernel.session_manager();
         join_all(ids.into_iter().map(|id| sessions.stop_running(id, Ending::Stop))).await;
-        kernel.command_reaper().shutdown().await;
+        kernel.process_reaper().shutdown().await;
         Ok(())
     }
 }

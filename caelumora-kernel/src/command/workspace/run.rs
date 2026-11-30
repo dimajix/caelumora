@@ -12,7 +12,7 @@ use caelumora_api::workspace::StorageResult;
 use caelumora_domain::command::{CommandDescription, CommandOutput, CommandParameter};
 use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
 use caelumora_domain::value::command_name::CommandName;
-use caelumora_domain::workspace::{CommandState, CommandStatus};
+use caelumora_domain::workspace::{ProcessState, ProcessStatus};
 use chrono::Utc;
 use serde_json::json;
 use std::sync::Arc;
@@ -22,7 +22,7 @@ use uuid::Uuid;
 /// The name of `/workspace run`, which the terminal gives the short form `!` (issue 587).
 pub const RUN_COMMAND_NAME: &str = "workspace run";
 
-/// How long one wait for a command's output lasts before it is asked for again.
+/// How long one wait for a process's output lasts before it is asked for again.
 const FOLLOW_FOR: Duration = Duration::from_secs(30);
 
 /// `/workspace run <command>`: runs a shell command in the session's workspace, until it ends, and
@@ -54,13 +54,13 @@ impl Command for RunCommand {
 #[async_trait]
 impl ChannelCommand for RunCommand {
     /// Runs `/workspace run` with `args`, the command: through the workspace's shell of this
-    /// channel, which asks what an agent's command asks, in the issuer's name
+    /// channel, which asks what an agent's `run_command` asks, in the issuer's name
     /// (`WorkspaceController::shell_in`) - the workspace usable here, its files theirs to change.
-    /// It follows the command until it ends; dropped before, it kills the command, and nothing is
+    /// It follows the process until it ends; dropped before, it kills the process, and nothing is
     /// told. Then it sends the call, `run_command` described as the workspace's tool describes it
-    /// (`run_description`) with the end of the command's output, as the issuer's
+    /// (`run_description`) with the end of the process's output, as the issuer's
     /// (`UserActor::send_call`), classified as the workspace, and answers the issuer alone how the
-    /// command ended.
+    /// process ended.
     async fn execute(
         &self,
         args: &str,
@@ -108,27 +108,27 @@ impl ChannelCommand for RunCommand {
     }
 }
 
-/// The command `id` of `shell`, followed until it ended, with the end of all it printed.
+/// The process `id` of `shell`, followed until it ended, with the end of all it printed.
 ///
 /// # Errors
 /// A `StorageError` of reaching it.
-async fn followed(shell: &dyn Shell, id: &str) -> StorageResult<CommandState> {
+async fn followed(shell: &dyn Shell, id: &str) -> StorageResult<ProcessState> {
     let mut state = shell.output(id, 0, FOLLOW_FOR).await?.keeping_last(MAX_OUTPUT_BYTES);
-    while state.status == CommandStatus::Running {
+    while state.status == ProcessStatus::Running {
         let next = shell.output(id, state.next_offset, FOLLOW_FOR).await?;
         let output = state.output + &next.output;
         let truncated = state.truncated || next.truncated;
-        state = CommandState { output, truncated, ..next }.keeping_last(MAX_OUTPUT_BYTES);
+        state = ProcessState { output, truncated, ..next }.keeping_last(MAX_OUTPUT_BYTES);
     }
     Ok(state)
 }
 
-/// How the command of `state` ended, in words for the issuer.
-fn ended(state: &CommandState) -> String {
+/// How the process of `state` ended, in words for the issuer.
+fn ended(state: &ProcessState) -> String {
     match (state.status, state.exit_code) {
-        (CommandStatus::Completed, Some(code)) => format!("The command exited with {code}."),
-        (CommandStatus::Killed, _) => "The command was killed.".to_string(),
-        (CommandStatus::Failed, _) => "The command failed.".to_string(),
+        (ProcessStatus::Completed, Some(code)) => format!("The command exited with {code}."),
+        (ProcessStatus::Killed, _) => "The command was killed.".to_string(),
+        (ProcessStatus::Failed, _) => "The command failed.".to_string(),
         _ => "The command ended.".to_string(),
     }
 }
@@ -202,7 +202,7 @@ mod tests {
         );
     }
 
-    /// A shell whose command printed `chunks`, one each time it is asked, running until the last.
+    /// A shell whose process printed `chunks`, one each time it is asked, running until the last.
     #[derive(Debug)]
     struct Printing {
         chunks: Mutex<Vec<String>>,
@@ -214,13 +214,13 @@ mod tests {
             Ok("x".to_string())
         }
 
-        async fn output(&self, id: &str, offset: u64, _: Duration) -> StorageResult<CommandState> {
+        async fn output(&self, id: &str, offset: u64, _: Duration) -> StorageResult<ProcessState> {
             let mut chunks = self.chunks.lock().unwrap();
             let output = chunks.remove(0);
             let ended = chunks.is_empty();
-            Ok(CommandState {
+            Ok(ProcessState {
                 id: id.to_string(),
-                status: if ended { CommandStatus::Completed } else { CommandStatus::Running },
+                status: if ended { ProcessStatus::Completed } else { ProcessStatus::Running },
                 exit_code: ended.then_some(0),
                 next_offset: offset + output.len() as u64,
                 output,
@@ -228,18 +228,18 @@ mod tests {
             })
         }
 
-        async fn kill(&self, id: &str, _offset: u64) -> StorageResult<CommandState> {
-            Err(StorageError::UnknownCommand(id.to_string()))
+        async fn kill(&self, id: &str, _offset: u64) -> StorageResult<ProcessState> {
+            Err(StorageError::UnknownProcess(id.to_string()))
         }
     }
 
     #[tokio::test]
-    async fn a_command_is_followed_until_it_ended_and_the_end_of_its_output_kept() {
+    async fn a_process_is_followed_until_it_ended_and_the_end_of_its_output_kept() {
         let half = MAX_OUTPUT_BYTES * 2 / 3;
         let chunks = vec!["a".repeat(half), "b".repeat(half), "c".to_string()];
         let shell = Printing { chunks: Mutex::new(chunks) };
         let state = followed(&shell, "x").await.unwrap();
-        assert_eq!((state.status, state.exit_code), (CommandStatus::Completed, Some(0)));
+        assert_eq!((state.status, state.exit_code), (ProcessStatus::Completed, Some(0)));
         assert_eq!(state.output.len(), MAX_OUTPUT_BYTES, "as much as a result keeps");
         assert!(state.output.ends_with(&format!("{}c", "b".repeat(half))), "its end");
         assert!(state.truncated, "and that its beginning was dropped");
@@ -275,16 +275,16 @@ mod tests {
 
     #[test]
     fn the_issuer_is_told_how_the_command_ended() {
-        let completed = CommandState {
+        let completed = ProcessState {
             id: "x".to_string(),
-            status: CommandStatus::Completed,
+            status: ProcessStatus::Completed,
             exit_code: Some(2),
             output: String::new(),
             next_offset: 0,
             truncated: false,
         };
         assert_eq!(ended(&completed), "The command exited with 2.");
-        let killed = CommandState { status: CommandStatus::Killed, exit_code: None, ..completed };
+        let killed = ProcessState { status: ProcessStatus::Killed, exit_code: None, ..completed };
         assert_eq!(ended(&killed), "The command was killed.");
     }
 }
