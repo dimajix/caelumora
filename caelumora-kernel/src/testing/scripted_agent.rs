@@ -82,8 +82,7 @@ pub struct ScriptedAgent {
     heard: Mutex<Vec<Envelope>>,
     /// Whether it was woken (`wakeup`).
     woken: AtomicBool,
-    /// What `cancel`, `retry_turn`, `stop` and `leave` asked for, taken by
-    /// `run`.
+    /// What `cancel`, `retry_turn`, `stop` and `end` asked for, taken by `run`.
     interrupt: Mutex<Option<Interrupt>>,
     interrupted: Notify,
 }
@@ -313,7 +312,7 @@ impl Actor for ScriptedAgent {
         self.ask(Interrupt::Stop);
     }
 
-    fn leave(&self) {
+    fn end(&self) {
         self.ask(Interrupt::Leave);
     }
 }

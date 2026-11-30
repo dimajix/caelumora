@@ -665,12 +665,11 @@ impl ComponentContext {
     }
 }
 
-/// A built component: its id, its fail policy and tags from its entry, and its facets.
+/// A built component: its id and its fail policy from its entry, and its facets.
 #[derive(Debug)]
 pub struct BuiltComponent {
     pub id: String,
     pub fail_policy: ComponentFailPolicy,
-    pub tags: Vec<String>,
     pub facets: ComponentFacets,
 }
 
@@ -706,24 +705,17 @@ impl ComponentContainer {
         self.graph.components()
     }
 
-    /// Every component that provides `T` - with `tag`, if one is given - in
-    /// the order of the configuration.
+    /// Every component that provides `T`, in the order of the configuration.
     ///
     /// # Errors
     /// `ComponentError::Undeclared` if `T` is not among the facets it was
     /// built for.
-    pub fn get_all<T>(&self, tag: Option<&str>) -> ComponentResult<Vec<ComponentImpl<T>>>
+    pub fn get_all<T>(&self) -> ComponentResult<Vec<ComponentImpl<T>>>
     where
         T: ?Sized + Send + Sync + 'static,
     {
         require_declared::<T>(self.graph.asked())?;
-        Ok(self
-            .graph
-            .built()
-            .iter()
-            .filter(|node| tag.is_none_or(|tag| node.tags.iter().any(|t| t == tag)))
-            .filter_map(|node| node.get::<T>())
-            .collect())
+        Ok(self.graph.built().iter().filter_map(|node| node.get::<T>()).collect())
     }
 
     /// The one component that provides `T`, a facet of which there is

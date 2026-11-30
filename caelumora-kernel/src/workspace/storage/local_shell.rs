@@ -1,28 +1,27 @@
-//! The shell of the `local` provider (issue 251): commands run with `bash -c` in the workspace's
+//! The shell of the `local` storage (issue 251): commands run with `bash -c` in the workspace's
 //! directory on Caelumora's host, as its user - so it is opt-in (`shell` of the storage) and meant
 //! for development, tests, and a program of one person, whose commands are its user's.
 //!
-//! - Each command runs in a process group of its own, and killing it kills
-//!   the group: what it started goes with it.
+//! - Each process runs in a process group of its own, and killing it kills the group: what it
+//!   started goes with it.
 //! - Its environment is cleared but for `PATH`, `HOME` (the workspace), `LANG`, `TERM=dumb`,
 //!   `NO_COLOR`, `PWD` and `CAELUMORA_WORKSPACE`: nothing of Caelumora's own environment - no
-//!   secret - reaches a command; unless the storage hands it on (`Environment::Inherit`), for a
+//!   secret - reaches a process; unless the storage hands it on (`Environment::Inherit`), for a
 //!   program of one person whose commands are its user's. Its `PWD` is the workspace's directory
 //!   either way, so that `pwd` tells where it runs, not where Caelumora was started.
-//! - What it prints is kept up to `KEPT_OUTPUT`, the oldest dropped first,
-//!   and the command as long as its storage keeps commands
-//!   (`commands::KEPT_AFTER_END`).
-//! - Commands are kept by the provider, not by a call, so that one outlives
-//!   the call that started it - for at most the storage's `max_run`, after
-//!   which it is killed (issue 254); a command still running when
-//!   Caelumora ends is not killed by it.
+//! - What it prints is kept up to `KEPT_OUTPUT`, the oldest dropped first, and the process as long
+//!   as its storage keeps processes (`processes::KEPT_AFTER_END`).
+//! - Processes are kept by the storage, not by a call, so that one outlives the call that started
+//!   it - for at most the storage's `max_run`, after which it is killed (issue 254); a process
+//!   still running when Caelumora ends is not killed by it.
 
-use super::commands::{locked, Commands, Kept};
-use super::CommandKey;
+use super::processes::{locked, Process, Processes};
+use super::ProcessKey;
 use async_trait::async_trait;
-use caelumora_api::terminal::{Shell, TerminalError, TerminalResult};
+use caelumora_api::workspace::shell::Shell;
+use caelumora_api::workspace::{StorageError, StorageResult};
 use caelumora_domain::workspace::WorkspaceId;
-use caelumora_domain::workspace::{CommandState, CommandStatus};
+use caelumora_domain::workspace::{ProcessState, ProcessStatus};
 use nix::sys::signal::{killpg, Signal};
 use nix::unistd::Pid;
 use serde::Deserialize;
@@ -41,30 +40,29 @@ use tokio_util::task::AbortOnDropHandle;
 use tracing::info;
 use uuid::Uuid;
 
-/// How much of a command's output is kept; older output is dropped.
+/// How much of a process's output is kept; older output is dropped.
 const KEPT_OUTPUT: usize = 1024 * 1024;
-/// How long output is still read once the command ended - what it left
-/// running may hold its output open.
+/// How long output is still read once the process ended - what it left running may hold its output
+/// open.
 const OUTPUT_AFTER_END: Duration = Duration::from_millis(500);
-/// How long a kill waits for the command to end.
+/// How long a kill waits for the process to end.
 const KILL_WAIT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Copy)]
 struct End {
-    status: CommandStatus,
+    status: ProcessStatus,
     exit_code: Option<i32>,
     at: Instant,
 }
 
-/// What a command printed: the newest `KEPT_OUTPUT` bytes, after `dropped`
-/// older ones.
+/// What a process printed: the newest `KEPT_OUTPUT` bytes, after `dropped` older ones.
 #[derive(Debug, Default)]
 struct Output {
     bytes: Vec<u8>,
     dropped: u64,
 }
 
-/// What the command's task and its callers share.
+/// What the process's task and its callers share.
 #[derive(Debug)]
 struct Running {
     output: Mutex<Output>,
@@ -73,8 +71,8 @@ struct Running {
 }
 
 impl Running {
-    /// Kills the process group `group`, if the command still runs; marked
-    /// first, so that its task tells it killed.
+    /// Kills the process group `group`, if the process still runs; marked first, so that its task
+    /// tells it killed.
     fn kill(&self, group: Option<Pid>) {
         if self.end.borrow().is_none() {
             self.killed.store(true, Ordering::SeqCst);
@@ -86,26 +84,26 @@ impl Running {
     }
 }
 
+/// A process of the `local` shell, as its storage keeps it.
 #[derive(Debug)]
-pub(super) struct Command {
+pub(super) struct LocalProcess {
     running: Arc<Running>,
-    /// Its process group, the command's own process id.
+    /// Its process group, the process's own id.
     group: Option<Pid>,
-    /// Waits for it and reads its output; aborted - and the process killed - when the command is
-    /// forgotten.
+    /// Waits for it and reads its output; aborted - and the process killed - when it is forgotten.
     _task: AbortOnDropHandle<()>,
 }
 
-impl Kept for Command {
+impl Process for LocalProcess {
     fn ended(&self) -> Option<Instant> {
         self.running.end.borrow().map(|end| end.at)
     }
 }
 
-/// The commands of the workspaces of a `local` storage.
-pub(super) type LocalCommands = Commands<Arc<Command>>;
+/// The processes of the workspaces of a `local` storage.
+pub(super) type LocalProcesses = Processes<Arc<LocalProcess>>;
 
-/// What a command is given of the environment Caelumora runs in.
+/// What a process is given of the environment Caelumora runs in.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum Environment {
@@ -123,14 +121,14 @@ pub(super) struct LocalShell {
     pub(super) dir: PathBuf,
     pub(super) workspace: WorkspaceId,
     pub(super) scope: String,
-    pub(super) commands: Arc<LocalCommands>,
-    /// How long a command may run.
+    pub(super) processes: Arc<LocalProcesses>,
+    /// How long a process may run.
     pub(super) max_run: Duration,
     pub(super) environment: Environment,
 }
 
 impl LocalShell {
-    fn key(&self, id: &str) -> CommandKey {
+    fn key(&self, id: &str) -> ProcessKey {
         (self.workspace, self.scope.clone(), id.to_string())
     }
 }
@@ -163,19 +161,19 @@ fn complete(bytes: &[u8]) -> usize {
     }
 }
 
-/// Command `id` as it stands, with what it printed since `offset`.
-fn state(id: &str, running: &Running, offset: u64) -> CommandState {
+/// Process `id` as it stands, with what it printed since `offset`.
+fn state(id: &str, running: &Running, offset: u64) -> ProcessState {
     let end = *running.end.borrow();
     let output = locked(&running.output);
     let truncated = offset < output.dropped;
     let start = (offset.saturating_sub(output.dropped) as usize).min(output.bytes.len());
     let rest = &output.bytes[start..];
-    // A character cut off is given once it is whole - or as it is once the
-    // command ended and nothing completes it.
+    // A character cut off is given once it is whole - or as it is once the process ended and
+    // nothing completes it.
     let taken = if end.is_some() { rest.len() } else { complete(rest) };
-    CommandState {
+    ProcessState {
         id: id.to_string(),
-        status: end.map_or(CommandStatus::Running, |end| end.status),
+        status: end.map_or(ProcessStatus::Running, |end| end.status),
         exit_code: end.and_then(|end| end.exit_code),
         output: String::from_utf8_lossy(&rest[..taken]).replace('\r', ""),
         next_offset: output.dropped + (start + taken) as u64,
@@ -185,7 +183,7 @@ fn state(id: &str, running: &Running, offset: u64) -> CommandState {
 
 #[async_trait]
 impl Shell for LocalShell {
-    async fn start(&self, command: &str) -> TerminalResult<String> {
+    async fn start(&self, command: &str) -> StorageResult<String> {
         let mut bash = process::Command::new("bash");
         bash.arg("-c").arg(command).current_dir(&self.dir);
         if self.environment == Environment::Isolated {
@@ -205,7 +203,7 @@ impl Shell for LocalShell {
             .kill_on_drop(true)
             .spawn()
             .map_err(|e| {
-                TerminalError::Unavailable(format!("the shell could not be started: {}", e.kind()))
+                StorageError::Unavailable(format!("the shell could not be started: {}", e.kind()))
             })?;
         let group = child.id().and_then(|pid| i32::try_from(pid).ok()).map(Pid::from_raw);
         let running = Arc::new(Running {
@@ -225,7 +223,7 @@ impl Shell for LocalShell {
             let exit = match time::timeout(max_run, child.wait()).await {
                 Ok(exit) => exit,
                 Err(_) => {
-                    info!(%workspace, "A command ran as long as it may and is killed");
+                    info!(%workspace, "A process ran as long as it may and is killed");
                     shared.kill(group);
                     child.wait().await
                 }
@@ -233,35 +231,36 @@ impl Shell for LocalShell {
             let _ = time::timeout(OUTPUT_AFTER_END, &mut pumps).await;
             let killed = shared.killed.load(Ordering::SeqCst);
             let (status, exit_code) = match exit {
-                Ok(_) if killed => (CommandStatus::Killed, None),
+                Ok(_) if killed => (ProcessStatus::Killed, None),
                 Ok(exit) => match exit.code() {
-                    Some(code) => (CommandStatus::Completed, Some(code)),
-                    None => (CommandStatus::Failed, None),
+                    Some(code) => (ProcessStatus::Completed, Some(code)),
+                    None => (ProcessStatus::Failed, None),
                 },
-                Err(_) => (CommandStatus::Failed, None),
+                Err(_) => (ProcessStatus::Failed, None),
             };
             shared.end.send_replace(Some(End { status, exit_code, at: Instant::now() }));
         });
 
         let id = Uuid::new_v4().simple().to_string()[..12].to_string();
-        let command = Arc::new(Command { running, group, _task: AbortOnDropHandle::new(task) });
-        self.commands.insert(self.key(&id), command);
+        let process =
+            Arc::new(LocalProcess { running, group, _task: AbortOnDropHandle::new(task) });
+        self.processes.insert(self.key(&id), process);
         Ok(id)
     }
 
-    async fn output(&self, id: &str, offset: u64, wait: Duration) -> TerminalResult<CommandState> {
-        let command = self.commands.get(&self.key(id))?;
-        let mut end = command.running.end.subscribe();
+    async fn output(&self, id: &str, offset: u64, wait: Duration) -> StorageResult<ProcessState> {
+        let process = self.processes.get(&self.key(id))?;
+        let mut end = process.running.end.subscribe();
         let _ = time::timeout(wait, end.wait_for(Option::is_some)).await;
-        Ok(state(id, &command.running, offset))
+        Ok(state(id, &process.running, offset))
     }
 
-    async fn kill(&self, id: &str, offset: u64) -> TerminalResult<CommandState> {
-        let command = self.commands.get(&self.key(id))?;
-        command.running.kill(command.group);
-        let mut end = command.running.end.subscribe();
+    async fn kill(&self, id: &str, offset: u64) -> StorageResult<ProcessState> {
+        let process = self.processes.get(&self.key(id))?;
+        process.running.kill(process.group);
+        let mut end = process.running.end.subscribe();
         let _ = time::timeout(KILL_WAIT, end.wait_for(Option::is_some)).await;
-        Ok(state(id, &command.running, offset))
+        Ok(state(id, &process.running, offset))
     }
 }
 
@@ -272,14 +271,14 @@ mod tests {
     use std::path::Path;
     use std::process::Command;
 
-    /// The shell of a workspace in `dir`, as the scope "channel" sees it,
-    /// whose commands may run for `max_run`.
+    /// The shell of a workspace in `dir`, as the scope "channel" sees it, whose processes may run
+    /// for `max_run`.
     fn bounded(dir: &Path, max_run: Duration) -> LocalShell {
         LocalShell {
             dir: dir.to_path_buf(),
             workspace: WorkspaceId::new(),
             scope: "channel".to_string(),
-            commands: Arc::default(),
+            processes: Arc::default(),
             max_run,
             environment: Environment::Isolated,
         }
@@ -295,15 +294,15 @@ mod tests {
             dir: shell.dir.clone(),
             workspace: shell.workspace,
             scope: scope.to_string(),
-            commands: Arc::clone(&shell.commands),
+            processes: Arc::clone(&shell.processes),
             max_run: shell.max_run,
             environment: shell.environment,
         }
     }
 
-    /// Whether anything of the process group of command `id` still runs.
+    /// Whether anything of the process group of process `id` still runs.
     fn group_runs(shell: &LocalShell, id: &str) -> bool {
-        let group = shell.commands.get(&shell.key(id)).unwrap().group.unwrap();
+        let group = shell.processes.get(&shell.key(id)).unwrap().group.unwrap();
         !Command::new("pgrep").args(["-g", &group.to_string()]).output().unwrap().stdout.is_empty()
     }
 
@@ -315,7 +314,7 @@ mod tests {
         let shell = shell(dir.path());
         let id = shell.start("echo hello; pwd; echo oops >&2; exit 3").await.unwrap();
         let done = shell.output(&id, 0, LONG).await.unwrap();
-        assert_eq!((done.status, done.exit_code), (CommandStatus::Completed, Some(3)));
+        assert_eq!((done.status, done.exit_code), (ProcessStatus::Completed, Some(3)));
         let real = fs::canonicalize(dir.path()).unwrap();
         assert!(
             done.output.contains("hello")
@@ -329,7 +328,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_command_sees_nothing_of_caelumora_s_environment() {
+    async fn a_process_sees_nothing_of_caelumora_s_environment() {
         let dir = tempfile::tempdir().unwrap();
         let shell = shell(dir.path());
         let id = shell.start("env | sort").await.unwrap();
@@ -349,36 +348,36 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_command_is_seen_under_its_scope_alone() {
+    async fn a_process_is_seen_under_its_scope_alone() {
         let dir = tempfile::tempdir().unwrap();
         let shell = shell(dir.path());
         let id = shell.start("true").await.unwrap();
         let elsewhere = seen_from(&shell, "other").output(&id, 0, Duration::ZERO).await;
-        assert!(matches!(elsewhere, Err(TerminalError::UnknownCommand(_))), "{elsewhere:?}");
+        assert!(matches!(elsewhere, Err(StorageError::UnknownProcess(_))), "{elsewhere:?}");
     }
 
     #[tokio::test]
-    async fn a_long_command_is_handed_back_running_and_killed_with_what_it_started() {
+    async fn a_long_process_is_handed_back_running_and_killed_with_what_it_started() {
         let dir = tempfile::tempdir().unwrap();
         let shell = shell(dir.path());
         let id = shell.start("echo started; sleep 30 & sleep 30").await.unwrap();
         let running = shell.output(&id, 0, Duration::from_millis(300)).await.unwrap();
-        assert_eq!(running.status, CommandStatus::Running);
+        assert_eq!(running.status, ProcessStatus::Running);
         assert!(running.output.contains("started"), "{:?}", running.output);
-        assert_eq!(shell.commands.running(), [shell.key(&id)], "listed while it runs");
+        assert_eq!(shell.processes.running(), [shell.key(&id)], "listed while it runs");
         let killed = shell.kill(&id, running.next_offset).await.unwrap();
-        assert_eq!(killed.status, CommandStatus::Killed);
+        assert_eq!(killed.status, ProcessStatus::Killed);
         assert!(!group_runs(&shell, &id), "nothing of its group runs on");
-        assert!(shell.commands.running().is_empty(), "no longer listed");
+        assert!(shell.processes.running().is_empty(), "no longer listed");
     }
 
     #[tokio::test]
-    async fn a_command_that_runs_as_long_as_it_may_is_killed_with_what_it_started() {
+    async fn a_process_that_runs_as_long_as_it_may_is_killed_with_what_it_started() {
         let dir = tempfile::tempdir().unwrap();
         let shell = bounded(dir.path(), Duration::from_millis(300));
         let id = shell.start("echo started; sleep 30 & sleep 30").await.unwrap();
         let ended = shell.output(&id, 0, LONG).await.unwrap();
-        assert_eq!((ended.status, ended.exit_code), (CommandStatus::Killed, None));
+        assert_eq!((ended.status, ended.exit_code), (ProcessStatus::Killed, None));
         assert!(ended.output.contains("started"), "{:?}", ended.output);
         assert!(!group_runs(&shell, &id), "nothing of its group runs on");
     }

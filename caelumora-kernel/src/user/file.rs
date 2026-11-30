@@ -1,8 +1,8 @@
-//! `FileUserProvider`: the users of a YAML file written by hand (issue 25) - the smallest source
+//! `FileUserBackend`: the users of a YAML file written by hand (issue 25) - the smallest source
 //! of identities that verifies a credential.
 
 use crate::backend::Backends;
-use crate::user_provider::{AuthError, AuthResult, Credential, UserProvider};
+use crate::user::{AuthError, AuthResult, Credential, UserBackend};
 use argon2::password_hash::Error as HashError;
 use argon2::{Algorithm, Argon2, PasswordHash, PasswordVerifier};
 use async_trait::async_trait;
@@ -44,9 +44,9 @@ use tokio::task;
 /// A file that cannot be read or is no valid user file - a missing field, an unknown one, a name
 /// or id given twice, a role not configured, a hash that is no Argon2 hash - answers every
 /// question with `AuthError::Backend`, which denies rather than passing the question on. It is
-/// read once when the provider is made, too, so that such a file is refused at startup.
+/// read once when the backend is made, too, so that such a file is refused at startup.
 #[derive(Debug)]
-struct FileUserProvider {
+struct FileUserBackend {
     path: PathBuf,
     /// The configured roles, which the file names by their names.
     roles: Roles,
@@ -62,26 +62,26 @@ struct FileUserConfig {
 impl Params for FileUserConfig {}
 
 impl FileUserConfig {
-    /// The provider it describes, naming roles of the configured `roles` - none, if no roles are.
+    /// The backend it describes, naming roles of the configured `roles` - none, if no roles are.
     ///
     /// # Errors
     /// `AuthError::Backend` if its file cannot be read or is no valid user file.
-    fn provider(&self, roles: Option<&Roles>) -> AuthResult<FileUserProvider> {
-        FileUserProvider::open(&self.path, roles.cloned().unwrap_or_default())
+    fn backend(&self, roles: Option<&Roles>) -> AuthResult<FileUserBackend> {
+        FileUserBackend::open(&self.path, roles.cloned().unwrap_or_default())
     }
 }
 
-/// Registers the user provider `file` with `backends`, naming the roles the policy of
+/// Registers the user backend `file` with `backends`, naming the roles the policy of
 /// confidentiality configures.
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
 pub(super) fn register_backend(backends: &mut Backends) -> Result<(), RegisteredTwice> {
-    backends.register::<dyn UserProvider, _, _>("file", |_, config: FileUserConfig, services| {
+    backends.register::<dyn UserBackend, _, _>("file", |_, config: FileUserConfig, services| {
         let roles = service_of::<dyn ConfidentialityPolicy>(services)?.roles();
-        let provider =
-            config.provider(roles).map_err(|e| ComponentError::InvalidConfig(e.to_string()))?;
-        Ok(Arc::new(provider))
+        let backend =
+            config.backend(roles).map_err(|e| ComponentError::InvalidConfig(e.to_string()))?;
+        Ok(Arc::new(backend))
     })
 }
 
@@ -112,18 +112,18 @@ struct Known {
     password_hash: PasswordHash,
 }
 
-impl FileUserProvider {
-    /// A provider of the users in the file at `path`, naming roles of `roles`. The file is read
+impl FileUserBackend {
+    /// A backend of the users in the file at `path`, naming roles of `roles`. The file is read
     /// now, and it is warned if others may read or change it.
     ///
     /// # Errors
     /// `AuthError::Backend` if the file cannot be read or is no valid user file.
     fn open(path: impl Into<PathBuf>, roles: Roles) -> AuthResult<Self> {
-        let provider = Self { path: path.into(), roles };
-        let content = std_fs::read_to_string(&provider.path).map_err(unreadable)?;
-        provider.parse(&content)?;
-        warn_if_exposed(&provider.path);
-        Ok(provider)
+        let backend = Self { path: path.into(), roles };
+        let content = std_fs::read_to_string(&backend.path).map_err(unreadable)?;
+        backend.parse(&content)?;
+        warn_if_exposed(&backend.path);
+        Ok(backend)
     }
 
     /// The users of the file as it is now.
@@ -170,7 +170,7 @@ impl FileUserProvider {
 }
 
 #[async_trait]
-impl UserProvider for FileUserProvider {
+impl UserBackend for FileUserBackend {
     async fn find_user(&self, username: &str) -> AuthResult<Option<User>> {
         Ok(self
             .users()
@@ -333,7 +333,7 @@ mod tests {
         let alice = UserId::new();
         let (_dir, path) =
             user_file(&format!("users:\n{}", entry(alice, "alice", "[staff, hr]", "wonderland")));
-        let users = FileUserProvider::open(&path, roles).expect("a valid file");
+        let users = FileUserBackend::open(&path, roles).expect("a valid file");
 
         let found = users
             .authenticate("alice", &Credential::Password("wonderland"))
@@ -369,7 +369,7 @@ mod tests {
         let alice = UserId::new();
         let (_dir, path) =
             user_file(&format!("users:\n{}", entry(alice, "alice", "[]", "wonderland")));
-        let users = FileUserProvider::open(&path, Roles::default()).expect("a valid file");
+        let users = FileUserBackend::open(&path, Roles::default()).expect("a valid file");
         assert_eq!(
             users.authenticate("alice", &Credential::Trusted).await.unwrap().map(|user| user.id),
             Some(alice)
@@ -380,7 +380,7 @@ mod tests {
     #[tokio::test]
     async fn an_empty_file_knows_nobody() {
         let (_dir, path) = user_file("users: []\n");
-        let users = FileUserProvider::open(&path, Roles::default()).expect("a valid file");
+        let users = FileUserBackend::open(&path, Roles::default()).expect("a valid file");
         assert!(users.authenticate("alice", &Credential::Password("x")).await.unwrap().is_none());
         assert!(users.find_user("alice").await.unwrap().is_none());
     }
@@ -390,7 +390,7 @@ mod tests {
         let alice = UserId::new();
         let bob = UserId::new();
         let (_dir, path) = user_file(&format!("users:\n{}", entry(alice, "alice", "[]", "a")));
-        let users = FileUserProvider::open(&path, Roles::default()).expect("a valid file");
+        let users = FileUserBackend::open(&path, Roles::default()).expect("a valid file");
         assert_eq!(
             users.get_user(alice).await.unwrap().map(|user| user.username.to_string()),
             Some("alice".to_string())
@@ -423,13 +423,13 @@ mod tests {
     }
 
     #[test]
-    fn a_file_that_is_no_valid_user_file_is_refused_when_the_provider_is_made() {
+    fn a_file_that_is_no_valid_user_file_is_refused_when_the_backend_is_made() {
         let (roles, _, _) = roles();
         let id = UserId::new();
         let refused = |content: String| {
             let (_dir, path) = user_file(&content);
             let error =
-                FileUserProvider::open(&path, roles.clone()).map(|_| ()).expect_err("refused");
+                FileUserBackend::open(&path, roles.clone()).map(|_| ()).expect_err("refused");
             let message = error.to_string();
             assert!(!message.contains(path.to_string_lossy().as_ref()), "no path in {message}");
             message
@@ -482,7 +482,7 @@ mod tests {
         assert!(hashed("wonderland").contains("Argon2"), "a password where its hash belongs");
 
         let dir = tempfile::tempdir().unwrap();
-        let missing = FileUserProvider::open(dir.path().join("users.yaml"), Roles::default());
+        let missing = FileUserBackend::open(dir.path().join("users.yaml"), Roles::default());
         assert!(
             matches!(missing, Err(AuthError::Backend(_))),
             "a file that is not there is no empty one"
@@ -495,9 +495,9 @@ mod tests {
         let (_dir, path) =
             user_file(&format!("users:\n{}", entry(UserId::new(), "alice", "[hr]", "a")));
         let config = FileUserConfig { path };
-        assert!(config.provider(Some(&roles)).is_ok());
+        assert!(config.backend(Some(&roles)).is_ok());
         assert!(
-            config.provider(None).is_err_and(|e| e
+            config.backend(None).is_err_and(|e| e
                 .to_string()
                 .contains(&RoleError::UnknownRole("hr".to_string()).to_string())),
             "roles named, but none configured"
@@ -510,7 +510,7 @@ mod tests {
         let config = AppConfig::load(examples.join("config.yaml"))
             .expect("examples/config.yaml is a valid configuration");
         let users =
-            FileUserProvider::open(examples.join("users.yaml"), config.roles.unwrap_or_default())
+            FileUserBackend::open(examples.join("users.yaml"), config.roles.unwrap_or_default())
                 .expect("examples/users.yaml names the roles of examples/config.yaml");
         for name in ["alice", "bob", "user"] {
             let found = users.authenticate(name, &Credential::Password(name)).await;

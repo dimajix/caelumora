@@ -591,12 +591,12 @@ export const api = {
   },
 
   /**
-   * Ends the command `commandId` of the workspace's shell, started in the channel, with what it
+   * Ends the process `processId` of the workspace's shell, started in the channel, with what it
    * started (issue 294).
    */
-  async killCommand(sessionId: string, channelId: string, commandId: string): Promise<void> {
-    const res = await request(`/sessions/${sessionId}/channels/${channelId}/commands/${encodeURIComponent(commandId)}/kill`, {method: 'POST'});
-    await ensureOk(res, 'Failed to end the command');
+  async killProcess(sessionId: string, channelId: string, processId: string): Promise<void> {
+    const res = await request(`/sessions/${sessionId}/channels/${channelId}/processes/${encodeURIComponent(processId)}/kill`, {method: 'POST'});
+    await ensureOk(res, 'Failed to end the process');
   },
 
   /**

@@ -5,8 +5,8 @@
 
 use crate::manager::ModelManager;
 use crate::{
-    decision_model, image_model, language_model, DecisionModelProvider, ImageModelProvider,
-    LanguageModelProvider,
+    decision_model, image_model, language_model, DecisionModelBackend, ImageModelBackend,
+    LanguageModelBackend,
 };
 use anyhow::Result;
 use caelumora_domain::config::{AppConfig, BackendConfig};
@@ -54,10 +54,10 @@ impl Plugin for ModelPlugin {
     fn register(&self, kernel: &mut KernelBuilder) -> Result<()> {
         let section: ModelConfig = kernel.config(MODEL)?;
         let language =
-            kernel.make_named::<dyn LanguageModelProvider>("language model", &section.language)?;
-        let image = kernel.make_named::<dyn ImageModelProvider>("image model", &section.image)?;
+            kernel.make_named::<dyn LanguageModelBackend>("language model", &section.language)?;
+        let image = kernel.make_named::<dyn ImageModelBackend>("image model", &section.image)?;
         let decision =
-            kernel.make_named::<dyn DecisionModelProvider>("decision model", &section.decision)?;
+            kernel.make_named::<dyn DecisionModelBackend>("decision model", &section.decision)?;
         let confidentiality = Arc::clone(kernel.confidentiality());
         kernel.provide(Arc::new(ModelManager::new(language, image, decision, confidentiality)))?;
         language_model::register_all(kernel.components())?;

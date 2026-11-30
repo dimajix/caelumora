@@ -4,7 +4,7 @@
 //! offers the models a section configures.
 
 use crate::plugin::{ModelPlugin, MODEL};
-use crate::{DecisionModelProvider, ImageModelProvider, LanguageModelProvider};
+use crate::{DecisionModelBackend, ImageModelBackend, LanguageModelBackend};
 use anyhow::Result;
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -51,7 +51,7 @@ impl Params for Answer {}
 struct Answering(Answer);
 
 #[async_trait]
-impl LanguageModelProvider for Answering {
+impl LanguageModelBackend for Answering {
     async fn sees_images(&self) -> bool {
         self.0.seeing
     }
@@ -86,7 +86,7 @@ struct Drawing {
 }
 
 #[async_trait]
-impl ImageModelProvider for Drawing {
+impl ImageModelBackend for Drawing {
     fn description(&self) -> &str {
         &self.drawn.description
     }
@@ -127,7 +127,7 @@ pub(super) const ASKED_FOR: &str = "asked_for";
 struct Judging(Judged);
 
 #[async_trait]
-impl DecisionModelProvider for Judging {
+impl DecisionModelBackend for Judging {
     fn destination(&self) -> &Classification {
         &self.0.destination
     }
@@ -156,13 +156,13 @@ impl Plugin for TestModels {
     }
 
     fn backends(&self, backends: &mut Backends) -> Result<(), RegisteredTwice> {
-        backends.register::<dyn LanguageModelProvider, Answer, _>(ANSWERING, |_, answer, _| {
+        backends.register::<dyn LanguageModelBackend, Answer, _>(ANSWERING, |_, answer, _| {
             Ok(Arc::new(Answering(answer)))
         })?;
-        backends.register::<dyn ImageModelProvider, Drawn, _>(DRAWING, |name, drawn, _| {
+        backends.register::<dyn ImageModelBackend, Drawn, _>(DRAWING, |name, drawn, _| {
             Ok(Arc::new(Drawing { name: name.to_string(), drawn }))
         })?;
-        backends.register::<dyn DecisionModelProvider, Judged, _>(JUDGING, |_, judged, _| {
+        backends.register::<dyn DecisionModelBackend, Judged, _>(JUDGING, |_, judged, _| {
             Ok(Arc::new(Judging(judged)))
         })?;
         Ok(())

@@ -329,8 +329,8 @@ mod tests {
     use caelumora_domain::secret::{SecretError, SecretResult};
     use caelumora_domain::value::identifier::Identifier;
     use caelumora_domain::value::origin::Origin;
+    use caelumora_security::secret::SecretBackend;
     use caelumora_security::secret::SecretManager;
-    use caelumora_security::secret::SecretProvider;
     use caelumora_security::secret::Vault;
     use caelumora_security::AllowAllPolicy;
     use caelumora_security::SecurityContext;
@@ -346,7 +346,7 @@ mod tests {
     struct Token;
 
     #[async_trait]
-    impl SecretProvider for Token {
+    impl SecretBackend for Token {
         async fn get_secret(&self, key: &str) -> SecretResult<Option<String>> {
             Ok((key == "HERMES_TOKEN").then(|| "secret-token".to_string()))
         }

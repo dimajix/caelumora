@@ -114,7 +114,7 @@ async fn main() -> Result<()> {
     let user_manager = Arc::clone(kernel.user_manager());
     if user_manager.is_empty() {
         tracing::warn!(
-            "No user providers configured (`users` section): nobody can log in. \
+            "No user backends configured (`users` section): nobody can log in. \
             See examples/config.yaml."
         );
     }
@@ -176,12 +176,10 @@ async fn main() -> Result<()> {
 /// shut down and the streams ended (issue 297).
 const CONNECTIONS_CLOSE: Duration = Duration::from_secs(1);
 
-/// Waits for SIGINT or SIGTERM, then shuts down in order (issue 297): the
-/// sessions are stopped, their actors keeping what they are in the middle
-/// of, and the `local` shell's commands ended, within `SHUTDOWN_BOUND` -
-/// meanwhile requests are still answered, but one that reaches a session, a
-/// procedure, refused; then `shutdown` ends every stream, and the server takes
-/// no new request.
+/// Waits for SIGINT or SIGTERM, then shuts down in order (issue 297): the sessions are stopped,
+/// their actors keeping what they are in the middle of, and the `local` shell's processes ended,
+/// within `SHUTDOWN_BOUND` - meanwhile requests are still answered, but one that reaches a session,
+/// a procedure, refused; then `shutdown` ends every stream, and the server takes no new request.
 async fn shutdown_on_signal(procedures: Arc<ProcedureExecutor>, shutdown: CancellationToken) {
     signalled().await;
     tracing::info!("Caelumora is shutting down");
@@ -307,7 +305,7 @@ mod tests {
     use caelumora_kernel::channel::ChannelLoop;
     use caelumora_kernel::component::BuildContext;
     use caelumora_kernel::seed::{self, Seed};
-    use caelumora_kernel::terminal::TerminalProvider;
+    use caelumora_kernel::workspace::storage::WorkspaceStorage;
     use caelumora_model::plugin::{IMAGE, LANGUAGE, MODEL};
     use caelumora_model_ollama::client::OLLAMA_BACKEND;
     use caelumora_security::confidentiality::ConfidentialityRules;
@@ -704,7 +702,7 @@ mod tests {
             .build(&config, &[TypeKey::of::<dyn ToolProvider>()], &context)
             .await
             .expect("the kind is known");
-        let tools = container.get_all::<dyn ToolProvider>(None).unwrap();
+        let tools = container.get_all::<dyn ToolProvider>().unwrap();
         assert_eq!(tools.len(), 1);
         assert!(offered_anywhere(tools[0].facet.as_ref()).await.is_err());
     }
@@ -721,7 +719,7 @@ mod tests {
         let secrets = Arc::new(SecretManager::without_vaults(Arc::new(AllowAllPolicy::new())));
         let services = Services::empty().with(secrets);
         let storages = backends
-            .make_named::<dyn TerminalProvider>(
+            .make_named::<dyn WorkspaceStorage>(
                 "storage of workspaces",
                 &config.workspaces.storage,
                 &services,
@@ -734,7 +732,7 @@ mod tests {
         )]
         .into();
         let refused = backends
-            .make_named::<dyn TerminalProvider>("storage of workspaces", &docker, &services)
+            .make_named::<dyn WorkspaceStorage>("storage of workspaces", &docker, &services)
             .map(|_| ())
             .unwrap_err()
             .to_string();

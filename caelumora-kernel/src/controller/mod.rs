@@ -25,10 +25,9 @@
 //! takes the changes announced about them into those controllers (issue
 //! 121).
 //!
-//! A personality has a controller too, kept the same way, but no writer:
-//! personalities are changed in the store, and the `PersonalityController`
-//! holds the one copy what runs answers from, taken in anew whenever it is
-//! asked for (issue 406).
+//! A personality is kept the same way, though it has no controller, since it has no writer:
+//! personalities are changed in the store, and its `LivePersonality` holds the one copy what runs
+//! answers from, taken in anew whenever it is asked for (issue 406).
 
 mod agent;
 mod channel;
@@ -43,7 +42,7 @@ mod workspace;
 pub use agent::AgentController;
 pub use channel::ChannelController;
 pub use manager::ControllerManager;
-pub use personality::PersonalityController;
+pub use personality::LivePersonality;
 pub use project::ProjectController;
 pub use session::SessionController;
 pub use user::UserController;

@@ -618,8 +618,6 @@ pub enum MessageEvent {
     Partial(Message),
     /// A complete message that is now ready to be routed/processed
     Complete(Message),
-    /// A signal that this agent has finished its current turn
-    EndOfTurn(Vec<Message>),
 }
 
 /// The tool calls among `messages` that ran - their results have a start

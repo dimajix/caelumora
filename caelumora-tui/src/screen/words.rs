@@ -3,13 +3,13 @@
 
 use crate::asking::{Asking, Offered};
 use crate::printed::ErrorKind;
-use caelumora_api::terminal::command_state;
+use caelumora_api::workspace::shell::process_state;
 use caelumora_domain::approval::{ApprovalRequest, ArgumentMatcher, Reach, ToolMatcher};
 use caelumora_domain::content::ContentRef;
 use caelumora_domain::question::{Choice, Question, QuestionRequest};
 use caelumora_domain::text::shortened;
 use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
-use caelumora_domain::workspace::CommandStatus;
+use caelumora_domain::workspace::ProcessStatus;
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -90,21 +90,21 @@ pub(super) fn to_decide(call: &ToolCall) -> String {
 }
 
 /// How the call of `result` ended, in words that follow the tool's name, and whether it failed -
-/// the call, or the command it ran: of a command (`command_state`), where it stands and how much
-/// it printed; else what it answered, shortened to its first line - or that it is not shown -, or
-/// why it did not.
+/// the call, or the process it ran: of a process (`process_state`), where it stands and how much it
+/// printed; else what it answered, shortened to its first line - or that it is not shown -, or why
+/// it did not.
 pub(super) fn outcome(result: &ToolCallResult) -> (String, bool) {
-    if let Some(state) = command_state(result) {
+    if let Some(state) = process_state(result) {
         let stands = match (state.status, state.exit_code) {
-            (CommandStatus::Running, _) => format!("still running as {}", state.id),
-            (CommandStatus::Completed, Some(code)) => format!("exit code {code}"),
-            (CommandStatus::Completed, None) => "completed".to_string(),
-            (CommandStatus::Killed, _) => "killed".to_string(),
-            (CommandStatus::Failed, _) => "failed".to_string(),
+            (ProcessStatus::Running, _) => format!("still running as {}", state.id),
+            (ProcessStatus::Completed, Some(code)) => format!("exit code {code}"),
+            (ProcessStatus::Completed, None) => "completed".to_string(),
+            (ProcessStatus::Killed, _) => "killed".to_string(),
+            (ProcessStatus::Failed, _) => "failed".to_string(),
         };
         let printed = lines_counted(state.output.lines().count());
         let failed =
-            state.status == CommandStatus::Failed || state.exit_code.is_some_and(|code| code != 0);
+            state.status == ProcessStatus::Failed || state.exit_code.is_some_and(|code| code != 0);
         return (format!("{stands}, {printed}"), failed);
     }
     (answered(result), !result.status.is_ok())
@@ -279,29 +279,29 @@ fn one_line(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use caelumora_api::terminal::SHELL_PRESENTATION;
+    use caelumora_api::workspace::shell::SHELL_PRESENTATION;
     use caelumora_domain::tool::testing::make_tool_call;
-    use caelumora_domain::workspace::testing::make_command_state;
-    use caelumora_domain::workspace::CommandState;
+    use caelumora_domain::workspace::testing::make_process_state;
+    use caelumora_domain::workspace::ProcessState;
 
-    /// A command failed where it could not run or ended by another exit code than 0, a call
-    /// where it did not answer.
+    /// A process failed where it could not run or ended by another exit code than 0, a call where
+    /// it did not answer.
     #[test]
-    fn a_call_failed_by_its_command_or_by_how_it_ended() {
+    fn a_call_failed_by_its_process_or_by_how_it_ended() {
         let call = ToolCall { presentation: SHELL_PRESENTATION, ..make_tool_call("run_command") };
         let failed = |status, content: String| {
             let (_, failed) =
                 outcome(&ToolCallResult::of(&call, status, content, Default::default()));
             failed
         };
-        let command = |status, exit_code| {
-            let state = CommandState { exit_code, ..make_command_state(status) };
+        let process = |status, exit_code| {
+            let state = ProcessState { exit_code, ..make_process_state(status) };
             failed(ToolResultStatus::Ok, serde_json::to_string(&state).unwrap())
         };
-        assert!(!command(CommandStatus::Completed, Some(0)));
-        assert!(command(CommandStatus::Completed, Some(2)));
-        assert!(!command(CommandStatus::Running, None));
-        assert!(command(CommandStatus::Failed, None));
+        assert!(!process(ProcessStatus::Completed, Some(0)));
+        assert!(process(ProcessStatus::Completed, Some(2)));
+        assert!(!process(ProcessStatus::Running, None));
+        assert!(process(ProcessStatus::Failed, None));
         assert!(!failed(ToolResultStatus::Ok, "plain".to_string()));
         assert!(failed(ToolResultStatus::Failed, "no shell here".to_string()));
     }

@@ -25,7 +25,7 @@ that a client reads them without the server (issue 323). A response is made ther
 entities and snapshots, by `From` or an `of`. What only the kernel knows - the names of the places a
 message's knowledge was read in, a file of a workspace - the handler puts into the response itself.
 Where the domain's type is itself the wire, written as `serde` writes it, the API answers it as it
-is: a `Message`, a `CommandState`.
+is: a `Message`, a `ProcessState`.
 
 ### The program
 
@@ -125,7 +125,7 @@ list (`AccessEntry`), is a bare UUID.
 | `GET`, `POST …/channels`; `GET`, `DELETE …/channels/{cid}`; `POST …/channels/{cid}/restore` | Channels: list, create, fetch (with its former participants), delete, restore |
 | `PUT …/channels/{cid}/classification`, `…/language`, `…/description`, `…/uses-workspace`, `…/approval-rules` | Change a channel: reclassify it, its language, what it is for, whether it uses the session's workspace, what it restricts of tool calls |
 | `GET …/channels/{cid}/artifacts` | The artifacts with a version published in the channel (the plugin's) |
-| `POST …/channels/{cid}/commands/{command_id}/kill` | End a command of the workspace's shell started in the channel, with what it started |
+| `POST …/channels/{cid}/processes/{process_id}/kill` | End a process of the workspace's shell started in the channel, with what it started |
 | `GET …/history`, `POST …/messages` | A page of the channel's history as items; write a message - its `content`, the `attachments` it carries by their ids, or both -, in the thread `thread` names, the line if none, which draws the writer and whom it mentions by name into it unless its circle is closed (issue 602) |
 | `POST …/attachments?name=&level=&compartments=` | Upload a file for a message the user is about to write (issue 282): the body, with its `Content-Length` (`411 length_required` without), classified by `level` and `compartments` (comma-separated) - the channel's if no level is given -; answers `201` with the reference a message names by its `id` |
 | `GET …/messages/{mid}/attachments/{aid}` | Download an attachment of a message the user sees in the history, or what one of its tool results the user is shown gave or showed its model: a png, jpeg or webp image inline, anything else as a download |
@@ -276,7 +276,7 @@ the plugin's own handlers; to the kernel, a plugin answers in the kernel's types
     itself.
 *   **A storage's failure** is answered alike whatever the storage keeps - the files of a
     workspace, an artifact's versions, the attachments of a message -: each kind carries its
-    storage's error (`TerminalError`, `ContentError`), which answers itself once. Content larger
+    storage's error (`StorageError`, `ContentError`), which answers itself once. Content larger
     than allowed is `413 file_too_large`, content other than the request said it was
     `400 changed`, a storage that failed `503 storage_unavailable`, telling what happened, never
     where. A storage not configured depends on who named it: the client, for a workspace made in

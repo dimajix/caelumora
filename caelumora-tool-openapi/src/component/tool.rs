@@ -366,7 +366,7 @@ mod tests {
     use caelumora_api::component::Params;
     use caelumora_domain::secret::SecretResult;
     use caelumora_domain::tool::ToolParameters;
-    use caelumora_security::secret::{SecretManager, SecretProvider};
+    use caelumora_security::secret::{SecretBackend, SecretManager};
     use caelumora_security::{AllowAllPolicy, SecurityContext};
     use std::time::Duration;
 
@@ -474,7 +474,7 @@ mod tests {
     struct Token;
 
     #[async_trait]
-    impl SecretProvider for Token {
+    impl SecretBackend for Token {
         async fn get_secret(&self, key: &str) -> SecretResult<Option<String>> {
             Ok((key == "TRACKER_TOKEN").then(|| "t0ken".to_string()))
         }

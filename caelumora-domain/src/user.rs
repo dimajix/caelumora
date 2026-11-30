@@ -1,6 +1,6 @@
 //! A user: their record, what they say of themselves, and how far they have read in each channel.
 //!
-//! - A `User` is the record a user provider keeps of them (issue 94): their name, email and roles,
+//! - A `User` is the record a user backend keeps of them (issue 94): their name, email and roles,
 //!   the system's to change.
 //! - A `UserProfile` is what they say of themselves - their introduction, their language, their
 //!   own approval rules -, theirs to change.
@@ -50,8 +50,8 @@ pub struct User {
     /// differ only in case or accents are one.
     pub username: Name,
     pub email: String,
-    /// What the user is (issue 142), by the roles' ids (issue 23): given by
-    /// the user provider, never by the user.
+    /// What the user is (issue 142), by the roles' ids (issue 23): given by the user backend, never
+    /// by the user.
     pub roles: Vec<RoleId>,
     /// Set when it was deleted (issue 164): it stays stored, hidden from
     /// every read but those for what was deleted.
@@ -65,16 +65,15 @@ pub struct User {
     pub purging: bool,
 }
 
-/// A user record belongs to the system, not to the user (issue 94):
-/// everybody may read it - it is the directory that sessions are made
-/// from, and lookups are not gated (issue 25) - but only the system, i.e.
-/// the user providers and the initial setup, creates, changes or deletes
-/// it. Owning it themselves would let users grant themselves `roles`.
-/// Derived rather than stored, so that no record can say otherwise.
+/// A user record belongs to the system, not to the user (issue 94): everybody may read it - it is
+/// the directory that sessions are made from, and lookups are not gated (issue 25) - but only the
+/// system, i.e. the user backends and the initial setup, creates, changes or deletes it. Owning it
+/// themselves would let users grant themselves `roles`. Derived rather than stored, so that no
+/// record can say otherwise.
 static SYSTEM_OWNED: SecurityAttributes = SecurityAttributes::systems();
 
 impl User {
-    /// A new user named `username`, of no roles and without an email: as a provider that knows
+    /// A new user named `username`, of no roles and without an email: as a backend that knows
     /// nothing else of them makes one.
     pub fn new(username: Name) -> Self {
         Self {
@@ -202,8 +201,7 @@ impl Secured for User {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum UserUpdateEvent {
     NameChanged(String),
-    /// The roles the user's provider gives them now (issue 306), as the
-    /// `UserManager` stored them.
+    /// The roles the user's backend gives them now (issue 306), as the `UserManager` stored them.
     RolesChanged(Vec<RoleId>),
 }
 

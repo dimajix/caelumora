@@ -1,6 +1,6 @@
 //! The models the platform offers (issues 520, 525, 551), as a plugin: a service whose backends
-//! other plugins bring - of language models (`LanguageModelProvider`), of image models
-//! (`ImageModelProvider`) and of decision models (`DecisionModelProvider`) -, configured by kind
+//! other plugins bring - of language models (`LanguageModelBackend`), of image models
+//! (`ImageModelBackend`) and of decision models (`DecisionModelBackend`) -, configured by kind
 //! and name in the section `plugins.model`. Such a model is asked through a client the plugin
 //! builds for whoever asks it alone (`ModelManager::language_client_for`, `image_client_for`,
 //! `decision_client_for`), which makes each call in their name as the kernel holds it at that call:
@@ -42,7 +42,7 @@ use std::fmt::Debug;
 /// backend its `type` names, which a plugin registers (`Backends::register`). It knows where and
 /// how its model is served, and decides nothing: in whose name it is asked is the kernel's.
 #[async_trait]
-pub trait LanguageModelProvider: Send + Sync + Debug {
+pub trait LanguageModelBackend: Send + Sync + Debug {
     /// Whether the model is given images (issue 282) - configured, or asked of its server once.
     async fn sees_images(&self) -> bool;
 
@@ -61,7 +61,7 @@ pub trait LanguageModelProvider: Send + Sync + Debug {
 /// the backend its `type` names, as a language model is. It knows where and how its model is
 /// served and which requests it takes, and decides nothing.
 #[async_trait]
-pub trait ImageModelProvider: Send + Sync + Debug {
+pub trait ImageModelBackend: Send + Sync + Debug {
     /// What the model is for, as a tool that offers it describes it to an agent.
     fn description(&self) -> &str;
 
@@ -78,7 +78,7 @@ pub trait ImageModelProvider: Send + Sync + Debug {
 /// by the backend its `type` names, as a language model is. It knows where and how its model is
 /// served and what that server is cleared for, and decides nothing.
 #[async_trait]
-pub trait DecisionModelProvider: Send + Sync + Debug {
+pub trait DecisionModelBackend: Send + Sync + Debug {
     /// What its server is cleared for: where what it is sent goes.
     fn destination(&self) -> &Classification;
 

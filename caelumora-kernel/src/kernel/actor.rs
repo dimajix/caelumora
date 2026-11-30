@@ -4,7 +4,7 @@
 #[cfg(any(test, feature = "test-support"))]
 use super::ActingKind;
 use super::{Acting, ChannelRuntime, Kernel};
-use crate::actor::ActorManager;
+use crate::actor::OutboxManager;
 use crate::attachment::AttachmentManager;
 use crate::channel::ChannelLoop;
 use crate::command::CommandExecutor;
@@ -77,8 +77,8 @@ impl ParticipantRuntime {
     }
 
     /// Where the actor's outbox is kept across its runs (issue 386).
-    pub(crate) fn actor_manager(&self) -> &Arc<ActorManager> {
-        self.runtime.kernel.actor_manager()
+    pub(crate) fn outbox_manager(&self) -> &Arc<OutboxManager> {
+        self.runtime.kernel.outbox_manager()
     }
 
     /// The owner of attachments (issue 282): what a user's message names of what they uploaded,

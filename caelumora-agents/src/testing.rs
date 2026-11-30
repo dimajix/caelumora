@@ -437,13 +437,11 @@ pub fn about_agent_commands(asked: &Checks) -> Vec<String> {
     asked.lines().into_iter().filter(|line| line.contains("AgentCommand")).collect()
 }
 
-/// That `asked` asked for an agent's call on the workspace: all of it in
-/// one context (issue 255) - the call and the workspace with alice's
-/// rights, its owner's, asked by bob - and the workspace through the
-/// channel as the agent reads every other place, with its owner's
-/// clearance (issue 142): its terminal reached through the session, its
-/// access list asked (`GetWorkspace`, issue 23), its flow both ways, before
-/// anything is sent to the storage.
+/// That `asked` asked for an agent's call on the workspace: all of it in one context (issue 255) -
+/// the call and the workspace with alice's rights, its owner's, asked by bob - and the workspace
+/// through the channel as the agent reads every other place, with its owner's clearance (issue
+/// 142): its files reached through the session, its access list asked (`GetWorkspace`, issue 23),
+/// its flow both ways, before anything is sent to the storage.
 pub fn asked_as_a_call_on_the_workspace(asked: &Checks) {
     let asked = asked.lines();
     let calling: Vec<&String> = asked.iter().filter(|line| line.contains("CallTool")).collect();
@@ -461,7 +459,7 @@ pub fn asked_as_a_call_on_the_workspace(asked: &Checks) {
     );
     assert!(
         agents.contains(&&"alice as helper, asked by bob: GetSession(alice's) yes".to_string()),
-        "its terminal through the session: {asked:?}"
+        "its files through the session: {asked:?}"
     );
     let listed: Vec<&String> =
         agents.iter().copied().filter(|line| line.contains("Workspace")).collect();
@@ -472,7 +470,7 @@ pub fn asked_as_a_call_on_the_workspace(asked: &Checks) {
     );
     assert!(
         agents.iter().filter(|line| line.contains("Publish")).count() >= 4,
-        "the flow both ways, for the workspace and its terminal: {asked:?}"
+        "the flow both ways, for the workspace and its files: {asked:?}"
     );
 }
 

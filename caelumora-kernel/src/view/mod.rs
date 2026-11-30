@@ -47,7 +47,7 @@ pub use project::ProjectView;
 pub use session::SessionView;
 pub use workspace::WorkspaceView;
 
-use crate::actor::ActorManager;
+use crate::actor::OutboxManager;
 use crate::attachment::AttachmentManager;
 use crate::channel::Participation;
 use crate::component::ComponentRegistry;
@@ -166,7 +166,7 @@ pub struct Views {
     /// Who may be taken in, asked of the candidates of a session (issue 356).
     participation: Arc<Participation>,
     /// Where a user follows a channel through, running or not (issue 386).
-    actors: Arc<ActorManager>,
+    outboxes: Arc<OutboxManager>,
     /// Where the attachments of messages are read (issue 282).
     attachments: Arc<AttachmentManager>,
     running: Arc<dyn RunningSessions>,
@@ -187,7 +187,7 @@ impl Views {
             workspaces: Arc::clone(kernel.workspace_manager()),
             controllers: Arc::clone(kernel.controller_manager()),
             participation: Arc::clone(kernel.participation()),
-            actors: Arc::clone(kernel.actor_manager()),
+            outboxes: Arc::clone(kernel.outbox_manager()),
             attachments: Arc::clone(kernel.attachment_manager()),
             running,
             viewer,
@@ -264,10 +264,10 @@ impl Views {
         &self.workspaces
     }
 
-    /// The controllers of this instance: a session's workspace among them.
-    /// Where what of an actor outlives its run is kept (issue 386).
-    pub(crate) fn actor_manager(&self) -> &Arc<ActorManager> {
-        &self.actors
+    /// The controllers of this instance: a session's workspace among them. Where the actors'
+    /// outboxes, which outlive their runs, are kept (issue 386).
+    pub(crate) fn outbox_manager(&self) -> &Arc<OutboxManager> {
+        &self.outboxes
     }
 
     pub(crate) fn controller_manager(&self) -> &Arc<ControllerManager> {

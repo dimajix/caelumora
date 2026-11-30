@@ -6,7 +6,7 @@
 pub(crate) use fixtures::*;
 
 use crate::confidentiality::ConfidentialityRules;
-use crate::secret::SecretProvider;
+use crate::secret::SecretBackend;
 use crate::{AccessPolicy, AllowAllPolicy, Policies};
 use async_trait::async_trait;
 use caelumora_domain::secret::SecretResult;
@@ -32,7 +32,7 @@ impl Policies {
 pub(crate) struct NoSecrets;
 
 #[async_trait]
-impl SecretProvider for NoSecrets {
+impl SecretBackend for NoSecrets {
     async fn get_secret(&self, _key: &str) -> SecretResult<Option<String>> {
         Ok(None)
     }

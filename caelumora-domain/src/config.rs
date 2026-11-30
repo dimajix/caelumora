@@ -104,7 +104,7 @@ impl Default for SecretsConfig {
     }
 }
 
-/// One vault of secrets (issue 310): its backend (`dyn SecretProvider`), written beside what the
+/// One vault of secrets (issue 310): its backend (`dyn SecretBackend`), written beside what the
 /// core reads of it, which the backend knows nothing of.
 #[derive(Debug, Deserialize, Clone, PartialEq)]
 pub struct VaultConfig {
@@ -144,14 +144,13 @@ pub enum SecurityConfig {
     AllowAll,
 }
 
-/// The chain of user providers, each a backend (`dyn UserProvider`).
-/// Without a `users` section the chain is empty and nobody can
-/// authenticate: there is no default provider, because the only one that
-/// needs no setup accepts everybody.
+/// The chain of user backends (`dyn UserBackend`). Without a `users` section the chain is empty and
+/// nobody can authenticate: there is no default backend, because the only one that needs no setup
+/// accepts everybody.
 #[derive(Debug, Deserialize, Default, Clone)]
 #[serde(default, deny_unknown_fields)]
 pub struct UsersConfig {
-    pub providers: Vec<BackendConfig>,
+    pub backends: Vec<BackendConfig>,
 }
 
 /// How the REST server keeps a browser logged in: a signed JWT in an
@@ -289,10 +288,9 @@ pub struct AppConfig {
     pub libraries: BTreeMap<String, Value>,
 }
 
-/// The storages workspaces are made in (issue 253), each by the name a
-/// workspace refers to it with and a backend (`dyn TerminalProvider`), the
-/// provider that makes and reaches the place of each (issue 251, part A) -
-/// how large a file a person may put into one is each storage's parameter
+/// The storages workspaces are made in (issue 253), each by the name a workspace refers to it with
+/// and a backend (`dyn WorkspaceStorage`), which makes and reaches the place of each (issue 251,
+/// part A) - how large a file a person may put into one is each storage's parameter
 /// (`max_file_bytes`, issue 516).
 #[derive(Debug, Deserialize, Clone, Default)]
 #[serde(default, deny_unknown_fields)]
@@ -569,7 +567,7 @@ persistence:
                 config.auth.jwt_secret,
                 SecretRef::new("local/CAELUMORA_JWT_SECRET").unwrap()
             );
-            assert!(config.users.providers.is_empty(), "no user provider unless configured");
+            assert!(config.users.backends.is_empty(), "no user backend unless configured");
         }
     }
 
@@ -681,11 +679,11 @@ secrets:
     fn test_load_config_users() {
         let yaml = r#"
 users:
-  providers:
+  backends:
     - type: accept_any
 "#;
         let config = AppConfig::from_yaml(yaml).unwrap();
-        assert_eq!(config.users.providers, [BackendConfig::new("accept_any", Value::Null)]);
+        assert_eq!(config.users.backends, [BackendConfig::new("accept_any", Value::Null)]);
     }
 
     #[test]

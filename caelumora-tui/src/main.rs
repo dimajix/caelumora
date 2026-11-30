@@ -40,7 +40,7 @@ use caelumora_kernel::plugin::Plugin;
 use caelumora_kernel::procedure::follower::SessionFollower;
 use caelumora_kernel::procedure::session;
 use caelumora_kernel::session::SessionLoop;
-use caelumora_kernel::user_provider::Credential;
+use caelumora_kernel::user::Credential;
 use caelumora_kernel::view::{Viewer, Views};
 use caelumora_logging::{init, LogTarget};
 use caelumora_memory::library::MemoryLibrary;
@@ -95,7 +95,7 @@ struct Args {
     #[arg(short, long, default_value = "default")]
     template: String,
 
-    /// Whom the terminal acts for, by name: the user the configured user providers know under it,
+    /// Whom the terminal acts for, by name: the user the configured user backends know under it,
     /// with their roles - without a password, as the terminal runs in the kernel's own process
     /// (`Credential::Trusted`). The user of the system unless named.
     #[arg(short, long)]
@@ -249,12 +249,12 @@ async fn kernel_of(config: &AppConfig, log: LogTarget) -> Result<Arc<Kernel>> {
 
 /// The sessions the terminal reaches in `kernel`, built from `config`, for the user named `user`,
 /// in the directory `here`, started from `template` where none is named - and that user's
-/// controller. The user is the one the providers know by that name, recorded with their roles as
+/// controller. The user is the one the backends know by that name, recorded with their roles as
 /// a login records them (issue 306); the sessions are read in their context, their controller's
 /// (issue 304), and lie in the project and workspace of `here`, if the program works there.
 ///
 /// # Errors
-/// If no user providers are configured, the user cannot be authenticated, or their controller,
+/// If no user backends are configured, the user cannot be authenticated, or their controller,
 /// project or workspace cannot be had.
 async fn sessions_for(
     kernel: &Arc<Kernel>,
@@ -265,7 +265,7 @@ async fn sessions_for(
 ) -> Result<(Arc<UserController>, Sessions)> {
     let users = kernel.user_manager();
     if users.is_empty() {
-        anyhow::bail!("No user providers are configured (`users` section), so the terminal can act for nobody. See examples/config.yaml.");
+        anyhow::bail!("No user backends are configured (`users` section), so the terminal can act for nobody. See examples/config.yaml.");
     }
     let owner = users
         .authenticate(user, &Credential::Trusted)

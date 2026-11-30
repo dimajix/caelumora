@@ -87,7 +87,7 @@ through the subscription's `Following`, which can be kept apart from its receive
 session, an agent or a user goes to its topic; one about a channel - and so about its participants -
 to the session's it lies in, which the bus reads from the event's address. Other kinds have no topic
 of their own. The kernel's own subscribers - the controllers, a running session, the
-`CommandReaper`, the session follower - subscribe as the system (`subscribe_all`,
+`ProcessReaper`, the session follower - subscribe as the system (`subscribe_all`,
 `subscribe_session`, …), which the bus does not ask about: they receive everything on their topics.
 
 All subscriptions are served by one dispatcher task, in the order the events were published, so that
@@ -117,7 +117,7 @@ what it keeps (issue 502) - a loss between instances will be the rule, not the e
     [CHANNELS.md](CHANNELS.md)); its own document it does not read again, since a session runs in
     one instance and its controller is the one writer of it there, which holds every change of it
     live already;
-*   the `CommandReaper` checks the commands, as at any event that may concern them;
+*   the `ProcessReaper` checks the processes, as at any event that may concern them;
 *   a stream sends its client a fresh snapshot (see [REST-SERVER.md](REST-SERVER.md#streams));
 *   the terminal follows every channel of its session its user takes part in that it does not
     follow yet, and no more those it follows that they no longer take part in (`Channels`,

@@ -4,7 +4,7 @@
 
 use super::run::RunningActor;
 use super::ResolvedParticipant;
-use super::{ActorChange, ChannelActor, ChannelError, ChannelLoop};
+use super::{ChannelActor, ChannelError, ChannelLoop, ChannelLoopChange};
 use crate::actor::delegate::DelegateActor;
 use anyhow::{anyhow, Result};
 use caelumora_domain::actor::{ActorEvent, ActorId};
@@ -95,7 +95,7 @@ impl ChannelLoop {
             briefs,
             word: Word::NotDue,
         };
-        let delegating = ActorChange::Delegate(thread, delegation, context.clone());
+        let delegating = ChannelLoopChange::Delegate(thread, delegation, context.clone());
         if !self.request(delegating).carried_out().await {
             return Err(self.not_taken(thread).await.into());
         }

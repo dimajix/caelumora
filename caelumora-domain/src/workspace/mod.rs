@@ -5,12 +5,12 @@
 //! workspace names - configured, not stored - and its files are no part of
 //! the document: the place is the record.
 //!
-//! Where a command of a workspace's shell stands, and what it printed, is `command`'s; here the
+//! Where a process of a workspace's shell stands, and what it printed, is `process`'s; here the
 //! workspace itself.
 
-mod command;
+mod process;
 
-pub use command::{CommandState, CommandStatus};
+pub use process::{ProcessState, ProcessStatus};
 
 use crate::actor::ActorId;
 use crate::confidentiality::Classification;
@@ -250,15 +250,15 @@ pub enum WorkspaceChoice {
     New { storage: String, classification: Classification },
 }
 
-/// Commands of a workspace's shell for the tests of this crate and of others.
+/// Processes of a workspace's shell for the tests of this crate and of others.
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing {
-    use super::{CommandState, CommandStatus};
+    use super::{ProcessState, ProcessStatus};
 
-    /// The command `c1`, standing as `status` without an exit code, having printed two lines, none
+    /// The process `c1`, standing as `status` without an exit code, having printed two lines, none
     /// dropped.
-    pub fn make_command_state(status: CommandStatus) -> CommandState {
-        CommandState {
+    pub fn make_process_state(status: ProcessStatus) -> ProcessState {
+        ProcessState {
             id: "c1".to_string(),
             status,
             exit_code: None,

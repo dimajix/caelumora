@@ -1,6 +1,6 @@
 //! Where a backend that keeps its data in files on the host keeps what lies in a scope
-//! (`StorePlaces`, issue 577): what the kernel tells an agent's work of where its session and its
-//! channel are kept, for it to read there.
+//! (`StoreDirectories`, issue 577): what the kernel tells an agent's work of where its session and
+//! its channel are kept, for it to read there.
 
 use async_trait::async_trait;
 use caelumora_domain::scope::Scope;
@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 /// Where a backend keeps its data in the file system of the host (issue 577).
 #[async_trait]
-pub trait StorePlaces: Debug + Send + Sync {
+pub trait StoreDirectories: Debug + Send + Sync {
     /// The directory it keeps its data below.
     fn data_dir(&self) -> &Path;
 

@@ -8,7 +8,8 @@ use super::{changing_alike, knowing, known, last_known, path};
 use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::terminal::{TerminalError, WorkspacePath};
+use caelumora_api::workspace::files::WorkspacePath;
+use caelumora_api::workspace::StorageError;
 use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
@@ -76,11 +77,11 @@ impl Tool for MoveFileTool {
         _answers: Option<&Answers>,
         turn: &mut Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let (workspace, terminal) = changing(turn).await?;
+        let (workspace, files) = changing(turn).await?;
         let Move { from, to } = arguments(params)?;
         let (from, to) = (path(&from)?, path(&to)?);
-        terminal.move_entry(&from, &to).await.map_err(|e| match e {
-            TerminalError::InvalidPath(_) if from.is_root() || to.is_root() => {
+        files.move_entry(&from, &to).await.map_err(|e| match e {
+            StorageError::InvalidPath(_) if from.is_root() || to.is_root() => {
                 ToolError::InvalidParameter(
                     "the workspace itself cannot be moved, nor moved over".to_string(),
                 )

@@ -37,7 +37,7 @@ use caelumora_domain::value::secret_ref::SecretRef;
 use caelumora_domain::work::Work;
 use caelumora_kernel::backend::Backends;
 use caelumora_kernel::kernel::KernelBuilder;
-use caelumora_kernel::secret::env::EnvSecretProvider;
+use caelumora_kernel::secret::env::EnvSecretBackend;
 use caelumora_security::secret::SecretManager;
 use caelumora_security::{Admission, AllowAllPolicy, OwnershipPolicy, Policies, SecurityContext};
 use caelumora_store::documents::Document;
@@ -55,7 +55,7 @@ const URL_SECRET: &str = "CAELUMORA_TEST_POSTGRES_URL";
 
 /// The secrets of the tests: the environment, as the vault `test`.
 fn secrets() -> Arc<SecretManager> {
-    let env = Arc::new(EnvSecretProvider::new());
+    let env = Arc::new(EnvSecretBackend::new());
     Arc::new(SecretManager::of_test_vault(env, Arc::new(AllowAllPolicy::new())))
 }
 

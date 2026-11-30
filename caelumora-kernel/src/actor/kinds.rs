@@ -6,7 +6,7 @@
 //! the kernel's own.
 
 use crate::channel::ChannelError;
-use crate::controller::{AgentController, PersonalityController};
+use crate::controller::{AgentController, LivePersonality};
 use crate::kernel::{AgentRuntime, ParticipantRuntime};
 use crate::registration::{Origin, Registrations};
 use anyhow::{anyhow, Result};
@@ -81,7 +81,7 @@ impl AgentKinds {
     pub(crate) async fn build(
         &self,
         agent: Arc<AgentController>,
-        personality: Arc<PersonalityController>,
+        personality: Arc<LivePersonality>,
         runtime: ParticipantRuntime,
     ) -> Result<Box<dyn Actor>> {
         let Some(registration) = self.kinds.get(&personality.load().kind) else {
@@ -173,7 +173,7 @@ mod tests {
         let participant = channel.new_participant_runtime(ActorId::Agent(agent.id));
         let agent =
             Arc::new(AgentController::new(agent, None, Arc::new(()), kernel.entity_stores()));
-        kinds.build(agent, Arc::new(PersonalityController::new(personality)), participant).await
+        kinds.build(agent, Arc::new(LivePersonality::new(personality)), participant).await
     }
 
     /// An actor that carries out `/help` itself.
@@ -214,7 +214,7 @@ mod tests {
 
         fn stop(&self) {}
 
-        fn leave(&self) {}
+        fn end(&self) {}
     }
 
     /// An agent of a kind the program runs none of cannot take part: its

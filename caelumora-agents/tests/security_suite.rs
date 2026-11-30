@@ -2676,7 +2676,7 @@ async fn said_with_attachment(
     name: &str,
     bytes: &'static [u8],
 ) -> Message {
-    use caelumora_api::terminal::ByteStream;
+    use caelumora_api::content::ByteStream;
     use caelumora_domain::history::HistoryEntry;
     let hers = World::as_user(world.alice);
     let content: ByteStream = Box::pin(stream::iter([Ok(bytes.to_vec().into())]));
@@ -4214,7 +4214,7 @@ async fn a_workspace_of_a_session_s_scope_is_made_with_it_and_goes_with_it() {
         "its members' to work on (issue 23)"
     );
     assert!(
-        workspace(&world, mine).await.terminal(&alice).await.is_ok(),
+        workspace(&world, mine).await.files(&alice).await.is_ok(),
         "used directly, wherever who may use it acts (issue 23)"
     );
     let refused = second.update_workspace(&alice, Some(mine), None).await.unwrap_err();

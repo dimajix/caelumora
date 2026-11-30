@@ -1,7 +1,6 @@
-//! Names that things are looked up by (issue 177): `Name`, and `ScopedName`
-//! for what is found by name within its scope - and a session's, which it
-//! could be looked up by (issue 248). A user's name, though a user provider
-//! such as a directory decides it, is one, too (issue 250): it is an
+//! Names that things are looked up by (issue 177): `Name`, and `ScopedName` for what is found by
+//! name within its scope - and a session's, which it could be looked up by (issue 248). A user's
+//! name, though a user backend such as a directory decides it, is one, too (issue 250): it is an
 //! identity, and two that differ only as names do not are one.
 
 use super::text::{Text, TextRule};

@@ -1,8 +1,7 @@
-//! A stand-in for Open Terminal 0.14.0, for the tests: the routes the
-//! provider uses, answered as the instance answers them - read from its
-//! sources - over a temporary directory that it has at `/workspaces`.
-//! Commands run for real, under `sh -c`, their output given as a
-//! pseudo-terminal gives it (`\r\n`), one piece per read.
+//! A stand-in for Open Terminal 0.14.0, for the tests: the routes the storages use, answered as the
+//! instance answers them - read from its sources - over a temporary directory that it has at
+//! `/workspaces`. Commands run for real, under `sh -c`, their output given as a pseudo-terminal
+//! gives it (`\r\n`), one piece per read.
 
 use axum::extract::{Multipart, Path as RoutePath, Query, State};
 use axum::http::{HeaderMap, StatusCode};

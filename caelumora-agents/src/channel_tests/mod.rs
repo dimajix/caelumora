@@ -251,7 +251,6 @@ pub(super) fn agent_kernel(
             id: "model".to_string(),
             kind: "test_model".to_string(),
             params: Value::Null,
-            tags: Vec::new(),
             fail_policy: Default::default(),
         }],
     };

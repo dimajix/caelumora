@@ -1,13 +1,13 @@
-//! The `store_places` component (issue 577): tells the agent where the program keeps its data on
-//! its host - everything, its session's and its channel's -, so that an agent asked how something
-//! was kept can look there with a terminal that reaches it.
+//! The `store_directories` component (issue 577): tells the agent where the program keeps its data
+//! on its host - everything, its session's and its channel's -, so that an agent asked how
+//! something was kept can look there with a shell that reaches it.
 //!
-//! What it tells it reads from the kernel's `StorePlacesReader`, bound where the backend of the
-//! stores tells where it keeps what lies in a scope - the home store does -; elsewhere the part is
-//! empty. Below the data directory lies every
-//! session, user and channel of the program, so the part comes only where a personality wires the
-//! kind, and says so. It never changes: in the system prompt by default (parameter `position`). It
-//! names the channel's directory, and is classified as the channel.
+//! What it tells it reads from the kernel's `StoreDirectoriesReader`, bound where the backend of
+//! the stores tells where it keeps what lies in a scope - the home store does -; elsewhere the part
+//! is empty. Below the data directory lies every session, user and channel of the program, so the
+//! part comes only where a personality wires the kind, and says so. It never changes: in the system
+//! prompt by default (parameter `position`). It names the channel's directory, and is classified as
+//! the channel.
 
 use crate::prompt::{
     texts_of, writing_for_the_model, ContextError, PositionParams, Prompt, PromptPosition,
@@ -16,24 +16,24 @@ use crate::prompt::{
 use crate::situation::Situation;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::directories::StoreDirectoriesReader;
 use caelumora_api::error::RegisteredTwice;
-use caelumora_api::places::StorePlacesReader;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use std::sync::Arc;
 
-pub const STORE_PLACES_KIND: &str = "store_places";
+pub const STORE_DIRECTORIES_KIND: &str = "store_directories";
 
 /// Its text in the prompt catalogue.
-const TEXT: &str = "agents.store_places";
+const TEXT: &str = "agents.store_directories";
 
 #[derive(Debug)]
-pub struct StorePlacesComponent {
+pub struct StoreDirectoriesComponent {
     position: PromptPosition,
     prompts: PromptTexts,
 }
 
-impl StorePlacesComponent {
+impl StoreDirectoriesComponent {
     /// Where the program keeps its data, at `position`.
     pub(crate) fn new(position: PromptPosition, prompts: PromptTexts) -> Self {
         Self { position, prompts }
@@ -41,28 +41,31 @@ impl StorePlacesComponent {
 }
 
 #[async_trait]
-impl PromptProvider for StorePlacesComponent {
+impl PromptProvider for StoreDirectoriesComponent {
     fn position(&self) -> PromptPosition {
         self.position
     }
 
     async fn get_prompt(&self, situation: &Situation<'_>) -> Result<Prompt, ContextError> {
-        let Some(places) = situation.reader::<dyn StorePlacesReader>().await else {
+        let Some(directories) = situation.reader::<dyn StoreDirectoriesReader>().await else {
             return Ok(Prompt::classified(String::new(), Classification::PUBLIC));
         };
         // It names the channel's directory: classified as the channel.
-        Ok(render(&self.prompts, places.as_ref())?.into())
+        Ok(render(&self.prompts, directories.as_ref())?.into())
     }
 }
 
-/// The part of `prompts` telling where `places` lie.
-fn render(prompts: &PromptTexts, places: &dyn StorePlacesReader) -> Result<String, PromptError> {
+/// The part of `prompts` telling where `directories` lie.
+fn render(
+    prompts: &PromptTexts,
+    directories: &dyn StoreDirectoriesReader,
+) -> Result<String, PromptError> {
     prompts.render(
         TEXT,
         context! {
-            data_dir => places.data_dir().display().to_string(),
-            session_dir => places.session_dir().display().to_string(),
-            channel_dir => places.channel_dir().display().to_string(),
+            data_dir => directories.data_dir().display().to_string(),
+            session_dir => directories.session_dir().display().to_string(),
+            channel_dir => directories.channel_dir().display().to_string(),
         },
     )
 }
@@ -70,15 +73,15 @@ fn render(prompts: &PromptTexts, places: &dyn StorePlacesReader) -> Result<Strin
 pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
     registry.register_async(
         writing_for_the_model(
-            ComponentKind::new(STORE_PLACES_KIND)
+            ComponentKind::new(STORE_DIRECTORIES_KIND)
                 .params::<PositionParams>()
                 .provides::<dyn PromptProvider>()
-                .reads::<dyn StorePlacesReader>(),
+                .reads::<dyn StoreDirectoriesReader>(),
         ),
         |descriptor, context| async move {
             let prompts = texts_of(&context).await?;
             let position = PositionParams::position_of(&descriptor.params, PromptPosition::Start)?;
-            let provider = StorePlacesComponent::new(position, prompts);
+            let provider = StoreDirectoriesComponent::new(position, prompts);
             let mut facets = ComponentFacets::empty();
             facets.insert::<dyn PromptProvider>(Arc::new(provider));
             Ok(facets)
@@ -114,7 +117,7 @@ mod tests {
         let jonathan = world.agent("Jonathan", world.alice, &personality).await;
         let session = world.shared_session(&[jonathan], &[]).await;
         let channel = session.channels()[0].id();
-        let provider = StorePlacesComponent::new(PromptPosition::Start, testing::prompts());
+        let provider = StoreDirectoriesComponent::new(PromptPosition::Start, testing::prompts());
 
         let mut state = AgentChannelState::default();
         let turn = testing::turn(&session, jonathan, world.alice, &mut state);
@@ -135,7 +138,7 @@ mod tests {
     /// channel it would be told of: the part is empty.
     #[tokio::test]
     async fn nothing_is_told_where_the_work_reads_no_channel() {
-        let provider = StorePlacesComponent::new(PromptPosition::Start, testing::prompts());
+        let provider = StoreDirectoriesComponent::new(PromptPosition::Start, testing::prompts());
         let mut state = AgentChannelState::default();
         let turn = Turn::begun(AgentId::new(), &mut state);
         let prompt = provider.get_prompt(&turn.situation()).await.unwrap();
@@ -152,8 +155,8 @@ mod tests {
         assert_eq!(prompt.text, "", "an agent that takes no part in the channel");
     }
 
-    /// Where the backend of the stores tells no places - the stores in memory -, the part is empty,
-    /// in a channel the work reads.
+    /// Where the backend of the stores tells no directories - the stores in memory -, the part is
+    /// empty, in a channel the work reads.
     #[tokio::test]
     async fn nothing_is_told_where_the_stores_tell_no_places() {
         let kernel = TestKernel { libraries: vec![&AgentsLibrary], ..Default::default() }.build();
@@ -174,7 +177,7 @@ mod tests {
         let as_owner = SecurityContext::new(owned_by, Default::default(), Default::default());
         let session_loop = kernel.create_session(&as_owner, session, vec![channel]).await.unwrap();
 
-        let provider = StorePlacesComponent::new(PromptPosition::Start, testing::prompts());
+        let provider = StoreDirectoriesComponent::new(PromptPosition::Start, testing::prompts());
         let mut state = AgentChannelState::default();
         let turn = testing::turn(&session_loop, agent.id, owner.id, &mut state);
         assert!(turn.situation().channel().await.unwrap().is_some(), "it reads its channel");

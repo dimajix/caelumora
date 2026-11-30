@@ -112,7 +112,7 @@ impl Actor for Forger {
         ActorState::Idle
     }
     fn stop(&self) {}
-    fn leave(&self) {}
+    fn end(&self) {}
 }
 
 /// Decides by a rule over the action alone, to refuse one thing and

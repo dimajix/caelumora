@@ -53,18 +53,18 @@ tools:
       turns and are shared with the others who use it. Every command starts in the workspace's top
       directory: a `cd` does not carry over to the next. Waits up to {{ most }} seconds for it to end,
       and returns what it printed - standard output and error in the order they came - and its exit
-      code. A command still running then is returned with its id: follow it with {{ command_output }},
-      end it with {{ kill_command }}.
+      code. One still running then is returned as a process with its id: follow it with
+      {{ command_output }}, end it with {{ kill_command }}.
     run_command.command: The command line, as bash reads it
     run_command.wait_secs: How long to wait for it to end, at most {{ most }} seconds; {{ most }} unless given
     command_output: >-
-      New output of a command {{ run_command }} returned as still running, from the next_offset of its
+      New output of a process {{ run_command }} returned as still running, from the next_offset of its
       last result, waiting for it to end as {{ run_command }} does.
-    command_output.id: The id of the command
+    command_output.id: The id of the process
     command_output.offset: The next_offset of the last result about it; 0 for all it printed
     command_output.wait_secs: How long to wait for it to end, at most {{ most }} seconds
-    kill_command: End a command that is still running, with everything it started.
-    kill_command.id: The id of the command
+    kill_command: End a process that is still running, with everything it started.
+    kill_command.id: The id of the process
     list_files: >-
       List a directory of the session's workspace: each entry's name, whether it is a directory, its
       size and when it was changed.
@@ -115,7 +115,7 @@ tools:
     publish_file.name: The name to offer it under; its file name unless given
     publish_file.description: What it is, in a sentence, for whoever downloads it
 
-# What a result says of how to go on, as its `next`: a command still
+# What a result says of how to go on, as its `next`: a process still
 # running, to be followed with `command_output` or ended with
 # `kill_command`. A file read in part says it as every text does
 # (`agents.results.read_on`).

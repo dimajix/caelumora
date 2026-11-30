@@ -37,11 +37,12 @@ where
     Box::new(move |runtime| Box::pin(build(runtime)))
 }
 
-/// A participant of a channel as the channel runs it. The kernel's own are the user's and the
-/// approver's; an agent's is built by its kind (`AgentKinds`, issue 370). Public, so that a kind of
-/// agent can be built in a crate of its own; its control methods - `run`, `wakeup`, `cancel`,
-/// `interrupt_tool_call`, `retry_turn`, `stop` - check nothing and are called by the channel alone,
-/// as the consequence of an act that was checked (SECURITY.md).
+/// An actor of a channel as the channel runs it: a participant's, or one of the channel's internal
+/// actors, which are no participants (see CHANNELS.md). The kernel's own are the user's, the
+/// approver's and a thread's delegate; an agent's is built by its kind (`AgentKinds`, issue 370).
+/// Public, so that a kind of agent can be built in a crate of its own; its control methods - `run`,
+/// `wakeup`, `cancel`, `interrupt_tool_call`, `retry_turn`, `stop` - check nothing and are called
+/// by the channel alone, as the consequence of an act that was checked (SECURITY.md).
 #[async_trait]
 pub trait Actor: Any + Debug + Send + Sync {
     fn id(&self) -> ActorId;
@@ -169,7 +170,7 @@ pub trait Actor: Any + Debug + Send + Sync {
     /// (issue 262). Otherwise as `stop`: the consequence of a checked act,
     /// synchronous, its task ended by itself or aborted after the grace,
     /// and no default.
-    fn leave(&self);
+    fn end(&self);
 }
 
 /// The context an actor speaks in when it answers: that of the request, continued in its name - for

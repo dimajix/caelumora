@@ -1,5 +1,5 @@
 //! The secrets of a process (issues 310, 516): its named vaults (`Vault`), each a source of secrets
-//! (`SecretProvider`) with what the configuration gives it, and the `SecretManager` that asks the
+//! (`SecretBackend`) with what the configuration gives it, and the `SecretManager` that asks the
 //! policy whether a vault may be used (`USE`) before it is read, in the name it is asked in. What
 //! is read, what names it and how reading fails are the domain's (`caelumora_domain::secret`).
 
@@ -18,9 +18,9 @@ use std::sync::Arc;
 /// A single source of secrets, the backend of a `Vault`.
 ///
 /// `Ok(None)` means the key is not there, and the vault's fallback is asked; `Err` means this
-/// provider itself malfunctioned (e.g. a corrupt secrets file), which fails the lookup.
+/// backend itself malfunctioned (e.g. a corrupt secrets file), which fails the lookup.
 #[async_trait]
-pub trait SecretProvider: Debug + Sync + Send {
+pub trait SecretBackend: Debug + Sync + Send {
     async fn get_secret(&self, key: &str) -> SecretResult<Option<String>>;
 }
 
@@ -36,7 +36,7 @@ pub const USE: CustomVerb =
 /// and the vault asked for a key it does not have. The backend knows nothing of them.
 #[derive(Debug)]
 pub struct Vault {
-    provider: Arc<dyn SecretProvider>,
+    backend: Arc<dyn SecretBackend>,
     attributes: SecurityAttributes,
     /// `None`: anywhere.
     origins: Option<Vec<Origin>>,
@@ -44,12 +44,12 @@ pub struct Vault {
 }
 
 impl Vault {
-    /// The vault of `provider`, as `config` configures it.
-    pub fn new(provider: Arc<dyn SecretProvider>, config: &VaultConfig) -> Self {
+    /// The vault of `backend`, as `config` configures it.
+    pub fn new(backend: Arc<dyn SecretBackend>, config: &VaultConfig) -> Self {
         let attributes =
             SecurityAttributes { acl: config.acl.clone(), ..SecurityAttributes::systems() };
         let (origins, fallback) = (config.origins.clone(), config.fallback.clone());
-        Self { provider, attributes, origins, fallback }
+        Self { backend, attributes, origins, fallback }
     }
 
     /// Whether `secret` of it may be sent to `sent_to`, the URL of a request - anything that is
@@ -137,7 +137,7 @@ impl SecretManager {
         let mut name = secret.vault();
         loop {
             let vault = self.usable(context, name, secret, sent_to).await?;
-            if let Some(value) = vault.provider.get_secret(secret.key()).await? {
+            if let Some(value) = vault.backend.get_secret(secret.key()).await? {
                 return Ok(value);
             }
             // The fallbacks lead nowhere back (`new`), so the way ends.
@@ -213,14 +213,13 @@ impl SecretManager {
         Self { vaults: BTreeMap::new(), access_policy }
     }
 
-    /// A manager of the one vault `test`, of `provider` and granted to everyone, asking
+    /// A manager of the one vault `test`, of `backend` and granted to everyone, asking
     /// `access_policy` - for a test of what resolves a secret, which names it `test/KEY`.
     pub fn of_test_vault(
-        provider: Arc<dyn SecretProvider>,
+        backend: Arc<dyn SecretBackend>,
         access_policy: Arc<dyn AccessPolicy>,
     ) -> Self {
-        let vaults =
-            BTreeMap::from([Self::test_vault(Self::TEST_VAULT, provider, Self::granted())]);
+        let vaults = BTreeMap::from([Self::test_vault(Self::TEST_VAULT, backend, Self::granted())]);
         Self { vaults, access_policy }
     }
 
@@ -255,15 +254,15 @@ impl SecretManager {
         VaultConfig { acl: vec![everyone], ..Self::withheld() }
     }
 
-    /// The vault `name` of `provider`, configured as `config`.
+    /// The vault `name` of `backend`, configured as `config`.
     #[expect(clippy::expect_used, reason = "test code: the names of the vaults are literals")]
     fn test_vault(
         name: &str,
-        provider: Arc<dyn SecretProvider>,
+        backend: Arc<dyn SecretBackend>,
         config: VaultConfig,
     ) -> (Identifier, Vault) {
         let name = Identifier::new(name).expect("the name of a vault of the tests");
-        (name, Vault::new(provider, &config))
+        (name, Vault::new(backend, &config))
     }
 }
 
@@ -298,22 +297,22 @@ mod tests {
     use std::collections::HashMap;
 
     #[derive(Debug)]
-    struct MapSecretProvider {
+    struct MapSecretBackend {
         entries: HashMap<String, String>,
     }
 
     #[async_trait]
-    impl SecretProvider for MapSecretProvider {
+    impl SecretBackend for MapSecretBackend {
         async fn get_secret(&self, key: &str) -> SecretResult<Option<String>> {
             Ok(self.entries.get(key).cloned())
         }
     }
 
     #[derive(Debug)]
-    struct FailingSecretProvider;
+    struct FailingSecretBackend;
 
     #[async_trait]
-    impl SecretProvider for FailingSecretProvider {
+    impl SecretBackend for FailingSecretBackend {
         async fn get_secret(&self, _key: &str) -> SecretResult<Option<String>> {
             Err(SecretError::Backend("boom".to_string()))
         }
@@ -329,10 +328,10 @@ mod tests {
         }
     }
 
-    /// A provider of `entries`.
-    fn holding(entries: &[(&str, &str)]) -> Arc<dyn SecretProvider> {
+    /// A backend of `entries`.
+    fn holding(entries: &[(&str, &str)]) -> Arc<dyn SecretBackend> {
         let entries = entries.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
-        Arc::new(MapSecretProvider { entries })
+        Arc::new(MapSecretBackend { entries })
     }
 
     /// What configures a vault besides its backend: falling back to `fallback` if given, the
@@ -342,46 +341,46 @@ mod tests {
         VaultConfig { fallback, ..VaultConfig::new(BackendConfig::new("test", Value::Null)) }
     }
 
-    /// The vault `name` of `provider`, configured as `config`.
+    /// The vault `name` of `backend`, configured as `config`.
     fn configured(
         name: &str,
-        provider: Arc<dyn SecretProvider>,
+        backend: Arc<dyn SecretBackend>,
         config: VaultConfig,
     ) -> (Identifier, Vault) {
-        (Identifier::new(name).unwrap(), Vault::new(provider, &config))
+        (Identifier::new(name).unwrap(), Vault::new(backend, &config))
     }
 
-    /// The vault `name` of `provider`, the system's alone, falling back to `fallback` if given.
+    /// The vault `name` of `backend`, the system's alone, falling back to `fallback` if given.
     fn vault(
         name: &str,
-        provider: Arc<dyn SecretProvider>,
+        backend: Arc<dyn SecretBackend>,
         fallback: Option<&str>,
     ) -> (Identifier, Vault) {
-        configured(name, provider, falling_back(fallback))
+        configured(name, backend, falling_back(fallback))
     }
 
-    /// The vault `name` of `provider`, configured to grant its use to `who`, falling back to
+    /// The vault `name` of `backend`, configured to grant its use to `who`, falling back to
     /// `fallback` if given.
     fn granted(
         name: &str,
-        provider: Arc<dyn SecretProvider>,
+        backend: Arc<dyn SecretBackend>,
         who: &[ActorId],
         fallback: Option<&str>,
     ) -> (Identifier, Vault) {
         let acl = who.iter().map(|w| AclEntry { subject: Subject::Actor(*w), grant: Grant::Read });
-        configured(name, provider, VaultConfig { acl: acl.collect(), ..falling_back(fallback) })
+        configured(name, backend, VaultConfig { acl: acl.collect(), ..falling_back(fallback) })
     }
 
-    /// The vault `name` of `provider`, its secrets sent to `origins` alone, falling back to
+    /// The vault `name` of `backend`, its secrets sent to `origins` alone, falling back to
     /// `fallback` if given.
     fn bound(
         name: &str,
-        provider: Arc<dyn SecretProvider>,
+        backend: Arc<dyn SecretBackend>,
         origins: &[&str],
         fallback: Option<&str>,
     ) -> (Identifier, Vault) {
         let origins = origins.iter().map(|o| Origin::new(o).unwrap()).collect();
-        configured(name, provider, VaultConfig { origins: Some(origins), ..falling_back(fallback) })
+        configured(name, backend, VaultConfig { origins: Some(origins), ..falling_back(fallback) })
     }
 
     fn manager(
@@ -431,7 +430,7 @@ mod tests {
     #[tokio::test]
     async fn a_failing_backend_fails_the_lookup_and_its_fallback_is_not_asked() {
         let manager = manager([
-            vault("local", Arc::new(FailingSecretProvider), Some("env")),
+            vault("local", Arc::new(FailingSecretBackend), Some("env")),
             vault("env", holding(&[("KEY", "env's")]), None),
         ])
         .unwrap();
@@ -510,7 +509,7 @@ mod tests {
             vault("local", holding(&[]), Some("api")),
             bound("agents", holding(&[]), &api, Some("env")),
             vault("env", holding(&[("KEY", "env's")]), None),
-            bound("broken", Arc::new(FailingSecretProvider), &api, None),
+            bound("broken", Arc::new(FailingSecretBackend), &api, None),
             bound("own", holding(&[("KEY", "own")]), &[], None),
         ])
         .unwrap();
@@ -556,7 +555,7 @@ mod tests {
         let carol = user();
         let manager = SecretManager::new(
             [
-                granted("broken", Arc::new(FailingSecretProvider), &[carol], None),
+                granted("broken", Arc::new(FailingSecretBackend), &[carol], None),
                 granted("team", holding(&[]), &[carol], Some("ops")),
                 vault("ops", holding(&[("KEY", "ops'")]), None),
             ]

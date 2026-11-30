@@ -278,7 +278,7 @@ async fn stopped(tasks: &[TaskTracker]) -> bool {
 /// A change handed to `run` (`ChannelLoop::request`), with whom `run` answers once it has carried
 /// it out (issue 593).
 struct Request {
-    change: ActorChange,
+    change: ChannelLoopChange,
     carried_out: oneshot::Sender<()>,
 }
 
@@ -301,7 +301,7 @@ impl Answer {
 
 /// A change of what a running channel runs - its actors (issue 46), its threads (issue 557) -,
 /// carried out by `run`, which owns the actors' tasks.
-enum ActorChange {
+enum ChannelLoopChange {
     /// The actor to start - every actor of the channel is started so, as the channel is built and
     /// as a participant joins -, from which position on it is given the history - `None`: what is
     /// said from its start on, a founder's (issue 420), a newcomer's granted no message (issue 568)
@@ -593,8 +593,8 @@ impl ChannelLoop {
         self.runtime.session_loop()
     }
 
-    /// Takes `actor` into the channel and hands it to `run` to start (`ActorChange::Start`, given
-    /// `from` and `joined` as it says): it takes part in `threads` (issues 557, 602), whose
+    /// Takes `actor` into the channel and hands it to `run` to start (`ChannelLoopChange::Start`,
+    /// given `from` and `joined` as it says): it takes part in `threads` (issues 557, 602), whose
     /// moderators route to it, it is among the participants' actors, and it can be mentioned. The
     /// one way an actor enters the channel - when the channel is built and when a participant joins
     /// (issue 91). What `run` answers once it started it (issue 593).
@@ -626,7 +626,7 @@ impl ChannelLoop {
             actors
         });
         self.rebuild_mentions();
-        self.request(ActorChange::Start(adopted, from, joined))
+        self.request(ChannelLoopChange::Start(adopted, from, joined))
     }
 
     /// Whether `run` has started - running, or ended -, having taken the requests (issue 593).
@@ -642,7 +642,7 @@ impl ChannelLoop {
 
     /// Hands `change` to `run`, which carries the changes out one after the other, those handed to
     /// it before it ran first; what it answers once it carried it out.
-    fn request(&self, change: ActorChange) -> Answer {
+    fn request(&self, change: ChannelLoopChange) -> Answer {
         let (carried_out, answer) = oneshot::channel();
         let _ = self.requests_tx.send(Request { change, carried_out });
         Answer(answer)

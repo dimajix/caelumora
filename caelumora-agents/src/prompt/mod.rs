@@ -17,7 +17,7 @@ pub mod channel_participants;
 pub mod current_time;
 pub mod external_context;
 pub mod request_reason;
-pub mod store_places;
+pub mod store_directories;
 pub mod system_prompt;
 pub mod tool_sets;
 pub mod turn_context;
@@ -284,7 +284,7 @@ pub fn register_all(registry: &mut LibraryComponents<'_>) -> Result<(), Register
     current_time::register(registry)?;
     external_context::register(registry)?;
     request_reason::register(registry)?;
-    store_places::register(registry)?;
+    store_directories::register(registry)?;
     system_prompt::register(registry)?;
     tool_sets::register(registry)?;
     turn_context::register(registry)?;
@@ -380,7 +380,7 @@ mod tests {
                 .component_builder()
                 .build(&positioned(kind, params), &[TypeKey::of::<dyn PromptProvider>()], &context)
                 .await?;
-            Ok::<_, ComponentError>(built.get_all::<dyn PromptProvider>(None)?.remove(0).position())
+            Ok::<_, ComponentError>(built.get_all::<dyn PromptProvider>()?.remove(0).position())
         };
         let kinds = [
             (CURRENT_TIME_KIND, BeforeTurnInput),
@@ -460,7 +460,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let calculator = built.get_all::<dyn ToolProvider>(None).unwrap().remove(0);
+        let calculator = built.get_all::<dyn ToolProvider>().unwrap().remove(0);
         assert_eq!(
             calculator.tools()[0].description().description,
             "Computes.",
@@ -484,7 +484,7 @@ mod tests {
         let state = AgentChannelState::default();
         let thread = ThreadId::line(actor_runtime.channel_id());
         let situation = Situation::new(&work, thread, &state, &*actor_runtime);
-        let time = built.get_all::<dyn PromptProvider>(None).unwrap().remove(0);
+        let time = built.get_all::<dyn PromptProvider>().unwrap().remove(0);
         assert!(
             time.get_prompt(&situation).await.unwrap().text.starts_with("[Now]\n"),
             "the prompt part, too"

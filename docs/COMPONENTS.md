@@ -12,7 +12,7 @@ turn is in [AGENT-TURN.md](AGENT-TURN.md).
 *   **`ComponentConfig`** declares the components of a personality, of a session (its commands) or
     of a channel (its moderator), as a list of descriptors. Their order matters: it is the order in
     which they are handed out.
-*   **`ComponentDescriptor`** configures one component: its `id`, `kind`, `params`, `tags` and
+*   **`ComponentDescriptor`** configures one component: its `id`, `kind`, `params` and
     `fail_policy` - `FailOpen`, the default, skips a failing component, `FailClosed` fails the turn.
     Params left out count as `{}`. They are an object, and a parameter is given a value or left out,
     never `null`. A parameter its kind does not take is refused, naming the component and the
@@ -283,7 +283,7 @@ personalities:                   # of the seed
 ```
 
 *   The component is of the default's kind, with the default's params and its own over them. Its
-    id, tags and fail policy are its own.
+    id and fail policy are its own.
 *   The params are merged one level deep: each it gives replaces the default's of its name whole.
     An `endpoint` given takes nothing of the default's along - not its `timeout_secs`, and not an
     `auth`, so that a secret the default sends to its server is never sent where a personality
@@ -310,12 +310,10 @@ request that writes it is refused before the verb. That every kind of the progra
 parameter it does not take - that no struct of parameters lacks `deny_unknown_fields` - a test of
 `caelumora-app` checks.
 
-### Factories and tags
+### Factories
 
 *   **Factories may wait.** `register_async` takes a factory that returns a future - for a remote
     system, or for other components; `register` takes one that does not.
-*   **Tags** are kept on components, and `get_all` can filter by one, although nothing reads them
-    yet.
 
 ## What a component may reach
 
@@ -536,13 +534,13 @@ text.
 | `agent_memory` | `ToolProvider`, `PromptProvider`, `CommandProvider<dyn AgentCommand>` | `position` (`before_turn_input`) | Of the library of `caelumora-memory` (`MemoryLibrary`), registered where it is joined (issue 518). What the agent remembers across channels and sessions: `remember`, `update_memory`, `forget`, `reclassify_memory` (asks for approval), all `HIDDEN`, a prompt part, and the command `/memory` for the agent's owners ([MEMORY.md](MEMORY.md)). |
 | `skills` | `PromptProvider`, `ToolProvider`, `CommandProvider<dyn AgentCommand>`, `KnowledgeRestorer` | `position` (`start`), `requires_approval` (`true`, for writing) | Of the library of `caelumora-skills` (`SkillsLibrary`), registered where it is joined. Skills: the catalogue of those the agent may load, `list_skills`, `load_skill`, `create_skill`, `update_skill`, and the commands `/skill` and `/skills` ([SKILLS.md](SKILLS.md)). |
 | `channel_history` | `ToolProvider` | - | The tool `read_history` for other channels of the session ([MEMORY.md](MEMORY.md)). |
-| `workspace` | `ToolProvider`, `PromptProvider`, `KnowledgeRestorer` | `max_wait_secs` (60, at most 300), `max_output_bytes` (64 KiB, of a command's output or a file), `requires_approval` (`true`; `false`, or `"unless_read_only"` for all but `list_files`, `read_file` and `grep_files`; `command_output`, `kill_command` and `publish_file` never ask), `description` (built in), `position` (`start`), `instruction_files` (`["AGENTS.md", "CLAUDE.md"]`) | Of the library `caelumora-tool-workspace`, registered where it is joined. The session's workspace, where the agent's channel may use it: its files - `list_files`, `read_file`, `grep_files`, `write_file`, `replace_in_file`, `move_file`, `delete_file`, `publish_file` - and a shell in it - `run_command`, `command_output`, `kill_command` ([TOOLS.md](TOOLS.md#the-workspace)). What it can do is what the workspace's terminal can; a turn is offered what its access list lets the agent call there. A prompt part tells the agent the workspace it may use in its channel, and which instruction files lie at its root, to be read first - or that there is none ([AGENT-TURN.md](AGENT-TURN.md#its-workspace)). After a compaction, it gives again the files the agent read or wrote whole in the part replaced, as they are now. |
+| `workspace` | `ToolProvider`, `PromptProvider`, `KnowledgeRestorer` | `max_wait_secs` (60, at most 300), `max_output_bytes` (64 KiB, of a command's output or a file), `requires_approval` (`true`; `false`, or `"unless_read_only"` for all but `list_files`, `read_file` and `grep_files`; `command_output`, `kill_command` and `publish_file` never ask), `description` (built in), `position` (`start`), `instruction_files` (`["AGENTS.md", "CLAUDE.md"]`) | Of the library `caelumora-tool-workspace`, registered where it is joined. The session's workspace, where the agent's channel may use it: its files - `list_files`, `read_file`, `grep_files`, `write_file`, `replace_in_file`, `move_file`, `delete_file`, `publish_file` - and a shell in it - `run_command`, `command_output`, `kill_command` ([TOOLS.md](TOOLS.md#the-workspace)). What it can do is what the workspace's storage gives; a turn is offered what its access list lets the agent call there. A prompt part tells the agent the workspace it may use in its channel, and which instruction files lie at its root, to be read first - or that there is none ([AGENT-TURN.md](AGENT-TURN.md#its-workspace)). After a compaction, it gives again the files the agent read or wrote whole in the part replaced, as they are now. |
 | `artifacts` | `ToolProvider` | `requires_approval` (`true`; `false` - `"unless_read_only"` asks too, since publishing changes what is kept), `description` (built in) | Of the library of `caelumora-artifacts` (`ArtifactsLibrary`), registered where it is joined. `publish_artifact`: a file of the session's workspace published as a version of an artifact, kept beyond the workspace ([TOOLS.md](TOOLS.md#artifacts)). Offered where the turn may use a workspace in its channel and a storage of content is configured. |
 | `subagents` | `ToolProvider`, `CommandProvider<dyn AgentCommand>` | `personalities` (required: the personalities its tools and its command may start an agent of), `requires_approval` (`false`; `"unless_read_only"` asks too - starting changes what is kept -; for `start_subagent` alone, `ask_subagent` and `end_subagent` never ask, nor `/subagent`) | Of the library of `caelumora-subagents` (`SubagentsLibrary`), registered where it is joined (issue 558). `start_subagent`, `ask_subagent`, `end_subagent`: an agent of a listed personality started on a brief in a thread of its own at the call, asked again and ended, what it answers given back to read ([TOOLS.md](TOOLS.md#sub-agents)). Offered where the work's session runs. `/subagent`, for the agent's owners: has it start one as the tool does, its thread hung at what the agent is given of it (issue 596). |
 | `system_prompt` | `PromptProvider` | `prompt` (required), `title` (none; required at `given`), `position` (`start`), `classification` (public) | A fixed prompt part, under `[title]` if one is named. |
 | `channel_briefing` | `PromptProvider` | `position` (`start`) | Tells the agent the names and ids of its session and channel and what they are for, as their owners wrote it ([AGENT-TURN.md](AGENT-TURN.md#the-session-and-channel)). |
 | `program_log` | `PromptProvider` | `position` (`start`) | Of `ProgramLibrary` in `caelumora-agents`, which a program lists with the file it logs to - the terminal does: tells the agent that file, what it holds, and the ids of its session and channel to look for there ([AGENT-TURN.md](AGENT-TURN.md#the-programs-log)). |
-| `store_places` | `PromptProvider` | `position` (`start`) | Tells the agent the directory the program keeps its data below and those of its session and channel, where the backend of the stores tells where it keeps what lies in a scope - `home` does -, else nothing ([AGENT-TURN.md](AGENT-TURN.md#where-the-program-keeps-its-data)). Reads the kernel's `StorePlacesReader`. |
+| `store_directories` | `PromptProvider` | `position` (`start`) | Tells the agent the directory the program keeps its data below and those of its session and channel, where the backend of the stores tells where it keeps what lies in a scope - `home` does -, else nothing ([AGENT-TURN.md](AGENT-TURN.md#where-the-program-keeps-its-data)). Reads the kernel's `StoreDirectoriesReader`. |
 | `channel_language` | `PromptProvider` | `position` (`start`) | Tells the agent the language its channel's conversation is held in ([AGENT-TURN.md](AGENT-TURN.md#the-channels-language)). |
 | `current_time` | `PromptProvider` | `position` (`before_turn_input`) | Tells the agent the current date and time in its session's time zone ([AGENT-TURN.md](AGENT-TURN.md#the-current-time)). |
 | `request_reason` | `PromptProvider` | `position` (`before_turn_input`) | Tells an agent only the responder policy chose that nobody mentioned it, and that with nothing to add it stays silent - by `silence` where it is offered; nothing to an agent asked for another reason ([AGENT-TURN.md](AGENT-TURN.md#why-the-agent-was-asked)). |

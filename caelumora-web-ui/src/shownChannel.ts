@@ -31,14 +31,14 @@ export interface ShownChannel {
    */
   onSelectPage?: (page: Page) => void;
   /**
-   * Ends a command a call handed back as running (issue 294); absent outside the chat, and where
+   * Ends a process a call handed back as running (issue 294); absent outside the chat, and where
    * the user may not change the workspace's files.
    */
-  onKillCommand?: (commandId: string) => void;
+  onKillProcess?: (processId: string) => void;
   /**
-   * The commands a result in the channel, or the user, ended: none is offered to be ended again.
+   * The processes a result in the channel, or the user, ended: none is offered to be ended again.
    */
-  endedCommands?: ReadonlySet<string>;
+  endedProcesses?: ReadonlySet<string>;
   /**
    * The digests of what the messages of each turn carry, by the turn's id: the cards of its calls
    * leave it to them (issue 535); absent outside the chat.

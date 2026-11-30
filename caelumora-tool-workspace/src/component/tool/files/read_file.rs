@@ -77,10 +77,10 @@ impl Tool for ReadFileTool {
         _answers: Option<&Answers>,
         turn: &mut Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let (workspace, terminal) = reading(turn).await?;
+        let (workspace, files) = reading(turn).await?;
         let Read { path: at, start_line, start_offset, line_count } = arguments(params)?;
         let at = path(&at)?;
-        let (text, digest) = text(terminal.as_ref(), &at).await?;
+        let (text, digest) = text(files.as_ref(), &at).await?;
         let mut result = page_of(
             &text,
             &format!("'{at}'"),

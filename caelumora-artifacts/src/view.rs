@@ -15,7 +15,7 @@ use crate::artifact::{
 use crate::extension::{ArtifactError, ArtifactPublisher, ArtifactResult};
 use crate::manager::ArtifactManager;
 use async_trait::async_trait;
-use caelumora_api::terminal::ByteStream;
+use caelumora_api::content::ByteStream;
 use caelumora_domain::channel::Channel;
 use caelumora_domain::confidentiality::{Classification, Reading};
 use caelumora_domain::query::{Filter, Query};

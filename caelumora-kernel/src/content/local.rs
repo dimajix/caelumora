@@ -4,12 +4,12 @@
 
 use super::{ContentResult, ContentStorage};
 use crate::backend::Backends;
-use crate::terminal::{write_whole, WriteFailure};
+use crate::local_file::{write_whole, WriteFailure};
 use async_trait::async_trait;
 use caelumora_api::component::Params;
+use caelumora_api::content::ByteStream;
 use caelumora_api::error::ContentError;
 use caelumora_api::error::RegisteredTwice;
-use caelumora_api::terminal::ByteStream;
 use caelumora_domain::confidentiality::Classification;
 use serde::Deserialize;
 use std::io::ErrorKind;

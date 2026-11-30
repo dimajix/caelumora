@@ -60,10 +60,9 @@ pub struct UserActor {
     // channel by `run`.
     user_rx: Mutex<Receiver<Envelope>>,
     user_tx: Sender<Envelope>,
-    /// Where what the actor shows its user goes, to everyone who follows
-    /// it (issues 220, 386): what it is routed and says, between the start
-    /// and the end of each run. Its user's outbox in the channel, which
-    /// outlives this actor (`ActorManager`).
+    /// Where what the actor shows its user goes, to everyone who follows it (issues 220, 386): what
+    /// it is routed and says, between the start and the end of each run. Its user's outbox in the
+    /// channel, which outlives this actor (`OutboxManager`).
     outbox: broadcast::Sender<Shown>,
     // Cancelled when the actor is to end - it left the channel, or the
     // channel stopped: what ends `run`.
@@ -183,7 +182,8 @@ impl UserActor {
         let user_id = user.id();
 
         let (utx, urx) = mpsc::channel(100);
-        let outbox = participant_runtime.actor_manager().outbox(channel.id, ActorId::User(user_id));
+        let outbox =
+            participant_runtime.outbox_manager().outbox(channel.id, ActorId::User(user_id));
 
         Ok(Self {
             id: ActorId::User(user_id),
@@ -1052,7 +1052,7 @@ impl Actor for UserActor {
 
     /// Ends the actor: it left the channel (issue 46). Its task ends, which
     /// it tells whoever follows it.
-    fn leave(&self) {
+    fn end(&self) {
         self.ended.cancel();
         self.end_run(Run::Before);
     }
@@ -1129,7 +1129,7 @@ mod testing {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::actor::manager::OUTBOX_CAPACITY;
+    use crate::actor::outbox::OUTBOX_CAPACITY;
     use crate::actor::user::testing::nowhere;
     use crate::kernel::{ChannelRuntime, Kernel};
     use crate::session::testing::test_kernel;
@@ -1281,7 +1281,7 @@ mod tests {
     async fn an_actor_ended_before_it_ran_shows_its_end_alone() {
         let (actor, _channel) = user_actor().await;
         let mut following = actor.watch();
-        actor.leave();
+        actor.end();
         assert!(
             matches!(following.next().await, Ok(Shown::Ended)),
             "its followers are told at once (issue 386)"

@@ -11,8 +11,7 @@ use crate::command::CommandError;
 use crate::component::ComponentError;
 use crate::model::ModelError;
 use crate::reader::ViewError;
-use crate::terminal::TerminalError;
-use crate::workspace::WorkspaceError;
+use crate::workspace::{StorageError, WorkspaceError};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::content::ContentId;
 use caelumora_domain::secret::SecretError;
@@ -208,7 +207,7 @@ fn judged(e: &(dyn Error + 'static)) -> Option<String> {
         }
     } else if let Some(e) = e.downcast_ref::<AttachmentError>() {
         attachment_message(e)
-    } else if let Some(e) = e.downcast_ref::<TerminalError>() {
+    } else if let Some(e) = e.downcast_ref::<StorageError>() {
         Some(e.to_string())
     } else if let Some(e) = e.downcast_ref::<ContentError>() {
         content_message(e)

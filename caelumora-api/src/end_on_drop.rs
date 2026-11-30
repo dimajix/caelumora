@@ -1,5 +1,5 @@
-//! What ends work a call started outside the process when the call is dropped before it ended
-//! (`EndOnDrop`, issues 161, 512): a command in a workspace, a prompt on a server.
+//! What ends work a call started outside Caelumora when the call is dropped before it ended
+//! (`EndOnDrop`, issues 161, 512): a process in a workspace, a prompt on a server.
 
 use futures::future::BoxFuture;
 use std::fmt::Display;
@@ -9,11 +9,11 @@ use tokio::runtime::Handle;
 use tokio::time;
 use tracing::warn;
 
-/// What a call started outside the process - a command in a workspace, a prompt on a server -,
-/// ended if this is dropped before `disarm` (issues 161, 512): a call given up - its turn
-/// cancelled or stopped, its time run out - would leave it running for nothing. The ending runs in
-/// a task of its own, bounded by `within` and logged as `what` where it fails, which the drop does
-/// not await; without a runtime to run it in, nothing is ended.
+/// What a call started outside Caelumora - a process in a workspace, a prompt on a server -, ended
+/// if this is dropped before `disarm` (issues 161, 512): a call given up - its turn cancelled or
+/// stopped, its time run out - would leave it running for nothing. The ending runs in a task of its
+/// own, bounded by `within` and logged as `what` where it fails, which the drop does not await;
+/// without a runtime to run it in, nothing is ended.
 pub struct EndOnDrop {
     what: String,
     within: Duration,

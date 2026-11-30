@@ -1,7 +1,7 @@
 //! The models the platform offers, by their kind and their names, and the clients it builds of
 //! them (`ModelManager`, issues 520, 525, 551).
 
-use crate::{DecisionModelProvider, ImageModelProvider, LanguageModelProvider};
+use crate::{DecisionModelBackend, ImageModelBackend, LanguageModelBackend};
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentError, ComponentResult};
 use caelumora_api::decision::{Answer, DecisionModelClient, Question};
@@ -25,9 +25,9 @@ use tracing::debug;
 /// of whoever asks one a client of them. A service the plugin offers.
 #[derive(Debug)]
 pub struct ModelManager {
-    language: NamedBackends<dyn LanguageModelProvider>,
-    image: NamedBackends<dyn ImageModelProvider>,
-    decision: NamedBackends<dyn DecisionModelProvider>,
+    language: NamedBackends<dyn LanguageModelBackend>,
+    image: NamedBackends<dyn ImageModelBackend>,
+    decision: NamedBackends<dyn DecisionModelBackend>,
     /// Whether what is classified so may reach a decision model's server.
     confidentiality: Arc<dyn ConfidentialityPolicy>,
 }
@@ -36,9 +36,9 @@ impl ModelManager {
     /// The language models `language`, the image models `image` and the decision models
     /// `decision` name, what may reach the last judged by `confidentiality`.
     pub(crate) fn new(
-        language: NamedBackends<dyn LanguageModelProvider>,
-        image: NamedBackends<dyn ImageModelProvider>,
-        decision: NamedBackends<dyn DecisionModelProvider>,
+        language: NamedBackends<dyn LanguageModelBackend>,
+        image: NamedBackends<dyn ImageModelBackend>,
+        decision: NamedBackends<dyn DecisionModelBackend>,
         confidentiality: Arc<dyn ConfidentialityPolicy>,
     ) -> Self {
         Self { language, image, decision, confidentiality }
@@ -130,11 +130,11 @@ pub(crate) struct LanguageModelClientFor {
     acting: Acting,
     /// The model's name, as the configuration gives it.
     name: String,
-    model: Arc<dyn LanguageModelProvider>,
+    model: Arc<dyn LanguageModelBackend>,
 }
 
 impl LanguageModelClientFor {
-    /// Whether its model is given images (`LanguageModelProvider::sees_images`).
+    /// Whether its model is given images (`LanguageModelBackend::sees_images`).
     pub(crate) async fn sees_images(&self) -> bool {
         self.model.sees_images().await
     }
@@ -160,7 +160,7 @@ pub(crate) struct ImageModelClientFor {
     acting: Acting,
     /// The model's name, as the configuration gives it.
     name: String,
-    model: Arc<dyn ImageModelProvider>,
+    model: Arc<dyn ImageModelBackend>,
 }
 
 #[async_trait]
@@ -191,7 +191,7 @@ struct DecisionModelClientFor {
     acting: Acting,
     /// The model's name, as the configuration gives it.
     name: String,
-    model: Arc<dyn DecisionModelProvider>,
+    model: Arc<dyn DecisionModelBackend>,
     confidentiality: Arc<dyn ConfidentialityPolicy>,
 }
 

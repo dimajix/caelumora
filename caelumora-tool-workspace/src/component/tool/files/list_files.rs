@@ -8,7 +8,7 @@ use super::{of_file, path};
 use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, Tool, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::terminal::FileEntry;
+use caelumora_api::workspace::files::FileEntry;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
 use caelumora_domain::tool::ToolDescription;
@@ -74,9 +74,9 @@ impl Tool for ListFilesTool {
         _answers: Option<&Answers>,
         turn: &mut Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let (workspace, terminal) = reading(turn).await?;
+        let (workspace, files) = reading(turn).await?;
         let at = path(&arguments::<At>(params)?.path.unwrap_or_default())?;
-        let entries = terminal.list(&at).await?;
+        let entries = files.list(&at).await?;
         let listed: Vec<Value> = entries.iter().take(MAX_ENTRIES).map(entry).collect();
         let value = json!({ "path": at.to_string(), "entries": listed, "complete": entries.len() <= MAX_ENTRIES });
         Ok(of_file(turn, workspace, &at, None, value))

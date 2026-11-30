@@ -26,8 +26,7 @@ use caelumora_api::error::AttachmentError;
 use caelumora_api::error::ContentError;
 use caelumora_api::error::StorageGone;
 use caelumora_api::reader::ViewError;
-use caelumora_api::terminal::TerminalError;
-use caelumora_api::workspace::WorkspaceError;
+use caelumora_api::workspace::{StorageError, WorkspaceError};
 use caelumora_domain::confidentiality::ClassificationError;
 use caelumora_domain::question::QuestionError;
 use caelumora_domain::security::Refused;
@@ -294,7 +293,7 @@ impl From<WorkspaceError> for ApiError {
             WorkspaceError::NotCleared => Self::forbidden("not_cleared", detail),
             WorkspaceError::ReadOnly { .. } => Self::forbidden("read_only", detail),
             WorkspaceError::Invalid(e) => e.into(),
-            WorkspaceError::Terminal(e) => e.into(),
+            WorkspaceError::Storage(e) => e.into(),
             // A scope it does not lie in, an access list that names whom it
             // may not (issue 286): the client's request.
             WorkspaceError::Store(e) => Self::of_store(e),
@@ -451,25 +450,25 @@ impl From<ProcedureError> for ApiError {
     }
 }
 
-impl From<TerminalError> for ApiError {
+impl From<StorageError> for ApiError {
     /// What working on the files of a workspace failed with (issue 253): a
     /// path or a file that does not fit is the client's; a storage that
     /// failed is unavailable. Every message names no more of a path than
     /// the client wrote.
-    fn from(error: TerminalError) -> Self {
+    fn from(error: StorageError) -> Self {
         let detail = error.to_string();
         match error {
-            TerminalError::InvalidPath(_) => Self::bad_request("invalid_path", detail),
-            TerminalError::NotFound(_) => Self::not_found("file_not_found", detail),
-            TerminalError::Exists(_) => Self::conflict("file_exists", detail),
-            TerminalError::IsADirectory(_) => Self::conflict("is_a_directory", detail),
-            TerminalError::NotADirectory(_) => Self::conflict("not_a_directory", detail),
-            TerminalError::NotEmpty(_) => Self::conflict("directory_not_empty", detail),
-            TerminalError::TooLarge { .. } => {
+            StorageError::InvalidPath(_) => Self::bad_request("invalid_path", detail),
+            StorageError::NotFound(_) => Self::not_found("file_not_found", detail),
+            StorageError::Exists(_) => Self::conflict("file_exists", detail),
+            StorageError::IsADirectory(_) => Self::conflict("is_a_directory", detail),
+            StorageError::NotADirectory(_) => Self::conflict("not_a_directory", detail),
+            StorageError::NotEmpty(_) => Self::conflict("directory_not_empty", detail),
+            StorageError::TooLarge { .. } => {
                 Self::new(StatusCode::PAYLOAD_TOO_LARGE, "file_too_large", detail)
             }
-            TerminalError::Unavailable(_) => Self::unavailable("storage_unavailable", detail),
-            TerminalError::UnknownCommand(_) => Self::not_found("command_not_found", detail),
+            StorageError::Unavailable(_) => Self::unavailable("storage_unavailable", detail),
+            StorageError::UnknownProcess(_) => Self::not_found("process_not_found", detail),
         }
     }
 }
@@ -633,7 +632,7 @@ impl From<Error> for ApiError {
             AgentError,
             GroupError,
             ProjectError,
-            TerminalError,
+            StorageError,
             SessionError,
             ScopeNotEmpty,
             ChannelError,
@@ -1232,14 +1231,14 @@ mod tests {
     #[test]
     fn a_storages_failure_is_answered_alike_whatever_it_keeps() {
         let content = |error| answer(AttachmentError::Content(error));
-        let files = |error| answer(WorkspaceError::Terminal(error));
+        let files = |error| answer(WorkspaceError::Storage(error));
         assert_eq!(
             content(ContentError::TooLarge { limit: 1 }),
             (413, "file_too_large".to_string())
         );
         assert_eq!(
             content(ContentError::TooLarge { limit: 1 }),
-            files(TerminalError::TooLarge { limit: 1 })
+            files(StorageError::TooLarge { limit: 1 })
         );
         assert_eq!(
             content(ContentError::Unavailable("permission denied".to_string())),
@@ -1247,7 +1246,7 @@ mod tests {
         );
         assert_eq!(
             content(ContentError::Unavailable("permission denied".to_string())),
-            files(TerminalError::Unavailable("permission denied".to_string()))
+            files(StorageError::Unavailable("permission denied".to_string()))
         );
         assert_eq!(
             content(ContentError::Changed),
@@ -1308,7 +1307,7 @@ mod tests {
         assert_eq!(
             answer(WorkspaceError::ReadOnly { id, refused: refused("workspace") }),
             (403, "read_only".to_string()),
-            "a command ended where the files are only read (issue 294)"
+            "a process ended where the files are only read (issue 294)"
         );
         assert_eq!(
             answer(Error::new(WorkspaceError::ReadOnly { id, refused: refused("workspace") })),
@@ -1316,28 +1315,28 @@ mod tests {
             "by its type before by the refusal it carries"
         );
         assert_eq!(
-            answer(WorkspaceError::Terminal(TerminalError::TooLarge { limit: 1 })),
+            answer(WorkspaceError::Storage(StorageError::TooLarge { limit: 1 })),
             (413, "file_too_large".to_string())
         );
         assert_eq!(
-            answer(TerminalError::InvalidPath("../x".to_string())),
+            answer(StorageError::InvalidPath("../x".to_string())),
             (400, "invalid_path".to_string())
         );
         assert_eq!(
-            answer(TerminalError::NotFound("a".to_string())),
+            answer(StorageError::NotFound("a".to_string())),
             (404, "file_not_found".to_string())
         );
         assert_eq!(
-            answer(TerminalError::NotEmpty("a".to_string())),
+            answer(StorageError::NotEmpty("a".to_string())),
             (409, "directory_not_empty".to_string())
         );
         assert_eq!(
-            answer(TerminalError::Unavailable("permission denied".to_string())),
+            answer(StorageError::Unavailable("permission denied".to_string())),
             (503, "storage_unavailable".to_string())
         );
         assert_eq!(
-            answer(TerminalError::UnknownCommand("7".to_string())),
-            (404, "command_not_found".to_string()),
+            answer(StorageError::UnknownProcess("7".to_string())),
+            (404, "process_not_found".to_string()),
             "nor one not started in the channel"
         );
     }

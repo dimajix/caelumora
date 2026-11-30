@@ -53,7 +53,7 @@ use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_domain::text::shortened;
 use caelumora_domain::tool::{ToolCall, ToolDescription, ToolParameters};
 use caelumora_kernel::backend::Backends;
-use caelumora_model::LanguageModelProvider;
+use caelumora_model::LanguageModelBackend;
 use dashmap::DashMap;
 use futures::stream::{BoxStream, StreamExt};
 use futures::Stream;
@@ -922,7 +922,7 @@ where
 }
 
 #[async_trait]
-impl LanguageModelProvider for OllamaModel {
+impl LanguageModelBackend for OllamaModel {
     async fn sees_images(&self) -> bool {
         match self.vision {
             Some(sees) => sees,
@@ -1039,7 +1039,7 @@ impl LanguageModelProvider for OllamaModel {
 /// `RegisteredTwice` if what it registers is registered already.
 pub(crate) fn register_backend(backends: &mut Backends) -> Result<(), RegisteredTwice> {
     let known = Arc::new(Known::default());
-    backends.register::<dyn LanguageModelProvider, OllamaModelConfig, _>(
+    backends.register::<dyn LanguageModelBackend, OllamaModelConfig, _>(
         OLLAMA_BACKEND,
         move |_, config, _| Ok(Arc::new(OllamaModel::new(config, Arc::clone(&known)))),
     )

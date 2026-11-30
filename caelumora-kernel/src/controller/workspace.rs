@@ -2,13 +2,14 @@
 
 use super::document::LiveDocument;
 use crate::group::require_nameable;
-use crate::terminal::TerminalProvider;
 use crate::view::{channel_reading, ReadingBasis};
 use crate::workspace::reaper::scope_of;
+use crate::workspace::storage::WorkspaceStorage;
 use crate::workspace::{require_classification, require_write, store_error};
 use arc_swap::Guard;
 use caelumora_api::error::StorageGone;
-use caelumora_api::terminal::{Shell, Terminal, TerminalReader};
+use caelumora_api::workspace::files::{WorkspaceFiles, WorkspaceFilesReader};
+use caelumora_api::workspace::shell::Shell;
 use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::Channel;
@@ -27,14 +28,12 @@ use std::slice;
 use std::sync::Arc;
 use tracing::warn;
 
-/// The live workspace in this instance (issue 344), shared by everything
-/// that uses it - a workspace of its owner's or the global scope may be
-/// attached to several sessions, and is used directly too: the one writer
-/// of what it is - its name, its description, its classification and its
-/// access list -, and what hands out its terminal to whoever may use it,
-/// directly or in a channel of a session it is attached to (issue 251,
-/// decision 10). Making, deleting, restoring and purging it are the
-/// `WorkspaceManager`'s.
+/// The live workspace in this instance (issue 344), shared by everything that uses it - a workspace
+/// of its owner's or the global scope may be attached to several sessions, and is used directly
+/// too: the one writer of what it is - its name, its description, its classification and its access
+/// list -, and what hands out its files to whoever may use them, directly or in a channel of a
+/// session it is attached to (issue 251, decision 10). Making, deleting, restoring and purging it
+/// are the `WorkspaceManager`'s.
 ///
 /// In a channel, it is asked of the session and the channel as the caller
 /// gives them - live from a running session, as stored otherwise -, and
@@ -51,7 +50,7 @@ pub struct WorkspaceController {
     workspace: LiveDocument<Workspace>,
     /// The storage the workspace's files lie in; none if it is no longer
     /// configured.
-    provider: Option<Arc<dyn TerminalProvider>>,
+    storage: Option<Arc<dyn WorkspaceStorage>>,
     groups: Arc<dyn EntityStore<Group>>,
     /// Who may change its files (`WriteWorkspace`, issue 23), and what may flow where and who is
     /// cleared for what (issue 304).
@@ -59,11 +58,11 @@ pub struct WorkspaceController {
 }
 
 impl WorkspaceController {
-    /// The live `workspace`, whose files lie in `provider`. Made by the `ControllerManager`, which
+    /// The live `workspace`, whose files lie in `storage`. Made by the `ControllerManager`, which
     /// keeps one per workspace.
     pub(crate) fn new(
         workspace: Workspace,
-        provider: Option<Arc<dyn TerminalProvider>>,
+        storage: Option<Arc<dyn WorkspaceStorage>>,
         event_publisher: Arc<dyn EventPublisher>,
         stores: &EntityStores,
         policies: &Policies,
@@ -76,7 +75,7 @@ impl WorkspaceController {
                 Arc::clone(&stores.groups),
                 event_publisher,
             ),
-            provider,
+            storage,
             groups: Arc::clone(&stores.groups),
             policies: policies.clone(),
         }
@@ -93,46 +92,48 @@ impl WorkspaceController {
     /// Whether its storage has a shell - asked of its storage, without reaching one; `false` for a
     /// storage no longer configured.
     pub fn has_shell(&self) -> bool {
-        self.provider.as_ref().is_some_and(|provider| provider.has_shell())
+        self.storage.as_ref().is_some_and(|storage| storage.has_shell())
     }
 
     /// Its files to read, for whoever `ctx` acts for to read directly, wherever they act (issue
-    /// 23): reached as the views reach it, through a terminal that reads alone (issue 516).
+    /// 23): reached as the views reach it, through a reader of its files, which changes nothing
+    /// (issue 516).
     ///
     /// # Errors
     /// `NotFound` if they do not reach it, so that nothing can be probed; `StorageGone`; a
-    /// `TerminalError` of reaching its place; or whatever else the store reports.
-    pub async fn reader(&self, ctx: &SecurityContext) -> WorkspaceResult<Arc<dyn TerminalReader>> {
+    /// `StorageError` of reaching its place; or whatever else the store reports.
+    pub async fn reader(
+        &self,
+        ctx: &SecurityContext,
+    ) -> WorkspaceResult<Arc<dyn WorkspaceFilesReader>> {
         let workspace = self.reached(ctx).await?;
         Ok(self.made(&workspace).await?)
     }
 
-    /// Its terminal, for whoever `ctx` acts for to change its files directly, wherever they act:
-    /// reached as the views reach it, if its list lets them change them (`WriteWorkspace`).
+    /// Its files, for whoever `ctx` acts for to change them directly, wherever they act: reached as
+    /// the views reach it, if its list lets them change them (`WriteWorkspace`).
     ///
     /// # Errors
     /// As `reader`, and `ReadOnly` if they may not change its files.
-    pub async fn terminal(&self, ctx: &SecurityContext) -> WorkspaceResult<Arc<dyn Terminal>> {
+    pub async fn files(&self, ctx: &SecurityContext) -> WorkspaceResult<Arc<dyn WorkspaceFiles>> {
         let workspace = self.reached(ctx).await?;
         require_write(self.policies.access_policy().as_ref(), ctx, &workspace).await?;
         self.made(&workspace).await
     }
 
-    /// The terminal of `workspace`, made by its storage.
-    async fn made(&self, workspace: &Workspace) -> WorkspaceResult<Arc<dyn Terminal>> {
-        Ok(self.provider(workspace)?.terminal_for(self.id()).await?)
+    /// The files of `workspace`, handed out by its storage.
+    async fn made(&self, workspace: &Workspace) -> WorkspaceResult<Arc<dyn WorkspaceFiles>> {
+        Ok(self.storage(workspace)?.files_for(self.id()).await?)
     }
 
-    /// The workspace, if the caller of `ctx` may use it in `channel` of
-    /// `session` (issue 251, decision 10): it is the session's, the channel
-    /// is the session's and uses it, the caller is one of its current
-    /// participants, its access list lets `ctx` read it (`GetWorkspace`, issue
-    /// 23) and the workspace and the channel flow both ways - asked as the
-    /// policy asks what an actor puts into a channel
-    /// (`ConfidentialityPolicy::may_publish`). `None` otherwise, also when
-    /// the workspace is gone, without saying which of them failed. Whether
-    /// the caller may read the session and the channel is not asked here:
-    /// whoever gives them reached them (`terminal_in`, the views).
+    /// The workspace, if the caller of `ctx` may use it in `channel` of `session` (issue 251,
+    /// decision 10): it is the session's, the channel is the session's and uses it, the caller is
+    /// one of its current participants, its access list lets `ctx` read it (`GetWorkspace`, issue
+    /// 23) and the workspace and the channel flow both ways - asked as the policy asks what an
+    /// actor puts into a channel (`ConfidentialityPolicy::may_publish`). `None` otherwise, also
+    /// when the workspace is gone, without saying which of them failed. Whether the caller may read
+    /// the session and the channel is not asked here: whoever gives them reached them (`files_in`,
+    /// the views).
     ///
     /// # Errors
     /// Whatever reading the workspace reports, other than its absence.
@@ -174,46 +175,45 @@ impl WorkspaceController {
         Ok(flows.then_some(workspace))
     }
 
-    /// The workspace and its files to read, through a terminal that reads alone, if whoever `ctx`
+    /// The workspace and its files to read, through a reader that changes nothing, if whoever `ctx`
     /// acts for may use it in `channel` of `session` (issue 296), as `usable_in_channel` asks.
     ///
     /// # Errors
-    /// What `usable_in_channel` reports, `StorageGone`, or a `TerminalError` of reaching its place.
+    /// What `usable_in_channel` reports, `StorageGone`, or a `StorageError` of reaching its place.
     pub async fn reader_in(
         &self,
         ctx: &SecurityContext,
         session: &Session,
         channel: &Channel,
-    ) -> WorkspaceResult<(Workspace, Arc<dyn TerminalReader>)> {
+    ) -> WorkspaceResult<(Workspace, Arc<dyn WorkspaceFilesReader>)> {
         let workspace = self.usable_in_channel(ctx, session, channel, Grant::Read).await?;
         let reader = self.made(&workspace).await?;
         Ok((workspace, reader))
     }
 
-    /// The workspace and its terminal, to change its files, if whoever `ctx` acts for may change
-    /// them in `channel` of `session`, as `usable_in_channel` asks (`WriteWorkspace`).
+    /// The workspace and its files, to change them, if whoever `ctx` acts for may change them in
+    /// `channel` of `session`, as `usable_in_channel` asks (`WriteWorkspace`).
     ///
     /// # Errors
     /// As `reader_in`, and `ReadOnly` if they may not change its files.
-    pub async fn terminal_in(
+    pub async fn files_in(
         &self,
         ctx: &SecurityContext,
         session: &Session,
         channel: &Channel,
-    ) -> WorkspaceResult<(Workspace, Arc<dyn Terminal>)> {
+    ) -> WorkspaceResult<(Workspace, Arc<dyn WorkspaceFiles>)> {
         let workspace = self.usable_in_channel(ctx, session, channel, Grant::Write).await?;
-        let terminal = self.made(&workspace).await?;
-        Ok((workspace, terminal))
+        let files = self.made(&workspace).await?;
+        Ok((workspace, files))
     }
 
-    /// The workspace and its shell as `channel` sees it - the commands
-    /// started in that channel alone (issues 251, 296) -, if whoever `ctx`
-    /// acts for may change its files there, as `terminal_in` asks; no shell
-    /// where its storage gives none. The one place that makes a channel the
-    /// scope of a shell.
+    /// The workspace and its shell as `channel` sees it - the processes started in that channel
+    /// alone (issues 251, 296) -, if whoever `ctx` acts for may change its files there, as
+    /// `files_in` asks; no shell where its storage gives none. The one place that makes a channel
+    /// the scope of a shell.
     ///
     /// # Errors
-    /// What `terminal_in` reports.
+    /// What `files_in` reports.
     pub async fn shell_in(
         &self,
         ctx: &SecurityContext,
@@ -221,7 +221,7 @@ impl WorkspaceController {
         channel: &Channel,
     ) -> WorkspaceResult<(Workspace, Option<Arc<dyn Shell>>)> {
         let workspace = self.usable_in_channel(ctx, session, channel, Grant::Write).await?;
-        let shell = self.provider(&workspace)?.shell_for(self.id(), &scope_of(channel.id)).await?;
+        let shell = self.storage(&workspace)?.shell_for(self.id(), &scope_of(channel.id)).await?;
         Ok((workspace, shell))
     }
 
@@ -397,8 +397,8 @@ impl WorkspaceController {
     ///
     /// # Errors
     /// `StorageGone` if it is no longer configured.
-    fn provider(&self, workspace: &Workspace) -> WorkspaceResult<&Arc<dyn TerminalProvider>> {
-        Ok(self.provider.as_ref().ok_or_else(|| StorageGone(workspace.storage.clone()))?)
+    fn storage(&self, workspace: &Workspace) -> WorkspaceResult<&Arc<dyn WorkspaceStorage>> {
+        Ok(self.storage.as_ref().ok_or_else(|| StorageGone(workspace.storage.clone()))?)
     }
 
     /// Applies `event` to the workspace on behalf of `ctx`: reached as the
@@ -419,12 +419,12 @@ impl WorkspaceController {
         let mut writing = self.workspace.write().await;
         let workspace = writing.reached(ctx).await.map_err(store_error(self.id()))?;
         if let WorkspaceUpdateEvent::ClassificationChanged(classification) = &event {
-            let provider = self.provider(&workspace)?;
+            let storage = self.storage(&workspace)?;
             require_classification(
                 self.policies.confidentiality().as_ref(),
                 ctx,
                 &workspace.storage,
-                provider.as_ref(),
+                storage.as_ref(),
                 classification,
             )?;
         }

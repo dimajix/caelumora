@@ -5,7 +5,7 @@
 //! that no node is there past what its head was written with.
 
 use crate::connection::sql;
-use caelumora_domain::chain::{Chain, Node, Position, Stored};
+use caelumora_domain::chain::{Chain, Node, Position, StoredChain};
 use caelumora_domain::digest::Digest;
 use caelumora_domain::message::MessageId;
 use caelumora_domain::store::{StoreError, StoreResult};
@@ -323,7 +323,7 @@ impl<E: Entry> Chains<E> {
     ) -> StoreResult<Chain<E>> {
         let head = self.head(conn, key, name).await?;
         let entries = self.nodes(conn, key, name, from..Position::MAX, false, None).await?;
-        Chain::suffix(from, Stored { entries, head }).map_err(|e| {
+        Chain::suffix(from, StoredChain { entries, head }).map_err(|e| {
             StoreError::Backend(format!("{name} cannot be read from position {from}: {e}"))
         })
     }

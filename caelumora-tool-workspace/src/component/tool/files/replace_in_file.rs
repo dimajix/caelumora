@@ -78,13 +78,13 @@ impl Tool for ReplaceInFileTool {
         _answers: Option<&Answers>,
         turn: &mut Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let (workspace, terminal) = changing(turn).await?;
+        let (workspace, files) = changing(turn).await?;
         let Replace { path: at, old_text, new_text, replace_all } = arguments(params)?;
         if old_text.is_empty() {
             return Err(ToolError::InvalidParameter("'old_text' must not be empty".to_string()));
         }
         let at = path(&at)?;
-        let (text, now) = text(terminal.as_ref(), &at).await?;
+        let (text, now) = text(files.as_ref(), &at).await?;
         if let Some(knew) = last_known(turn, &workspace, &at) {
             unchanged(&at, knew, now)?;
         }
@@ -94,7 +94,7 @@ impl Tool for ReplaceInFileTool {
             (1, _) | (_, true) => text.replace(old_text.as_str(), &new_text),
             (many, false) => return Err(ToolError::InvalidParameter(format!("'old_text' occurs {many} times in '{at}': give more of what surrounds it, or set replace_all"))),
         };
-        let (_, digest) = write(terminal.as_ref(), &at, replaced).await?;
+        let (_, digest) = write(files.as_ref(), &at, replaced).await?;
         let value = json!({ "path": at.to_string(), "replacements": found });
         Ok(of_file(turn, workspace, &at, Some(digest), value))
     }

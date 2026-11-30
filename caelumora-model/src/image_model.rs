@@ -111,7 +111,7 @@ mod tests {
         }));
         let container =
             models_of(&kernel, &[json!({ "name": "slow" }), json!({ "name": "fast" })]).await;
-        let clients = container.unwrap().get_all::<dyn ImageModelClient>(None).unwrap();
+        let clients = container.unwrap().get_all::<dyn ImageModelClient>().unwrap();
         let described: Vec<_> =
             clients.iter().map(|c| (c.facet.name(), c.facet.description())).collect();
         assert_eq!(described, [("slow", "slow"), ("fast", "fast")], "in the order configured");
@@ -133,7 +133,7 @@ mod tests {
     async fn an_image_model_not_named_is_the_one_there_is() {
         let one = offering(json!({ "only": { "type": DRAWING, "description": "the one" } }));
         let container = models_of(&one, &[json!({})]).await.unwrap();
-        let clients = container.get_all::<dyn ImageModelClient>(None).unwrap();
+        let clients = container.get_all::<dyn ImageModelClient>().unwrap();
         assert_eq!(clients[0].facet.name(), "only");
         let refused = models_of(&one, &[json!({ "name": "other" })]).await.unwrap_err();
         let refused = refused.to_string();

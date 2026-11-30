@@ -210,12 +210,12 @@ and states as the JSON store does (`FileDocuments`, `JsonStates`), in places of 
     reads, though it hears of nothing. A session runs in one of them, held by the lock of its file
     `locks/sessions/<id>` (`SessionLocks`, see [Several instances](#several-instances)), which stays
     until the session is purged.
-*   **It tells where it keeps what lies in a scope** (`StorePlaces`, offered by its backend as
-    `PersistenceBackend::places`): the data directory, and the directory of a session or a channel.
-    The kernel tells an agent's work its session's and its channel's by a reader of its own
-    (`StorePlacesReader`), which the kind `store_places` puts into the prompt where a personality
-    wires it (see [AGENT-TURN.md](AGENT-TURN.md#where-the-program-keeps-its-data)); `json` and
-    `postgres` tell nothing.
+*   **It tells where it keeps what lies in a scope** (`StoreDirectories`, offered by its backend as
+    `PersistenceBackend::directories`): the data directory, and the directory of a session or a
+    channel. The kernel tells an agent's work its session's and its channel's by a reader of its own
+    (`StoreDirectoriesReader`), which the kind `store_directories` puts into the prompt where a
+    personality wires it (see [AGENT-TURN.md](AGENT-TURN.md#where-the-program-keeps-its-data));
+    `json` and `postgres` tell nothing.
 *   **Content lies with what it belongs to** (`HomeContent`, the storage of content `home`): a key
     whose key space the program names in `spaces` lies in `content/` of the directory of what its
     second segment names - `attachments/<channel>/…` in the channel's, `artifacts/<project>/…` in
@@ -781,10 +781,10 @@ effect of the `EntityStore`.
 
 The live state of the entities of a running session is held by controllers
 (`caelumora_kernel::controller`): `SessionController`, `ChannelController`, `AgentController`,
-`PersonalityController`, `UserController` and `WorkspaceController`, made by the
-`ControllerManager`. The domain only defines the documents; keeping them live, writing them and
-announcing changes is the kernel's. What a controller changes and what its entity's manager does is
-in [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers).
+`UserController` and `WorkspaceController`, made by the `ControllerManager`, which keeps a
+personality's `LivePersonality` too. The domain only defines the documents; keeping them live,
+writing them and announcing changes is the kernel's. What a controller changes and what its entity's
+manager does is in [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers).
 
 *   **Live state.** A controller holds its entity for atomic, lock-free reads of the current value.
 *   **One writer.** A controller is the one writer of its document. It holds a write lock while it
@@ -811,23 +811,23 @@ in [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers).
     `UserController` holds no `LiveDocument`: the user's record belongs to the system and is only
     kept current, and their profile is created with its first change and announced as it stands,
     to its user and the kernel alone. The `WorkspaceController` also holds the storage its
-    workspace lies in and the confidentiality policy, which a new classification is asked of. The
-    `PersonalityController` is no writer at all (issue 406): personalities are changed in the
-    store, and it only holds the one copy every running agent of a personality answers from (see
-    below).
+    workspace lies in and the confidentiality policy, which a new classification is asked of. A
+    personality has no controller (issue 406): personalities are changed in the store, and its
+    `LivePersonality` only holds the one copy every running agent of a personality answers from
+    (see below).
 
 ### Session-owned and per-instance controllers
 
 A `SessionController` and its `ChannelController`s are made with the running session and live as
 long as it does: a session runs once, so there is never a second. An agent or a user takes part in
 any number of sessions, and a workspace may be attached to several and is used directly too, so the
-`ControllerManager` keeps **one controller per agent, per personality, per user, per workspace and
-per project in the instance**: loaded when the first one needs it, shared by all that use it, and
-held only as long as one of them holds it. An agent thus has one writer per instance. A
-personality's controller is held beside its agent's, not by it - an agent's personality is fixed
-with the agent, and another one could make it another kind of agent, which only a new actor can be.
-The manager also answers what an actor is called - an entity's current name, or the fixed name of an
-actor that is none.
+`ControllerManager` keeps **one controller per agent, per user, per workspace and per project, and
+one `LivePersonality` per personality, in the instance**: loaded when the first one needs it, shared
+by all that use it, and held only as long as one of them holds it. An agent thus has one writer per
+instance. A personality's `LivePersonality` is held beside its agent's controller, not by it - an
+agent's personality is fixed with the agent, and another one could make it another kind of agent,
+which only a new actor can be. The manager also answers what an actor is called - an entity's
+current name, or the fixed name of an actor that is none.
 
 A missing record is `StoreError::NotFound`, which a lookup that expects it may be gone turns into
 `None`; a channel then leaves that participant out (see [CHANNELS.md](CHANNELS.md)).
@@ -851,10 +851,11 @@ announcements it lost it makes up for by reading every live controller again as 
 Reading again holds the lock of a change, so that a change of this instance under way is not set
 back by what was read before it.
 
-No change of a personality is announced. Its controller takes in the personality as stored whenever
-it is asked for - as an agent of it is resolved to take part, and by the `CommandReaper` - and from
-then on every running agent of it answers by that: its limiting roles, who sees its reasoning, its
-introduction. Only an agent's components stay as they were built, until its actor is built again.
+No change of a personality is announced. Its `LivePersonality` takes in the personality as stored
+whenever it is asked for - as an agent of it is resolved to take part, and by the `ProcessReaper` -
+and from then on every running agent of it answers by that: its limiting roles, who sees its
+reasoning, its introduction. Only an agent's components stay as they were built, until its actor is
+built again.
 
 ## Several instances
 

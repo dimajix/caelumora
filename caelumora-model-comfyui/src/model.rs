@@ -15,7 +15,7 @@ use caelumora_api::image::{Image, ImageRequest};
 use caelumora_api::model::{ModelError, ModelResult};
 use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_kernel::backend::Backends;
-use caelumora_model::ImageModelProvider;
+use caelumora_model::ImageModelBackend;
 use serde::Deserialize;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -79,7 +79,7 @@ impl ComfyUiModel {
 }
 
 #[async_trait]
-impl ImageModelProvider for ComfyUiModel {
+impl ImageModelBackend for ComfyUiModel {
     fn description(&self) -> &str {
         self.workflow.description()
     }
@@ -101,7 +101,7 @@ impl ImageModelProvider for ComfyUiModel {
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
 pub(crate) fn register_backend(backends: &mut Backends) -> Result<(), RegisteredTwice> {
-    backends.register::<dyn ImageModelProvider, ComfyUiModelConfig, _>(
+    backends.register::<dyn ImageModelBackend, ComfyUiModelConfig, _>(
         COMFYUI_BACKEND,
         |name, params, _| {
             let workflow = Workflow::read(&params.workflow)
@@ -256,7 +256,7 @@ mod tests {
 
     /// The model `z_image_turbo` of the backend `comfyui` configured with `params`, the workflow
     /// of the example configuration unless they name another.
-    fn model_with(mut params: Value) -> ComponentResult<Arc<dyn ImageModelProvider>> {
+    fn model_with(mut params: Value) -> ComponentResult<Arc<dyn ImageModelBackend>> {
         if params.get("workflow").is_none() {
             let example = FilePath::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../examples/comfyui/workflows/z_image_turbo");
@@ -269,7 +269,7 @@ mod tests {
     }
 
     /// The model of the example's workflow on the ComfyUI at `url`, waiting `timeout_secs`.
-    fn model(url: &str, timeout_secs: u64) -> Arc<dyn ImageModelProvider> {
+    fn model(url: &str, timeout_secs: u64) -> Arc<dyn ImageModelBackend> {
         model_with(json!({ "endpoint": { "url": url, "timeout_secs": timeout_secs } })).unwrap()
     }
 

@@ -65,7 +65,6 @@ pub fn descriptor(id: &str, kind: &str, params: Value) -> ComponentDescriptor {
         id: id.to_string(),
         kind: kind.to_string(),
         params,
-        tags: vec![],
         fail_policy: ComponentFailPolicy::FailOpen,
     }
 }
@@ -87,7 +86,7 @@ pub async fn built<T: ?Sized + Send + Sync + 'static>(
     let context = BuildContext::new(SecurityContext::default(), kernel.services().clone());
     let container =
         kernel.component_builder().build(&config, &[TypeKey::of::<T>()], &context).await?;
-    let built = container.get_all::<T>(None)?.into_iter().next();
+    let built = container.get_all::<T>()?.into_iter().next();
     Ok(built.expect("the component provides what it is asked for").facet)
 }
 

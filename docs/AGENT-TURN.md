@@ -263,9 +263,9 @@ began with (see [MEMORY.md](MEMORY.md#reading-other-channels)). The readers only
 and its own channel (`Situation::session`, `channel`) are the readers of views (`SessionReader`,
 `ChannelReader`, issue 516), named after what they read, and answer alike - nothing where the work
 reaches no session, an error where it may not read what it reaches. What is done with the
-workspace's files goes through a handle instead, named after the handle: its terminal, to read them,
-through the reader of the workspace the situation hands out (`WorkspaceReader::terminal`), and to
-change them or run commands, through its writer the turn hands out (`WorkspaceWriter::terminal`,
+workspace's files goes through a handle instead, named after the handle: its files, to read them,
+through the reader of the workspace the situation hands out (`WorkspaceReader::files`), and to
+change them or run commands, through its writer the turn hands out (`WorkspaceWriter::files`,
 `shell`). A system service's extensions are cut the same way (issue 516, see
 [PLUGINS.md](PLUGINS.md#what-a-system-service-offers-an-agents-work)): what the work reads by is the
 situation's to hand out (`Situation::reader`, the skills' `SkillReader`), what it acts by the turn's
@@ -974,7 +974,7 @@ The channel's name is part of the channel, so the part is classified as the chan
 
 `program_log` tells the agent the file the program writes its log to, and that what it writes about
 its session and its channel carries their ids, so that an agent asked what went wrong can search
-for them there with a terminal that reaches the file. Where the log lies only the program knows -
+for them there with a shell that reaches the file. Where the log lies only the program knows -
 its `logging.file`, or its own default ([CONFIGURATION.md](CONFIGURATION.md)) -, so the kind is not
 the agents' library's but `ProgramLibrary`'s, which the program builds with the file it logs to:
 the terminal lists it, the REST server none. The log holds every session, user and channel of the
@@ -982,13 +982,13 @@ program, so the part comes only where a personality wires it, and says so.
 
 ### Where the program keeps its data
 
-`store_places` tells the agent the directory the program keeps its data below, and those of its
+`store_directories` tells the agent the directory the program keeps its data below, and those of its
 session and its channel, so that an agent asked how something was kept can look there with a
-terminal that reaches them. The layout is the store's: its backend tells where it keeps what lies in
+shell that reaches them. The layout is the store's: its backend tells where it keeps what lies in
 a scope ([STORAGE.md](STORAGE.md#in-a-home-directory)), and the kernel binds what the work is told
 of it as a reader of its own, as it binds the workspace's
 ([PLUGINS.md](PLUGINS.md#what-a-system-service-offers-an-agents-work)). Where the backend tells no
-such places - `json`, `postgres`, the stores in memory -, the part is empty. Below
+such directories - `json`, `postgres`, the stores in memory -, the part is empty. Below
 the data directory lies every session, user and channel of the program, so the part comes only
 where a personality wires it, says so, and says that the files are the program's to write.
 

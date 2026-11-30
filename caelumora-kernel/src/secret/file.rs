@@ -1,11 +1,11 @@
-//! `FileSecretProvider`: the secrets of a flat JSON file.
+//! `FileSecretBackend`: the secrets of a flat JSON file.
 
 use crate::backend::Backends;
 use async_trait::async_trait;
 use caelumora_api::component::Params;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::secret::{SecretError, SecretResult};
-use caelumora_security::secret::SecretProvider;
+use caelumora_security::secret::SecretBackend;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::fs;
@@ -19,7 +19,7 @@ use std::sync::Arc;
 /// missing file is treated as "not found" rather than an error, so that a vault of it falls back to
 /// another without the file having to exist.
 #[derive(Debug)]
-pub struct FileSecretProvider {
+pub struct FileSecretBackend {
     path: PathBuf,
 }
 
@@ -33,24 +33,24 @@ struct FileSecretConfig {
 
 impl Params for FileSecretConfig {}
 
-/// Registers the secret provider `file` with `backends`.
+/// Registers the secret backend `file` with `backends`.
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
 pub(super) fn register_backend(backends: &mut Backends) -> Result<(), RegisteredTwice> {
-    backends.register::<dyn SecretProvider, _, _>("file", |_, config: FileSecretConfig, _| {
-        Ok(Arc::new(FileSecretProvider::new(config.path)))
+    backends.register::<dyn SecretBackend, _, _>("file", |_, config: FileSecretConfig, _| {
+        Ok(Arc::new(FileSecretBackend::new(config.path)))
     })
 }
 
-impl FileSecretProvider {
+impl FileSecretBackend {
     pub fn new(path: impl Into<PathBuf>) -> Self {
         Self { path: path.into() }
     }
 }
 
 #[async_trait]
-impl SecretProvider for FileSecretProvider {
+impl SecretBackend for FileSecretBackend {
     async fn get_secret(&self, key: &str) -> SecretResult<Option<String>> {
         let content = match fs::read_to_string(&self.path) {
             Ok(content) => content,
@@ -78,8 +78,8 @@ mod tests {
         let mut f = File::create(&path).unwrap();
         write!(f, r#"{{"KEY": "value"}}"#).unwrap();
 
-        let provider = FileSecretProvider::new(&path);
-        let value = provider.get_secret("KEY").await.unwrap();
+        let backend = FileSecretBackend::new(&path);
+        let value = backend.get_secret("KEY").await.unwrap();
         assert_eq!(value, Some("value".to_string()));
     }
 
@@ -89,8 +89,8 @@ mod tests {
         let path = dir.path().join("secrets.json");
         fs::write(&path, "{}").unwrap();
 
-        let provider = FileSecretProvider::new(&path);
-        let value = provider.get_secret("MISSING").await.unwrap();
+        let backend = FileSecretBackend::new(&path);
+        let value = backend.get_secret("MISSING").await.unwrap();
         assert_eq!(value, None);
     }
 
@@ -99,8 +99,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("does-not-exist.json");
 
-        let provider = FileSecretProvider::new(&path);
-        let value = provider.get_secret("KEY").await.unwrap();
+        let backend = FileSecretBackend::new(&path);
+        let value = backend.get_secret("KEY").await.unwrap();
         assert_eq!(value, None);
     }
 
@@ -110,8 +110,8 @@ mod tests {
         let path = dir.path().join("secrets.json");
         fs::write(&path, "not json").unwrap();
 
-        let provider = FileSecretProvider::new(&path);
-        let err = provider.get_secret("KEY").await.unwrap_err();
+        let backend = FileSecretBackend::new(&path);
+        let err = backend.get_secret("KEY").await.unwrap_err();
         assert!(matches!(err, SecretError::Backend(_)));
     }
 }

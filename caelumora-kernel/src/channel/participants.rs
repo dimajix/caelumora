@@ -3,7 +3,7 @@
 //! and finding them by name.
 
 use super::{
-    ActorChange, Actors, Answer, ChannelActor, ChannelError, ChannelLoop, ChannelParticipant,
+    Actors, Answer, ChannelActor, ChannelError, ChannelLoop, ChannelLoopChange, ChannelParticipant,
     ResolvedParticipant, ThreadChange, LEAVE_GRACE,
 };
 use anyhow::{Error, Result};
@@ -54,7 +54,7 @@ impl ChannelLoop {
                 Some(threads) => {
                     let name = self.name_of(participant).await;
                     let threads = Arc::new(ArcSwap::from_pointee(threads));
-                    let leave = ActorChange::Leave(participant, name, by.clone(), threads);
+                    let leave = ChannelLoopChange::Leave(participant, name, by.clone(), threads);
                     Some(self.request(leave))
                 }
                 None => None,
@@ -207,7 +207,8 @@ impl ChannelLoop {
             return Err(ChannelError::InOneThreadAlone { participant, channel }.into());
         }
         let name = running.actor.name().to_string();
-        let joins = ActorChange::Thread(participant, name, thread, ThreadChange::Joins, by.clone());
+        let joins =
+            ChannelLoopChange::Thread(participant, name, thread, ThreadChange::Joins, by.clone());
         Ok(self.request(joins))
     }
 
@@ -243,7 +244,7 @@ impl ChannelLoop {
         }
         let name = running.actor.name().to_string();
         let leaves =
-            ActorChange::Thread(participant, name, thread, ThreadChange::Leaves, by.clone());
+            ChannelLoopChange::Thread(participant, name, thread, ThreadChange::Leaves, by.clone());
         Ok(self.request(leaves))
     }
 
@@ -288,10 +289,9 @@ impl ChannelLoop {
         Some(true)
     }
 
-    /// Makes `running`, the actor of `participant`, leave (`Actor::leave`),
-    /// and takes it out of the channel's actors, its threads and the
-    /// mentions; `run` announces it in the name of `remover` once its task
-    /// has ended, and answers then (`left`). The document is the caller's.
+    /// Ends `running`, the actor of `participant` (`Actor::end`), and takes it out of the channel's
+    /// actors, its threads and the mentions; `run` announces it in the name of `remover` once its
+    /// task has ended, and answers then (`left`). The document is the caller's.
     fn leave_actor(
         &self,
         participant: ActorId,
@@ -301,13 +301,12 @@ impl ChannelLoop {
         let ChannelActor { actor, threads, .. } = running;
         let name = actor.name().to_string();
         self.drop_actor(participant, &actor, &threads.load());
-        self.request(ActorChange::Leave(participant, name, remover.clone(), threads))
+        self.request(ChannelLoopChange::Leave(participant, name, remover.clone(), threads))
     }
 
     /// Takes `actor`, of `id`, out of the channel's actors, of the `threads` it takes part in and
-    /// of the mentions, and makes it leave (`Actor::leave`): what letting it go means for the
-    /// running channel, a participant's actor (`leave_actor`) or a thread's delegate
-    /// (`let_delegate_go`).
+    /// of the mentions, and ends it (`Actor::end`): what letting it go means for the running
+    /// channel, a participant's actor (`leave_actor`) or a thread's delegate (`let_delegate_go`).
     pub(super) fn drop_actor(
         &self,
         id: ActorId,
@@ -323,7 +322,7 @@ impl ChannelLoop {
             taking_part.remove_actor(id);
         }
         self.rebuild_mentions();
-        actor.leave();
+        actor.end();
     }
 
     /// Waits until `run` carried out the leave of `participant` it answers with `left` (issue

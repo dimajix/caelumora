@@ -1,6 +1,6 @@
 //! The run control of an agent's actor - an `AgentActor` or an `ExternalAgentActor` (issue 363):
-//! what its run loop shares with `cancel`, `retry`, `stop`, `leave` and `wakeup` (see
-//! `RunControl`). Held by its body (`AgentBody`).
+//! what its run loop shares with `cancel`, `retry`, `stop`, `end` and `wakeup` (see `RunControl`).
+//! Held by its body (`AgentBody`).
 
 use caelumora_domain::actor::{ActorState, ProcessingStateHolder};
 use caelumora_domain::agent::AgentChannelState;
@@ -12,10 +12,9 @@ use std::sync::{Mutex, MutexGuard};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
-/// What `cancel`, `retry`, `stop` or `leave` asked of the run loop, which
-/// takes it after every step and alone decides what follows (issue 152).
-/// Leaving wins over everything, then a stop; of a cancel and a retry, the
-/// first.
+/// What `cancel`, `retry`, `stop` or `end` asked of the run loop, which takes it after every step
+/// and alone decides what follows (issue 152). Leaving wins over everything, then a stop; of a
+/// cancel and a retry, the first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub(crate) enum Interrupt {
@@ -56,7 +55,7 @@ struct SetAside {
 /// `RunControl::interrupt` when nothing was asked.
 const NO_INTERRUPT: u8 = 0;
 
-/// Where the run loop of an agent stands, and what `cancel`, `stop`, `leave` and `wakeup` asked of
+/// Where the run loop of an agent stands, and what `cancel`, `stop`, `end` and `wakeup` asked of
 /// it. These come from other tasks and are synchronous: they only leave word here and interrupt the
 /// step under way; the run loop takes the word after every step and alone decides what follows
 /// (issue 152). The same for both kinds of agent (issue 363): an external agent's answer is a turn
@@ -72,22 +71,20 @@ pub(crate) struct RunControl {
     woken: Notify,
     /// The turn that runs or ran last, by its thread (issue 602) and its id (issue 235), and its
     /// token, all replaced when the next one begins. The token is cancelled by `cancel`, `stop` and
-    /// `leave` while the turn runs: the streaming loop waits on it next to the model's stream, so
+    /// `end` while the turn runs: the streaming loop waits on it next to the model's stream, so
     /// that a cancel drops the request instead of waiting for its next chunk. `None` before the
     /// first turn, and while no turn runs since the last was set aside (`set_aside`). A `std`
     /// mutex, because `cancel` is synchronous. Every token is a child of `ending`.
     turn: Mutex<(Option<(ThreadId, TurnId)>, CancellationToken)>,
-    /// Cancelled by `stop` and `leave`: the run loop is to end. A turn begun
-    /// after it finds its token cancelled already; a run loop that waits for
-    /// more than a turn - for its input, or an external agent following its
-    /// open tasks - waits for it too (`ending`).
+    /// Cancelled by `stop` and `end`: the run loop is to end. A turn begun after it finds its token
+    /// cancelled already; a run loop that waits for more than a turn - for its input, or an
+    /// external agent following its open tasks - waits for it too (`ending`).
     ending: CancellationToken,
-    /// Set by `leave`, for good: the actor left the channel, and what goes
-    /// on elsewhere on its behalf ends with it (`has_left`). Unlike the
-    /// interrupt, it is not taken.
+    /// Set by `end`, for good: the actor left the channel, and what goes on elsewhere on its behalf
+    /// ends with it (`has_left`). Unlike the interrupt, it is not taken.
     left: AtomicBool,
-    /// What `cancel`, `retry`, `stop` or `leave` asked of the run loop (an
-    /// `Interrupt`, or `NO_INTERRUPT`), taken after every step.
+    /// What `cancel`, `retry`, `stop` or `end` asked of the run loop (an `Interrupt`, or
+    /// `NO_INTERRUPT`), taken after every step.
     interrupt: AtomicU8,
     /// The turns under way that do not run (issues 602, 591), by their ids: those that wait for a
     /// person - one a thread -, and those whose work goes on elsewhere. The turn that runs is
@@ -345,8 +342,7 @@ impl RunControl {
         self.state().interruptible()
     }
 
-    /// The token of the current turn, cancelled by `cancel`, `stop` and
-    /// `leave`.
+    /// The token of the current turn, cancelled by `cancel`, `stop` and `end`.
     pub(crate) fn token(&self) -> CancellationToken {
         self.lock_turn().1.clone()
     }
@@ -408,25 +404,23 @@ impl RunControl {
 
     /// Asks the run loop to end because the actor left the channel: the step under way is
     /// interrupted, as by `stop`, and the turn given up instead of taken over.
-    pub(crate) fn leave(&self) {
+    pub(crate) fn end(&self) {
         self.left.store(true, Ordering::SeqCst);
         self.ask(Interrupt::Leave);
         self.ending.cancel();
     }
 
-    /// Returns once `stop` or `leave` asked the run loop to end - at once if
-    /// one did.
+    /// Returns once `stop` or `end` asked the run loop to end - at once if one did.
     pub(crate) async fn ending(&self) {
         self.ending.cancelled().await;
     }
 
-    /// Whether `stop` or `leave` asked the run loop to end.
+    /// Whether `stop` or `end` asked the run loop to end.
     pub(crate) fn is_ending(&self) -> bool {
         self.ending.is_cancelled()
     }
 
-    /// Whether `leave` asked the run loop to end: the actor left the
-    /// channel.
+    /// Whether `end` asked the run loop to end: the actor left the channel.
     pub(crate) fn has_left(&self) -> bool {
         self.left.load(Ordering::SeqCst)
     }
@@ -650,14 +644,14 @@ mod tests {
         assert_eq!(control.take_interrupt(), Some(Interrupt::Stop));
 
         let control = RunControl::new(ActorState::Planning, None);
-        control.leave();
+        control.end();
         control.stop();
         control.cancel(None);
         assert_eq!(control.take_interrupt(), Some(Interrupt::Leave));
 
         let control = RunControl::new(ActorState::Planning, None);
         control.stop();
-        control.leave();
+        control.end();
         assert_eq!(control.take_interrupt(), Some(Interrupt::Leave));
     }
 
@@ -676,7 +670,7 @@ mod tests {
         assert!(control.is_ending() && !control.has_left(), "stopped, it did not leave");
 
         let control = RunControl::new(ActorState::Planning, None);
-        control.leave();
+        control.end();
         control.begin_turn(ThreadId::default(), TurnId::new());
         assert_eq!(control.take_interrupt(), Some(Interrupt::Leave));
         assert!(control.token().is_cancelled());
@@ -686,7 +680,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_end_is_waited_for_also_once_it_came() {
-        for end in [RunControl::stop, RunControl::leave] {
+        for end in [RunControl::stop, RunControl::end] {
             let control = RunControl::new(ActorState::Idle, None);
             assert!(!control.is_ending());
             end(&control);

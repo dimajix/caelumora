@@ -20,7 +20,7 @@ use caelumora_api::model::{ModelError, ModelResult};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_kernel::backend::Backends;
-use caelumora_model::DecisionModelProvider;
+use caelumora_model::DecisionModelBackend;
 use caelumora_security::secret::SecretManager;
 use caelumora_security::SecurityContext;
 use reqwest::{Client, Error};
@@ -142,7 +142,7 @@ impl SystemOneModel {
 }
 
 #[async_trait]
-impl DecisionModelProvider for SystemOneModel {
+impl DecisionModelBackend for SystemOneModel {
     fn destination(&self) -> &Classification {
         &self.destination
     }
@@ -200,7 +200,7 @@ impl DecisionModelProvider for SystemOneModel {
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
 pub(crate) fn register_backend(backends: &mut Backends) -> Result<(), RegisteredTwice> {
-    backends.register::<dyn DecisionModelProvider, SystemOneModelConfig, _>(
+    backends.register::<dyn DecisionModelBackend, SystemOneModelConfig, _>(
         SYSTEMONE_BACKEND,
         |_, params, services| {
             let http = Client::builder()
@@ -227,18 +227,18 @@ mod tests {
     use axum::routing::post;
     use axum::{Json, Router};
     use caelumora_domain::secret::SecretResult;
-    use caelumora_security::secret::SecretProvider;
+    use caelumora_security::secret::SecretBackend;
     use caelumora_security::AllowAllPolicy;
     use serde_json::{json, Value};
     use std::sync::Mutex;
     use tokio::net::TcpListener;
 
-    /// A secret provider that knows one secret.
+    /// A secret backend that knows one secret.
     #[derive(Debug)]
     struct OneSecret;
 
     #[async_trait]
-    impl SecretProvider for OneSecret {
+    impl SecretBackend for OneSecret {
         async fn get_secret(&self, key: &str) -> SecretResult<Option<String>> {
             Ok((key == "DECIDE").then(|| "the-token".to_string()))
         }

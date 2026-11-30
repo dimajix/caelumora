@@ -37,11 +37,11 @@ use caelumora_domain::value::name::ScopedName;
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityRules};
 use caelumora_security::SecurityContext;
 use caelumora_security::{AccessPolicy, Admission, OwnershipPolicy};
+use caelumora_store::directories::StoreDirectories;
 use caelumora_store::documents::{Document, DocumentOf, DocumentStorage};
 use caelumora_store::history::HistoryStore;
 use caelumora_store::memberships::StoreMemberships;
 use caelumora_store::memory::MemoryStore;
-use caelumora_store::places::StorePlaces;
 use caelumora_store::sessions::{SessionHold, SessionLocks};
 use caelumora_store::testing::record_users;
 use caelumora_store::transcript::TranscriptStore;
@@ -255,8 +255,8 @@ impl Drop for HeldHere {
 }
 
 /// A backend of the entities in memory that behaves as the home store does: it holds sessions by
-/// `SharedLocks`, and keeps what lies in a scope, as it tells (`StorePlaces`), below `/data` - a
-/// session in `sessions/<id>`, a channel in `channels/<id>` of its session's.
+/// `SharedLocks`, and keeps what lies in a scope, as it tells (`StoreDirectories`), below `/data` -
+/// a session in `sessions/<id>`, a channel in `channels/<id>` of its session's.
 #[derive(Debug)]
 struct HomeLikeBackend {
     inner: MemoryStore,
@@ -288,13 +288,13 @@ impl PersistenceBackend for HomeLikeBackend {
         Some(Arc::<SharedLocks>::clone(&self.locks))
     }
 
-    fn places(self: Arc<Self>) -> Option<Arc<dyn StorePlaces>> {
+    fn directories(self: Arc<Self>) -> Option<Arc<dyn StoreDirectories>> {
         Some(self)
     }
 }
 
 #[async_trait]
-impl StorePlaces for HomeLikeBackend {
+impl StoreDirectories for HomeLikeBackend {
     fn data_dir(&self) -> &Path {
         Path::new("/data")
     }

@@ -462,7 +462,7 @@ impl Actor for ApproverActor {
 
     /// Ends the run: the channel is deleted - an approver never leaves one
     /// otherwise. What is pending is left undecided; nobody is left to ask.
-    fn leave(&self) {
+    fn end(&self) {
         self.ended.cancel();
     }
 }

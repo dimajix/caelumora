@@ -1,11 +1,11 @@
-//! The facet `ToolProvider` of `attachments` (issue 282): the tools with which an agent reaches
-//! the attachments it heard, by the numbers its transcript gave them (`a3`) - shows its model an
-//! image again, reads a text a page at a time, copies one into the workspace it may use to work on
-//! it there, or attaches one to its next message. Each reads the message that carries the
-//! attachment as it stands, through the view of the agent's channel: one a change removed is not
-//! found, and its label is the current one. What `attach` attaches, it has its turn copy
-//! (`Turn::copy_attachment`); what `copy_attachment` copies, the workspace's terminal writes no
-//! larger than a workspace takes (issue 516).
+//! The facet `ToolProvider` of `attachments` (issue 282): the tools with which an agent reaches the
+//! attachments it heard, by the numbers its transcript gave them (`a3`) - shows its model an image
+//! again, reads a text a page at a time, copies one into the workspace it may use to work on it
+//! there, or attaches one to its next message. Each reads the message that carries the attachment
+//! as it stands, through the view of the agent's channel: one a change removed is not found, and
+//! its label is the current one. What `attach` attaches, it has its turn copy
+//! (`Turn::copy_attachment`); what `copy_attachment` copies, the workspace's files write none
+//! larger than its storage takes (issue 516).
 
 use super::{AttachmentsComponent, ATTACHMENTS_KIND};
 use crate::NAMESPACE;
@@ -16,9 +16,10 @@ use caelumora_agents::tool::{
     TextPosition, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
 };
 use caelumora_agents::turn::Turn;
+use caelumora_api::content::ByteStream;
 use caelumora_api::error::ContentError;
 use caelumora_api::reader::ChannelReader;
-use caelumora_api::terminal::{ByteStream, WorkspacePath};
+use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_domain::content::{ContentId, ContentRef};
 use caelumora_domain::message::MessageId;
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
@@ -321,12 +322,12 @@ impl Tool for CopyAttachmentTool {
         // A workspace used in the channel takes what the channel holds: the attachment's
         // label flows into it as the channel's does.
         let writer = workspace_writer(turn).await?;
-        let (workspace, terminal) = writer.terminal().await?;
+        let (workspace, files) = writer.files().await?;
         let (attachment, content) = attachment_content(turn, &reference).await?;
         let at = WorkspacePath::parse(
             &path.unwrap_or_else(|| format!("{COPIED_TO}/{}", attachment.name.as_str())),
         )?;
-        let written = terminal.write(&at, content).await?;
+        let written = files.write(&at, content).await?;
         Ok(ToolOutput::classified(
             json!({ "ref": reference, "path": at.to_string(), "bytes": written }),
             workspace.classification,
@@ -398,7 +399,7 @@ mod tests {
     use crate::testing::prompts;
     use bytes::Bytes;
     use caelumora_agents::testing::{self, agent_runtime};
-    use caelumora_api::terminal::ByteStream;
+    use caelumora_api::content::ByteStream;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::channel::ThreadId;

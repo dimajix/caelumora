@@ -1,27 +1,29 @@
-//! The `local` provider (issue 251, part A): a directory per workspace under a root on Caelumora's
+//! The `local` storage (issue 251, part A): a directory per workspace under a root on Caelumora's
 //! host, read and written by Caelumora itself - or, as the storage `directory` (issue 554), every
 //! workspace in the one directory a program of one person was started in. A symbolic link inside a
 //! workspace is followed only where its target stays inside: it is checked when a path is used, so
-//! a link made between the check and the use - by a command running in the workspace - is the one
-//! gap, closed only by a provider that keeps commands elsewhere.
+//! a link made between the check and the use - by a process running in the workspace - is the one
+//! gap, closed only by a storage that runs its processes elsewhere.
 
-use super::local_shell::{Environment, LocalCommands, LocalShell};
+use super::local_shell::{Environment, LocalProcesses, LocalShell};
 use super::{
     check_max_file_bytes, check_max_run_secs, default_max_file_bytes, default_max_run_secs,
-    CommandKey, TerminalProvider,
+    ProcessKey, WorkspaceStorage,
 };
 use crate::backend::Backends;
+use crate::local_file::{write_whole, WriteFailure};
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentError, ComponentResult, Params};
+use caelumora_api::content::ByteStream;
 use caelumora_api::error::RegisteredTwice;
-use caelumora_api::terminal::{
-    ByteStream, FileEntry, Shell, Terminal, TerminalError, TerminalReader, TerminalResult,
-    WorkspacePath,
+use caelumora_api::workspace::files::{
+    FileEntry, WorkspaceFiles, WorkspaceFilesReader, WorkspacePath,
 };
+use caelumora_api::workspace::shell::Shell;
+use caelumora_api::workspace::{StorageError, StorageResult};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::workspace::WorkspaceId;
 use futures::future::join_all;
-use futures::StreamExt;
 use serde::Deserialize;
 use std::fs::{self as std_fs, Metadata};
 use std::io::{Error, ErrorKind};
@@ -29,10 +31,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::fs;
-use tokio::io::AsyncWriteExt;
 use tokio_util::io::ReaderStream;
 use tracing::warn;
-use uuid::Uuid;
 
 /// The parameters of `local`: a directory per workspace under `root`, on
 /// Caelumora's host, read and written by Caelumora itself. With `shell`,
@@ -44,14 +44,13 @@ struct LocalStorageConfig {
     root: PathBuf,
     #[serde(default)]
     shell: bool,
-    /// What may be put into this storage (issue 251): the classification a
-    /// workspace in it may have at most. Without it, `public` where it has
-    /// a shell - a command may send anything anywhere - and no bound where
-    /// it has none, since nothing then leaves the process.
+    /// What may be put into this storage (issue 251): the classification a workspace in it may have
+    /// at most. Without it, `public` where it has a shell - a process may send anything anywhere -
+    /// and no bound where it has none, since nothing then leaves Caelumora.
     #[serde(default)]
     destination: Option<Classification>,
-    /// How long a command may run (issue 254): killed, with what it
-    /// started, once it ran so long. Of use only with `shell`.
+    /// How long a process may run (issue 254): killed, with what it started, once it ran so long.
+    /// Of use only with `shell`.
     #[serde(default = "default_max_run_secs")]
     max_run_secs: u64,
     /// The largest file a person may put into a workspace of it.
@@ -61,7 +60,7 @@ struct LocalStorageConfig {
 
 impl Params for LocalStorageConfig {
     /// # Errors
-    /// `InvalidConfig` if `max_run_secs` is no time a command may run, or `max_file_bytes` no size
+    /// `InvalidConfig` if `max_run_secs` is no time a process may run, or `max_file_bytes` no size
     /// a file may have.
     fn check(&self) -> ComponentResult<()> {
         check_max_run_secs(self.max_run_secs)?;
@@ -86,10 +85,10 @@ struct DirectoryStorageConfig {
     /// What may be put into this storage, named, since the one where it is left out, `public` with
     /// a shell, is not what a person's own directory is for.
     destination: Classification,
-    /// What a command is given of the program's environment: nothing of it unless named.
+    /// What a process is given of the program's environment: nothing of it unless named.
     #[serde(default)]
     environment: Environment,
-    /// How long a command may run (issue 254). Of use only with `shell`.
+    /// How long a process may run (issue 254). Of use only with `shell`.
     #[serde(default = "default_max_run_secs")]
     max_run_secs: u64,
     /// The largest file a person may put into a workspace of it.
@@ -111,10 +110,10 @@ impl Params for DirectoryStorageConfig {
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
 pub(super) fn register_backends(backends: &mut Backends) -> Result<(), RegisteredTwice> {
-    backends.register::<dyn TerminalProvider, _, _>(
+    backends.register::<dyn WorkspaceStorage, _, _>(
         "local",
         |_, config: LocalStorageConfig, _| {
-            Ok(Arc::new(LocalProvider::new(
+            Ok(Arc::new(LocalStorage::new(
                 config.root,
                 config.shell,
                 Duration::from_secs(config.max_run_secs),
@@ -123,7 +122,7 @@ pub(super) fn register_backends(backends: &mut Backends) -> Result<(), Registere
             )))
         },
     )?;
-    backends.register::<dyn TerminalProvider, _, _>(
+    backends.register::<dyn WorkspaceStorage, _, _>(
         "directory",
         |_, config: DirectoryStorageConfig, _| {
             let dir = std_fs::canonicalize(&config.dir).map_err(|e| {
@@ -132,14 +131,14 @@ pub(super) fn register_backends(backends: &mut Backends) -> Result<(), Registere
             if !dir.is_dir() {
                 return Err(ComponentError::InvalidConfig("dir is no directory".to_string()));
             }
-            let provider = LocalProvider::new(
+            let storage = LocalStorage::new(
                 config.root,
                 config.shell,
                 Duration::from_secs(config.max_run_secs),
                 config.max_file_bytes,
                 Some(config.destination),
             );
-            Ok(Arc::new(provider.sharing(dir, config.environment)))
+            Ok(Arc::new(storage.sharing(dir, config.environment)))
         },
     )?;
     Ok(())
@@ -156,24 +155,24 @@ enum Placement {
 }
 
 #[derive(Debug)]
-pub(crate) struct LocalProvider {
+pub(crate) struct LocalStorage {
     root: PathBuf,
     placement: Placement,
-    /// What a command of its shells is given of the environment.
+    /// What a process of its shells is given of the environment.
     environment: Environment,
-    /// The commands of its workspaces, if it has a shell.
-    commands: Option<Arc<LocalCommands>>,
-    /// How long a command may run.
+    /// The processes of its workspaces, if it has a shell.
+    processes: Option<Arc<LocalProcesses>>,
+    /// How long a process may run.
     max_run: Duration,
     /// The largest file a workspace of it takes.
     max_file_bytes: u64,
     destination: Option<Classification>,
 }
 
-impl LocalProvider {
-    /// The provider of a storage whose workspaces lie under `root`, with a shell if `shell`, its
-    /// commands running for `max_run` at most and its files of `max_file_bytes` at most; what may
-    /// be put into it at most `destination`, or `public` with a shell and no bound without one.
+impl LocalStorage {
+    /// The storage whose workspaces lie under `root`, with a shell if `shell`, its processes
+    /// running for `max_run` at most and its files of `max_file_bytes` at most; what may be put
+    /// into it at most `destination`, or `public` with a shell and no bound without one.
     pub(crate) fn new(
         root: PathBuf,
         shell: bool,
@@ -186,14 +185,14 @@ impl LocalProvider {
             root,
             placement: Placement::Own,
             environment: Environment::Isolated,
-            commands: shell.then(Arc::default),
+            processes: shell.then(Arc::default),
             max_run,
             max_file_bytes,
             destination,
         }
     }
 
-    /// The provider as one whose workspaces all lie in `dir`, its commands given `environment`.
+    /// The storage as one whose workspaces all lie in `dir`, its processes given `environment`.
     fn sharing(self, dir: PathBuf, environment: Environment) -> Self {
         Self { placement: Placement::Shared(dir), environment, ..self }
     }
@@ -205,7 +204,7 @@ impl LocalProvider {
     /// The directory of workspace `id`, if it is there - for one in a shared directory that
     /// directory, as it is, never the link that names it, so that what a command or a model is
     /// shown is where it works; a place gone is logged.
-    async fn found(&self, id: WorkspaceId) -> TerminalResult<PathBuf> {
+    async fn found(&self, id: WorkspaceId) -> StorageResult<PathBuf> {
         let dir = self.place(id);
         let dir = match self.placement {
             Placement::Own => dir,
@@ -214,10 +213,10 @@ impl LocalProvider {
         };
         match fs::metadata(&dir).await {
             Ok(metadata) if metadata.is_dir() => Ok(dir),
-            Ok(_) => Err(TerminalError::Unavailable("its place is not a directory".to_string())),
+            Ok(_) => Err(StorageError::Unavailable("its place is not a directory".to_string())),
             Err(e) if e.kind() == ErrorKind::NotFound => {
                 warn!(workspace = %id, "The place of a workspace is gone");
-                Err(TerminalError::Unavailable("its place is gone".to_string()))
+                Err(StorageError::Unavailable("its place is gone".to_string()))
             }
             Err(e) => Err(unavailable(e)),
         }
@@ -226,26 +225,26 @@ impl LocalProvider {
 
 /// What failed with `error` at `path`, as the caller wrote it: never where
 /// on the host.
-fn failed(path: &WorkspacePath, error: Error) -> TerminalError {
+fn failed(path: &WorkspacePath, error: Error) -> StorageError {
     let shown = path.to_string();
     match error.kind() {
-        ErrorKind::NotFound => TerminalError::NotFound(shown),
-        ErrorKind::AlreadyExists => TerminalError::Exists(shown),
-        ErrorKind::DirectoryNotEmpty => TerminalError::NotEmpty(shown),
-        ErrorKind::IsADirectory => TerminalError::IsADirectory(shown),
-        ErrorKind::NotADirectory => TerminalError::NotADirectory(shown),
-        kind => TerminalError::Unavailable(kind.to_string()),
+        ErrorKind::NotFound => StorageError::NotFound(shown),
+        ErrorKind::AlreadyExists => StorageError::Exists(shown),
+        ErrorKind::DirectoryNotEmpty => StorageError::NotEmpty(shown),
+        ErrorKind::IsADirectory => StorageError::IsADirectory(shown),
+        ErrorKind::NotADirectory => StorageError::NotADirectory(shown),
+        kind => StorageError::Unavailable(kind.to_string()),
     }
 }
 
 /// What failed with `error` at the place of a workspace itself.
-fn unavailable(error: Error) -> TerminalError {
-    TerminalError::Unavailable(error.kind().to_string())
+fn unavailable(error: Error) -> StorageError {
+    StorageError::Unavailable(error.kind().to_string())
 }
 
 #[async_trait]
-impl TerminalProvider for LocalProvider {
-    async fn create(&self, id: WorkspaceId) -> TerminalResult<()> {
+impl WorkspaceStorage for LocalStorage {
+    async fn create(&self, id: WorkspaceId) -> StorageResult<()> {
         match &self.placement {
             Placement::Own => fs::create_dir_all(self.place(id)).await.map_err(unavailable),
             Placement::Shared(dir) => {
@@ -256,9 +255,9 @@ impl TerminalProvider for LocalProvider {
     }
 
     /// Of a shared directory the link alone.
-    async fn remove(&self, id: WorkspaceId) -> TerminalResult<()> {
+    async fn remove(&self, id: WorkspaceId) -> StorageResult<()> {
         // Nothing of it goes on writing into what is being removed.
-        self.end_commands_of(id).await?;
+        self.end_processes_of(id).await?;
         let removed = match self.placement {
             Placement::Own => fs::remove_dir_all(self.place(id)).await,
             Placement::Shared(_) => fs::remove_file(self.place(id)).await,
@@ -270,54 +269,54 @@ impl TerminalProvider for LocalProvider {
         }
     }
 
-    async fn terminal_for(&self, id: WorkspaceId) -> TerminalResult<Arc<dyn Terminal>> {
+    async fn files_for(&self, id: WorkspaceId) -> StorageResult<Arc<dyn WorkspaceFiles>> {
         let dir = self.found(id).await?;
-        Ok(Arc::new(LocalTerminal { dir, max_file_bytes: self.max_file_bytes }))
+        Ok(Arc::new(LocalFiles { dir, max_file_bytes: self.max_file_bytes }))
     }
 
     async fn shell_for(
         &self,
         id: WorkspaceId,
         scope: &str,
-    ) -> TerminalResult<Option<Arc<dyn Shell>>> {
-        let Some(commands) = self.commands.as_ref() else { return Ok(None) };
+    ) -> StorageResult<Option<Arc<dyn Shell>>> {
+        let Some(processes) = self.processes.as_ref() else { return Ok(None) };
         Ok(Some(Arc::new(LocalShell {
             dir: self.found(id).await?,
             workspace: id,
             scope: scope.to_string(),
-            commands: Arc::clone(commands),
+            processes: Arc::clone(processes),
             max_run: self.max_run,
             environment: self.environment,
         })))
     }
 
     fn has_shell(&self) -> bool {
-        self.commands.is_some()
+        self.processes.is_some()
     }
 
-    fn commands(&self) -> Vec<CommandKey> {
-        self.commands.as_ref().map(|commands| commands.running()).unwrap_or_default()
+    fn processes(&self) -> Vec<ProcessKey> {
+        self.processes.as_ref().map(|processes| processes.running()).unwrap_or_default()
     }
 
-    async fn end_command(&self, (workspace, scope, id): &CommandKey) -> TerminalResult<()> {
-        let Some(commands) = &self.commands else { return Ok(()) };
+    async fn end_process(&self, (workspace, scope, id): &ProcessKey) -> StorageResult<()> {
+        let Some(processes) = &self.processes else { return Ok(()) };
         let shell = LocalShell {
             dir: self.place(*workspace),
             workspace: *workspace,
             scope: scope.clone(),
-            commands: Arc::clone(commands),
+            processes: Arc::clone(processes),
             max_run: self.max_run,
             environment: self.environment,
         };
         shell.end(id).await
     }
 
-    /// Ends every command of its shells, all at once: their processes
-    /// would outlive the process unknown to anybody.
+    /// Ends every process of its shells, all at once: they would outlive Caelumora unknown to
+    /// anybody.
     async fn shutdown(&self) {
-        join_all(self.commands().into_iter().map(|key| async move {
-            if let Err(e) = self.end_command(&key).await {
-                warn!(workspace = %key.0, command = %key.2, "A command could not be ended as Caelumora ends: {e}");
+        join_all(self.processes().into_iter().map(|key| async move {
+            if let Err(e) = self.end_process(&key).await {
+                warn!(workspace = %key.0, process = %key.2, "A process could not be ended as Caelumora ends: {e}");
             }
         })).await;
     }
@@ -327,21 +326,20 @@ impl TerminalProvider for LocalProvider {
     }
 }
 
-/// The files of one workspace, in its directory, and its shell if the
-/// storage has one.
+/// The files of one workspace, in its directory.
 #[derive(Debug)]
-struct LocalTerminal {
+struct LocalFiles {
     dir: PathBuf,
     max_file_bytes: u64,
 }
 
-impl LocalTerminal {
+impl LocalFiles {
     /// Where `path` lies on the host, if that is inside the workspace: what
     /// of it exists, links followed, must lie in the workspace's directory.
-    async fn inside(&self, path: &WorkspacePath) -> TerminalResult<PathBuf> {
+    async fn inside(&self, path: &WorkspacePath) -> StorageResult<PathBuf> {
         let full = on_host(&self.dir, path);
         let base = fs::canonicalize(&self.dir).await.map_err(unavailable)?;
-        let outside = || TerminalError::InvalidPath(path.to_string());
+        let outside = || StorageError::InvalidPath(path.to_string());
         // A link that leads nowhere would be written through: refused.
         if let Ok(metadata) = fs::symlink_metadata(&full).await {
             if metadata.is_symlink() && fs::canonicalize(&full).await.is_err() {
@@ -372,63 +370,9 @@ fn entry(name: String, metadata: &Metadata) -> FileEntry {
     }
 }
 
-/// A file beside `target` to write into before it is renamed over it, so
-/// that a write that breaks off leaves the file as it was.
-fn partial(target: &Path) -> PathBuf {
-    let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    target.with_file_name(format!(".{name}.{}.part", Uuid::new_v4()))
-}
-
-/// Why writing a file whole failed (`write_whole`).
-#[derive(Debug)]
-pub enum WriteFailure {
-    /// More than the limit came.
-    TooLarge,
-    /// What was to be written broke off.
-    BrokeOff(ErrorKind),
-    /// The file could not be written.
-    Io(Error),
-}
-
-/// Writes `content` to `target` whole, at most `limit` bytes, or not at
-/// all: into a file beside it, renamed over it once complete. The directory
-/// it lies in must exist. Answers how many bytes were written. Shared by
-/// the files of a local workspace and the local storage of content (issue
-/// 282).
-pub async fn write_whole(
-    target: &Path,
-    mut content: ByteStream,
-    limit: u64,
-) -> Result<u64, WriteFailure> {
-    let part = partial(target);
-    let written = async {
-        let mut file = fs::File::create(&part).await.map_err(WriteFailure::Io)?;
-        let mut written: u64 = 0;
-        while let Some(chunk) = content.next().await {
-            let chunk = chunk.map_err(|e| WriteFailure::BrokeOff(e.kind()))?;
-            written += chunk.len() as u64;
-            if written > limit {
-                return Err(WriteFailure::TooLarge);
-            }
-            file.write_all(&chunk).await.map_err(WriteFailure::Io)?;
-        }
-        file.flush().await.map_err(WriteFailure::Io)?;
-        Ok(written)
-    }
-    .await;
-    let renamed = match written {
-        Ok(written) => fs::rename(&part, target).await.map(|()| written).map_err(WriteFailure::Io),
-        Err(e) => Err(e),
-    };
-    if renamed.is_err() {
-        let _ = fs::remove_file(&part).await;
-    }
-    renamed
-}
-
 #[async_trait]
-impl TerminalReader for LocalTerminal {
-    async fn list(&self, dir: &WorkspacePath) -> TerminalResult<Vec<FileEntry>> {
+impl WorkspaceFilesReader for LocalFiles {
+    async fn list(&self, dir: &WorkspacePath) -> StorageResult<Vec<FileEntry>> {
         let full = self.inside(dir).await?;
         let mut entries = fs::read_dir(&full).await.map_err(|e| failed(dir, e))?;
         let mut listed = Vec::new();
@@ -440,17 +384,17 @@ impl TerminalReader for LocalTerminal {
         Ok(listed)
     }
 
-    async fn stat(&self, path: &WorkspacePath) -> TerminalResult<FileEntry> {
+    async fn stat(&self, path: &WorkspacePath) -> StorageResult<FileEntry> {
         let full = self.inside(path).await?;
         let metadata = fs::metadata(&full).await.map_err(|e| failed(path, e))?;
         Ok(entry(path.file_name().unwrap_or_default().to_string(), &metadata))
     }
 
-    async fn read(&self, path: &WorkspacePath) -> TerminalResult<(u64, ByteStream)> {
+    async fn read(&self, path: &WorkspacePath) -> StorageResult<(u64, ByteStream)> {
         let full = self.inside(path).await?;
         let metadata = fs::metadata(&full).await.map_err(|e| failed(path, e))?;
         if metadata.is_dir() {
-            return Err(TerminalError::IsADirectory(path.to_string()));
+            return Err(StorageError::IsADirectory(path.to_string()));
         }
         let file = fs::File::open(&full).await.map_err(|e| failed(path, e))?;
         Ok((metadata.len(), Box::pin(ReaderStream::new(file))))
@@ -462,30 +406,30 @@ impl TerminalReader for LocalTerminal {
 }
 
 #[async_trait]
-impl Terminal for LocalTerminal {
-    async fn write(&self, path: &WorkspacePath, content: ByteStream) -> TerminalResult<u64> {
+impl WorkspaceFiles for LocalFiles {
+    async fn write(&self, path: &WorkspacePath, content: ByteStream) -> StorageResult<u64> {
         let limit = self.max_file_bytes;
         if path.is_root() {
-            return Err(TerminalError::IsADirectory(path.to_string()));
+            return Err(StorageError::IsADirectory(path.to_string()));
         }
         let full = self.inside(path).await?;
         if fs::metadata(&full).await.is_ok_and(|m| m.is_dir()) {
-            return Err(TerminalError::IsADirectory(path.to_string()));
+            return Err(StorageError::IsADirectory(path.to_string()));
         }
         let parent = path.parent();
         fs::create_dir_all(on_host(&self.dir, &parent)).await.map_err(|e| failed(&parent, e))?;
         write_whole(&full, content, limit).await.map_err(|failure| match failure {
-            WriteFailure::TooLarge => TerminalError::TooLarge { limit },
+            WriteFailure::TooLarge => StorageError::TooLarge { limit },
             WriteFailure::BrokeOff(kind) => {
-                TerminalError::Unavailable(format!("what was to be written broke off: {kind}"))
+                StorageError::Unavailable(format!("what was to be written broke off: {kind}"))
             }
             WriteFailure::Io(e) => failed(path, e),
         })
     }
 
-    async fn delete(&self, path: &WorkspacePath) -> TerminalResult<()> {
+    async fn delete(&self, path: &WorkspacePath) -> StorageResult<()> {
         if path.is_root() {
-            return Err(TerminalError::InvalidPath(path.to_string()));
+            return Err(StorageError::InvalidPath(path.to_string()));
         }
         let full = self.inside(path).await?;
         let metadata = fs::symlink_metadata(&full).await.map_err(|e| failed(path, e))?;
@@ -496,21 +440,21 @@ impl Terminal for LocalTerminal {
         removed.map_err(|e| failed(path, e))
     }
 
-    async fn mkdir(&self, path: &WorkspacePath) -> TerminalResult<()> {
+    async fn mkdir(&self, path: &WorkspacePath) -> StorageResult<()> {
         let full = self.inside(path).await?;
         fs::create_dir_all(&full).await.map_err(|e| failed(path, e))
     }
 
-    async fn move_entry(&self, from: &WorkspacePath, to: &WorkspacePath) -> TerminalResult<()> {
+    async fn move_entry(&self, from: &WorkspacePath, to: &WorkspacePath) -> StorageResult<()> {
         if from.is_root() || to.is_root() {
-            return Err(TerminalError::InvalidPath(
+            return Err(StorageError::InvalidPath(
                 if from.is_root() { from } else { to }.to_string(),
             ));
         }
         let (source, target) = (self.inside(from).await?, self.inside(to).await?);
         fs::symlink_metadata(&source).await.map_err(|e| failed(from, e))?;
         if fs::symlink_metadata(&target).await.is_ok() {
-            return Err(TerminalError::Exists(to.to_string()));
+            return Err(StorageError::Exists(to.to_string()));
         }
         let parent = to.parent();
         fs::create_dir_all(on_host(&self.dir, &parent)).await.map_err(|e| failed(&parent, e))?;
@@ -529,8 +473,8 @@ mod tests {
     use bytes::Bytes;
     use caelumora_api::component::Services;
     use caelumora_domain::config::BackendConfig;
-    use caelumora_domain::workspace::CommandStatus;
-    use futures::stream;
+    use caelumora_domain::workspace::ProcessStatus;
+    use futures::{stream, StreamExt};
     use serde_json::{json, Value};
     use std::env;
     use std::os::unix::fs::symlink;
@@ -541,15 +485,15 @@ mod tests {
         Box::pin(stream::iter([Ok(Bytes::from_static(text.as_bytes()))]))
     }
 
-    async fn text(terminal: &dyn TerminalReader, path: &str) -> String {
-        let (_, stream) = terminal.read(&WorkspacePath::parse(path).unwrap()).await.expect(path);
+    async fn text(files: &dyn WorkspaceFilesReader, path: &str) -> String {
+        let (_, stream) = files.read(&WorkspacePath::parse(path).unwrap()).await.expect(path);
         let chunks: Vec<_> = stream.collect().await;
         String::from_utf8(chunks.into_iter().flat_map(|c| c.unwrap().to_vec()).collect()).unwrap()
     }
 
-    async fn workspace() -> (TempDir, LocalProvider, Arc<dyn Terminal>, WorkspaceId) {
+    async fn workspace() -> (TempDir, LocalStorage, Arc<dyn WorkspaceFiles>, WorkspaceId) {
         let root = tempfile::tempdir().unwrap();
-        let provider = LocalProvider::new(
+        let storage = LocalStorage::new(
             root.path().to_path_buf(),
             false,
             Duration::from_secs(3600),
@@ -557,9 +501,9 @@ mod tests {
             None,
         );
         let id = WorkspaceId::new();
-        provider.create(id).await.unwrap();
-        let terminal = provider.terminal_for(id).await.unwrap();
-        (root, provider, terminal, id)
+        storage.create(id).await.unwrap();
+        let files = storage.files_for(id).await.unwrap();
+        (root, storage, files, id)
     }
 
     fn path(text: &str) -> WorkspacePath {
@@ -568,45 +512,42 @@ mod tests {
 
     #[tokio::test]
     async fn files_are_written_read_listed_moved_and_deleted() {
-        let (_root, _, terminal, _) = workspace().await;
+        let (_root, _, files, _) = workspace().await;
         assert_eq!(
-            terminal.write(&path("docs/a.md"), content("hello")).await.unwrap(),
+            files.write(&path("docs/a.md"), content("hello")).await.unwrap(),
             5,
             "and its directory made"
         );
-        assert_eq!(text(terminal.as_ref(), "docs/a.md").await, "hello");
-        terminal.write(&path("docs/a.md"), content("again")).await.expect("replaced");
-        assert_eq!(text(terminal.as_ref(), "docs/a.md").await, "again");
+        assert_eq!(text(files.as_ref(), "docs/a.md").await, "hello");
+        files.write(&path("docs/a.md"), content("again")).await.expect("replaced");
+        assert_eq!(text(files.as_ref(), "docs/a.md").await, "again");
 
-        let listed = terminal.list(&WorkspacePath::root()).await.unwrap();
+        let listed = files.list(&WorkspacePath::root()).await.unwrap();
         assert_eq!(
             listed.iter().map(|e| (e.name.as_str(), e.is_dir)).collect::<Vec<_>>(),
             [("docs", true)]
         );
-        assert_eq!(terminal.stat(&path("docs/a.md")).await.unwrap().size, 5);
+        assert_eq!(files.stat(&path("docs/a.md")).await.unwrap().size, 5);
 
-        terminal.move_entry(&path("docs/a.md"), &path("archive/a.md")).await.unwrap();
+        files.move_entry(&path("docs/a.md"), &path("archive/a.md")).await.unwrap();
         assert!(matches!(
-            terminal.stat(&path("docs/a.md")).await,
-            Err(TerminalError::NotFound(p)) if p == "docs/a.md"
+            files.stat(&path("docs/a.md")).await,
+            Err(StorageError::NotFound(p)) if p == "docs/a.md"
         ));
-        terminal.write(&path("docs/b.md"), content("b")).await.unwrap();
+        files.write(&path("docs/b.md"), content("b")).await.unwrap();
         assert!(
             matches!(
-                terminal.move_entry(&path("docs/b.md"), &path("archive/a.md")).await,
-                Err(TerminalError::Exists(_))
+                files.move_entry(&path("docs/b.md"), &path("archive/a.md")).await,
+                Err(StorageError::Exists(_))
             ),
             "nothing is moved over"
         );
 
-        assert!(matches!(terminal.delete(&path("docs")).await, Err(TerminalError::NotEmpty(_))));
-        terminal.delete(&path("docs/b.md")).await.unwrap();
-        terminal.delete(&path("docs")).await.expect("empty now");
+        assert!(matches!(files.delete(&path("docs")).await, Err(StorageError::NotEmpty(_))));
+        files.delete(&path("docs/b.md")).await.unwrap();
+        files.delete(&path("docs")).await.expect("empty now");
         assert!(
-            matches!(
-                terminal.delete(&WorkspacePath::root()).await,
-                Err(TerminalError::InvalidPath(_))
-            ),
+            matches!(files.delete(&WorkspacePath::root()).await, Err(StorageError::InvalidPath(_))),
             "not the workspace itself"
         );
     }
@@ -614,33 +555,23 @@ mod tests {
     #[tokio::test]
     async fn a_write_beyond_the_limit_leaves_nothing() {
         let root = tempfile::tempdir().unwrap();
-        let provider = LocalProvider::new(
-            root.path().to_path_buf(),
-            false,
-            Duration::from_secs(3600),
-            4,
-            None,
-        );
+        let storage =
+            LocalStorage::new(root.path().to_path_buf(), false, Duration::from_secs(3600), 4, None);
         let id = WorkspaceId::new();
-        provider.create(id).await.unwrap();
-        let terminal = provider.terminal_for(id).await.unwrap();
-        terminal.write(&path("a.txt"), content("old")).await.unwrap();
-        let refused = terminal.write(&path("a.txt"), content("far too long")).await;
-        assert!(matches!(refused, Err(TerminalError::TooLarge { limit: 4 })), "{refused:?}");
-        assert_eq!(text(terminal.as_ref(), "a.txt").await, "old", "the file as it was");
-        let names: Vec<_> = terminal
-            .list(&WorkspacePath::root())
-            .await
-            .unwrap()
-            .into_iter()
-            .map(|e| e.name)
-            .collect();
+        storage.create(id).await.unwrap();
+        let files = storage.files_for(id).await.unwrap();
+        files.write(&path("a.txt"), content("old")).await.unwrap();
+        let refused = files.write(&path("a.txt"), content("far too long")).await;
+        assert!(matches!(refused, Err(StorageError::TooLarge { limit: 4 })), "{refused:?}");
+        assert_eq!(text(files.as_ref(), "a.txt").await, "old", "the file as it was");
+        let names: Vec<_> =
+            files.list(&WorkspacePath::root()).await.unwrap().into_iter().map(|e| e.name).collect();
         assert_eq!(names, ["a.txt"], "no part left behind");
     }
 
     #[tokio::test]
     async fn a_link_out_of_the_workspace_is_not_followed() {
-        let (root, _, terminal, id) = workspace().await;
+        let (root, _, files, id) = workspace().await;
         let secret = root.path().join("secret.txt");
         std_fs::write(&secret, "secret").unwrap();
         let dir = root.path().join(id.to_string());
@@ -651,27 +582,27 @@ mod tests {
         symlink(dir.join("inner.txt"), dir.join("alias")).unwrap();
 
         for refused in ["leak", "up/secret.txt", "dangling"] {
-            let read = terminal.read(&path(refused)).await;
+            let read = files.read(&path(refused)).await;
             assert!(
-                matches!(&read, Err(TerminalError::InvalidPath(p)) if p == refused),
+                matches!(&read, Err(StorageError::InvalidPath(p)) if p == refused),
                 "{refused}: {:?}",
                 read.err()
             );
         }
         assert!(matches!(
-            terminal.write(&path("up/new.txt"), content("x")).await,
-            Err(TerminalError::InvalidPath(_))
+            files.write(&path("up/new.txt"), content("x")).await,
+            Err(StorageError::InvalidPath(_))
         ));
         assert!(
             matches!(
-                terminal.write(&path("dangling"), content("x")).await,
-                Err(TerminalError::InvalidPath(_))
+                files.write(&path("dangling"), content("x")).await,
+                Err(StorageError::InvalidPath(_))
             ),
             "nor written through"
         );
         assert!(!root.path().join("new.txt").exists() && !root.path().join("missing").exists());
         assert_eq!(
-            text(terminal.as_ref(), "alias").await,
+            text(files.as_ref(), "alias").await,
             "inner",
             "a link that stays inside is followed"
         );
@@ -679,19 +610,19 @@ mod tests {
 
     #[tokio::test]
     async fn a_place_is_made_and_removed_with_everything_in_it() {
-        let (root, provider, terminal, id) = workspace().await;
-        terminal.write(&path("a/b/c.txt"), content("c")).await.unwrap();
-        provider.remove(id).await.unwrap();
+        let (root, storage, files, id) = workspace().await;
+        files.write(&path("a/b/c.txt"), content("c")).await.unwrap();
+        storage.remove(id).await.unwrap();
         assert!(!root.path().join(id.to_string()).exists());
-        provider.remove(id).await.expect("nothing there is no error");
-        let gone = provider.terminal_for(id).await;
-        assert!(matches!(gone, Err(TerminalError::Unavailable(_))), "{:?}", gone.err());
+        storage.remove(id).await.expect("nothing there is no error");
+        let gone = storage.files_for(id).await;
+        assert!(matches!(gone, Err(StorageError::Unavailable(_))), "{:?}", gone.err());
     }
 
     #[tokio::test]
-    async fn the_commands_of_its_workspaces_are_listed_and_ended_when_told() {
+    async fn the_processes_of_its_workspaces_are_listed_and_ended_when_told() {
         let root = tempfile::tempdir().unwrap();
-        let provider = LocalProvider::new(
+        let storage = LocalStorage::new(
             root.path().to_path_buf(),
             true,
             Duration::from_secs(3600),
@@ -699,23 +630,23 @@ mod tests {
             None,
         );
         let id = WorkspaceId::new();
-        provider.create(id).await.unwrap();
-        let shell = provider.shell_for(id, "channel").await.unwrap().expect("a shell");
+        storage.create(id).await.unwrap();
+        let shell = storage.shell_for(id, "channel").await.unwrap().expect("a shell");
         let long = shell.start("sleep 30").await.unwrap();
         let short = shell.start("true").await.unwrap();
         shell.output(&short, 0, Duration::from_secs(10)).await.unwrap();
 
         let key = (id, "channel".to_string(), long.clone());
-        assert_eq!(provider.commands(), slice::from_ref(&key), "what may still run");
-        provider.end_command(&key).await.unwrap();
+        assert_eq!(storage.processes(), slice::from_ref(&key), "what may still run");
+        storage.end_process(&key).await.unwrap();
         assert_eq!(
             shell.output(&long, 0, Duration::ZERO).await.unwrap().status,
-            CommandStatus::Killed
+            ProcessStatus::Killed
         );
-        assert!(provider.commands().is_empty());
-        provider.end_command(&key).await.expect("one that ended is no error");
-        provider
-            .end_command(&(id, "channel".to_string(), "nonesuch".to_string()))
+        assert!(storage.processes().is_empty());
+        storage.end_process(&key).await.expect("one that ended is no error");
+        storage
+            .end_process(&(id, "channel".to_string(), "nonesuch".to_string()))
             .await
             .expect("nor one not known");
     }
@@ -723,7 +654,7 @@ mod tests {
     #[tokio::test]
     async fn what_runs_in_a_place_is_ended_before_it_is_removed() {
         let root = tempfile::tempdir().unwrap();
-        let provider = LocalProvider::new(
+        let storage = LocalStorage::new(
             root.path().to_path_buf(),
             true,
             Duration::from_secs(3600),
@@ -731,25 +662,25 @@ mod tests {
             None,
         );
         let (id, other) = (WorkspaceId::new(), WorkspaceId::new());
-        provider.create(id).await.unwrap();
-        provider.create(other).await.unwrap();
-        let shell = provider.shell_for(id, "channel").await.unwrap().unwrap();
-        let elsewhere = provider.shell_for(other, "channel").await.unwrap().unwrap();
+        storage.create(id).await.unwrap();
+        storage.create(other).await.unwrap();
+        let shell = storage.shell_for(id, "channel").await.unwrap().unwrap();
+        let elsewhere = storage.shell_for(other, "channel").await.unwrap().unwrap();
         let writing = shell.start("while true; do date > out.txt; sleep 0.05; done").await.unwrap();
         let untouched = elsewhere.start("sleep 30").await.unwrap();
 
-        provider.remove(id).await.expect("removed while a command writes into it");
+        storage.remove(id).await.expect("removed while a process writes into it");
         assert_eq!(
             shell.output(&writing, 0, Duration::ZERO).await.unwrap().status,
-            CommandStatus::Killed
+            ProcessStatus::Killed
         );
         assert!(!root.path().join(id.to_string()).exists(), "and nothing written again");
         assert_eq!(
-            provider.commands(),
+            storage.processes(),
             [(other, "channel".to_string(), untouched.clone())],
             "those of another workspace run on"
         );
-        provider.remove(other).await.unwrap();
+        storage.remove(other).await.unwrap();
     }
 
     #[test]
@@ -763,7 +694,7 @@ mod tests {
     fn its_parameters_are_a_root_and_what_it_takes_by_default() {
         let make = |params: Value| {
             let storages = [("dev".to_string(), BackendConfig::new("local", params))].into();
-            Backends::built_in().unwrap().make_named::<dyn TerminalProvider>(
+            Backends::built_in().unwrap().make_named::<dyn WorkspaceStorage>(
                 "storage of workspaces",
                 &storages,
                 &Services::empty(),
@@ -797,15 +728,15 @@ mod tests {
 
     /// A storage `directory` below `root`, every workspace in `dir`, with a shell given
     /// `environment`.
-    fn sharing(root: &Path, dir: &Path, environment: Environment) -> LocalProvider {
+    fn sharing(root: &Path, dir: &Path, environment: Environment) -> LocalStorage {
         let destination = Some(Classification::PUBLIC);
-        LocalProvider::new(root.to_path_buf(), true, Duration::from_secs(3600), 100, destination)
+        LocalStorage::new(root.to_path_buf(), true, Duration::from_secs(3600), 100, destination)
             .sharing(std_fs::canonicalize(dir).unwrap(), environment)
     }
 
     /// What `command` printed in the shell of workspace `id`.
-    async fn printed(provider: &LocalProvider, id: WorkspaceId, command: &str) -> String {
-        let shell = provider.shell_for(id, "channel").await.unwrap().unwrap();
+    async fn printed(storage: &LocalStorage, id: WorkspaceId, command: &str) -> String {
+        let shell = storage.shell_for(id, "channel").await.unwrap().unwrap();
         let started = shell.start(command).await.unwrap();
         shell.output(&started, 0, Duration::from_secs(10)).await.unwrap().output
     }
@@ -816,20 +747,20 @@ mod tests {
     async fn a_workspace_of_a_shared_directory_works_in_it_and_leaves_it() {
         let (root, dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let real = std_fs::canonicalize(dir.path()).unwrap();
-        let provider = sharing(root.path(), dir.path(), Environment::Isolated);
+        let storage = sharing(root.path(), dir.path(), Environment::Isolated);
         let id = WorkspaceId::new();
-        provider.create(id).await.unwrap();
+        storage.create(id).await.unwrap();
         assert_eq!(std_fs::read_link(root.path().join(id.to_string())).unwrap(), real);
 
-        let terminal = provider.terminal_for(id).await.unwrap();
-        terminal.write(&path("a.txt"), content("hello")).await.unwrap();
+        let files = storage.files_for(id).await.unwrap();
+        files.write(&path("a.txt"), content("hello")).await.unwrap();
         assert_eq!(std_fs::read_to_string(dir.path().join("a.txt")).unwrap(), "hello");
         let seen =
-            printed(&provider, id, "pwd; echo $PWD; echo $HOME; echo $CAELUMORA_WORKSPACE").await;
+            printed(&storage, id, "pwd; echo $PWD; echo $HOME; echo $CAELUMORA_WORKSPACE").await;
         let real = real.display().to_string();
         assert_eq!(seen.lines().collect::<Vec<_>>(), [real.as_str(); 4], "{seen}");
 
-        provider.remove(id).await.unwrap();
+        storage.remove(id).await.unwrap();
         assert!(std_fs::symlink_metadata(root.path().join(id.to_string())).is_err(), "its link");
         assert!(dir.path().join("a.txt").is_file(), "never the directory");
     }
@@ -844,8 +775,8 @@ mod tests {
         sharing(root.path(), first.path(), Environment::Isolated).create(id).await.unwrap();
 
         let elsewhere = sharing(root.path(), second.path(), Environment::Isolated);
-        let terminal = elsewhere.terminal_for(id).await.unwrap();
-        terminal.write(&path("b.txt"), content("kept")).await.unwrap();
+        let files = elsewhere.files_for(id).await.unwrap();
+        files.write(&path("b.txt"), content("kept")).await.unwrap();
 
         assert!(first.path().join("b.txt").is_file());
         assert!(!second.path().join("b.txt").exists());
@@ -855,12 +786,12 @@ mod tests {
     #[tokio::test]
     async fn an_inherited_environment_is_the_program_s() {
         let (root, dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        let provider = sharing(root.path(), dir.path(), Environment::Inherit);
+        let storage = sharing(root.path(), dir.path(), Environment::Inherit);
         let id = WorkspaceId::new();
-        provider.create(id).await.unwrap();
+        storage.create(id).await.unwrap();
 
         let seen =
-            printed(&provider, id, "echo \"$HOME\"; echo \"$CAELUMORA_WORKSPACE\"; pwd -L").await;
+            printed(&storage, id, "echo \"$HOME\"; echo \"$CAELUMORA_WORKSPACE\"; pwd -L").await;
 
         let home = env::var("HOME").unwrap_or_default();
         let real = std_fs::canonicalize(dir.path()).unwrap().display().to_string();
@@ -873,14 +804,14 @@ mod tests {
     async fn a_workspace_whose_directory_is_gone_is_unavailable() {
         let root = tempfile::tempdir().unwrap();
         let dir = tempfile::tempdir().unwrap();
-        let provider = sharing(root.path(), dir.path(), Environment::Isolated);
+        let storage = sharing(root.path(), dir.path(), Environment::Isolated);
         let id = WorkspaceId::new();
-        provider.create(id).await.unwrap();
+        storage.create(id).await.unwrap();
         dir.close().unwrap();
 
-        let gone = provider.terminal_for(id).await.map(drop);
-        assert!(matches!(gone, Err(TerminalError::Unavailable(ref why)) if why.contains("gone")));
-        provider.remove(id).await.expect("its link goes");
+        let gone = storage.files_for(id).await.map(drop);
+        assert!(matches!(gone, Err(StorageError::Unavailable(ref why)) if why.contains("gone")));
+        storage.remove(id).await.expect("its link goes");
         assert!(std_fs::symlink_metadata(root.path().join(id.to_string())).is_err());
     }
 
@@ -888,16 +819,16 @@ mod tests {
     #[tokio::test]
     async fn what_runs_in_a_shared_directory_is_ended_as_its_workspace_is_removed() {
         let (root, dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        let provider = sharing(root.path(), dir.path(), Environment::Isolated);
+        let storage = sharing(root.path(), dir.path(), Environment::Isolated);
         let id = WorkspaceId::new();
-        provider.create(id).await.unwrap();
-        let shell = provider.shell_for(id, "channel").await.unwrap().unwrap();
+        storage.create(id).await.unwrap();
+        let shell = storage.shell_for(id, "channel").await.unwrap().unwrap();
         let running = shell.start("sleep 30").await.unwrap();
 
-        provider.remove(id).await.unwrap();
+        storage.remove(id).await.unwrap();
 
         let ended = shell.output(&running, 0, Duration::ZERO).await.unwrap();
-        assert_eq!(ended.status, CommandStatus::Killed);
+        assert_eq!(ended.status, ProcessStatus::Killed);
     }
 
     /// A storage `directory` names its directory, which has to be one, and its destination.
@@ -908,7 +839,7 @@ mod tests {
             let storages = [("here".to_string(), BackendConfig::new("directory", params))].into();
             Backends::built_in()
                 .unwrap()
-                .make_named::<dyn TerminalProvider>(
+                .make_named::<dyn WorkspaceStorage>(
                     "storage of workspaces",
                     &storages,
                     &Services::empty(),

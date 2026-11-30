@@ -2,13 +2,13 @@
 //! a head telling who calls what and how it ended, and below it, folded until the user unfolds
 //! it, what its result's presentation shows of the call and its result.
 //!
-//! The terminal knows the presentation `shell`, whose result it reads as the `CommandState` the
+//! The terminal knows the presentation `shell`, whose result it reads as the `ProcessState` the
 //! tool gave its model; every other is shown as `default` - and so is a call before its result
 //! came, and one of `shell` whose result is no such state, one that failed or was refused.
 
 use super::styled::{of_channel, Look, Voice};
 use crate::screen::words::{arguments, outcome, Called};
-use caelumora_api::terminal::{command_state, SHELL_PRESENTATION};
+use caelumora_api::workspace::shell::{process_state, SHELL_PRESENTATION};
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolPresentation};
 use caelumora_domain::value::name::Name;
@@ -193,11 +193,11 @@ fn default(call: &ToolCall, result: Option<&ToolCallResult>) -> Vec<Line<'static
 }
 
 /// The presentation `shell` (issue 251), unfolded, of a call whose result is the state of its
-/// command (`command_state`) - none for one that failed or answered something else: what its tool
+/// process (`process_state`) - none for one that failed or answered something else: what its tool
 /// says the call does, where that runs over more than a line - which the head shows on one -, and
-/// what the command printed, earlier output dropped first said so.
+/// what the process printed, earlier output dropped first said so.
 fn shell(call: &ToolCall, result: &ToolCallResult) -> Option<Vec<Line<'static>>> {
-    let state = command_state(result)?;
+    let state = process_state(result)?;
     let mut body = Vec::new();
     if let Some(description) = call.description.as_deref().filter(|text| text.contains('\n')) {
         body.extend(rows(description, Look::Plain));
@@ -219,8 +219,8 @@ mod tests {
     use super::*;
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::tool::ToolResultStatus;
-    use caelumora_domain::workspace::testing::make_command_state;
-    use caelumora_domain::workspace::{CommandState, CommandStatus};
+    use caelumora_domain::workspace::testing::make_process_state;
+    use caelumora_domain::workspace::{ProcessState, ProcessStatus};
     use serde_json::json;
 
     /// `call` of the channel `channel_id`, called by "helper".
@@ -247,10 +247,10 @@ mod tests {
         ToolCallResult::of(call, status, content.to_string(), Default::default())
     }
 
-    /// A call of `shell` is headed by its command, ends by where its command stands and how much
-    /// it printed, and unfolds to what it printed.
+    /// A call of `shell` is headed by its command, ends by where its process stands and how much it
+    /// printed, and unfolds to what it printed.
     #[test]
-    fn a_shell_call_unfolds_to_what_its_command_printed() {
+    fn a_shell_call_unfolds_to_what_its_process_printed() {
         let call = running_ls();
         let mut shown = called(ChannelId::new(), call.clone());
         assert_eq!(
@@ -258,10 +258,10 @@ mod tests {
             ["▸ helper → run_command Run in the workspace:⏎ls -la"],
             "its description and arguments to unfold, before it ended, as `default`"
         );
-        let state = CommandState {
+        let state = ProcessState {
             exit_code: Some(0),
             truncated: true,
-            ..make_command_state(CommandStatus::Completed)
+            ..make_process_state(ProcessStatus::Completed)
         };
         shown.end(ended(&call, ToolResultStatus::Ok, &serde_json::to_string(&state).unwrap()));
         assert_eq!(
@@ -289,11 +289,11 @@ mod tests {
         assert!(shown.unfold(false) && !shown.is_unfolded());
     }
 
-    /// A call of `shell` that failed, or answered what is no command's state, or whose result is
+    /// A call of `shell` that failed, or answered what is no process's state, or whose result is
     /// presented otherwise, is shown as `default`; a call with nothing to unfold has nothing to
     /// unfold.
     #[test]
-    fn what_is_no_command_s_state_is_shown_as_default() {
+    fn what_is_no_process_s_state_is_shown_as_default() {
         let call = running_ls();
         let mut shown = called(ChannelId::new(), call.clone());
         shown.end(ended(&call, ToolResultStatus::Failed, "no shell here"));
@@ -312,7 +312,7 @@ mod tests {
             ]
         );
 
-        let state = serde_json::to_string(&make_command_state(CommandStatus::Running)).unwrap();
+        let state = serde_json::to_string(&make_process_state(ProcessStatus::Running)).unwrap();
         let presented_otherwise = ToolCallResult {
             presentation: ToolPresentation::DEFAULT,
             ..ended(&call, ToolResultStatus::Ok, &state)

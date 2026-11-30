@@ -1,7 +1,7 @@
 //! Controlling the actors of a channel: cancelling, waking, interrupting and stopping them.
 
 use super::thread::Thread;
-use super::{ActorChange, ChannelActor, ChannelError, ChannelLoop, Ending, LEAVE_GRACE};
+use super::{ChannelActor, ChannelError, ChannelLoop, ChannelLoopChange, Ending, LEAVE_GRACE};
 use anyhow::Result;
 use caelumora_domain::actor::{ActorId, ActorState};
 use caelumora_domain::channel::ThreadId;
@@ -191,22 +191,22 @@ impl ChannelLoop {
 
     /// Ends every actor of the channel as `ending` says: told at once, past what is queued, to stop
     /// (`Actor::stop`), for a channel that stops with its session (issue 377) - what they are in
-    /// the middle of is kept, to be resumed when the channel runs again -, or to leave for good
-    /// (`Actor::leave`), for a channel deleted by itself or with its session - nothing of it is
+    /// the middle of is kept, to be resumed when the channel runs again -, or to end for good
+    /// (`Actor::end`), for a channel deleted by itself or with its session - nothing of it is
     /// resumed, and whoever follows it through their actor is told it ended, whether or not its
     /// task ever ran (issue 104) -, as a participant let go is told (`drop_actor`). Then waits for
-    /// `run` (`ActorChange::End`), which answers once their tasks have ended - what they sent until
-    /// then is in the channel, an external agent's open remote tasks cancelled, every actor's state
-    /// stored consistent - or were aborted after `STOP_GRACE` (issue 187); at once where `run`
-    /// never ran. The channel's task is the caller's to abort.
+    /// `run` (`ChannelLoopChange::End`), which answers once their tasks have ended - what they sent
+    /// until then is in the channel, an external agent's open remote tasks cancelled, every actor's
+    /// state stored consistent - or were aborted after `STOP_GRACE` (issue 187); at once where
+    /// `run` never ran. The channel's task is the caller's to abort.
     pub(crate) async fn end_actors(&self, ending: Ending) {
         for ChannelActor { actor, .. } in self.actors.load().values() {
             match ending {
                 Ending::Stop => actor.stop(),
-                Ending::Leave => actor.leave(),
+                Ending::Leave => actor.end(),
             }
         }
-        let ended = self.request(ActorChange::End);
+        let ended = self.request(ChannelLoopChange::End);
         if !self.has_run() {
             return;
         }

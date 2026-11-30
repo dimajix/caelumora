@@ -13,7 +13,7 @@
 //!   one interface its kind is given, which the kernel's `AgentRuntime` serves (issue 516).
 //! - What the plugins and the kernel bind to the views of an agent's work is kept as its extensions
 //!   (`extension`, issue 516); where the stores keep the work's session and channel on the host is
-//!   one of the kernel's (`places`, issue 577).
+//!   one of the kernel's (`directories`, issue 577).
 //! - In whose name an actor acts or a graph of components is built is an `Acting` (`acting`, issues
 //!   516, 520): what the kernel builds the context of each call from.
 
@@ -22,8 +22,8 @@ mod actor;
 mod agent;
 mod builder;
 mod channel;
+mod directories;
 mod extension;
-mod places;
 
 pub use acting::Acting;
 pub(crate) use acting::ActingKind;
@@ -32,8 +32,8 @@ pub use agent::AgentRuntime;
 pub use builder::KernelBuilder;
 pub use channel::ChannelRuntime;
 
-use crate::actor::ActorManager;
 use crate::actor::AgentKinds;
+use crate::actor::OutboxManager;
 use crate::agent::AgentManager;
 use crate::attachment::AttachmentManager;
 use crate::channel::Participation;
@@ -48,9 +48,9 @@ use crate::project::ProjectManager;
 use crate::scoped::ScopedEntities;
 use crate::seed::{self, SeedSection};
 use crate::session::SessionManager;
-use crate::user_provider::UserManager;
+use crate::user::UserManager;
 use crate::view::{Viewer, Views};
-use crate::workspace::reaper::CommandReaper;
+use crate::workspace::reaper::ProcessReaper;
 use crate::workspace::WorkspaceManager;
 use anyhow::Result;
 use caelumora_api::command::CommandProvider;
@@ -102,8 +102,8 @@ pub struct Kernel {
     approval_rules: Arc<[ApprovalRule]>,
     /// The one owner of workspaces and their places (issue 253).
     workspaces: Arc<WorkspaceManager>,
-    /// What ends the commands nobody may run any longer (issues 254, 344).
-    command_reaper: Arc<CommandReaper>,
+    /// What ends the processes nobody may run any longer (issues 254, 344).
+    process_reaper: Arc<ProcessReaper>,
     /// The one owner of the content of attachments (issue 282).
     attachments: Arc<AttachmentManager>,
     /// The one writer of teams (issue 286).
@@ -112,8 +112,8 @@ pub struct Kernel {
     projects: Arc<ProjectManager>,
     /// The one owner of agents' lifecycle (issue 314).
     agents: Arc<AgentManager>,
-    /// The one owner of what of an actor outlives its run (issue 386).
-    actors: Arc<ActorManager>,
+    /// The one owner of the actors' outboxes, which outlive their runs (issue 386).
+    outboxes: Arc<OutboxManager>,
     /// What deletes, restores and purges what lies in a scope with what
     /// holds it (issues 178, 319).
     scoped: Arc<ScopedEntities>,
@@ -165,7 +165,7 @@ impl Kernel {
                 .component_builder
                 .build(config, CommandExecutor::COMPONENT_FACETS, &context)
                 .await?;
-            providers.extend(container.get_all::<dyn CommandProvider<dyn ChannelCommand>>(None)?);
+            providers.extend(container.get_all::<dyn CommandProvider<dyn ChannelCommand>>()?);
         }
         Ok(CommandExecutor::new(Arc::clone(self.access_policy()), providers)?)
     }
@@ -212,8 +212,8 @@ impl Kernel {
         &self.secret_manager
     }
 
-    /// The one writer of user records, which authenticates a login against
-    /// the configured user providers (issues 306, 324).
+    /// The one writer of user records, which authenticates a login against the configured user
+    /// backends (issues 306, 324).
     pub fn user_manager(&self) -> &Arc<UserManager> {
         &self.user_manager
     }
@@ -283,9 +283,9 @@ impl Kernel {
         Views::new(self, Arc::<SessionManager>::clone(&self.sessions), viewer)
     }
 
-    /// What ends the commands nobody may run any longer (issues 254, 344).
-    pub(crate) fn command_reaper(&self) -> &Arc<CommandReaper> {
-        &self.command_reaper
+    /// What ends the processes nobody may run any longer (issues 254, 344).
+    pub(crate) fn process_reaper(&self) -> &Arc<ProcessReaper> {
+        &self.process_reaper
     }
 
     /// The one owner of the content of attachments (issue 282).
@@ -312,9 +312,9 @@ impl Kernel {
         &self.agents
     }
 
-    /// The one owner of what of an actor outlives its run (issue 386).
-    pub(crate) fn actor_manager(&self) -> &Arc<ActorManager> {
-        &self.actors
+    /// The one owner of the actors' outboxes, which outlive their runs (issue 386).
+    pub(crate) fn outbox_manager(&self) -> &Arc<OutboxManager> {
+        &self.outboxes
     }
 
     /// What deletes, restores and purges what lies in a scope with what

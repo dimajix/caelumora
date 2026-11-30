@@ -8,8 +8,8 @@
 //! which ends whatever runs, someone else's prompt too.
 
 use bytes::Bytes;
+use caelumora_api::end_on_drop::EndOnDrop;
 use caelumora_api::error::describe_request_error;
-use caelumora_api::guard::EndOnDrop;
 use caelumora_api::image::Image;
 use caelumora_domain::remote::RemoteEndpoint;
 use regex::Regex;

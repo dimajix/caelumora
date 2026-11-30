@@ -3,7 +3,7 @@
 //! again from the channel's state as the channel starts.
 
 use super::thread::Thread;
-use super::{ActorChange, Answer, ChannelError, ChannelLoop, ThreadSpec};
+use super::{Answer, ChannelError, ChannelLoop, ChannelLoopChange, ThreadSpec};
 use anyhow::Result;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::AgentId;
@@ -155,7 +155,7 @@ impl ChannelLoop {
             threads.insert(thread, Arc::clone(&opened));
             threads
         });
-        let _ = self.request(ActorChange::Open(thread, opening, context.clone()));
+        let _ = self.request(ChannelLoopChange::Open(thread, opening, context.clone()));
         info!("Thread {} opened in channel {} by {}", thread, self.id, context.caller_id);
         Ok(())
     }
@@ -175,7 +175,11 @@ impl ChannelLoop {
             Some(origin) => self.message(origin.message).await.map(|said| said.sender_id),
             None => None,
         };
-        self.request(ActorChange::DrawIn(thread, author.into_iter().collect(), context.clone()))
+        self.request(ChannelLoopChange::DrawIn(
+            thread,
+            author.into_iter().collect(),
+            context.clone(),
+        ))
     }
 
     /// Closes `thread` on behalf of `context` (issue 557), for a procedure that holds it
@@ -201,7 +205,7 @@ impl ChannelLoop {
         if !self.require_closing(context, thread, &[]).await? {
             return Ok(false);
         }
-        let closing = self.request(ActorChange::Close(thread, context.clone()));
+        let closing = self.request(ChannelLoopChange::Close(thread, context.clone()));
         if !closing.carried_out().await {
             return Ok(false);
         }

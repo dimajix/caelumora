@@ -8,7 +8,7 @@ use super::{of_file, path, text, READ_LIMIT};
 use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::terminal::{TerminalReader, WorkspacePath};
+use caelumora_api::workspace::files::{WorkspaceFilesReader, WorkspacePath};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
 use caelumora_domain::text::shortened;
@@ -46,10 +46,9 @@ fn shown(line: &str) -> String {
     shortened(line, MATCH_CHARS, "…")
 }
 
-/// Searches `terminal` from `start` for `pattern`; what was searched and
-/// the matches.
+/// Searches `files` from `start` for `pattern`; what was searched and the matches.
 async fn search(
-    terminal: &dyn TerminalReader,
+    files: &dyn WorkspaceFilesReader,
     start: WorkspacePath,
     pattern: &Regex,
     most: usize,
@@ -59,9 +58,9 @@ async fn search(
     let (mut searched, mut skipped) = (0usize, 0usize);
     let mut complete = true;
     'walk: while let Some(at) = pending.pop() {
-        let found = terminal.stat(&at).await?;
+        let found = files.stat(&at).await?;
         if found.is_dir {
-            let mut entries = terminal.list(&at).await?;
+            let mut entries = files.list(&at).await?;
             entries.reverse();
             for listed in entries {
                 let below = if at.is_root() {
@@ -82,7 +81,7 @@ async fn search(
             skipped += 1;
             continue;
         }
-        let Ok((text, _)) = text(terminal, &at).await else {
+        let Ok((text, _)) = text(files, &at).await else {
             skipped += 1;
             continue;
         };
@@ -154,7 +153,7 @@ impl Tool for GrepFilesTool {
         _answers: Option<&Answers>,
         turn: &mut Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let (workspace, terminal) = reading(turn).await?;
+        let (workspace, files) = reading(turn).await?;
         let Grep { pattern, path: at, max_matches } = arguments(params)?;
         if pattern.chars().count() > MAX_PATTERN_CHARS {
             return Err(ToolError::InvalidParameter(format!(
@@ -169,7 +168,7 @@ impl Tool for GrepFilesTool {
             })?;
         let at = path(&at.unwrap_or_default())?;
         let found = search(
-            terminal.as_ref(),
+            files.as_ref(),
             at.clone(),
             &pattern,
             max_matches.unwrap_or(DEFAULT_MATCHES).clamp(1, MAX_MATCHES),

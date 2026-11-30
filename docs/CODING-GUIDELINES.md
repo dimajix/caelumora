@@ -210,9 +210,9 @@ A path of two segments is written where its first says where something comes fro
     `tokio::spawn(…)`, `serde_json::json!(…)`, or `time::sleep(…)` after `use tokio::time;`.
 *   **A type by its module where the module names its kind** - `fmt::Formatter` and
     `fmt::Display` in an implementation of `Display`, `mpsc::Sender` beside `broadcast::Sender`.
-*   **Two items of one name in one module** - `chain::Stored` and `store::Stored`, `sync::Mutex`
-    beside tokio's `Mutex` -: one is written by its module, or renamed on import. Where a module
-    needs both `std::fs` and `tokio::fs`, tokio's is `fs` and std's is renamed
+*   **Two items of one name in one module** - `secret::USE` and the skills' `access::USE`,
+    `sync::Mutex` beside tokio's `Mutex` -: one is written by its module, or renamed on import.
+    Where a module needs both `std::fs` and `tokio::fs`, tokio's is `fs` and std's is renamed
     (`use std::fs as std_fs;`); other modules of one name are renamed by where they come from
     the same way.
 *   **The derive of `thiserror`**, `#[derive(Debug, thiserror::Error)]`: imported, `Error` would
@@ -419,7 +419,7 @@ holds (`Session`, `Channel`) share their work by three rules:
     of a manager or a controller on what lies in a channel takes the channel by its coordinates - an
     id, an `Address<Channel>` - or by its document (`Session`, `Channel`), the properties it needs;
     never by a view, which is a layer of access reached in someone's name, nor by a loop, which is
-    where messages are exchanged (`AttachmentManager::create`, `WorkspaceController::terminal_in`,
+    where messages are exchanged (`AttachmentManager::create`, `WorkspaceController::files_in`,
     `ArtifactManager::publish`; issue 468). Whoever holds the live documents hands them over - a
     frontend from the loops it opened (`SessionLoop::channel_for`), an actor from its
     runtime - and decided, in reaching them, that the caller reads the channel; the manager

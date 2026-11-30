@@ -33,7 +33,7 @@ than taken for a switch.
 ### Backends
 
 Where a service is served by one of a choice of backends - a storage of workspaces or of content, a
-language model, an image model, a secret provider, a user provider, a store - the backend is named
+language model, an image model, the secrets, the users, a store - the backend is named
 by its `type`, with its parameters beside it (`BackendConfig`, issues 324, 446):
 
 ```yaml
@@ -49,17 +49,17 @@ The type names the factory registered for it, the kernel's or a plugin's (see
 registers, a parameter its backend does not know or one that does not fit are not refused when the
 file is read but when the kernel is built - still at start-up, before anything runs, with a message
 naming the backend: `the storage of workspaces 'files' (local)`, or for a chain its position,
-`the user provider 2 (ldap)`. An unknown type is answered with the types there are.
+`the user backend 2 (ldap)`. An unknown type is answered with the types there are.
 
 | Section | What it configures | Default |
 |---|---|---|
 | `persistence` | Where the `EntityStore` (`entity_store`) and the `StateStore` (`state_store`) keep their data, each a [backend](#backends): `type: json` with a `path`, and optionally `journal_floor`, the size in bytes a journal reaches before it is folded into its snapshot; `type: memory`; `type: postgres` with `url_secret` (the secret holding the URL of the database, `vault/KEY`) and optionally `schema` (`public`) and `max_connections` (10); or `type: home` with `config_dir`, `data_dir`, `definitions` (the kinds kept as files by their names, each with its `dir` and `format`, `yaml` or `markdown` with the field `body` it holds) and `within` (the kinds that lie beside the document of their id of another kind), the TUI's, see [STORAGE.md](STORAGE.md#in-a-home-directory). The two may differ. See [STORAGE.md](STORAGE.md). | `memory` for both - gone when the process ends; `journal_floor` 65536 |
 | `seed` | Files of demo data - component bundles, personalities and session templates, and the sections of the plugins, `skills` among them - put into the stores at startup, only what they do not have yet, by id. A directory names every `.yaml` file in it and its subdirectories, in the order of their paths; the example's, `examples/seed`, holds one document per file. A section of a seed file that no plugin claims is an error; a field a document writes and does not read is logged (`unread_fields`). | none |
 | `secrets` | The vaults of secrets under `vaults`, by the name a secret is named by (`vault/KEY`): each a [backend](#backends) - `type: file` with a `path` (a flat JSON key/value file), `type: env` - and optionally an `acl`, whom the use of its secrets is granted, as an entity's access list grants reading (without one, the system's alone), `origins`, where its secrets may be sent - the origins of the URLs they go to, `https://api.example` (without, anywhere) -, and a `fallback`, the vault asked for a key it does not have. See [SECURITY.md](SECURITY.md#secrets). | `local` (`local/secrets.json`, falling back to `env`) and `env` (the environment), neither granted to anybody |
-| `users` | The chain of user providers, each a [backend](#backends): `type: file` with a `path`, a YAML file of users written by hand, with their ids, roles by name and Argon2 password hashes; or `type: accept_any`, a development stand-in that accepts any username, with any password - or none, from the TUI; it gives the users named under `roles` their roles and everybody else `default_roles`, by the roles' names. See [SECURITY.md](SECURITY.md#users). | none - nobody can log in |
+| `users` | The chain of user [backends](#backends) under `backends`: `type: file` with a `path`, a YAML file of users written by hand, with their ids, roles by name and Argon2 password hashes; or `type: accept_any`, a development stand-in that accepts any username, with any password - or none, from the TUI; it gives the users named under `roles` their roles and everybody else `default_roles`, by the roles' names. See [SECURITY.md](SECURITY.md#users). | none - nobody can log in |
 | `auth` | How the REST server keeps a browser logged in: `jwt_secret` (the secret holding the signing key, `vault/KEY`), `token_lifetime_secs`, `max_session_secs`, `secure_cookie`. See [REST-SERVER.md](REST-SERVER.md#authentication). | `local/CAELUMORA_JWT_SECRET`, 15 minutes, 12 hours, `true` |
 | `security` | The access policy: `type: ownership`, or `type: allow_all` for tests and single-user development - it allows every action, but what may flow where still follows `compartments` and `roles`. See [SECURITY.md](SECURITY.md). | `ownership` |
-| `roles` | The roles, each with an `id` - what is stored -, a `name` - what is written by hand - and the `clearances` it grants, a `level` and at most one `compartment`. Roles given by a user provider or named by a seed, and compartments named here, must be configured; the user provider's are checked when it is made. See [CONFIDENTIALITY.md](CONFIDENTIALITY.md#clearances). | none - clearances are not checked |
+| `roles` | The roles, each with an `id` - what is stored -, a `name` - what is written by hand - and the `clearances` it grants, a `level` and at most one `compartment`. Roles given by a user backend or named by a seed, and compartments named here, must be configured; the user backend's are checked when it is made. See [CONFIDENTIALITY.md](CONFIDENTIALITY.md#clearances). | none - clearances are not checked |
 | `compartments` | The compartments a classification may name, each with a `name` and the compartments it `reads`; the read relation is closed transitively. See [CONFIDENTIALITY.md](CONFIDENTIALITY.md). | none - every classification is general |
 | `server` | Where the REST server listens (`address`). | `127.0.0.1:3000` - this machine only, as long as `accept_any` may be enabled |
 | `logging` | The log `format` (`text` or `json`) and an optional `file`. What is logged is selected with `RUST_LOG`. The terminal tells its agents the file where a personality wires `program_log` ([AGENT-TURN.md](AGENT-TURN.md#the-programs-log)). See [CODING-GUIDELINES.md](CODING-GUIDELINES.md#logging). | `text`; stderr (REST server) or `tui.log` of the state directory (TUI) |
@@ -80,16 +80,16 @@ variants of `prompts` when the kernel is built.
 
 ### Workspace storages
 
-Every storage takes `max_run_secs` (3600), how long a command in one of its workspaces may run
+Every storage takes `max_run_secs` (3600), how long a process in one of its workspaces may run
 before it is killed with what it started, `max_file_bytes` (50 MiB), the largest file a person may
-put into one of its workspaces - its terminal refuses a larger one -, and `destination`, the most a
+put into one of its workspaces - the storage refuses a larger one -, and `destination`, the most a
 workspace there may be classified (see [WORKSPACE.md](WORKSPACE.md#storages), which also says how
-far each provider keeps its workspaces apart).
+far each storage keeps its workspaces apart).
 
 | `type` | Workspaces | Parameters |
 |---|---|---|
 | `local` | a directory per workspace under `root` on Caelumora's host | `shell` (default `false`); `destination` public by default where `shell` is on, else none |
-| `directory` | every workspace in `dir`, the directory a program of one person was started in, named by a link under `root` - removing one removes the link, never `dir` | `dir`; `shell` (default `false`); `destination`, which has to be given; `environment` (`isolated` by default, as `local`'s shell; `inherit` hands a command the program's environment, its `HOME` too) |
+| `directory` | every workspace in `dir`, the directory a program of one person was started in, named by a link under `root` - removing one removes the link, never `dir` | `dir`; `shell` (default `false`); `destination`, which has to be given; `environment` (`isolated` by default, as `local`'s shell; `inherit` hands a process the program's environment, its `HOME` too) |
 | `open_terminal_shared` | every workspace in one Open Terminal instance started outside Caelumora (see `examples/docker-compose.yml`) | `endpoint` (as a component's, see [COMPONENTS.md](COMPONENTS.md#remote-endpoints); timeout 10 s by default), `mount` (an absolute path in the instance); `destination` public by default |
 | `open_terminal_docker` | a volume and an Open Terminal container per workspace, started by Caelumora | `image` (pin it: the API is 0.x), `network` (`bridge` by default: the Docker network the containers run in and are reached at - it reaches what the agents are meant to reach, not Caelumora's own API), `idle_stop_secs` (900); `destination` public by default |
 

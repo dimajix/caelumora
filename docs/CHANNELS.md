@@ -118,8 +118,8 @@ changed and the change announced:
     that the caller may not restore.
 *   **Purging** is not a channel's: a deleted channel is removed for good with its session.
 
-A deleted channel has its actors leave before its task is aborted: every actor is told to `leave`
-and given up to `STOP_GRACE` to end, in which an external agent cancels its open remote tasks and
+A deleted channel has its actors leave before its task is aborted: every actor is told to `end`
+and given up to `STOP_GRACE` to do so, in which an external agent cancels its open remote tasks and
 every actor stores its state.
 
 ### Ending an actor
@@ -130,34 +130,34 @@ that an actor cannot forget one:
 *   **`stop`** - the channel stops, because its session is stopped or the process shuts down. The
     actor keeps what it is in the middle of, to be resumed when the channel runs again: an agent
     stores its turn at the step it stands at, an external agent keeps its remote tasks.
-*   **`leave`** - the actor leaves the channel for good: removed from it, or the channel or its
-    session deleted. An agent gives its turn up and says so, an external agent cancels its remote
-    tasks.
+*   **`end`** - the actor ends for good, because it left the channel: removed from it, or the
+    channel or its session deleted. An agent gives its turn up and says so, an external agent
+    cancels its remote tasks.
 
-Both are synchronous and go past the events, like `cancel`: they take effect at once, not after
-what is queued - also for an actor whose task never ran, so that whoever follows it learns it ended
+Both are synchronous and go past the events, like `cancel`: they take effect at once, not after what
+is queued - also for an actor whose task never ran, so that whoever follows it learns it ended
 (issue 104). Every actor ends its own task. The channel's run loop alone owns the actors' tasks, so
 that they end with the channel's, and waits for them: for a single participant let go
-(`ActorChange::Leave`) as for every actor of a channel that stops or is deleted
-(`ChannelLoop::end_actors`, `ActorChange::End`, issue 593). It answers whoever told them once their
-tasks have ended, so that what they sent on their way out - the step they were in, the end of their
-turn - is in the channel before it is stopped. All of them use the same grace: an actor that has not
-ended after `STOP_GRACE` is aborted, by the run loop. A tool that hangs does not keep an agent: both
-interrupt it, the call recorded as having run, and the agent ends within the grace.
+(`ChannelLoopChange::Leave`) as for every actor of a channel that stops or is deleted
+(`ChannelLoop::end_actors`, `ChannelLoopChange::End`, issue 593). It answers whoever told them once
+their tasks have ended, so that what they sent on their way out - the step they were in, the end of
+their turn - is in the channel before it is stopped. All of them use the same grace: an actor that
+has not ended after `STOP_GRACE` is aborted, by the run loop. A tool that hangs does not keep an
+agent: both interrupt it, the call recorded as having run, and the agent ends within the grace.
 
 ### Shutting down
 
-As the process ends - SIGINT or SIGTERM to the server, a signal, `/exit` or an error to the TUI -
+As Caelumora ends - SIGINT or SIGTERM to the server, a signal, `/exit` or an error to the TUI -
 the sessions are shut down in order (`procedure::session::shut_down`, issue 297). From then on the
 kernel's `ProcedureExecutor` admits no procedure: a request that reaches a session - opening one
 that runs too - is refused (`ProcedureError::ShuttingDown`, issue 593), as one that would start a
 session another process runs is (`SessionError::RunsElsewhere`, issue 554). Once the procedures
 under way are done, every running session is stopped as `procedure::session::Stop` stops it, all at
-once, so that each actor keeps what it is in the middle of. Of the commands, only what does not
-outlive the process ends: each storage decides (`TerminalProvider::shutdown`) - the `local` shell
-ends its commands, an Open Terminal instance keeps them, which the model can follow after a restart
+once, so that each actor keeps what it is in the middle of. Of the processes, only what does not
+outlive Caelumora ends: each storage decides (`WorkspaceStorage::shutdown`) - the `local` shell
+ends its processes, an Open Terminal instance keeps them, which the model can follow after a restart
 and their bound ends. The whole takes at most `SHUTDOWN_BOUND`, eight seconds, within the ten Docker
-leaves between SIGTERM and SIGKILL; what is still under way then ends with the process.
+leaves between SIGTERM and SIGKILL; what is still under way then ends with Caelumora.
 
 ### Starting again after a restart
 
@@ -424,23 +424,24 @@ may use it. How a session comes to its workspace and who reaches the files is in
 whose components cannot be read (see below).
 
 Every actor of a channel is started the one way (`ChannelLoop::add_actor`): built, taken in
-(`adopt`) and handed to `run` (`ActorChange::Start`), which starts its task - as the channel is
-built, its participants and its internal actors, as someone is added, joins or founds it, and as an
-agent is restored. They differ only in what they hand over: from which position the actor is given
-the history, and on whose behalf it joined, if it did - a channel started again records no joins.
-What waits when `run` begins is started before anything is routed. `run` carries out the changes
-handed to it one after the other, and answers each once it carried it out - a leave once the actor's
-task has ended and its leave is announced, the end of every actor once their tasks have ended, a
-thread's closing once it is closed (`ChannelLoop::request`, issue 593). `run` runs until its session
-stops or the channel is deleted - empty too, for whoever comes in: whether a channel runs changes
-with its session or its deletion, never by itself. It runs once; a change still under way as it
-ends, or handed in after, is answered with nothing: the channel stopped, its actors with it.
+(`adopt`) and handed to `run` (`ChannelLoopChange::Start`), which starts its task - as the channel
+is built, its participants and its internal actors, as someone is added, joins or founds it, and as
+an agent is restored. They differ only in what they hand over: from which position the actor is
+given the history, and on whose behalf it joined, if it did - a channel started again records no
+joins. What waits when `run` begins is started before anything is routed. `run` carries out the
+changes handed to it one after the other, and answers each once it carried it out - a leave once the
+actor's task has ended and its leave is announced, the end of every actor once their tasks have
+ended, a thread's closing once it is closed (`ChannelLoop::request`, issue 593). `run` runs until
+its session stops or the channel is deleted - empty too, for whoever comes in: whether a channel
+runs changes with its session or its deletion, never by itself. It runs once; a change still under
+way as it ends, or handed in after, is answered with nothing: the channel stopped, its actors with
+it.
 
 *   Stopping the session stops the actors of every channel (`SessionLoop::end_actors`), all at once,
     waits until they have ended - those not ended after `STOP_GRACE` aborted - and then aborts every
     channel, announcing each it started stopped (`channel::STOPPED`) before the session; the
-    commands started in its workspace shell are ended. A stop therefore takes as long as its slowest
-    actor needs to store its state. Deleting the session has the actors leave instead
+    processes started in its workspace shell are ended. A stop therefore takes as long as its
+    slowest actor needs to store its state. Deleting the session has the actors leave instead
     (`Ending::Leave`), as deleting a channel does.
 *   Deleting a channel aborts that channel's task; its state is kept until it is purged. A channel
     deleted while it waits to be started is never started. A channel just created and taken back,
@@ -556,7 +557,7 @@ are of - the line shows the user both of another thread, which its calls wait fo
 threads](#its-threads)) -; a change of a message, which is of the whole channel, in the line.
 
 What the actor shows its user - what it is routed, and what its user says, as it forwards it - goes
-to the user's outbox in the channel, which the `ActorManager` keeps across the actor's runs (issue
+to the user's outbox in the channel, which the `OutboxManager` keeps across the actor's runs (issue
 386). A frontend follows the channel through it (`ChannelView::user_follow`, a `ChannelWatch`),
 also while the channel does not run, without starting it. Each run of the actor begins and ends in
 it (`Shown::Started`, `Shown::Ended`): what a run showed comes after its start and before its end,
@@ -1284,7 +1285,7 @@ An **actor** is anything that sends and receives events in a channel.
 
 *   **`Actor`** (`caelumora_api::actor`) is the trait of all actors: `AgentActor`,
     `UserActor`, `ApproverActor` and `ExternalAgentActor`. Its task, `run`, receives envelopes and
-    sends its output through the transport it is given. `wakeup`, `cancel`, `stop` and `leave` are
+    sends its output through the transport it is given. `wakeup`, `cancel`, `stop` and `end` are
     synchronous, because they come from other tasks and must take effect at once. The trait is
     public, so that a kind of agent can be built in a crate of its own (issue 370); only the channel
     controls its actors, after the operation that does it checked its permission - a rule for linked
@@ -1347,9 +1348,9 @@ An **actor** is anything that sends and receives events in a channel.
     runtime - which builds in whose name it acts there at every call (issue 516) -, its
     `AgentChannelState`, how it takes in what it hears, its context provider, the commands it
     carries out itself, and its `RunControl` - where its actor stands and what `cancel`, `stop` and
-    `leave` asked of it (issue 363). The two actors differ in their mind:
+    `end` asked of it (issue 363). The two actors differ in their mind:
     a model run here with its tools, or the remote agent, whose every answer is a turn of the run
-    control, ended by `cancel`, `stop` and `leave` as an agent's turn is - one whose answer is
+    control, ended by `cancel`, `stop` and `end` as an agent's turn is - one whose answer is
     deferred set aside while its task goes on (`Aside::GoingOn`, issue 591), as an agent's turn
     waiting for a person is (`Aside::WaitingForAPerson`). Both tell where they stand the same way;
     an external agent tells the begin and end of an answer at once.

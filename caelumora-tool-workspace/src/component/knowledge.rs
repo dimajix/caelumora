@@ -7,7 +7,7 @@ use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_agents::tool::ToolError;
 use caelumora_agents::turn::Turn;
-use caelumora_api::terminal::WorkspacePath;
+use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_api::workspace::WorkspaceReader;
 use caelumora_compaction::{CompactionError, GivenAgain, KnowledgeRestorer};
 use caelumora_domain::context::KnowledgeSource;
@@ -39,7 +39,7 @@ impl KnowledgeRestorer for WorkspaceComponent {
         let Some(reader) = situation.reader::<dyn WorkspaceReader>().await else {
             return Ok(Vec::new());
         };
-        let (workspace, terminal) = match reader.terminal().await {
+        let (workspace, files) = match reader.files().await {
             Ok(reached) => reached,
             Err(error) => {
                 warn!(workspace = %reader.id(), "Giving again the files of a workspace failed: {error}");
@@ -54,7 +54,7 @@ impl KnowledgeRestorer for WorkspaceComponent {
             if id != workspace.id {
                 continue;
             }
-            let (text, digest) = match tool::text(terminal.as_ref(), &at).await {
+            let (text, digest) = match tool::text(files.as_ref(), &at).await {
                 Ok(read) => read,
                 // Gone, no text, too large: the model reads it again if it needs it.
                 Err(ToolError::InvalidParameter(_)) => continue,

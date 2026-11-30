@@ -144,26 +144,27 @@ export function mergeToolResultsAmong<T>(items: T[], messageOf: (item: T) => Mes
   return merged;
 }
 
-/** Where a command of a workspace's shell stands: the domain's `CommandStatus`. */
-type CommandStatus = 'running' | 'completed' | 'killed' | 'failed';
+/** Where a process of a workspace's shell stands: the domain's `ProcessStatus`. */
+type ProcessStatus = 'running' | 'completed' | 'killed' | 'failed';
 
 /**
- * What a shell tool answers of a command (issue 251): the domain's `CommandState`, as far as it is
+ * What a shell tool answers of a process (issue 251): the domain's `ProcessState`, as far as it is
  * read here.
  */
-export interface CommandState {
+export interface ProcessState {
   id: string;
-  status: CommandStatus;
+  status: ProcessStatus;
   output: string;
   truncated: boolean;
   exit_code?: number;
 }
 
 /**
- * Where the command `result` tells of stands: of a call presented `shell` that answered, the state
- * its tool gave its model; `null` for any other, as `command_state` of `caelumora_api::terminal`.
+ * Where the process `result` tells of stands: of a call presented `shell` that answered, the state
+ * its tool gave its model; `null` for any other, as `process_state` of
+ * `caelumora_api::workspace::shell`.
  */
-export function commandState(result: ToolResult): CommandState | null {
+export function processState(result: ToolResult): ProcessState | null {
   if (result.presentation !== 'shell' || (result.status && result.status !== 'ok')) return null;
   try {
     const parsed = JSON.parse(result.content);
@@ -174,15 +175,15 @@ export function commandState(result: ToolResult): CommandState | null {
 }
 
 /**
- * The commands that results among `messages` show ended (issue 294): those of a result presented
- * `shell` (`commandState`) not `running`.
+ * The processes that results among `messages` show ended (issue 294): those of a result presented
+ * `shell` (`processState`) not `running`.
  */
-export function endedCommands(messages: Message[]): Set<string> {
+export function endedProcesses(messages: Message[]): Set<string> {
   const ended = new Set<string>();
   for (const msg of messages) {
     for (const result of msg.tool_results ?? []) {
-      const command = commandState(result);
-      if (command && command.status !== 'running') ended.add(command.id);
+      const process = processState(result);
+      if (process && process.status !== 'running') ended.add(process.id);
     }
   }
   return ended;

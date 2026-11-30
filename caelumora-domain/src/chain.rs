@@ -17,12 +17,11 @@
 //! entry's [`Node`] and never recomputes it: were a scheme to change,
 //! recomputing would silently change every digest that refers to an entry.
 //!
-//! A chain changes in one way only - an entry is appended - and its stored
-//! form, [`Stored`], is also what it tells a store since it was last stored
-//! (issue 193): the nodes that are new, and the head. A node is stored once
-//! and never changes (issue 394). `changes` tells it, `mark_stored` forgets
-//! it, and `apply` merges one into a chain stored before. A store thus
-//! writes what was added, not the chain, in the form it writes the chain.
+//! A chain changes in one way only - an entry is appended - and its stored form, [`StoredChain`],
+//! is also what it tells a store since it was last stored (issue 193): the nodes that are new, and
+//! the head. A node is stored once and never changes (issue 394). `changes` tells it, `mark_stored`
+//! forgets it, and `apply` merges one into a chain stored before. A store thus writes what was
+//! added, not the chain, in the form it writes the chain.
 
 use crate::digest::Digest;
 use serde::de::Error;
@@ -126,14 +125,14 @@ impl<E> Node<E> {
 /// nodes added since, and the head - and what [`Chain::apply`] merges into
 /// it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Stored<E> {
+pub struct StoredChain<E> {
     pub entries: Vec<Node<E>>,
     pub head: Option<Digest>,
 }
 
-/// How a chain is written: `Stored`, without a copy of the nodes.
+/// How a chain is written: `StoredChain`, without a copy of the nodes.
 #[derive(Serialize)]
-struct StoredRef<'a, E> {
+struct StoredChainRef<'a, E> {
     entries: &'a [Node<E>],
     head: Option<Digest>,
 }
@@ -235,14 +234,14 @@ impl<E> Chain<E> {
 
     /// What changed since the chain was last stored (`mark_stored`): the
     /// nodes added, and the head - `None` if nothing did.
-    pub fn changes(&self) -> Option<Stored<E>>
+    pub fn changes(&self) -> Option<StoredChain<E>>
     where
         E: Clone,
     {
         if self.pending.is_empty() {
             return None;
         }
-        Some(Stored {
+        Some(StoredChain {
             entries: self.pending.iter().map(|&i| self.nodes[i].clone()).collect(),
             head: self.digest(),
         })
@@ -271,7 +270,7 @@ impl<E> Chain<E> {
     /// it in `stored`, an entry that does not follow the one before it, a
     /// position left out or before `base`, a head that is not the last entry
     /// of `stored`.
-    pub fn apply(&mut self, stored: Stored<E>) -> Result<(), String> {
+    pub fn apply(&mut self, stored: StoredChain<E>) -> Result<(), String> {
         // Checked whole before anything changes. A new entry comes at the
         // position after the last, following it: the order added is the
         // order things happened, which what is read from a chain goes by,
@@ -350,20 +349,20 @@ impl<E> Chain<E> {
     ///
     /// # Errors
     /// If `stored` does not fit, as for `apply`.
-    pub fn suffix(base: Position, stored: Stored<E>) -> Result<Self, String> {
+    pub fn suffix(base: Position, stored: StoredChain<E>) -> Result<Self, String> {
         let mut chain = Self { base, ..Self::default() };
         chain.apply(stored)?;
         Ok(chain)
     }
 
     /// The chain `stored` is, whole, with nothing to store.
-    fn from_stored(stored: Stored<E>) -> Result<Self, String> {
+    fn from_stored(stored: StoredChain<E>) -> Result<Self, String> {
         Self::suffix(Position::START, stored)
     }
 }
 
-/// Written as `Stored`, whole: a suffix is not written, since what it would
-/// write is not the chain (issue 376).
+/// Written as `StoredChain`, whole: a suffix is not written, since what it would write is not the
+/// chain (issue 376).
 impl<E: Serialize> Serialize for Chain<E> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         if self.base != Position::START {
@@ -372,13 +371,13 @@ impl<E: Serialize> Serialize for Chain<E> {
                 self.base
             )));
         }
-        StoredRef { entries: &self.nodes, head: self.digest() }.serialize(serializer)
+        StoredChainRef { entries: &self.nodes, head: self.digest() }.serialize(serializer)
     }
 }
 
 impl<'de, E: Deserialize<'de>> Deserialize<'de> for Chain<E> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Chain::from_stored(Stored::deserialize(deserializer)?)
+        Chain::from_stored(StoredChain::deserialize(deserializer)?)
             .map_err(|e| Error::custom(format!("not a chain: {e}")))
     }
 }
@@ -486,7 +485,7 @@ mod tests {
         let after_c = changes.entries[0].clone();
         let skipping = Node::new(chain.end(), digest::prompt("f"), chain.digest(), "f".to_string());
         assert!(
-            copy.apply(Stored {
+            copy.apply(StoredChain {
                 entries: vec![after_c, skipping.clone()],
                 head: Some(skipping.digest)
             })
@@ -501,7 +500,7 @@ mod tests {
         push(&mut chain, "a");
         let after_a = chain.digest().unwrap();
         let elsewhere = digest::prompt("elsewhere");
-        let fits = |entries: Vec<Node<String>>, head: Option<Digest>| Stored { entries, head };
+        let fits = |entries: Vec<Node<String>>, head: Option<Digest>| StoredChain { entries, head };
 
         let orphan =
             Node::new(Position::new(1), digest::prompt("x"), Some(elsewhere), "x".to_string());
@@ -572,7 +571,7 @@ mod tests {
     fn suffix_of(chain: &Chain<String>, base: Position) -> Chain<String> {
         Chain::suffix(
             base,
-            Stored { entries: chain.from(base).cloned().collect(), head: chain.digest() },
+            StoredChain { entries: chain.from(base).cloned().collect(), head: chain.digest() },
         )
         .unwrap()
     }
@@ -661,11 +660,11 @@ mod tests {
         assert!(part.changes().is_none(), "nothing merged is a change to store again");
 
         let x = Node::new(Position::new(9), digest::prompt("x"), part.digest(), "x".to_string());
-        let gap = Stored { head: Some(x.digest), entries: vec![x] };
+        let gap = StoredChain { head: Some(x.digest), entries: vec![x] };
         assert!(part.apply(gap).is_err(), "positions are checked in a suffix as well");
         let before = Node::new(Position::new(0), digest::prompt("a"), None, "a".to_string());
         assert!(
-            part.apply(Stored { head: part.digest(), entries: vec![before] }).is_err(),
+            part.apply(StoredChain { head: part.digest(), entries: vec![before] }).is_err(),
             "and none before its base"
         );
         let older = Node::new(
@@ -677,13 +676,13 @@ mod tests {
         assert!(
             Chain::suffix(
                 Position::new(4),
-                Stored { entries: vec![older.clone()], head: Some(older.digest) }
+                StoredChain { entries: vec![older.clone()], head: Some(older.digest) }
             )
             .is_ok(),
             "the first entry of a suffix follows an older one, which the store holds"
         );
         assert!(
-            part.apply(Stored { head: Some(older.digest), entries: vec![older] }).is_err(),
+            part.apply(StoredChain { head: Some(older.digest), entries: vec![older] }).is_err(),
             "but no entry after the first"
         );
     }

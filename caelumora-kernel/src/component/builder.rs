@@ -492,8 +492,8 @@ mod tests {
             "each ref must build fresh, not reuse a cached instance"
         );
         assert!(!Arc::ptr_eq(
-            &container_a.get_all::<dyn Marker>(None).unwrap()[0].facet,
-            &container_b.get_all::<dyn Marker>(None).unwrap()[0].facet
+            &container_a.get_all::<dyn Marker>().unwrap()[0].facet,
+            &container_b.get_all::<dyn Marker>().unwrap()[0].facet
         ));
     }
 
@@ -510,7 +510,7 @@ mod tests {
     }
 
     fn names(container: &ComponentContainer) -> Vec<String> {
-        container.get_all::<dyn Named>(None).unwrap().iter().map(|c| c.name()).collect()
+        container.get_all::<dyn Named>().unwrap().iter().map(|c| c.name()).collect()
     }
 
     #[tokio::test]
@@ -976,7 +976,7 @@ mod tests {
             .build(&config(&[("picky", "picky"), ("mine", "other")]), NAMED, &test_context())
             .await
             .expect("picky needs Choice");
-        assert_eq!(container.get_all::<dyn Named>(None).unwrap().len(), 1);
+        assert_eq!(container.get_all::<dyn Named>().unwrap().len(), 1);
 
         builder
             .build(&config(&[("picky", "picky"), ("stray", "stray")]), NAMED, &test_context())
@@ -996,10 +996,9 @@ mod tests {
         );
     }
 
-    /// A component that builds on a default (issue 445) is the default's
-    /// kind, with the default's params and its own over them - each of
-    /// its own replacing the default's of its name whole - and its own id,
-    /// tags and fail policy.
+    /// A component that builds on a default (issue 445) is the default's kind, with the default's
+    /// params and its own over them - each of its own replacing the default's of its name whole -
+    /// and its own id and fail policy.
     #[tokio::test]
     async fn a_component_built_on_a_default_is_the_default_with_its_own_params_over_the_defaults() {
         let (mut registry, built) = choices();
@@ -1015,7 +1014,6 @@ mod tests {
         let builder = builder_of(registry);
         let mine = ComponentDescriptor {
             fail_policy: ComponentFailPolicy::FailClosed,
-            tags: vec!["mine".to_string()],
             ..on_default(
                 "mine",
                 "model",
@@ -1044,11 +1042,7 @@ mod tests {
             json!({ "model": "big", "endpoint": { "url": "http://elsewhere" }, "prompt_texts": "gemma4" }),
             "no auth beside the endpoint given"
         );
-        assert_eq!(
-            (resolved.tags, resolved.fail_policy),
-            (vec!["mine".to_string()], ComponentFailPolicy::FailClosed),
-            "its own"
-        );
+        assert_eq!(resolved.fail_policy, ComponentFailPolicy::FailClosed, "its own");
         assert_eq!(
             builder.registry().kind_of::<dyn Choice>(&container.components()).as_deref(),
             Some("other")

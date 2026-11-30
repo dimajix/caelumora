@@ -1,10 +1,8 @@
-//! A workspace as a viewer reached it (issue 253): directly, as its access
-//! list lets them wherever they act (issue 23), or - an agent - in a
-//! channel in which the session's workspace may be used (issue 251,
-//! decision 10). It is read alone: what is done with its files - reading
-//! them through its terminal, changing them, running commands, publishing
-//! one - its controller does, asking afresh (`WorkspaceController`, issues
-//! 296, 344).
+//! A workspace as a viewer reached it (issue 253): directly, as its access list lets them wherever
+//! they act (issue 23), or - an agent - in a channel in which the session's workspace may be used
+//! (issue 251, decision 10). It is read alone: what is done with its files - reading them, changing
+//! them, running commands, publishing one - its controller does, asking afresh
+//! (`WorkspaceController`, issues 296, 344).
 
 use super::Views;
 use caelumora_domain::confidentiality::Classification;
