@@ -191,32 +191,22 @@ impl From<ClassificationError> for ApiError {
 }
 
 impl From<StoreError> for ApiError {
-    /// A store's error as an operation passed it on, or its error carries it: not found names
-    /// what is missing, by its kind; one passed on bare in `anyhow` is a server error
-    /// (`From<anyhow::Error>`).
+    /// A store's error wherever it is met - passed on by an operation, carried by its error, or
+    /// bare in `anyhow` (`From<anyhow::Error>`): not found names what is missing, by its kind; a
+    /// store that failed is a server error.
     fn from(error: StoreError) -> Self {
         let detail = error.to_string();
         match error {
             StoreError::NotFound { entity, .. } => {
                 Self::not_found(format!("{entity}_not_found"), detail)
             }
-            error => Self::of_store(error),
-        }
-    }
-}
-
-impl ApiError {
-    /// A store's error other than not found, wherever it was met.
-    fn of_store(error: StoreError) -> Self {
-        let detail = error.to_string();
-        match error {
             StoreError::PermissionDenied(refused) => refused.into(),
             StoreError::NameTaken { .. } => Self::conflict("name_taken", detail),
             StoreError::Conflict(_) => Self::conflict("already_exists", detail),
             StoreError::Outdated { .. } => Self::conflict("changed_meanwhile", detail),
             StoreError::Validation(_) => Self::bad_request("validation_failed", detail),
             StoreError::Invalid(e) => e.into(),
-            StoreError::NotFound { .. } | StoreError::Backend(_) => {
+            StoreError::Backend(_) => {
                 Self::internal("internal_error", "the request", &error.into())
             }
         }
@@ -408,8 +398,7 @@ impl From<GroupError> for ApiError {
 
 impl From<ProjectError> for ApiError {
     /// What a project failed with (issue 467): what does not fit is the client's; a session of it
-    /// that could not go answers as that session's error does, as it is told untyped
-    /// (`SessionError::untyped`) - its store's error then passed on bare.
+    /// that could not go answers as that session's error does.
     fn from(error: ProjectError) -> Self {
         let detail = error.to_string();
         match error {
@@ -603,9 +592,9 @@ impl From<Error> for ApiError {
     /// What an operation that answers `anyhow` failed with: an invalid value wherever in the chain
     /// it is; otherwise the outermost error of a type the kernel knows, as it answers itself;
     /// otherwise a name taken or a refusal wherever in the chain they are - also in an error of a
-    /// type unknown here, such as a plugin's. A `StoreError::NotFound` passed on bare, in no error
-    /// of an operation's own, is no answer to what the request named, and so a server error;
-    /// whatever else is not known is one too.
+    /// type unknown here, such as a plugin's. A store's error passed on bare is one the kernel
+    /// knows and answers as the store's does - a `NotFound` naming what is missing -; whatever else
+    /// is not known is a server error.
     fn from(error: Error) -> Self {
         if let Some(e) = error.chain().find_map(|e| e.downcast_ref::<ValueError>()) {
             return Self::invalid_value(e);
@@ -632,7 +621,8 @@ impl From<Error> for ApiError {
             ScopeNotEmpty,
             ChannelError,
             CommandError,
-            TemplateError
+            TemplateError,
+            StoreError
         );
         if error.chain().any(|e| matches!(e.downcast_ref(), Some(StoreError::NameTaken { .. }))) {
             return Self::conflict(
@@ -646,13 +636,7 @@ impl From<Error> for ApiError {
                 user_message(&error).unwrap_or_else(|| refused.to_string()),
             );
         }
-        match error.downcast::<StoreError>() {
-            Ok(e @ StoreError::NotFound { .. }) => {
-                Self::internal("internal_error", "the request", &e.into())
-            }
-            Ok(e) => Self::of_store(e),
-            Err(error) => Self::internal("internal_error", "the request", &error),
-        }
+        Self::internal("internal_error", "the request", &error)
     }
 }
 
@@ -929,8 +913,8 @@ mod tests {
             Error::new(StoreError::NotFound { entity: "personality", id: "p1".to_string() });
         assert_eq!(
             answer(personality),
-            (500, "internal_error".to_string()),
-            "passed on bare, no answer to what was asked"
+            (404, "personality_not_found".to_string()),
+            "passed on bare, named by what is missing as well"
         );
         assert_eq!(answer(anyhow::anyhow!("broken")), (500, "internal_error".to_string()));
     }

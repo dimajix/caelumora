@@ -724,7 +724,7 @@ pub(super) async fn set_channel_language(
     let (_, channel) = open_channel(&state, &user, session_id, channel_id).await?;
     let context = user.security_context();
     let changing = channel.controller().update_language(&context, language.as_deref());
-    changing.await.map_err(anyhow::Error::from)?;
+    changing.await?;
     Ok(Json(channel_response(&state, &user, session_id, channel_id).await?))
 }
 
@@ -766,8 +766,7 @@ pub(super) async fn update_channel_description(
             payload.summary.as_deref(),
             payload.briefing.as_deref(),
         )
-        .await
-        .map_err(anyhow::Error::from)?;
+        .await?;
     Ok(Json(channel_response(&state, &user, session_id, channel_id).await?))
 }
 

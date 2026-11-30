@@ -270,12 +270,11 @@ the plugin's own handlers; to the kernel, a plugin answers in the kernel's types
     (`command_failed`).
 *   **What a request named and was not found** is told by the operation's own error
     (`SessionError::NotFound`, `ViewError::ChannelNotFound`, …), as `<kind>_not_found`. A
-    `StoreError::NotFound` the operation's error carries - of another kind than its own, such as
-    the holder of a scope, or a personality missing while a session is loaded - is
-    `<that kind>_not_found` as well, naming what is missing; one an operation that answers `anyhow`
-    passes on bare, in no error of its own, is a server error. An operation that answers `false`
-    where there was nothing the caller could see - a deletion, a purge - is no error to the kernel;
-    its handler answers that as `<kind>_not_found` itself.
+    `StoreError::NotFound` of another kind than the operation's own - the holder of a scope, a
+    personality missing while a session is loaded -, whether its error carries it or it is passed
+    on bare in `anyhow`, is `<that kind>_not_found` as well, naming what is missing. An operation
+    that answers `false` where there was nothing the caller could see - a deletion, a purge - is no
+    error to the kernel; its handler answers that as `<kind>_not_found` itself.
 *   **A storage's failure** is answered alike whatever the storage keeps - the files of a
     workspace, an artifact's versions, the attachments of a message -: each kind carries its
     storage's error (`StorageError`, `ContentError`), which answers itself once. Content larger

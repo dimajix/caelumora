@@ -277,7 +277,7 @@ pub(super) async fn set_uses_workspace(
     let (_, channel) = open_channel(&state, &user, session_id, channel_id).await?;
     let context = user.security_context();
     let changing = channel.controller().update_uses_workspace(&context, request.uses);
-    changing.await.map_err(anyhow::Error::from)?;
+    changing.await?;
     Ok(Json(channel_response(&state, &user, session_id, channel_id).await?))
 }
 
