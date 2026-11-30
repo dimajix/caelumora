@@ -127,3 +127,22 @@ seven methods again.
   update of it -; the bounds `take_over` needed on `LiveDocument` go; `Follows::take` is
   `reload_changed`; EVENTS.md no longer says a change made elsewhere is made of its event, and
   STORAGE.md says which reader of an event still needs the revision it results in.
+- **2026-11-30** — Step 4 committed. Decided with the maintainer, as step 3c, implemented, not
+  committed yet: a `StoreError::NotFound` passed on bare in `anyhow` answers as one an error
+  carries, `404 <kind>_not_found`, so that one failure - a personality missing as a session is
+  loaded - answers alike whichever way it reaches the server. `ApiError::of_store`, left with one
+  caller, folds into `From<StoreError>`.
+- **2026-11-30** — Step 2b, decided with the maintainer on the two remaining points of step 2,
+  implemented, not committed yet: `purge_behind` is a method beside `change`
+  (`EntityStore::purge_behind`), and the store notes when an entity was changed as it writes it:
+  `touch` moves from `Updatable` to `Stored`, which every kind keeping `updated_at` implements -
+  groups, skills and artifacts too, which are not `Updatable` -, and `EntityStore::update` calls
+  it, so that `Writing::change` and the managers no longer set it by hand.
+  After the review of 3c and 2b: a store's error passed on bare is answered as a type the kernel
+  knows (`answer_as!`), so that a refusal in it reads as one passed on by `?` does, and the REST
+  handlers that turned a `StoreResult` into `anyhow` only to have its `NotFound` answer 500 pass it
+  on by `?`; `SkillManager::update`, a retry loop of its own that step 2 missed, uses
+  `EntityStore::change`; `EntityStore::update` says that it notes the change, and a test of the
+  store holds it. Left to the maintainer: that what was changed when could be the store's own
+  record (`StoreRecord`) rather than a field and a method of six kinds - nothing reads
+  `updated_at` but one test.

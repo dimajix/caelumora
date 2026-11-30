@@ -137,6 +137,10 @@ impl Stored for Session {
     fn record_mut(&mut self) -> &mut StoreRecord {
         &mut self.record
     }
+
+    fn touch(&mut self, at: DateTime<Utc>) {
+        self.updated_at = at;
+    }
 }
 
 /// What a change of the session says is made into its values here (issue
@@ -171,10 +175,6 @@ impl Updatable for Session {
             }
         }
         Ok(())
-    }
-
-    fn touch(&mut self, at: DateTime<Utc>) {
-        self.updated_at = at;
     }
 }
 

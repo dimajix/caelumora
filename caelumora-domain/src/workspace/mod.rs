@@ -137,6 +137,10 @@ impl Stored for Workspace {
         &mut self.record
     }
 
+    fn touch(&mut self, at: DateTime<Utc>) {
+        self.updated_at = at;
+    }
+
     /// A workspace is a user's - the system's everybody could use - and
     /// lies in a session's scope, its owner's or the global one: not in a
     /// channel's, since a session's channels share one.
@@ -183,10 +187,6 @@ impl Updatable for Workspace {
             WorkspaceUpdateEvent::AccessChanged => {}
         }
         Ok(())
-    }
-
-    fn touch(&mut self, at: DateTime<Utc>) {
-        self.updated_at = at;
     }
 }
 

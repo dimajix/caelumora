@@ -216,11 +216,11 @@ impl Procedure for Restore {
 
 /// Removes the deleted shared project `id` for good on behalf of `context`, with the sessions
 /// deleted that lie in it, in the order of every purge of what has something behind it
-/// (`purge_behind`): its purge begun (`Purge`, asked before anything is removed), then - in the
-/// kernel's name - what lies behind it (`remove_behind`), then the project. A step that fails
-/// leaves it deleted, its purge begun, so that the next purge removes what is left (issue 496).
-/// Announces nothing, as no purge does. Answers `false` if there was nothing deleted the caller
-/// could see.
+/// (`EntityStore::purge_behind`): its purge begun (`Purge`, asked before anything is removed),
+/// then - in the kernel's name - what lies behind it (`remove_behind`), then the project. A step
+/// that fails leaves it deleted, its purge begun, so that the next purge removes what is left
+/// (issue 496). Announces nothing, as no purge does. Answers `false` if there was nothing deleted
+/// the caller could see.
 pub struct Purge {
     context: SecurityContext,
     id: ProjectId,

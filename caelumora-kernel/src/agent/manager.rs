@@ -193,8 +193,8 @@ impl AgentManager {
     }
 
     /// Removes the deleted agent `id` for good on behalf of `context` (issue 164), its states in
-    /// every channel and what the plugins keep behind it (`KeptBehind`, issue 518)
-    /// first, in the order of every purge of what has something behind it (`purge_behind`). Only
+    /// every channel and what the plugins keep behind it (`KeptBehind`, issue 518) first, in the
+    /// order of every purge of what has something behind it (`EntityStore::purge_behind`). Only
     /// what was deleted is purged; the store asks `Purge`. What cannot be removed leaves the agent
     /// deleted, its purge begun, so that the next purge tries again. Announces nothing, as no purge
     /// does. What it said stays in the channels' histories, by an agent that no longer exists; the

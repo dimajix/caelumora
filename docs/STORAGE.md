@@ -324,7 +324,8 @@ revision it was read at: the storage writes only if that is still the one stored
 step as the write, as it keeps the names unique, so that it holds against every writer of the
 storage, also of another process - and refuses it otherwise (`StoreError::Outdated`). Nothing is
 overwritten unseen, and the policy was asked about exactly what is replaced. `update` is given a
-document the caller read and changed, and leaves the refusal to the caller, who reads again and
+document the caller read and changed - noting when it was changed (`Stored::touch`) as it writes
+it -, and leaves the refusal to the caller, who reads again and
 makes the change again, on the document as written: a controller through `Writing::change`, which
 reads the document again as stored and applies the change to that alone; a manager by
 `EntityStore::change`, which reads the entity, has it changed and writes it, and reads it again
@@ -469,8 +470,8 @@ sessions -, its purge is begun first (`begin_purge`, issue
 [492](../issues/492-a-document-is-written-under-two-locks.md)): the entity records it, apart from
 the mark of its deletion (`StoreRecord::purging`) - deleting and purging are two acts, each with a
 permission of its own -, and no restoring takes it back from then on; then what lies behind it is
-removed, then the document. The order is written once, in `store::purge_behind`, which every such
-purge goes through: a manager's in its caller's name and in its own errors, what goes with the
+removed, then the document. The order is written once, in `EntityStore::purge_behind`, which every
+such purge goes through: a manager's in its caller's name and in its own errors, what goes with the
 holder of its scope in the kernel's name. A purge that fails between leaves it deleted with its
 purge begun, for the next purge to finish; the record holds across every writer of the store, as no
 lock in one process could. A channel is restored only through its running session, so the session's
@@ -803,8 +804,9 @@ manager does is in [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers).
     of their document in the one instance where the session runs.
 *   **One shape.** Every controller holds its document as a `LiveDocument` (issue 358), which does
     all of the above alike for every kind: a change told by the kind's update event
-    (`Updatable::apply`, in the domain) is applied, stored with when it was changed
-    (`Updatable::touch`, `updated_at` where a kind keeps it) without the entries of its access lists
+    (`Updatable::apply`, in the domain) is applied, stored - with when it was changed, which the
+    store notes as it writes (`Stored::touch`, `updated_at` where a kind keeps it) - without the
+    entries of its access lists
     naming a group that is gone (see [SECURITY.md](SECURITY.md#access-lists)), taken over,
     announced - to who reached the document as it was classified and as it is - and logged, once, by
     the controller. What a controller does besides - a group that follows the participants, an event

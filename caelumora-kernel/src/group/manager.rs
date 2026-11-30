@@ -18,7 +18,6 @@ use caelumora_domain::user::{User, UserId};
 use caelumora_domain::value::name::ScopedName;
 use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext};
 use caelumora_store::{Deleted, EntityStore, EntityStores};
-use chrono::Utc;
 use std::fmt;
 use std::sync::Arc;
 use tracing::{info, warn};
@@ -155,7 +154,6 @@ impl GroupManager {
                     }
                     group.members = actors;
                 }
-                group.updated_at = Utc::now();
                 Ok((told, group))
             })
             .await?;

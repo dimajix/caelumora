@@ -321,6 +321,10 @@ pub trait Stored: Secured + Clone + Serialize + DeserializeOwned + Send + Sync +
     /// The same, for the store to change as it writes.
     fn record_mut(&mut self) -> &mut StoreRecord;
 
+    /// Notes that it was changed `at`, for a kind that keeps when it was changed last; nothing for
+    /// one that does not. The store's, as it writes a change (`EntityStore::update`).
+    fn touch(&mut self, _at: DateTime<Utc>) {}
+
     /// Nothing if it may be stored as it is; why not otherwise, which the
     /// store answers as `StoreError::Validation` when it is created or
     /// changed.
@@ -350,10 +354,6 @@ pub trait Updatable: Stored {
     /// # Errors
     /// `ValueError` if what it says does not fit; it is then unchanged.
     fn apply(&mut self, update: &Self::Update) -> Result<(), ValueError>;
-
-    /// Notes that it was changed `at`, for a kind that keeps when it was
-    /// changed last; nothing for one that does not.
-    fn touch(&mut self, _at: DateTime<Utc>) {}
 }
 
 /// What a kind can lie in (issue 335): the kind of entity that encloses

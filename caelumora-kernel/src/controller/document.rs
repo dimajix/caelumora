@@ -10,7 +10,6 @@ use caelumora_domain::security::{AclEntry, SecuredMut, Subject};
 use caelumora_domain::store::{Address, StoreResult, StoreResultExt, Stored, Updatable};
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
-use chrono::Utc;
 use std::fmt::{self, Debug};
 use std::sync::Arc;
 use tokio::sync::{Mutex, MutexGuard};
@@ -182,7 +181,7 @@ impl<T: Updatable + SecuredMut> Writing<'_, T> {
 
     /// Changes the document as `change` says, on behalf of `ctx`: applied to a copy of the document
     /// as it stands, its access lists without the entries naming a group that is gone
-    /// (`prune_gone_groups`, issue 347), stored as changed now (`Updatable::touch`) - which is
+    /// (`prune_gone_groups`, issue 347), stored, which notes when it was changed - which is
     /// where the permission is checked - and taken over live; not yet announced. Changed elsewhere
     /// meanwhile (`StoreError::Outdated`, issue 492), the document is read again as stored - which
     /// the change then begins from, as `reached` begins it - and `change` applied once more, to
@@ -201,7 +200,6 @@ impl<T: Updatable + SecuredMut> Writing<'_, T> {
             let mut document = self.current();
             let answer = change(&mut document)?;
             prune_gone_groups(self.document.groups.as_ref(), document.access_lists_mut()).await;
-            document.touch(Utc::now());
             if self.document.store.update(ctx, &mut document).await.written()?.is_none() {
                 self.document.reload().await?;
                 self.had = self.document.classification();

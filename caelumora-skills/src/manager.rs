@@ -27,7 +27,6 @@ use caelumora_kernel::scoped::{ScopeHolders, ScopeMember};
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityQuestions};
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
-use chrono::Utc;
 use std::fmt;
 use std::sync::Arc;
 use tracing::info;
@@ -197,30 +196,31 @@ impl SkillManager {
                 .require_classifiable(classification, || SkillError::ClassificationRefused)?;
             self.require_flow(ctx, classification)?;
         }
-        let (skill, had) = loop {
-            let mut skill = self.skills.store().get(ctx, id).await?;
-            // Announced to who reaches it as it was, too: who no longer does
-            // learns so (issue 312).
-            let had = skill.classification.clone();
-            match &event {
-                SkillUpdateEvent::NameChanged(name) => {
-                    skill.name = ScopedName::new(name, skill.name.scope.clone())?
+        let event = &event;
+        let (had, skill) = self
+            .skills
+            .store()
+            .change(ctx, id, |mut skill: Skill| async move {
+                // Announced to who reaches it as it was, too: who no longer does
+                // learns so (issue 312).
+                let had = skill.classification.clone();
+                match event {
+                    SkillUpdateEvent::NameChanged(name) => {
+                        skill.name = ScopedName::new(name, skill.name.scope.clone())?
+                    }
+                    SkillUpdateEvent::DescriptionChanged(description) => {
+                        skill.description = Description::new(description)?
+                    }
+                    SkillUpdateEvent::BodyChanged(body) => skill.body = SkillBody::new(body)?,
+                    SkillUpdateEvent::ClassificationChanged(classification) => {
+                        skill.classification = classification.clone();
+                    }
                 }
-                SkillUpdateEvent::DescriptionChanged(description) => {
-                    skill.description = Description::new(description)?
-                }
-                SkillUpdateEvent::BodyChanged(body) => skill.body = SkillBody::new(body)?,
-                SkillUpdateEvent::ClassificationChanged(classification) => {
-                    skill.classification = classification.clone();
-                }
-            }
-            skill.updated_at = Utc::now();
-            if self.skills.store().update(ctx, &mut skill).await.written()?.is_some() {
-                break (skill, had);
-            }
-        };
+                Ok::<_, SkillError>((had, skill))
+            })
+            .await?;
         self.events.publish_classified(
-            GlobalEvent::updated::<Skill>(&id, &event),
+            GlobalEvent::updated::<Skill>(&id, event),
             skill.security_attributes.clone(),
             &[had, skill.classification.clone()],
         );

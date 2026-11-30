@@ -5,7 +5,7 @@
 //! is the kernel's.
 //!
 //! Every controller holds its document as a `LiveDocument` (issue 358), which keeps it live, holds
-//! a lock while it is changed, stores it - with when it was changed (`Updatable::touch`) -,
+//! a lock while it is changed, stores it - the store noting when it was changed -,
 //! announces it, and notes each change in the log. The controllers the `ControllerManager` keeps
 //! read their document anew on every change made elsewhere (`SharedController`); a session's and a
 //! channel's are the one writer of their document where the session runs, and follow none (issue

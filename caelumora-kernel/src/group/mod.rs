@@ -41,7 +41,6 @@ use caelumora_domain::user::UserId;
 use caelumora_domain::value::ValueError;
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
-use chrono::Utc;
 use tracing::{debug, warn};
 
 #[derive(Debug, thiserror::Error)]
@@ -190,7 +189,6 @@ pub(crate) async fn keep_participants(
             return Ok(());
         }
         stored.members = participants.members.clone();
-        stored.updated_at = Utc::now();
         if store.update(&system, &mut stored).await.written()?.is_some() {
             return Ok(());
         }

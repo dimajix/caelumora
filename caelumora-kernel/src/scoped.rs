@@ -121,7 +121,7 @@ pub trait ScopeMember: Send + Sync {
     fn lifecycle(&self) -> &Lifecycle<Self::Entity>;
 
     /// Removes what lies behind `entity` - an agent's state, a workspace's place, an artifact's
-    /// content -, whose purge is begun: `purge_behind` gives it the entity between
+    /// content -, whose purge is begun: `EntityStore::purge_behind` gives it the entity between
     /// `EntityStore::begin_purge` and `EntityStore::purge`, so that if it fails, the entity stays
     /// deleted and is purged when its holder is purged again. Nothing, by default.
     ///
@@ -170,7 +170,8 @@ pub(crate) trait ScopedKind: Send + Sync {
     ) -> StoreResult<()>;
 
     /// Purges what of its kind lies in `holder` or within it and is deleted, each after what lies
-    /// behind it (`ScopeMember::remove_behind`), in the kernel's name (`purge_behind`).
+    /// behind it (`ScopeMember::remove_behind`), in the kernel's name
+    /// (`EntityStore::purge_behind`).
     ///
     /// # Errors
     /// Whatever `remove_behind` and the store report; what was purged before stays purged.

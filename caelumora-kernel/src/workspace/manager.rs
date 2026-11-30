@@ -203,10 +203,10 @@ impl WorkspaceManager {
     }
 
     /// Removes the deleted workspace `id` for good, its place first, in the order of every purge of
-    /// what has something behind it (`purge_behind`); `Purge` is asked before anything is removed.
-    /// A place that cannot be removed leaves the workspace deleted, its purge begun, so that the
-    /// next purge tries again. Announces nothing, as no purge does. `false` if there was nothing
-    /// deleted the caller could see.
+    /// what has something behind it (`EntityStore::purge_behind`); `Purge` is asked before anything
+    /// is removed. A place that cannot be removed leaves the workspace deleted, its purge begun, so
+    /// that the next purge tries again. Announces nothing, as no purge does. `false` if there was
+    /// nothing deleted the caller could see.
     ///
     /// # Errors
     /// `PermissionDenied`, `StorageGone` if its storage is no longer configured, a `StorageError`

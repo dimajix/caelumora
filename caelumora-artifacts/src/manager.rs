@@ -476,7 +476,6 @@ impl ArtifactManager {
                     }
                 }
                 artifact.security_attributes.acl = acl.clone();
-                artifact.updated_at = Utc::now();
                 Ok::<_, ArtifactError>(((), artifact))
             })
             .await?;
@@ -504,7 +503,6 @@ impl ArtifactManager {
         let ((), artifact) = self
             .change(ctx, id, |mut artifact: Artifact| async move {
                 artifact.description = description.clone();
-                artifact.updated_at = Utc::now();
                 Ok::<_, ArtifactError>(((), artifact))
             })
             .await?;
@@ -551,9 +549,10 @@ impl ArtifactManager {
     }
 
     /// Removes the deleted artifact `id` for good, its content first, in the order of every purge
-    /// of what has something behind it (`purge_behind`); `Purge` is asked before anything is
-    /// removed. Content that cannot be removed leaves the artifact deleted, its purge begun, so
-    /// that the next purge tries again. `false` if there was nothing deleted the caller could see.
+    /// of what has something behind it (`EntityStore::purge_behind`); `Purge` is asked before
+    /// anything is removed. Content that cannot be removed leaves the artifact deleted, its purge
+    /// begun, so that the next purge tries again. `false` if there was nothing deleted the caller
+    /// could see.
     ///
     /// # Errors
     /// `PermissionDenied`, `StorageGone`, `InvalidScope` for a document that could not be stored,

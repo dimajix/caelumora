@@ -134,6 +134,10 @@ impl Stored for Skill {
         &mut self.record
     }
 
+    fn touch(&mut self, at: DateTime<Utc>) {
+        self.updated_at = at;
+    }
+
     /// A skill belongs to a user or to the system. A user's lies in the
     /// global scope, a session's or their own; the system's - the seed's -
     /// in the global scope alone, where everybody finds it.
