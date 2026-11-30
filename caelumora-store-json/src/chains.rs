@@ -5,7 +5,7 @@
 //! What is laid over a chain - a history's items - keeps files of its own beside these.
 
 use super::{read_json_opt, to_backend_error, write_json_atomic};
-use caelumora_domain::chain::{Chain, Node, Position, Stored};
+use caelumora_domain::chain::{Chain, Node, Position, StoredChain};
 use caelumora_domain::digest::Digest;
 use caelumora_domain::store::{StoreError, StoreResult};
 use caelumora_store::kept_chain::{follow_back, followed, new_nodes};
@@ -145,7 +145,7 @@ pub(super) async fn load<E: DeserializeOwned>(
 ) -> StoreResult<Chain<E>> {
     let head: ChainHead = read_head(dir).await?;
     let entries = read_chain(dir, from, head.end).await?;
-    Chain::suffix(from, Stored { entries, head: head.head })
+    Chain::suffix(from, StoredChain { entries, head: head.head })
         .map_err(|e| StoreError::Backend(format!("{key} cannot be read from position {from}: {e}")))
 }
 

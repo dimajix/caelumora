@@ -162,3 +162,7 @@ Taken with the maintainer on 2026-11-29, after the table was checked against the
   `kill_command` take "the id of the process", and an unknown one is "no process '…' is known
   here", as is the status Open Terminal answers unknown; a person reads a call that follows or
   ends one as "Follow process" and "Kill process". The tools' names and "a shell command" stay.
+- **2026-11-30** — Step 6: a chain's stored form is `chain::StoredChain` (its writing form
+  `StoredChainRef`), no longer a second `Stored` beside the entity trait; the stores of chains take
+  it so. CODING-GUIDELINES' example of two items of one name is `secret::USE` and the skills'
+  `access::USE` now.

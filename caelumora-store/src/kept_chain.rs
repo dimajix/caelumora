@@ -6,7 +6,7 @@
 //! first it no longer holds; the same digest names the same content after
 //! the same predecessors, and the store keeps both.
 
-use caelumora_domain::chain::{Chain, Node, Position, Stored};
+use caelumora_domain::chain::{Chain, Node, Position, StoredChain};
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::digest::Digest;
 use caelumora_domain::transcript::{Transcript, TranscriptEntry};
@@ -179,7 +179,7 @@ impl<E: Clone> KeptChain<E> {
     /// # Errors
     /// If what is kept from there is no chain.
     pub(crate) fn suffix(&self, from: Position) -> Result<Chain<E>, String> {
-        Chain::suffix(from, Stored { entries: self.from(from).to_vec(), head: self.head })
+        Chain::suffix(from, StoredChain { entries: self.from(from).to_vec(), head: self.head })
     }
 }
 
