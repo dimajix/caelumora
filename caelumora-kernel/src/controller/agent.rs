@@ -1,8 +1,10 @@
 //! `AgentController`: the one writer of an agent's document in this instance (issue 121).
 
 use super::document::LiveDocument;
+use super::follower::SharedController;
 use super::UserController;
 use arc_swap::Guard;
+use async_trait::async_trait;
 use caelumora_domain::agent::{Agent, AgentId, AgentUpdateEvent};
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::event::{EventPublisher, GlobalEvent};
@@ -81,19 +83,24 @@ impl AgentController {
     pub async fn update_name(&self, ctx: &SecurityContext, new_name: &str) -> StoreResult<()> {
         self.agent.update(ctx, &AgentUpdateEvent::NameChanged(new_name.to_string())).await.map(drop)
     }
+}
 
-    /// Takes over a change made elsewhere - already stored there - once it
-    /// is announced (`LiveDocument::take_over`).
-    pub fn process_global_event(&self, event: &GlobalEvent) {
-        self.agent.take_over(event);
+/// An agent's controller follows the changes of the agent announced elsewhere by the event
+/// (`LiveDocument::take_over`), and reads the agent anew as stored where they were lost.
+#[async_trait]
+impl SharedController for AgentController {
+    type Document = Agent;
+
+    fn id(&self) -> AgentId {
+        AgentController::id(self)
     }
 
-    /// Takes the agent over as it is stored now (`LiveDocument::take_stored`): for changes made
-    /// elsewhere whose announcements were lost (issue 502).
-    ///
-    /// # Errors
-    /// Whatever the store reports; the live agent is then unchanged.
-    pub(super) async fn reload(&self) -> StoreResult<()> {
+    async fn follow(&self, event: &GlobalEvent) -> StoreResult<()> {
+        self.agent.take_over(event);
+        Ok(())
+    }
+
+    async fn catch_up(&self) -> StoreResult<()> {
         self.agent.take_stored().await
     }
 }

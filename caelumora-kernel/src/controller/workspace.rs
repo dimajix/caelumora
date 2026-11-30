@@ -1,12 +1,14 @@
 //! `WorkspaceController`: the one writer of a live workspace in this instance, with its storage.
 
 use super::document::LiveDocument;
+use super::follower::SharedController;
 use crate::group::require_nameable;
 use crate::view::{channel_reading, ReadingBasis};
 use crate::workspace::reaper::scope_of;
 use crate::workspace::storage::WorkspaceStorage;
 use crate::workspace::{require_classification, require_write, store_error};
 use arc_swap::Guard;
+use async_trait::async_trait;
 use caelumora_api::error::StorageGone;
 use caelumora_api::workspace::files::{WorkspaceFiles, WorkspaceFilesReader};
 use caelumora_api::workspace::shell::Shell;
@@ -359,30 +361,6 @@ impl WorkspaceController {
             .map_err(store_error(self.id()))
     }
 
-    /// Takes over a change made elsewhere - already stored there - once it is announced: read again
-    /// as stored, in the kernel's name, since the announcement of a new access list does not carry
-    /// it.
-    ///
-    /// # Errors
-    /// Whatever the store reports; the live copy is then unchanged.
-    pub async fn process_global_event(&self, event: &GlobalEvent) -> StoreResult<()> {
-        if event.about::<Workspace>().is_some_and(|(id, change)| {
-            id == self.id() && change.update::<WorkspaceUpdateEvent>().is_some()
-        }) {
-            self.reload().await?;
-        }
-        Ok(())
-    }
-
-    /// Takes the workspace over as it is stored now (`LiveDocument::take_stored`): for a change
-    /// made elsewhere, announced or lost (issue 502).
-    ///
-    /// # Errors
-    /// Whatever the store reports; the live copy is then unchanged.
-    pub(super) async fn reload(&self) -> StoreResult<()> {
-        self.workspace.take_stored().await
-    }
-
     /// The workspace as `ctx` reaches it, as stored now: read and cleared
     /// for, by the store (issues 304, 322).
     ///
@@ -431,5 +409,25 @@ impl WorkspaceController {
         let workspace = writing.apply(ctx, &event).await.map_err(store_error(self.id()))?;
         writing.announce_update(&event, &workspace);
         Ok(())
+    }
+}
+
+/// A workspace's controller reads the workspace anew as stored (`LiveDocument::take_stored`) on
+/// every update announced elsewhere - the announcement of a new access list does not carry it -
+/// and where the announcements were lost.
+#[async_trait]
+impl SharedController for WorkspaceController {
+    type Document = Workspace;
+
+    fn id(&self) -> WorkspaceId {
+        WorkspaceController::id(self)
+    }
+
+    async fn follow(&self, _: &GlobalEvent) -> StoreResult<()> {
+        self.workspace.take_stored().await
+    }
+
+    async fn catch_up(&self) -> StoreResult<()> {
+        self.workspace.take_stored().await
     }
 }

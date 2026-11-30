@@ -1,6 +1,6 @@
 # 638 — Name, description and access list are changed by copies per kind
 
-**Status:** open
+**Status:** in progress
 **Type:** refactoring
 **Priority:** medium
 **Area:** Persistence
@@ -55,3 +55,16 @@ seven methods again.
 
 - **2026-11-29** — Opened from the architecture review of the core
   ([work/2026-11-29-architecture-review.md](../work/2026-11-29-architecture-review.md), T1.2).
+- **2026-11-30** — Planned with the maintainer in five steps: one live registry and follower; one
+  retry for a change read, made and written through the store; not-found without the copies of
+  `store_error`, each kind keeping its own `NotFound` (323, CODING-GUIDELINES); one rule for
+  changes made elsewhere; the generic changes of name, description and access list, whose wire
+  format is decided with that step. 659 needs the first alone; when the others come is to be
+  decided. Step 1 implemented, not committed yet: the objects of one kind this instance holds live
+  and shares are kept in one `LiveRegistry` - named so, not `ControllerRegistry`, since a
+  `LivePersonality` is no controller -, and the controllers of agents, users, workspaces and
+  projects follow the changes made elsewhere by one trait, `SharedController` - not `Followed`, a
+  name an enum of the procedures has -, which the follower (`controller::follower`) asks of every
+  registry in turn; what kind and id are is the document's (`type Document`), and a change is
+  followed by default where it is an update of it. A personality, read anew whenever it is asked
+  for, is read with its registry held (`LiveRegistry::read_anew`), as before.

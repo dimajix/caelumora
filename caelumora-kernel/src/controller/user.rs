@@ -2,11 +2,13 @@
 //! channels (issues 121, 404).
 
 use super::document::{log_changed, take_over};
+use super::follower::SharedController;
 use arc_swap::{ArcSwap, Guard};
+use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::approval::{ApprovalRule, ApprovalRuleId};
 use caelumora_domain::channel::{Channel, ChannelId, ThreadId};
-use caelumora_domain::event::{Announcing, EventPublisher, GlobalEvent};
+use caelumora_domain::event::{Announcing, EntityChange, EventPublisher, GlobalEvent};
 use caelumora_domain::history::Reader;
 use caelumora_domain::message::MessageId;
 use caelumora_domain::session::SessionId;
@@ -314,14 +316,34 @@ impl UserController {
             .unwrap_or_else(|| UserProfile::new(id, None));
         Ok((user, profile))
     }
+}
 
-    /// Takes the user and their profile over as they are stored now, read in the kernel's name and
-    /// under the lock of the profile's changes: for changes made elsewhere whose announcements were
-    /// lost (issue 502).
-    ///
-    /// # Errors
-    /// Whatever the store reports; the live user and profile are then unchanged.
-    pub(super) async fn reload(&self) -> StoreResult<()> {
+/// A user's controller follows the changes of the user and of their profile announced elsewhere by
+/// the event, and reads both anew as stored where they were lost.
+#[async_trait]
+impl SharedController for UserController {
+    type Document = User;
+
+    /// An update of the user or of their profile.
+    fn changed(event: &GlobalEvent) -> Option<UserId> {
+        event
+            .about::<User>()
+            .or_else(|| event.about::<UserProfile>())
+            .filter(|(_, change)| matches!(change, EntityChange::Updated(_)))
+            .map(|(id, _)| id)
+    }
+
+    fn id(&self) -> UserId {
+        self.id
+    }
+
+    async fn follow(&self, event: &GlobalEvent) -> StoreResult<()> {
+        self.process_global_event(event);
+        Ok(())
+    }
+
+    /// Read in the kernel's name and under the lock of the profile's changes.
+    async fn catch_up(&self) -> StoreResult<()> {
         let _lock = self.write_lock.lock().await;
         let (user, profile) =
             Self::load_stored(self.users.as_ref(), self.profiles.as_ref(), self.id).await?;

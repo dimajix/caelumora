@@ -1,3 +1,6 @@
+//! `LivePersonality`: a personality as this instance holds it, shared by the running agents of it
+//! (issue 406).
+
 use arc_swap::{ArcSwap, Guard};
 use caelumora_domain::agent::Personality;
 use std::sync::Arc;

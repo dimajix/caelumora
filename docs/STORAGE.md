@@ -824,12 +824,13 @@ A `SessionController` and its `ChannelController`s are made with the running ses
 long as it does: a session runs once, so there is never a second. An agent or a user takes part in
 any number of sessions, and a workspace may be attached to several and is used directly too, so the
 `ControllerManager` keeps **one controller per agent, per user, per workspace and per project, and
-one `LivePersonality` per personality, in the instance**: loaded when the first one needs it, shared
-by all that use it, and held only as long as one of them holds it. An agent thus has one writer per
-instance. A personality's `LivePersonality` is held beside its agent's controller, not by it - an
-agent's personality is fixed with the agent, and another one could make it another kind of agent,
-which only a new actor can be. The manager also answers what an actor is called - an entity's
-current name, or the fixed name of an actor that is none.
+one `LivePersonality` per personality, in the instance**, each kind in a `LiveRegistry`: loaded once
+when the first one needs it, however many ask at the same time, shared by all that use it, and held
+only as long as one of them holds it. An agent thus has one writer per instance. A personality's
+`LivePersonality` is held beside its agent's controller, not by it - an agent's personality is fixed
+with the agent, and another one could make it another kind of agent, which only a new actor can be.
+The manager also answers what an actor is called - an entity's current name, or the fixed name of an
+actor that is none.
 
 A missing record is `StoreError::NotFound`, which a lookup that expects it may be gone turns into
 `None`; a channel then leaves that participant out (see [CHANNELS.md](CHANNELS.md)).
@@ -842,22 +843,22 @@ since, a join would list one let go after it (issue
 [590](../issues/590-a-session-lets-nobody-go.md)). A running session follows only whom it takes in,
 whether its participants are renamed, which decides whom a mention addresses; whether its agents are
 deleted or restored, which decides which actors run in its channels, the session follower follows
-for every running session (`procedure::follower::SessionFollower`, see
-[CHANNELS.md](CHANNELS.md)). The `ControllerManager` takes every announced change to an agent, a
-user, a workspace or a project into its live controller, once per instance - the place where changes
-made in other instances will arrive (see [Several instances](#several-instances)). An event carries
-the resulting value, so taking over an instance's own change again changes nothing; a workspace and
-a project are read again as stored instead, since the announcement of a new access list does not
-carry it. A text in it that does not fit the domain's value is left out and logged. Changes whose
+for every running session (`procedure::follower::SessionFollower`, see [CHANNELS.md](CHANNELS.md)).
+The `ControllerManager` takes every announced change to an agent, a user, a workspace or a project
+into its live controller (`SharedController`), once per instance - the place where changes made in
+other instances will arrive (see [Several instances](#several-instances)). An event carries the
+resulting value, so taking over an instance's own change again changes nothing; a workspace and a
+project are read again as stored instead, since the announcement of a new access list does not carry
+it. A text in it that does not fit the domain's value is left out and logged. Changes whose
 announcements it lost it makes up for by reading every live controller again as stored (issue 502).
 Reading again holds the lock of a change, so that a change of this instance under way is not set
 back by what was read before it.
 
 No change of a personality is announced. Its `LivePersonality` takes in the personality as stored
-whenever it is asked for - as an agent of it is resolved to take part, and by the `ProcessReaper` -
-and from then on every running agent of it answers by that: its limiting roles, who sees its
-reasoning, its introduction. Only an agent's components stay as they were built, until its actor is
-built again.
+whenever it is asked for - as an agent of it is resolved to take part, and by the `ProcessReaper` -,
+read with its registry held, so that it is taken in in the order it was read, and from then on every
+running agent of it answers by that: its limiting roles, who sees its reasoning, its introduction.
+Only an agent's components stay as they were built, until its actor is built again.
 
 ## Several instances
 

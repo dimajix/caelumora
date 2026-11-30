@@ -1,10 +1,12 @@
 //! `ProjectController`: the one writer of a live project in this instance (issue 467).
 
 use super::document::LiveDocument;
+use super::follower::SharedController;
 use crate::group::{keep_participants, require_nameable};
 use crate::lifecycle::Lifecycle;
 use crate::project::{store_error, ProjectError, ProjectResult};
 use arc_swap::Guard;
+use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::event::{EventPublisher, GlobalEvent};
 use caelumora_domain::group::Group;
@@ -245,30 +247,6 @@ impl ProjectController {
         Ok(())
     }
 
-    /// Takes over a change made elsewhere - already stored there - once it is announced: read again
-    /// as stored, in the kernel's name, since the announcement of a new access list does not carry
-    /// it.
-    ///
-    /// # Errors
-    /// Whatever the store reports; the live copy is then unchanged.
-    pub async fn process_global_event(&self, event: &GlobalEvent) -> StoreResult<()> {
-        if event.about::<Project>().is_some_and(|(id, change)| {
-            id == self.id() && change.update::<ProjectUpdateEvent>().is_some()
-        }) {
-            self.reload().await?;
-        }
-        Ok(())
-    }
-
-    /// Takes the project over as it is stored now (`LiveDocument::take_stored`): for a change made
-    /// elsewhere, announced or lost (issue 502).
-    ///
-    /// # Errors
-    /// Whatever the store reports; the live copy is then unchanged.
-    pub(super) async fn reload(&self) -> StoreResult<()> {
-        self.project.take_stored().await
-    }
-
     /// Applies `event` to the project on behalf of `ctx`: reached as the views reach it, stored,
     /// which is where the permission is checked (`UpdateProject`), then taken over live and
     /// announced.
@@ -282,5 +260,25 @@ impl ProjectController {
         let project = writing.apply(ctx, &event).await.map_err(store_error(self.id()))?;
         writing.announce_update(&event, &project);
         Ok(())
+    }
+}
+
+/// A project's controller reads the project anew as stored (`LiveDocument::take_stored`) on every
+/// update announced elsewhere - the announcement of a new access list does not carry it - and where
+/// the announcements were lost.
+#[async_trait]
+impl SharedController for ProjectController {
+    type Document = Project;
+
+    fn id(&self) -> ProjectId {
+        ProjectController::id(self)
+    }
+
+    async fn follow(&self, _: &GlobalEvent) -> StoreResult<()> {
+        self.project.take_stored().await
+    }
+
+    async fn catch_up(&self) -> StoreResult<()> {
+        self.project.take_stored().await
     }
 }
