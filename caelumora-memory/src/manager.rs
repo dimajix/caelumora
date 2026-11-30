@@ -132,7 +132,7 @@ impl MemoryManager {
         loop {
             let mut memory = self.memory_of(context, agent).await?;
             // What was never stored carries the revision before the first.
-            let made = memory.revision == Default::default();
+            let made = memory.record.revision() == Default::default();
             if made && taken {
                 let unread = format!("the memory of agent {agent} cannot be read to change it");
                 return Err(StoreError::Conflict(unread).into());

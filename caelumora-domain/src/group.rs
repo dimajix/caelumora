@@ -25,16 +25,14 @@ use crate::actor::ActorId;
 use crate::channel::{Channel, ChannelId, Participant};
 use crate::project::{Project, ProjectId};
 use crate::query::{Field, FieldValue, Filter};
-use crate::removal::Removal;
 use crate::scope::{Scope, Scoped, ScopedField};
 use crate::security::{Grant, Secured, SecurityAttributes, Subject};
 use crate::session::{Session, SessionId};
-use crate::store::{EntityKind, NoEntity, Revision, Stored};
+use crate::store::{EntityKind, NoEntity, StoreRecord, Stored};
 use crate::user::UserId;
 use crate::value::name::{Name, ScopedName};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use std::ops::Not;
 
 define_id!(GroupId);
 
@@ -141,15 +139,9 @@ pub struct Group {
     pub security_attributes: SecurityAttributes,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
-    /// Set when it was deleted (issue 164).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub deleted: Option<Removal>,
-    /// Its revision (issue 492), counted up by every write of it.
-    #[serde(default)]
-    pub revision: Revision,
-    /// Whether its purge has begun (issue 492): set by the store alone.
-    #[serde(default, skip_serializing_if = "Not::not")]
-    pub purging: bool,
+    /// What the store keeps of it beside its content.
+    #[serde(flatten)]
+    pub record: StoreRecord,
 }
 
 impl Group {
@@ -221,9 +213,7 @@ impl Group {
                 .granting(Subject::Group(id), Grant::Read),
             created_at: now,
             updated_at: now,
-            deleted: None,
-            revision: Default::default(),
-            purging: false,
+            record: StoreRecord::default(),
         }
     }
 
@@ -267,28 +257,12 @@ impl Stored for Group {
         Some(self.scoped_name())
     }
 
-    fn deleted(&self) -> Option<&Removal> {
-        self.deleted.as_ref()
+    fn record(&self) -> &StoreRecord {
+        &self.record
     }
 
-    fn set_deleted(&mut self, deleted: Option<Removal>) {
-        self.deleted = deleted;
-    }
-
-    fn revision(&self) -> Revision {
-        self.revision
-    }
-
-    fn set_revision(&mut self, revision: Revision) {
-        self.revision = revision;
-    }
-
-    fn purging(&self) -> bool {
-        self.purging
-    }
-
-    fn set_purging(&mut self) {
-        self.purging = true;
+    fn record_mut(&mut self) -> &mut StoreRecord {
+        &mut self.record
     }
 
     /// The participants of a session or channel lie in its scope, with its

@@ -96,7 +96,7 @@ mod tests {
         memberships.bind(&store);
         store.create(&SecurityContext::system(), &mut team).await.unwrap();
         let kept = memberships.group(team.id).await.expect("the group");
-        assert_eq!((kept.members, kept.deleted), (vec![bob], None));
+        assert_eq!((kept.members, kept.record.deleted()), (vec![bob], None));
         assert!(memberships.group(GroupId::new()).await.is_none(), "none that does not exist");
         store
             .delete(&SecurityContext::system(), team.id, &Removal::now(ActorId::System))
@@ -104,6 +104,6 @@ mod tests {
             .unwrap();
         let deleted = memberships.group(team.id).await.expect("the deleted group");
         assert_eq!(deleted.members, [bob], "who belonged to what was deleted still did");
-        assert!(deleted.deleted.is_some(), "and that it was deleted is said");
+        assert!(deleted.record.deleted().is_some(), "and that it was deleted is said");
     }
 }

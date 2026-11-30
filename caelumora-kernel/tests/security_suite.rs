@@ -3539,13 +3539,13 @@ async fn a_channel_whose_bundle_is_withdrawn_keeps_its_session_from_nothing() {
     );
 
     // Written in place of what was written since (issue 492).
-    let mut shared = ComponentBundle { revision: withdrawn.revision, ..shared };
+    shared.record.set_revision(withdrawn.record.revision());
     bundles.update(&World::as_user(world.bob), &mut shared).await.expect("shared again");
     let session = world.kernel.open_session(&alice, session.id()).await.unwrap();
     assert!(session.channel(side).is_some(), "built again as the running session is opened");
     session.channel_for(&alice, side).await.expect("and reached");
 
-    withdrawn.revision = shared.revision;
+    withdrawn.record.set_revision(shared.record.revision());
     bundles.update(&World::as_user(world.bob), &mut withdrawn).await.unwrap();
     world.kernel.stop_session(&alice, session.id()).await.unwrap();
     let session = world.kernel.open_session(&alice, session.id()).await.unwrap();
@@ -3813,7 +3813,7 @@ async fn purging_a_project_is_not_its_owners() {
         "refused as the store begins the purge"
     );
     let left = stores.projects.get_deleted(&system, project.id).await.unwrap();
-    assert!(!left.entity.purging(), "its purge is not begun");
+    assert!(!left.entity.record().purging(), "its purge is not begun");
     assert!(stores.sessions.get_deleted(&system, session.id()).await.is_ok(), "its session stays");
     assert!(
         stores.groups.get_deleted(&system, GroupId::of_project(project.id)).await.is_ok(),

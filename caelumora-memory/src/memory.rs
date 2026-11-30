@@ -16,13 +16,11 @@ use caelumora_domain::define_id;
 use caelumora_domain::ledger::{Change, Item, Ledger, LedgerKind};
 use caelumora_domain::privacy::SessionPrivacy;
 use caelumora_domain::query::NoField;
-use caelumora_domain::removal::Removal;
 use caelumora_domain::security::{Secured, SecurityAttributes};
-use caelumora_domain::store::{EntityKind, NoEntity, Revision, Stored};
+use caelumora_domain::store::{EntityKind, NoEntity, StoreRecord, Stored};
 use caelumora_domain::turn::StagedChange;
 use serde::{Deserialize, Serialize};
 use std::fmt;
-use std::ops::Not;
 
 /// The number of an entry of an agent's memory: 1 for the first, counting
 /// on, never given twice. Small, because a model has to repeat it to forget
@@ -106,16 +104,10 @@ pub struct AgentMemory {
     pub chain: MemoryChain,
     /// Its owner - the agent's -, and no access list: nobody else reads it.
     pub security_attributes: SecurityAttributes,
-    /// Set when it was deleted (issue 164), which only the purge of its agent does, on the way to
-    /// removing it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub deleted: Option<Removal>,
-    /// Its revision (issue 492), counted up by every write of it.
-    #[serde(default)]
-    pub revision: Revision,
-    /// Whether its purge has begun (issue 492): set by the store alone.
-    #[serde(default, skip_serializing_if = "Not::not")]
-    pub purging: bool,
+    /// What the store keeps of it beside its content; marked deleted only by the purge of its
+    /// agent, on the way to removing it.
+    #[serde(flatten)]
+    pub record: StoreRecord,
 }
 
 impl AgentMemory {
@@ -125,9 +117,7 @@ impl AgentMemory {
             id: AgentMemoryId::of(agent),
             chain: MemoryChain::default(),
             security_attributes: SecurityAttributes::owned_by(owner),
-            deleted: None,
-            revision: Revision::default(),
-            purging: false,
+            record: StoreRecord::default(),
         }
     }
 }
@@ -152,28 +142,12 @@ impl Stored for AgentMemory {
         self.id()
     }
 
-    fn deleted(&self) -> Option<&Removal> {
-        self.deleted.as_ref()
+    fn record(&self) -> &StoreRecord {
+        &self.record
     }
 
-    fn set_deleted(&mut self, deleted: Option<Removal>) {
-        self.deleted = deleted;
-    }
-
-    fn revision(&self) -> Revision {
-        self.revision
-    }
-
-    fn set_revision(&mut self, revision: Revision) {
-        self.revision = revision;
-    }
-
-    fn purging(&self) -> bool {
-        self.purging
-    }
-
-    fn set_purging(&mut self) {
-        self.purging = true;
+    fn record_mut(&mut self) -> &mut StoreRecord {
+        &mut self.record
     }
 }
 

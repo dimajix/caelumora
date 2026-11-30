@@ -57,14 +57,7 @@ impl Document {
     pub(crate) fn of<T: Stored>(value: &T) -> StoreResult<Self> {
         let body = serde_json::to_value(value)
             .map_err(|e| StoreError::Backend(format!("a {} cannot be serialized: {e}", T::KIND)))?;
-        Ok(Self {
-            id: value.id().into(),
-            revision: value.revision(),
-            name: value.unique_name(),
-            removal_id: value.deleted().map(|removal| removal.id),
-            security_attributes: value.security_attributes().clone(),
-            body,
-        })
+        Ok(Self::with_body(value, body))
     }
 
     /// The document of `body`, read as a `T`: what a storage that keeps
@@ -75,14 +68,21 @@ impl Document {
     /// `StoreError::Backend` if `body` is no `T`.
     pub(crate) fn read<T: Stored>(body: Value) -> StoreResult<Self> {
         let value: T = read_as(body.clone())?;
-        Ok(Self {
+        Ok(Self::with_body(&value, body))
+    }
+
+    /// The document of `value`, serialized as `body`: what the storage keeps beside the body read
+    /// from it - its id, revision, unique name, the mark of its deletion and its access list.
+    fn with_body<T: Stored>(value: &T, body: Value) -> Self {
+        let record = value.record();
+        Self {
             id: value.id().into(),
-            revision: value.revision(),
+            revision: record.revision(),
             name: value.unique_name(),
-            removal_id: value.deleted().map(|removal| removal.id),
+            removal_id: record.deleted().map(|removal| removal.id),
             security_attributes: value.security_attributes().clone(),
             body,
-        })
+        }
     }
 }
 
@@ -165,14 +165,14 @@ async fn written_as_next<T: Stored>(
     value: &mut T,
     write: impl AsyncFnOnce(Document, Revision) -> StoreResult<()>,
 ) -> StoreResult<()> {
-    let read = value.revision();
-    value.set_revision(read.next());
+    let read = value.record().revision();
+    value.record_mut().set_revision(read.next());
     let written = match Document::of(value) {
         Ok(document) => write(document, read).await,
         Err(e) => Err(e),
     };
     if written.is_err() {
-        value.set_revision(read);
+        value.record_mut().set_revision(read);
     }
     written
 }
@@ -333,7 +333,7 @@ impl<T: Stored> EntityStore<T> for CheckedStore<T> {
                 return Ok(false);
             }
             let Some(mut marked) = stored else { return Ok(false) };
-            marked.set_deleted(Some(removal.clone()));
+            marked.record_mut().set_deleted(Some(removal.clone()));
             if self.write(&mut marked).await.written()?.is_some() {
                 return Ok(true);
             }
@@ -350,15 +350,16 @@ impl<T: Stored> EntityStore<T> for CheckedStore<T> {
         loop {
             let stored = self.stored(&id).await?;
             let mut restored = self.access(ctx).restore(stored, id.to_string()).await?;
-            restored.set_deleted(None);
+            restored.record_mut().set_deleted(None);
             if self.write(&mut restored).await.written()?.is_some() {
                 return Ok(restored);
             }
         }
     }
 
-    /// Read, asked about as `purge` asks, and written saying so (`Stored::set_purging`) - again if
-    /// it was changed meanwhile (issue 492). One whose purge was begun before is answered as it is.
+    /// Read, asked about as `purge` asks, and written saying so (`StoreRecord::begin_purge`) -
+    /// again if it was changed meanwhile (issue 492). One whose purge was begun before is answered
+    /// as it is.
     async fn begin_purge(&self, ctx: &SecurityContext, id: T::Id) -> StoreResult<Option<T>> {
         loop {
             let stored = self.stored(&id).await?;
@@ -366,10 +367,10 @@ impl<T: Stored> EntityStore<T> for CheckedStore<T> {
                 return Ok(None);
             }
             let Some(mut marked) = stored else { return Ok(None) };
-            if marked.purging() {
+            if marked.record().purging() {
                 return Ok(Some(marked));
             }
-            marked.set_purging();
+            marked.record_mut().begin_purge();
             if self.write(&mut marked).await.written()?.is_some() {
                 return Ok(Some(marked));
             }
@@ -386,8 +387,11 @@ impl<T: Stored> EntityStore<T> for CheckedStore<T> {
                 return Ok(false);
             }
             let Some(stored) = stored else { return Ok(false) };
-            if let Some(removed) =
-                self.storage.remove(id.clone().into(), stored.revision()).await.written()?
+            if let Some(removed) = self
+                .storage
+                .remove(id.clone().into(), stored.record().revision())
+                .await
+                .written()?
             {
                 return Ok(removed);
             }
@@ -560,7 +564,7 @@ mod tests {
         }
         let deleted = team(2 * SCAN_BATCH, alice);
         let mut marked = deleted.clone();
-        marked.set_deleted(Some(Removal::now(ActorId::None)));
+        marked.record_mut().set_deleted(Some(Removal::now(ActorId::None)));
         storage.insert(Document::of(&marked).unwrap()).await.unwrap();
         hers.sort();
 

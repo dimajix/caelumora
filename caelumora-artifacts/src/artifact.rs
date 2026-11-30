@@ -13,14 +13,13 @@ use caelumora_domain::define_id;
 use caelumora_domain::digest::Digest;
 use caelumora_domain::project::ProjectId;
 use caelumora_domain::query::Field;
-use caelumora_domain::removal::Removal;
 use caelumora_domain::scope::{Scope, Scoped, ScopedField};
 use caelumora_domain::security::{
     AclEntry, Grant, Secured, SecuredMut, SecurityAttributes, Subject,
 };
 use caelumora_domain::session::SessionId;
 use caelumora_domain::snapshot::AccessSnapshot;
-use caelumora_domain::store::{EntityKind, NoEntity, Revision, Stored};
+use caelumora_domain::store::{EntityKind, NoEntity, StoreRecord, Stored};
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::value::text::Description;
@@ -28,7 +27,6 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::iter;
-use std::ops::Not;
 
 define_id!(ArtifactId);
 
@@ -114,16 +112,9 @@ pub struct Artifact {
     pub security_attributes: SecurityAttributes,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
-    /// Set when it was deleted (issue 164): it stays stored, its content
-    /// kept, hidden from every read but those for what was deleted.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub deleted: Option<Removal>,
-    /// Its revision (issue 492), counted up by every write of it.
-    #[serde(default)]
-    pub revision: Revision,
-    /// Whether its purge has begun (issue 492): set by the store alone.
-    #[serde(default, skip_serializing_if = "Not::not")]
-    pub purging: bool,
+    /// What the store keeps of it beside its content.
+    #[serde(flatten)]
+    pub record: StoreRecord,
 }
 
 /// One version of an artifact: what was published, where and by whom.
@@ -187,9 +178,7 @@ impl Artifact {
             security_attributes: SecurityAttributes::owned_by(ActorId::User(owner)),
             created_at: now,
             updated_at: now,
-            deleted: None,
-            revision: Default::default(),
-            purging: false,
+            record: StoreRecord::default(),
         }
     }
 
@@ -253,28 +242,12 @@ impl Stored for Artifact {
         Some(self.scoped_name())
     }
 
-    fn deleted(&self) -> Option<&Removal> {
-        self.deleted.as_ref()
+    fn record(&self) -> &StoreRecord {
+        &self.record
     }
 
-    fn set_deleted(&mut self, deleted: Option<Removal>) {
-        self.deleted = deleted;
-    }
-
-    fn revision(&self) -> Revision {
-        self.revision
-    }
-
-    fn set_revision(&mut self, revision: Revision) {
-        self.revision = revision;
-    }
-
-    fn purging(&self) -> bool {
-        self.purging
-    }
-
-    fn set_purging(&mut self) {
-        self.purging = true;
+    fn record_mut(&mut self) -> &mut StoreRecord {
+        &mut self.record
     }
 
     /// An artifact is a user's and lies in a project's scope (issue 467), and has its versions

@@ -2,14 +2,12 @@
 //! template, a channel or the configuration, and the bundles of them that
 //! several include by `kind: "ref"` (issue 270).
 
-use crate::removal::Removal;
 use crate::scope::{ScopeField, Scoped};
 use crate::security::{Secured, SecurityAttributes};
-use crate::store::{EntityKind, NoEntity, Revision, Stored};
+use crate::store::{EntityKind, NoEntity, StoreRecord, Stored};
 use crate::value::name::ScopedName;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::ops::Not;
 
 /// The components of a personality, a template or the configuration -
 /// written by hand (configuration, seed files), so the fields with a
@@ -66,16 +64,9 @@ pub struct ComponentBundle {
     /// change it.
     #[serde(default = "SecurityAttributes::systems")]
     pub security_attributes: SecurityAttributes,
-    /// Set when it was deleted (issue 164): it stays stored, hidden from
-    /// every read but those for what was deleted.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub deleted: Option<Removal>,
-    /// Its revision (issue 492), counted up by every write of it.
-    #[serde(default)]
-    pub revision: Revision,
-    /// Whether its purge has begun (issue 492): set by the store alone.
-    #[serde(default, skip_serializing_if = "Not::not")]
-    pub purging: bool,
+    /// What the store keeps of it beside its content.
+    #[serde(flatten)]
+    pub record: StoreRecord,
 }
 
 impl ComponentBundle {
@@ -90,9 +81,7 @@ impl ComponentBundle {
             name,
             components,
             security_attributes,
-            deleted: None,
-            revision: Default::default(),
-            purging: false,
+            record: StoreRecord::default(),
         }
     }
 }
@@ -111,28 +100,12 @@ impl Stored for ComponentBundle {
         self.id()
     }
 
-    fn deleted(&self) -> Option<&Removal> {
-        self.deleted.as_ref()
+    fn record(&self) -> &StoreRecord {
+        &self.record
     }
 
-    fn set_deleted(&mut self, deleted: Option<Removal>) {
-        self.deleted = deleted;
-    }
-
-    fn revision(&self) -> Revision {
-        self.revision
-    }
-
-    fn set_revision(&mut self, revision: Revision) {
-        self.revision = revision;
-    }
-
-    fn purging(&self) -> bool {
-        self.purging
-    }
-
-    fn set_purging(&mut self) {
-        self.purging = true;
+    fn record_mut(&mut self) -> &mut StoreRecord {
+        &mut self.record
     }
 
     fn unique_name(&self) -> Option<ScopedName> {

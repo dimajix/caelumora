@@ -50,11 +50,10 @@ mod tests {
     use caelumora_domain::define_id;
     use caelumora_domain::group::Group;
     use caelumora_domain::query::NoField;
-    use caelumora_domain::removal::Removal;
     use caelumora_domain::secret::SecretResult;
     use caelumora_domain::security::{Secured, SecurityAttributes};
     use caelumora_domain::store::{
-        EntityKind, NoEntity, Revision, StoreError, StoreResult, Stored,
+        EntityKind, NoEntity, StoreError, StoreRecord, StoreResult, Stored,
     };
     use caelumora_domain::type_map::TypeKey;
     use caelumora_domain::value::secret_ref::SecretRef;
@@ -68,7 +67,6 @@ mod tests {
     use serde::{Deserialize, Serialize};
     use serde_json::Value;
     use std::fs;
-    use std::ops::Not;
     use std::sync::Arc;
 
     define_id!(NoteId);
@@ -80,12 +78,9 @@ mod tests {
         text: String,
         #[serde(default = "SecurityAttributes::systems")]
         security_attributes: SecurityAttributes,
-        #[serde(default)]
-        deleted: Option<Removal>,
-        #[serde(default)]
-        revision: Revision,
-        #[serde(default, skip_serializing_if = "Not::not")]
-        purging: bool,
+        /// What the store keeps of it beside its content.
+        #[serde(flatten)]
+        record: StoreRecord,
     }
 
     impl Secured for Note {
@@ -108,28 +103,12 @@ mod tests {
             self.id()
         }
 
-        fn deleted(&self) -> Option<&Removal> {
-            self.deleted.as_ref()
+        fn record(&self) -> &StoreRecord {
+            &self.record
         }
 
-        fn set_deleted(&mut self, deleted: Option<Removal>) {
-            self.deleted = deleted;
-        }
-
-        fn revision(&self) -> Revision {
-            self.revision
-        }
-
-        fn set_revision(&mut self, revision: Revision) {
-            self.revision = revision;
-        }
-
-        fn purging(&self) -> bool {
-            self.purging
-        }
-
-        fn set_purging(&mut self) {
-            self.purging = true;
+        fn record_mut(&mut self) -> &mut StoreRecord {
+            &mut self.record
         }
     }
 
@@ -212,27 +191,13 @@ mod tests {
                 fn address(&self) -> NoteId {
                     self.id()
                 }
-                fn deleted(&self) -> Option<&Removal> {
-                    self.0.deleted()
-                }
-                fn set_deleted(&mut self, deleted: Option<Removal>) {
-                    self.0.set_deleted(deleted);
+
+                fn record(&self) -> &StoreRecord {
+                    self.0.record()
                 }
 
-                fn revision(&self) -> Revision {
-                    self.0.revision()
-                }
-
-                fn set_revision(&mut self, revision: Revision) {
-                    self.0.set_revision(revision);
-                }
-
-                fn purging(&self) -> bool {
-                    self.0.purging()
-                }
-
-                fn set_purging(&mut self) {
-                    self.0.set_purging();
+                fn record_mut(&mut self) -> &mut StoreRecord {
+                    self.0.record_mut()
                 }
             }
             kernel.entity_store::<Groupie>()?;

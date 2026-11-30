@@ -49,7 +49,7 @@ use caelumora_domain::security::{AclEntry, Grant, Secured, SecurityAttributes, S
 use caelumora_domain::session::testing::bare_session;
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::{
-    EntityKind, Journaled, NoEntity, Revision, StoreError, StoreResult, Stored,
+    EntityKind, Journaled, NoEntity, Revision, StoreError, StoreRecord, StoreResult, Stored,
 };
 use caelumora_domain::template::testing::{make_channel_template, make_template};
 use caelumora_domain::template::{ChannelTemplate, SessionTemplate, SessionTemplateId};
@@ -68,7 +68,6 @@ use caelumora_security::{AccessPolicy, ActionType, OwnershipPolicy, SecurityCont
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
-use std::ops::Not;
 use std::sync::Arc;
 
 /// Runs one kind through its whole life: create, create again, update, get,
@@ -194,12 +193,9 @@ pub struct Folder {
     id: FolderId,
     documents: Vec<Document>,
     security_attributes: SecurityAttributes,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    deleted: Option<Removal>,
-    #[serde(default)]
-    revision: Revision,
-    #[serde(default, skip_serializing_if = "Not::not")]
-    purging: bool,
+    /// What the store keeps of it beside its content.
+    #[serde(flatten)]
+    record: StoreRecord,
 }
 
 /// A part of a `Folder`.
@@ -251,9 +247,7 @@ impl Folder {
             id: FolderId::new(),
             documents: vec![document],
             security_attributes: SecurityAttributes::owned_by(ActorId::User(owner)),
-            deleted: None,
-            revision: Default::default(),
-            purging: false,
+            record: StoreRecord::default(),
         }
     }
 }
@@ -278,28 +272,12 @@ impl Stored for Folder {
         self.id()
     }
 
-    fn deleted(&self) -> Option<&Removal> {
-        self.deleted.as_ref()
+    fn record(&self) -> &StoreRecord {
+        &self.record
     }
 
-    fn set_deleted(&mut self, deleted: Option<Removal>) {
-        self.deleted = deleted;
-    }
-
-    fn revision(&self) -> Revision {
-        self.revision
-    }
-
-    fn set_revision(&mut self, revision: Revision) {
-        self.revision = revision;
-    }
-
-    fn purging(&self) -> bool {
-        self.purging
-    }
-
-    fn set_purging(&mut self) {
-        self.purging = true;
+    fn record_mut(&mut self) -> &mut StoreRecord {
+        &mut self.record
     }
 }
 
@@ -2240,17 +2218,25 @@ pub async fn writes_are_judged_on_their_revision(stores: &EntityStores) {
     let system = SecurityContext::system();
     let mut first = session();
     let never_stored = first.clone();
-    assert_eq!(first.revision(), Revision::default(), "a new one carries the first revision");
+    assert_eq!(
+        first.record().revision(),
+        Revision::default(),
+        "a new one carries the first revision"
+    );
     stores.sessions.create(&system, &mut first).await.expect("create");
     let created = Revision::default().next();
-    assert_eq!(first.revision(), created, "created as the one after the first");
+    assert_eq!(first.record().revision(), created, "created as the one after the first");
     let stored = stores.sessions.get(&system, first.id).await.expect("get");
-    assert_eq!(stored.revision(), created, "as it is stored");
+    assert_eq!(stored.record().revision(), created, "as it is stored");
 
     let mut taken = never_stored.clone();
     let conflict = stores.sessions.create(&system, &mut taken).await;
     assert!(matches!(conflict, Err(StoreError::Conflict(_))), "created once: {conflict:?}");
-    assert_eq!(taken.revision(), Revision::default(), "a creation refused leaves it as it was");
+    assert_eq!(
+        taken.record().revision(),
+        Revision::default(),
+        "a creation refused leaves it as it was"
+    );
     let mut copy = never_stored;
     copy.name = Name::new("copy").unwrap();
     let refused = stores.sessions.update(&system, &mut copy).await;
@@ -2262,9 +2248,9 @@ pub async fn writes_are_judged_on_their_revision(stores: &EntityStores) {
 
     first.name = Name::new("first").unwrap();
     stores.sessions.update(&system, &mut first).await.expect("the first write");
-    assert_eq!(first.revision(), created.next(), "counted up by the write");
+    assert_eq!(first.record().revision(), created.next(), "counted up by the write");
     let stored = stores.sessions.get(&system, first.id).await.expect("get");
-    assert_eq!(stored.revision(), first.revision(), "as it is stored");
+    assert_eq!(stored.record().revision(), first.record().revision(), "as it is stored");
 
     second.name = Name::new("second").unwrap();
     let refused = stores.sessions.update(&system, &mut second).await;
@@ -2272,16 +2258,24 @@ pub async fn writes_are_judged_on_their_revision(stores: &EntityStores) {
         matches!(refused, Err(StoreError::Outdated { entity: "session", .. })),
         "a write on what was read before the first: {refused:?}"
     );
-    assert_eq!(second.revision(), created, "left as it was");
+    assert_eq!(second.record().revision(), created, "left as it was");
     let stored = stores.sessions.get(&system, first.id).await.expect("get");
     assert_eq!(stored.name, first.name, "the first stands");
 
     let mark = Removal::now(system.caller_id);
     assert!(stores.sessions.delete(&system, first.id, &mark).await.expect("delete"));
     let deleted = stores.sessions.get_deleted(&system, first.id).await.expect("deleted").entity;
-    assert_eq!(deleted.revision(), first.revision().next(), "a deletion is a write");
+    assert_eq!(
+        deleted.record().revision(),
+        first.record().revision().next(),
+        "a deletion is a write"
+    );
     let restored = stores.sessions.restore(&system, first.id).await.expect("restore");
-    assert_eq!(restored.revision(), deleted.revision().next(), "so is a restoring");
+    assert_eq!(
+        restored.record().revision(),
+        deleted.record().revision().next(),
+        "so is a restoring"
+    );
     assert!(stores.sessions.delete(&system, first.id, &mark).await.expect("delete again"));
     assert!(stores.sessions.purge(&system, first.id).await.expect("purge"), "purged");
     assert!(!stores.sessions.purge(&system, first.id).await.expect("purge again"), "gone");
@@ -2301,11 +2295,11 @@ pub async fn storage_judges_writes_on_their_revision(backend: &dyn PersistenceBa
         backend.documents(Session::KIND, documents::Document::read::<Session>).expect("opened");
     let outdated = |result: StoreResult<()>| matches!(result, Err(StoreError::Outdated { .. }));
     let first = session();
-    let read = first.revision();
+    let read = first.record().revision();
     storage.insert(documents::Document::of(&first).unwrap()).await.expect("insert");
     let mut changed = first.clone();
     changed.name = Name::new("changed").unwrap();
-    changed.set_revision(read.next());
+    changed.record_mut().set_revision(read.next());
     let next = documents::Document::of(&changed).unwrap();
 
     assert!(outdated(storage.replace(next.clone(), read.next()).await), "not at the revision read");
@@ -2324,7 +2318,7 @@ pub async fn storage_judges_writes_on_their_revision(backend: &dyn PersistenceBa
 pub async fn purges_are_begun(stores: &EntityStores) {
     let system = SecurityContext::system();
     let mut begun_before = session();
-    begun_before.set_purging();
+    begun_before.record_mut().begin_purge();
     let created = stores.sessions.create(&system, &mut begun_before).await;
     assert!(
         matches!(created, Err(StoreError::Validation(_))),
@@ -2333,7 +2327,7 @@ pub async fn purges_are_begun(stores: &EntityStores) {
     let mut kept = session();
     stores.sessions.create(&system, &mut kept).await.expect("create");
     let mut changed = kept.clone();
-    changed.set_purging();
+    changed.record_mut().begin_purge();
     let changed = stores.sessions.update(&system, &mut changed).await;
     assert!(matches!(changed, Err(StoreError::Validation(_))), "nor changed to be: {changed:?}");
     let begun = stores.sessions.begin_purge(&system, kept.id).await.expect("begin");
@@ -2347,12 +2341,16 @@ pub async fn purges_are_begun(stores: &EntityStores) {
     assert!(stores.sessions.delete(&system, kept.id, &mark).await.expect("delete"));
     let begun =
         stores.sessions.begin_purge(&system, kept.id).await.expect("begin").expect("deleted");
-    assert!(begun.purging(), "it says so");
+    assert!(begun.record().purging(), "it says so");
     let read = stores.sessions.get_deleted(&system, kept.id).await.expect("still deleted");
-    assert!(read.entity.purging(), "as stored");
+    assert!(read.entity.record().purging(), "as stored");
     assert_eq!(read.removal, mark, "with the mark of its deletion as it was");
     let again = stores.sessions.begin_purge(&system, kept.id).await.expect("again").expect("there");
-    assert_eq!(again.revision(), begun.revision(), "begun once, answered as it is");
+    assert_eq!(
+        again.record().revision(),
+        begun.record().revision(),
+        "begun once, answered as it is"
+    );
     let restored = stores.sessions.restore(&system, kept.id).await;
     assert!(
         matches!(restored, Err(StoreError::NotFound { .. })),
@@ -2364,7 +2362,7 @@ pub async fn purges_are_begun(stores: &EntityStores) {
 
 /// `value` marked deleted, as only deleting may.
 fn marked<T: Stored>(mut value: T) -> T {
-    value.set_deleted(Some(Removal::now(ActorId::System)));
+    value.record_mut().set_deleted(Some(Removal::now(ActorId::System)));
     value
 }
 
@@ -2429,7 +2427,11 @@ pub async fn deleting_marks(stores: &EntityStores) {
         "only what was deleted"
     );
     assert_eq!(listed[0].removal, deleted.removal, "with its mark (issue 472)");
-    assert_eq!(deleted.entity.deleted(), Some(&deleted.removal), "the one it is stored with");
+    assert_eq!(
+        deleted.entity.record().deleted(),
+        Some(&deleted.removal),
+        "the one it is stored with"
+    );
     let not_deleted = stores.sessions.get_deleted(&system, kept.id).await;
     assert!(
         matches!(not_deleted, Err(StoreError::NotFound { .. })),
@@ -2438,8 +2440,15 @@ pub async fn deleting_marks(stores: &EntityStores) {
 
     // Restored: there again, as it was.
     let restored = stores.sessions.restore(&system, gone.id).await.expect("restore");
-    assert!(restored.deleted.is_none(), "returned without the mark");
-    assert!(stores.sessions.get(&system, gone.id).await.expect("there again").deleted.is_none());
+    assert!(restored.record().deleted().is_none(), "returned without the mark");
+    assert!(stores
+        .sessions
+        .get(&system, gone.id)
+        .await
+        .expect("there again")
+        .record()
+        .deleted()
+        .is_none());
     let again = stores.sessions.restore(&system, gone.id).await;
     assert!(
         matches!(again, Err(StoreError::NotFound { .. })),

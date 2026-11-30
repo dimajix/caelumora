@@ -181,7 +181,7 @@ impl NotesManager {
         loop {
             let mut notes = self.notes_of(context, agent, channel).await?;
             // What was never stored carries the revision before the first.
-            let made = notes.revision == Default::default();
+            let made = notes.record.revision() == Default::default();
             if made && taken {
                 let unread = format!("the notes of agent {agent} cannot be read to change them");
                 return Err(StoreError::Conflict(unread).into());

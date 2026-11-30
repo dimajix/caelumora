@@ -60,9 +60,9 @@ pub enum Presence {
 }
 
 impl Presence {
-    /// Whether `value` is among them, by its mark (`Stored::deleted`).
+    /// Whether `value` is among them, by its mark (`StoreRecord::deleted`).
     pub(crate) fn holds<T: Stored>(self, value: &T) -> bool {
-        self.holds_mark(value.deleted().map(|removal| removal.id))
+        self.holds_mark(value.record().deleted().map(|removal| removal.id))
     }
 
     /// Whether a document with the mark of the deletion `removal_id` - `None` if it is there - is
@@ -110,7 +110,7 @@ pub struct Deleted<T> {
 impl<T: Stored> Deleted<T> {
     /// `entity` as deleted, if it carries the mark.
     pub(crate) fn of(entity: T) -> Option<Self> {
-        let removal = entity.deleted()?.clone();
+        let removal = entity.record().deleted()?.clone();
         Some(Self { entity, removal })
     }
 }
@@ -163,7 +163,7 @@ pub trait EntityStore<T: Stored>: Debug + Send + Sync {
     async fn list(&self, ctx: &SecurityContext, query: &Query<T::Field>) -> StoreResult<Page<T>>;
     async fn restore(&self, ctx: &SecurityContext, id: T::Id) -> StoreResult<T>;
     /// Begins the purge of the deleted entity `id`, asked as `purge` asks: it says so from then
-    /// on (`Stored::purging`), and `restore` refuses it, so that what lies behind it can be
+    /// on (`StoreRecord::purging`), and `restore` refuses it, so that what lies behind it can be
     /// removed before `purge` removes it - and again, if that failed, by a purge begun once more.
     /// Answers the entity with its purge begun; `None` if there is nothing deleted the caller could
     /// see.
@@ -535,11 +535,10 @@ mod tests {
     use caelumora_domain::security::{Secured, SecurityAttributes};
     use caelumora_domain::session::testing::bare_session;
     use caelumora_domain::session::SessionId;
-    use caelumora_domain::store::{NoEntity, Revision};
+    use caelumora_domain::store::{NoEntity, StoreRecord};
     use caelumora_domain::value::name::Name;
     use caelumora_security::{OwnershipPolicy, SecurityContext};
     use serde::{Deserialize, Serialize};
-    use std::ops::Not;
     use std::sync::Arc;
 
     #[tokio::test]
@@ -569,11 +568,9 @@ mod tests {
     struct Note {
         id: NoteId,
         security_attributes: SecurityAttributes,
-        deleted: Option<Removal>,
-        #[serde(default)]
-        revision: Revision,
-        #[serde(default, skip_serializing_if = "Not::not")]
-        purging: bool,
+        /// What the store keeps of it beside its content.
+        #[serde(flatten)]
+        record: StoreRecord,
     }
 
     impl Secured for Note {
@@ -596,28 +593,12 @@ mod tests {
             self.id()
         }
 
-        fn deleted(&self) -> Option<&Removal> {
-            self.deleted.as_ref()
+        fn record(&self) -> &StoreRecord {
+            &self.record
         }
 
-        fn set_deleted(&mut self, deleted: Option<Removal>) {
-            self.deleted = deleted;
-        }
-
-        fn revision(&self) -> Revision {
-            self.revision
-        }
-
-        fn set_revision(&mut self, revision: Revision) {
-            self.revision = revision;
-        }
-
-        fn purging(&self) -> bool {
-            self.purging
-        }
-
-        fn set_purging(&mut self) {
-            self.purging = true;
+        fn record_mut(&mut self) -> &mut StoreRecord {
+            &mut self.record
         }
     }
 
@@ -626,9 +607,7 @@ mod tests {
         Note {
             id: NoteId::new(),
             security_attributes: SecurityAttributes::systems(),
-            deleted: None,
-            revision: Default::default(),
-            purging: false,
+            record: StoreRecord::default(),
         }
     }
 
@@ -673,11 +652,11 @@ mod tests {
                 .await;
         assert!(matches!(failed, Err(Behind::Unremovable)), "the caller's error: {failed:?}");
         let left = notes.get_deleted(&system, note.id).await.expect("still deleted");
-        assert!(left.entity.purging(), "its purge begun");
+        assert!(left.entity.record().purging(), "its purge begun");
         assert!(notes.restore(&system, note.id).await.is_err(), "not to be restored");
 
         let remove = async |behind: &Note| {
-            assert!(behind.purging(), "removed once its purge is begun");
+            assert!(behind.record().purging(), "removed once its purge is begun");
             removed.lock().unwrap().push(behind.id);
             Ok::<_, Behind>(())
         };
@@ -711,28 +690,12 @@ mod tests {
             self.id()
         }
 
-        fn deleted(&self) -> Option<&Removal> {
-            self.0.deleted()
+        fn record(&self) -> &StoreRecord {
+            self.0.record()
         }
 
-        fn set_deleted(&mut self, deleted: Option<Removal>) {
-            self.0.set_deleted(deleted);
-        }
-
-        fn revision(&self) -> Revision {
-            self.0.revision()
-        }
-
-        fn set_revision(&mut self, revision: Revision) {
-            self.0.set_revision(revision);
-        }
-
-        fn purging(&self) -> bool {
-            self.0.purging()
-        }
-
-        fn set_purging(&mut self) {
-            self.0.set_purging();
+        fn record_mut(&mut self) -> &mut StoreRecord {
+            self.0.record_mut()
         }
     }
 

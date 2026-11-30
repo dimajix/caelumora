@@ -10,6 +10,7 @@ use crate::message::Message;
 use crate::scope::Scope;
 use crate::security::SecurityAttributes;
 use crate::session::SessionId;
+use crate::store::StoreRecord;
 use crate::tool::{ToolCall, ToolCallState};
 use crate::turn::TurnState;
 use crate::value::name::ScopedName;
@@ -35,9 +36,7 @@ pub fn make_personality(name: &str) -> Personality {
         security_attributes: SecurityAttributes::systems(),
         reasoning_visibility: Default::default(),
         hears_during_turn: Default::default(),
-        deleted: None,
-        revision: Default::default(),
-        purging: false,
+        record: StoreRecord::default(),
     }
 }
 
