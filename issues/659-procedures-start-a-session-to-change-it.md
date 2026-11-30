@@ -47,8 +47,8 @@ With the maintainer on 2026-11-30, as issue
 - **No state controller of the session.** A session has no state beside its document
   (`StateStore` keeps a channel's, and an agent's and a user's in a channel). What is missing is
   that its `SessionController`, as a channel's `ChannelController`, is made by
-  `ControllerManager::new_*` and owned by the loop, beside controllers made to be thrown away
-  (`kernel/channel.rs`, `let_go_where_not_running`). Both are held live per process by the
+  `ControllerManager::new_*` and owned by the loop, beside a controller made to be thrown away
+  (`let_go_where_not_running`). Both are held live per process by the
   `ControllerManager`, as the controllers of agents, workspaces and projects are, with the
   `ChannelStateController` of 658 - by the one registry of
   [638](638-attributes-are-changed-by-copies-per-kind.md) -, and the running loop holds the same.
@@ -94,8 +94,9 @@ With the maintainer on 2026-11-30, as issue
   work up, and whether a `TurnGivenUp` is recorded for it - the loop as it starts, or the agent
   side (516) -, is to be decided.
 - **Behaviour that changes:** an agent whose components cannot be built is taken into a stopped
-  session without an error, and found as it starts - left unavailable
-  (`let_go_where_unavailable`).
+  session without an error, and found as it starts; how it is then held - as a channel whose
+  components cannot be built is held today (`SessionLoop::hold_unavailable`), or otherwise - is to
+  be decided.
 
 ## Done when
 

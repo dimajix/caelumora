@@ -1,4 +1,4 @@
-//! The procedures of a channel's lifecycle (issue 593): creating a channel with its founders,
+//! The procedures of a channel (issue 593): creating a channel with its founders,
 //! deleting and restoring it, building again the channels left out as their session started, and
 //! reclassifying one.
 //!

@@ -71,9 +71,9 @@ review:
 ## Done when
 
 - The documents define a procedure by the criterion the code applies.
-- No procedure opens its session by copied lines; entry points use the facade; procedure-only
-  managers are no public accessors of `Kernel`.
-- No running loop changes the session's workspace.
+- No procedure opens its session by copied lines (taken over by 659); entry points use the facade;
+  procedure-only managers are no public accessors of `Kernel`.
+- No running loop changes the session's workspace (taken over by 659).
 
 ## History
 
@@ -103,3 +103,10 @@ review:
   `Kernel::procedures`. "Checks the permissions, once" says instead that a procedure checks those
   of its act before it asks anything of others, and that the building blocks ask again what they do
   themselves.
+- **2026-11-30** — Step 1 revised after its review: SECURITY.md and PERMISSION-CHECKS.md keep
+  "an action across objects" as who enforces (593, step 5r) - what a procedure is and who enforces
+  are two questions -, so a procedure checks the permissions of what no single object does; the
+  objects a procedure holds are named as those a `Key` names; the list of procedures is complete,
+  and `ScopeHolders` is named as the guarded structural change that stays beside the procedures
+  (639). REST-SERVER.md, PLUGINS.md, the field of `Kernel` and the first sentences of the
+  procedures' modules no longer speak of lifecycles where they mean procedures.

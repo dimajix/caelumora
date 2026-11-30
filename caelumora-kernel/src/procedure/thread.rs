@@ -1,4 +1,4 @@
-//! The procedures of a thread's lifecycle (issue 593): opening a thread of a channel with its
+//! The procedures of a thread (issue 593): opening a thread of a channel with its
 //! founders, and closing it once nobody takes part in it - with the agents it owns (issue 598).
 //!
 //! Opening holds the new thread exclusively - its id chosen before -, the thread it is opened at

@@ -127,7 +127,7 @@ pub struct Kernel {
     prompts: Arc<PromptCatalogue>,
     /// The sections of the seed the plugins claimed (issue 323).
     seed_sections: BTreeMap<String, Arc<dyn SeedSection>>,
-    /// What carries out the changes of the lifecycles of sessions and projects (issue 593).
+    /// What carries out the procedures (issue 593).
     procedures: Arc<ProcedureExecutor>,
     /// The sessions of the process, which knows the kernel weakly, made with it (issue 601).
     sessions: Arc<SessionManager>,
