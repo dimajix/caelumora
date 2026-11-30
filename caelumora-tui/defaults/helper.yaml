@@ -23,8 +23,8 @@ components:
 - id: program-log
   kind: program_log
   fail_policy: FailClosed
-- id: store-places
-  kind: store_places
+- id: store-directories
+  kind: store_directories
   fail_policy: FailClosed
 - id: skills
   kind: skills

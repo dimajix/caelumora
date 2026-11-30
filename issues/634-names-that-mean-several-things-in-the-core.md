@@ -166,3 +166,10 @@ Taken with the maintainer on 2026-11-29, after the table was checked against the
   `StoredChainRef`), no longer a second `Stored` beside the entity trait; the stores of chains take
   it so. CODING-GUIDELINES' example of two items of one name is `secret::USE` and the skills'
   `access::USE` now.
+- **2026-11-30** — Step 7: where a backend keeps its data on the host is `StoreDirectories`
+  (`caelumora_store::directories`, `PersistenceBackend::directories`, `Persistence::directories`),
+  what the work reads of it `StoreDirectoriesReader` (`caelumora_api::directories`), the kernel's
+  `WorkDirectories` (`kernel::directories`), and the prompt part's kind `store_directories`
+  (`StoreDirectoriesComponent`, its text `agents.store_directories`), as the maintainer decided
+  without compatibility code: a personality that names `store_places` names `store_directories`
+  now. The home store's own `Places`, its layout, keeps its name.

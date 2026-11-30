@@ -18,9 +18,9 @@ use async_trait::async_trait;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::{EntityKind, StoreResult, Stored};
+use caelumora_store::directories::StoreDirectories;
 use caelumora_store::documents::{DocumentOf, DocumentStorage};
 use caelumora_store::history::HistoryStore;
-use caelumora_store::places::StorePlaces;
 use caelumora_store::sessions::{SessionHold, SessionLocks};
 use caelumora_store::transcript::TranscriptStore;
 use caelumora_store::{PersistenceBackend, StateStore};
@@ -170,7 +170,7 @@ impl PersistenceBackend for HomeStore {
         Some(self)
     }
 
-    fn places(self: Arc<Self>) -> Option<Arc<dyn StorePlaces>> {
+    fn directories(self: Arc<Self>) -> Option<Arc<dyn StoreDirectories>> {
         Some(self)
     }
 }
@@ -178,7 +178,7 @@ impl PersistenceBackend for HomeStore {
 /// Everything lies below the data directory, what lies in a scope in that scope's directory
 /// (`Places`), which an agent may be told (issue 577).
 #[async_trait]
-impl StorePlaces for HomeStore {
+impl StoreDirectories for HomeStore {
     fn data_dir(&self) -> &Path {
         self.places.data_dir()
     }
@@ -471,8 +471,8 @@ mod tests {
         assert!(!session_dir.exists(), "and its session");
     }
 
-    /// The places the store tells (issue 577) are where it keeps a session and its channel: the
-    /// directories of their documents, a channel's with its states.
+    /// The directories the store tells (issue 577) are where it keeps a session and its channel:
+    /// the directories of their documents, a channel's with its states.
     #[tokio::test]
     async fn where_a_session_and_its_channel_lie_is_told() {
         let dir = tempdir().unwrap();
@@ -486,13 +486,13 @@ mod tests {
         stores.channels.create(&system, &mut channel).await.unwrap();
         states.put_channel_state(channel.id, &mut ChannelState::new(channel.id)).await.unwrap();
 
-        let places = Arc::clone(&store).places().expect("it keeps its data in files");
-        assert_eq!(places.data_dir(), dir.path());
+        let directories = Arc::clone(&store).directories().expect("it keeps its data in files");
+        assert_eq!(directories.data_dir(), dir.path());
         let in_session = Scope::SessionScope { session_id: session };
-        let session_dir = places.directory_of(&in_session).await.unwrap();
+        let session_dir = directories.directory_of(&in_session).await.unwrap();
         assert!(session_dir.join("session.json").is_file(), "{}", session_dir.display());
         let in_channel = Scope::ChannelScope { session_id: session, channel_id: channel.id };
-        let channel_dir = places.directory_of(&in_channel).await.unwrap();
+        let channel_dir = directories.directory_of(&in_channel).await.unwrap();
         assert!(channel_dir.join("channel.json").is_file(), "{}", channel_dir.display());
         assert!(channel_dir.join("state/channel.json").is_file(), "with its states");
     }

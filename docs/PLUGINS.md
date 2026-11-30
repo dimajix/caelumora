@@ -219,26 +219,25 @@ does with its kind it offers as **extensions**, by one pattern:
     is a writer, without being given it, the situation answers (`has_writer`) - for a tool provider
     that offers what acts by it.
 *   **Bound by the plugin, per work.** The plugin - the kernel for its own, the workspace and where
-    the stores keep the work's session and channel (`StorePlacesReader`) - binds each face to every
-    piece of work (`KernelBuilder::extend_readers`, `extend_writers`), once: a type bound already is
-    refused, so that none replaces what another binds. A binding is given the work's session as the
-    work reads it (`SessionView`), reached by the kernel asking `GetSession`, makes the face from
-    its views - as the plugin's own views are built - so that it acts in the work's context, may
-    make it asynchronously, and may answer none where it is not offered - the artifacts' writer
-    where no storage of content is configured, the workspace's reader where the work may use none,
-    the places of the stores where their backend tells none. A face that acts on a running channel
-    acts through the running session the work's `SessionView` gives out (`session_loop`),
-    reaching the channel as a frontend does (`channel_for`). What changes a lifecycle there it
-    carries out as a procedure of its own (issue 593) - or as one of the kernel's
+    the stores keep the work's session and channel (`StoreDirectoriesReader`) - binds each face to
+    every piece of work (`KernelBuilder::extend_readers`, `extend_writers`), once: a type bound
+    already is refused, so that none replaces what another binds. A binding is given the work's
+    session as the work reads it (`SessionView`), reached by the kernel asking `GetSession`, makes
+    the face from its views - as the plugin's own views are built - so that it acts in the work's
+    context, may make it asynchronously, and may answer none where it is not offered - the
+    artifacts' writer where no storage of content is configured, the workspace's reader where the
+    work may use none, the directories of the stores where their backend tells none. A face that
+    acts on a running channel acts through the running session the work's `SessionView` gives out
+    (`session_loop`), reaching the channel as a frontend does (`channel_for`). What changes a
+    lifecycle there it carries out as a procedure of its own (issue 593) - or as one of the kernel's
     (`procedure::thread::Close`, issue 598) -: built of what the kernel's procedures share
-    (`procedure::thread::open`) and the methods of its objects (`ChannelLoop::delegate`), given
-    the kernel as the executor hands it over, carried out by that executor, which the running
-    session hands out (`SessionLoop::procedures`), and answering the face's error type, into which
-    it translates what the executor fails with (`From<ProcedureError>`) - the sub-agents' writer
-    (issue 558). No method
-    of a face takes a context or an identity, and what it hands out is data, not an object of the
-    kernel - but for a handle, named as one, that carries a right beyond the call: the workspace's
-    files and shell.
+    (`procedure::thread::open`) and the methods of its objects (`ChannelLoop::delegate`), given the
+    kernel as the executor hands it over, carried out by that executor, which the running session
+    hands out (`SessionLoop::procedures`), and answering the face's error type, into which it
+    translates what the executor fails with (`From<ProcedureError>`) - the sub-agents' writer (issue
+    558). No method of a face takes a context or an identity, and what it hands out is data, not an
+    object of the kernel - but for a handle, named as one, that carries a right beyond the call: the
+    workspace's files and shell.
 *   **Asked for where it is used, never kept.** A face acts in the context of the call that asked
     for it - the rights as they are at each call -, so a component asks for it again each time.
 *   **Staged, then committed.** What a turn changes of a service that keeps what a turn changes
