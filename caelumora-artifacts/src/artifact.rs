@@ -219,7 +219,6 @@ impl Artifact {
         version.number = self.latest().map_or(1, |latest| latest.number + 1);
         let number = version.number;
         self.versions.push(version);
-        self.updated_at = Utc::now();
         number
     }
 }
@@ -248,6 +247,10 @@ impl Stored for Artifact {
 
     fn record_mut(&mut self) -> &mut StoreRecord {
         &mut self.record
+    }
+
+    fn touch(&mut self, at: DateTime<Utc>) {
+        self.updated_at = at;
     }
 
     /// An artifact is a user's and lies in a project's scope (issue 467), and has its versions

@@ -143,7 +143,7 @@ pub(super) async fn rename_session(
 
     let context = user.security_context();
     let renaming = session_loop.controller().update_name(&context, &payload.name);
-    renaming.await.map_err(anyhow::Error::from)?;
+    renaming.await?;
 
     Ok(Json(listed(&state, &user, session_id).await?))
 }
@@ -163,7 +163,7 @@ pub(super) async fn set_session_language(
 
     let context = user.security_context();
     let changing = session_loop.controller().update_language(&context, language.as_deref());
-    changing.await.map_err(anyhow::Error::from)?;
+    changing.await?;
 
     Ok(Json(session_response(&state, &user, session_id).await?))
 }
@@ -183,7 +183,7 @@ pub(super) async fn set_session_time_zone(
 
     let context = user.security_context();
     let changing = session_loop.controller().update_time_zone(&context, time_zone.as_deref());
-    changing.await.map_err(anyhow::Error::from)?;
+    changing.await?;
 
     Ok(Json(session_response(&state, &user, session_id).await?))
 }
@@ -200,7 +200,7 @@ pub(super) async fn update_session_privacy(
 
     let context = user.security_context();
     let changing = session_loop.controller().update_privacy(&context, payload.privacy);
-    changing.await.map_err(anyhow::Error::from)?;
+    changing.await?;
 
     Ok(Json(session_response(&state, &user, session_id).await?))
 }
@@ -246,8 +246,7 @@ pub(super) async fn update_session_description(
             payload.summary.as_deref(),
             payload.briefing.as_deref(),
         )
-        .await
-        .map_err(anyhow::Error::from)?;
+        .await?;
 
     Ok(Json(session_response(&state, &user, session_id).await?))
 }

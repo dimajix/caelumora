@@ -1,12 +1,14 @@
 //! `WorkspaceController`: the one writer of a live workspace in this instance, with its storage.
 
 use super::document::LiveDocument;
+use super::follower::SharedController;
 use crate::group::require_nameable;
 use crate::view::{channel_reading, ReadingBasis};
 use crate::workspace::reaper::scope_of;
 use crate::workspace::storage::WorkspaceStorage;
-use crate::workspace::{require_classification, require_write, store_error};
+use crate::workspace::{require_classification, require_write};
 use arc_swap::Guard;
+use async_trait::async_trait;
 use caelumora_api::error::StorageGone;
 use caelumora_api::workspace::files::{WorkspaceFiles, WorkspaceFilesReader};
 use caelumora_api::workspace::shell::Shell;
@@ -14,7 +16,7 @@ use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::Channel;
 use caelumora_domain::confidentiality::{Classification, Place};
-use caelumora_domain::event::{EventPublisher, GlobalEvent};
+use caelumora_domain::event::EventPublisher;
 use caelumora_domain::group::Group;
 use caelumora_domain::privacy::SessionPrivacy;
 use caelumora_domain::scope::Scope;
@@ -321,13 +323,13 @@ impl WorkspaceController {
         acl: Vec<AclEntry>,
     ) -> WorkspaceResult<()> {
         let mut writing = self.workspace.write().await;
-        let workspace = writing.reached(ctx).await.map_err(store_error(self.id()))?;
+        let workspace = writing.reached(ctx).await?;
         require_nameable(self.groups.as_ref(), ctx, &workspace.security_attributes.acl, &acl)
             .await?;
         writing
             .change_access(ctx, &WorkspaceUpdateEvent::AccessChanged, |list| *list = acl.clone())
             .await
-            .map_err(store_error(self.id()))
+            .map_err(WorkspaceError::from)
     }
 
     /// Shares the workspace with `subject` as far as `grant` reaches, on
@@ -343,7 +345,7 @@ impl WorkspaceController {
         grant: Grant,
     ) -> WorkspaceResult<()> {
         let mut writing = self.workspace.write().await;
-        let workspace = writing.reached(ctx).await.map_err(store_error(self.id()))?;
+        let workspace = writing.reached(ctx).await?;
         let acl = &workspace.security_attributes.acl;
         if acl.iter().any(|entry| entry.subject == subject && entry.grant.covers(grant)) {
             return Ok(());
@@ -356,31 +358,7 @@ impl WorkspaceController {
                 list.push(entry);
             })
             .await
-            .map_err(store_error(self.id()))
-    }
-
-    /// Takes over a change made elsewhere - already stored there - once it is announced: read again
-    /// as stored, in the kernel's name, since the announcement of a new access list does not carry
-    /// it.
-    ///
-    /// # Errors
-    /// Whatever the store reports; the live copy is then unchanged.
-    pub async fn process_global_event(&self, event: &GlobalEvent) -> StoreResult<()> {
-        if event.about::<Workspace>().is_some_and(|(id, change)| {
-            id == self.id() && change.update::<WorkspaceUpdateEvent>().is_some()
-        }) {
-            self.reload().await?;
-        }
-        Ok(())
-    }
-
-    /// Takes the workspace over as it is stored now (`LiveDocument::take_stored`): for a change
-    /// made elsewhere, announced or lost (issue 502).
-    ///
-    /// # Errors
-    /// Whatever the store reports; the live copy is then unchanged.
-    pub(super) async fn reload(&self) -> StoreResult<()> {
-        self.workspace.take_stored().await
+            .map_err(WorkspaceError::from)
     }
 
     /// The workspace as `ctx` reaches it, as stored now: read and cleared
@@ -390,7 +368,7 @@ impl WorkspaceController {
     /// `NotFound` if they do not reach it, or whatever else the store
     /// reports.
     async fn reached(&self, ctx: &SecurityContext) -> WorkspaceResult<Workspace> {
-        self.workspace.reached(ctx).await.map_err(store_error(self.id()))
+        self.workspace.reached(ctx).await.map_err(WorkspaceError::from)
     }
 
     /// The storage `workspace` - this one, as reached - lies in.
@@ -417,7 +395,7 @@ impl WorkspaceController {
         event: WorkspaceUpdateEvent,
     ) -> WorkspaceResult<()> {
         let mut writing = self.workspace.write().await;
-        let workspace = writing.reached(ctx).await.map_err(store_error(self.id()))?;
+        let workspace = writing.reached(ctx).await?;
         if let WorkspaceUpdateEvent::ClassificationChanged(classification) = &event {
             let storage = self.storage(&workspace)?;
             require_classification(
@@ -428,8 +406,21 @@ impl WorkspaceController {
                 classification,
             )?;
         }
-        let workspace = writing.apply(ctx, &event).await.map_err(store_error(self.id()))?;
+        let workspace = writing.apply(ctx, &event).await?;
         writing.announce_update(&event, &workspace);
         Ok(())
+    }
+}
+
+#[async_trait]
+impl SharedController for WorkspaceController {
+    type Document = Workspace;
+
+    fn id(&self) -> WorkspaceId {
+        WorkspaceController::id(self)
+    }
+
+    async fn reload(&self) -> StoreResult<()> {
+        self.workspace.take_stored().await
     }
 }

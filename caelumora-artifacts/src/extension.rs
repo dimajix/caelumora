@@ -68,10 +68,22 @@ pub enum ArtifactError {
     #[error(transparent)]
     StorageGone(#[from] StorageGone),
     #[error(transparent)]
-    Store(#[from] StoreError),
+    Store(StoreError),
     /// The kernel was built without the plugin, so there is no manager to ask.
     #[error("artifacts are not joined to this kernel")]
     NotJoined,
+}
+
+/// What the store reports, as the artifact's error: that it is not there - or not the caller's to
+/// see - is its `NotFound`, what was asked for and not found (issue 323); any other error stays
+/// the store's.
+impl From<StoreError> for ArtifactError {
+    fn from(error: StoreError) -> Self {
+        match error.not_found::<Artifact>() {
+            Some(id) => Self::NotFound(id),
+            None => Self::Store(error),
+        }
+    }
 }
 
 pub type ArtifactResult<T> = Result<T, ArtifactError>;

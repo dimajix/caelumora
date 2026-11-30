@@ -101,7 +101,19 @@ pub enum SkillError {
     /// What the store reported, as its source: judged as a store error
     /// wherever errors are turned into messages.
     #[error("{0}")]
-    Store(#[from] StoreError),
+    Store(#[source] StoreError),
+}
+
+/// What the store reports, as the skill's error: that it is not there - or not the caller's to
+/// see - is its `NotFound`, what was asked for and not found (issue 323); any other error stays
+/// the store's.
+impl From<StoreError> for SkillError {
+    fn from(error: StoreError) -> Self {
+        match error.not_found::<Skill>() {
+            Some(id) => Self::NotFound(id),
+            None => Self::Store(error),
+        }
+    }
 }
 
 pub type SkillResult<T> = Result<T, SkillError>;

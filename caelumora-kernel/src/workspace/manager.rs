@@ -2,7 +2,7 @@
 //! stored first, then announced -, each with its place in its storage, and reaching them for the
 //! kernel's other operations.
 
-use super::{require_classification, store_error, WorkspaceSpec};
+use super::{require_classification, WorkspaceSpec};
 use crate::backend::NamedBackends;
 use crate::event::EventBus;
 use crate::lifecycle::Lifecycle;
@@ -197,16 +197,16 @@ impl WorkspaceManager {
         ctx: &SecurityContext,
         id: WorkspaceId,
     ) -> WorkspaceResult<Workspace> {
-        let workspace = self.holders.restore(self, ctx, id).await.map_err(store_error(id))?;
+        let workspace = self.holders.restore(self, ctx, id).await?;
         info!(workspace = %id, by = %ctx.caller_id, "Workspace restored");
         Ok(workspace)
     }
 
     /// Removes the deleted workspace `id` for good, its place first, in the order of every purge of
-    /// what has something behind it (`purge_behind`); `Purge` is asked before anything is removed.
-    /// A place that cannot be removed leaves the workspace deleted, its purge begun, so that the
-    /// next purge tries again. Announces nothing, as no purge does. `false` if there was nothing
-    /// deleted the caller could see.
+    /// what has something behind it (`EntityStore::purge_behind`); `Purge` is asked before anything
+    /// is removed. A place that cannot be removed leaves the workspace deleted, its purge begun, so
+    /// that the next purge tries again. Announces nothing, as no purge does. `false` if there was
+    /// nothing deleted the caller could see.
     ///
     /// # Errors
     /// `PermissionDenied`, `StorageGone` if its storage is no longer configured, a `StorageError`
@@ -239,7 +239,7 @@ impl WorkspaceManager {
     /// `NotFound` if there is none they may read or are cleared for, so
     /// that nothing can be probed; or whatever else the store reports.
     async fn reached(&self, ctx: &SecurityContext, id: WorkspaceId) -> WorkspaceResult<Workspace> {
-        self.workspaces.store().get(ctx, id).await.map_err(store_error(id))
+        self.workspaces.store().get(ctx, id).await.map_err(WorkspaceError::from)
     }
 
     /// Workspace `id` as `ctx` reaches it to attach it to a session (issue 253): reached as

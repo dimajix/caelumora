@@ -15,7 +15,7 @@ use crate::query::{Field, NoField};
 use crate::role::RoleId;
 use crate::scope::{Scope, Scoped};
 use crate::security::{Secured, SecurityAttributes};
-use crate::store::{EntityKind, Journaled, NoEntity, StoreRecord, Stored, Updatable};
+use crate::store::{EntityKind, Journaled, NoEntity, StoreRecord, Stored};
 use crate::value::language::Language;
 use crate::value::name::{Name, ScopedName};
 use crate::value::text::Introduction;
@@ -101,21 +101,6 @@ impl Stored for User {
 
     fn unique_name(&self) -> Option<ScopedName> {
         Some(self.scoped_name())
-    }
-}
-
-/// What a change of the user says is made into its values here (issue
-/// 248).
-impl Updatable for User {
-    type Update = UserUpdateEvent;
-
-    fn apply(&mut self, event: &UserUpdateEvent) -> Result<(), ValueError> {
-        match event {
-            UserUpdateEvent::NameChanged(name) => self.username = Name::new(name)?,
-            // As the `UserManager` stored them (issue 306).
-            UserUpdateEvent::RolesChanged(roles) => self.roles = roles.clone(),
-        }
-        Ok(())
     }
 }
 

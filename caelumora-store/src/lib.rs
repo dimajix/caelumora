@@ -34,7 +34,7 @@ use caelumora_domain::project::Project;
 use caelumora_domain::query::{Page, Query};
 use caelumora_domain::removal::{Removal, RemovalId};
 use caelumora_domain::session::Session;
-use caelumora_domain::store::{EntityKind, StoreError, StoreResult, Stored};
+use caelumora_domain::store::{EntityKind, StoreError, StoreResult, StoreResultExt, Stored};
 use caelumora_domain::template::SessionTemplate;
 use caelumora_domain::type_map::TypeKey;
 use caelumora_domain::user::{User, UserChannelState, UserId, UserProfile};
@@ -43,6 +43,7 @@ use caelumora_domain::workspace::Workspace;
 use caelumora_security::{Policies, SecurityContext, Verb};
 use std::collections::HashMap;
 use std::fmt::Debug;
+use std::future::Future;
 use std::ptr;
 use std::sync::Arc;
 use std::sync::{Mutex, PoisonError};
@@ -133,11 +134,11 @@ impl<T: Stored> Deleted<T> {
 /// (`Validation`). What was deleted is reached by operations of its own: `get_deleted` and
 /// `list_deleted` read it (`ReadDeleted`), each with its mark (`Deleted`), and `list_deleted_with`
 /// what was deleted with one deletion (issue 478); `restore` takes the mark away (`Restore`) and
-/// returns what it restored, and `purge` removes what was deleted for good (`Purge`) - only what
-/// is marked, so that a purge never takes what was restored. Where something lies behind an
-/// entity - a workspace's place, an artifact's content -, its purge is begun first
-/// (`begin_purge`): from then on no restoring takes it back, while what lies behind it is removed
-/// before `purge` (issue 492). Such a purge goes through `purge_behind`, which keeps that order.
+/// returns what it restored, and `purge` removes what was deleted for good (`Purge`) - only what is
+/// marked, so that a purge never takes what was restored. Where something lies behind an entity - a
+/// workspace's place, an artifact's content -, its purge is begun first (`begin_purge`): from then
+/// on no restoring takes it back, while what lies behind it is removed before `purge` (issue 492).
+/// Such a purge goes through `EntityStore::purge_behind`, which keeps that order.
 ///
 /// Every write is judged on the revision that was read (issue 492), and writes the one after it:
 /// `create` a new entity, which carries the first, as the one after it (issue 500); `update`
@@ -151,8 +152,9 @@ pub trait EntityStore<T: Stored>: Debug + Send + Sync {
     /// carries the one it was written as.
     async fn create(&self, ctx: &SecurityContext, value: &mut T) -> StoreResult<()>;
     async fn get(&self, ctx: &SecurityContext, id: T::Id) -> StoreResult<T>;
-    /// Changes the entity into `value`, which carries the revision it was read at; `value` then
-    /// carries the one it was written as. `Outdated` if it is no longer the stored one.
+    /// Changes the entity into `value`, which carries the revision it was read at, noted as changed
+    /// now (`Stored::touch`) - also when it is then not written; `value` then carries the revision
+    /// it was written as. `Outdated` if it is no longer the stored one.
     async fn update(&self, ctx: &SecurityContext, value: &mut T) -> StoreResult<()>;
     async fn delete(
         &self,
@@ -188,24 +190,56 @@ pub trait EntityStore<T: Stored>: Debug + Send + Sync {
     async fn find_by_name(&self, ctx: &SecurityContext, name: &ScopedName) -> StoreResult<T>;
 }
 
-/// Purges the deleted entity `id` of `store` on behalf of `ctx`, what lies behind it first: its
-/// purge begun (`EntityStore::begin_purge`), so that no restoring takes it back while that goes
-/// (issue 492), then `remove_behind` given the entity, then the entity. The one order of every
-/// purge of what has something behind it (issue 497); each caller answers in its own errors.
-/// `false` if there was nothing deleted the caller could see.
-///
-/// # Errors
-/// What `remove_behind` reports, or whatever the store reports; if it fails once the purge is
-/// begun, the entity stays deleted, its purge begun, so that the next purge tries again.
-pub async fn purge_behind<T: Stored, E: From<StoreError>>(
-    store: &dyn EntityStore<T>,
-    ctx: &SecurityContext,
-    id: T::Id,
-    remove_behind: impl AsyncFnOnce(&T) -> Result<(), E>,
-) -> Result<bool, E> {
-    let Some(entity) = store.begin_purge(ctx, id.clone()).await? else { return Ok(false) };
-    remove_behind(&entity).await?;
-    Ok(store.purge(ctx, id).await?)
+impl<T: Stored> dyn EntityStore<T> + '_ {
+    /// Changes entity `id` on behalf of `ctx` as `change` says (issue 492): read as `ctx` reaches
+    /// it, handed to `change`, which answers what it makes of it and the entity changed, and
+    /// written on the revision it was read at - which is where the permission is asked; written
+    /// meanwhile elsewhere, read again and changed once more. Answers what `change` answered, and
+    /// the entity as written.
+    ///
+    /// `change` is given the entity and gives it back, rather than changing it in place, so that
+    /// it may ask what it needs of others, asynchronously, as it changes it.
+    ///
+    /// # Errors
+    /// What reading, `change` or writing fails with; nothing is written then.
+    pub async fn change<R, E, F>(
+        &self,
+        ctx: &SecurityContext,
+        id: T::Id,
+        mut change: impl FnMut(T) -> F + Send,
+    ) -> Result<(R, T), E>
+    where
+        E: From<StoreError>,
+        F: Future<Output = Result<(R, T), E>> + Send,
+    {
+        loop {
+            let read = self.get(ctx, id.clone()).await?;
+            let (answer, mut changed) = change(read).await?;
+            if self.update(ctx, &mut changed).await.written()?.is_some() {
+                return Ok((answer, changed));
+            }
+        }
+    }
+
+    /// Purges the deleted entity `id` on behalf of `ctx`, what lies behind it first: its purge
+    /// begun (`EntityStore::begin_purge`), so that no restoring takes it back while that goes
+    /// (issue 492), then `remove_behind` given the entity, then the entity. The one order of every
+    /// purge of what has something behind it (issue 497); each caller answers in its own errors.
+    /// `false` if there was nothing deleted the caller could see.
+    ///
+    /// # Errors
+    /// What `remove_behind` reports, or whatever the store reports; if it fails once the purge is
+    /// begun, the entity stays deleted, its purge begun, so that the next purge tries again.
+    pub async fn purge_behind<E: From<StoreError>>(
+        &self,
+        ctx: &SecurityContext,
+        id: T::Id,
+        remove_behind: impl AsyncFnOnce(&T) -> Result<(), E>,
+    ) -> Result<bool, E> {
+        let Some(entity) = self.begin_purge(ctx, id.clone()).await? else { return Ok(false) };
+        remove_behind(&entity).await?;
+        Ok(self.purge(ctx, id).await?)
+    }
 }
 
 /// The stores of the entities (issue 323), one per kind of the kernel, which the kernel is given
@@ -538,8 +572,73 @@ mod tests {
     use caelumora_domain::store::{NoEntity, StoreRecord};
     use caelumora_domain::value::name::Name;
     use caelumora_security::{OwnershipPolicy, SecurityContext};
+    use chrono::{DateTime, Utc};
     use serde::{Deserialize, Serialize};
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
+
+    /// The store notes when an entity was changed as it writes it - and leaves what is stored as it
+    /// was where it refuses the write.
+    #[tokio::test]
+    async fn an_entity_written_is_noted_as_changed_then() {
+        let stores = EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all());
+        let sessions = &stores.unwrap().sessions;
+        let system = SecurityContext::system();
+        let long_ago = DateTime::<Utc>::UNIX_EPOCH;
+        let mut session = Session { updated_at: long_ago, ..bare_session(SessionId::new()) };
+        sessions.create(&system, &mut session).await.unwrap();
+        let mut outdated = session.clone();
+
+        sessions.update(&system, &mut session).await.unwrap();
+        assert!(session.updated_at > long_ago, "noted as changed now");
+        let stored = sessions.get(&system, session.id).await.unwrap();
+        assert_eq!(stored.updated_at, session.updated_at, "as stored");
+
+        let refused = sessions.update(&system, &mut outdated).await;
+        assert!(matches!(refused, Err(StoreError::Outdated { .. })), "{refused:?}");
+        let after = sessions.get(&system, session.id).await.unwrap();
+        assert_eq!(after.updated_at, session.updated_at, "not by a write it refused");
+    }
+
+    /// A change of an entity written meanwhile elsewhere is made again on the entity as stored,
+    /// and overwrites nothing (issue 492).
+    #[tokio::test]
+    async fn a_change_written_meanwhile_elsewhere_is_made_again() {
+        let stores = EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all());
+        let sessions = &stores.unwrap().sessions;
+        let system = &SecurityContext::system();
+        let mut session = bare_session(SessionId::new());
+        sessions.create(system, &mut session).await.unwrap();
+        let tries = &AtomicUsize::new(0);
+
+        let (tried, changed) = sessions
+            .change(system, session.id, |mut read: Session| async move {
+                let tried = tries.fetch_add(1, Ordering::SeqCst) + 1;
+                if tried == 1 {
+                    let mut elsewhere = read.clone();
+                    elsewhere.name = Name::new("elsewhere")?;
+                    sessions.update(system, &mut elsewhere).await?;
+                }
+                read.name = Name::new(format!("{} and here", read.name))?;
+                Ok::<_, StoreError>((tried, read))
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(tried, 2, "made again once it was written meanwhile");
+        assert_eq!(changed.name.to_string(), "elsewhere and here", "on what was written");
+        let stored = sessions.get(system, session.id).await.unwrap();
+        assert_eq!(stored.name, changed.name, "as stored");
+
+        let refused = sessions
+            .change(system, session.id, |_: Session| async {
+                Err::<((), Session), _>(StoreError::Validation("refused".to_string()))
+            })
+            .await;
+        assert!(matches!(refused, Err(StoreError::Validation(_))), "{refused:?}");
+        let after = sessions.get(system, session.id).await.unwrap();
+        assert_eq!(after.record.revision(), stored.record.revision(), "nothing written");
+    }
 
     #[tokio::test]
     async fn list_sessions_works() {
@@ -611,7 +710,7 @@ mod tests {
         }
     }
 
-    /// What a caller of `purge_behind` answers in: its own errors beside the store's.
+    /// What a caller of `EntityStore::purge_behind` answers in: its own errors beside the store's.
     #[derive(Debug)]
     enum Behind {
         Unremovable,
@@ -643,13 +742,11 @@ mod tests {
             Ok::<_, Behind>(())
         };
 
-        assert!(!purge_behind(notes.as_ref(), &system, note.id, remove).await.unwrap());
+        assert!(!notes.purge_behind(&system, note.id, remove).await.unwrap());
         assert!(removed.lock().unwrap().is_empty(), "nothing removed for what is not deleted");
 
         notes.delete(&system, note.id, &Removal::now(ActorId::System)).await.unwrap();
-        let failed =
-            purge_behind(notes.as_ref(), &system, note.id, async |_| Err(Behind::Unremovable))
-                .await;
+        let failed = notes.purge_behind(&system, note.id, async |_| Err(Behind::Unremovable)).await;
         assert!(matches!(failed, Err(Behind::Unremovable)), "the caller's error: {failed:?}");
         let left = notes.get_deleted(&system, note.id).await.expect("still deleted");
         assert!(left.entity.record().purging(), "its purge begun");
@@ -660,7 +757,7 @@ mod tests {
             removed.lock().unwrap().push(behind.id);
             Ok::<_, Behind>(())
         };
-        assert!(purge_behind(notes.as_ref(), &system, note.id, remove).await.unwrap());
+        assert!(notes.purge_behind(&system, note.id, remove).await.unwrap());
         assert_eq!(*removed.lock().unwrap(), vec![note.id], "what lies behind it, removed");
         let gone = notes.get_deleted(&system, note.id).await;
         assert!(matches!(gone, Err(StoreError::NotFound { .. })), "purged: {gone:?}");

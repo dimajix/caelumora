@@ -1,11 +1,13 @@
 //! `AgentController`: the one writer of an agent's document in this instance (issue 121).
 
 use super::document::LiveDocument;
+use super::follower::SharedController;
 use super::UserController;
 use arc_swap::Guard;
+use async_trait::async_trait;
 use caelumora_domain::agent::{Agent, AgentId, AgentUpdateEvent};
 use caelumora_domain::channel::ChannelId;
-use caelumora_domain::event::{EventPublisher, GlobalEvent};
+use caelumora_domain::event::EventPublisher;
 use caelumora_domain::role::RoleId;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::StoreResult;
@@ -81,19 +83,17 @@ impl AgentController {
     pub async fn update_name(&self, ctx: &SecurityContext, new_name: &str) -> StoreResult<()> {
         self.agent.update(ctx, &AgentUpdateEvent::NameChanged(new_name.to_string())).await.map(drop)
     }
+}
 
-    /// Takes over a change made elsewhere - already stored there - once it
-    /// is announced (`LiveDocument::take_over`).
-    pub fn process_global_event(&self, event: &GlobalEvent) {
-        self.agent.take_over(event);
+#[async_trait]
+impl SharedController for AgentController {
+    type Document = Agent;
+
+    fn id(&self) -> AgentId {
+        AgentController::id(self)
     }
 
-    /// Takes the agent over as it is stored now (`LiveDocument::take_stored`): for changes made
-    /// elsewhere whose announcements were lost (issue 502).
-    ///
-    /// # Errors
-    /// Whatever the store reports; the live agent is then unchanged.
-    pub(super) async fn reload(&self) -> StoreResult<()> {
+    async fn reload(&self) -> StoreResult<()> {
         self.agent.take_stored().await
     }
 }
@@ -135,13 +135,14 @@ mod tests {
     /// reaches it with the owner's controller - and its personality's limit beside them.
     #[tokio::test]
     async fn an_agent_acts_with_its_owners_roles_as_they_are_now_and_its_limit() {
-        use caelumora_domain::event::GlobalEvent;
         use caelumora_domain::role::RoleId;
-        use caelumora_domain::user::{User, UserProfile, UserUpdateEvent};
+        use caelumora_domain::user::{User, UserProfile};
         let (staff, hr) = (RoleId::new(), RoleId::new());
-        let alice = User { roles: vec![staff], ..make_user("alice") };
+        let mut alice = User { roles: vec![staff], ..make_user("alice") };
         let store = Persistence::in_memory();
         let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
+        let system = SecurityContext::system();
+        stores.users.create(&system, &mut alice).await.unwrap();
         let owner = Arc::new(UserController::new(
             alice.clone(),
             UserProfile::new(alice.id, None),
@@ -165,10 +166,9 @@ mod tests {
             (context.principal_id, context.roles.clone(), context.limiting_roles.clone()),
             (ActorId::User(alice.id), vec![staff], Some(vec![staff]))
         );
-        owner.process_global_event(&GlobalEvent::updated::<User>(
-            &alice.id,
-            &UserUpdateEvent::RolesChanged(vec![staff, hr]),
-        ));
+        alice.roles = vec![staff, hr];
+        stores.users.update(&system, &mut alice).await.unwrap();
+        owner.reload().await.unwrap();
         let context = controller.security_context(session, channel, personality.limiting_roles());
         assert_eq!(context.roles, [staff, hr], "her roles as they are now");
         assert_eq!(context.limiting_roles, Some(vec![staff]), "limited by its personality still");

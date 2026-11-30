@@ -61,6 +61,16 @@ impl StoreError {
     pub fn is_absent_or_refused(&self) -> bool {
         matches!(self, Self::NotFound { .. } | Self::PermissionDenied(_))
     }
+
+    /// The id of the entity of kind `T` this error says is not there, or not the caller's to see;
+    /// `None` for any other error, for one about another kind, and for one whose id is none of
+    /// `T`'s - a lookup by name. What each kind's own error makes its `NotFound` of (issue 323).
+    pub fn not_found<T: Stored>(&self) -> Option<T::Id> {
+        match self {
+            Self::NotFound { entity, id } if *entity == T::KIND.name() => id.parse().ok(),
+            _ => None,
+        }
+    }
 }
 
 pub type StoreResult<T> = Result<T, StoreError>;
@@ -311,6 +321,10 @@ pub trait Stored: Secured + Clone + Serialize + DeserializeOwned + Send + Sync +
     /// The same, for the store to change as it writes.
     fn record_mut(&mut self) -> &mut StoreRecord;
 
+    /// Notes that it was changed `at`, for a kind that keeps when it was changed last; nothing for
+    /// one that does not. The store's, as it writes a change (`EntityStore::update`).
+    fn touch(&mut self, _at: DateTime<Utc>) {}
+
     /// Nothing if it may be stored as it is; why not otherwise, which the
     /// store answers as `StoreError::Validation` when it is created or
     /// changed.
@@ -340,10 +354,6 @@ pub trait Updatable: Stored {
     /// # Errors
     /// `ValueError` if what it says does not fit; it is then unchanged.
     fn apply(&mut self, update: &Self::Update) -> Result<(), ValueError>;
-
-    /// Notes that it was changed `at`, for a kind that keeps when it was
-    /// changed last; nothing for one that does not.
-    fn touch(&mut self, _at: DateTime<Utc>) {}
 }
 
 /// What a kind can lie in (issue 335): the kind of entity that encloses
@@ -412,7 +422,7 @@ mod tests {
     use crate::group::Group;
     use crate::scope::Scope;
     use crate::session::testing::bare_session;
-    use crate::session::SessionId;
+    use crate::session::{Session, SessionId};
     use crate::template::testing::make_template;
     use crate::user::testing::make_user;
     use crate::user::UserId;
@@ -453,6 +463,19 @@ mod tests {
         flattened(&make_user("alice"));
         let name = ScopedName::new("friends", Scope::GlobalScope).unwrap();
         flattened(&Group::team(name, UserId::new()));
+    }
+
+    /// A kind's own error tells by the store's which of its entities is not there - only one of
+    /// its kind, by an id of its kind.
+    #[test]
+    fn what_is_not_found_is_told_by_its_kind_and_id() {
+        let session = SessionId::new();
+        let gone = StoreError::NotFound { entity: Session::KIND.name(), id: session.to_string() };
+        assert_eq!(gone.not_found::<Session>(), Some(session));
+        assert_eq!(gone.not_found::<Group>(), None, "not of another kind");
+        let unreadable = StoreError::NotFound { entity: Session::KIND.name(), id: "x".to_string() };
+        assert_eq!(unreadable.not_found::<Session>(), None, "nor by what is no id of it");
+        assert_eq!(StoreError::Backend("disk".to_string()).not_found::<Session>(), None);
     }
 
     #[test]

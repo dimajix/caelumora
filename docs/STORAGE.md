@@ -324,10 +324,13 @@ revision it was read at: the storage writes only if that is still the one stored
 step as the write, as it keeps the names unique, so that it holds against every writer of the
 storage, also of another process - and refuses it otherwise (`StoreError::Outdated`). Nothing is
 overwritten unseen, and the policy was asked about exactly what is replaced. `update` is given a
-document the caller read and changed, and leaves the refusal to the caller, who reads again and
+document the caller read and changed - noting when it was changed (`Stored::touch`) as it writes
+it -, and leaves the refusal to the caller, who reads again and
 makes the change again, on the document as written: a controller through `Writing::change`, which
-reads the document again as stored and applies the change to that alone; a manager by reading the
-entity again (`StoreResultExt::written` tells the refusal apart). A change is so written to no
+reads the document again as stored and applies the change to that alone; a manager by
+`EntityStore::change`, which reads the entity, has it changed and writes it, and reads it again
+where it was refused - or, where it makes the entity with its first change, by reading it again
+itself (`StoreResultExt::written` tells the refusal apart). A change is so written to no
 document it was applied to before. `delete`, `restore` and `purge` read what they write themselves,
 in the store, and do so again if it was changed meanwhile - what was restored while a purge was
 asked about is then not the caller's to purge, and stays. Every write writes the revision after
@@ -467,8 +470,8 @@ sessions -, its purge is begun first (`begin_purge`, issue
 [492](../issues/492-a-document-is-written-under-two-locks.md)): the entity records it, apart from
 the mark of its deletion (`StoreRecord::purging`) - deleting and purging are two acts, each with a
 permission of its own -, and no restoring takes it back from then on; then what lies behind it is
-removed, then the document. The order is written once, in `store::purge_behind`, which every such
-purge goes through: a manager's in its caller's name and in its own errors, what goes with the
+removed, then the document. The order is written once, in `EntityStore::purge_behind`, which every
+such purge goes through: a manager's in its caller's name and in its own errors, what goes with the
 holder of its scope in the kernel's name. A purge that fails between leaves it deleted with its
 purge begun, for the next purge to finish; the record holds across every writer of the store, as no
 lock in one process could. A channel is restored only through its running session, so the session's
@@ -801,8 +804,9 @@ manager does is in [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers).
     of their document in the one instance where the session runs.
 *   **One shape.** Every controller holds its document as a `LiveDocument` (issue 358), which does
     all of the above alike for every kind: a change told by the kind's update event
-    (`Updatable::apply`, in the domain) is applied, stored with when it was changed
-    (`Updatable::touch`, `updated_at` where a kind keeps it) without the entries of its access lists
+    (`Updatable::apply`, in the domain) is applied, stored - with when it was changed, which the
+    store notes as it writes (`Stored::touch`, `updated_at` where a kind keeps it) - without the
+    entries of its access lists
     naming a group that is gone (see [SECURITY.md](SECURITY.md#access-lists)), taken over,
     announced - to who reached the document as it was classified and as it is - and logged, once, by
     the controller. What a controller does besides - a group that follows the participants, an event
@@ -824,12 +828,13 @@ A `SessionController` and its `ChannelController`s are made with the running ses
 long as it does: a session runs once, so there is never a second. An agent or a user takes part in
 any number of sessions, and a workspace may be attached to several and is used directly too, so the
 `ControllerManager` keeps **one controller per agent, per user, per workspace and per project, and
-one `LivePersonality` per personality, in the instance**: loaded when the first one needs it, shared
-by all that use it, and held only as long as one of them holds it. An agent thus has one writer per
-instance. A personality's `LivePersonality` is held beside its agent's controller, not by it - an
-agent's personality is fixed with the agent, and another one could make it another kind of agent,
-which only a new actor can be. The manager also answers what an actor is called - an entity's
-current name, or the fixed name of an actor that is none.
+one `LivePersonality` per personality, in the instance**, each kind in a `LiveRegistry`: loaded once
+when the first one needs it, however many ask at the same time, shared by all that use it, and held
+only as long as one of them holds it. An agent thus has one writer per instance. A personality's
+`LivePersonality` is held beside its agent's controller, not by it - an agent's personality is fixed
+with the agent, and another one could make it another kind of agent, which only a new actor can be.
+The manager also answers what an actor is called - an entity's current name, or the fixed name of an
+actor that is none.
 
 A missing record is `StoreError::NotFound`, which a lookup that expects it may be gone turns into
 `None`; a channel then leaves that participant out (see [CHANNELS.md](CHANNELS.md)).
@@ -842,22 +847,21 @@ since, a join would list one let go after it (issue
 [590](../issues/590-a-session-lets-nobody-go.md)). A running session follows only whom it takes in,
 whether its participants are renamed, which decides whom a mention addresses; whether its agents are
 deleted or restored, which decides which actors run in its channels, the session follower follows
-for every running session (`procedure::follower::SessionFollower`, see
-[CHANNELS.md](CHANNELS.md)). The `ControllerManager` takes every announced change to an agent, a
-user, a workspace or a project into its live controller, once per instance - the place where changes
-made in other instances will arrive (see [Several instances](#several-instances)). An event carries
-the resulting value, so taking over an instance's own change again changes nothing; a workspace and
-a project are read again as stored instead, since the announcement of a new access list does not
-carry it. A text in it that does not fit the domain's value is left out and logged. Changes whose
-announcements it lost it makes up for by reading every live controller again as stored (issue 502).
-Reading again holds the lock of a change, so that a change of this instance under way is not set
-back by what was read before it.
+for every running session (`procedure::follower::SessionFollower`, see [CHANNELS.md](CHANNELS.md)).
+The `ControllerManager` has the live controller of an agent, a user, a workspace or a project read
+its document anew as stored on every change announced about it (`SharedController::reload`), once
+per instance - the place where changes made in other instances will arrive (see
+[Several instances](#several-instances)). One rule for every kind: an announcement need not carry
+what it changed - a new access list does not -, and an instance's own change coming back changes
+nothing; it costs one read of the store per change. Changes whose announcements it lost it makes up
+for by reading every live controller anew the same way (issue 502). Reading anew holds the lock of a
+change, so that a change of this instance under way is not set back by what was read before it.
 
 No change of a personality is announced. Its `LivePersonality` takes in the personality as stored
-whenever it is asked for - as an agent of it is resolved to take part, and by the `ProcessReaper` -
-and from then on every running agent of it answers by that: its limiting roles, who sees its
-reasoning, its introduction. Only an agent's components stay as they were built, until its actor is
-built again.
+whenever it is asked for - as an agent of it is resolved to take part, and by the `ProcessReaper` -,
+read with its registry held, so that it is taken in in the order it was read, and from then on every
+running agent of it answers by that: its limiting roles, who sees its reasoning, its introduction.
+Only an agent's components stay as they were built, until its actor is built again.
 
 ## Several instances
 
@@ -879,7 +883,9 @@ The kernel is cut so that this stays possible:
     instances share.
 *   **Writes across instances** cannot be serialised by a lock in one process. The stores refuse a
     write made on an outdated revision (issue
-    [492](../issues/492-a-document-is-written-under-two-locks.md)); events will have to carry the
-    revision they result in, so that an instance skips one older than what it has. A project's
+    [492](../issues/492-a-document-is-written-under-two-locks.md)); the shared controllers read
+    what an event announces anew as stored, and so take nothing older from it - but a running
+    session takes a participant's new name from its event, which will have to carry the revision
+    it results in, so that an instance skips one older than what it has. A project's
     deletion and restoring are still serialised by a lock in one process alone: a project does not
     run in one instance, as a session does. Its purge holds by its record, as every purge does.

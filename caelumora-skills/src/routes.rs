@@ -60,9 +60,7 @@ impl From<SkillError> for ApiError {
     fn from(error: SkillError) -> Self {
         let detail = error.to_string();
         match error {
-            SkillError::NotFound(_)
-            | SkillError::NoSkillNamed(_)
-            | SkillError::Store(StoreError::NotFound { .. }) => {
+            SkillError::NotFound(_) | SkillError::NoSkillNamed(_) => {
                 Self::not_found("skill_not_found", detail)
             }
             SkillError::ClassificationRefused => {

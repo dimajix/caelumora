@@ -1,6 +1,6 @@
 # 638 — Name, description and access list are changed by copies per kind
 
-**Status:** open
+**Status:** in progress
 **Type:** refactoring
 **Priority:** medium
 **Area:** Persistence
@@ -55,3 +55,97 @@ seven methods again.
 
 - **2026-11-29** — Opened from the architecture review of the core
   ([work/2026-11-29-architecture-review.md](../work/2026-11-29-architecture-review.md), T1.2).
+- **2026-11-30** — Planned with the maintainer in five steps: one live registry and follower; one
+  retry for a change read, made and written through the store; not-found without the copies of
+  `store_error`, each kind keeping its own `NotFound` (323, CODING-GUIDELINES); one rule for
+  changes made elsewhere; the generic changes of name, description and access list, whose wire
+  format is decided with that step. 659 needs the first alone; when the others come is to be
+  decided. Step 1 implemented, not committed yet: the objects of one kind this instance holds live
+  and shares are kept in one `LiveRegistry` - named so, not `ControllerRegistry`, since a
+  `LivePersonality` is no controller -, and the controllers of agents, users, workspaces and
+  projects follow the changes made elsewhere by one trait, `SharedController` - not `Followed`, a
+  name an enum of the procedures has -, which the follower (`controller::follower`) asks of every
+  registry in turn; what kind and id are is the document's (`type Document`), and a change is
+  followed by default where it is an update of it. A personality, read anew whenever it is asked
+  for, is read with its registry held (`LiveRegistry::read_anew`), as before.
+- **2026-11-30** — Step 1 committed. Steps 2 and 3 swapped with the maintainer: the generic retry
+  answers what the store fails with through `From<StoreError>`, which has to make a kind's
+  `NotFound` first. Step 3 implemented, not committed yet: `StoreError::not_found::<T>()` tells the
+  id of a kind's entity that is not there, and each kind's error - of agents, groups, projects,
+  workspaces, sessions, skills and artifacts - makes its `NotFound` of it in `From<StoreError>`,
+  in place of the seven copies of `store_error` and their 40 calls. That checks the kind: a
+  `NotFound` of another kind stays the store's, where `store_error` made any one the caller's own.
+  Where that mattered, the owner now says what it means - `ScopeHolders::restore` answers the
+  `NotFound` of what it restores when the holder of its scope went, not the holder's, as
+  CODING-GUIDELINES asks of a restoring.
+  After its review, a session's template is read the same way (`TemplateNotFound`), and the rule
+  stands in CODING-GUIDELINES, *A module's manager*. Left to the maintainer: `From<anyhow::Error>
+  for SessionError` makes a session's own `NotFound` carried through `anyhow` the store's, which
+  REST answers 500 where `?` now answers 404; and the REST mappings and the plugins' routes answer
+  a `NotFound` of another kind as their own kind's, `AgentError` as the store's, `SessionError` as
+  a server error.
+- **2026-11-30** — Step 3 committed. Decided with the maintainer on its two open points, as step
+  3b, implemented, not committed yet: every error type answers a `NotFound` of another kind it
+  carries as `AgentError` did, `<that kind>_not_found`, naming what is missing - the REST mappings
+  of workspaces, groups, projects and sessions, and the routes of skills and artifacts, which
+  answered it as their own kind's or, for a session, as a server error; REST-SERVER.md says so.
+  And `From<anyhow::Error> for SessionError` makes a store's error the session's through
+  `From<StoreError>`, so that a session's `NotFound` carried through `anyhow` is its own.
+- **2026-11-30** — Step 2 implemented, not committed yet: `EntityStore::change` reads an entity,
+  has `change` make it anew and writes it on the revision it read, again where it was written
+  meanwhile. `change` is given the entity by value and gives it back with an answer of its own, as
+  `Writing::change` answers one: a closure that borrows it would not be `Send` (an `AsyncFnMut` is
+  not general enough for `async_trait`). `GroupManager::update` and the artifacts' `set_access`,
+  `describe` and `add_version` use it - the last reads the artifact once more than before, as it
+  was handed one read already. Left as they are, with their reasons: `Writing::change`, which
+  changes the live copy; `keep_participants`, which also makes or restores the group; and the
+  memory, the notes and a user's profile, made with their first change by their kind's lifecycle,
+  which the store does not know - the memory's and the notes' loops being copies of each other.
+- **2026-11-30** — Steps 3b and 2 committed, and the findings of their review fixed in a commit
+  of its own: an artifact's pruning of the entries naming a group that is gone (issue 347) has its
+  one owner again, a private `ArtifactManager::change` around the store's; the doc comments of
+  `From<StoreError>` and `From<ProjectError>` for `ApiError` say what they do now; tests hold a
+  `NotFound` of another kind in the errors of projects, groups and artifacts, and that a change
+  that fails writes nothing. Step 3b also changed the detail of `SessionError::Store` holding a
+  refusal, now the refusal's own text where it was "permission denied". Left to the maintainer: a
+  personality missing while a session is loaded answers 404 through a procedure of the session
+  and 500 where it is passed on bare; `purge_behind` is a free function beside the method
+  `EntityStore::change`; whether `EntityStore::change` should touch the entity, as
+  `Writing::change` does.
+- **2026-11-30** — Step 4 implemented, not committed yet: every shared controller reads its
+  document anew as stored on a change announced about it, as workspaces and projects did -
+  agents' and users' no longer apply the event. `SharedController` keeps one method for it,
+  `reload`, for an announced change and for changes whose announcements were lost alike;
+  `LiveDocument::take_over`, the free `take_over` and `UserController::process_global_event` are
+  gone. It costs one read of the store per change, also for one of the instance's own changes
+  coming back. Events still carry what changed, for whoever else reads them - a running session
+  takes a participant's new name from it. Tests that announced a change without storing it now
+  store it first, as every writer does; `testing::World::take_roles` stores, announces and waits
+  for the user's controller.
+  After its review: `impl Updatable for User` goes, which nothing applied any more -
+  `SharedController::Document` is a `Stored` kind, and by default a controller follows every
+  update of it -; the bounds `take_over` needed on `LiveDocument` go; `Follows::take` is
+  `reload_changed`; EVENTS.md no longer says a change made elsewhere is made of its event, and
+  STORAGE.md says which reader of an event still needs the revision it results in.
+- **2026-11-30** — Step 4 committed. Decided with the maintainer, as step 3c, implemented, not
+  committed yet: a `StoreError::NotFound` passed on bare in `anyhow` answers as one an error
+  carries, `404 <kind>_not_found`, so that one failure - a personality missing as a session is
+  loaded - answers alike whichever way it reaches the server. `ApiError::of_store`, left with one
+  caller, folds into `From<StoreError>`.
+- **2026-11-30** — Step 2b, decided with the maintainer on the two remaining points of step 2,
+  implemented, not committed yet: `purge_behind` is a method beside `change`
+  (`EntityStore::purge_behind`), and the store notes when an entity was changed as it writes it:
+  `touch` moves from `Updatable` to `Stored`, which every kind keeping `updated_at` implements -
+  groups, skills and artifacts too, which are not `Updatable` -, and `EntityStore::update` calls
+  it, so that `Writing::change` and the managers no longer set it by hand.
+  After the review of 3c and 2b: a store's error passed on bare is answered as a type the kernel
+  knows (`answer_as!`), so that a refusal in it reads as one passed on by `?` does, and the REST
+  handlers that turned a `StoreResult` into `anyhow` only to have its `NotFound` answer 500 pass it
+  on by `?`; `SkillManager::update`, a retry loop of its own that step 2 missed, uses
+  `EntityStore::change`; `EntityStore::update` says that it notes the change, and a test of the
+  store holds it. Left to the maintainer: that what was changed when could be the store's own
+  record (`StoreRecord`) rather than a field and a method of six kinds - nothing reads
+  `updated_at` but one test.
+- **2026-11-30** — Steps 3c and 2b committed. `updated_at` stays as it is, a field of the six kinds
+  that keep it, noted by the store as it writes, though nothing but tests reads it today; neither
+  moved into `StoreRecord` nor removed. Step 5 waits for 659, as planned.

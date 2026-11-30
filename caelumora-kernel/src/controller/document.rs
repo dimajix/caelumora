@@ -10,11 +10,10 @@ use caelumora_domain::security::{AclEntry, SecuredMut, Subject};
 use caelumora_domain::store::{Address, StoreResult, StoreResultExt, Stored, Updatable};
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
-use chrono::Utc;
 use std::fmt::{self, Debug};
 use std::sync::Arc;
 use tokio::sync::{Mutex, MutexGuard};
-use tracing::{info, warn};
+use tracing::info;
 
 /// The document a controller is the one writer of in this instance, as it stands (issue 358):
 /// every change of it is stored first - which is where the permission is checked (issue 11) -,
@@ -38,10 +37,7 @@ impl<T: Updatable + Debug> Debug for LiveDocument<T> {
     }
 }
 
-impl<T: Updatable + SecuredMut> LiveDocument<T>
-where
-    Address<T>: PartialEq,
-{
+impl<T: Updatable + SecuredMut> LiveDocument<T> {
     /// `document`, which lies at `address`, written to `store` and announced through
     /// `event_publisher`; whether a group its access lists name is gone is looked up in `groups`.
     pub(super) fn new(
@@ -142,40 +138,6 @@ where
     pub(super) fn announce(&self, event: GlobalEvent) {
         self.event_publisher.announce(event, &**self.current.load());
     }
-
-    /// Takes over a change made elsewhere - already stored there - once it
-    /// is announced: `event`, if it is an update of this document. An
-    /// update carries the resulting value, so taking over a change of this
-    /// controller's own again changes nothing.
-    pub(super) fn take_over(&self, event: &GlobalEvent) {
-        take_over(&self.current, &self.address, event);
-    }
-}
-
-/// Takes `event` over into `current`, the live copy of the document at
-/// `address`, if it is an update of it. One that does not fit is left out
-/// rather than taken over half: it was checked where it was made.
-pub(super) fn take_over<T: Updatable>(
-    current: &ArcSwap<T>,
-    address: &Address<T>,
-    event: &GlobalEvent,
-) where
-    Address<T>: PartialEq,
-{
-    let Some(update) = event
-        .about::<T>()
-        .filter(|(at, _)| at == address)
-        .and_then(|(_, change)| change.update::<T::Update>())
-    else {
-        return;
-    };
-    let mut document = (**current.load()).clone();
-    match document.apply(&update) {
-        Ok(()) => current.store(Arc::new(document)),
-        Err(e) => {
-            warn!(kind = %T::KIND, id = %document.id(), error = %e, "A change made elsewhere does not fit the document")
-        }
-    }
 }
 
 /// Notes in the log that `document` was changed on behalf of `ctx`, as every
@@ -197,10 +159,7 @@ pub(super) struct Writing<'a, T: Updatable> {
     _lock: MutexGuard<'a, ()>,
 }
 
-impl<T: Updatable + SecuredMut> Writing<'_, T>
-where
-    Address<T>: PartialEq,
-{
+impl<T: Updatable + SecuredMut> Writing<'_, T> {
     /// A copy of the document as it stands, to change.
     pub(super) fn current(&self) -> T {
         (**self.document.current.load()).clone()
@@ -222,7 +181,7 @@ where
 
     /// Changes the document as `change` says, on behalf of `ctx`: applied to a copy of the document
     /// as it stands, its access lists without the entries naming a group that is gone
-    /// (`prune_gone_groups`, issue 347), stored as changed now (`Updatable::touch`) - which is
+    /// (`prune_gone_groups`, issue 347), stored, which notes when it was changed - which is
     /// where the permission is checked - and taken over live; not yet announced. Changed elsewhere
     /// meanwhile (`StoreError::Outdated`, issue 492), the document is read again as stored - which
     /// the change then begins from, as `reached` begins it - and `change` applied once more, to
@@ -241,7 +200,6 @@ where
             let mut document = self.current();
             let answer = change(&mut document)?;
             prune_gone_groups(self.document.groups.as_ref(), document.access_lists_mut()).await;
-            document.touch(Utc::now());
             if self.document.store.update(ctx, &mut document).await.written()?.is_none() {
                 self.document.reload().await?;
                 self.had = self.document.classification();

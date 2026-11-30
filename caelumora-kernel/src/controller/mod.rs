@@ -4,26 +4,22 @@
 //! bus. The documents themselves are the domain's; keeping them live, writing them and announcing
 //! is the kernel's.
 //!
-//! Every controller holds its document as a `LiveDocument` (issue 358),
-//! which keeps it live, holds a lock while it is changed, stores it - with
-//! when it was changed (`Updatable::touch`) -, announces it, and notes each
-//! change in the log. The controllers the `ControllerManager` keeps take over
-//! changes made elsewhere (`process_global_event`); a session's and a
-//! channel's are the one writer of their document where the session runs, and
-//! take over none (issue 590). What a controller does besides, it does between the steps of a
-//! `Writing`.
-//! The user's writes the user's profile; the user record itself belongs to
-//! the system and is not changed through it.
+//! Every controller holds its document as a `LiveDocument` (issue 358), which keeps it live, holds
+//! a lock while it is changed, stores it - the store noting when it was changed -,
+//! announces it, and notes each change in the log. The controllers the `ControllerManager` keeps
+//! read their document anew on every change made elsewhere (`SharedController`); a session's and a
+//! channel's are the one writer of their document where the session runs, and follow none (issue
+//! 590). What a controller does besides, it does between the steps of a `Writing`. The user's
+//! writes the user's profile; the user record itself belongs to the system and is not changed
+//! through it.
 //!
-//! A session and its channels run in one instance, and so do their
-//! controllers. Agents and users do not belong to a session: one of them
-//! takes part in several, perhaps in several instances. Nor do workspaces:
-//! one may be attached to several sessions, and is used directly too
-//! (issue 344), nor projects, which several sessions lie in (issue 467). The
-//! `ControllerManager` keeps one controller per agent, per user, per
-//! workspace and per project of its instance, shared by all that use it, and
-//! takes the changes announced about them into those controllers (issue
-//! 121).
+//! A session and its channels run in one instance, and so do their controllers. Agents and users
+//! do not belong to a session: one of them takes part in several, perhaps in several instances. Nor
+//! do workspaces: one may be attached to several sessions, and is used directly too (issue 344),
+//! nor projects, which several sessions lie in (issue 467). The `ControllerManager` keeps one
+//! controller per agent, per user, per workspace and per project of its instance, shared by all
+//! that use it (`LiveRegistry`), and takes the changes announced about them into those controllers
+//! (issue 121).
 //!
 //! A personality is kept the same way, though it has no controller, since it has no writer:
 //! personalities are changed in the store, and its `LivePersonality` holds the one copy what runs
@@ -32,9 +28,11 @@
 mod agent;
 mod channel;
 mod document;
+mod follower;
 mod manager;
 mod personality;
 mod project;
+mod registry;
 mod session;
 mod user;
 mod workspace;

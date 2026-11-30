@@ -265,6 +265,10 @@ impl Stored for Group {
         &mut self.record
     }
 
+    fn touch(&mut self, at: DateTime<Utc>) {
+        self.updated_at = at;
+    }
+
     /// The participants of a session or channel lie in its scope, with its
     /// id, and hold users and agents; the members of a project lie in its
     /// scope, with its id, and hold users alone; a team belongs to a user,

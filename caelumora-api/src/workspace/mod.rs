@@ -67,7 +67,19 @@ pub enum WorkspaceError {
     #[error(transparent)]
     Storage(#[from] StorageError),
     #[error(transparent)]
-    Store(#[from] StoreError),
+    Store(StoreError),
+}
+
+/// What the store reports, as the workspace's error: that it is not there - or not the caller's to
+/// see - is its `NotFound`, what was asked for and not found (issue 323); any other error stays
+/// the store's.
+impl From<StoreError> for WorkspaceError {
+    fn from(error: StoreError) -> Self {
+        match error.not_found::<Workspace>() {
+            Some(id) => Self::NotFound(id),
+            None => Self::Store(error),
+        }
+    }
 }
 
 pub type WorkspaceResult<T> = Result<T, WorkspaceError>;

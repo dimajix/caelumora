@@ -14,7 +14,7 @@
 //! `ChannelLoop::follow_agent`), a channel that starts leaves it out, and
 //! the views show it as a former participant, removed as its mark says.
 
-use super::{store_error, AgentError, AgentResult, AgentSpec};
+use super::{AgentError, AgentResult, AgentSpec};
 use crate::behind::KeptBehind;
 use crate::event::EventBus;
 use crate::lifecycle::Lifecycle;
@@ -187,14 +187,14 @@ impl AgentManager {
     /// if they may but not restore it, `StoreError::NameTaken` if another
     /// agent took its name in its scope meanwhile (issue 250).
     pub async fn restore(&self, context: &SecurityContext, id: AgentId) -> AgentResult<Agent> {
-        let agent = self.holders.restore(self, context, id).await.map_err(store_error(id))?;
+        let agent = self.holders.restore(self, context, id).await?;
         info!(agent = %id, by = %context.caller_id, "Agent restored");
         Ok(agent)
     }
 
     /// Removes the deleted agent `id` for good on behalf of `context` (issue 164), its states in
-    /// every channel and what the plugins keep behind it (`KeptBehind`, issue 518)
-    /// first, in the order of every purge of what has something behind it (`purge_behind`). Only
+    /// every channel and what the plugins keep behind it (`KeptBehind`, issue 518) first, in the
+    /// order of every purge of what has something behind it (`EntityStore::purge_behind`). Only
     /// what was deleted is purged; the store asks `Purge`. What cannot be removed leaves the agent
     /// deleted, its purge begun, so that the next purge tries again. Announces nothing, as no purge
     /// does. What it said stays in the channels' histories, by an agent that no longer exists; the

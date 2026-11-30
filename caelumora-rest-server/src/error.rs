@@ -191,31 +191,22 @@ impl From<ClassificationError> for ApiError {
 }
 
 impl From<StoreError> for ApiError {
-    /// A store's error as an operation passed it on: not found is what the
-    /// request named, unlike one met on the way (`From<anyhow::Error>`).
+    /// A store's error wherever it is met - passed on by an operation, carried by its error, or
+    /// bare in `anyhow` (`From<anyhow::Error>`): not found names what is missing, by its kind; a
+    /// store that failed is a server error.
     fn from(error: StoreError) -> Self {
         let detail = error.to_string();
         match error {
             StoreError::NotFound { entity, .. } => {
                 Self::not_found(format!("{entity}_not_found"), detail)
             }
-            error => Self::of_store(error),
-        }
-    }
-}
-
-impl ApiError {
-    /// A store's error other than not found, wherever it was met.
-    fn of_store(error: StoreError) -> Self {
-        let detail = error.to_string();
-        match error {
             StoreError::PermissionDenied(refused) => refused.into(),
             StoreError::NameTaken { .. } => Self::conflict("name_taken", detail),
             StoreError::Conflict(_) => Self::conflict("already_exists", detail),
             StoreError::Outdated { .. } => Self::conflict("changed_meanwhile", detail),
             StoreError::Validation(_) => Self::bad_request("validation_failed", detail),
             StoreError::Invalid(e) => e.into(),
-            StoreError::NotFound { .. } | StoreError::Backend(_) => {
+            StoreError::Backend(_) => {
                 Self::internal("internal_error", "the request", &error.into())
             }
         }
@@ -275,9 +266,7 @@ impl From<WorkspaceError> for ApiError {
     fn from(error: WorkspaceError) -> Self {
         let detail = error.to_string();
         match error {
-            WorkspaceError::NotFound(_)
-            | WorkspaceError::NotUsableInChannel
-            | WorkspaceError::Store(StoreError::NotFound { .. }) => {
+            WorkspaceError::NotFound(_) | WorkspaceError::NotUsableInChannel => {
                 Self::not_found("workspace_not_found", detail)
             }
             WorkspaceError::UnknownStorage(_) => Self::bad_request("unknown_storage", detail),
@@ -296,7 +285,7 @@ impl From<WorkspaceError> for ApiError {
             WorkspaceError::Storage(e) => e.into(),
             // A scope it does not lie in, an access list that names whom it
             // may not (issue 286): the client's request.
-            WorkspaceError::Store(e) => Self::of_store(e),
+            WorkspaceError::Store(e) => e.into(),
             // A caller that is no user: not the client's request.
             WorkspaceError::OwnerNotAUser => {
                 Self::internal("internal_error", "the request", &error.into())
@@ -391,16 +380,14 @@ impl From<GroupError> for ApiError {
     fn from(error: GroupError) -> Self {
         let detail = error.to_string();
         match error {
-            GroupError::NotFound(_) | GroupError::Store(StoreError::NotFound { .. }) => {
-                Self::not_found("group_not_found", detail)
-            }
+            GroupError::NotFound(_) => Self::not_found("group_not_found", detail),
             GroupError::NotATeam(_) => Self::conflict("not_a_team", detail),
             GroupError::UnknownMember(_) => Self::bad_request("unknown_member", detail),
             GroupError::Invalid(e) => e.into(),
             GroupError::Store(StoreError::Validation(_)) => {
                 Self::bad_request("invalid_scope", detail)
             }
-            GroupError::Store(e) => Self::of_store(e),
+            GroupError::Store(e) => e.into(),
             // A caller that is no user: not the client's request.
             GroupError::OwnerNotAUser => {
                 Self::internal("internal_error", "the request", &error.into())
@@ -415,14 +402,12 @@ impl From<ProjectError> for ApiError {
     fn from(error: ProjectError) -> Self {
         let detail = error.to_string();
         match error {
-            ProjectError::NotFound(_) | ProjectError::Store(StoreError::NotFound { .. }) => {
-                Self::not_found("project_not_found", detail)
-            }
+            ProjectError::NotFound(_) => Self::not_found("project_not_found", detail),
             ProjectError::InvalidScope => Self::bad_request("invalid_scope", detail),
             ProjectError::UnknownMember(_) => Self::bad_request("unknown_member", detail),
             ProjectError::ScopeNotEmpty(e) => e.into(),
             ProjectError::Invalid(e) => e.into(),
-            ProjectError::Store(e) => Self::of_store(e),
+            ProjectError::Store(e) => e.into(),
             ProjectError::Session(e) => e.into(),
             ProjectError::Procedure(e) => e.into(),
             // A caller that is no user: not the client's request.
@@ -509,8 +494,7 @@ impl From<SessionError> for ApiError {
             SessionError::ProjectDeleted(_) => Self::conflict("project_deleted", detail),
             SessionError::ScopeNotEmpty(e) => e.into(),
             SessionError::Procedure(e) => e.into(),
-            // As in a chain, as what it reported met on the way.
-            SessionError::Store(e) => Error::new(e).into(),
+            SessionError::Store(e) => e.into(),
             SessionError::Failed(e) => e.into(),
             SessionError::RunsElsewhere(_) => Self::conflict("session_runs_elsewhere", detail),
             SessionError::AlreadyParticipant { .. } => {
@@ -608,9 +592,9 @@ impl From<Error> for ApiError {
     /// What an operation that answers `anyhow` failed with: an invalid value wherever in the chain
     /// it is; otherwise the outermost error of a type the kernel knows, as it answers itself;
     /// otherwise a name taken or a refusal wherever in the chain they are - also in an error of a
-    /// type unknown here, such as a plugin's. A `StoreError::NotFound` met on the way - a
-    /// personality missing while a session is loaded - is no answer to what the request named, and
-    /// so a server error; whatever else is not known is one too.
+    /// type unknown here, such as a plugin's. A store's error passed on bare is one the kernel
+    /// knows and answers as the store's does - a `NotFound` naming what is missing -; whatever else
+    /// is not known is a server error.
     fn from(error: Error) -> Self {
         if let Some(e) = error.chain().find_map(|e| e.downcast_ref::<ValueError>()) {
             return Self::invalid_value(e);
@@ -637,7 +621,8 @@ impl From<Error> for ApiError {
             ScopeNotEmpty,
             ChannelError,
             CommandError,
-            TemplateError
+            TemplateError,
+            StoreError
         );
         if error.chain().any(|e| matches!(e.downcast_ref(), Some(StoreError::NameTaken { .. }))) {
             return Self::conflict(
@@ -651,13 +636,7 @@ impl From<Error> for ApiError {
                 user_message(&error).unwrap_or_else(|| refused.to_string()),
             );
         }
-        match error.downcast::<StoreError>() {
-            Ok(e @ StoreError::NotFound { .. }) => {
-                Self::internal("internal_error", "the request", &e.into())
-            }
-            Ok(e) => Self::of_store(e),
-            Err(error) => Self::internal("internal_error", "the request", &error),
-        }
+        Self::internal("internal_error", "the request", &error)
     }
 }
 
@@ -934,8 +913,8 @@ mod tests {
             Error::new(StoreError::NotFound { entity: "personality", id: "p1".to_string() });
         assert_eq!(
             answer(personality),
-            (500, "internal_error".to_string()),
-            "met on the way, no answer to what was asked"
+            (404, "personality_not_found".to_string()),
+            "passed on bare, named by what is missing as well"
         );
         assert_eq!(answer(anyhow::anyhow!("broken")), (500, "internal_error".to_string()));
     }
@@ -1056,8 +1035,8 @@ mod tests {
                 entity: "personality",
                 id: "p1".to_string()
             })),
-            (500, "internal_error".to_string()),
-            "what a store reported met on the way, as it answers in a chain"
+            (404, "personality_not_found".to_string()),
+            "what the session's error says is not there, named by its kind"
         );
         assert_eq!(
             answer(SessionError::Store(StoreError::NameTaken { entity: "agent" })),
@@ -1094,6 +1073,13 @@ mod tests {
             (404, "project_not_found".to_string())
         );
         assert_eq!(answer(ProjectError::InvalidScope), (400, "invalid_scope".to_string()));
+        let gone = || StoreError::NotFound { entity: "session", id: "s1".to_string() };
+        assert_eq!(
+            answer(ProjectError::Store(gone())),
+            (404, "session_not_found".to_string()),
+            "what is missing of another kind, named by it"
+        );
+        assert_eq!(answer(GroupError::Store(gone())), (404, "session_not_found".to_string()));
         assert_eq!(
             answer(ProjectError::Store(StoreError::Validation("own".to_string()))),
             (400, "validation_failed".to_string()),
@@ -1288,6 +1274,14 @@ mod tests {
             answer(WorkspaceError::Store(StoreError::NameTaken { entity: "workspace" })),
             (409, "name_taken".to_string()),
             "a store error inside, though transparent"
+        );
+        assert_eq!(
+            answer(WorkspaceError::Store(StoreError::NotFound {
+                entity: "session",
+                id: SessionId::new().to_string()
+            })),
+            (404, "session_not_found".to_string()),
+            "what is missing of another kind, named by it"
         );
         let shared = Name::new("shared").unwrap();
         assert_eq!(

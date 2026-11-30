@@ -2,6 +2,8 @@
 //! session, or shared in this instance for agents, personalities, users, workspaces and projects
 //! (issues 121, 406, 467) -, and whether an agent exists, which its controller cannot tell.
 
+use super::follower::{self, Follows};
+use super::registry::LiveRegistry;
 use super::{
     AgentController, ChannelController, LivePersonality, ProjectController, SessionController,
     UserController, WorkspaceController,
@@ -10,29 +12,18 @@ use crate::backend::NamedBackends;
 use crate::event::EventBus;
 use crate::workspace::storage::WorkspaceStorage;
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::agent::{Agent, AgentId, PersonalityId};
+use caelumora_domain::agent::{AgentId, PersonalityId};
 use caelumora_domain::channel::{Channel, ChannelId};
-use caelumora_domain::event::{EntityChange, GlobalEvent};
-use caelumora_domain::project::{Project, ProjectId};
+use caelumora_domain::project::ProjectId;
 use caelumora_domain::security::{Secured, SecurityAttributes};
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::{StoreResult, StoreResultExt};
-use caelumora_domain::user::{User, UserId, UserProfile};
-use caelumora_domain::workspace::{Workspace, WorkspaceId};
+use caelumora_domain::user::UserId;
+use caelumora_domain::workspace::WorkspaceId;
 use caelumora_security::{Policies, SecurityContext};
 use caelumora_store::history::HistoryStore;
 use caelumora_store::{EntityStores, StateStore};
-use std::collections::HashMap;
-use std::hash::Hash;
-use std::sync::{Arc, OnceLock, Weak};
-use tokio::sync::broadcast::error::RecvError;
-use tokio::sync::Mutex;
-use tracing::warn;
-
-/// The controllers of one kind that are alive in this instance, by id.
-/// Weak: whoever uses a controller - the actors - keeps it alive, and one
-/// nobody uses is loaded again the next time.
-type Registry<K, C> = Arc<Mutex<HashMap<K, Weak<C>>>>;
+use std::sync::{Arc, OnceLock};
 
 /// Where the kernel gets its controllers, in two ways that differ on purpose - and, beside them,
 /// whether an agent exists (`agent_exists`), which the shared controllers cannot tell:
@@ -63,11 +54,11 @@ pub struct ControllerManager {
     /// user read of each channel (issue 404).
     states: Arc<dyn StateStore>,
     histories: Arc<dyn HistoryStore>,
-    agents: Registry<AgentId, AgentController>,
-    personalities: Registry<PersonalityId, LivePersonality>,
-    users: Registry<UserId, UserController>,
-    workspaces: Registry<WorkspaceId, WorkspaceController>,
-    projects: Registry<ProjectId, ProjectController>,
+    agents: Arc<LiveRegistry<AgentId, AgentController>>,
+    personalities: LiveRegistry<PersonalityId, LivePersonality>,
+    users: Arc<LiveRegistry<UserId, UserController>>,
+    workspaces: Arc<LiveRegistry<WorkspaceId, WorkspaceController>>,
+    projects: Arc<LiveRegistry<ProjectId, ProjectController>>,
     /// The task that takes announced changes into the live agent, user,
     /// workspace and project controllers, started with the first of them.
     follower: OnceLock<()>,
@@ -133,25 +124,19 @@ impl ControllerManager {
     /// else the store reports.
     pub async fn agent_controller(&self, id: AgentId) -> StoreResult<Arc<AgentController>> {
         self.start_follower();
-        let mut agents = self.agents.lock().await;
-        if let Some(controller) = agents.get(&id).and_then(Weak::upgrade) {
-            return Ok(controller);
-        }
-        let agent = self.stores.agents.get(&SecurityContext::system(), id).await?;
-        // Its owner's roles are what it acts with (issue 304): an owner who
-        // is gone leaves it none.
-        let owner = match agent.owner() {
-            Some(owner) => self.user_controller(owner).await.optional()?,
-            None => None,
-        };
-        let controller = Arc::new(AgentController::new(
-            agent,
-            owner,
-            Arc::<EventBus>::clone(&self.event_bus),
-            &self.stores,
-        ));
-        remember(&mut agents, id, &controller);
-        Ok(controller)
+        self.agents
+            .get_or_load(id, || async {
+                let agent = self.stores.agents.get(&SecurityContext::system(), id).await?;
+                // Its owner's roles are what it acts with (issue 304): an owner who
+                // is gone leaves it none.
+                let owner = match agent.owner() {
+                    Some(owner) => self.user_controller(owner).await.optional()?,
+                    None => None,
+                };
+                let event_bus = Arc::<EventBus>::clone(&self.event_bus);
+                Ok(AgentController::new(agent, owner, event_bus, &self.stores))
+            })
+            .await
     }
 
     /// Personality `id` as this instance holds it live, kept like `agent_controller`'s controllers:
@@ -164,15 +149,11 @@ impl ControllerManager {
     /// `StoreError::NotFound` if the personality no longer exists - the copy that lives, if one
     /// does, then keeps it as it was for the agents that run -, or whatever else the store reports.
     pub async fn live_personality(&self, id: PersonalityId) -> StoreResult<Arc<LivePersonality>> {
-        let mut personalities = self.personalities.lock().await;
-        let personality = self.stores.personalities.get(&SecurityContext::system(), id).await?;
-        if let Some(live) = personalities.get(&id).and_then(Weak::upgrade) {
-            live.take_over(personality);
-            return Ok(live);
-        }
-        let live = Arc::new(LivePersonality::new(personality));
-        remember(&mut personalities, id, &live);
-        Ok(live)
+        let system = SecurityContext::system();
+        let read = self.stores.personalities.get(&system, id);
+        self.personalities
+            .read_anew(id, read, LivePersonality::new, LivePersonality::take_over)
+            .await
     }
 
     /// The controller of user `id` in this instance, like
@@ -183,26 +164,24 @@ impl ControllerManager {
     /// else the store reports.
     pub async fn user_controller(&self, id: UserId) -> StoreResult<Arc<UserController>> {
         self.start_follower();
-        let mut users = self.users.lock().await;
-        if let Some(controller) = users.get(&id).and_then(Weak::upgrade) {
-            return Ok(controller);
-        }
-        let (user, profile) = UserController::load_stored(
-            self.stores.users.as_ref(),
-            self.stores.user_profiles.as_ref(),
-            id,
-        )
-        .await?;
-        let controller = Arc::new(UserController::new(
-            user,
-            profile,
-            Arc::<EventBus>::clone(&self.event_bus),
-            &self.stores,
-            Arc::clone(&self.states),
-            Arc::clone(&self.histories),
-        ));
-        remember(&mut users, id, &controller);
-        Ok(controller)
+        self.users
+            .get_or_load(id, || async {
+                let (user, profile) = UserController::load_stored(
+                    self.stores.users.as_ref(),
+                    self.stores.user_profiles.as_ref(),
+                    id,
+                )
+                .await?;
+                Ok(UserController::new(
+                    user,
+                    profile,
+                    Arc::<EventBus>::clone(&self.event_bus),
+                    &self.stores,
+                    Arc::clone(&self.states),
+                    Arc::clone(&self.histories),
+                ))
+            })
+            .await
     }
 
     /// The controller of workspace `id` in this instance, like `agent_controller`: with its
@@ -217,21 +196,19 @@ impl ControllerManager {
         id: WorkspaceId,
     ) -> StoreResult<Arc<WorkspaceController>> {
         self.start_follower();
-        let mut workspaces = self.workspaces.lock().await;
-        if let Some(controller) = workspaces.get(&id).and_then(Weak::upgrade) {
-            return Ok(controller);
-        }
-        let workspace = self.stores.workspaces.get(&SecurityContext::system(), id).await?;
-        let storage = self.storages.get(&workspace.storage).cloned();
-        let controller = Arc::new(WorkspaceController::new(
-            workspace,
-            storage,
-            Arc::<EventBus>::clone(&self.event_bus),
-            &self.stores,
-            &self.policies,
-        ));
-        remember(&mut workspaces, id, &controller);
-        Ok(controller)
+        self.workspaces
+            .get_or_load(id, || async {
+                let workspace = self.stores.workspaces.get(&SecurityContext::system(), id).await?;
+                let storage = self.storages.get(&workspace.storage).cloned();
+                Ok(WorkspaceController::new(
+                    workspace,
+                    storage,
+                    Arc::<EventBus>::clone(&self.event_bus),
+                    &self.stores,
+                    &self.policies,
+                ))
+            })
+            .await
     }
 
     /// The controller of project `id` in this instance, like `workspace_controller`. Read as the
@@ -242,19 +219,17 @@ impl ControllerManager {
     /// else the store reports.
     pub async fn project_controller(&self, id: ProjectId) -> StoreResult<Arc<ProjectController>> {
         self.start_follower();
-        let mut projects = self.projects.lock().await;
-        if let Some(controller) = projects.get(&id).and_then(Weak::upgrade) {
-            return Ok(controller);
-        }
-        let project = self.stores.projects.get(&SecurityContext::system(), id).await?;
-        let controller = Arc::new(ProjectController::new(
-            project,
-            Arc::<EventBus>::clone(&self.event_bus),
-            &self.stores,
-            Arc::clone(self.policies.access_policy()),
-        ));
-        remember(&mut projects, id, &controller);
-        Ok(controller)
+        self.projects
+            .get_or_load(id, || async {
+                let project = self.stores.projects.get(&SecurityContext::system(), id).await?;
+                Ok(ProjectController::new(
+                    project,
+                    Arc::<EventBus>::clone(&self.event_bus),
+                    &self.stores,
+                    Arc::clone(self.policies.access_policy()),
+                ))
+            })
+            .await
     }
 
     /// The context in which what `owner` owns is built, in `channel` of
@@ -307,122 +282,24 @@ impl ControllerManager {
         Ok(self.agent_controller(id).await?.load().security_attributes.clone())
     }
 
-    /// Starts the task that takes the changes announced about agents,
-    /// users, workspaces and projects into their live controllers - once per instance, not once per
-    /// session that uses them, and the one place where changes made in
-    /// other instances will arrive. Started before the first controller is
-    /// loaded, so that nothing announced after loading is missed; an event
-    /// that arrives while a controller is being loaded waits for it, since
-    /// the registry is locked meanwhile. Events it fell behind on are made up
-    /// for by reading every live controller anew (issue 502).
+    /// Starts the task that has the live controllers of agents, users, workspaces and projects read
+    /// their documents anew on the changes announced about them (`follower::follow`) - once per
+    /// instance, not once per session that uses them, and the one place where changes made in other
+    /// instances will arrive. Started before the first controller is loaded, so that nothing
+    /// announced after loading is missed; an event that arrives while a controller is being loaded
+    /// waits for it, since the registry is locked meanwhile.
     fn start_follower(&self) {
         self.follower.get_or_init(|| {
-            let mut events = self.event_bus.subscribe_all().into_receiver();
-            let follower = Follower {
-                agents: Arc::clone(&self.agents),
-                users: Arc::clone(&self.users),
-                workspaces: Arc::clone(&self.workspaces),
-                projects: Arc::clone(&self.projects),
-            };
-            tokio::spawn(async move {
-                loop {
-                    match events.recv().await {
-                        Ok(event) => follower.take(&event).await,
-                        Err(RecvError::Lagged(lost)) => {
-                            warn!("The controllers lost {lost} events and are read again");
-                            follower.catch_up().await;
-                        }
-                        Err(RecvError::Closed) => return,
-                    }
-                }
-            });
+            let events = self.event_bus.subscribe_all().into_receiver();
+            let registries: Vec<Arc<dyn Follows>> = vec![
+                Arc::clone(&self.agents) as Arc<dyn Follows>,
+                Arc::clone(&self.users) as Arc<dyn Follows>,
+                Arc::clone(&self.workspaces) as Arc<dyn Follows>,
+                Arc::clone(&self.projects) as Arc<dyn Follows>,
+            ];
+            follower::follow(events, registries);
         });
     }
-}
-
-/// What follows the event bus for the live controllers this instance
-/// shares: the registries of the kinds whose changes are announced.
-struct Follower {
-    agents: Registry<AgentId, AgentController>,
-    users: Registry<UserId, UserController>,
-    workspaces: Registry<WorkspaceId, WorkspaceController>,
-    projects: Registry<ProjectId, ProjectController>,
-}
-
-impl Follower {
-    /// Takes `event` into the live controller it is about, if one lives.
-    async fn take(&self, event: &GlobalEvent) {
-        if let Some((id, EntityChange::Updated(_))) = event.about::<Agent>() {
-            if let Some(controller) = live(&self.agents, &id).await {
-                controller.process_global_event(event);
-            }
-        } else if let Some((id, EntityChange::Updated(_))) =
-            event.about::<User>().or_else(|| event.about::<UserProfile>())
-        {
-            if let Some(controller) = live(&self.users, &id).await {
-                controller.process_global_event(event);
-            }
-        } else if let Some((id, EntityChange::Updated(_))) = event.about::<Workspace>() {
-            // Read again as stored, without holding the registry.
-            if let Some(controller) = live(&self.workspaces, &id).await {
-                if let Err(e) = controller.process_global_event(event).await {
-                    warn!(workspace = %id, "A change of the workspace made elsewhere could not be taken over: {e}");
-                }
-            }
-        } else if let Some((id, EntityChange::Updated(_))) = event.about::<Project>() {
-            // Read again as stored, as a workspace is.
-            if let Some(controller) = live(&self.projects, &id).await {
-                if let Err(e) = controller.process_global_event(event).await {
-                    warn!(project = %id, "A change of the project made elsewhere could not be taken over: {e}");
-                }
-            }
-        }
-    }
-
-    /// Reads every live controller anew as stored, for the changes whose
-    /// announcements were lost. One that cannot be read is logged and stays
-    /// as it was.
-    async fn catch_up(&self) {
-        for controller in all_live(&self.agents).await {
-            if let Err(e) = controller.reload().await {
-                warn!(agent = %controller.id(), "The agent could not be read again: {e}");
-            }
-        }
-        for controller in all_live(&self.users).await {
-            if let Err(e) = controller.reload().await {
-                warn!(user = %controller.id(), "The user could not be read again: {e}");
-            }
-        }
-        for controller in all_live(&self.workspaces).await {
-            if let Err(e) = controller.reload().await {
-                warn!(workspace = %controller.id(), "The workspace could not be read again: {e}");
-            }
-        }
-        for controller in all_live(&self.projects).await {
-            if let Err(e) = controller.reload().await {
-                warn!(project = %controller.id(), "The project could not be read again: {e}");
-            }
-        }
-    }
-}
-
-/// The controller under `id` in `registry`, if it lives; the registry is not
-/// held once it is found.
-async fn live<K: Eq + Hash, C>(registry: &Registry<K, C>, id: &K) -> Option<Arc<C>> {
-    registry.lock().await.get(id).and_then(Weak::upgrade)
-}
-
-/// Every controller in `registry` that lives; the registry is not held
-/// while they are used.
-async fn all_live<K, C>(registry: &Registry<K, C>) -> Vec<Arc<C>> {
-    registry.lock().await.values().filter_map(Weak::upgrade).collect()
-}
-
-/// Registers `controller` under `id`, dropping the entries of controllers
-/// nobody holds any more.
-fn remember<K: Eq + Hash, C>(registry: &mut HashMap<K, Weak<C>>, id: K, controller: &Arc<C>) {
-    registry.retain(|_, c| c.strong_count() > 0);
-    registry.insert(id, Arc::downgrade(controller));
 }
 
 #[cfg(test)]
@@ -434,17 +311,17 @@ mod tests {
     use caelumora_domain::agent::{Agent, AgentUpdateEvent, Personality, PersonalityId};
     use caelumora_domain::approval::ApproverId;
     use caelumora_domain::event::GlobalEvent;
-    use caelumora_domain::project::ProjectUpdateEvent;
+    use caelumora_domain::project::{Project, ProjectUpdateEvent};
     use caelumora_domain::removal::Removal;
     use caelumora_domain::role::RoleId;
     use caelumora_domain::scope::Scope;
     use caelumora_domain::security::{AclEntry, Grant, Subject};
     use caelumora_domain::store::StoreError;
     use caelumora_domain::user::testing::make_user;
-    use caelumora_domain::user::{User, UserUpdateEvent};
+    use caelumora_domain::user::{User, UserProfile, UserUpdateEvent};
     use caelumora_domain::value::language::Language;
     use caelumora_domain::value::name::{Name, ScopedName};
-    use caelumora_domain::workspace::WorkspaceUpdateEvent;
+    use caelumora_domain::workspace::{Workspace, WorkspaceUpdateEvent};
     use caelumora_security::Policies;
     use caelumora_store::testing::stored_agent;
     use caelumora_store::Persistence;
@@ -688,7 +565,26 @@ mod tests {
         let agents_controller = manager.agent_controller(agent.id).await.unwrap();
         let users_controller = manager.user_controller(user.id).await.unwrap();
 
-        // As another instance, or whoever changes users, would announce them.
+        // Stored and announced, as another instance, or whoever changes users, would - the
+        // profile first, alone, so that its own announcement is seen to reach the user's.
+        let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
+        let system = SecurityContext::system();
+        let mut profile = UserProfile::new(user.id, None);
+        profile.preferred_language = Language::optional(Some("de")).unwrap();
+        stores.user_profiles.create(&system, &mut profile).await.unwrap();
+        bus.publish(
+            GlobalEvent::updated::<UserProfile>(&user.id, &profile),
+            SecurityAttributes::systems(),
+        );
+        eventually(|| users_controller.profile().preferred_language == profile.preferred_language)
+            .await;
+
+        let mut renamed = Agent::clone(&agents_controller.load());
+        renamed.name.name = Name::new("from elsewhere").unwrap();
+        stores.agents.update(&system, &mut renamed).await.unwrap();
+        let mut renamed = User::clone(&users_controller.load());
+        renamed.username = Name::new("alice b.").unwrap();
+        stores.users.update(&system, &mut renamed).await.unwrap();
         bus.publish(
             GlobalEvent::updated::<Agent>(
                 &agent.id,
@@ -703,7 +599,6 @@ mod tests {
             ),
             SecurityAttributes::systems(),
         );
-
         eventually(|| {
             agents_controller.name() == "from elsewhere"
                 && users_controller.username() == "alice b."
@@ -719,8 +614,8 @@ mod tests {
 
         controller.update_name(&SecurityContext::system(), "first").await.unwrap();
         controller.update_name(&SecurityContext::system(), "second").await.unwrap();
-        // Both announcements come back through the follower; each carries
-        // the name it set, so the last one leaves the last name.
+        // Both announcements come back through the follower, which reads
+        // the agent anew as stored each time: the last name stays.
         time::sleep(Duration::from_millis(50)).await;
         assert_eq!(controller.name(), "second");
     }

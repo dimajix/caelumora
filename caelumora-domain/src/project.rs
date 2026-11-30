@@ -157,6 +157,10 @@ impl Stored for Project {
         &mut self.record
     }
 
+    fn touch(&mut self, at: DateTime<Utc>) {
+        self.updated_at = at;
+    }
+
     /// A project is a user's and lies in the global scope or its owner's -
     /// or, as a session's own, in that session's scope, named `OWN` and
     /// without members; never in a channel's, a group's - not yet a place
@@ -226,10 +230,6 @@ impl Updatable for Project {
             }
         }
         Ok(())
-    }
-
-    fn touch(&mut self, at: DateTime<Utc>) {
-        self.updated_at = at;
     }
 }
 

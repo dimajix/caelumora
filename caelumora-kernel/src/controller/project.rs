@@ -1,10 +1,12 @@
 //! `ProjectController`: the one writer of a live project in this instance (issue 467).
 
 use super::document::LiveDocument;
+use super::follower::SharedController;
 use crate::group::{keep_participants, require_nameable};
 use crate::lifecycle::Lifecycle;
-use crate::project::{store_error, ProjectError, ProjectResult};
+use crate::project::{ProjectError, ProjectResult};
 use arc_swap::Guard;
+use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::event::{EventPublisher, GlobalEvent};
 use caelumora_domain::group::Group;
@@ -106,7 +108,7 @@ impl ProjectController {
         members: Vec<UserId>,
     ) -> ProjectResult<()> {
         let mut writing = self.project.write().await;
-        let project = writing.reached(ctx).await.map_err(store_error(self.id()))?;
+        let project = writing.reached(ctx).await?;
         self.access_policy
             .require(
                 ctx,
@@ -131,7 +133,7 @@ impl ProjectController {
             .map(|member| Subject::Actor(ActorId::User(*member)))
             .collect();
         let event = ProjectUpdateEvent::MembersChanged(wanted);
-        let project = writing.apply(ctx, &event).await.map_err(store_error(self.id()))?;
+        let project = writing.apply(ctx, &event).await?;
         if let Err(e) = keep_participants(&self.groups, Group::of_project(&project)).await {
             error!(project = %project.id, "The group of the project's members does not follow them: {e}");
         }
@@ -158,12 +160,12 @@ impl ProjectController {
         acl: Vec<AclEntry>,
     ) -> ProjectResult<()> {
         let mut writing = self.project.write().await;
-        let project = writing.reached(ctx).await.map_err(store_error(self.id()))?;
+        let project = writing.reached(ctx).await?;
         require_nameable(self.groups.store(), ctx, &project.security_attributes.acl, &acl).await?;
         writing
             .change_access(ctx, &ProjectUpdateEvent::AccessChanged, |list| *list = acl.clone())
             .await
-            .map_err(store_error(self.id()))
+            .map_err(ProjectError::from)
     }
 
     /// Lets `subject` reach the project as far as `grant` reaches, on behalf of `ctx`: an entry
@@ -180,7 +182,7 @@ impl ProjectController {
         grant: Grant,
     ) -> ProjectResult<()> {
         let mut writing = self.project.write().await;
-        let project = writing.reached(ctx).await.map_err(store_error(self.id()))?;
+        let project = writing.reached(ctx).await?;
         let acl = &project.security_attributes.acl;
         if acl.iter().any(|entry| entry.subject == subject && entry.grant.covers(grant)) {
             return Ok(());
@@ -193,7 +195,7 @@ impl ProjectController {
                 list.push(entry);
             })
             .await
-            .map_err(store_error(self.id()))
+            .map_err(ProjectError::from)
     }
 
     /// Takes away the entry of `subject` from the project's access list, on behalf of `ctx`, if
@@ -203,7 +205,7 @@ impl ProjectController {
     /// As [`Self::update_access`].
     pub async fn unshare(&self, ctx: &SecurityContext, subject: Subject) -> ProjectResult<()> {
         let mut writing = self.project.write().await;
-        let project = writing.reached(ctx).await.map_err(store_error(self.id()))?;
+        let project = writing.reached(ctx).await?;
         if !project.security_attributes.acl.iter().any(|entry| entry.subject == subject) {
             return Ok(());
         }
@@ -212,7 +214,7 @@ impl ProjectController {
                 list.retain(|entry| entry.subject != subject)
             })
             .await
-            .map_err(store_error(self.id()))
+            .map_err(ProjectError::from)
     }
 
     /// Lifts a session's own project into `scope` - its owner's or the global one - under `name`,
@@ -235,38 +237,14 @@ impl ProjectController {
         scope: Scope,
     ) -> ProjectResult<()> {
         let mut writing = self.project.write().await;
-        let project = writing.reached(ctx).await.map_err(store_error(self.id()))?;
+        let project = writing.reached(ctx).await?;
         if !project.is_own() || !matches!(scope, Scope::GlobalScope | Scope::UserScope { .. }) {
             return Err(ProjectError::InvalidScope);
         }
         let event = ProjectUpdateEvent::Lifted { name: name.to_string(), scope };
-        let project = writing.apply(ctx, &event).await.map_err(store_error(self.id()))?;
+        let project = writing.apply(ctx, &event).await?;
         writing.announce_update(&event, &project);
         Ok(())
-    }
-
-    /// Takes over a change made elsewhere - already stored there - once it is announced: read again
-    /// as stored, in the kernel's name, since the announcement of a new access list does not carry
-    /// it.
-    ///
-    /// # Errors
-    /// Whatever the store reports; the live copy is then unchanged.
-    pub async fn process_global_event(&self, event: &GlobalEvent) -> StoreResult<()> {
-        if event.about::<Project>().is_some_and(|(id, change)| {
-            id == self.id() && change.update::<ProjectUpdateEvent>().is_some()
-        }) {
-            self.reload().await?;
-        }
-        Ok(())
-    }
-
-    /// Takes the project over as it is stored now (`LiveDocument::take_stored`): for a change made
-    /// elsewhere, announced or lost (issue 502).
-    ///
-    /// # Errors
-    /// Whatever the store reports; the live copy is then unchanged.
-    pub(super) async fn reload(&self) -> StoreResult<()> {
-        self.project.take_stored().await
     }
 
     /// Applies `event` to the project on behalf of `ctx`: reached as the views reach it, stored,
@@ -278,9 +256,22 @@ impl ProjectController {
     /// whatever the store reports.
     async fn update(&self, ctx: &SecurityContext, event: ProjectUpdateEvent) -> ProjectResult<()> {
         let mut writing = self.project.write().await;
-        writing.reached(ctx).await.map_err(store_error(self.id()))?;
-        let project = writing.apply(ctx, &event).await.map_err(store_error(self.id()))?;
+        writing.reached(ctx).await?;
+        let project = writing.apply(ctx, &event).await?;
         writing.announce_update(&event, &project);
         Ok(())
+    }
+}
+
+#[async_trait]
+impl SharedController for ProjectController {
+    type Document = Project;
+
+    fn id(&self) -> ProjectId {
+        ProjectController::id(self)
+    }
+
+    async fn reload(&self) -> StoreResult<()> {
+        self.project.take_stored().await
     }
 }

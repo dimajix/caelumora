@@ -3,7 +3,7 @@
 //! of sessions and their channels, by which the procedures of a session make, delete, restore and
 //! purge them (`procedure::session`, issue 593).
 
-use super::{store_error, SessionError, SessionLoop};
+use super::{SessionError, SessionLoop};
 use crate::behind::KeptBehind;
 use crate::channel::Ending;
 use crate::event::EventBus;
@@ -214,9 +214,10 @@ impl SessionManager {
                     .await?;
                 Ok(Found::Running(session_loop))
             }
-            None => Ok(Found::Stored(
-                self.session_lifecycle.store().get(context, id).await.map_err(store_error(id))?,
-            )),
+            None => {
+                let stored = self.session_lifecycle.store().get(context, id).await;
+                Ok(Found::Stored(stored.map_err(SessionError::from)?))
+            }
         }
     }
 

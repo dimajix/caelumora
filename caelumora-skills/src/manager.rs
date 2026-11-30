@@ -18,7 +18,7 @@ use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::event::GlobalEvent;
 use caelumora_domain::removal::Removal;
 use caelumora_domain::scope::Scope;
-use caelumora_domain::store::{StoreError, StoreResultExt};
+use caelumora_domain::store::StoreResultExt;
 use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::value::text::Description;
 use caelumora_kernel::event::EventBus;
@@ -27,19 +27,9 @@ use caelumora_kernel::scoped::{ScopeHolders, ScopeMember};
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityQuestions};
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
-use chrono::Utc;
 use std::fmt;
 use std::sync::Arc;
 use tracing::info;
-
-/// `error` of the store about skill `id`: not found is one case with not
-/// readable.
-fn store_error(id: SkillId) -> impl FnOnce(StoreError) -> SkillError {
-    move |error| match error {
-        StoreError::NotFound { .. } => SkillError::NotFound(id),
-        error => SkillError::Store(error),
-    }
-}
 
 pub struct SkillManager {
     /// The lifecycle of skills: each made, deleted and restored by it, announced as each is (issue
@@ -206,38 +196,31 @@ impl SkillManager {
                 .require_classifiable(classification, || SkillError::ClassificationRefused)?;
             self.require_flow(ctx, classification)?;
         }
-        let (skill, had) = loop {
-            let mut skill = self.skills.store().get(ctx, id).await.map_err(store_error(id))?;
-            // Announced to who reaches it as it was, too: who no longer does
-            // learns so (issue 312).
-            let had = skill.classification.clone();
-            match &event {
-                SkillUpdateEvent::NameChanged(name) => {
-                    skill.name = ScopedName::new(name, skill.name.scope.clone())?
+        let event = &event;
+        let (had, skill) = self
+            .skills
+            .store()
+            .change(ctx, id, |mut skill: Skill| async move {
+                // Announced to who reaches it as it was, too: who no longer does
+                // learns so (issue 312).
+                let had = skill.classification.clone();
+                match event {
+                    SkillUpdateEvent::NameChanged(name) => {
+                        skill.name = ScopedName::new(name, skill.name.scope.clone())?
+                    }
+                    SkillUpdateEvent::DescriptionChanged(description) => {
+                        skill.description = Description::new(description)?
+                    }
+                    SkillUpdateEvent::BodyChanged(body) => skill.body = SkillBody::new(body)?,
+                    SkillUpdateEvent::ClassificationChanged(classification) => {
+                        skill.classification = classification.clone();
+                    }
                 }
-                SkillUpdateEvent::DescriptionChanged(description) => {
-                    skill.description = Description::new(description)?
-                }
-                SkillUpdateEvent::BodyChanged(body) => skill.body = SkillBody::new(body)?,
-                SkillUpdateEvent::ClassificationChanged(classification) => {
-                    skill.classification = classification.clone();
-                }
-            }
-            skill.updated_at = Utc::now();
-            if self
-                .skills
-                .store()
-                .update(ctx, &mut skill)
-                .await
-                .written()
-                .map_err(store_error(id))?
-                .is_some()
-            {
-                break (skill, had);
-            }
-        };
+                Ok::<_, SkillError>((had, skill))
+            })
+            .await?;
         self.events.publish_classified(
-            GlobalEvent::updated::<Skill>(&id, &event),
+            GlobalEvent::updated::<Skill>(&id, event),
             skill.security_attributes.clone(),
             &[had, skill.classification.clone()],
         );
@@ -269,7 +252,7 @@ impl SkillManager {
     /// purge is begun (issue 492), or if what holds its scope is gone, or
     /// whatever else the store reports - `NameTaken` among it.
     pub async fn restore(&self, ctx: &SecurityContext, id: SkillId) -> SkillResult<Skill> {
-        let skill = self.holders.restore(self, ctx, id).await.map_err(store_error(id))?;
+        let skill = self.holders.restore(self, ctx, id).await?;
         info!(skill = %id, by = %ctx.caller_id, "Skill restored");
         Ok(skill)
     }

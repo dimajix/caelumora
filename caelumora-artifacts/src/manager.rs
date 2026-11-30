@@ -45,6 +45,7 @@ use caelumora_store::EntityStore;
 use chrono::Utc;
 use serde::Deserialize;
 use std::fmt;
+use std::future::Future;
 use std::slice;
 use std::sync::Arc;
 use tracing::{info, warn};
@@ -87,14 +88,6 @@ fn versions_key(project: ProjectId, artifact: ArtifactId) -> String {
 fn versions_key_of(artifact: &Artifact) -> ArtifactResult<String> {
     let project = artifact.project().ok_or(ArtifactError::InvalidScope)?;
     Ok(versions_key(project, artifact.id))
-}
-
-/// `NotFound` for artifact `id` where the store found nothing.
-fn store_error(id: ArtifactId) -> impl FnOnce(StoreError) -> ArtifactError {
-    move |e| match e {
-        StoreError::NotFound { .. } => ArtifactError::NotFound(id),
-        e => ArtifactError::Store(e),
-    }
 }
 
 pub struct ArtifactManager {
@@ -292,7 +285,7 @@ impl ArtifactManager {
         version.grant_reading(participants);
         let made = existing.is_none();
         let stored = match existing {
-            Some(artifact) => self.add_version(artifact, version, participants).await,
+            Some(artifact) => self.add_version(artifact.id, version, participants).await,
             None => {
                 let mut artifact = Artifact::new(
                     id,
@@ -340,41 +333,58 @@ impl ArtifactManager {
         Ok((artifact, number))
     }
 
-    /// Adds `version` to `artifact`, read by `participants`, in the kernel's name: whoever may add
-    /// a version need not own the artifact (`WriteArtifact`, asked before), and lets the channel
-    /// they publish it in read it. Written meanwhile elsewhere, the artifact is read again and the
-    /// version added once more, numbered after what was published meanwhile (issue 492). Answers
-    /// the artifact as written, and the version's number.
+    /// Adds `version` to artifact `id`, read by `participants`, in the kernel's name: whoever may
+    /// add a version need not own the artifact (`WriteArtifact`, asked before), and lets the
+    /// channel they publish it in read it. Read as stored and changed by the store
+    /// (`EntityStore::change`), so that a version published meanwhile comes before it. Answers the
+    /// artifact as written, and the version's number.
     ///
     /// # Errors
     /// Whatever the store reports.
     async fn add_version(
         &self,
-        mut artifact: Artifact,
+        id: ArtifactId,
         version: ArtifactVersion,
         participants: Subject,
     ) -> StoreResult<(Artifact, u32)> {
-        let system = SecurityContext::system();
-        loop {
-            let number = artifact.add_version(version.clone());
-            artifact.grant_reading(participants);
-            if self.update(&system, &mut artifact).await.written()?.is_some() {
-                return Ok((artifact, number));
-            }
-            artifact = self.artifacts.store().get(&system, artifact.id).await?;
-        }
+        let version = &version;
+        let (number, artifact) = self
+            .change(&SecurityContext::system(), id, |mut artifact: Artifact| async move {
+                let number = artifact.add_version(version.clone());
+                artifact.grant_reading(participants);
+                Ok::<_, StoreError>((number, artifact))
+            })
+            .await?;
+        Ok((artifact, number))
     }
 
-    /// Stores the changed `artifact` on behalf of `ctx`, which is where the
-    /// permission is asked - its access list and its versions' without the
-    /// entries naming a group that is gone (issue 347).
+    /// Changes artifact `id` on behalf of `ctx` as `change` says, read and written by the store
+    /// (`EntityStore::change`), which is where the permission is asked - its access list and its
+    /// versions' without the entries naming a group that is gone (issue 347), whatever changed.
     ///
     /// # Errors
-    /// Whatever the store reports, `StoreError::Outdated` among it: the
-    /// caller reads the artifact again and changes it once more.
-    async fn update(&self, ctx: &SecurityContext, artifact: &mut Artifact) -> StoreResult<()> {
-        prune_gone_groups(self.groups.as_ref(), artifact.access_lists_mut()).await;
-        self.artifacts.store().update(ctx, artifact).await
+    /// What reading, `change` or writing fails with; nothing is written then.
+    async fn change<R, E, F>(
+        &self,
+        ctx: &SecurityContext,
+        id: ArtifactId,
+        mut change: impl FnMut(Artifact) -> F + Send,
+    ) -> Result<(R, Artifact), E>
+    where
+        R: Send,
+        E: From<StoreError> + Send,
+        F: Future<Output = Result<(R, Artifact), E>> + Send,
+    {
+        let groups = self.groups.as_ref();
+        let pruned = |artifact| {
+            let changing = change(artifact);
+            async move {
+                let (answer, mut artifact) = changing.await?;
+                prune_gone_groups(groups, artifact.access_lists_mut()).await;
+                Ok((answer, artifact))
+            }
+        };
+        self.artifacts.store().change(ctx, id, pruned).await
     }
 
     /// Removes what was kept as `content` of artifact `artifact` of `project` for a publication
@@ -448,35 +458,27 @@ impl ArtifactManager {
         acl: Vec<AclEntry>,
         versions: bool,
     ) -> ArtifactResult<Artifact> {
-        let artifact = loop {
-            let mut artifact =
-                self.artifacts.store().get(ctx, id).await.map_err(store_error(id))?;
-            require_nameable(self.groups.as_ref(), ctx, &artifact.security_attributes.acl, &acl)
-                .await?;
-            if versions {
-                let named: Vec<Subject> = acl
-                    .iter()
-                    .map(|entry| entry.subject)
-                    .filter(|subject| {
-                        !artifact
-                            .security_attributes
-                            .acl
-                            .iter()
-                            .any(|entry| entry.subject == *subject)
-                    })
-                    .collect();
-                for version in &mut artifact.versions {
-                    for subject in &named {
-                        version.grant_reading(*subject);
+        let acl = &acl;
+        let ((), artifact) = self
+            .change(ctx, id, |mut artifact: Artifact| async move {
+                let had = &artifact.security_attributes.acl;
+                require_nameable(self.groups.as_ref(), ctx, had, acl).await?;
+                if versions {
+                    let named: Vec<Subject> = acl
+                        .iter()
+                        .map(|entry| entry.subject)
+                        .filter(|subject| !had.iter().any(|entry| entry.subject == *subject))
+                        .collect();
+                    for version in &mut artifact.versions {
+                        for subject in &named {
+                            version.grant_reading(*subject);
+                        }
                     }
                 }
-            }
-            artifact.security_attributes.acl = acl.clone();
-            artifact.updated_at = Utc::now();
-            if self.update(ctx, &mut artifact).await.written()?.is_some() {
-                break artifact;
-            }
-        };
+                artifact.security_attributes.acl = acl.clone();
+                Ok::<_, ArtifactError>(((), artifact))
+            })
+            .await?;
         self.events.announce(
             GlobalEvent::updated::<Artifact>(&id, &ArtifactUpdateEvent::AccessChanged),
             &artifact,
@@ -497,16 +499,13 @@ impl ArtifactManager {
         id: ArtifactId,
         description: Option<&str>,
     ) -> ArtifactResult<Artifact> {
-        let description = Description::optional(description)?;
-        let artifact = loop {
-            let mut artifact =
-                self.artifacts.store().get(ctx, id).await.map_err(store_error(id))?;
-            artifact.description = description.clone();
-            artifact.updated_at = Utc::now();
-            if self.update(ctx, &mut artifact).await.written()?.is_some() {
-                break artifact;
-            }
-        };
+        let description = &Description::optional(description)?;
+        let ((), artifact) = self
+            .change(ctx, id, |mut artifact: Artifact| async move {
+                artifact.description = description.clone();
+                Ok::<_, ArtifactError>(((), artifact))
+            })
+            .await?;
         self.events.announce(
             GlobalEvent::updated::<Artifact>(
                 &id,
@@ -544,15 +543,16 @@ impl ArtifactManager {
     /// purge is begun (issue 492), or if its project is gone, or whatever
     /// else the store reports - `NameTaken` among it.
     pub async fn restore(&self, ctx: &SecurityContext, id: ArtifactId) -> ArtifactResult<Artifact> {
-        let artifact = self.holders.restore(self, ctx, id).await.map_err(store_error(id))?;
+        let artifact = self.holders.restore(self, ctx, id).await?;
         info!(artifact = %id, by = %ctx.caller_id, "Artifact restored");
         Ok(artifact)
     }
 
     /// Removes the deleted artifact `id` for good, its content first, in the order of every purge
-    /// of what has something behind it (`purge_behind`); `Purge` is asked before anything is
-    /// removed. Content that cannot be removed leaves the artifact deleted, its purge begun, so
-    /// that the next purge tries again. `false` if there was nothing deleted the caller could see.
+    /// of what has something behind it (`EntityStore::purge_behind`); `Purge` is asked before
+    /// anything is removed. Content that cannot be removed leaves the artifact deleted, its purge
+    /// begun, so that the next purge tries again. `false` if there was nothing deleted the caller
+    /// could see.
     ///
     /// # Errors
     /// `PermissionDenied`, `StorageGone`, `InvalidScope` for a document that could not be stored,

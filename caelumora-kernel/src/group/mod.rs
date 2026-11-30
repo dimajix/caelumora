@@ -41,7 +41,6 @@ use caelumora_domain::user::UserId;
 use caelumora_domain::value::ValueError;
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
-use chrono::Utc;
 use tracing::{debug, warn};
 
 #[derive(Debug, thiserror::Error)]
@@ -62,19 +61,22 @@ pub enum GroupError {
     #[error(transparent)]
     Invalid(#[from] ValueError),
     #[error(transparent)]
-    Store(#[from] StoreError),
+    Store(StoreError),
+}
+
+/// What the store reports, as the group's error: that it is not there - or not the caller's to
+/// see - is its `NotFound`, what was asked for and not found (issue 323); any other error stays
+/// the store's.
+impl From<StoreError> for GroupError {
+    fn from(error: StoreError) -> Self {
+        match error.not_found::<Group>() {
+            Some(id) => Self::NotFound(id),
+            None => Self::Store(error),
+        }
+    }
 }
 
 pub type GroupResult<T> = Result<T, GroupError>;
-
-/// `error` of the store about group `id`: not found is one case with not
-/// readable.
-fn store_error(id: GroupId) -> impl FnOnce(StoreError) -> GroupError {
-    move |error| match error {
-        StoreError::NotFound { .. } => GroupError::NotFound(id),
-        error => GroupError::Store(error),
-    }
-}
 
 /// Whether `ctx` may name every group among `entries` that `before` does
 /// not name already: it reads the group (`GetGroup`, asked by the store).
@@ -187,7 +189,6 @@ pub(crate) async fn keep_participants(
             return Ok(());
         }
         stored.members = participants.members.clone();
-        stored.updated_at = Utc::now();
         if store.update(&system, &mut stored).await.written()?.is_some() {
             return Ok(());
         }

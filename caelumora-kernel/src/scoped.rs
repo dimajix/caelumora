@@ -121,7 +121,7 @@ pub trait ScopeMember: Send + Sync {
     fn lifecycle(&self) -> &Lifecycle<Self::Entity>;
 
     /// Removes what lies behind `entity` - an agent's state, a workspace's place, an artifact's
-    /// content -, whose purge is begun: `purge_behind` gives it the entity between
+    /// content -, whose purge is begun: `EntityStore::purge_behind` gives it the entity between
     /// `EntityStore::begin_purge` and `EntityStore::purge`, so that if it fails, the entity stays
     /// deleted and is purged when its holder is purged again. Nothing, by default.
     ///
@@ -170,7 +170,8 @@ pub(crate) trait ScopedKind: Send + Sync {
     ) -> StoreResult<()>;
 
     /// Purges what of its kind lies in `holder` or within it and is deleted, each after what lies
-    /// behind it (`ScopeMember::remove_behind`), in the kernel's name (`purge_behind`).
+    /// behind it (`ScopeMember::remove_behind`), in the kernel's name
+    /// (`EntityStore::purge_behind`).
     ///
     /// # Errors
     /// Whatever `remove_behind` and the store report; what was purged before stays purged.
@@ -448,9 +449,9 @@ impl ScopeHolders {
     /// the entity as restored.
     ///
     /// # Errors
-    /// `StoreError::NotFound` if there is no such deleted entity, `ctx` may not see it, its purge
-    /// is begun (issue 492), or the holder of its scope is gone; whatever else the store reports -
-    /// `NameTaken` among it.
+    /// `StoreError::NotFound` for it if there is no such deleted entity, `ctx` may not see it, its
+    /// purge is begun (issue 492), or the holder of its scope is gone; whatever else the store
+    /// reports - `NameTaken` among it.
     pub async fn restore<M: ScopeMember>(
         &self,
         member: &M,
@@ -470,18 +471,21 @@ impl ScopeHolders {
     /// it carried, otherwise.
     ///
     /// # Errors
-    /// `StoreError::NotFound` for the holder if it went, or whatever marking reports.
+    /// `StoreError::NotFound` for `entity` if the holder went - what it restores is what it needs
+    /// (CODING-GUIDELINES, *A module's manager*) -, or whatever marking reports.
     async fn keep_restored<M: ScopeMember>(
         &self,
         member: &M,
         entity: &M::Entity,
         removal: &Removal,
     ) -> StoreResult<()> {
-        let Err(gone) = self.still_there(entity).await else { return Ok(()) };
+        if self.still_there(entity).await.is_ok() {
+            return Ok(());
+        }
         info!(kind = %M::Entity::KIND, id = %entity.id(), "Stays deleted: what holds its scope went while it was restored");
         // Announced deleted again, as it was announced restored.
         member.lifecycle().delete(&SecurityContext::system(), entity, removal).await?;
-        Err(gone)
+        Err(StoreError::NotFound { entity: M::Entity::KIND.name(), id: entity.id().to_string() })
     }
 
     /// Whether the holder of the scope `entity` lies in is still there, asked in the kernel's name:
@@ -705,10 +709,8 @@ mod tests {
             "taken back for good"
         );
         let refused = holders.restore(&bundles, &system, kept.id).await;
-        assert!(
-            matches!(refused, Err(StoreError::NotFound { .. })),
-            "restored too late: {refused:?}"
-        );
+        let gone = refused.as_ref().err().and_then(StoreError::not_found::<ComponentBundle>);
+        assert_eq!(gone, Some(kept.id), "restored too late, it is not found: {refused:?}");
         assert_eq!(
             stores.component_bundles.get_deleted(&system, kept.id).await.unwrap().removal,
             mark,

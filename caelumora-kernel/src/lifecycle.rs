@@ -6,7 +6,7 @@ use caelumora_domain::event::{Announcing, EventPublisher, GlobalEvent};
 use caelumora_domain::removal::Removal;
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt, Stored};
 use caelumora_security::SecurityContext;
-use caelumora_store::{purge_behind, EntityStore};
+use caelumora_store::EntityStore;
 use std::fmt;
 use std::ops::AsyncFnOnce;
 use std::sync::Arc;
@@ -92,9 +92,10 @@ impl<T: Stored> Lifecycle<T> {
     }
 
     /// Removes the deleted document `id` for good on behalf of `ctx`, in the order of every purge
-    /// of what has something behind it (`purge_behind`): its purge begun (`Purge`, asked by the
-    /// store), then what lies behind it (`remove_behind`), then the document. Announces nothing, as
-    /// no purge does. `false` if there was nothing deleted the caller could see.
+    /// of what has something behind it (`EntityStore::purge_behind`): its purge begun (`Purge`,
+    /// asked by the store), then what lies behind it (`remove_behind`), then the document.
+    /// Announces nothing, as no purge does. `false` if there was nothing deleted the caller could
+    /// see.
     ///
     /// # Errors
     /// What `remove_behind` fails with, or whatever the store reports; the document stays deleted,
@@ -105,7 +106,7 @@ impl<T: Stored> Lifecycle<T> {
         id: T::Id,
         remove_behind: impl AsyncFnOnce(&T) -> Result<(), E>,
     ) -> Result<bool, E> {
-        purge_behind(self.store.as_ref(), ctx, id, remove_behind).await
+        self.store.purge_behind(ctx, id, remove_behind).await
     }
 
     /// Removes `id` for good in the kernel's name, marked deleted first if it is not, since only

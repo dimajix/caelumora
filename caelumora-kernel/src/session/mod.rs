@@ -20,7 +20,7 @@ use crate::procedure::{ProcedureError, ProcedureExecutor};
 use crate::scoped::ScopeNotEmpty;
 use crate::view::{Viewer, Views};
 use crate::workspace::WorkspaceManager;
-use anyhow::{anyhow, Error, Result};
+use anyhow::{anyhow, Result};
 use arc_swap::ArcSwapOption;
 use caelumora_api::component::ComponentError;
 use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
@@ -122,7 +122,7 @@ pub enum SessionError {
     Procedure(#[from] ProcedureError),
     /// What a store reported.
     #[error(transparent)]
-    Store(#[from] StoreError),
+    Store(StoreError),
     /// What anything else a procedure of a session asked failed with - a template, a workspace,
     /// a channel -, judged further along its chain.
     #[error("{0}")]
@@ -131,6 +131,18 @@ pub enum SessionError {
     /// deleted, restored or purged here meanwhile.
     #[error("The session {0} runs in another process")]
     RunsElsewhere(SessionId),
+}
+
+/// What the store reports, as the session's error: that it is not there - or not the caller's to
+/// see - is its `NotFound`, what was asked for and not found (issue 323); any other error stays
+/// the store's.
+impl From<StoreError> for SessionError {
+    fn from(error: StoreError) -> Self {
+        match error.not_found::<Session>() {
+            Some(id) => Self::NotFound(id),
+            None => Self::Store(error),
+        }
+    }
 }
 
 impl SessionError {
@@ -148,8 +160,8 @@ impl SessionError {
 }
 
 /// What a building block of a session, which answers `anyhow`, failed with, as a procedure of the
-/// session answers it (issue 593): the session's own error or the store's as they are, anything
-/// else as `Failed`.
+/// session answers it (issue 593): the session's own error as it is, the store's as the session's
+/// error makes it (`From<StoreError>`), anything else as `Failed`.
 impl From<anyhow::Error> for SessionError {
     fn from(error: anyhow::Error) -> Self {
         let error = match error.downcast::<SessionError>() {
@@ -157,7 +169,7 @@ impl From<anyhow::Error> for SessionError {
             Err(error) => error,
         };
         match error.downcast::<StoreError>() {
-            Ok(store) => SessionError::Store(store),
+            Ok(store) => store.into(),
             Err(error) => SessionError::Failed(error),
         }
     }
@@ -256,16 +268,6 @@ pub struct SessionLoop {
     /// What the participants it takes in are followed by on `subscription` (issue 590), from
     /// wherever it takes them in.
     following: Following,
-}
-
-/// `error` of the store about session `id`: that there is none - or none
-/// the caller may see - is the session's own error, what the request named
-/// and did not find (issue 323).
-pub(crate) fn store_error(id: SessionId) -> impl FnOnce(StoreError) -> Error {
-    move |error| match error {
-        StoreError::NotFound { .. } => SessionError::NotFound(id).into(),
-        error => error.into(),
-    }
 }
 
 /// Asks whether `context` may attach the workspace `id` to the session `session_id` (issue 253):
@@ -602,6 +604,7 @@ fn renamed(global_event: &GlobalEvent) -> Option<(ActorId, Name)> {
 
 #[cfg(test)]
 mod tests {
+    use super::SessionError;
     use crate::kernel::Kernel;
     use crate::session::testing::*;
     use crate::view::Viewer;
@@ -614,16 +617,40 @@ mod tests {
     use caelumora_domain::security::SecurityAttributes;
     use caelumora_domain::security::{Grant, Subject};
     use caelumora_domain::session::testing::make_session;
-    use caelumora_domain::session::Session;
-    use caelumora_domain::store::StoreError;
+    use caelumora_domain::session::{Session, SessionId};
+    use caelumora_domain::store::{StoreError, Stored};
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::{User, UserUpdateEvent};
+    use caelumora_domain::value::name::Name;
     use caelumora_security::SecurityContext;
     use caelumora_store::testing::record_users;
     use caelumora_store::testing::stored_agent;
     use std::sync::Arc;
     use std::time::Duration;
     use tokio::time;
+
+    /// `actor` renamed to `name` as whoever changes users and agents does: stored in the kernel's
+    /// name, and the announcement of it, which `done_once_renamed` publishes.
+    async fn renamed(kernel: &Kernel, actor: ActorId, name: &str) -> GlobalEvent {
+        let stores = kernel.entity_stores();
+        let system = SecurityContext::system();
+        match actor {
+            ActorId::User(id) => {
+                let mut user = stores.users.get(&system, id).await.unwrap();
+                user.username = Name::new(name).unwrap();
+                stores.users.update(&system, &mut user).await.unwrap();
+                GlobalEvent::updated::<User>(&id, &UserUpdateEvent::NameChanged(name.to_string()))
+            }
+            ActorId::Agent(id) => {
+                let mut agent = stores.agents.get(&system, id).await.unwrap();
+                agent.name.name = Name::new(name).unwrap();
+                stores.agents.update(&system, &mut agent).await.unwrap();
+                let update = AgentUpdateEvent::NameChanged(name.to_string());
+                GlobalEvent::updated::<Agent>(&id, &update)
+            }
+            other => panic!("{other} has no name of its own"),
+        }
+    }
 
     /// Announces `event` in `kernel`, as whoever renames a participant does, until `done`; whether
     /// it is done within two seconds.
@@ -652,10 +679,9 @@ mod tests {
         let first = session.create_channel(&ctx, spec("first", vec![other])).await.unwrap();
         let second = session.create_channel(&ctx, spec("second", vec![other])).await.unwrap();
 
-        // Announced about the user, as whoever changes users will: the `ControllerManager` takes it
-        // into the one controller both actors share.
-        let event = UserUpdateEvent::NameChanged("renamed".to_string());
-        let event = GlobalEvent::updated::<User>(&owner, &event);
+        // Stored and announced, as whoever changes users will: the `ControllerManager` has the one
+        // controller both actors share read it anew.
+        let event = renamed(&kernel, ActorId::User(owner), "renamed").await;
         let renamed = || {
             [&first, &second]
                 .iter()
@@ -680,7 +706,6 @@ mod tests {
     async fn a_renamed_participant_is_mentioned_by_its_new_name_in_every_channel() {
         let kernel = test_kernel();
         let (session, ctx, other) = running_session_of_a_user(&kernel).await;
-        let ActorId::User(other_id) = other else { unreachable!() };
         let stores = kernel.entity_stores();
         let helper = stored_agent(stores, "helper", make_personality("plain"), ctx.caller_id).await;
         let agent = ActorId::Agent(helper.id);
@@ -698,12 +723,10 @@ mod tests {
             channels.iter().all(|c| c.mentions().resolve(handle, &[]).0 == [actor])
         };
 
-        let event = AgentUpdateEvent::NameChanged("Assistant".to_string());
-        let event = GlobalEvent::updated::<Agent>(&helper.id, &event);
+        let event = renamed(&kernel, agent, "Assistant").await;
         let by_new_name = || mentioned("@assistant", agent);
         assert!(done_once_renamed(&kernel, event, by_new_name).await, "the agent by its new name");
-        let event = UserUpdateEvent::NameChanged("Bea".to_string());
-        let event = GlobalEvent::updated::<User>(&other_id, &event);
+        let event = renamed(&kernel, other, "Bea").await;
         let by_new_name = || mentioned("@bea", other);
         assert!(done_once_renamed(&kernel, event, by_new_name).await, "the user by their new name");
         for old in ["@helper", "@other"] {
@@ -799,5 +822,21 @@ mod tests {
             "shown to everyone who takes part"
         );
         kernel.stop_session(&SecurityContext::system(), session.id()).await.unwrap();
+    }
+
+    /// A store's error carried through `anyhow` is made the session's as a plain `?` makes it: a
+    /// session's `NotFound` the session's own, another kind's the store's.
+    #[test]
+    fn a_store_error_carried_through_anyhow_is_made_the_sessions() {
+        let id = SessionId::new();
+        let gone = StoreError::NotFound { entity: Session::KIND.name(), id: id.to_string() };
+        let made = SessionError::from(anyhow::Error::new(gone));
+        assert!(matches!(made, SessionError::NotFound(found) if found == id), "{made:?}");
+        let other = StoreError::NotFound { entity: "personality", id: "p1".to_string() };
+        let made = SessionError::from(anyhow::Error::new(other));
+        assert!(
+            matches!(made, SessionError::Store(StoreError::NotFound { entity: "personality", .. })),
+            "{made:?}"
+        );
     }
 }

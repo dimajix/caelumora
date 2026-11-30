@@ -17,6 +17,7 @@ use caelumora_domain::security::SecurityAttributes;
 use caelumora_domain::store::{Revision, StoreError, StoreResult, StoreResultExt, Stored};
 use caelumora_domain::value::name::ScopedName;
 use caelumora_security::{ActionType, Admission, Policies, SecurityContext};
+use chrono::Utc;
 use serde_json::Value;
 use std::fmt::{self, Debug, Display};
 use std::marker::PhantomData;
@@ -240,6 +241,7 @@ impl<T: Stored> CheckedStore<T> {
     }
 
     async fn update(&self, ctx: &SecurityContext, value: &mut T) -> StoreResult<()> {
+        value.touch(Utc::now());
         let id = value.id();
         let stored = self.stored(&id).await?;
         self.access(ctx).change(stored.as_ref(), value, id.to_string()).await?;

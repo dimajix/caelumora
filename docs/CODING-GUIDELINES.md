@@ -277,7 +277,10 @@ module's `manager.rs`, declared `mod manager;` and exported from `mod.rs` with `
 manager::XyzManager;`, so that it is imported by its module's path
 (`crate::workspace::WorkspaceManager`). `mod.rs` holds the module's description, its error type,
 what its parts share, and its exports, so that the manager's methods and tests do not bury them.
-Test helpers the module offers to other modules' tests are its `testing.rs` (issue 364).
+Test helpers the module offers to other modules' tests are its `testing.rs` (issue 364). Its error
+type makes the store's `NotFound` of an entity of its kind its own `NotFound(id)`, in a
+`From<StoreError>` written by hand (`StoreError::not_found`), not derived with `#[from]`, so that a
+`?` answers it; a `NotFound` of another kind, or of a lookup by name, stays the store's (issue 638).
 
 Its methods are named by the verbs of the lifecycle, without the kind - the manager names it:
 `create`, `delete`, `restore` and `purge`, and for what runs, `start` (`AgentManager::delete`,
