@@ -41,22 +41,21 @@ Each kind is kept by a store of its own, `EntityStore<T>` (issue
 [446](../issues/446-stores-check-access-each-and-are-enumerated.md)). A backend - `MemoryStore`, for
 tests, or `JsonFileStore`, of the plugin `caelumora-store-json` - is a `PersistenceBackend`: it
 keeps the documents of every kind, each kind in a `DocumentStorage` of its own, and the states with
-their histories and transcripts, and asks nothing. It offers each of them by a method of its own
-(`documents`, `state_store`, `history_store`, `transcript_store`, issue
-[448](../issues/448-persistence-inherits-the-state-stores.md)) and is none of them, so that a
-backend that keeps only the one part - a database of the entities alone - refuses the other; the
-memory store is the three state stores itself and hands out itself, the JSON store hands out its
+their histories and transcripts, and asks nothing. It offers each part by a method of its own
+(`documents`, `state_store`, issue [448](../issues/448-persistence-inherits-the-state-stores.md))
+and is none of them, so that a backend that keeps only the one part - a database of the entities
+alone - refuses the other; the memory store is the state store itself, the JSON store hands out its
 `JsonStates`, which keeps them where a `StateLayout` puts them, so that another backend over files
-keeps them in places of its own. The history and the transcript store read what the state store of
-the same backend writes, so all three are taken from one backend. A storage keeps documents
-serialized, by id, and is not generic, so that a backend opens the storage of any kind, a plugin's
-too, without knowing its type: the memory store keeps them in a map, the JSON store one file per
-document in the kind's directory, `entities/<kind>/<id>.json`, as `FileDocuments`, which keeps them
-where a `DocumentLayout` puts them and as a `DocumentFormat` writes them, so that another backend
-over files keeps them in places and forms of its own; a write holds the lock of a file,
-`entities/<kind>.lock`, against every process. What every kind's store does - read the document as
-its type, ask the policies, order the steps - is written once, in `caelumora-store` (`CheckedStore`,
-over `access`), for every backend alike.
+keeps them in places of its own. The read sides of the histories and the transcripts are made over
+the store of the states by `Persistence` (`Histories`, `Transcripts`), the same for every backend. A
+storage keeps documents serialized, by id, and is not generic, so that a backend opens the storage
+of any kind, a plugin's too, without knowing its type: the memory store keeps them in a map, the
+JSON store one file per document in the kind's directory, `entities/<kind>/<id>.json`, as
+`FileDocuments`, which keeps them where a `DocumentLayout` puts them and as a `DocumentFormat`
+writes them, so that another backend over files keeps them in places and forms of its own; a write
+holds the lock of a file, `entities/<kind>.lock`, against every process. What every kind's store
+does - read the document as its type, ask the policies, order the steps - is written once, in
+`caelumora-store` (`CheckedStore`, over `access`), for every backend alike.
 
 A backend is made ready once, at start (`PersistenceBackend::open`, issue
 [447](../issues/447-store-seam-not-fit-for-a-database.md)): after every plugin registered, so after
@@ -73,8 +72,8 @@ under `persistence.entity_store`, the one it names under `persistence.state_stor
 of the `Backends` like every other, the kernel's `memory` and `json` or a plugin's
 (`dyn PersistenceBackend`, see [CONFIGURATION.md](CONFIGURATION.md#backends)), the same type or two
 (`Persistence::new`; `Persistence::over` for one backend in both roles). It takes the documents from
-the first, as their kinds are opened, and the three state stores from the second when it is made,
-together - so that a backend that keeps no states fails the start, as the state store. It holds no
+the first, as their kinds are opened, and the store of the states from the second when it is made,
+with the read sides over it - so that a backend that keeps no states fails the start. It holds no
 policies: the store of a kind is checked by the `Policies` - the `AccessPolicy` and the
 `ConfidentialityPolicy` - given where it is opened (`Persistence::entity_store::<T>(&policies)`),
 and the kernel opens its stores by its own, those it was given (`KernelBuilder::new`), so that the
@@ -85,9 +84,17 @@ stores of the kernel's kinds are `EntityStores` (`EntityStores::open(&persistenc
 plugin asks the builder for the store of its kind while it registers. A manager is made with
 `&EntityStores` - or the store of its kind - and keeps the stores of the kinds it uses as fields, as
 every service is held. Tests make their stores the same way, `Persistence::in_memory()` for stores
-in memory, which cannot fail, since the memory store is the three state stores itself; what a test
+in memory, which cannot fail, since the memory store is the state store itself; what a test
 writes before it runs what it tests, it writes through stores it opens by policies it names - most
 by `Policies::permitting_all()` -, while the kernel it runs checks by its own.
+
+What goes with the stores without being one - what holds their sessions against other processes
+(`SessionLocks`), where they keep what lies in a scope on the host (`StoreDirectories`) - is a
+backend of its own: `KernelBuilder::new` makes it beside the entity store, of the type and the
+parameters `persistence.entity_store` names, where that type has one (`Backends::make_beside`,
+issue 657) - `home` has both, the others neither. So a kernel of stores of its own gets them too,
+and a test that shares its stores with another process names the backends of its plugin there
+(`SharedStore`).
 
 Every stored type says what it is to its store (`Stored`): its kind, `Stored::KIND`, an `EntityKind`
 named by a string (`"skill"`) that is unique among the kinds; its id - a UUID under a type of its
@@ -153,16 +160,16 @@ over one pool.
 *   **The revision beside the body** (`revision`): a write in place of a document names the one it
     read in its `WHERE`, so that two processes that change one entity at once do not overwrite
     each other (issue [492](../issues/492-a-document-is-written-under-two-locks.md)).
-*   **The states in tables of their own shape**, made by the migrations: `agent_channel_state` -
-    with `has_work_under_way` and a partial index on it, the index of the work under way -,
-    `channel_state` and `user_channel_state`, each holding the state's document whole, as serde
-    writes it without what is kept apart. A put writes it whole, in one transaction with what is
-    kept apart - the chain, the items derived from it, what was given -, and marks the state stored
-    once the transaction is committed; so a crash leaves nothing to repair.
-*   **A chain a row per node** (`chains`), every branch of a transcript, by its position:
-    `history_entries` and `transcript_entries`, each node written once, the heads in `histories`
-    and `transcripts`. A chain is read backwards in batches where the domain's rules follow it
-    back - a path to a digest, the answer of a turn.
+*   **The states in generic tables**, made by the migrations, each row by the state's
+    kind, its channel and its holder - `''` for the channel's own -: `states` holds each document
+    whole, as serde writes it without its parts, with `has_work_under_way` and a partial index on
+    it, the index of the work under way. A put writes it whole, in one transaction with its parts -
+    the chains, what they fold, the values kept -, and the state is marked stored once the
+    transaction is committed; so a crash leaves nothing to repair.
+*   **A chain a row per node** (`chains`), every branch of a transcript, by the name of its part
+    and its position: `state_chain_nodes`, each node written once with the message it is about,
+    which an index finds it by, the heads in `state_chains`. A chain is read backwards in batches
+    where the domain's rules follow it back - a path to a digest, the answer of a turn.
 
 Its tests run against a database: `test/docker-compose.yml` starts one, and the variable
 `CAELUMORA_TEST_POSTGRES_URL` names it, read as a secret; each test keeps its tables in a schema of
@@ -180,7 +187,8 @@ and states as the JSON store does (`FileDocuments`, `JsonStates`), in places of 
     the program names in `within` lies beside the document of its id of another kind: `memory`
     beside its `agent`.
 *   **A document stays where it was made**, also if it is renamed or its scope changes.
-*   **The states of a channel** lie in `state/` of its directory, so that the document of a
+*   **The states of a channel** lie in `state/` of its directory, laid out as `JsonStates` lays
+    out the directory of a channel, so that the document of a
     channel comes before its states, and they go before it: otherwise they would lie elsewhere.
     Removing a document removes what it leaves empty, never what is still in its directory.
 *   **What lies where is searched for**, by the names of the directories, and what is found is
@@ -214,12 +222,13 @@ and states as the JSON store does (`FileDocuments`, `JsonStates`), in places of 
     reads, though it hears of nothing. A session runs in one of them, held by the lock of its file
     `locks/sessions/<id>` (`SessionLocks`, see [Several instances](#several-instances)), which stays
     until the session is purged.
-*   **It tells where it keeps what lies in a scope** (`StoreDirectories`, offered by its backend as
-    `PersistenceBackend::directories`): the data directory, and the directory of a session or a
-    channel. The kernel tells an agent's work its session's and its channel's by a reader of its own
-    (`StoreDirectoriesReader`), which the kind `store_directories` puts into the prompt where a
-    personality wires it (see [AGENT-TURN.md](AGENT-TURN.md#where-the-program-keeps-its-data));
-    `json` and `postgres` tell nothing.
+*   **It tells where it keeps what lies in a scope** (`StoreDirectories`, the backend `home` of its
+    own beside the store's, made with the entity store's configuration): the data directory, and
+    the directory of a session or a channel. The kernel tells an agent's work its session's and its
+    channel's by a reader of its own (`StoreDirectoriesReader`), which the kind `store_directories`
+    puts into the prompt where a personality wires it (see
+    [AGENT-TURN.md](AGENT-TURN.md#where-the-program-keeps-its-data)); `json` and `postgres` tell
+    nothing.
 *   **Content lies with what it belongs to** (`HomeContent`, the storage of content `home`): a key
     whose key space the program names in `spaces` lies in `content/` of the directory of what its
     second segment names - `attachments/<channel>/…` in the channel's, `artifacts/<project>/…` in
@@ -524,6 +533,49 @@ The `StateStore` (in `caelumora-store`) stores the runtime state of channels and
 
 ### What a state tells a store
 
+Every state is a `State` (issue 657): its kind (`StateKind`), what names one of the kind - the
+channel it is of, and whom of it, an agent or a user in it (`StateKey`) -, whether it has work under
+way (see [Work under way](#work-under-way)), and its parts kept apart from its document, each by its
+name, in the order they are written - chains (`ChainPart`), loaded as far as the holder holds them,
+with what each folds as it is written (`Fold`: a history's items and attendance, see
+[Histories](#histories)), and values kept by digest (`KeptPart`), loaded those it names -, each left
+out of the document. That declaration is what a store writes and loads every state by; a kind of
+state declared outside the domain declares a chain held from a position, folded as it is written, as
+the history does (`HeldFrom`). A `StateKey` is bound to a channel: a state is what one actor writes
+in one place, alone (issue 215); what an agent knows across its channels is a document of the
+`EntityStore`, written by many (see [MEMORY.md](MEMORY.md)), and a state outside a channel comes
+with a locator of where things lie
+([556](../issues/556-what-an-id-lies-in-is-found-by-searching.md)).
+
+A caller reads and writes a state of every kind by the same methods of the `StateStore`, typed by
+the state: `get` - `None` for a state never stored, of whatever kind - and `put`; beside them
+`under_way` and deleting by channel (`delete_channel`) and by holder (`delete_held_by`).
+
+A backend keeps the states by one core of the `StateStore`, which knows no kind of state: a state's
+document with its journal (`document`), one `write` per put (`StateWrite`: the document whole and
+what changed, whether it has work under way, the values kept, the chains' nodes and what is folded
+of them), its chains (`chain`, read through a `ChainReader`), its values kept by digest (`kept`),
+and what is folded of its chains (`items`, `items_before`, `folded`, `refold`), each part addressed
+by its `PartKey` - the state's kind and key and the part's name -, which a backend keeps it under
+and names where it fails. `get` and `put` are written once above it: a put gathers what each part
+added, reads what the nodes new to the store change of what is folded, folds them, writes everything
+in one `write` and only then marks the state and its parts stored; a get replays the journal onto
+the snapshot and loads each part as the state declares. The read sides are one implementation each
+over the core (`Histories`, `Transcripts`), and the paths of a chain are followed back over its
+`ChainReader` once, in the domain (`path`, `path_to`). Every backend keeps the states so: the
+memory, JSON, home and Postgres stores. The store suite holds it with a kind of state of its own,
+which no backend knows of (`suite::Tally`), beside the domain's, all of it run once per backend
+(`suite::states_behave`).
+
+`JsonStates` keeps the states of each channel in a directory of its own, which its `StateLayout`
+names (`runtime/channels/<channel>` in the JSON store), each below the directory of its kind under
+the name of its holder - `channel` for the channel's own: its document as `<holder>.json` with its
+journal `<holder>.jsonl`, and each part in a directory `<holder>.<part>` beside it, such as
+`channel_state/channel.history/` or `agent_channel_state/<agent>.transcript/`. Deleting a
+channel's states removes its directory; deleting a holder's goes through every channel and removes
+what has its name. What a crash left of a state before its first snapshot - parts written, the
+document not - is removed with the next first put.
+
 Every state is `Journaled`: it tells what changed since it was last stored, as a sequence of
 changes, and replays such changes onto what was stored before. Its changes are one enum per state,
 named "state change" on purpose: a change of the state - what was said, noted, remembered - as
@@ -577,8 +629,8 @@ participant (issue 417), and is kept apart from the channel state's document (is
     behind. What an actor depends on receiving is recorded for that alone - a command or a request
     to answer again asked of an agent, approvals, questions asked and closed -: entries that are
     neither items nor changes, in the chain alone, never in a page.
-*   **The items are derived.** Beside the chain the store keeps the items as they stand - every
-    message with every change since folded into it by the one rule of folding
+*   **The items are folded as the chain is written.** Beside the chain the store keeps the items
+    as they stand - every message with every change since folded into it by the one rule of folding
     (`HistoryEntry::fold_into`), the marks of turns, steps, commands, activities, compactions and
     of who joined or left -
     each at the position of the entry that added it (`StandingItems`). So is who took part
@@ -587,12 +639,14 @@ participant (issue 417), and is kept apart from the channel state's document (is
     `ParticipantLeft` in that thread - where the channel stopped delivering to it -, each in the
     thread the context of its join names (`Attended`, issue 557); a join in a thread while its range
     there is open continues it, so that at most one is open in a thread, and several in several
-    threads (issue 602). Both are derived entry by entry
-    as the chain grows and rebuilt from it at any time (`HistoryStore::rebuild`); the store suite
-    checks that the items equal the chain folded, and what each reader is given.
+    threads (issue 602). Both are folded entry by entry as the chain is written, as the history
+    declares (`HistoryFold`, in the domain beside them), and folded anew from it at any time
+    (`HistoryStore::rebuild`); the store suite checks that the items equal the chain folded, and
+    what each reader is given.
 *   **The read side is the `HistoryStore`**, handed out by the `Persistence` beside the
-    `StateStore`: a page of items before a position, of those that meet a filter, with the digest it
-    was read from; the item that said a message, with what it was produced from; the chain from a
+    `StateStore` - over the core, `Histories` -: a page of items before a position, of those that
+    meet a filter, with the digest it was read from; the item that said a message, with what it was
+    produced from; the chain from a
     position. Every read is a reader's (`Reader`): a participant, given what went to them and what
     they sent - the latter in full; an outsider - a session's owner who takes no part, a reader from
     another channel -, given what went to every user; the channel itself, for its own checks.
@@ -633,24 +687,27 @@ participant (issue 417), and is kept apart from the channel state's document (is
     reads in memory reads from the end and stays within its window (see
     [AGENT-TURN.md](AGENT-TURN.md#what-is-held-in-memory)); a change of a message before the window
     is recorded, and the store applies it.
-*   **`JsonStates`** keeps a history in `<key>.history/` beside its state's snapshot: the
-    chain in segments of 256 positions (`chain-<from>.json`) and `head.json` - the head and where
-    the chain ends -, written after the segments; the items likewise (`items-<from>.json`), the
-    attendance (`attendance.json`) and `items-head.json` - up to where both are derived -,
-    written after them. Entries a crash
-    left past the head's end are not there; items behind the chain are derived anew when the
-    history is next loaded or appended to. A message is found by scanning the items backwards, and
-    a fitting rewrites every items segment: slow where a database has indexes.
+*   **`JsonStates`** keeps a history in `channel.history/` beside its state's snapshot: the
+    chain in segments of 256 positions (`chain-<from>.json`), each node with the message it is
+    about, and `head.json` - the head and where the chain ends -, written after the segments; the
+    items likewise (`items-<from>.json`) and `folded.json` - the attendance, and up to where the
+    chain is folded -, written after the head. Entries a crash left past the head's end are not
+    there; a chain a crash left folded short of its end (`FoldedDocument::end`) is folded anew as
+    its state is next loaded, before its loop reads who takes part, and a put folds on from where
+    folding stopped. What a crash left of a state before its first snapshot is not read. A message
+    is found
+    by scanning the items, and a fitting rewrites every items segment: slow where a database has
+    indexes.
 *   **In Postgres** ([04](../issues/04-postgres-state-store.md)) a history is the chain in
-    `history_entries`, the items in `history_items(channel_id, seq, message_id, item)` - each as it
-    is kept to be judged (`KeptItem`), found by the message it said through an index -, and the head
-    and the attendance in `histories`, the attendance whole, as `jsonb`. The put of the channel's
+    `state_chain_nodes`, the items in `state_folded_items` - each as it is kept to be judged
+    (`KeptItem`), found by the message it said through an index -, and the head and the attendance,
+    whole, as `jsonb`, with up to where it is folded, in `state_chains`. The put of the channel's
     state reads the items the entries it adds change - every one for a fitting -, takes them further
-    as `StandingItems` does and writes them back. A page reads the items backwards in batches,
-    asking the database for those its reader is given (`Filter::seen_by`, issue
-    [451](../issues/451-history-reader-judged-after-reading.md)) that meet its filter, as far as SQL
-    can judge it; in which form the reader sees each the domain decides (`Recorded::as_seen_by`,
-    asked by `seen`).
+    as `HistoryFold` says and writes them back, in its transaction. A page reads the items
+    backwards in batches, asking the database for those its reader is given (`Filter::seen_by`,
+    issue [451](../issues/451-history-reader-judged-after-reading.md)) that meet its filter, as far
+    as SQL can judge it; in which form the reader sees each the domain decides
+    (`Recorded::as_seen_by`, asked by `seen`).
 
 ### Transcripts
 
@@ -676,16 +733,15 @@ kept apart from the agent's state document as the history is (issue 380), with w
     holds, so a root given again after a branch began anew is a second entry where it would have
     been one. Both name the same content after the same predecessors; the store makes no
     digest unique, and a path is followed back from the newest entry with the digest.
-*   **One way of keeping a chain.** Both stores keep a history's and a transcript's chain alike, by
-    position: the `MemoryStore` as nodes by position (`KeptChain`), `JsonStates` in segments
-    and a head (`chains`) - of a transcript the heads of its threads -, the transcript in
-    `<agent>.transcript/` beside the agent's snapshot,
-    without anything laid over it. A path is followed back segment by segment, a message looked for
-    in every segment: slow where a database has indexes. In Postgres a transcript is the table
-    `transcript_entries(agent_id, channel_id, seq, message_id, node)`, with an index on the message
-    an entry holds or changes, and the heads of its threads in `transcripts`, written in the
-    transaction of the agent's state. A chain's head is kept as JSON (`head jsonb`), of whatever
-    kind its chain has.
+*   **One way of keeping a chain.** Every backend keeps a history's and a transcript's chain alike,
+    as the core asks, by position, each node with the message it is about, and its head: the
+    `MemoryStore` as nodes, `JsonStates` in segments (`chains`) - of a transcript the heads of its
+    threads -, the transcript in `<agent>.transcript/` beside the agent's snapshot, without anything
+    folded of it. A path is followed back in batches, a message looked for in every segment: slow
+    where a database has indexes. In Postgres a transcript is its rows in
+    `state_chain_nodes`, with an index on the message an entry holds or changes, and the heads of
+    its threads in `state_chains`, written in the transaction of the agent's state. A chain's head
+    is kept as JSON (`head jsonb`), of whatever kind its chain has.
 
 ### Prompt texts and tool sets
 
@@ -706,17 +762,20 @@ document as the transcript is (issue 383):
 *   **Once by digest, idempotent.** A text kept again - the same system prompt in the next turn - is
     written as the same: a digest there already is not written again. A text nothing names any
     more, that of a turn cut off before it said anything, stays.
-*   **Read by digest, through the `TranscriptStore`**: the texts of some digests, the sets of an
-    offer, a frame, a message's context with its frame (`context`), and the texts and sets some
-    `ContextRef`s name (`named_by`) - what the context of an older message is resolved with.
+*   **Read by kind and digest, through the `TranscriptStore`**: each kind is told by its
+    `KeptKind` - the name a store keeps it under, and the type it is read as
+    (`AgentChannelState::PROMPTS`, `OFFERED_TOOLS`, `FRAMES`) -, and one read serves every kind
+    (`kept`): those of some digests that are kept. Composed of it, a message's context with its
+    frame (`context`), and the texts and sets some `ContextRef`s name (`named_by`) - what the
+    context of an older message is resolved with.
 *   **The holder keeps what its turns under way name**, and lets go of the rest after every put
     (`keep_window`); between turns it holds none, and a state loaded holds those its turns name
-    (`load_named_by_turns`), so that a turn cut off by a crash is resumed with them. A frame it lets
-    go of at once: the turn under way holds its own whole, in its context.
-*   **`JsonStates`** keeps them in `<agent>.given/` beside the agent's snapshot, one file per
-    digest (`prompt-<digest>.json`, `tools-<digest>.json`, `frame-<digest>.json`), and looks for
-    the file before it writes one. In Postgres each is a table keyed by agent, channel and digest,
-    written with `ON CONFLICT DO NOTHING`.
+    (as the state declares its parts), so that a turn cut off by a crash is resumed with them. A
+    frame it lets go of at once: the turn under way holds its own whole, in its context.
+*   **`JsonStates`** keeps each kind in a directory of its own beside the agent's snapshot,
+    `<agent>.<kind>/`, one file per digest (`<digest>.json`), and looks for the file before it
+    writes one. In Postgres they are the table `state_kept_values`, keyed by the state, its part
+    (the `KeptKind`) and the digest, written with `ON CONFLICT DO NOTHING`.
 
 ### An agent's memory has one keeper per process
 
@@ -761,18 +820,18 @@ other's.
 
 ### Work under way
 
-What a restart is to start again is read from an index the state store keeps beside the agents'
-states (issue 388), not by loading every state: a put of an `AgentChannelState` enters the agent
-and channel in it while the state has work under way (`AgentChannelState::has_work_under_way`) and
-takes them out with the put that has none, and deleting the state takes them out with it.
-`StateStore::channels_with_work_under_way` lists the channels. Since a turn is stored after every
-step, the index is as current after a crash as after an orderly shutdown.
+What a restart is to start again is read from an index the state store keeps beside the states
+(issue 388), not by loading every state: a put of a state enters it in the index of its kind while
+it has work under way (`State::has_work_under_way` - an agent's in a channel, the only kind that
+has) and takes it out with the put that has none, and deleting the state takes it out with it.
+`StateStore::under_way` lists the channels of a kind. Since a turn is stored after every step, the
+index is as current after a crash as after an orderly shutdown.
 
-`JsonStates` keeps an empty file per entry, `<channel_id>.<agent_id>`, in the directory its layout
-names (`runtime/under_way` in the JSON store), written only when the entry comes or goes. It is
-entered before the state is written and taken out after it: what a crash leaves between the two is
-a session started for nothing, never work that is not started. The `MemoryStore` asks the states
-it keeps.
+`JsonStates` keeps an empty file per entry, `<kind>.<channel_id>.<holder>`, in the directory its
+layout names (`runtime/under_way` in the JSON store), written only when the entry comes or goes. It
+is entered before the state is written and taken out after it: what a crash leaves between the two
+is a session started for nothing, never work that is not started. The `MemoryStore` asks the
+documents it keeps.
 
 ### Deleting state
 
@@ -872,9 +931,10 @@ The kernel is cut so that this stays possible:
     controllers. Requests for a session go to the instance that runs it. Where several processes
     share one store - the terminal program, started in two terminals (issue
     [554](../issues/554-the-terminal-program-keeps-its-data-like-a-server.md)) -, the store holds a
-    session for the process that runs it (`SessionLocks`, offered by its backend): the
-    `SessionManager` holds it as it starts the session and lets go as it stops, and neither starts,
-    deletes, restores nor purges one another process holds (`SessionError::RunsElsewhere`). The
+    session for the process that runs it (`SessionLocks`, a backend made beside the entity store's
+    with its configuration, where its type has one): the `SessionManager` holds it as it starts
+    the session and lets go as it stops, and neither starts, deletes, restores nor purges one
+    another process holds (`SessionError::RunsElsewhere`). The
     backend `home` holds a session by the lock of a file of the file system, which the end of a
     process lets go of; `json` and `postgres` hold none, though `json` keeps its writes apart
     between processes: a session of theirs is held within its process alone.

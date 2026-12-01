@@ -8,7 +8,7 @@ use crate::error::is_forbidden;
 use crate::testing::{attributes, shown, World};
 use caelumora_api::command::CommandError;
 use caelumora_domain::actor::Rejection;
-use caelumora_domain::agent::{AgentId, Personality};
+use caelumora_domain::agent::{AgentChannelState, AgentId, Personality};
 use caelumora_domain::command::CommandVisibility;
 use caelumora_domain::message::TokenUsage;
 use caelumora_domain::query::Query;
@@ -780,7 +780,8 @@ async fn agent_usage_tells_the_context_and_the_calls_of_each_agent_and_their_tot
     let session = world.shared_session(&[helper, scout, runner], &[]).await;
     let main = Arc::clone(&session.channels()[0]);
     let states = world.kernel.state_store();
-    let mut state = states.get_agent_channel_state(helper, main.id()).await.unwrap();
+    let mut state =
+        states.get::<AgentChannelState>((helper, main.id())).await.unwrap().unwrap_or_default();
     state.thread_mut(ThreadId::line(main.id())).used = Some(TokenUsage {
         calls: 3,
         prompt_tokens: 9000,
@@ -788,9 +789,10 @@ async fn agent_usage_tells_the_context_and_the_calls_of_each_agent_and_their_tot
         context_size: Some(8192),
         context_tokens: 2048,
     });
-    states.put_agent_channel_state(helper, main.id(), &mut state).await.unwrap();
+    states.put((helper, main.id()), &mut state).await.unwrap();
     // One whose model does not say how large its context is.
-    let mut state = states.get_agent_channel_state(runner, main.id()).await.unwrap();
+    let mut state =
+        states.get::<AgentChannelState>((runner, main.id())).await.unwrap().unwrap_or_default();
     state.thread_mut(ThreadId::line(main.id())).used = Some(TokenUsage {
         calls: 1,
         prompt_tokens: 500,
@@ -798,7 +800,7 @@ async fn agent_usage_tells_the_context_and_the_calls_of_each_agent_and_their_tot
         context_size: None,
         context_tokens: 520,
     });
-    states.put_agent_channel_state(runner, main.id(), &mut state).await.unwrap();
+    states.put((runner, main.id()), &mut state).await.unwrap();
     let alice = main.user_actor(world.alice).unwrap();
 
     let reply = alice.execute_command(None, "agent usage").await.expect("hers to read");

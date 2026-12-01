@@ -1,6 +1,6 @@
 //! How the kernel tells an agent's work where the stores keep its session and its channel on the
-//! host (issue 577): an extension of the kernel's, the reader `StoreDirectoriesReader`, found from
-//! where the backend of the entities keeps its data (`Persistence::directories`) as it is bound.
+//! host (issue 577): an extension of the kernel's, the reader `StoreDirectoriesReader`, found as it
+//! is bound from the `StoreDirectories` made beside the entity store (`Backends::make_beside`).
 
 use crate::view::SessionView;
 use caelumora_api::directories::StoreDirectoriesReader;

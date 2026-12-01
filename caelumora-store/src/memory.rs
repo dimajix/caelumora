@@ -1,72 +1,69 @@
+//! The backend in memory (issue 446): the documents of every kind and the states by their core
+//! (issue 657), for tests and throwaway setups, gone when the process ends.
+
 use crate::documents::{Document, DocumentOf, DocumentStorage};
-use crate::history::{
-    answer_of, page_of, seen, seen_nodes, Attendance, HistoryStore, StandingItems,
-};
-use crate::kept_chain::KeptChain;
-use crate::transcript::{load_named_by_turns, transcript_of, TranscriptStore};
-use crate::{PersistenceBackend, Presence, StateStore};
+use crate::states::{fold_anew, new_nodes};
+use crate::{FoldedDocument, PersistenceBackend, Presence, StateStore, StateWrite, StoredDocument};
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::agent::{AgentChannelState, AgentId};
-use caelumora_domain::chain::{Node, Position};
-use caelumora_domain::channel::{ChannelId, ChannelState, ThreadId};
-use caelumora_domain::context::FrameRef;
+use caelumora_domain::chain::{Node, Order, Position};
+use caelumora_domain::channel::ChannelId;
 use caelumora_domain::digest::Digest;
-use caelumora_domain::history::{Attended, History, HistoryField, HistoryPage, Reader, Recorded};
-use caelumora_domain::message::{Message, MessageId};
+use caelumora_domain::message::MessageId;
 use caelumora_domain::query::{ordered_after, FieldPath, Filter};
-use caelumora_domain::store::{EntityKind, Journaled, Revision, StoreError, StoreResult};
-use caelumora_domain::tool::ToolSet;
-use caelumora_domain::transcript::{known, Transcript, TranscriptEntry};
-use caelumora_domain::user::{UserChannelState, UserId};
+use caelumora_domain::store::state::{ChainReader, Fold, FoldedItem, PartKey, StateKey, StateKind};
+use caelumora_domain::store::{EntityKind, Revision, StoreError, StoreResult};
 use caelumora_domain::value::name::ScopedName;
 use caelumora_security::Admission;
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::mem;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::{Arc, RwLock};
 use tracing::info;
 use uuid::Uuid;
 
-/// A backend in memory (issue 446): the documents of every kind, a storage
-/// per kind (`MemoryDocuments`) opened when it is first asked for, and maps
-/// for the states - their documents, and apart their histories, each whole
-/// with its items as they stand (issue 379), the agents' transcripts, each
-/// whole (issue 380), and the prompt texts and tool sets their models were
-/// given (issue 383).
+/// A backend in memory (issue 446): the documents of every kind, a storage per kind
+/// (`MemoryDocuments`) opened when it is first asked for, and the states by their core (issue 657),
+/// all of them under one lock, so that a put is written whole or not at all.
 #[derive(Debug, Default)]
 pub struct MemoryStore {
     /// The storage of every kind asked for, by its name.
     documents: RwLock<HashMap<EntityKind, Arc<MemoryDocuments>>>,
-    agent_channel_states: RwLock<HashMap<(AgentId, ChannelId), AgentChannelState>>,
-    channel_states: RwLock<HashMap<ChannelId, ChannelState>>,
-    user_channel_states: RwLock<HashMap<(UserId, ChannelId), UserChannelState>>,
-    histories: RwLock<HashMap<ChannelId, KeptHistory>>,
-    transcripts: RwLock<HashMap<(AgentId, ChannelId), KeptTranscript>>,
-    given: RwLock<HashMap<(AgentId, ChannelId), KeptGiven>>,
+    states: RwLock<MemoryStates>,
 }
 
-/// The prompt texts, the tool sets and the frames an agent's model was
-/// given in a channel, as the memory store keeps them: every one, each once.
+/// The states as the memory store keeps them: each document whole - the journal is a store's on
+/// disk -, and every part by the state it is of and its name.
 #[derive(Debug, Default)]
-struct KeptGiven {
-    prompts: BTreeMap<Digest, String>,
-    offered_tools: BTreeMap<Digest, Vec<ToolSet>>,
-    frames: BTreeMap<Digest, FrameRef>,
+struct MemoryStates {
+    documents: HashMap<(StateKind, StateKey), KeptDocument>,
+    chains: HashMap<PartKey, KeptNodes>,
+    folded: HashMap<PartKey, KeptFolded>,
+    kept: HashMap<PartKey, BTreeMap<Digest, Value>>,
 }
 
-/// A transcript as the memory store keeps it: its nodes whole, and the head
-/// of every thread, by its position.
-type KeptTranscript = KeptChain<TranscriptEntry, BTreeMap<ThreadId, Position>>;
+/// A state's document, with whether it has work under way: the index of the work under way.
+#[derive(Debug)]
+struct KeptDocument {
+    document: Value,
+    under_way: bool,
+}
 
-/// A history as the memory store keeps it: its chain whole, and the items
-/// and the attendance derived from it.
+/// A chain as the memory store keeps it: every node, by position, with the message it is about,
+/// and its head.
 #[derive(Debug, Default)]
-struct KeptHistory {
-    chain: KeptChain<Recorded>,
-    items: StandingItems,
-    attendance: Attendance,
+struct KeptNodes {
+    nodes: Vec<Node<Value>>,
+    about: Vec<Option<MessageId>>,
+    head: Value,
+}
+
+/// What is folded of a chain: its items by position, each with the message it is about, and its
+/// document.
+#[derive(Debug, Default)]
+struct KeptFolded {
+    items: BTreeMap<Position, (Option<MessageId>, Value)>,
+    document: Option<FoldedDocument>,
 }
 
 impl MemoryStore {
@@ -75,130 +72,21 @@ impl MemoryStore {
         info!("Creating memory store");
         Self::default()
     }
+}
 
-    /// Appends what `history`, that of `channel` as its state holds it,
-    /// added since it was last stored, derives the items of it, and marks it
-    /// stored.
-    fn append_history(&self, channel: ChannelId, history: &mut History) -> StoreResult<()> {
-        let Some(changes) = history.changes() else { return Ok(()) };
-        write_lock(&self.histories, |all| {
-            let kept = all.entry(channel).or_default();
-            let end = kept.chain.end();
-            kept.chain.append(changes.entries, changes.head).map_err(|e| {
-                StoreError::Backend(format!(
-                    "what the history of channel {channel} added does not fit: {e}"
-                ))
-            })?;
-            for node in kept.chain.from(end) {
-                kept.items.take(node);
-                kept.attendance.take(node);
-            }
-            Ok::<_, StoreError>(())
-        })?;
-        history.mark_stored();
-        Ok(())
-    }
-
-    /// The history of `channel` from the position `from` on, as a holder
-    /// keeps it; empty if none is kept.
-    fn load_history(&self, channel: ChannelId, from: Position) -> StoreResult<History> {
-        read_lock(&self.histories, |all| {
-            let Some(kept) = all.get(&channel) else { return Ok(History::default()) };
-            kept.chain.suffix(from).map_err(|e| {
-                StoreError::Backend(format!(
-                    "the history of channel {channel} cannot be read from position {from}: {e}"
-                ))
-            })
-        })
-    }
-
-    /// Appends what `transcript`, that of `agent` in `channel` as its state
-    /// holds it, added since it was last stored, and marks it stored.
-    fn append_transcript(
-        &self,
-        agent: AgentId,
-        channel: ChannelId,
-        transcript: &mut Transcript,
-    ) -> StoreResult<()> {
-        let Some(changes) = transcript.changes() else { return Ok(()) };
-        write_lock(&self.transcripts, |all| {
-            all.entry((agent, channel)).or_default().append(changes.entries, changes.heads).map_err(
-                |e| {
-                    StoreError::Backend(format!(
-                        "what {} added does not fit: {e}",
-                        transcript_of(agent, channel)
-                    ))
-                },
-            )
-        })?;
-        transcript.mark_stored();
-        Ok(())
-    }
-
-    /// Keeps the prompt texts, the tool sets and the frames `state`, that of
-    /// `agent` in `channel`, kept since they were last stored, and marks them
-    /// stored.
-    fn append_given(&self, agent: AgentId, channel: ChannelId, state: &mut AgentChannelState) {
-        write_lock(&self.given, |all| {
-            let kept = all.entry((agent, channel)).or_default();
-            for (digest, text) in state.prompts.changes() {
-                kept.prompts.entry(digest).or_insert(text);
-            }
-            for (digest, sets) in state.offered_tools.changes() {
-                kept.offered_tools.entry(digest).or_insert(sets);
-            }
-            for (digest, frame) in state.frames.changes() {
-                kept.frames.entry(digest).or_insert(frame);
-            }
-        });
-        state.prompts.mark_stored();
-        state.offered_tools.mark_stored();
-        state.frames.mark_stored();
-    }
-
-    /// The transcript of `agent` in `channel`, as its state holds it: the
-    /// branch of every thread; empty if none is kept.
-    fn load_transcript(&self, agent: AgentId, channel: ChannelId) -> StoreResult<Transcript> {
-        read_lock(&self.transcripts, |all| {
-            let Some(kept) = all.get(&(agent, channel)) else { return Ok(Transcript::default()) };
-            kept.transcript().map_err(|e| {
-                StoreError::Backend(format!(
-                    "{} cannot be read: {e}",
-                    transcript_of(agent, channel)
-                ))
-            })
-        })
-    }
-
-    /// `state`'s document - what is stored of it but its history - as a
-    /// copy without the history, which is kept apart.
-    fn document(state: &mut ChannelState) -> ChannelState {
-        let held = mem::take(&mut state.history);
-        let document = state.clone();
-        state.history = held;
-        document
-    }
-
-    /// `state`'s document - what is stored of it but its transcript, its
-    /// prompt texts, its tool sets and its frames - as a copy without them,
-    /// which are kept apart.
-    fn agent_document(state: &mut AgentChannelState) -> AgentChannelState {
-        let transcript = mem::take(&mut state.transcript);
-        let prompts = mem::take(&mut state.prompts);
-        let offered_tools = mem::take(&mut state.offered_tools);
-        let frames = mem::take(&mut state.frames);
-        let document = state.clone();
-        state.transcript = transcript;
-        state.prompts = prompts;
-        state.offered_tools = offered_tools;
-        state.frames = frames;
-        document
+impl MemoryStates {
+    /// Deletes every state and part whose key `goes`.
+    fn delete(&mut self, goes: impl Fn(&StateKey) -> bool) {
+        self.documents.retain(|(_, key), _| !goes(key));
+        self.chains.retain(|part, _| !goes(&part.state_key()));
+        self.folded.retain(|part, _| !goes(&part.state_key()));
+        self.kept.retain(|part, _| !goes(&part.state_key()));
     }
 }
 
 /// Opens the storage of a kind in memory, which cannot fail; a document is
 /// kept with what it was told, so `document_of` is not needed. The store of
-/// the states is the memory store itself.
+/// the states is the memory store itself, read by the read sides over its core.
 impl PersistenceBackend for MemoryStore {
     fn documents(
         &self,
@@ -212,14 +100,6 @@ impl PersistenceBackend for MemoryStore {
     }
 
     fn state_store(self: Arc<Self>) -> StoreResult<Arc<dyn StateStore>> {
-        Ok(self)
-    }
-
-    fn history_store(self: Arc<Self>) -> StoreResult<Arc<dyn HistoryStore>> {
-        Ok(self)
-    }
-
-    fn transcript_store(self: Arc<Self>) -> StoreResult<Arc<dyn TranscriptStore>> {
         Ok(self)
     }
 }
@@ -375,301 +255,190 @@ impl DocumentStorage for MemoryDocuments {
     }
 }
 
+/// The states by their core, every write under the one lock.
 #[async_trait]
 impl StateStore for MemoryStore {
-    async fn get_agent_channel_state(
+    async fn document(
         &self,
-        agent_id: AgentId,
-        channel_id: ChannelId,
-    ) -> StoreResult<AgentChannelState> {
-        let mut state =
-            read_lock(&self.agent_channel_states, |v| v.get(&(agent_id, channel_id)).cloned())
-                .unwrap_or_default();
-        state.transcript = self.load_transcript(agent_id, channel_id)?;
-        load_named_by_turns(self, agent_id, channel_id, &mut state).await?;
-        Ok(state)
+        kind: StateKind,
+        key: StateKey,
+    ) -> StoreResult<Option<StoredDocument>> {
+        Ok(read_lock(&self.states, |states| {
+            let kept = states.documents.get(&(kind, key))?;
+            Some(StoredDocument { snapshot: kept.document.clone(), journal: Vec::new() })
+        }))
     }
 
-    /// The prompt texts and the tool sets first, as `JsonStates` writes them.
-    async fn put_agent_channel_state(
-        &self,
-        agent_id: AgentId,
-        channel_id: ChannelId,
-        state: &mut AgentChannelState,
-    ) -> StoreResult<()> {
-        self.append_given(agent_id, channel_id, state);
-        self.append_transcript(agent_id, channel_id, &mut state.transcript)?;
-        // Marked first: the copy kept is the state as stored, with nothing pending.
-        state.mark_stored();
-        let document = Self::agent_document(state);
-        write_lock(&self.agent_channel_states, |v| v.insert((agent_id, channel_id), document));
-        Ok(())
+    /// Every chain's nodes checked to fit before anything is written.
+    async fn write(&self, kind: StateKind, key: StateKey, write: StateWrite) -> StoreResult<()> {
+        write_lock(&self.states, |states| {
+            let mut chains = Vec::new();
+            for (name, added) in write.chains {
+                let chain = PartKey::new(kind, key, name);
+                let end = states.chains.get(&chain).map_or(0, |kept| kept.nodes.len());
+                let end = Position::START.after(end as u64);
+                let new = new_nodes(chain, end, added.nodes)?;
+                chains.push((chain, new, added.head));
+            }
+            for (chain, new, head) in chains {
+                let kept = states.chains.entry(chain).or_default();
+                for (node, about) in new {
+                    kept.nodes.push(node);
+                    kept.about.push(about);
+                }
+                kept.head = head;
+            }
+            for (name, values) in write.kept {
+                let kept = states.kept.entry(PartKey::new(kind, key, name)).or_default();
+                for (digest, value) in values {
+                    kept.entry(digest).or_insert(value);
+                }
+            }
+            for (name, folded) in write.folded {
+                let kept = states.folded.entry(PartKey::new(kind, key, name)).or_default();
+                for FoldedItem { at, about, item } in folded.items {
+                    kept.items.insert(at, (about, item));
+                }
+                kept.document = Some(folded.document);
+            }
+            let document = KeptDocument { document: write.document, under_way: write.under_way };
+            states.documents.insert((kind, key), document);
+            Ok(())
+        })
     }
 
-    /// The states kept are the index: each knows whether it has work under
-    /// way.
-    async fn channels_with_work_under_way(&self) -> StoreResult<Vec<ChannelId>> {
-        let channels: HashSet<ChannelId> = read_lock(&self.agent_channel_states, |v| {
-            v.iter()
-                .filter(|(_, state)| state.has_work_under_way())
-                .map(|((_, channel_id), _)| *channel_id)
-                .collect()
+    fn chain(&self, chain: PartKey) -> Box<dyn ChainReader + '_> {
+        Box::new(MemoryChain { states: &self.states, part: chain })
+    }
+
+    async fn kept(
+        &self,
+        part: PartKey,
+        digests: &[Digest],
+    ) -> StoreResult<BTreeMap<Digest, Value>> {
+        Ok(read_lock(&self.states, |states| {
+            let Some(kept) = states.kept.get(&part) else { return BTreeMap::new() };
+            let found =
+                digests.iter().filter_map(|digest| Some((*digest, kept.get(digest)?.clone())));
+            found.collect()
+        }))
+    }
+
+    async fn items(
+        &self,
+        chain: PartKey,
+        about: Option<&[MessageId]>,
+    ) -> StoreResult<Vec<(Position, Value)>> {
+        Ok(read_lock(&self.states, |states| {
+            let Some(kept) = states.folded.get(&chain) else { return Vec::new() };
+            let asked = kept.items.iter().filter(|(_, (of, _))| {
+                about.is_none_or(|about| of.is_some_and(|of| about.contains(&of)))
+            });
+            asked.map(|(at, (_, item))| (*at, item.clone())).collect()
+        }))
+    }
+
+    /// Judges `filter` on every item.
+    async fn items_before(
+        &self,
+        chain: PartKey,
+        range: Range<Position>,
+        filter: Option<&Filter<FieldPath>>,
+        limit: usize,
+    ) -> StoreResult<Vec<(Position, Value)>> {
+        Ok(read_lock(&self.states, |states| {
+            let kept = states.folded.get(&chain);
+            let Some(kept) = kept.filter(|_| range.start < range.end) else { return Vec::new() };
+            let newest = kept.items.range(range).rev();
+            let meeting = newest.filter(|(_, (_, item))| filter.is_none_or(|f| f.matches(item)));
+            meeting.take(limit).map(|(at, (_, item))| (*at, item.clone())).collect()
+        }))
+    }
+
+    async fn folded(&self, chain: PartKey) -> StoreResult<Option<FoldedDocument>> {
+        Ok(read_lock(&self.states, |states| {
+            states.folded.get(&chain).and_then(|kept| kept.document.clone())
+        }))
+    }
+
+    /// Under the one lock, the nodes read and what is folded of them written.
+    async fn refold(&self, chain: PartKey, fold: &dyn Fold) -> StoreResult<()> {
+        write_lock(&self.states, |states| {
+            let nodes = states.chains.get(&chain).map_or(&[][..], |kept| &kept.nodes);
+            let anew = fold_anew(chain, fold, nodes)?;
+            let items = anew.items.into_iter().map(|kept| (kept.at, (kept.about, kept.item)));
+            let kept = KeptFolded { items: items.collect(), document: Some(anew.document) };
+            states.folded.insert(chain, kept);
+            Ok(())
+        })
+    }
+
+    /// The documents kept are the index: each knows whether it has work under way.
+    async fn under_way(&self, kind: StateKind) -> StoreResult<Vec<ChannelId>> {
+        let channels: HashSet<ChannelId> = read_lock(&self.states, |states| {
+            let of_kind = states.documents.iter().filter(|((of, _), _)| *of == kind);
+            let under_way = of_kind.filter(|(_, kept)| kept.under_way);
+            under_way.map(|((_, key), _)| key.channel()).collect()
         });
         Ok(channels.into_iter().collect())
     }
 
-    async fn get_channel_state(&self, channel_id: ChannelId) -> StoreResult<ChannelState> {
-        let mut state =
-            read_lock(&self.channel_states, |v| v.get(&channel_id).cloned()).ok_or_else(|| {
-                StoreError::NotFound { entity: "channel_state", id: channel_id.to_string() }
-            })?;
-        state.history = self.load_history(channel_id, state.history_from)?;
-        Ok(state)
-    }
-
-    async fn put_channel_state(
-        &self,
-        channel_id: ChannelId,
-        state: &mut ChannelState,
-    ) -> StoreResult<()> {
-        self.append_history(channel_id, &mut state.history)?;
-        // Marked first: the copy kept is the state as stored, with nothing pending.
-        state.mark_stored();
-        let document = Self::document(state);
-        write_lock(&self.channel_states, |v| v.insert(channel_id, document));
+    async fn delete_channel(&self, channel: ChannelId) -> StoreResult<()> {
+        write_lock(&self.states, |states| states.delete(|key| key.channel() == channel));
         Ok(())
     }
 
-    async fn get_user_channel_state(
-        &self,
-        user_id: UserId,
-        channel_id: ChannelId,
-    ) -> StoreResult<UserChannelState> {
-        Ok(read_lock(&self.user_channel_states, |v| v.get(&(user_id, channel_id)).cloned())
-            .unwrap_or_default())
-    }
-
-    async fn put_user_channel_state(
-        &self,
-        user_id: UserId,
-        channel_id: ChannelId,
-        state: &mut UserChannelState,
-    ) -> StoreResult<()> {
-        state.mark_stored();
-        write_lock(&self.user_channel_states, |v| v.insert((user_id, channel_id), state.clone()));
-        Ok(())
-    }
-
-    async fn delete_channel_state(&self, channel_id: ChannelId) -> StoreResult<()> {
-        write_lock(&self.channel_states, |v| v.remove(&channel_id));
-        write_lock(&self.user_channel_states, |v| v.retain(|(_, cid), _| *cid != channel_id));
-        write_lock(&self.agent_channel_states, |v| v.retain(|(_, cid), _| *cid != channel_id));
-        write_lock(&self.histories, |v| v.remove(&channel_id));
-        write_lock(&self.transcripts, |v| v.retain(|(_, cid), _| *cid != channel_id));
-        write_lock(&self.given, |v| v.retain(|(_, cid), _| *cid != channel_id));
-        Ok(())
-    }
-
-    async fn delete_agent_channel_states(&self, agent_id: AgentId) -> StoreResult<()> {
-        write_lock(&self.agent_channel_states, |v| v.retain(|(aid, _), _| *aid != agent_id));
-        write_lock(&self.transcripts, |v| v.retain(|(aid, _), _| *aid != agent_id));
-        write_lock(&self.given, |v| v.retain(|(aid, _), _| *aid != agent_id));
+    async fn delete_held_by(&self, holder: ActorId) -> StoreResult<()> {
+        write_lock(&self.states, |states| states.delete(|key| key.holder() == Some(holder)));
         Ok(())
     }
 }
 
+/// A chain of a state the memory store keeps, read under its lock call by call.
+struct MemoryChain<'a> {
+    states: &'a RwLock<MemoryStates>,
+    part: PartKey,
+}
+
+impl MemoryChain<'_> {
+    /// What `read` reads of the chain kept; `empty` if none is.
+    fn read<R>(&self, empty: R, read: impl FnOnce(&KeptNodes) -> R) -> R {
+        read_lock(self.states, |states| states.chains.get(&self.part).map_or(empty, read))
+    }
+}
+
 #[async_trait]
-impl HistoryStore for MemoryStore {
-    async fn page(
-        &self,
-        channel: ChannelId,
-        reader: &Reader,
-        from: Position,
-        before: Option<Position>,
-        limit: usize,
-        filter: Option<&Filter<HistoryField>>,
-    ) -> StoreResult<HistoryPage> {
-        read_lock(&self.histories, |all| match all.get(&channel) {
-            Some(kept) => {
-                let attended = kept.attendance.of_reader(reader);
-                let newest = kept
-                    .items
-                    .newest_before(before.unwrap_or(Position::MAX))
-                    .take_while(|(seq, _)| *seq >= from);
-                page_of(
-                    newest.map(|item| seen(reader, &attended, filter, item)),
-                    from,
-                    limit,
-                    *kept.chain.head(),
-                )
-            }
-            None => Ok(HistoryPage::default()),
-        })
+impl ChainReader for MemoryChain<'_> {
+    async fn head(&self) -> StoreResult<Value> {
+        Ok(self.read(Value::Null, |kept| kept.head.clone()))
     }
 
-    async fn said(
-        &self,
-        channel: ChannelId,
-        reader: &Reader,
-        id: MessageId,
-    ) -> StoreResult<Option<(Position, Recorded)>> {
-        read_lock(&self.histories, |all| {
-            Ok(all.get(&channel).and_then(|kept| {
-                let (at, item) = kept.items.said(id)?;
-                let seen = item.as_seen_by(*at, reader, &kept.attendance.of_reader(reader))?;
-                Some((*at, seen))
-            }))
-        })
+    async fn end(&self) -> StoreResult<Position> {
+        Ok(self.read(Position::START, |kept| Position::START.after(kept.nodes.len() as u64)))
     }
 
-    async fn entries(
+    async fn nodes(
         &self,
-        channel: ChannelId,
-        reader: &Reader,
         range: Range<Position>,
-    ) -> StoreResult<Vec<Node<Recorded>>> {
-        Ok(read_lock(&self.histories, |all| {
-            all.get(&channel)
-                .map(|kept| {
-                    let nodes =
-                        kept.chain.from(range.start).iter().take_while(|node| node.seq < range.end);
-                    seen_nodes(reader, &kept.attendance.of_reader(reader), nodes)
-                })
-                .unwrap_or_default()
-        }))
-    }
-
-    async fn answer(
-        &self,
-        channel: ChannelId,
-        reader: &Reader,
-        end: Position,
-    ) -> StoreResult<Vec<Message>> {
-        Ok(read_lock(&self.histories, |all| {
-            all.get(&channel)
-                .and_then(|kept| {
-                    let nodes = kept.chain.from(Position::START);
-                    let at = usize::try_from(end.get()).ok().filter(|at| *at < nodes.len())?;
-                    Some(answer_of(
-                        &nodes[at].entry.entry,
-                        nodes[..at].iter().rev(),
-                        reader,
-                        &kept.attendance.of_reader(reader),
-                    ))
-                })
-                .unwrap_or_default()
-        }))
-    }
-
-    async fn attendance(&self, channel: ChannelId, actor: ActorId) -> StoreResult<Vec<Attended>> {
-        Ok(read_lock(&self.histories, |all| {
-            all.get(&channel).map(|kept| kept.attendance.of_participant(actor)).unwrap_or_default()
-        }))
-    }
-
-    async fn attending(
-        &self,
-        channel: ChannelId,
-    ) -> StoreResult<HashMap<ActorId, BTreeSet<ThreadId>>> {
-        Ok(read_lock(&self.histories, |all| {
-            all.get(&channel).map(|kept| kept.attendance.attending()).unwrap_or_default()
-        }))
-    }
-
-    async fn rebuild(&self, channel: ChannelId) -> StoreResult<()> {
-        write_lock(&self.histories, |all| {
-            if let Some(kept) = all.get_mut(&channel) {
-                kept.items = StandingItems::of(kept.chain.from(Position::START));
-                kept.attendance = Attendance::of(kept.chain.from(Position::START));
+        order: Order,
+        limit: Option<usize>,
+    ) -> StoreResult<Vec<Node<Value>>> {
+        Ok(self.read(Vec::new(), |kept| {
+            let held = kept.nodes.iter().filter(|node| range.contains(&node.seq));
+            let mut nodes: Vec<Node<Value>> = held.cloned().collect();
+            if order == Order::NewestFirst {
+                nodes.reverse();
             }
-        });
-        Ok(())
-    }
-}
-
-#[async_trait]
-impl TranscriptStore for MemoryStore {
-    async fn path(
-        &self,
-        agent: AgentId,
-        channel: ChannelId,
-        digest: Digest,
-    ) -> StoreResult<Option<Vec<Node<TranscriptEntry>>>> {
-        read_lock(&self.transcripts, |all| match all.get(&(agent, channel)) {
-            Some(kept) => kept.path(digest).map_err(|e| {
-                StoreError::Backend(format!(
-                    "{} does not lead back to its root: {e}",
-                    transcript_of(agent, channel)
-                ))
-            }),
-            None => Ok(None),
-        })
-    }
-
-    async fn message(
-        &self,
-        agent: AgentId,
-        channel: ChannelId,
-        id: MessageId,
-    ) -> StoreResult<Option<Message>> {
-        Ok(read_lock(&self.transcripts, |all| {
-            all.get(&(agent, channel)).and_then(|kept| known(kept.from(Position::START).iter(), id))
+            nodes.truncate(limit.unwrap_or(usize::MAX));
+            nodes
         }))
     }
 
-    async fn in_transcript(
-        &self,
-        agent: AgentId,
-        channel: ChannelId,
-        ids: &[MessageId],
-    ) -> StoreResult<HashSet<MessageId>> {
-        Ok(read_lock(&self.transcripts, |all| {
-            all.get(&(agent, channel))
-                .into_iter()
-                .flat_map(|kept| kept.from(Position::START))
-                .filter_map(|node| node.entry.message().map(|m| m.id))
-                .filter(|id| ids.contains(id))
-                .collect()
-        }))
-    }
-
-    async fn prompts(
-        &self,
-        agent: AgentId,
-        channel: ChannelId,
-        digests: &[Digest],
-    ) -> StoreResult<BTreeMap<Digest, String>> {
-        Ok(read_lock(&self.given, |all| {
-            all.get(&(agent, channel))
-                .into_iter()
-                .flat_map(|kept| {
-                    digests.iter().filter_map(|digest| {
-                        kept.prompts.get(digest).map(|text| (*digest, text.clone()))
-                    })
-                })
-                .collect()
-        }))
-    }
-
-    async fn offered_tools(
-        &self,
-        agent: AgentId,
-        channel: ChannelId,
-        digest: Digest,
-    ) -> StoreResult<Option<Vec<ToolSet>>> {
-        Ok(read_lock(&self.given, |all| {
-            all.get(&(agent, channel)).and_then(|kept| kept.offered_tools.get(&digest).cloned())
-        }))
-    }
-
-    async fn frame(
-        &self,
-        agent: AgentId,
-        channel: ChannelId,
-        digest: Digest,
-    ) -> StoreResult<Option<FrameRef>> {
-        Ok(read_lock(&self.given, |all| {
-            all.get(&(agent, channel)).and_then(|kept| kept.frames.get(&digest).cloned())
+    async fn about(&self, messages: &[MessageId]) -> StoreResult<Vec<Node<Value>>> {
+        Ok(self.read(Vec::new(), |kept| {
+            let about = kept.nodes.iter().zip(&kept.about);
+            let found = about.filter(|(_, of)| of.is_some_and(|of| messages.contains(&of)));
+            found.map(|(node, _)| node.clone()).collect()
         }))
     }
 }
@@ -827,22 +596,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn behaves_as_a_state_store() {
-        suite::state_store_behaves(&MemoryStore::new()).await;
-    }
-
-    #[tokio::test]
-    async fn keeps_the_index_of_the_work_under_way() {
-        suite::work_under_way_is_indexed(&MemoryStore::new()).await;
-    }
-
-    #[tokio::test]
-    async fn keeps_the_histories_of_the_states() {
-        let store = MemoryStore::new();
-        suite::history_store_behaves(&store, &store).await;
-        suite::transcript_store_behaves(&store, &store).await;
-        suite::transcripts_keep_a_branch_per_thread(&store).await;
-        suite::given_store_behaves(&store, &store).await;
+    async fn keeps_the_states() {
+        suite::states_behave(Arc::new(MemoryStore::new())).await;
     }
 
     #[tokio::test]

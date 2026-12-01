@@ -41,7 +41,8 @@ use caelumora_api::reader::ViewError;
 use caelumora_api::workspace::WorkspaceError;
 use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, Rejection};
 use caelumora_domain::agent::{
-    Agent, AgentId, HearsDuringTurn, HearsFrom, OthersWords, Personality, PersonalityKind,
+    Agent, AgentChannelState, AgentId, HearsDuringTurn, HearsFrom, OthersWords, Personality,
+    PersonalityKind,
 };
 use caelumora_domain::approval::{
     ApprovalDecision, ApprovalRequest, ApprovalRule, ApprovalRuleId, ArgumentMatcher, Reach,
@@ -396,8 +397,13 @@ async fn what_only_an_agents_owner_sees_is_recorded_and_reaches_nobody_else() {
         .expect("it may run");
     let caught_up = time::timeout(Duration::from_secs(5), async {
         loop {
-            let state =
-                world.kernel.state_store().get_agent_channel_state(other, main.id()).await.unwrap();
+            let state = world
+                .kernel
+                .state_store()
+                .get::<AgentChannelState>((other, main.id()))
+                .await
+                .unwrap()
+                .unwrap_or_default();
             if let Some(message) = state
                 .transcript
                 .messages(ThreadId::line(main.id()))
@@ -3475,9 +3481,10 @@ async fn with_a_task_bob_asked_for(
         while world
             .store
             .state_store()
-            .get_agent_channel_state(hermes, main.id())
+            .get::<AgentChannelState>((hermes, main.id()))
             .await
             .unwrap()
+            .unwrap_or_default()
             .remote
             .open_tasks
             .is_empty()

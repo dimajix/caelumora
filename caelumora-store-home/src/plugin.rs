@@ -1,7 +1,8 @@
 //! How the stores and the content of a program of one person are joined to the kernel (issue 554):
-//! as backends alone.
+//! as backends alone, what holds the sessions of the stores and tells their directories among them
+//! (issue 657).
 
-use crate::{HomeContent, HomeContentConfig, HomeStore, HomeStoreConfig, HOME};
+use crate::{HomeContent, HomeContentConfig, HomeLocks, HomeStore, HomeStoreConfig, HOME};
 use anyhow::Result;
 use caelumora_api::component::{ComponentError, Params};
 use caelumora_api::error::RegisteredTwice;
@@ -9,10 +10,13 @@ use caelumora_kernel::backend::Backends;
 use caelumora_kernel::content::ContentStorage;
 use caelumora_kernel::kernel::KernelBuilder;
 use caelumora_kernel::plugin::Plugin;
+use caelumora_store::directories::StoreDirectories;
+use caelumora_store::sessions::SessionLocks;
 use caelumora_store::PersistenceBackend;
 use std::sync::Arc;
 
-/// The backends `home` of the stores (`HomeStore`) and of the content (`HomeContent`), as a plugin:
+/// The backends `home` of the stores (`HomeStore`), of what holds their sessions (`HomeLocks`) and
+/// tells their directories (`Places`), and of the content (`HomeContent`), as a plugin:
 /// each finds where things lie below the same data directory.
 #[derive(Debug, Default)]
 pub struct HomeStorePlugin;
@@ -33,6 +37,15 @@ impl Plugin for HomeStorePlugin {
                 Ok(Arc::new(store))
             },
         )?;
+        backends.register::<dyn SessionLocks, _, _>(HOME, |_, config: HomeStoreConfig, _| {
+            let locks = HomeLocks::new(&config)
+                .map_err(|e| ComponentError::InvalidConfig(e.to_string()))?;
+            Ok(Arc::new(locks))
+        })?;
+        backends
+            .register::<dyn StoreDirectories, _, _>(HOME, |_, config: HomeStoreConfig, _| {
+                Ok(Arc::new(config.places()))
+            })?;
         backends
             .register::<dyn ContentStorage, _, _>(HOME, |_, config: HomeContentConfig, _| {
                 Ok(Arc::new(HomeContent::new(&config)))
@@ -97,5 +110,37 @@ mod tests {
         backends
             .make_one::<dyn ContentStorage>("content", "content", &content, &Services::empty())
             .expect("its content too");
+    }
+
+    /// Issue 657: beside its stores, `home` holds their sessions and tells their directories, made
+    /// of the same parameters; a backend of another type brings neither.
+    #[test]
+    fn beside_its_stores_it_holds_sessions_and_tells_directories() {
+        let backends = Backends::with_plugins(&[&HomeStorePlugin]).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let home = BackendConfig::new(
+            "home",
+            json!({ "data_dir": dir.path(), "config_dir": dir.path().join("config") }),
+        );
+        let services = Services::empty();
+        let beside = |config: &BackendConfig| {
+            let locks = backends
+                .make_beside::<dyn SessionLocks>("session locks", "entity_store", config, &services)
+                .unwrap();
+            let directories = backends
+                .make_beside::<dyn StoreDirectories>(
+                    "directories",
+                    "entity_store",
+                    config,
+                    &services,
+                )
+                .unwrap();
+            (locks, directories)
+        };
+        let (locks, directories) = beside(&home);
+        assert!(locks.is_some(), "what holds its sessions");
+        assert_eq!(directories.expect("what tells its directories").data_dir(), dir.path());
+        let (locks, directories) = beside(&BackendConfig::new("memory", json!({})));
+        assert!(locks.is_none() && directories.is_none(), "nothing beside another store");
     }
 }

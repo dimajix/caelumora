@@ -984,10 +984,10 @@ program, so the part comes only where a personality wires it, and says so.
 
 `store_directories` tells the agent the directory the program keeps its data below, and those of its
 session and its channel, so that an agent asked how something was kept can look there with a
-shell that reaches them. The layout is the store's: its backend tells where it keeps what lies in
-a scope ([STORAGE.md](STORAGE.md#in-a-home-directory)), and the kernel binds what the work is told
-of it as a reader of its own, as it binds the workspace's
-([PLUGINS.md](PLUGINS.md#what-a-system-service-offers-an-agents-work)). Where the backend tells no
+shell that reaches them. The layout is the store's: a backend beside it tells where it keeps what
+lies in a scope ([STORAGE.md](STORAGE.md#in-a-home-directory)), and the kernel binds what the
+work is told of it as a reader of its own, as it binds the workspace's
+([PLUGINS.md](PLUGINS.md#what-a-system-service-offers-an-agents-work)). Where no backend tells
 such directories - `json`, `postgres`, the stores in memory -, the part is empty. Below
 the data directory lies every session, user and channel of the program, so the part comes only
 where a personality wires it, says so, and says that the files are the program's to write.

@@ -1517,7 +1517,7 @@ impl ChannelLoop {
     /// # Errors
     /// Whatever the `StateStore` reports; nothing is let go then.
     pub(super) async fn store_state(&self, state: &mut ChannelState) -> StoreResult<()> {
-        self.state_store.put_channel_state(self.id, state).await?;
+        self.state_store.put(self.id, state).await?;
         state.keep_window();
         Ok(())
     }
@@ -2685,7 +2685,7 @@ mod tests {
             Some("changed")
         );
 
-        let loaded = channel.state_store.get_channel_state(channel.id).await.unwrap();
+        let loaded = channel.state_store.get::<ChannelState>(channel.id).await.unwrap().unwrap();
         assert!(loaded.history.base() > Position::START, "loaded from where its window began");
         assert_ne!(loaded.history.digest(), digest, "with the change after it");
         assert_eq!(loaded.history.end(), Position::new(252));

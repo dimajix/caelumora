@@ -353,8 +353,6 @@ mod tests {
     use caelumora_domain::store::Stored;
     use caelumora_domain::value::name::Name;
     use caelumora_security::{Policies, SecurityContext};
-    use caelumora_store::history::HistoryStore;
-    use caelumora_store::transcript::TranscriptStore;
     use caelumora_store::{suite, EntityStores, Persistence, PersistenceBackend, StateStore};
     use futures::stream::{self, BoxStream};
     use futures::StreamExt;
@@ -513,14 +511,6 @@ mod tests {
 
         fn state_store(self: Arc<Self>) -> StoreResult<Arc<dyn StateStore>> {
             Arc::clone(&self.files).state_store()
-        }
-
-        fn history_store(self: Arc<Self>) -> StoreResult<Arc<dyn HistoryStore>> {
-            Arc::clone(&self.files).history_store()
-        }
-
-        fn transcript_store(self: Arc<Self>) -> StoreResult<Arc<dyn TranscriptStore>> {
-            Arc::clone(&self.files).transcript_store()
         }
     }
 

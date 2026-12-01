@@ -23,8 +23,8 @@ use caelumora_compaction::library::CompactionLibrary;
 use caelumora_compaction::KnowledgeRestorer;
 use caelumora_domain::actor::{ActorEvent, ActorId};
 use caelumora_domain::agent::{AgentChannelState, AgentId, Personality};
-use caelumora_domain::channel::ChannelId;
 use caelumora_domain::channel::ThreadId;
+use caelumora_domain::channel::{ChannelId, ChannelState};
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::{Classification, Confidentiality, Place};
 use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
@@ -571,7 +571,13 @@ async fn a_compaction_gives_again_the_skills_given_in_the_part_it_replaces_that_
         ),
         "{told:?}"
     );
-    let state = world.store.state_store().get_agent_channel_state(helper, main.id()).await.unwrap();
+    let state = world
+        .store
+        .state_store()
+        .get::<AgentChannelState>((helper, main.id()))
+        .await
+        .unwrap()
+        .unwrap();
     let texts: Vec<_> = state
         .transcript
         .messages(ThreadId::line(main.id()))
@@ -836,7 +842,13 @@ async fn an_agent_loads_a_skill_for_its_owner_whoever_asked() {
         "for its owner, asked by him"
     );
 
-    let state = world.store.state_store().get_agent_channel_state(helper, main.id()).await.unwrap();
+    let state = world
+        .store
+        .state_store()
+        .get::<AgentChannelState>((helper, main.id()))
+        .await
+        .unwrap()
+        .unwrap();
     let given =
         state.transcript.messages(ThreadId::line(main.id())).into_iter().last().expect("given");
     assert!(
@@ -851,7 +863,8 @@ async fn an_agent_loads_a_skill_for_its_owner_whoever_asked() {
         (ActorId::User(world.bob), MessageRole::System),
         "in his name, as what is given to read (issue 539)"
     );
-    let history = world.store.state_store().get_channel_state(main.id()).await.unwrap().history;
+    let history =
+        world.store.state_store().get::<ChannelState>(main.id()).await.unwrap().unwrap().history;
     assert!(
         messages_of(&history).iter().all(|m| !m
             .content

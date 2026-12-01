@@ -231,12 +231,12 @@ impl ActorRuntime for AgentRuntime {
 
     async fn load_channel_state(&self) -> StoreResult<AgentChannelState> {
         let (agent, channel) = (self.agent.id(), self.participant.channel_id);
-        self.kernel.state_store().get_agent_channel_state(agent, channel).await
+        self.kernel.state_store().get((agent, channel)).await.map(Option::unwrap_or_default)
     }
 
     async fn store_channel_state(&self, state: &mut AgentChannelState) -> StoreResult<()> {
         let (agent, channel) = (self.agent.id(), self.participant.channel_id);
-        self.kernel.state_store().put_agent_channel_state(agent, channel, state).await?;
+        self.kernel.state_store().put((agent, channel), state).await?;
         state.keep_window();
         Ok(())
     }

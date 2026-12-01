@@ -1034,8 +1034,8 @@ mod tests {
     use caelumora_api::reader::ViewError;
     use caelumora_domain::actor::{ActorEvent, Envelope, EventContext};
     use caelumora_domain::agent::testing::make_personality;
-    use caelumora_domain::agent::AgentId;
-    use caelumora_domain::channel::Participant;
+    use caelumora_domain::agent::{AgentChannelState, AgentId};
+    use caelumora_domain::channel::{ChannelState, Participant};
     use caelumora_domain::history::{Audience, Recorded};
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::security::Refused;
@@ -1324,13 +1324,13 @@ mod tests {
             }
         };
         let states = state.kernel.state_store();
-        let mut channel_state = states.get_channel_state(channel).await.unwrap();
+        let mut channel_state = states.get::<ChannelState>(channel).await.unwrap().unwrap();
         let in_line = EventContext::new(session, channel, alice, "alice");
         let elsewhere = EventContext { thread_id: other, ..in_line.clone() };
         channel_state.history.push(&in_line, said("in the line"));
         channel_state.history.push(&elsewhere, said("in another thread"));
         channel_state.history.push(&elsewhere, said("@alice, mentioned"));
-        states.put_channel_state(channel, &mut channel_state).await.unwrap();
+        states.put(channel, &mut channel_state).await.unwrap();
 
         let history = format!("/sessions/{}/channels/{}/history", session.0, channel.0);
         let line = page_of(&api, &cookie, &history).await.to_string();
@@ -1381,13 +1381,13 @@ mod tests {
         let recipient = ActorId::Agent(helper.id);
         let delegate = ActorId::Delegate(ThreadId::new());
         let states = state.kernel.state_store();
-        let mut channel_state = states.get_channel_state(channel).await.unwrap();
+        let mut channel_state = states.get::<ChannelState>(channel).await.unwrap().unwrap();
         let history = &mut channel_state.history;
         history.enter(in_line(alice, ActorEvent::CompleteMessageGenerated(said)));
         let given_to_read = ActorEvent::GivenToRead { recipient, message: given.clone() };
         history.enter(in_line(delegate, given_to_read));
         history.enter(in_line(recipient, ActorEvent::MessageGiven { message: given }));
-        states.put_channel_state(channel, &mut channel_state).await.unwrap();
+        states.put(channel, &mut channel_state).await.unwrap();
 
         let actor = ActorPath(recipient);
         let agents =
@@ -1425,9 +1425,13 @@ mod tests {
             context_tokens: 1600,
         };
         let states = state.kernel.state_store();
-        let mut agent_state = states.get_agent_channel_state(helper.id, channel_id).await.unwrap();
+        let mut agent_state = states
+            .get::<AgentChannelState>((helper.id, channel_id))
+            .await
+            .unwrap()
+            .unwrap_or_default();
         agent_state.thread_mut(ThreadId::line(channel_id)).used = Some(used);
-        states.put_agent_channel_state(helper.id, channel_id, &mut agent_state).await.unwrap();
+        states.put((helper.id, channel_id), &mut agent_state).await.unwrap();
         let participants =
             format!("/sessions/{}/channels/{}/participants", session_id.0, channel_id.0);
         let usage_of = |actor: ActorId| format!("{participants}/{}/usage", ActorPath(actor));

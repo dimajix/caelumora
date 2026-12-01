@@ -1,6 +1,7 @@
 //! The backends of a program of one person (issue 554), each laying out what it keeps below one
 //! data directory: the stores (`HomeStore`), every session a directory of its own and what lies in
-//! a scope in that scope's directory, and the content (`HomeContent`), with what it belongs to;
+//! a scope in that scope's directory, with what holds their sessions (`HomeLocks`) and tells those
+//! directories (`Places`), and the content (`HomeContent`), with what it belongs to;
 //! registered as the backends `home` by its plugin (`HomeStorePlugin`).
 
 mod content;
@@ -14,15 +15,10 @@ pub use definitions::{
     DefinitionFiles, DefinitionProblem, DefinitionProblemKind, FileFormat, Identity,
 };
 
-use async_trait::async_trait;
-use caelumora_domain::scope::Scope;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::{EntityKind, StoreResult, Stored};
-use caelumora_store::directories::StoreDirectories;
 use caelumora_store::documents::{DocumentOf, DocumentStorage};
-use caelumora_store::history::HistoryStore;
 use caelumora_store::sessions::{SessionHold, SessionLocks};
-use caelumora_store::transcript::TranscriptStore;
 use caelumora_store::{PersistenceBackend, StateStore};
 use caelumora_store_json::{
     lock_file, to_backend_error, FileDocuments, JsonFormat, JsonStates, DEFAULT_JOURNAL_FLOOR,
@@ -59,6 +55,13 @@ pub struct HomeStoreConfig {
     pub within: BTreeMap<String, String>,
 }
 
+impl HomeStoreConfig {
+    /// Where the backends of this configuration find what lies below its directories.
+    fn places(&self) -> Places {
+        Places::new(self.data_dir.clone(), Some(self.config_dir.clone()), self.within.clone())
+    }
+}
+
 /// The stores of a program of one person, each kind where `Places` says. Several programs may use
 /// one data directory at a time, a lock per kind keeping their writes apart.
 #[derive(Debug)]
@@ -80,11 +83,7 @@ impl HomeStore {
         for (kind, files) in &config.definitions {
             files.check(kind)?;
         }
-        let places = Arc::new(Places::new(
-            config.data_dir.clone(),
-            Some(config.config_dir.clone()),
-            config.within.clone(),
-        ));
+        let places = Arc::new(config.places());
         fs::create_dir_all(places.locks()).map_err(to_backend_error)?;
         let states =
             JsonStates::new(Arc::new(HomeStates::new(Arc::clone(&places))), DEFAULT_JOURNAL_FLOOR);
@@ -157,41 +156,33 @@ impl PersistenceBackend for HomeStore {
     fn state_store(self: Arc<Self>) -> StoreResult<Arc<dyn StateStore>> {
         Ok(Arc::<JsonStates>::clone(&self.states))
     }
-
-    fn history_store(self: Arc<Self>) -> StoreResult<Arc<dyn HistoryStore>> {
-        Ok(Arc::<JsonStates>::clone(&self.states))
-    }
-
-    fn transcript_store(self: Arc<Self>) -> StoreResult<Arc<dyn TranscriptStore>> {
-        Ok(Arc::<JsonStates>::clone(&self.states))
-    }
-
-    fn session_locks(self: Arc<Self>) -> Option<Arc<dyn SessionLocks>> {
-        Some(self)
-    }
-
-    fn directories(self: Arc<Self>) -> Option<Arc<dyn StoreDirectories>> {
-        Some(self)
-    }
 }
 
-/// Everything lies below the data directory, what lies in a scope in that scope's directory
-/// (`Places`), which an agent may be told (issue 577).
-#[async_trait]
-impl StoreDirectories for HomeStore {
-    fn data_dir(&self) -> &Path {
-        self.places.data_dir()
-    }
+/// What holds the sessions of the stores of a configuration against the other programs over the
+/// same data directory (issue 554). Made beside the `HomeStore` of the same configuration, as the
+/// backend `home` of `SessionLocks`.
+#[derive(Debug)]
+pub(crate) struct HomeLocks {
+    places: Places,
+}
 
-    async fn directory_of(&self, scope: &Scope) -> StoreResult<PathBuf> {
-        self.places.directory_of(scope).await
+impl HomeLocks {
+    /// What holds the sessions of the stores of `config`.
+    ///
+    /// # Errors
+    /// If the directory of the locks cannot be made, so that a path that cannot be written fails
+    /// the start.
+    pub(crate) fn new(config: &HomeStoreConfig) -> StoreResult<Self> {
+        let places = config.places();
+        fs::create_dir_all(places.locks()).map_err(to_backend_error)?;
+        Ok(Self { places })
     }
 }
 
 /// A session is held by the lock of its file of the file system (`Places::session_lock`), which
 /// every program over the same data directory asks, and the end of the process lets go of - also
 /// one that crashed. The file stays until the session is purged.
-impl SessionLocks for HomeStore {
+impl SessionLocks for HomeLocks {
     fn try_hold(&self, id: SessionId) -> StoreResult<Option<SessionHold>> {
         let file = lock_file(&self.places.session_lock(id)).map_err(to_backend_error)?;
         match file.try_lock() {
@@ -233,6 +224,7 @@ mod tests {
     use caelumora_domain::value::text::Briefing;
     use caelumora_domain::value::text::Description;
     use caelumora_security::{OwnershipPolicy, Policies, SecurityContext};
+    use caelumora_store::directories::StoreDirectories;
     use caelumora_store::{suite, EntityStores, Persistence};
     use definitions::derived_id;
     use std::os::unix::fs::symlink;
@@ -321,16 +313,7 @@ mod tests {
     #[tokio::test]
     async fn keeps_the_states() {
         let dir = tempdir().unwrap();
-        let store = store(dir.path());
-        let states = Arc::clone(&store).state_store().unwrap();
-        let histories = Arc::clone(&store).history_store().unwrap();
-        let transcripts = store.transcript_store().unwrap();
-        suite::state_store_behaves(states.as_ref()).await;
-        suite::work_under_way_is_indexed(states.as_ref()).await;
-        suite::history_store_behaves(states.as_ref(), histories.as_ref()).await;
-        suite::transcript_store_behaves(states.as_ref(), transcripts.as_ref()).await;
-        suite::transcripts_keep_a_branch_per_thread(states.as_ref()).await;
-        suite::given_store_behaves(states.as_ref(), transcripts.as_ref()).await;
+        suite::states_behave(persistence(&store(dir.path())).state_store()).await;
     }
 
     #[tokio::test]
@@ -440,29 +423,23 @@ mod tests {
         let mut channel: Channel = make_channel(id, "main");
         stores.channels.create(&system, &mut channel).await.unwrap();
         let (agent, user) = (AgentId::new(), UserId::new());
-        states.put_channel_state(channel.id, &mut ChannelState::new(channel.id)).await.unwrap();
-        states
-            .put_agent_channel_state(agent, channel.id, &mut AgentChannelState::default())
-            .await
-            .unwrap();
-        states
-            .put_user_channel_state(user, channel.id, &mut UserChannelState::default())
-            .await
-            .unwrap();
+        states.put(channel.id, &mut ChannelState::new(channel.id)).await.unwrap();
+        states.put((agent, channel.id), &mut AgentChannelState::default()).await.unwrap();
+        states.put((user, channel.id), &mut UserChannelState::default()).await.unwrap();
 
         let session_dir = dir.path().join("sessions").join(id.to_string());
         let channel_dir = session_dir.join("channels").join(channel.id.to_string());
         assert!(session_dir.join("session.json").is_file());
         assert!(channel_dir.join("channel.json").is_file());
-        assert!(channel_dir.join("state/channel.json").is_file());
-        assert!(channel_dir.join(format!("state/agents/{agent}.json")).is_file());
-        assert!(channel_dir.join(format!("state/users/{user}.json")).is_file());
+        assert!(channel_dir.join("state/channel_state/channel.json").is_file());
+        assert!(channel_dir.join(format!("state/agent_channel_state/{agent}.json")).is_file());
+        assert!(channel_dir.join(format!("state/user_channel_state/{user}.json")).is_file());
 
         channel.name = Name::new("renamed").unwrap();
         stores.channels.update(&system, &mut channel).await.unwrap();
         assert!(channel_dir.join("channel.json").is_file(), "a new name moves nothing");
 
-        states.delete_channel_state(channel.id).await.unwrap();
+        states.delete_channel(channel.id).await.unwrap();
         stores.channels.delete(&system, channel.id, &removal()).await.unwrap();
         assert!(stores.channels.purge(&system, channel.id).await.unwrap());
         assert!(!channel_dir.exists(), "a channel goes whole");
@@ -484,9 +461,9 @@ mod tests {
         stores.sessions.create(&system, &mut bare_session(session)).await.unwrap();
         let mut channel: Channel = make_channel(session, "main");
         stores.channels.create(&system, &mut channel).await.unwrap();
-        states.put_channel_state(channel.id, &mut ChannelState::new(channel.id)).await.unwrap();
+        states.put(channel.id, &mut ChannelState::new(channel.id)).await.unwrap();
 
-        let directories = Arc::clone(&store).directories().expect("it keeps its data in files");
+        let directories: Arc<dyn StoreDirectories> = Arc::new(config(dir.path()).places());
         assert_eq!(directories.data_dir(), dir.path());
         let in_session = Scope::SessionScope { session_id: session };
         let session_dir = directories.directory_of(&in_session).await.unwrap();
@@ -494,7 +471,7 @@ mod tests {
         let in_channel = Scope::ChannelScope { session_id: session, channel_id: channel.id };
         let channel_dir = directories.directory_of(&in_channel).await.unwrap();
         assert!(channel_dir.join("channel.json").is_file(), "{}", channel_dir.display());
-        assert!(channel_dir.join("state/channel.json").is_file(), "with its states");
+        assert!(channel_dir.join("state/channel_state/channel.json").is_file(), "with its states");
     }
 
     /// What is in a document's directory and did not go before it stays: only what is empty goes.
@@ -520,8 +497,11 @@ mod tests {
         let dir = tempdir().unwrap();
         let states = store(dir.path()).state_store().unwrap();
         let channel = ChannelId::new();
-        states.put_channel_state(channel, &mut ChannelState::new(channel)).await.unwrap();
-        assert!(dir.path().join(format!("channels/{channel}/state/channel.json")).is_file());
+        states.put(channel, &mut ChannelState::new(channel)).await.unwrap();
+        assert!(dir
+            .path()
+            .join(format!("channels/{channel}/state/channel_state/channel.json"))
+            .is_file());
     }
 
     #[tokio::test]
@@ -1062,7 +1042,7 @@ mod tests {
     #[test]
     fn a_session_is_held_once_until_it_is_let_go() {
         let dir = tempfile::tempdir().unwrap();
-        let locks = store(dir.path()).session_locks().expect("shared by processes");
+        let locks = HomeLocks::new(&config(dir.path())).unwrap();
         let (one, other) = (SessionId::new(), SessionId::new());
 
         let held = locks.try_hold(one).unwrap().expect("held");

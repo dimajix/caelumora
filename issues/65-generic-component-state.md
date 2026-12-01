@@ -155,3 +155,8 @@ methods to the data model and the turn again.
   bound to confidentiality, the views and reading across channels, whose rules belong to the core.
   Worth a new issue when a plugin needs state of its own per agent and channel: then the generic
   shape has a second instance.
+- **2026-12-01** — Issue [657](657-the-state-store-is-written-per-state-kind.md) made the state
+  store generic over the kinds of state (`State`): a kind of state, or a part of one, changes no
+  backend any more. The store no longer stands in the way of a generic component state; the state
+  of notes and memory stays named in the core as decided. How a component reaches the store, and
+  that the kinds of state stay unique, would come with the new issue named above.

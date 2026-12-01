@@ -24,9 +24,14 @@
 //! added, not the chain, in the form it writes the chain.
 
 use crate::digest::Digest;
+use crate::store::state::{nodes_as, read_as, written, AddedNodes, ChainPart, ChainReader, Fold};
+use crate::store::{StoreError, StoreResult};
+use async_trait::async_trait;
+use serde::de::DeserializeOwned;
 use serde::de::Error;
 use serde::ser;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde_json::Value;
 use std::fmt;
 
 /// Where an entry is in its chain (issues 376, 417): its place in the order
@@ -89,6 +94,14 @@ impl fmt::Display for Position {
     }
 }
 
+/// The order in which nodes of a chain are read: by their positions, from the oldest on or from
+/// the newest back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Order {
+    OldestFirst,
+    NewestFirst,
+}
+
 /// An entry at its place in the chain: with its position, the digest of the
 /// chain up to and including it, and the digest of the entry it follows.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -116,6 +129,18 @@ impl<E> Node<E> {
     /// it (issue 417) -, at its position, with its digests.
     pub fn with_entry<F>(&self, entry: F) -> Node<F> {
         Node { seq: self.seq, digest: self.digest, parent: self.parent, entry }
+    }
+}
+
+impl Node<Value> {
+    /// The node with its entry, as a store keeps it, read as an `E`.
+    ///
+    /// # Errors
+    /// If the entry is no `E`.
+    pub fn read<E: DeserializeOwned>(self) -> Result<Node<E>, String> {
+        let Self { seq, digest, parent, entry } = self;
+        let entry = serde_json::from_value(entry).map_err(|e| e.to_string())?;
+        Ok(Node { seq, digest, parent, entry })
     }
 }
 
@@ -379,6 +404,140 @@ impl<'de, E: Deserialize<'de>> Deserialize<'de> for Chain<E> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         Chain::from_stored(StoredChain::deserialize(deserializer)?)
             .map_err(|e| Error::custom(format!("not a chain: {e}")))
+    }
+}
+
+/// Follows the path to an entry back through `older` - nodes of a chain, newest first, each older
+/// than those gone through before -: takes the node `want` names into `path`, and wants the one it
+/// follows next, the newest node with that digest before it. Done once `want` is `None`.
+pub fn follow_back<'a, E: Clone + 'a>(
+    want: &mut Option<Digest>,
+    path: &mut Vec<Node<E>>,
+    older: impl IntoIterator<Item = &'a Node<E>>,
+) {
+    for node in older {
+        if want.is_none() {
+            return;
+        }
+        if *want == Some(node.digest) {
+            path.push(node.clone());
+            *want = node.parent;
+        }
+    }
+}
+
+/// The path `follow_back` gathered, from the root on: `None` if the entry it was to end at was not
+/// found.
+///
+/// # Errors
+/// If the path was not followed back to its root: an entry it holds follows one that is not there.
+pub fn followed<E>(
+    want: Option<Digest>,
+    mut path: Vec<Node<E>>,
+) -> Result<Option<Vec<Node<E>>>, String> {
+    if path.is_empty() {
+        return Ok(None);
+    }
+    if let Some(missing) = want {
+        return Err(format!("the entry {missing} on the path is not there"));
+    }
+    path.reverse();
+    Ok(Some(path))
+}
+
+/// How many nodes a path is read back by at once.
+const BATCH: usize = 256;
+
+/// The path from a root up to the node at the position `at` of `chain`, read back in batches: a
+/// branch of a transcript, its head kept by its position.
+///
+/// # Errors
+/// `Backend` if no node is kept at `at`, or the path does not lead back to a root; or if what is
+/// kept cannot be read.
+pub async fn path_to(chain: &dyn ChainReader, at: Position) -> StoreResult<Vec<Node<Value>>> {
+    let Some(head) = chain.nodes(at..at.next(), Order::OldestFirst, None).await?.pop() else {
+        return Err(StoreError::Backend(format!("no node is kept at {at}")));
+    };
+    let want = head.parent;
+    Ok(followed_back(chain, at, want, vec![head]).await?.unwrap_or_default())
+}
+
+/// The path from a root up to the newest node with the digest `digest` of `chain`, on whichever
+/// branch, read back in batches; `None` if there is none.
+///
+/// # Errors
+/// `Backend` if the path does not lead back to a root; or if what is kept cannot be read.
+pub async fn path(
+    chain: &dyn ChainReader,
+    digest: Digest,
+) -> StoreResult<Option<Vec<Node<Value>>>> {
+    followed_back(chain, Position::MAX, Some(digest), Vec::new()).await
+}
+
+/// The path that `path` - the nodes followed back so far, newest first - goes on with back from
+/// the node `want` names, the newest such before the position `before` (`follow_back`).
+async fn followed_back(
+    chain: &dyn ChainReader,
+    mut before: Position,
+    mut want: Option<Digest>,
+    mut path: Vec<Node<Value>>,
+) -> StoreResult<Option<Vec<Node<Value>>>> {
+    while want.is_some() {
+        let older = chain.nodes(Position::START..before, Order::NewestFirst, Some(BATCH)).await?;
+        let Some(oldest) = older.last() else { break };
+        before = oldest.seq;
+        follow_back(&mut want, &mut path, older.iter());
+    }
+    followed(want, path)
+        .map_err(|e| StoreError::Backend(format!("the path does not lead back to its root: {e}")))
+}
+
+/// A chain of a state held from a position on - a channel's history, from where its window begins
+/// (`ChannelState::history_from`, issue 379) -, as a store writes and loads it (issue 657), with
+/// what is folded of it as it is written.
+pub struct HeldFrom<'a, E> {
+    chain: &'a mut Chain<E>,
+    from: Position,
+    fold: &'static dyn Fold,
+}
+
+impl<'a, E> HeldFrom<'a, E> {
+    /// `chain`, held from the position `from` on, `fold` folded of it as it is written.
+    pub fn new(chain: &'a mut Chain<E>, from: Position, fold: &'static dyn Fold) -> Self {
+        Self { chain, from, fold }
+    }
+}
+
+/// Written by the nodes it added, none about a message: a history is found by its items. Loaded as
+/// the suffix from where it is held, with the head.
+#[async_trait]
+impl<E> ChainPart for HeldFrom<'_, E>
+where
+    E: Serialize + DeserializeOwned + Clone + Send + Sync,
+{
+    fn added(&self) -> Result<Option<AddedNodes>, String> {
+        let Some(changes) = self.chain.changes() else { return Ok(None) };
+        let nodes =
+            changes.entries.iter().map(|node| Ok((node.with_entry(written(&node.entry)?), None)));
+        let nodes = nodes.collect::<Result<_, String>>()?;
+        Ok(Some(AddedNodes { nodes, head: written(&changes.head)? }))
+    }
+
+    fn mark_stored(&mut self) {
+        self.chain.mark_stored();
+    }
+
+    fn fold(&self) -> Option<&dyn Fold> {
+        Some(self.fold)
+    }
+
+    async fn load(&mut self, stored: &dyn ChainReader) -> StoreResult<()> {
+        let held = stored.nodes(self.from..Position::MAX, Order::OldestFirst, None).await?;
+        let entries = nodes_as(held)?;
+        let head = read_as(stored.head().await?)?;
+        *self.chain = Chain::suffix(self.from, StoredChain { entries, head })
+            .map_err(|e| StoreError::Backend(format!("cannot be read: {e}")))?;
+        Ok(())
     }
 }
 

@@ -60,9 +60,7 @@ mod tests {
     use caelumora_security::secret::{SecretBackend, SecretManager};
     use caelumora_security::{Policies, SecurityContext};
     use caelumora_store::documents::{DocumentOf, DocumentStorage};
-    use caelumora_store::history::HistoryStore;
     use caelumora_store::memory::MemoryStore;
-    use caelumora_store::transcript::TranscriptStore;
     use caelumora_store::{EntityStore, Persistence, PersistenceBackend, StateStore};
     use serde::{Deserialize, Serialize};
     use serde_json::Value;
@@ -351,14 +349,6 @@ mod tests {
 
         fn state_store(self: Arc<Self>) -> StoreResult<Arc<dyn StateStore>> {
             Err(StoreError::Backend("the ledger keeps no states".to_string()))
-        }
-
-        fn history_store(self: Arc<Self>) -> StoreResult<Arc<dyn HistoryStore>> {
-            Err(StoreError::Backend("the ledger keeps no histories".to_string()))
-        }
-
-        fn transcript_store(self: Arc<Self>) -> StoreResult<Arc<dyn TranscriptStore>> {
-            Err(StoreError::Backend("the ledger keeps no transcripts".to_string()))
         }
     }
 

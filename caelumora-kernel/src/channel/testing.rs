@@ -195,7 +195,7 @@ pub async fn channel_of_alice_and(
     // Stored, so that leaving it can be stored too, with its participants'
     // joins (issue 420).
     kernel.entity_stores().channels.create(&SecurityContext::system(), &mut channel).await.unwrap();
-    kernel.state_store().put_channel_state(channel.id, &mut founded(&channel)).await.unwrap();
+    kernel.state_store().put(channel.id, &mut founded(&channel)).await.unwrap();
     let commands = Arc::new(builtin_commands(&kernel));
     let session =
         kernel.controller_manager().new_session_controller(bare_session(channel.session_id));
@@ -359,10 +359,7 @@ impl ChannelLoop {
             let recorded = Recorded::of(&said, sender, Audience::Everybody).expect("it is said");
             state.history.enter(recorded);
         }
-        self.state_store
-            .put_channel_state(self.id, &mut state)
-            .await
-            .expect("the history is stored");
+        self.state_store.put(self.id, &mut *state).await.expect("the history is stored");
     }
 
     /// Has `user` say `text`, with the attachments `attachments` they uploaded for it, and waits
@@ -562,7 +559,7 @@ impl ChannelLoop {
         self.end_actors(Ending::Leave).await;
     }
 
-    /// The state of `agent` in this channel, as stored.
+    /// The state of `agent` in this channel, as stored; the default, nothing begun, if none is.
     ///
     /// # Errors
     /// Whatever the `StateStore` reports.
@@ -570,7 +567,7 @@ impl ChannelLoop {
         &self,
         agent: AgentId,
     ) -> StoreResult<AgentChannelState> {
-        self.state_store.get_agent_channel_state(agent, self.id).await
+        self.state_store.get((agent, self.id)).await.map(Option::unwrap_or_default)
     }
 
     /// What `agent` saw in the channel, as a viewer who may read it is shown

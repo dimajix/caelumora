@@ -6,7 +6,7 @@
 //! envelope (`History::enter`, `Recorded::of`), but for a fitting (`History::fit_into`).
 
 use super::{fold, History, HistoryEntry, Recorded};
-use crate::actor::EventContext;
+use crate::actor::{ActorId, EventContext};
 use crate::chain::{Chain, Position};
 use crate::confidentiality::Classification;
 use crate::digest::Digest;
@@ -106,5 +106,17 @@ impl Chain<Recorded> {
     ) -> bool {
         let reclassified = HistoryEntry::Reclassified { message: id, classification };
         self.enter(Recorded::delivered(reclassified, context))
+    }
+}
+
+/// That `participant` joined, by their own act.
+pub fn joined(participant: ActorId) -> HistoryEntry {
+    HistoryEntry::ParticipantJoined {
+        participant,
+        name: String::new(),
+        by: participant,
+        by_name: String::new(),
+        at: Utc::now(),
+        into_channel: false,
     }
 }

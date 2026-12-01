@@ -257,7 +257,7 @@ mod tests {
     use caelumora_domain::approval::ApprovalStrategy;
     use caelumora_domain::channel::moderation_components;
     use caelumora_domain::channel::testing::main_channel;
-    use caelumora_domain::channel::{Channel, InternalActor, STARTED, STOPPED};
+    use caelumora_domain::channel::{Channel, ChannelState, InternalActor, STARTED, STOPPED};
     use caelumora_domain::command::HELP_KIND;
     use caelumora_domain::component::ComponentBundle;
     use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
@@ -601,11 +601,7 @@ mod tests {
         let channel = session.create_channel(&ctx, spec("side", vec![])).await.unwrap();
         let id = channel.id();
         let agent = AgentId::new();
-        kernel
-            .state_store()
-            .put_agent_channel_state(agent, id, &mut AgentChannelState::default())
-            .await
-            .unwrap();
+        kernel.state_store().put((agent, id), &mut AgentChannelState::default()).await.unwrap();
         time::sleep(Duration::from_millis(50)).await;
         let mut rx = kernel.event_bus().subscribe_all();
 
@@ -625,7 +621,8 @@ mod tests {
             kernel.entity_stores().channels.get_deleted(&ctx, id).await.is_ok(),
             "but kept, marked (issue 164)"
         );
-        assert!(kernel.state_store().get_channel_state(id).await.is_ok(), "with its state");
+        let kept = kernel.state_store().get::<ChannelState>(id).await.unwrap();
+        assert!(kept.is_some(), "with its state");
         let events = rx.drain().await;
         let stopped = events.iter().position(|e| {
             matches!(
@@ -674,7 +671,7 @@ mod tests {
             )),
             "and announced"
         );
-        assert!(kernel.state_store().get_channel_state(id).await.is_ok());
+        assert!(kernel.state_store().get::<ChannelState>(id).await.unwrap().is_some());
         let again = session.restore_channel(&ctx, id).await.expect_err("not deleted");
         assert!(
             matches!(

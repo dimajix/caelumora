@@ -13,7 +13,7 @@ use caelumora_domain::history::Reader;
 use caelumora_domain::message::MessageId;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt};
-use caelumora_domain::user::{ReadMark, User, UserId, UserProfile};
+use caelumora_domain::user::{ReadMark, User, UserChannelState, UserId, UserProfile};
 use caelumora_domain::value::language::Language;
 use caelumora_security::SecurityContext;
 use caelumora_store::history::HistoryStore;
@@ -273,9 +273,10 @@ impl UserController {
             return Err(not_seen());
         }
         let _guard = self.read_lock.lock().await;
-        let mut state = self.states.get_user_channel_state(self.id, channel_id).await?;
+        let mut state: UserChannelState =
+            self.states.get((self.id, channel_id)).await?.unwrap_or_default();
         if state.read_up_to(thread, ReadMark { position, message: message_id }) {
-            self.states.put_user_channel_state(self.id, channel_id, &mut state).await?;
+            self.states.put((self.id, channel_id), &mut state).await?;
             debug!(user = %self.id, channel = %channel_id, "Read up to message {}", message_id);
         }
         Ok(())

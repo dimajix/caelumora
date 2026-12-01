@@ -1,13 +1,54 @@
-//! Values kept once by digest (issues 47, 137, 426): the texts of an agent's
-//! prompt parts, the sets of tools its model was offered and the frames of
-//! its contexts, which the messages in its history point to. Added to,
-//! and - like a chain - keeping what was added since it was last stored
-//! (issue 193), so that a store writes that, apart from the state's
-//! document (issue 383).
+//! Values kept once by digest (issues 47, 137, 426): the texts of an agent's prompt parts, the sets
+//! of tools its model was offered and the frames of its contexts, which the messages in its history
+//! point to. Added to, and - like a chain - keeping what was added since it was last stored (issue
+//! 193), so that a store writes that, apart from the state's document (issue 383). Each kind of
+//! them is told by its `KeptKind`, which a store keeps them under and reads them by (issue 657).
 
 use crate::digest::Digest;
+use crate::store::state::{written, KeptPart};
+use serde::de::DeserializeOwned;
+use serde::Serialize;
+use serde_json::Value;
 use std::collections::btree_map::Entry;
 use std::collections::BTreeMap;
+use std::fmt;
+use std::fmt::Display;
+use std::marker::PhantomData;
+
+/// A kind of values kept by digest beside a state (issue 657): the name a store keeps them under,
+/// unique among those of the state, and the type `V` they are read back as.
+#[derive(Debug)]
+pub struct KeptKind<V> {
+    name: &'static str,
+    values: PhantomData<fn() -> V>,
+}
+
+impl<V> KeptKind<V> {
+    /// The kind named `name`, written in `snake_case`.
+    pub const fn new(name: &'static str) -> Self {
+        Self { name, values: PhantomData }
+    }
+
+    /// Its name, which a store keeps its values under.
+    pub fn name(self) -> &'static str {
+        self.name
+    }
+}
+
+impl<V> Clone for KeptKind<V> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<V> Copy for KeptKind<V> {}
+
+/// Written as its name, as errors give it.
+impl<V> Display for KeptKind<V> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name)
+    }
+}
 
 /// Values by digest, each kept once.
 #[derive(Debug, Clone)]
@@ -70,6 +111,30 @@ impl<V> Kept<V> {
     /// pending: they are stored.
     pub fn stored(values: impl IntoIterator<Item = (Digest, V)>) -> Self {
         Self { values: values.into_iter().collect(), pending: Vec::new() }
+    }
+}
+
+/// Written by the values added since they were stored, loaded those a store read.
+impl<V> KeptPart for Kept<V>
+where
+    V: Serialize + DeserializeOwned + Clone + Send,
+{
+    fn added(&self) -> Result<Vec<(Digest, Value)>, String> {
+        let values = self.changes().into_iter();
+        values.map(|(digest, value)| Ok((digest, written(&value)?))).collect()
+    }
+
+    fn mark_stored(&mut self) {
+        Kept::mark_stored(self);
+    }
+
+    fn load(&mut self, values: BTreeMap<Digest, Value>) -> Result<(), String> {
+        let typed = values.into_iter().map(|(digest, value)| {
+            let value = serde_json::from_value(value).map_err(|e| format!("{digest}: {e}"))?;
+            Ok((digest, value))
+        });
+        *self = Kept::stored(typed.collect::<Result<Vec<_>, String>>()?);
+        Ok(())
     }
 }
 

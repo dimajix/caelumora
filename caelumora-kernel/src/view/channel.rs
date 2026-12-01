@@ -30,6 +30,7 @@ use caelumora_domain::snapshot::{
 };
 use caelumora_domain::store::{StoreError, StoreResultExt};
 use caelumora_domain::tool::ToolSet;
+use caelumora_domain::user::UserChannelState;
 use caelumora_domain::value::language::Language;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::value::text::{Briefing, Introduction, Summary};
@@ -654,10 +655,10 @@ impl ChannelView {
     /// `Failed` if the history or what the user read cannot be read.
     async fn unread_in(&self, thread: ThreadId) -> ViewResult<Option<Unread>> {
         let viewer @ ActorId::User(user) = self.reader() else { return Ok(None) };
-        let state = self
+        let state: UserChannelState = self
             .views()
             .states()
-            .get_user_channel_state(user, self.channel.id)
+            .get((user, self.channel.id))
             .await
             .map_err(|e| {
                 warn!("Cannot read what user {} read of channel {}: {}", user, self.channel.id, e);
@@ -665,7 +666,8 @@ impl ChannelView {
                     e,
                     format!("reading what was read of channel {}", self.channel.id),
                 )
-            })?;
+            })?
+            .unwrap_or_default();
         let read_up_to = state.read_in(thread).map(|read| read.message);
         let from = state.unread_from(thread);
         let line = ThreadId::line(self.channel.id);

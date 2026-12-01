@@ -45,7 +45,7 @@ use crate::procedure::session::{
 use crate::procedure::{channel, project, Compensation, Deferred, Key, Locks, Procedure};
 use crate::project::{ProjectError, ProjectResult};
 use crate::registration::Origin;
-use crate::session::testing::{shared_store, SharedLocks};
+use crate::session::testing::{SharedLocks, SharedStore};
 use crate::session::{SessionError, SessionLoop, SessionSpec};
 use crate::testing::checks::{Asking, Check};
 use crate::view::Viewer;
@@ -99,6 +99,7 @@ use caelumora_security::{
     Reclassified, SecurityContext, Verb,
 };
 use caelumora_store::memberships::StoreMemberships;
+use caelumora_store::memory::MemoryStore;
 use caelumora_store::testing::record_users;
 use caelumora_store::{EntityStore, Persistence};
 use futures::stream;
@@ -473,8 +474,11 @@ impl World {
             names: Mutex::new(HashMap::new()),
         });
         let access_policy: Arc<dyn AccessPolicy> = Arc::<Recorder>::clone(&recorder);
-        // Shared with another process, as far as its sessions go (issue 554).
-        let (store, locks) = shared_store();
+        // Shared with another process, as far as its sessions go (issue 554): the entities and the
+        // states in stores of their own, as a program may keep them.
+        let store =
+            Persistence::new(Arc::new(MemoryStore::new()), Arc::new(MemoryStore::new())).unwrap();
+        let shared = SharedStore::default();
         let files = tempfile::tempdir().unwrap();
         let shell = BackendConfig::new(
             "local",
@@ -495,14 +499,17 @@ impl World {
             .into(),
         };
         let mut config = AppConfig { workspaces, content, ..Default::default() };
+        SharedStore::configure(&mut config);
         configure(&mut config);
+        let mut plugins = plugins.to_vec();
+        plugins.push(&shared);
         let kernel = TestKernel {
             store: store.clone(),
             access_policy,
             confidentiality: Arc::<Recorder>::clone(&recorder),
             config,
             components: Box::new(register),
-            plugins: plugins.to_vec(),
+            plugins,
             libraries: libraries.to_vec(),
         }
         .build();
@@ -516,7 +523,7 @@ impl World {
             alice: UserId::new(),
             bob: UserId::new(),
             carol: UserId::new(),
-            locks,
+            locks: Arc::clone(&shared.locks),
             files,
         };
         world.alice = world.user("alice").await;

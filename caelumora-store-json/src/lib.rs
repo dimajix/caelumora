@@ -6,11 +6,10 @@
 
 mod chains;
 mod documents;
-mod histories;
+mod folded;
 mod layout;
 pub mod plugin;
 mod states;
-mod transcripts;
 
 pub use documents::{lock_file, DocumentFormat, FileDocuments, JsonFormat};
 pub use layout::{entries_in, id_named, DocumentLayout, StateLayout};
@@ -18,8 +17,6 @@ pub use states::{JsonStates, DEFAULT_JOURNAL_FLOOR};
 
 use caelumora_domain::store::{EntityKind, StoreError, StoreResult};
 use caelumora_store::documents::{DocumentOf, DocumentStorage};
-use caelumora_store::history::HistoryStore;
-use caelumora_store::transcript::TranscriptStore;
 use caelumora_store::{PersistenceBackend, StateStore};
 use layout::{EntitiesLayout, RuntimeLayout};
 use serde::de::DeserializeOwned;
@@ -143,7 +140,8 @@ pub fn to_backend_error(err: impl Display) -> StoreError {
     StoreError::Backend(err.to_string())
 }
 
-/// Opens a kind in the directory of its name, `entities/<kind>`. The states are its `JsonStates`.
+/// Opens a kind in the directory of its name, `entities/<kind>`. The states are its `JsonStates`,
+/// read by the read sides over their core.
 impl PersistenceBackend for JsonFileStore {
     fn documents(
         &self,
@@ -161,14 +159,6 @@ impl PersistenceBackend for JsonFileStore {
     }
 
     fn state_store(self: Arc<Self>) -> StoreResult<Arc<dyn StateStore>> {
-        Ok(Arc::<JsonStates>::clone(&self.states))
-    }
-
-    fn history_store(self: Arc<Self>) -> StoreResult<Arc<dyn HistoryStore>> {
-        Ok(Arc::<JsonStates>::clone(&self.states))
-    }
-
-    fn transcript_store(self: Arc<Self>) -> StoreResult<Arc<dyn TranscriptStore>> {
         Ok(Arc::<JsonStates>::clone(&self.states))
     }
 }
@@ -256,25 +246,19 @@ mod tests {
         .await;
     }
 
-    /// What it hands out are the state stores of its own files.
+    /// What it hands out is the store of its states, below its root, which behaves as every
+    /// store of the states.
     #[tokio::test]
-    async fn hands_out_the_stores_of_its_states_below_its_root() {
+    async fn hands_out_the_store_of_its_states_below_its_root() {
         let dir = tempdir().unwrap();
-        let store = Arc::new(store(dir.path()));
-        let states = Arc::clone(&store).state_store().unwrap();
-        let histories = Arc::clone(&store).history_store().unwrap();
-        let transcripts = store.transcript_store().unwrap();
-        suite::state_store_behaves(states.as_ref()).await;
-        suite::work_under_way_is_indexed(states.as_ref()).await;
-        suite::history_store_behaves(states.as_ref(), histories.as_ref()).await;
-        suite::transcript_store_behaves(states.as_ref(), transcripts.as_ref()).await;
-        suite::transcripts_keep_a_branch_per_thread(states.as_ref()).await;
-        suite::given_store_behaves(states.as_ref(), transcripts.as_ref()).await;
-
+        let states = files(dir.path()).state_store();
+        suite::states_behave(Arc::clone(&states)).await;
         let channel = ChannelId::new();
-        states.put_channel_state(channel, &mut ChannelState::new(channel)).await.unwrap();
+        states.put(channel, &mut ChannelState::new(channel)).await.unwrap();
         assert!(
-            dir.path().join("runtime/channel_state").join(format!("{channel}.json")).exists(),
+            dir.path()
+                .join(format!("runtime/channels/{channel}/channel_state/channel.json"))
+                .exists(),
             "below its root"
         );
     }
@@ -286,17 +270,15 @@ mod tests {
         let (agent, channel) = (AgentId::new(), ChannelId::new());
         let journal = dir
             .path()
-            .join("runtime/agent_channel_state")
-            .join(channel.to_string())
-            .join(format!("{agent}.jsonl"));
+            .join(format!("runtime/channels/{channel}/agent_channel_state/{agent}.jsonl"));
         let mut state = AgentChannelState::default();
         for _ in 0..2 {
-            states.put_agent_channel_state(agent, channel, &mut state).await.unwrap();
+            states.put((agent, channel), &mut state).await.unwrap();
         }
         assert!(journal.exists(), "the second put goes to the journal");
         let mut puts = 0;
         while journal.exists() {
-            states.put_agent_channel_state(agent, channel, &mut state).await.unwrap();
+            states.put((agent, channel), &mut state).await.unwrap();
             puts += 1;
             assert!(puts < 1000, "the journal is never folded");
         }
@@ -511,11 +493,8 @@ mod tests {
 
         // Write out channel state so we can assert it gets removed.
         let agent_id = AgentId::new();
-        states
-            .put_agent_channel_state(agent_id, channel_id, &mut AgentChannelState::default())
-            .await
-            .unwrap();
-        let agents = layout.agents_in(channel_id).await.unwrap();
+        states.put((agent_id, channel_id), &mut AgentChannelState::default()).await.unwrap();
+        let agents = layout.channel(channel_id).await.unwrap().join("agent_channel_state");
 
         assert!(path_of::<Session>(dir.path(), &session_id).exists());
         assert!(agents.exists());
@@ -526,11 +505,11 @@ mod tests {
         assert!(sessions.purge(&ctx, session_id).await.unwrap());
         assert!(!path_of::<Session>(dir.path(), &session_id).exists(), "purging removes it");
 
-        states.put_channel_state(channel_id, &mut ChannelState::new(channel_id)).await.unwrap();
-        states.delete_channel_state(channel_id).await.unwrap();
-        assert!(!layout.channel_state(channel_id).await.unwrap().exists());
+        states.put(channel_id, &mut ChannelState::new(channel_id)).await.unwrap();
+        states.delete_channel(channel_id).await.unwrap();
+        assert!(!layout.channel(channel_id).await.unwrap().exists());
         assert!(!agents.exists());
-        states.delete_channel_state(channel_id).await.expect("nothing to delete is no error");
+        states.delete_channel(channel_id).await.expect("nothing to delete is no error");
 
         // Deleting or purging again reports that nothing was there.
         assert!(!sessions.delete(&ctx, session_id, &Removal::now(ctx.caller_id)).await.unwrap());

@@ -25,6 +25,7 @@ use crate::template::{
 };
 use anyhow::{Error, Result};
 use async_trait::async_trait;
+use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::channel::{Channel, ChannelField, ChannelId};
 use caelumora_domain::group::{Group, GroupId};
 use caelumora_domain::project::{Project, ProjectId};
@@ -33,6 +34,7 @@ use caelumora_domain::removal::Removal;
 use caelumora_domain::scope::{Scope, ScopeField};
 use caelumora_domain::security::{Grant, Subject};
 use caelumora_domain::session::{Session, SessionId};
+use caelumora_domain::store::state::State;
 use caelumora_domain::store::{StoreError, StoreResultExt, Stored};
 use caelumora_domain::template::{
     ScopeTemplate, SessionTemplate, SessionTemplateId, WorkspaceTemplate,
@@ -923,7 +925,7 @@ async fn remove_behind(
     // attachments its history carries go with it. Both before the document, which is what finds
     // them.
     for channel in channels {
-        kernel.state_store().delete_channel_state(channel).await?;
+        kernel.state_store().delete_channel(channel).await?;
         kernel.attachment_manager().purge(channel).await?;
         sessions.purge_channel(channel).await?;
     }
@@ -1248,11 +1250,10 @@ pub async fn resume_interrupted(kernel: &Kernel) -> usize {
 }
 
 /// The sessions in which an agent's work was under way when the process last ended (issue 388), as
-/// the state store's index of the work under way lists them
-/// (`StateStore::channels_with_work_under_way`), read in the kernel's name; a channel that is gone
-/// is passed over.
+/// the state store's index of the work under way lists them (`StateStore::under_way`), read in the
+/// kernel's name; a channel that is gone is passed over.
 async fn interrupted(kernel: &Kernel) -> Vec<SessionId> {
-    let channels = match kernel.state_store().channels_with_work_under_way().await {
+    let channels = match kernel.state_store().under_way(AgentChannelState::KIND).await {
         Ok(channels) => channels,
         Err(error) => {
             warn!("The work under way at the last end cannot be read, nothing is started again: {error}");
@@ -1305,7 +1306,7 @@ mod tests {
     use caelumora_domain::channel::testing::main_channel;
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::channel::{
-        self, moderation_components, Channel, ChannelId, InternalActor, Participant,
+        self, moderation_components, Channel, ChannelId, ChannelState, InternalActor, Participant,
     };
     use caelumora_domain::component::{ComponentBundle, ComponentConfig, ComponentDescriptor};
     use caelumora_domain::confidentiality::Classification;
@@ -2146,19 +2147,20 @@ mod tests {
         let store = Persistence::new(entities, Arc::<MemoryStore>::clone(&states)).unwrap();
         let kernel = TestKernel { store, ..Default::default() }.build();
         let stores = kernel.entity_stores();
+        let states: &dyn StateStore = &*states;
         let ctx = SecurityContext::default();
         let session = make_session("two-stores", UserId::new());
         let (id, channel_id) = (session.id, session.channels[0]);
         create(&kernel, &ctx, session).await.unwrap();
         assert!(
-            states.get_channel_state(channel_id).await.is_ok(),
+            states.get::<ChannelState>(channel_id).await.unwrap().is_some(),
             "the channel keeps its state in the state store"
         );
 
         assert!(kernel.delete_session(&ctx, id).await.unwrap());
         assert!(stores.sessions.get(&ctx, id).await.is_err(), "not there");
         assert!(
-            states.get_channel_state(channel_id).await.is_ok(),
+            states.get::<ChannelState>(channel_id).await.unwrap().is_some(),
             "but kept, with its channels' state (issue 164)"
         );
         kernel.restore_session(&ctx, id).await.expect("restored");
@@ -2179,12 +2181,13 @@ mod tests {
             kernel.open_session(&ctx, id).await.unwrap().delete_channel(&ctx, side).await.unwrap(),
             "deleted"
         );
-        assert!(states.get_channel_state(side).await.is_ok(), "kept with the deleted channel");
+        let kept = states.get::<ChannelState>(side).await.unwrap();
+        assert!(kept.is_some(), "kept with the deleted channel");
         assert!(kernel.delete_session(&ctx, id).await.unwrap());
         assert!(kernel.purge_session(&ctx, id).await.expect("purged"));
         assert!(stores.sessions.get_deleted(&ctx, id).await.is_err(), "nothing left to restore");
         assert!(
-            states.get_channel_state(channel_id).await.is_err(),
+            states.get::<ChannelState>(channel_id).await.unwrap().is_none(),
             "deleted from the state store, not only from the entity store"
         );
         assert!(
@@ -2195,7 +2198,7 @@ mod tests {
             stores.channels.get_deleted(&ctx, side).await.is_err(),
             "also those deleted from it before"
         );
-        assert!(states.get_channel_state(side).await.is_err(), "with their state");
+        assert!(states.get::<ChannelState>(side).await.unwrap().is_none(), "with their state");
     }
 
     /// Issue 607: what a plugin keeps behind a channel goes when the channel is purged with its
@@ -2214,7 +2217,7 @@ mod tests {
         /// Records the channels whose purge reached it, and whether their state was gone by then;
         /// fails while `failing` is set.
         struct Kept {
-            states: Arc<MemoryStore>,
+            states: Arc<dyn StateStore>,
             removed: Mutex<Vec<(ChannelId, bool)>>,
             failing: AtomicBool,
         }
@@ -2224,7 +2227,7 @@ mod tests {
                 if self.failing.load(Ordering::SeqCst) {
                     return Err(StoreError::Backend("not now".to_string()));
                 }
-                let gone = self.states.get_channel_state(channel).await.is_err();
+                let gone = self.states.get::<ChannelState>(channel).await?.is_none();
                 self.removed.lock().unwrap().push((channel, gone));
                 Ok(())
             }
@@ -2243,7 +2246,7 @@ mod tests {
 
         let (entities, states) = (Arc::new(MemoryStore::new()), Arc::new(MemoryStore::new()));
         let kept = Arc::new(Kept {
-            states: Arc::clone(&states),
+            states: Arc::<MemoryStore>::clone(&states),
             removed: Mutex::new(Vec::new()),
             failing: AtomicBool::new(true),
         });
@@ -2556,7 +2559,7 @@ mod tests {
         assert!(left.entity.record().purging(), "its purge begun");
         assert!(stores.channels.get(&system, channel_id).await.is_ok(), "with its channel");
         assert!(
-            states.get_channel_state(channel_id).await.is_err(),
+            states.get::<ChannelState>(channel_id).await.unwrap().is_none(),
             "whose state went before its document"
         );
         assert!(kernel.restore_session(&ctx, id).await.is_err(), "not to be restored");
@@ -2755,7 +2758,7 @@ mod tests {
                 ThreadId::default(),
                 Work::new(Default::default(), None, Default::default(), Default::default()),
             );
-            states.put_agent_channel_state(agent.id, elsewhere, &mut state).await.unwrap();
+            states.put((agent.id, elsewhere), &mut state).await.unwrap();
         }
 
         assert!(kernel.delete_session(&ctx, id).await.unwrap());
@@ -2782,8 +2785,8 @@ mod tests {
         let working = |agent: AgentId| {
             let states = Arc::clone(&states);
             async move {
-                let state = states.get_agent_channel_state(agent, elsewhere).await.unwrap();
-                state.turn(ThreadId::default()).is_some()
+                let state = states.get::<AgentChannelState>((agent, elsewhere)).await.unwrap();
+                state.is_some_and(|state| state.turn(ThreadId::default()).is_some())
             }
         };
         assert!(!working(sessions.id).await, "its state is purged with it");
@@ -3001,37 +3004,19 @@ mod tests {
         };
         let states = kernel.state_store();
         for agent in [AgentId::new(), AgentId::new()] {
-            states
-                .put_agent_channel_state(agent, interrupted.1, &mut in_turn(ActorState::Planning))
-                .await
-                .unwrap();
+            states.put((agent, interrupted.1), &mut in_turn(ActorState::Planning)).await.unwrap();
         }
         states
-            .put_agent_channel_state(
-                AgentId::new(),
-                waiting.1,
-                &mut in_turn(ActorState::WaitingForUser),
-            )
+            .put((AgentId::new(), waiting.1), &mut in_turn(ActorState::WaitingForUser))
+            .await
+            .unwrap();
+        states.put((AgentId::new(), idle.1), &mut AgentChannelState::default()).await.unwrap();
+        states
+            .put((AgentId::new(), deleted.1), &mut in_turn(ActorState::ExecutingTools))
             .await
             .unwrap();
         states
-            .put_agent_channel_state(AgentId::new(), idle.1, &mut AgentChannelState::default())
-            .await
-            .unwrap();
-        states
-            .put_agent_channel_state(
-                AgentId::new(),
-                deleted.1,
-                &mut in_turn(ActorState::ExecutingTools),
-            )
-            .await
-            .unwrap();
-        states
-            .put_agent_channel_state(
-                AgentId::new(),
-                ChannelId::new(),
-                &mut in_turn(ActorState::Planning),
-            )
+            .put((AgentId::new(), ChannelId::new()), &mut in_turn(ActorState::Planning))
             .await
             .unwrap();
         assert!(

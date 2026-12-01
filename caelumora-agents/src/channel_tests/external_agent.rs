@@ -114,13 +114,9 @@ async fn external_channel(
     };
     kernel.entity_stores().channels.create(&SecurityContext::system(), &mut channel).await.unwrap();
     // Its participants' joins recorded, as if they had founded it (issue 420).
-    kernel.state_store().put_channel_state(channel.id, &mut founded(&channel)).await.unwrap();
+    kernel.state_store().put(channel.id, &mut founded(&channel)).await.unwrap();
     if let Some(mut stored) = stored(agent_id, channel.id) {
-        kernel
-            .state_store()
-            .put_agent_channel_state(agent_id, channel.id, &mut stored)
-            .await
-            .unwrap();
+        kernel.state_store().put((agent_id, channel.id), &mut stored).await.unwrap();
     }
     // Stored too, so that a test can change it (issue 424): the document alone, of a session
     // that does not run - the channel runs outside one (`ChannelRuntime::outside_a_session`), and

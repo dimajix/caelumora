@@ -187,37 +187,16 @@ impl HomeStates {
     }
 }
 
+/// The states of a channel in `state/` of its directory, the index of the work under way where the
+/// places say.
 #[async_trait]
 impl StateLayout for HomeStates {
-    async fn channel_state(&self, channel: ChannelId) -> StoreResult<PathBuf> {
-        Ok(self
-            .0
-            .directory_of_kind(Channel::KIND.name(), channel.into())
-            .await?
-            .join(STATE)
-            .join("channel.json"))
+    async fn channel(&self, channel: ChannelId) -> StoreResult<PathBuf> {
+        Ok(self.0.directory_of_kind(Channel::KIND.name(), channel.into()).await?.join(STATE))
     }
 
-    async fn agents_in(&self, channel: ChannelId) -> StoreResult<PathBuf> {
-        Ok(self
-            .0
-            .directory_of_kind(Channel::KIND.name(), channel.into())
-            .await?
-            .join(STATE)
-            .join("agents"))
-    }
-
-    async fn users_in(&self, channel: ChannelId) -> StoreResult<PathBuf> {
-        Ok(self
-            .0
-            .directory_of_kind(Channel::KIND.name(), channel.into())
-            .await?
-            .join(STATE)
-            .join("users"))
-    }
-
-    async fn agents_of_every_channel(&self) -> StoreResult<Vec<PathBuf>> {
-        Ok(self.0.channels().await?.into_iter().map(|c| c.join(STATE).join("agents")).collect())
+    async fn every_channel(&self) -> StoreResult<Vec<PathBuf>> {
+        Ok(self.0.channels().await?.into_iter().map(|channel| channel.join(STATE)).collect())
     }
 
     fn under_way(&self) -> PathBuf {

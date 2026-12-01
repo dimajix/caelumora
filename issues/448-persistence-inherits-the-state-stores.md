@@ -97,3 +97,7 @@ No change of behaviour or of the configuration.
   start as the state store. Observable: a failure to open names the stores together (`Cannot open
   the stores`), not the entity or the state store; a backend that keeps no states fails as the
   runtime is built (`Cannot make the state store`).
+- **2026-12-01** — With issue [657](657-the-state-store-is-written-per-state-kind.md), step 3g, a
+  backend no longer offers `history_store` and `transcript_store`: the read sides are one each over
+  the core of the state store, and `Persistence` makes them over `state_store`. A backend that keeps
+  no states refuses them all by refusing that one, as decided here.

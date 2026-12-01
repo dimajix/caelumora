@@ -84,7 +84,8 @@ pub trait ActorRuntime: Send + Sync + Debug {
     /// model is given the times of messages in (issue 424).
     fn session_time_zone(&self) -> TimeZone;
 
-    /// The agent's state in its channel, as stored (issue 206).
+    /// The agent's state in its channel, as stored (issue 206); the default, nothing begun, if none
+    /// is stored.
     ///
     /// # Errors
     /// If it cannot be read.

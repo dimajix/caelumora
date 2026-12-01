@@ -20,7 +20,7 @@ use caelumora_domain::config::{AppConfig, BackendConfig};
 use caelumora_domain::context::PromptAt;
 use caelumora_domain::digest;
 use caelumora_domain::group::Group;
-use caelumora_domain::history::{Audience, HistoryEntry, Reader, Recorded};
+use caelumora_domain::history::{Attendance, Audience, HistoryEntry, Reader, Recorded};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::query::{FieldPath, FieldValue, Filter};
@@ -41,9 +41,8 @@ use caelumora_kernel::secret::env::EnvSecretBackend;
 use caelumora_security::secret::SecretManager;
 use caelumora_security::{Admission, AllowAllPolicy, OwnershipPolicy, Policies, SecurityContext};
 use caelumora_store::documents::Document;
-use caelumora_store::history::Attendance;
 use caelumora_store::memory::MemoryStore;
-use caelumora_store::{suite, EntityStores, Persistence, Presence};
+use caelumora_store::{suite, EntityStores, Persistence, Presence, StateStore};
 use chrono::Utc;
 use serde_json::json;
 use std::collections::BTreeSet;
@@ -286,34 +285,9 @@ fn the_backend_is_made_from_its_parameters() {
 }
 
 #[tokio::test]
-async fn behaves_as_a_state_store() {
+async fn keeps_the_states() {
     let Some(database) = Database::new() else { return };
-    suite::state_store_behaves(database.backend().as_ref()).await;
-    database.drop().await;
-}
-
-#[tokio::test]
-async fn indexes_the_work_under_way() {
-    let Some(database) = Database::new() else { return };
-    suite::work_under_way_is_indexed(database.backend().as_ref()).await;
-    database.drop().await;
-}
-
-#[tokio::test]
-async fn keeps_the_histories() {
-    let Some(database) = Database::new() else { return };
-    let store = database.backend();
-    suite::history_store_behaves(store.as_ref(), store.as_ref()).await;
-    database.drop().await;
-}
-
-#[tokio::test]
-async fn keeps_the_transcripts() {
-    let Some(database) = Database::new() else { return };
-    let store = database.backend();
-    suite::transcript_store_behaves(store.as_ref(), store.as_ref()).await;
-    suite::transcripts_keep_a_branch_per_thread(store.as_ref()).await;
-    suite::given_store_behaves(store.as_ref(), store.as_ref()).await;
+    suite::states_behave(database.backend()).await;
     database.drop().await;
 }
 
@@ -356,19 +330,22 @@ async fn what_an_agent_waiting_for_an_approval_stored_survives_a_restart() {
     let asked: Vec<_> = turn.pending_approvals().into_iter().map(|request| request.id).collect();
     assert_eq!(asked.len(), 1, "waits for an approval");
 
-    let before = database.backend();
-    before.put_channel_state(channel, &mut channel_state).await.unwrap();
-    before.put_agent_channel_state(agent, channel, &mut state).await.unwrap();
+    let before: Arc<dyn StateStore> = database.backend();
+    before.put(channel, &mut channel_state).await.unwrap();
+    before.put((agent, channel), &mut state).await.unwrap();
     drop(before);
 
-    let restarted = PostgresStore::new(Arc::new(Connection::new(
+    let restarted = Arc::new(PostgresStore::new(Arc::new(Connection::new(
         &url_secret(),
         database.connection.schema(),
         2,
         secrets(),
-    )));
+    ))));
     restarted.open().await.expect("opened again");
-    let loaded = restarted.get_agent_channel_state(agent, channel).await.unwrap();
+    let stores = Persistence::over(Arc::<PostgresStore>::clone(&restarted)).unwrap();
+    let states = stores.state_store();
+    let histories = stores.history_store();
+    let loaded = states.get::<AgentChannelState>((agent, channel)).await.unwrap().unwrap();
     let pending: Vec<_> = loaded
         .turn(ThreadId::default())
         .expect("the turn under way")
@@ -391,10 +368,10 @@ async fn what_an_agent_waiting_for_an_approval_stored_survives_a_restart() {
         "what its turn names of what was given"
     );
     assert_eq!(loaded.offered_tools.get(&digest::tool_sets(&sets)), Some(&sets));
-    let history = restarted.get_channel_state(channel).await.unwrap().history;
+    let history = states.get::<ChannelState>(channel).await.unwrap().unwrap().history;
     assert_eq!(history.digest(), channel_state.history.digest(), "the channel's history");
     let page =
-        restarted.page(channel, &Reader::Channel, Position::START, None, 10, None).await.unwrap();
+        histories.page(channel, &Reader::Channel, Position::START, None, 10, None).await.unwrap();
     assert_eq!(
         page.entries()
             .filter_map(HistoryEntry::said)
@@ -440,7 +417,7 @@ fn said(by: ActorId, content: Option<&str>) -> HistoryEntry {
 #[tokio::test]
 async fn the_database_gives_a_reader_what_the_model_gives_them() {
     let Some(database) = Database::new() else { return };
-    let store = database.backend();
+    let store: Arc<dyn StateStore> = database.backend();
     let channel = ChannelId::new();
     let (alice, bob) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
     let agent_id = AgentId::new();
@@ -491,7 +468,7 @@ async fn the_database_gives_a_reader_what_the_model_gives_them() {
     ] {
         state.history.enter(Recorded::new(entry, sender, audience, &context));
     }
-    store.put_channel_state(channel, &mut state).await.unwrap();
+    store.put(channel, &mut state).await.unwrap();
     let asked_of_all = |state: &ChannelState| {
         state.history.entries().filter(|node| node.entry.entry.is_item()).count()
     };
@@ -519,7 +496,7 @@ async fn the_database_gives_a_reader_what_the_model_gives_them() {
             Filter::seen_by(&reader, &ranges).map(|rule| Condition::of(&rule.by_path(), "item", 2));
         let meeting = condition.as_ref().map_or("true", |condition| condition.sql.as_str());
         let query = sqlx::query_as(sql(format!(
-            "SELECT seq FROM history_items WHERE channel_id = $1 AND {meeting} ORDER BY seq"
+            "SELECT seq FROM state_folded_items WHERE kind = 'channel_state' AND part = 'history' AND channel_id = $1 AND {meeting} ORDER BY seq"
         )))
         .bind(channel.to_string());
         let query = match &condition {
@@ -885,11 +862,12 @@ async fn a_kernel_keeps_its_entities_and_its_states_in_postgres() {
     assert_eq!(kept, 1, "in its table");
     let (agent, channel) = (AgentId::new(), ChannelId::new());
     let mut state = AgentChannelState::default();
-    kernel.state_store().put_agent_channel_state(agent, channel, &mut state).await.unwrap();
-    let states: i64 = sqlx::query_scalar("SELECT count(*) FROM agent_channel_state")
-        .fetch_one(pool)
-        .await
-        .unwrap();
+    kernel.state_store().put((agent, channel), &mut state).await.unwrap();
+    let states: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM states WHERE kind = 'agent_channel_state'")
+            .fetch_one(pool)
+            .await
+            .unwrap();
     assert_eq!(states, 1, "the states in theirs");
     database.drop().await;
 }

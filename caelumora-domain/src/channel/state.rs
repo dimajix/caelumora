@@ -3,8 +3,9 @@
 
 use super::{ChannelId, Delegation, Opening, ThreadId, ThreadState};
 use crate::actor::ActorId;
-use crate::chain::Position;
-use crate::history::{History, HistoryEntry, WINDOW};
+use crate::chain::{HeldFrom, Position};
+use crate::history::{History, HistoryEntry, HistoryFold, WINDOW};
+use crate::store::state::{Part, State, StateKind};
 use crate::store::Journaled;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -30,6 +31,9 @@ pub struct ChannelState {
 }
 
 impl ChannelState {
+    /// The name of its history among its parts, as a store keeps it (issue 657).
+    pub const HISTORY: &'static str = "history";
+
     /// The state of a channel that has said nothing yet: its line the one thread open.
     pub fn new(channel_id: ChannelId) -> Self {
         Self {
@@ -207,6 +211,17 @@ impl Journaled for ChannelState {
             ChannelStateChange::Threads(threads) => self.threads = threads,
         }
         Ok(())
+    }
+}
+
+/// Kept by its channel, its history apart, loaded from where the channel holds it (issue 657).
+impl State for ChannelState {
+    const KIND: StateKind = StateKind::new("channel_state");
+    type Key = ChannelId;
+
+    fn parts(&mut self) -> Vec<Part<'_>> {
+        let from = self.history_from;
+        vec![Part::chain(Self::HISTORY, HeldFrom::new(&mut self.history, from, &HistoryFold))]
     }
 }
 

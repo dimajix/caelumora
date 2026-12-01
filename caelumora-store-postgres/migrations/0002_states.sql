@@ -1,107 +1,75 @@
--- The states (issue 04): each a document, as serde writes it - without its
--- chain and what else is kept apart -, and the chains a row per node, in the
--- order the nodes were added (`seq`), with their heads in a table of their
--- own. Ids and digests are kept as text, as they are written (`Display`).
+-- The states (issues 04, 657), each by its kind, its channel and its holder - '' for the state of
+-- the channel itself -: its document, as serde writes it, without its parts; the chains of each a
+-- row per node, in the order the nodes were added (`seq`), each with the message it is about, and
+-- their heads with what is folded of them; the items folded of a chain, each as it stands, found
+-- by the message it is about; and the values kept by digest beside a state, each once by its part
+-- and digest. Ids and digests are kept as text, as they are written (`Display`).
 
-CREATE TABLE channel_state (
-    channel_id text PRIMARY KEY,
-    body jsonb NOT NULL
-);
-
-CREATE TABLE user_channel_state (
-    user_id text NOT NULL,
+-- A state's document, and whether it has work under way (issue 388): what a restart starts
+-- again, read from the partial index.
+CREATE TABLE states (
+    kind text NOT NULL,
     channel_id text NOT NULL,
-    body jsonb NOT NULL,
-    PRIMARY KEY (user_id, channel_id)
-);
-CREATE INDEX user_channel_state_channel ON user_channel_state (channel_id);
-
--- An agent's state in a channel, and whether it has work under way (issue
--- 388): what a restart starts again, read from the partial index.
-CREATE TABLE agent_channel_state (
-    agent_id text NOT NULL,
-    channel_id text NOT NULL,
+    holder text NOT NULL,
     has_work_under_way boolean NOT NULL,
     body jsonb NOT NULL,
-    PRIMARY KEY (agent_id, channel_id)
+    PRIMARY KEY (kind, channel_id, holder)
 );
-CREATE INDEX agent_channel_state_channel ON agent_channel_state (channel_id);
-CREATE INDEX agent_channel_state_under_way ON agent_channel_state (channel_id) WHERE has_work_under_way;
+CREATE INDEX states_channel ON states (channel_id);
+CREATE INDEX states_holder ON states (holder);
+CREATE INDEX states_under_way ON states (kind, channel_id) WHERE has_work_under_way;
 
--- The transcripts of the agents (issue 380), every branch: a node by its
--- position, with the message it holds or changes, by which it is found, and
--- the head of every thread, by its position (issue 602).
-CREATE TABLE transcripts (
-    agent_id text NOT NULL,
+-- A chain of a state: its head, and what is folded of it as it is written - its document and up
+-- to where it is folded (`FoldedDocument`).
+CREATE TABLE state_chains (
+    kind text NOT NULL,
     channel_id text NOT NULL,
+    holder text NOT NULL,
+    part text NOT NULL,
     head jsonb,
-    PRIMARY KEY (agent_id, channel_id)
+    folded jsonb,
+    folded_end bigint,
+    PRIMARY KEY (kind, channel_id, holder, part)
 );
-CREATE INDEX transcripts_channel ON transcripts (channel_id);
+CREATE INDEX state_chains_channel ON state_chains (channel_id);
+CREATE INDEX state_chains_holder ON state_chains (holder);
 
-CREATE TABLE transcript_entries (
-    agent_id text NOT NULL,
+CREATE TABLE state_chain_nodes (
+    kind text NOT NULL,
     channel_id text NOT NULL,
+    holder text NOT NULL,
+    part text NOT NULL,
     seq bigint NOT NULL,
-    message_id text,
+    about text,
     node jsonb NOT NULL,
-    PRIMARY KEY (agent_id, channel_id, seq)
+    PRIMARY KEY (kind, channel_id, holder, part, seq)
 );
-CREATE INDEX transcript_entries_channel ON transcript_entries (channel_id);
-CREATE INDEX transcript_entries_message ON transcript_entries (agent_id, channel_id, message_id) WHERE message_id IS NOT NULL;
+CREATE INDEX state_chain_nodes_channel ON state_chain_nodes (channel_id);
+CREATE INDEX state_chain_nodes_holder ON state_chain_nodes (holder);
+CREATE INDEX state_chain_nodes_about ON state_chain_nodes (kind, channel_id, holder, part, about) WHERE about IS NOT NULL;
 
--- What an agent's model was given beside its transcript (issues 383, 426),
--- each once by its digest.
-CREATE TABLE prompt_texts (
-    agent_id text NOT NULL,
+CREATE TABLE state_folded_items (
+    kind text NOT NULL,
     channel_id text NOT NULL,
-    digest text NOT NULL,
-    text text NOT NULL,
-    PRIMARY KEY (agent_id, channel_id, digest)
-);
-CREATE INDEX prompt_texts_channel ON prompt_texts (channel_id);
-
-CREATE TABLE offered_tools (
-    agent_id text NOT NULL,
-    channel_id text NOT NULL,
-    digest text NOT NULL,
-    sets jsonb NOT NULL,
-    PRIMARY KEY (agent_id, channel_id, digest)
-);
-CREATE INDEX offered_tools_channel ON offered_tools (channel_id);
-
-CREATE TABLE frames (
-    agent_id text NOT NULL,
-    channel_id text NOT NULL,
-    digest text NOT NULL,
-    frame jsonb NOT NULL,
-    PRIMARY KEY (agent_id, channel_id, digest)
-);
-CREATE INDEX frames_channel ON frames (channel_id);
-
--- The histories of the channels (issue 379): the chain, its head and its
--- attendance (issue 417) - kept whole, as `Attendance` takes the entries
--- in, nothing before an entry is -,
--- and the items derived from it, each as it stands, found by the message it
--- said.
-CREATE TABLE histories (
-    channel_id text PRIMARY KEY,
-    head jsonb,
-    attendance jsonb
-);
-
-CREATE TABLE history_entries (
-    channel_id text NOT NULL,
+    holder text NOT NULL,
+    part text NOT NULL,
     seq bigint NOT NULL,
-    node jsonb NOT NULL,
-    PRIMARY KEY (channel_id, seq)
-);
-
-CREATE TABLE history_items (
-    channel_id text NOT NULL,
-    seq bigint NOT NULL,
-    message_id text,
+    about text,
     item jsonb NOT NULL,
-    PRIMARY KEY (channel_id, seq)
+    PRIMARY KEY (kind, channel_id, holder, part, seq)
 );
-CREATE INDEX history_items_message ON history_items (channel_id, message_id) WHERE message_id IS NOT NULL;
+CREATE INDEX state_folded_items_channel ON state_folded_items (channel_id);
+CREATE INDEX state_folded_items_holder ON state_folded_items (holder);
+CREATE INDEX state_folded_items_about ON state_folded_items (kind, channel_id, holder, part, about) WHERE about IS NOT NULL;
+
+CREATE TABLE state_kept_values (
+    kind text NOT NULL,
+    channel_id text NOT NULL,
+    holder text NOT NULL,
+    part text NOT NULL,
+    digest text NOT NULL,
+    value jsonb NOT NULL,
+    PRIMARY KEY (kind, channel_id, holder, part, digest)
+);
+CREATE INDEX state_kept_values_channel ON state_kept_values (channel_id);
+CREATE INDEX state_kept_values_holder ON state_kept_values (holder);

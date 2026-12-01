@@ -10,16 +10,16 @@
 )]
 
 use crate::documents;
-use crate::history::HistoryStore;
+use crate::history::{Histories, HistoryStore};
 use crate::memberships::StoreMemberships;
-use crate::transcript::TranscriptStore;
+use crate::transcript::{TranscriptStore, Transcripts};
 use crate::{EntityStore, EntityStores, PersistenceBackend, Presence, StateStore};
 use caelumora_domain::actor::testing::context_in;
 use caelumora_domain::actor::{ActorEvent, Envelope, EventContext};
 use caelumora_domain::actor::{ActorId, ActorState};
 use caelumora_domain::agent::testing::make_personality;
 use caelumora_domain::agent::{Agent, AgentChannelState, AgentId, Personality, PersonalityId};
-use caelumora_domain::chain::{Node, Position};
+use caelumora_domain::chain::{HeldFrom, Node, Position};
 use caelumora_domain::channel::testing::make_channel;
 use caelumora_domain::channel::{
     moderation_components, Channel, ChannelId, ChannelState, ThreadId, ThreadOrigin,
@@ -36,8 +36,10 @@ use caelumora_domain::external_agent::ConversationId;
 use caelumora_domain::group::{Group, GroupId};
 use caelumora_domain::history::testing::items_of;
 use caelumora_domain::history::{
-    Attended, Audience, History, HistoryEntry, HistoryPage, Reader, Recorded, EVERY_POSITION,
+    Attended, Audience, History, HistoryEntry, HistoryFold, HistoryPage, Reader, Recorded,
+    EVERY_POSITION,
 };
+use caelumora_domain::kept::{Kept, KeptKind};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::project::{Project, ProjectId};
@@ -48,6 +50,7 @@ use caelumora_domain::scope::{Scope, Scoped};
 use caelumora_domain::security::{AclEntry, Grant, Secured, SecurityAttributes, Subject};
 use caelumora_domain::session::testing::bare_session;
 use caelumora_domain::session::{Session, SessionId};
+use caelumora_domain::store::state::{Part, PartKey, State, StateKind};
 use caelumora_domain::store::{
     EntityKind, Journaled, NoEntity, Revision, StoreError, StoreRecord, StoreResult, Stored,
 };
@@ -1097,45 +1100,163 @@ pub async fn names_are_unique_beyond_what_is_read(stores: &EntityStores) {
     );
 }
 
-/// Agent states that were never stored read as their default, a channel
-/// state as `NotFound`; deleting a channel's state takes its agents' states
-/// in the channel along - of either kind - and nothing else.
+/// The behaviour every store of the states owes (issue 657), over the core of `states`: its own
+/// and that of the read sides over it, of every kind of state - the domain's and one of the
+/// suite's own (`Tally`) -, run once per backend.
+pub async fn states_behave(states: Arc<dyn StateStore>) {
+    let histories = Histories::over(Arc::clone(&states));
+    let transcripts = Transcripts::over(Arc::clone(&states));
+    let store = states.as_ref();
+    state_store_behaves(store).await;
+    work_under_way_is_indexed(store).await;
+    states_are_deleted_by_their_holder(store).await;
+    a_state_put_anew_after_its_deletion_reads_whole(store).await;
+    a_kind_of_its_own_is_kept_as_any(store).await;
+    history_store_behaves(store, &histories).await;
+    transcript_store_behaves(store, &transcripts).await;
+    transcripts_keep_a_branch_per_thread(store).await;
+    given_store_behaves(store, &transcripts).await;
+    a_put_sent_again_changes_nothing(store, &histories, &transcripts).await;
+}
+
+/// A kind of state of the suite's own (issue 657), as `Folder` is a kind of entity: what no backend
+/// knows of - a label and the notes it names in its document, a chain of its own name folded as it
+/// is written (`MARKS`), and values kept by digest (`NOTES`) -, so that the suite holds that a new
+/// kind of state, or part of one, changes no backend.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct Tally {
+    /// What it is called.
+    label: String,
+    /// The notes it names, which are loaded with it.
+    named: Vec<Digest>,
+    /// Its chain, folded as it is written.
+    #[serde(skip)]
+    marks: History,
+    /// Its notes, kept by digest.
+    #[serde(skip)]
+    notes: Kept<String>,
+}
+
+impl Tally {
+    /// Its chain.
+    const MARKS: &'static str = "marks";
+    /// Its values kept by digest.
+    const NOTES: KeptKind<String> = KeptKind::new("notes");
+}
+
+/// What changed of a `Tally`: its document, whole, at every put.
+#[derive(Debug, Serialize, Deserialize)]
+enum TallyChange {
+    Document { label: String, named: Vec<Digest> },
+}
+
+impl Journaled for Tally {
+    type Change = TallyChange;
+
+    fn changes(&self) -> Vec<Self::Change> {
+        vec![TallyChange::Document { label: self.label.clone(), named: self.named.clone() }]
+    }
+
+    fn mark_stored(&mut self) {}
+
+    fn apply(&mut self, change: Self::Change) -> Result<(), String> {
+        let TallyChange::Document { label, named } = change;
+        self.label = label;
+        self.named = named;
+        Ok(())
+    }
+}
+
+/// Kept by its channel and a user in it.
+impl State for Tally {
+    const KIND: StateKind = StateKind::new("tally");
+    type Key = (UserId, ChannelId);
+
+    fn parts(&mut self) -> Vec<Part<'_>> {
+        let named = self.named.clone();
+        vec![
+            Part::kept(Self::NOTES, &mut self.notes, named),
+            Part::chain(Self::MARKS, HeldFrom::new(&mut self.marks, Position::START, &HistoryFold)),
+        ]
+    }
+}
+
+/// A kind of state no backend knows of is put, read, folded and deleted as any (`Tally`).
+async fn a_kind_of_its_own_is_kept_as_any(store: &dyn StateStore) {
+    use caelumora_domain::message::testing::{id, make_message};
+    let (user, channel) = (UserId::new(), ChannelId::new());
+    let context = context_in(channel);
+    let mut tally = Tally { label: "counted".to_string(), ..Tally::default() };
+    let note = digest::prompt("a note");
+    tally.notes.keep(note, || "a note".to_string());
+    tally.named.push(note);
+    tally.notes.keep(digest::prompt("unnamed"), || "unnamed".to_string());
+    tally.marks.extend(&context, (1..=3).map(|n| make_message(id(n))).collect());
+    store.put((user, channel), &mut tally).await.expect("put");
+    assert!(tally.notes.changes().is_empty(), "its parts marked stored");
+
+    let read = store.get::<Tally>((user, channel)).await.expect("get").expect("stored");
+    assert_eq!(read.label, "counted", "its document");
+    assert_eq!(read.marks.digest(), tally.marks.digest(), "its chain whole");
+    assert_eq!(read.notes.get(&note).map(String::as_str), Some("a note"), "the notes it names");
+    assert_eq!(read.notes.len(), 1, "and no other");
+    let marks = PartKey::new(Tally::KIND, (user, channel).into(), Tally::MARKS);
+    let items = store.items(marks, None).await.expect("items");
+    assert_eq!(items.len(), 3, "what its chain folds");
+    let folded = store.folded(marks).await.expect("folded");
+    assert_eq!(folded.map(|kept| kept.end), Some(Position::new(3)), "up to its end");
+
+    let mut more = read;
+    more.label = "counted again".to_string();
+    more.marks.push(&context, make_message(id(4)));
+    store.put((user, channel), &mut more).await.expect("put");
+    let read = store.get::<Tally>((user, channel)).await.expect("get").expect("stored");
+    assert_eq!(
+        (read.label.as_str(), read.marks.end()),
+        ("counted again", Position::new(4)),
+        "its journal replayed, its chain gone on"
+    );
+    let items = store.items(marks, None).await.expect("items");
+    assert_eq!(items.len(), 4, "folded on");
+    let folded = store.folded(marks).await.expect("folded");
+    assert_eq!(folded.map(|kept| kept.end), Some(Position::new(4)), "up to its end again");
+
+    store.delete_held_by(ActorId::User(user)).await.expect("deleted");
+    assert!(store.get::<Tally>((user, channel)).await.expect("get").is_none(), "gone");
+    let mut anew = Tally { label: "anew".to_string(), ..Tally::default() };
+    anew.marks.push(&context, make_message(id(9)));
+    store.put((user, channel), &mut anew).await.expect("put anew");
+    let read = store.get::<Tally>((user, channel)).await.expect("get").expect("stored");
+    assert_eq!(read.marks.digest(), anew.marks.digest(), "nothing of its parts left behind");
+    assert!(read.notes.is_empty(), "none of its notes");
+    let items = store.items(marks, None).await.expect("items");
+    assert_eq!(items.len(), 1, "nothing of what was folded");
+    store.delete_held_by(ActorId::User(user)).await.expect("deleted");
+}
+
+/// A state never stored is none, of every kind; deleting a channel's states takes its agents' and
+/// its users' states in the channel along - of either kind - and nothing else.
 #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
-pub async fn state_store_behaves(store: &dyn StateStore) {
+async fn state_store_behaves(store: &dyn StateStore) {
     let (agent, other_agent, remote_agent) = (AgentId::new(), AgentId::new(), AgentId::new());
     let (channel, other_channel) = (ChannelId::new(), ChannelId::new());
 
-    assert!(store
-        .get_agent_channel_state(agent, channel)
-        .await
-        .expect("a missing agent channel state is no error")
-        .thread(ThreadId::default())
-        .is_none());
-    let missing = store.get_channel_state(channel).await;
-    assert!(
-        matches!(missing, Err(StoreError::NotFound { entity: "channel_state", .. })),
-        "a missing channel state is NotFound, got {missing:?}"
-    );
+    let missing = store.get::<AgentChannelState>((agent, channel)).await;
+    assert!(missing.expect("no error").is_none(), "an agent's state never stored is none");
+    let missing = store.get::<ChannelState>(channel).await;
+    assert!(missing.expect("no error").is_none(), "a channel's state never stored is none");
 
     let mut in_turn = AgentChannelState::default();
     in_turn.thread_mut(ThreadId::default()).turn = Some(TurnState::default());
-    store
-        .put_agent_channel_state(agent, channel, &mut in_turn)
-        .await
-        .expect("put agent channel state");
-    store
-        .put_agent_channel_state(other_agent, channel, &mut in_turn)
-        .await
-        .expect("put agent channel state");
-    store
-        .put_agent_channel_state(agent, other_channel, &mut in_turn)
-        .await
-        .expect("put agent channel state");
+    store.put((agent, channel), &mut in_turn).await.expect("put agent channel state");
+    store.put((other_agent, channel), &mut in_turn).await.expect("put agent channel state");
+    store.put((agent, other_channel), &mut in_turn).await.expect("put agent channel state");
     assert!(
         store
-            .get_agent_channel_state(agent, channel)
+            .get::<AgentChannelState>((agent, channel))
             .await
             .expect("get agent channel state")
+            .expect("stored")
             .turn(ThreadId::default())
             .is_some(),
         "the stored state comes back"
@@ -1146,15 +1267,10 @@ pub async fn state_store_behaves(store: &dyn StateStore) {
     talking.remote.conversation = Some(ConversationId("c-1".to_string()));
     let hello = make_message(MessageId::new());
     talking.transcript.extend(ThreadId::default(), vec![hello]);
-    store
-        .put_agent_channel_state(remote_agent, channel, &mut talking)
-        .await
-        .expect("put agent channel state");
-    store
-        .put_agent_channel_state(remote_agent, other_channel, &mut talking)
-        .await
-        .expect("put agent channel state");
-    let stored = store.get_agent_channel_state(remote_agent, channel).await.expect("get");
+    store.put((remote_agent, channel), &mut talking).await.expect("put agent channel state");
+    store.put((remote_agent, other_channel), &mut talking).await.expect("put agent channel state");
+    let stored = store.get::<AgentChannelState>((remote_agent, channel)).await.expect("get");
+    let stored = stored.expect("stored");
     assert_eq!(stored.remote, talking.remote, "the stored state comes back");
     assert_eq!(
         serde_json::to_value(talking.changes()).expect("json"),
@@ -1171,11 +1287,9 @@ pub async fn state_store_behaves(store: &dyn StateStore) {
         ThreadId::default(),
         vec![Message { content: Some("and more".to_string()), ..make_message(MessageId::new()) }],
     );
-    store
-        .put_agent_channel_state(remote_agent, channel, &mut talking)
-        .await
-        .expect("put agent channel state");
-    let stored = store.get_agent_channel_state(remote_agent, channel).await.expect("get");
+    store.put((remote_agent, channel), &mut talking).await.expect("put agent channel state");
+    let stored = store.get::<AgentChannelState>((remote_agent, channel)).await.expect("get");
+    let stored = stored.expect("stored");
     let positions = |state: &AgentChannelState| {
         let branch = state.transcript.entries(ThreadId::default());
         branch.map(|node| (node.seq, node.digest)).collect::<Vec<_>>()
@@ -1183,164 +1297,155 @@ pub async fn state_store_behaves(store: &dyn StateStore) {
     assert_eq!(positions(&stored), positions(&talking), "every entry where it was added");
     assert_eq!(stored.transcript.end().get(), 2);
 
+    store.put(channel, &mut ChannelState::new(channel)).await.expect("put channel state");
     store
-        .put_channel_state(channel, &mut ChannelState::new(channel))
+        .put(other_channel, &mut ChannelState::new(other_channel))
         .await
         .expect("put channel state");
-    store
-        .put_channel_state(other_channel, &mut ChannelState::new(other_channel))
-        .await
-        .expect("put channel state");
-    assert_eq!(
-        store.get_channel_state(channel).await.expect("get channel state").channel_id,
-        channel
-    );
+    let stored = store.get::<ChannelState>(channel).await.expect("get channel state");
+    assert_eq!(stored.expect("stored").channel_id, channel);
 
     // A user's: what they read (issue 404).
     let (user, other_user) = (UserId::new(), UserId::new());
     let line = ThreadId::line(channel);
-    assert!(
-        store
-            .get_user_channel_state(user, channel)
-            .await
-            .expect("a missing user channel state is no error")
-            .read
-            .is_empty(),
-        "nothing read"
-    );
+    let missing = store.get::<UserChannelState>((user, channel)).await;
+    assert!(missing.expect("no error").is_none(), "a user's state never stored is none");
     let mark = ReadMark { position: Position::new(7), message: MessageId::new() };
     let mut read = UserChannelState::default();
     read.read_up_to(line, mark);
-    store.put_user_channel_state(user, channel, &mut read).await.expect("put user channel state");
-    store
-        .put_user_channel_state(user, other_channel, &mut read)
-        .await
-        .expect("put user channel state");
+    store.put((user, channel), &mut read).await.expect("put user channel state");
+    store.put((user, other_channel), &mut read).await.expect("put user channel state");
     read.read_up_to(line, ReadMark { position: Position::new(9), message: MessageId::new() });
-    store
-        .put_user_channel_state(other_user, channel, &mut read)
-        .await
-        .expect("put user channel state");
+    store.put((other_user, channel), &mut read).await.expect("put user channel state");
     assert_eq!(
-        store.get_user_channel_state(user, channel).await.expect("get").read_in(line),
-        Some(mark),
+        store.get::<UserChannelState>((user, channel)).await.expect("get").map(|s| s.read_in(line)),
+        Some(Some(mark)),
         "the stored state comes back"
     );
     assert_eq!(
         store
-            .get_user_channel_state(other_user, channel)
+            .get::<UserChannelState>((other_user, channel))
             .await
             .expect("get")
-            .read_in(line)
+            .and_then(|state| state.read_in(line))
             .map(|read| read.position.get()),
         Some(9),
         "each user's own"
     );
 
-    store.delete_channel_state(channel).await.expect("delete channel state");
-    assert!(
-        matches!(store.get_channel_state(channel).await, Err(StoreError::NotFound { .. })),
-        "the channel state is gone"
-    );
-    assert!(
-        store.get_user_channel_state(user, channel).await.expect("get").read.is_empty(),
-        "the users' states in the channel are gone"
-    );
-    assert!(
-        store.get_user_channel_state(other_user, channel).await.expect("get").read.is_empty(),
-        "the users' states in the channel are gone"
-    );
-    assert_eq!(
-        store.get_user_channel_state(user, other_channel).await.expect("get").read_in(line),
-        Some(mark),
-        "other channels keep theirs"
-    );
-    assert!(
-        store
-            .get_agent_channel_state(agent, channel)
-            .await
-            .expect("get")
-            .thread(ThreadId::default())
-            .is_none(),
-        "the agents' states in the channel are gone"
-    );
-    assert!(
-        store
-            .get_agent_channel_state(other_agent, channel)
-            .await
-            .expect("get")
-            .thread(ThreadId::default())
-            .is_none(),
-        "the agents' states in the channel are gone"
-    );
-    assert!(
-        store
-            .get_agent_channel_state(agent, other_channel)
-            .await
-            .expect("get")
-            .thread(ThreadId::default())
-            .is_some(),
-        "other channels keep theirs"
-    );
+    store.delete_channel(channel).await.expect("delete channel state");
+    let gone = store.get::<ChannelState>(channel).await.expect("get");
+    assert!(gone.is_none(), "the channel state is gone");
+    for user in [user, other_user] {
+        let gone = store.get::<UserChannelState>((user, channel)).await.expect("get");
+        assert!(gone.is_none(), "the users' states in the channel are gone");
+    }
+    let kept = store.get::<UserChannelState>((user, other_channel)).await.expect("get");
+    assert_eq!(kept.expect("kept").read_in(line), Some(mark), "other channels keep theirs");
+    for agent in [agent, other_agent, remote_agent] {
+        let gone = store.get::<AgentChannelState>((agent, channel)).await.expect("get");
+        assert!(gone.is_none(), "the agents' states in the channel are gone, of either kind");
+    }
+    let kept = store.get::<AgentChannelState>((agent, other_channel)).await.expect("get");
+    let kept = kept.expect("kept");
+    assert!(kept.turn(ThreadId::default()).is_some(), "other channels keep theirs");
 
-    store
-        .put_agent_channel_state(agent, channel, &mut in_turn)
-        .await
-        .expect("put agent channel state");
-    store.delete_agent_channel_states(agent).await.expect("delete agent states");
-    assert!(
-        store
-            .get_agent_channel_state(agent, channel)
-            .await
-            .expect("get")
-            .thread(ThreadId::default())
-            .is_none(),
-        "the agent's states in every channel are gone"
-    );
-    assert!(
-        store
-            .get_agent_channel_state(agent, other_channel)
-            .await
-            .expect("get")
-            .thread(ThreadId::default())
-            .is_none(),
-        "the agent's states in every channel are gone"
-    );
-    assert!(
-        store.get_agent_channel_state(other_agent, other_channel).await.is_ok(),
-        "another agent's stay"
-    );
-    store.delete_agent_channel_states(agent).await.expect("nothing to delete is no error");
-    assert!(
-        store.get_agent_channel_state(remote_agent, channel).await.expect("get").remote.is_empty(),
-        "the external agents' states in the channel are gone"
-    );
-    assert!(
-        store
-            .get_agent_channel_state(remote_agent, other_channel)
-            .await
-            .expect("get")
-            .remote
-            .conversation
-            .is_some(),
-        "other channels keep theirs"
-    );
-    store.get_channel_state(other_channel).await.expect("other channels keep theirs");
-    store.delete_channel_state(channel).await.expect("nothing left to delete is no error");
+    store.put((agent, channel), &mut in_turn).await.expect("put agent channel state");
+    store.delete_held_by(ActorId::Agent(agent)).await.expect("delete agent states");
+    for channel in [channel, other_channel] {
+        let gone = store.get::<AgentChannelState>((agent, channel)).await.expect("get");
+        assert!(gone.is_none(), "the agent's states in every channel are gone");
+    }
+    let kept = store.get::<AgentChannelState>((remote_agent, other_channel)).await.expect("get");
+    assert!(kept.expect("kept").remote.conversation.is_some(), "another agent's stay");
+    store.delete_held_by(ActorId::Agent(agent)).await.expect("nothing to delete is no error");
+    let kept = store.get::<ChannelState>(other_channel).await.expect("get");
+    assert!(kept.is_some(), "other channels keep theirs");
+    store.delete_channel(channel).await.expect("nothing left to delete is no error");
+}
+
+/// The states a holder holds go in every channel when it is deleted, whoever it is - an agent, a
+/// user -, and those of everyone else stay (issue 657).
+async fn states_are_deleted_by_their_holder(store: &dyn StateStore) {
+    let (channel, other_channel) = (ChannelId::new(), ChannelId::new());
+    let (user, other_user) = (UserId::new(), UserId::new());
+    let agent = AgentId::new();
+    let line = ThreadId::line(channel);
+    let mut read = UserChannelState::default();
+    read.read_up_to(line, ReadMark { position: Position::new(3), message: MessageId::new() });
+    for channel in [channel, other_channel] {
+        store.put((user, channel), &mut read.clone()).await.expect("put");
+        store.put((other_user, channel), &mut read.clone()).await.expect("put");
+        store.put((agent, channel), &mut AgentChannelState::default()).await.expect("put");
+    }
+    store.delete_held_by(ActorId::User(user)).await.expect("deleted");
+    for channel in [channel, other_channel] {
+        let gone = store.get::<UserChannelState>((user, channel)).await.expect("get");
+        assert!(gone.is_none(), "the user's states in every channel are gone");
+        let kept = store.get::<UserChannelState>((other_user, channel)).await.expect("get");
+        assert!(kept.is_some(), "another user's stay");
+        let kept = store.get::<AgentChannelState>((agent, channel)).await.expect("get");
+        assert!(kept.is_some(), "an agent's stay");
+    }
+    store.delete_held_by(ActorId::User(user)).await.expect("nothing to delete is no error");
+}
+
+/// A state put anew under the key of one deleted - with its channel, or with its holder - reads its
+/// parts whole, nothing of the deleted one's among them: deleting leaves no part behind, which a
+/// state read without it would not show, but a chain kept further would take the new nodes for
+/// what it holds already (issue 657).
+async fn a_state_put_anew_after_its_deletion_reads_whole(store: &dyn StateStore) {
+    use caelumora_domain::message::testing::{id, make_message};
+    let channel = ChannelId::new();
+    let agent = AgentId::new();
+    let context = context_in(channel);
+    let with_parts = |from: u128, to: u128| {
+        let mut state = AgentChannelState::default();
+        let messages = (from..to).map(|n| make_message(id(n))).collect();
+        state.transcript.extend(ThreadId::default(), messages);
+        state.keep_prompt(MessageRole::System, format!("told {from}"), PromptAt::Start, None);
+        state
+    };
+    for deleted_by_channel in [true, false] {
+        let mut history = ChannelState::new(channel);
+        history.history.extend(&context, (1..=3).map(|n| make_message(id(n))).collect());
+        store.put(channel, &mut history).await.expect("put");
+        store.put((agent, channel), &mut with_parts(1, 4)).await.expect("put");
+        match deleted_by_channel {
+            true => store.delete_channel(channel).await.expect("deleted"),
+            false => store.delete_held_by(ActorId::Agent(agent)).await.expect("deleted"),
+        }
+        let mut anew = with_parts(7, 8);
+        store.put((agent, channel), &mut anew).await.expect("put anew");
+        let read = store.get::<AgentChannelState>((agent, channel)).await.expect("get");
+        let read = read.expect("stored");
+        let held: Vec<_> =
+            read.transcript.messages(ThreadId::default()).iter().map(|m| m.id).collect();
+        assert_eq!(held, [id(7)], "its transcript whole, deleted by channel: {deleted_by_channel}");
+        assert_eq!(read.transcript.end(), anew.transcript.end(), "where its next node goes");
+        if deleted_by_channel {
+            let mut fresh = ChannelState::new(channel);
+            fresh.history.push(&context, make_message(id(9)));
+            store.put(channel, &mut fresh).await.expect("put anew");
+            let read = store.get::<ChannelState>(channel).await.expect("get").expect("stored");
+            assert_eq!(read.history.digest(), fresh.history.digest(), "its history whole");
+        }
+        store.delete_channel(channel).await.expect("deleted");
+    }
 }
 
 /// The index of the work under way (issue 388): a channel is listed while
 /// an agent's state stored in it has work under way, once however many
 /// agents have; it leaves the list with the put that ends the last one's
 /// work, and with the agent's or the channel's state deleted.
-pub async fn work_under_way_is_indexed(store: &dyn StateStore) {
+async fn work_under_way_is_indexed(store: &dyn StateStore) {
     let (agent, other_agent) = (AgentId::new(), AgentId::new());
     let channel = ChannelId::new();
     let other_channel = ChannelId::new();
     let waiting_channel = ChannelId::new();
     let listed = async || {
         store
-            .channels_with_work_under_way()
+            .under_way(AgentChannelState::KIND)
             .await
             .expect("listed")
             .into_iter()
@@ -1355,15 +1460,15 @@ pub async fn work_under_way_is_indexed(store: &dyn StateStore) {
         state
     };
     let mut planning = in_turn(ActorState::Planning);
-    store.put_agent_channel_state(agent, channel, &mut planning).await.expect("put");
-    store.put_agent_channel_state(other_agent, channel, &mut planning).await.expect("put");
-    store.put_agent_channel_state(agent, other_channel, &mut planning).await.expect("put");
+    store.put((agent, channel), &mut planning).await.expect("put");
+    store.put((other_agent, channel), &mut planning).await.expect("put");
+    store.put((agent, other_channel), &mut planning).await.expect("put");
     store
-        .put_agent_channel_state(agent, waiting_channel, &mut in_turn(ActorState::WaitingForUser))
+        .put((agent, waiting_channel), &mut in_turn(ActorState::WaitingForUser))
         .await
         .expect("put");
     store
-        .put_agent_channel_state(other_agent, waiting_channel, &mut AgentChannelState::default())
+        .put((other_agent, waiting_channel), &mut AgentChannelState::default())
         .await
         .expect("put");
     assert_eq!(
@@ -1371,32 +1476,26 @@ pub async fn work_under_way_is_indexed(store: &dyn StateStore) {
         HashSet::from([channel, other_channel]),
         "each channel with work under way once, none that waits or idles"
     );
-    store.put_agent_channel_state(agent, channel, &mut planning).await.expect("put");
+    store.put((agent, channel), &mut planning).await.expect("put");
     assert_eq!(
         listed().await,
         HashSet::from([channel, other_channel]),
         "a put that goes on with the work keeps it listed"
     );
 
-    store
-        .put_agent_channel_state(agent, channel, &mut AgentChannelState::default())
-        .await
-        .expect("put");
+    store.put((agent, channel), &mut AgentChannelState::default()).await.expect("put");
     assert_eq!(
         listed().await,
         HashSet::from([channel, other_channel]),
         "another agent's work in the channel is still under way"
     );
-    store
-        .put_agent_channel_state(other_agent, channel, &mut in_turn(ActorState::WaitingForUser))
-        .await
-        .expect("put");
+    store.put((other_agent, channel), &mut in_turn(ActorState::WaitingForUser)).await.expect("put");
     assert_eq!(listed().await, HashSet::from([other_channel]), "the last one's work ended");
 
-    store.delete_agent_channel_states(agent).await.expect("delete agent states");
+    store.delete_held_by(ActorId::Agent(agent)).await.expect("delete agent states");
     assert!(listed().await.is_empty(), "the agent's work goes with its state");
-    store.put_agent_channel_state(other_agent, channel, &mut planning).await.expect("put");
-    store.delete_channel_state(channel).await.expect("delete channel state");
+    store.put((other_agent, channel), &mut planning).await.expect("put");
+    store.delete_channel(channel).await.expect("delete channel state");
     assert!(listed().await.is_empty(), "the channel's work goes with its state");
 }
 /// A history's item as a test compares it: its message's id and how it
@@ -1437,6 +1536,52 @@ async fn all_pages(
     pages.into_iter().rev().flatten().collect()
 }
 
+/// A put sent again - by a holder that did not learn its first one had succeeded - changes
+/// nothing (issue 657): its history's nodes, the items and the attendance folded of them - a
+/// change folded in once, a join taken in once -, and its values kept by digest are taken in once.
+async fn a_put_sent_again_changes_nothing(
+    states: &dyn StateStore,
+    histories: &dyn HistoryStore,
+    transcripts: &dyn TranscriptStore,
+) {
+    use caelumora_domain::history::testing::joined;
+    use caelumora_domain::message::testing::{id, make_message};
+    let channel = ChannelId::new();
+    let context = context_in(channel);
+    let alice = ActorId::User(UserId::new());
+    let mut state = ChannelState::new(channel);
+    state.history.push(&context, make_message(id(1)));
+    states.put(channel, &mut state).await.expect("put");
+    state.history.enter(Recorded::new(joined(alice), alice, Audience::Everybody, &context));
+    let corrected = Message { content: Some("corrected".to_string()), ..make_message(id(1)) };
+    assert!(state.history.modify(&context, corrected));
+    state.history.push(&context, make_message(id(2)));
+    let mut sent_again = state.clone();
+    states.put(channel, &mut state).await.expect("put");
+    states.put(channel, &mut sent_again).await.expect("sent again");
+    let page = histories.page(channel, &Reader::Channel, Position::START, None, 10, None).await;
+    let items: Vec<_> = page.unwrap().items.iter().map(|item| item.seq.get()).collect();
+    assert_eq!(items, [0, 1, 3], "every item once: the message, the join, the next message");
+    let entries = histories.entries(channel, &Reader::Channel, Position::START..Position::MAX);
+    assert_eq!(entries.await.unwrap().len(), 4, "every node once");
+    let said = histories.said(channel, &Reader::Channel, id(1)).await.unwrap();
+    let content = said.and_then(|(_, item)| item.entry.said().and_then(|m| m.content.clone()));
+    assert_eq!(content.as_deref(), Some("corrected"), "the change folded in");
+    let attended = histories.attendance(channel, alice).await.unwrap();
+    assert_eq!(attended.len(), 1, "the join taken in once: {attended:?}");
+    let stored = states.get::<ChannelState>(channel).await.unwrap().expect("stored");
+    assert_eq!(stored.history.digest(), state.history.digest(), "the history as it was put");
+
+    let agent = AgentId::new();
+    let mut given = AgentChannelState::default();
+    let text = given.keep_prompt(MessageRole::System, "told".to_string(), PromptAt::Start, None);
+    let mut given_again = given.clone();
+    states.put((agent, channel), &mut given).await.expect("put");
+    states.put((agent, channel), &mut given_again).await.expect("sent again");
+    let read = transcripts.kept(agent, channel, AgentChannelState::PROMPTS, &[text.text]).await;
+    assert_eq!(read.unwrap().into_values().collect::<Vec<_>>(), ["told"], "kept once");
+}
+
 /// The histories a store keeps with the states (issue 379): written by the
 /// puts, read as they stand, in pages, by message, by position; the items
 /// derived from the chain, after changes, after a fitting, after a rebuild;
@@ -1444,7 +1589,7 @@ async fn all_pages(
 /// 417); deleted with the channel's state. More entries than a segment of
 /// the JSON store holds.
 #[expect(clippy::too_many_lines, reason = "to be simplified; older than the lint (issue 452)")]
-pub async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryStore) {
+async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryStore) {
     use caelumora_domain::confidentiality::Confidentiality;
     use caelumora_domain::message::testing::{id, make_message};
     let (channel, agent) = (ChannelId::new(), AgentId::new());
@@ -1471,7 +1616,7 @@ pub async fn history_store_behaves(states: &dyn StateStore, histories: &dyn Hist
         ..make_tool_call("run_command")
     };
     state.history.push(&context, Message { tool_calls: vec![described], ..make_message(id(301)) });
-    states.put_channel_state(channel, &mut state).await.expect("put");
+    states.put(channel, &mut state).await.expect("put");
     assert!(state.history.changes().is_none(), "the history is marked stored");
     for n in 302..=600 {
         state.history.push(&context, make_message(id(n)));
@@ -1486,7 +1631,7 @@ pub async fn history_store_behaves(states: &dyn StateStore, histories: &dyn Hist
         id(599),
         Classification::general(Confidentiality::Public)
     ));
-    states.put_channel_state(channel, &mut state).await.expect("put what changed");
+    states.put(channel, &mut state).await.expect("put what changed");
     let expected: Vec<String> = items_of(&state.history).iter().map(standing).collect();
 
     assert_eq!(
@@ -1571,15 +1716,15 @@ pub async fn history_store_behaves(states: &dyn StateStore, histories: &dyn Hist
         "the items derived anew are the same"
     );
 
-    let loaded = states.get_channel_state(channel).await.expect("get");
+    let loaded = states.get::<ChannelState>(channel).await.expect("get").expect("stored");
     assert_eq!(
         (loaded.history.digest(), loaded.history.end().get(), loaded.history.base().get()),
         (state.history.digest(), state.history.end().get(), 0),
         "the history comes back whole"
     );
     state.history_from = Position::new(590);
-    states.put_channel_state(channel, &mut state).await.expect("put where the window begins");
-    let loaded = states.get_channel_state(channel).await.expect("get");
+    states.put(channel, &mut state).await.expect("put where the window begins");
+    let loaded = states.get::<ChannelState>(channel).await.expect("get").expect("stored");
     assert_eq!(
         (loaded.history.base().get(), loaded.history.end().get(), loaded.history.digest()),
         (590, state.history.end().get(), state.history.digest()),
@@ -1587,10 +1732,7 @@ pub async fn history_store_behaves(states: &dyn StateStore, histories: &dyn Hist
     );
     let mut going_on = loaded;
     going_on.history.push(&context, make_message(id(601)));
-    states
-        .put_channel_state(channel, &mut going_on)
-        .await
-        .expect("appended to what was loaded in part");
+    states.put(channel, &mut going_on).await.expect("appended to what was loaded in part");
     assert_eq!(
         histories.said(key, &Reader::Channel, id(601)).await.unwrap().map(|(at, _)| at),
         Some(state.history.end())
@@ -1616,7 +1758,7 @@ pub async fn history_store_behaves(states: &dyn StateStore, histories: &dyn Hist
         tool_calls: vec![hidden.clone()],
         ..make_message(id(602))
     };
-    let mut more = states.get_channel_state(channel).await.expect("get");
+    let mut more = states.get::<ChannelState>(channel).await.expect("get").expect("stored");
     for participant in [user, other] {
         more.history.enter(Recorded::new(
             HistoryEntry::HistoryShared {
@@ -1658,7 +1800,7 @@ pub async fn history_store_behaves(states: &dyn StateStore, histories: &dyn Hist
         Audience::Only(vec![user]),
         &context,
     ));
-    states.put_channel_state(channel, &mut more).await.expect("put");
+    states.put(channel, &mut more).await.expect("put");
     let calls = |said: Option<(Position, Recorded)>| {
         said.and_then(|(_, item)| item.entry.said().map(|m| m.tool_calls.len()))
     };
@@ -1762,7 +1904,7 @@ pub async fn history_store_behaves(states: &dyn StateStore, histories: &dyn Hist
             event,
         )
     };
-    let mut turns = states.get_channel_state(channel).await.expect("get");
+    let mut turns = states.get::<ChannelState>(channel).await.expect("get").expect("stored");
     let record = |history: &mut History, event: ActorEvent| {
         assert!(history
             .enter(Recorded::of(&sent(event), speaker, Audience::Everybody).expect("recorded")))
@@ -1790,7 +1932,7 @@ pub async fn history_store_behaves(states: &dyn StateStore, histories: &dyn Hist
         &mut turns.history,
         ActorEvent::TurnFinished { turn_id: turn, messages: Vec::new(), deferred: false },
     );
-    states.put_channel_state(channel, &mut turns).await.expect("put");
+    states.put(channel, &mut turns).await.expect("put");
     let head =
         histories.entries(key, &Reader::participant(user), first..first.next()).await.unwrap();
     assert_eq!(
@@ -1849,7 +1991,7 @@ pub async fn history_store_behaves(states: &dyn StateStore, histories: &dyn Hist
     let heard = |n| {
         ActorEvent::CompleteMessageGenerated(Message { sender_id: user, ..make_message(id(n)) })
     };
-    let mut threads = states.get_channel_state(channel).await.expect("get");
+    let mut threads = states.get::<ChannelState>(channel).await.expect("get").expect("stored");
     let from = threads.history.end();
     let joined = ActorEvent::ParticipantJoined {
         participant: listener,
@@ -1862,7 +2004,7 @@ pub async fn history_store_behaves(states: &dyn StateStore, histories: &dyn Hist
     let origin = ThreadOrigin { thread: its, message: id(900) };
     let opened = ActorEvent::ThreadOpened { thread: ThreadId::new(), origin };
     threads.history.enter(in_thread(its, user, opened));
-    states.put_channel_state(channel, &mut threads).await.expect("put");
+    states.put(channel, &mut threads).await.expect("put");
     let as_listener = Reader::participant(listener);
     let page = histories.page(key, &as_listener, from, None, 10, None).await.unwrap();
     let paged: Vec<_> = page.entries().filter_map(HistoryEntry::said).map(|m| m.id).collect();
@@ -1879,7 +2021,7 @@ pub async fn history_store_behaves(states: &dyn StateStore, histories: &dyn Hist
     let paged: Vec<_> = page.items.iter().map(|item| item.thread).collect();
     assert_eq!(paged, [Some(its), Some(its), Some(another), None], "each item's thread");
 
-    states.delete_channel_state(channel).await.expect("delete");
+    states.delete_channel(channel).await.expect("delete");
     assert!(
         histories
             .page(key, &Reader::Channel, Position::START, None, 10, None)
@@ -1896,7 +2038,7 @@ pub async fn history_store_behaves(states: &dyn StateStore, histories: &dyn Hist
 /// `TranscriptStore` - a path to a digest, a message as it stands on its
 /// branch, which messages it holds -, nodes sent again taken in once, a
 /// digest there twice, and gone with the state.
-pub async fn transcript_store_behaves(states: &dyn StateStore, transcripts: &dyn TranscriptStore) {
+async fn transcript_store_behaves(states: &dyn StateStore, transcripts: &dyn TranscriptStore) {
     use caelumora_domain::message::testing::{id, make_message};
     let (channel, agent) = (ChannelId::new(), AgentId::new());
     let seqs = |path: Option<Vec<Node<TranscriptEntry>>>| {
@@ -1917,12 +2059,13 @@ pub async fn transcript_store_behaves(states: &dyn StateStore, transcripts: &dyn
     let first = state.transcript.start_anew(ThreadId::default()).expect("a branch");
     state.transcript.push(ThreadId::default(), make_message(id(301)));
     let mut sent_again = state.clone();
-    states.put_agent_channel_state(agent, channel, &mut state).await.expect("put");
+    states.put((agent, channel), &mut state).await.expect("put");
     assert!(state.transcript.changes().is_none(), "the transcript is marked stored");
     // A holder that did not learn its put had succeeded sends the same nodes
     // again: they are there already, and stay as they are (issue 394).
-    states.put_agent_channel_state(agent, channel, &mut sent_again).await.expect("sent again");
-    let kept = states.get_agent_channel_state(agent, channel).await.expect("get");
+    states.put((agent, channel), &mut sent_again).await.expect("sent again");
+    let kept =
+        states.get::<AgentChannelState>((agent, channel)).await.expect("get").expect("stored");
     assert_eq!(
         (kept.transcript.end(), kept.transcript.digest(ThreadId::default())),
         (state.transcript.end(), state.transcript.digest(ThreadId::default())),
@@ -1955,7 +2098,8 @@ pub async fn transcript_store_behaves(states: &dyn StateStore, transcripts: &dyn
     let held = transcripts.in_transcript(agent, channel, &[id(1), id(301), id(999)]).await.unwrap();
     assert_eq!(held, [id(1), id(301)].into_iter().collect(), "which it holds, on whichever branch");
 
-    let loaded = states.get_agent_channel_state(agent, channel).await.expect("get");
+    let loaded =
+        states.get::<AgentChannelState>((agent, channel)).await.expect("get").expect("stored");
     assert_eq!(
         (loaded.transcript.digest(ThreadId::default()), loaded.transcript.end().get()),
         (state.transcript.digest(ThreadId::default()), state.transcript.end().get()),
@@ -1965,8 +2109,9 @@ pub async fn transcript_store_behaves(states: &dyn StateStore, transcripts: &dyn
     // What no head reaches is not loaded: a root given again is added a second time.
     let end = state.transcript.end();
     state.transcript.start_anew(ThreadId::default());
-    states.put_agent_channel_state(agent, channel, &mut state).await.expect("put begun anew");
-    let mut window = states.get_agent_channel_state(agent, channel).await.expect("get");
+    states.put((agent, channel), &mut state).await.expect("put begun anew");
+    let mut window =
+        states.get::<AgentChannelState>((agent, channel)).await.expect("get").expect("stored");
     assert_eq!(
         (window.transcript.end(), window.transcript.digest(ThreadId::default())),
         (end, None),
@@ -1979,10 +2124,7 @@ pub async fn transcript_store_behaves(states: &dyn StateStore, transcripts: &dyn
         .expect("a root");
     window.transcript.push(ThreadId::default(), make_message(id(1)));
     assert_eq!(window.transcript.digest(ThreadId::default()), Some(root), "the same digest");
-    states
-        .put_agent_channel_state(agent, channel, &mut window)
-        .await
-        .expect("a digest there twice");
+    states.put((agent, channel), &mut window).await.expect("a digest there twice");
     assert_eq!(
         seqs(transcripts.path(agent, channel, root).await.unwrap()),
         Some(vec![end.get()]),
@@ -1995,7 +2137,7 @@ pub async fn transcript_store_behaves(states: &dyn StateStore, transcripts: &dyn
 /// A transcript with a branch for every thread (issue 602): the head of each written with the
 /// put and its branch loaded back from it, read back however far the others went on, and what no
 /// head reaches loaded with none.
-pub async fn transcripts_keep_a_branch_per_thread(states: &dyn StateStore) {
+async fn transcripts_keep_a_branch_per_thread(states: &dyn StateStore) {
     use caelumora_domain::message::testing::{id, make_message};
     let (channel, agent) = (ChannelId::new(), AgentId::new());
     let (line, side) = (ThreadId::line(channel), ThreadId::new());
@@ -2008,9 +2150,10 @@ pub async fn transcripts_keep_a_branch_per_thread(states: &dyn StateStore) {
     }
     let left = state.transcript.start_anew(side).expect("what it held");
     state.transcript.push(side, make_message(id(601)));
-    states.put_agent_channel_state(agent, channel, &mut state).await.expect("put");
+    states.put((agent, channel), &mut state).await.expect("put");
 
-    let loaded = states.get_agent_channel_state(agent, channel).await.expect("get");
+    let loaded =
+        states.get::<AgentChannelState>((agent, channel)).await.expect("get").expect("stored");
     let ids = |state: &AgentChannelState, thread| {
         state.transcript.messages(thread).iter().map(|m| m.id).collect::<Vec<_>>()
     };
@@ -2021,8 +2164,9 @@ pub async fn transcripts_keep_a_branch_per_thread(states: &dyn StateStore) {
 
     let mut going_on = loaded;
     going_on.transcript.push(side, make_message(id(602)));
-    states.put_agent_channel_state(agent, channel, &mut going_on).await.expect("put");
-    let again = states.get_agent_channel_state(agent, channel).await.expect("get");
+    states.put((agent, channel), &mut going_on).await.expect("put");
+    let again =
+        states.get::<AgentChannelState>((agent, channel)).await.expect("get").expect("stored");
     assert_eq!(ids(&again, side), [id(601), id(602)], "a head moved on is written with the put");
     assert_eq!(ids(&again, line), ids(&state, line), "the other's stays where it was");
 }
@@ -2039,20 +2183,17 @@ async fn transcripts_go_with_their_states(
     use caelumora_domain::message::testing::{id, make_message};
     let mut other = AgentChannelState::default();
     other.transcript.push(ThreadId::default(), make_message(id(1)));
-    states.put_agent_channel_state(agent, ChannelId::new(), &mut other).await.expect("put");
-    states.delete_channel_state(channel).await.expect("delete");
+    states.put((agent, ChannelId::new()), &mut other).await.expect("put");
+    states.delete_channel(channel).await.expect("delete");
     assert!(
         transcripts.path(agent, channel, root).await.unwrap().is_none(),
         "gone with the channel's state"
     );
-    states
-        .put_agent_channel_state(agent, channel, &mut AgentChannelState::default())
-        .await
-        .expect("put");
+    states.put((agent, channel), &mut AgentChannelState::default()).await.expect("put");
     let mut again = AgentChannelState::default();
     again.transcript.push(ThreadId::default(), make_message(id(2)));
-    states.put_agent_channel_state(agent, channel, &mut again).await.expect("put");
-    states.delete_agent_channel_states(agent).await.expect("delete");
+    states.put((agent, channel), &mut again).await.expect("put");
+    states.delete_held_by(ActorId::Agent(agent)).await.expect("delete");
     assert!(
         transcripts.in_transcript(agent, channel, &[id(2)]).await.unwrap().is_empty(),
         "and with the agent"
@@ -2066,14 +2207,14 @@ async fn transcripts_go_with_their_states(
 /// sets its turns under way name, in every thread, none between turns, and
 /// no frame; gone with the state.
 #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
-pub async fn given_store_behaves(states: &dyn StateStore, transcripts: &dyn TranscriptStore) {
+async fn given_store_behaves(states: &dyn StateStore, transcripts: &dyn TranscriptStore) {
     let (channel, agent) = (ChannelId::new(), AgentId::new());
     let sets = vec![ToolSet::new("calc", "calculates", Vec::new())];
     let offer = digest::tool_sets(&sets);
     let mut state = AgentChannelState::default();
     let before =
         state.keep_prompt(MessageRole::System, "before".to_string(), PromptAt::Start, None);
-    states.put_agent_channel_state(agent, channel, &mut state).await.expect("put");
+    states.put((agent, channel), &mut state).await.expect("put");
     assert!(state.prompts.changes().is_empty(), "the texts are marked stored");
 
     state.begin_turn(
@@ -2114,28 +2255,36 @@ pub async fn given_store_behaves(states: &dyn StateStore, transcripts: &dyn Tran
         ),
     );
     state.offer_tools(elsewhere, other_sets.clone());
-    states.put_agent_channel_state(agent, channel, &mut state).await.expect("put");
+    states.put((agent, channel), &mut state).await.expect("put");
     assert!(state.offered_tools.changes().is_empty(), "the tool sets are marked stored");
     assert!(state.frames.changes().is_empty(), "the frames too");
 
-    let read = transcripts
-        .prompts(agent, channel, &[before.text, system.text, digest::prompt("never")])
-        .await
-        .unwrap();
+    let prompts = [before.text, system.text, digest::prompt("never")];
+    let read = transcripts.kept(agent, channel, AgentChannelState::PROMPTS, &prompts).await;
     let expected: BTreeMap<_, _> =
         [(before.text, "before".to_string()), (system.text, "system".to_string())]
             .into_iter()
             .collect();
-    assert_eq!(read, expected, "those kept, by their digests");
-    assert_eq!(transcripts.offered_tools(agent, channel, offer).await.unwrap(), Some(sets.clone()));
-    assert!(transcripts
-        .offered_tools(agent, channel, digest::prompt("never"))
-        .await
-        .unwrap()
-        .is_none());
+    assert_eq!(read.unwrap(), expected, "those kept, by their digests");
+    let offers = [offer, digest::prompt("never")];
     assert_eq!(
-        transcripts.frame(agent, channel, frame).await.unwrap(),
-        Some(context.frame.clone())
+        transcripts.kept(agent, channel, AgentChannelState::OFFERED_TOOLS, &offers).await.unwrap(),
+        BTreeMap::from([(offer, sets.clone())])
+    );
+    assert!(
+        transcripts
+            .kept(agent, channel, AgentChannelState::OFFERED_TOOLS, &[system.text])
+            .await
+            .unwrap()
+            .is_empty(),
+        "each by its kind"
+    );
+    let misread = KeptKind::<Vec<ToolSet>>::new(AgentChannelState::PROMPTS.name());
+    let read = transcripts.kept(agent, channel, misread, &[system.text]).await;
+    assert!(matches!(read, Err(StoreError::Backend(_))), "not read as what it is not");
+    assert_eq!(
+        transcripts.kept(agent, channel, AgentChannelState::FRAMES, &[frame]).await.unwrap(),
+        BTreeMap::from([(frame, context.frame.clone())])
     );
     assert_eq!(
         transcripts.context(agent, channel, context.transcript, frame).await.unwrap(),
@@ -2151,7 +2300,8 @@ pub async fn given_store_behaves(states: &dyn StateStore, transcripts: &dyn Tran
         "not without its frame"
     );
 
-    let loaded = states.get_agent_channel_state(agent, channel).await.expect("get");
+    let loaded =
+        states.get::<AgentChannelState>((agent, channel)).await.expect("get").expect("stored");
     assert_eq!(
         loaded.prompts.get(&system.text).map(String::as_str),
         Some("system"),
@@ -2173,39 +2323,39 @@ pub async fn given_store_behaves(states: &dyn StateStore, transcripts: &dyn Tran
     let mut next = AgentChannelState::default();
     next.keep_prompt(MessageRole::System, "system".to_string(), PromptAt::Start, None);
     states
-        .put_agent_channel_state(agent, channel, &mut next)
+        .put((agent, channel), &mut next)
         .await
         .expect("a text kept again is written as the same");
     assert_eq!(
         transcripts
-            .prompts(agent, channel, &[system.text])
+            .kept(agent, channel, AgentChannelState::PROMPTS, &[system.text])
             .await
             .unwrap()
             .get(&system.text)
             .map(String::as_str),
         Some("system")
     );
-    let between = states.get_agent_channel_state(agent, channel).await.expect("get");
+    let between =
+        states.get::<AgentChannelState>((agent, channel)).await.expect("get").expect("stored");
     assert!(
         between.prompts.is_empty() && between.offered_tools.is_empty(),
         "between turns a state holds none"
     );
 
-    states.delete_channel_state(channel).await.expect("delete");
-    assert!(
-        transcripts.prompts(agent, channel, &[system.text]).await.unwrap().is_empty(),
-        "gone with the channel's state"
-    );
-    assert!(transcripts.frame(agent, channel, frame).await.unwrap().is_none(), "the frames too");
+    states.delete_channel(channel).await.expect("delete");
+    let prompts =
+        transcripts.kept(agent, channel, AgentChannelState::PROMPTS, &[system.text]).await;
+    assert!(prompts.unwrap().is_empty(), "gone with the channel's state");
+    let frames = transcripts.kept(agent, channel, AgentChannelState::FRAMES, &[frame]).await;
+    assert!(frames.unwrap().is_empty(), "the frames too");
     let elsewhere = ChannelId::new();
     let mut other = AgentChannelState::default();
     other.keep_prompt(MessageRole::System, "system".to_string(), PromptAt::Start, None);
-    states.put_agent_channel_state(agent, elsewhere, &mut other).await.expect("put");
-    states.delete_agent_channel_states(agent).await.expect("delete");
-    assert!(
-        transcripts.prompts(agent, elsewhere, &[system.text]).await.unwrap().is_empty(),
-        "and with the agent"
-    );
+    states.put((agent, elsewhere), &mut other).await.expect("put");
+    states.delete_held_by(ActorId::Agent(agent)).await.expect("delete");
+    let prompts =
+        transcripts.kept(agent, elsewhere, AgentChannelState::PROMPTS, &[system.text]).await;
+    assert!(prompts.unwrap().is_empty(), "and with the agent");
 }
 
 /// Every write is judged on the revision it was read at (issue 492), in every storage, and writes

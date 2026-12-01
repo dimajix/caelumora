@@ -9,12 +9,13 @@
 use crate::actor::ActorId;
 use crate::approval::{ApprovalRule, ApprovalRuleId, RuleError, MAX_PERSONAL_RULES};
 use crate::chain::Position;
-use crate::channel::ThreadId;
+use crate::channel::{ChannelId, ThreadId};
 use crate::message::MessageId;
 use crate::query::{Field, NoField};
 use crate::role::RoleId;
 use crate::scope::{Scope, Scoped};
 use crate::security::{Secured, SecurityAttributes};
+use crate::store::state::{State, StateKind};
 use crate::store::{EntityKind, Journaled, NoEntity, StoreRecord, Stored};
 use crate::value::language::Language;
 use crate::value::name::{Name, ScopedName};
@@ -343,6 +344,12 @@ impl Journaled for UserChannelState {
         }
         Ok(())
     }
+}
+
+/// Kept by the user's controller (issue 404), its marks the document alone (issue 657).
+impl State for UserChannelState {
+    const KIND: StateKind = StateKind::new("user_channel_state");
+    type Key = (UserId, ChannelId);
 }
 
 /// Users for the tests of this crate and of others, which write beside them only what they differ
