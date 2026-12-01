@@ -13,7 +13,7 @@ use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use caelumora_api::actor::Answering;
 use caelumora_api::logging::envelope_span;
-use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, Rejection, RetryTarget};
+use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, Rejection, RetryTarget, SentBy};
 use caelumora_domain::agent::AgentId;
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::{Circle, ThreadId};
@@ -976,7 +976,7 @@ impl ChannelLoop {
         let to_others = |(target_id, route): &(ActorId, Envelope)| {
             *target_id != sender
                 || route.context.sender_id != sender
-                || event.event.is_announcement()
+                || event.event.sent_by() == SentBy::Channel
         };
         deliver(running, decision.into_iter().filter(to_others));
     }
@@ -1137,7 +1137,7 @@ impl Behind for ChannelLoop {
         let mut delivered = Vec::new();
         for node in self.history_store.entries(self.id, &reader, from..to).await? {
             let Some(mut envelope) = node.entry.envelope(node.seq) else { continue };
-            if envelope.context.sender_id == actor && !envelope.event.is_announcement() {
+            if envelope.context.sender_id == actor && envelope.event.sent_by() != SentBy::Channel {
                 continue;
             }
             // A command asked of this agent is admitted again, with the
@@ -3533,7 +3533,7 @@ mod tests {
             "what she said is routed"
         );
         assert!(
-            routed.iter().all(|event| !event.is_announcement()),
+            routed.iter().all(|event| event.sent_by() != SentBy::Channel),
             "no announcement is: {:?}",
             routed.iter().map(ActorEvent::kind).collect::<Vec<_>>()
         );

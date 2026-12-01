@@ -181,3 +181,28 @@ state changes leaves the running objects.**
   `ResponderUndecided`, `NotDrawnIn`, all `SentBy::Anyone`); `PlanStepFinished`, `CommandStarted`
   and `CommandFailed` come from anyone where `PlanStepStarted` comes from an agent alone; and
   "admission" names both the channel's door and a policy's rule for listing (`Admission`).
+- **2026-12-01** — Step 5 committed. With the maintainer: step 6, one membership value for sessions
+  and channels, stays with 662, whose *Considerations* name it with the decision it needs - whether
+  a session keeps former participants - and whose procedures over every place build on it; the value
+  is held in some 300 places, and only some 25 lines are shared today. Planned instead, from the
+  review of step 5, in this order: step 7, with a change of behaviour, the notices only the
+  moderator and the channel say (`ChainCutOff`, `ResponderUndecided`, `NotDrawnIn`) from no actor
+  (`SentBy::Channel`), with what that makes of `is_announcement`; step 8, with a change of
+  behaviour, one rule for the events of a turn - `PlanStepFinished`, `CommandStarted` and
+  `CommandFailed` as `PlanStepStarted`, told apart by their turn where a person sends them outside
+  one, as `CommandExecuted` is; step 9, without one, the channel's door named apart from a policy's
+  `Admission`: the module `channel::door`.
+- **2026-12-01** — Step 7 implemented, not committed yet: `ChainCutOff`, `ResponderUndecided` and
+  `NotDrawnIn`, which only the moderator and the channel say, in the system's name, come from no
+  actor (`SentBy::Channel`); one an actor sends is not let in. `is_announcement` holds for them now
+  too, as the channel's own word, which changes nothing else: where it decides - whether what is
+  routed goes back to its sender, what an inbox reading on leaves out of its own, what an agent
+  notes of a join or a leave - a notice is never the event, its sender is the system, or it is not
+  asked.
+  After the review, with the maintainer: the requests to respond and the rejections, which only the
+  channel says in the system's name, come from no actor too (`ResponseRequested`, `EventRejected`) -
+  one an actor sent would have the moderator ask everyone it reaches, past the policy and the hops;
+  and the concept has one name, `SentBy::Channel`, the channel's own word:
+  `ActorEvent::is_announcement` and `Envelope::announced` go, the two places that asked compare
+  `sent_by`, and the agent's intake takes the entry of a join or a leave as it is. "Announcement"
+  stays the word for a change of who takes part or of a thread.

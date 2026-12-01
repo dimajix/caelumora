@@ -1547,14 +1547,15 @@ notice in the system's name. So a moderator cannot change what anyone is told, n
 anybody's name.
 
 A moderator routes what an actor sends into the channel and the channel admitted, and nothing else
-(issue 658). What the channel says itself is delivered without a moderator: its announcements of a
-change of who takes part or of a thread (`ActorEvent::is_announcement`), which the channel's state
-records with the change they announce (`ChannelStateController`), and its rejections, to the
-sender alone, go where the rule sends them; what a routing gave rise to, the requests to respond
-and the notices, goes to whom it named, recorded so, and no moderator is asked of it again. So what
-is delivered without a moderator is delivered as a reader of the history is given it, and what a
-moderator decided is recorded as what it gave rise to. The channel's admission alone makes what a
-moderator is asked of (`Admitted`, in a module of its own), so that nothing else reaches one.
+(issue 658). What the channel says itself, which no actor may send (`SentBy::Channel`), is delivered
+without a moderator: its announcements of a change of who takes part or of a thread, which the
+channel's state records with the change they announce (`ChannelStateController`), and its
+rejections, to the sender alone, go where the rule sends them; what a routing gave rise to, the
+requests to respond and the notices, goes to whom it named, recorded so, and no moderator is asked
+of it again. So what is delivered without a moderator is delivered as a reader of the history is
+given it, and what a moderator decided is recorded as what it gave rise to. The channel's admission
+alone makes what a moderator is asked of (`Admitted`, in a module of its own), so that nothing else
+reaches one.
 
 The built-in moderator, `policy_moderator` (the default), lets every event go where the rule sends
 it, and decides:

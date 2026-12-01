@@ -88,8 +88,9 @@ impl ChannelLoop {
     ///   from an agent in its own name (issue 284): nobody else has turns; so does what an agent
     ///   was given to read and a compaction of its context (issue 417), what it was given
     ///   classified so that it may flow in;
-    /// - who joined or left, and a thread opened, closed or delegated, are the channel's own word
-    ///   (`SentBy::Channel`, issue 408), never an actor's;
+    /// - who joined or left, a thread opened, closed or delegated, what came of a routing - a chain
+    ///   cut off, a responder undecided, one not drawn in, a request to respond - and a rejection
+    ///   are the channel's own word (`SentBy::Channel`, issues 408, 658), never an actor's;
     /// - last, once everything else is admitted, a message said or changed claims its attachments
     ///   (`AttachmentManager::claim`, issue 282): it carries what it carried before or what the
     ///   actor acting uploaded for the channel, never what lies elsewhere nor another's upload. A
@@ -845,5 +846,36 @@ mod tests {
             .modify_message(message.id, Some("again".to_string()), None, Vec::new())
             .await
             .expect("for the channel to reject");
+    }
+
+    /// Issue 658: what the channel makes of a routing - a notice, a request to respond - and its
+    /// rejections are its own word, which no actor may send, as who joined or left is not.
+    #[tokio::test]
+    async fn what_the_channel_makes_of_a_routing_is_its_word_alone() {
+        use caelumora_domain::actor::RequestReason;
+        let alice = make_user("alice");
+        let channel = channel_with(&[&alice], Arc::new(AllowAllPolicy::new())).await;
+        let her = ActorId::User(alice.id);
+        let context = EventContext { sender_id: her, ..channel.event_context() };
+        let said = Envelope::new(
+            context.clone(),
+            ActorEvent::CompleteMessageGenerated(make_message(MessageId::new())),
+        );
+        let words = [
+            ActorEvent::NotDrawnIn { message: MessageId::new(), mentioned: vec![her] },
+            ActorEvent::ChainCutOff {
+                message: MessageId::new(),
+                max_agent_hops: 0,
+                not_asked: vec![],
+            },
+            ActorEvent::ResponderUndecided { message: MessageId::new() },
+            ActorEvent::ResponseRequested { reason: RequestReason::Mentioned },
+            said.rejection(Rejection::Invalid),
+        ];
+        for word in words {
+            let kind = word.kind();
+            let sent = Envelope::new(context.clone(), word);
+            assert_eq!(channel.admission_of(&sent).await, Err(Rejection::Invalid), "{kind}");
+        }
     }
 }

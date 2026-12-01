@@ -149,14 +149,6 @@ impl Envelope {
             }
     }
 
-    /// What the channel's history records of this envelope if it is an
-    /// announcement of the channel's own (`ActorEvent::is_announcement`,
-    /// issue 408): who joined or left, by its sender, when it was sent.
-    /// `None` for any other event.
-    pub fn announced(&self) -> Option<HistoryEntry> {
-        self.entry().filter(|_| self.event.is_announcement())
-    }
-
     /// The thread it happens in (issue 557), the one its context names - `None` if what the
     /// history records of it happens in the whole channel (`HistoryEntry::is_of_thread`), as
     /// `Recorded::thread` says of the entry; what the history does not record happens in its

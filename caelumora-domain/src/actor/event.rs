@@ -508,7 +508,10 @@ pub enum SentBy {
     Approver,
     /// A thread's delegate: what it gives to read.
     Delegate,
-    /// No actor: the channel's own word.
+    /// No actor: the channel's own word - its announcements of a change of who takes part or of a
+    /// thread, what it makes of a routing (its notices, its requests to respond) and its
+    /// rejections. What it tells in someone's name reaches them too: nothing of theirs is echoed
+    /// back to them.
     Channel,
 }
 
@@ -778,12 +781,6 @@ impl ActorEvent {
         }
     }
 
-    /// Whether it is the channel's own word, which no actor sends (`SentBy::Channel`). It reaches
-    /// whose name it is told in, too - nothing of theirs is echoed back to them.
-    pub fn is_announcement(&self) -> bool {
-        self.sent_by() == SentBy::Channel
-    }
-
     /// Who may send it into a channel (issue 658): what the channel's admission asks of its sender
     /// before anything else.
     pub fn sent_by(&self) -> SentBy {
@@ -795,7 +792,15 @@ impl ActorEvent {
             | ActorEvent::HistoryShared { .. }
             | ActorEvent::ThreadOpened { .. }
             | ActorEvent::ThreadClosed { .. }
-            | ActorEvent::ThreadDelegated { .. } => SentBy::Channel,
+            | ActorEvent::ThreadDelegated { .. }
+            // What the channel tells of a routing, in the system's name (issues 200, 441, 602): its
+            // notices, and whom it asks to respond (issue 258).
+            | ActorEvent::ChainCutOff { .. }
+            | ActorEvent::ResponderUndecided { .. }
+            | ActorEvent::NotDrawnIn { .. }
+            | ActorEvent::ResponseRequested { .. }
+            // Why it did not let something in, to its sender alone (issue 304).
+            | ActorEvent::EventRejected { .. } => SentBy::Channel,
             // What the channel records of a turn besides its messages, and the start of an
             // activity (issue 284): nobody else has turns; what an agent was given to read and a
             // compaction of its context (issue 417).
@@ -825,7 +830,6 @@ impl ActorEvent {
             | ActorEvent::QuestionAnswered { .. }
             | ActorEvent::QuestionDeclined { .. }
             | ActorEvent::QuestionClosed { .. }
-            | ActorEvent::ResponseRequested { .. }
             | ActorEvent::ResponseStarted { .. }
             | ActorEvent::StateChanged(_)
             | ActorEvent::PartialMessageGenerated(_)
@@ -837,16 +841,12 @@ impl ActorEvent {
             | ActorEvent::CommandExecuted { turn_id: None, .. }
             | ActorEvent::CommandStarted { .. }
             | ActorEvent::CommandFailed { .. }
-            | ActorEvent::ChainCutOff { .. }
-            | ActorEvent::ResponderUndecided { .. }
-            | ActorEvent::NotDrawnIn { .. }
             | ActorEvent::MessageModified(_)
             | ActorEvent::MessageRevoked { .. }
             | ActorEvent::MessageReclassified { .. }
             | ActorEvent::RetryRequested { .. }
             | ActorEvent::RetryAccepted { .. }
             | ActorEvent::RetryRefused { .. }
-            | ActorEvent::EventRejected { .. }
             | ActorEvent::EventRefused { .. } => SentBy::Anyone,
         }
     }
@@ -1013,9 +1013,10 @@ mod tests {
         );
     }
 
-    /// Issue 658: who may send an event into a channel is the event's: the channel's own word comes
-    /// from no actor, what is said from anyone, a nudge from a person, what an agent was given from
-    /// an agent, and what a delegate gives from a thread's delegate.
+    /// Issue 658: who may send an event into a channel is the event's: the channel's own word - an
+    /// announcement, a notice of a routing, a request to respond - comes from no actor, what is
+    /// said from anyone, a nudge from a person, what an agent was given from an agent, and what a
+    /// delegate gives from a thread's delegate.
     #[test]
     fn who_may_send_an_event_into_a_channel_is_the_events() {
         use crate::agent::AgentId;
@@ -1025,6 +1026,8 @@ mod tests {
         let said = make_message(MessageId::new());
         let rules = [
             (ActorEvent::ThreadClosed { thread: ThreadId::new() }, SentBy::Channel),
+            (ActorEvent::ResponderUndecided { message: MessageId::new() }, SentBy::Channel),
+            (ActorEvent::ResponseRequested { reason: RequestReason::Mentioned }, SentBy::Channel),
             (ActorEvent::CompleteMessageGenerated(said.clone()), SentBy::Anyone),
             (ActorEvent::NudgeRequested { participant: agent }, SentBy::User),
             (ActorEvent::MessageGiven { message: said.clone() }, SentBy::Agent),
@@ -1039,6 +1042,5 @@ mod tests {
         assert_eq!(admitted(SentBy::User), [true, false, false], "by a person");
         assert_eq!(admitted(SentBy::Agent), [false, true, false], "by an agent");
         assert_eq!(admitted(SentBy::Delegate), [false, false, true], "by a delegate");
-        assert!(rules[0].0.is_announcement(), "the channel's own word is an announcement");
     }
 }
