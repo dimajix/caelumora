@@ -540,6 +540,10 @@ name, in the order they are written - chains (`ChainPart`), loaded as far as the
 and values kept by digest (`KeptPart`), loaded those it names -, each left out of the document. That
 declaration is what a store is to write and load every state by.
 
+A caller reads and writes a state of every kind by the same methods of the `StateStore`, typed by
+the state: `get` - `None` for a state never stored, of whatever kind -, `put`, `under_way` and
+deleting by channel (`delete_channel`) and by holder (`delete_held_by`).
+
 Every state is `Journaled`: it tells what changed since it was last stored, as a sequence of
 changes, and replays such changes onto what was stored before. Its changes are one enum per state,
 named "state change" on purpose: a change of the state - what was said, noted, remembered - as
@@ -784,8 +788,8 @@ What a restart is to start again is read from an index the state store keeps bes
 states (issue 388), not by loading every state: a put of an `AgentChannelState` enters the agent
 and channel in it while the state has work under way (`AgentChannelState::has_work_under_way`) and
 takes them out with the put that has none, and deleting the state takes them out with it.
-`StateStore::channels_with_work_under_way` lists the channels. Since a turn is stored after every
-step, the index is as current after a crash as after an orderly shutdown.
+`StateStore::under_way` lists the channels. Since a turn is stored after every step, the index is
+as current after a crash as after an orderly shutdown.
 
 `JsonStates` keeps an empty file per entry, `<channel_id>.<agent_id>`, in the directory its layout
 names (`runtime/under_way` in the JSON store), written only when the entry comes or goes. It is

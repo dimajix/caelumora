@@ -99,3 +99,14 @@ in `Backends`, made with the configuration of the entity store.
   the chain part of a history grows a declaration of what is derived of it in 3d, with the read
   side. 3c deletes what the declaration repeats in the stores: `load_named_by_turns`,
   `kept_to_write`, the Postgres `Entry::about`.
+- **2026-12-01** — Step 3b: every caller reads and writes the states by the typed methods on
+  `dyn StateStore` - `get::<S>(key)`, answering `Option<S>`, `put(key, state)`,
+  `under_way::<S>()`, the channels in which a state of the kind has work under way, each once,
+  `delete_channel(channel)` and `delete_held_by(holder)` -, the store suite and the tests of the
+  kernel and the plugins too. A state never stored is `None` of every kind: the channel's state
+  answered `NotFound`, an agent's and a user's their default; the three getters of each kind
+  answer `Option` already, and whoever means the default says so (`unwrap_or_default`). Until 3c
+  the typed methods are answered by the methods of each kind, through a trait of the store's own
+  (`per_kind::PerKind`) that 3c deletes with them; `delete_held_by` deletes the states of an agent
+  alone until then. The tests of a backend's own files and journals keep calling its methods of
+  each kind, which go with them in 3c. No stored data changes.

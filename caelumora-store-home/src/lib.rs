@@ -442,15 +442,9 @@ mod tests {
         let mut channel: Channel = make_channel(id, "main");
         stores.channels.create(&system, &mut channel).await.unwrap();
         let (agent, user) = (AgentId::new(), UserId::new());
-        states.put_channel_state(channel.id, &mut ChannelState::new(channel.id)).await.unwrap();
-        states
-            .put_agent_channel_state(agent, channel.id, &mut AgentChannelState::default())
-            .await
-            .unwrap();
-        states
-            .put_user_channel_state(user, channel.id, &mut UserChannelState::default())
-            .await
-            .unwrap();
+        states.put(channel.id, &mut ChannelState::new(channel.id)).await.unwrap();
+        states.put((agent, channel.id), &mut AgentChannelState::default()).await.unwrap();
+        states.put((user, channel.id), &mut UserChannelState::default()).await.unwrap();
 
         let session_dir = dir.path().join("sessions").join(id.to_string());
         let channel_dir = session_dir.join("channels").join(channel.id.to_string());
@@ -464,7 +458,7 @@ mod tests {
         stores.channels.update(&system, &mut channel).await.unwrap();
         assert!(channel_dir.join("channel.json").is_file(), "a new name moves nothing");
 
-        states.delete_channel_state(channel.id).await.unwrap();
+        states.delete_channel(channel.id).await.unwrap();
         stores.channels.delete(&system, channel.id, &removal()).await.unwrap();
         assert!(stores.channels.purge(&system, channel.id).await.unwrap());
         assert!(!channel_dir.exists(), "a channel goes whole");
@@ -486,7 +480,7 @@ mod tests {
         stores.sessions.create(&system, &mut bare_session(session)).await.unwrap();
         let mut channel: Channel = make_channel(session, "main");
         stores.channels.create(&system, &mut channel).await.unwrap();
-        states.put_channel_state(channel.id, &mut ChannelState::new(channel.id)).await.unwrap();
+        states.put(channel.id, &mut ChannelState::new(channel.id)).await.unwrap();
 
         let directories: Arc<dyn StoreDirectories> = Arc::new(config(dir.path()).places());
         assert_eq!(directories.data_dir(), dir.path());
@@ -522,7 +516,7 @@ mod tests {
         let dir = tempdir().unwrap();
         let states = store(dir.path()).state_store().unwrap();
         let channel = ChannelId::new();
-        states.put_channel_state(channel, &mut ChannelState::new(channel)).await.unwrap();
+        states.put(channel, &mut ChannelState::new(channel)).await.unwrap();
         assert!(dir.path().join(format!("channels/{channel}/state/channel.json")).is_file());
     }
 

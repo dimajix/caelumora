@@ -272,7 +272,7 @@ mod tests {
         suite::given_store_behaves(states.as_ref(), transcripts.as_ref()).await;
 
         let channel = ChannelId::new();
-        states.put_channel_state(channel, &mut ChannelState::new(channel)).await.unwrap();
+        states.put(channel, &mut ChannelState::new(channel)).await.unwrap();
         assert!(
             dir.path().join("runtime/channel_state").join(format!("{channel}.json")).exists(),
             "below its root"
@@ -291,12 +291,12 @@ mod tests {
             .join(format!("{agent}.jsonl"));
         let mut state = AgentChannelState::default();
         for _ in 0..2 {
-            states.put_agent_channel_state(agent, channel, &mut state).await.unwrap();
+            states.put((agent, channel), &mut state).await.unwrap();
         }
         assert!(journal.exists(), "the second put goes to the journal");
         let mut puts = 0;
         while journal.exists() {
-            states.put_agent_channel_state(agent, channel, &mut state).await.unwrap();
+            states.put((agent, channel), &mut state).await.unwrap();
             puts += 1;
             assert!(puts < 1000, "the journal is never folded");
         }
@@ -511,10 +511,7 @@ mod tests {
 
         // Write out channel state so we can assert it gets removed.
         let agent_id = AgentId::new();
-        states
-            .put_agent_channel_state(agent_id, channel_id, &mut AgentChannelState::default())
-            .await
-            .unwrap();
+        states.put((agent_id, channel_id), &mut AgentChannelState::default()).await.unwrap();
         let agents = layout.agents_in(channel_id).await.unwrap();
 
         assert!(path_of::<Session>(dir.path(), &session_id).exists());
@@ -526,11 +523,11 @@ mod tests {
         assert!(sessions.purge(&ctx, session_id).await.unwrap());
         assert!(!path_of::<Session>(dir.path(), &session_id).exists(), "purging removes it");
 
-        states.put_channel_state(channel_id, &mut ChannelState::new(channel_id)).await.unwrap();
-        states.delete_channel_state(channel_id).await.unwrap();
+        states.put(channel_id, &mut ChannelState::new(channel_id)).await.unwrap();
+        states.delete_channel(channel_id).await.unwrap();
         assert!(!layout.channel_state(channel_id).await.unwrap().exists());
         assert!(!agents.exists());
-        states.delete_channel_state(channel_id).await.expect("nothing to delete is no error");
+        states.delete_channel(channel_id).await.expect("nothing to delete is no error");
 
         // Deleting or purging again reports that nothing was there.
         assert!(!sessions.delete(&ctx, session_id, &Removal::now(ctx.caller_id)).await.unwrap());

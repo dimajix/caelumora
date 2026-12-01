@@ -24,6 +24,7 @@ use crate::history::HistoryStore;
 use crate::memory::MemoryStore;
 use crate::transcript::TranscriptStore;
 use async_trait::async_trait;
+use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{Agent, AgentChannelState, AgentId, Personality};
 use caelumora_domain::channel::{Channel, ChannelId, ChannelState};
 use caelumora_domain::component::ComponentBundle;
@@ -32,6 +33,7 @@ use caelumora_domain::project::Project;
 use caelumora_domain::query::{Page, Query};
 use caelumora_domain::removal::{Removal, RemovalId};
 use caelumora_domain::session::Session;
+use caelumora_domain::store::state::State;
 use caelumora_domain::store::{EntityKind, StoreError, StoreResult, StoreResultExt, Stored};
 use caelumora_domain::template::SessionTemplate;
 use caelumora_domain::type_map::TypeKey;
@@ -455,26 +457,29 @@ impl Persistence {
     }
 }
 
-/// The runtime state (issue 193): every kind `Journaled`, read whole and
-/// put as it stands. A `put_…` takes the state mutably: the store stores
-/// it - whole, or only what changed since it was last stored, as the store
-/// chooses - and on `Ok` has marked it stored (`Journaled::mark_stored`).
-/// On `Err` nothing is marked: the changes stay pending, and the next put
-/// includes them. So what is pending is never what a store has.
+/// The runtime state (issue 193): every kind `Journaled`, read whole and put as it stands. A put
+/// takes the state mutably: the store stores it - whole, or only what changed since it was last
+/// stored, as the store chooses - and on `Ok` has marked it stored (`Journaled::mark_stored`). On
+/// `Err` nothing is marked: the changes stay pending, and the next put includes them. So what is
+/// pending is never what a store has.
 ///
 /// Every state has exactly one writer, and its puts never overlap (issue
 /// 215): a store may keep only what changed since the state was last stored,
 /// which is known of the one instance that stored it, not of another. Two
 /// writers of one state, even one after the other, would store the changes
 /// of the one onto what the other stored.
+///
+/// A caller reads and writes the states by the typed methods on `dyn StateStore` (`get`, `put`,
+/// issue 657); the methods of each kind below are what a backend implements until every backend
+/// keeps the states by their declaration.
 #[async_trait]
 pub trait StateStore: Debug + Sync + Send {
-    /// An agent in a channel, of either kind (issue 206).
+    /// An agent in a channel, of either kind (issue 206); `None` if never stored.
     async fn get_agent_channel_state(
         &self,
         agent_id: AgentId,
         channel_id: ChannelId,
-    ) -> StoreResult<AgentChannelState>;
+    ) -> StoreResult<Option<AgentChannelState>>;
     /// Stores the agent's state in the channel, and keeps the index of the
     /// work under way with it (issue 388): the agent is in it for the channel
     /// while the state stored has work under way
@@ -491,20 +496,20 @@ pub trait StateStore: Debug + Sync + Send {
     /// again. Read from the index, without loading a state.
     async fn channels_with_work_under_way(&self) -> StoreResult<Vec<ChannelId>>;
 
-    async fn get_channel_state(&self, channel_id: ChannelId) -> StoreResult<ChannelState>;
+    /// A channel's own state; `None` if never stored.
+    async fn get_channel_state(&self, channel_id: ChannelId) -> StoreResult<Option<ChannelState>>;
     async fn put_channel_state(
         &self,
         channel_id: ChannelId,
         state: &mut ChannelState,
     ) -> StoreResult<()>;
 
-    /// A user in a channel (issue 404): up to where they read it. One never
-    /// stored reads as the default, nothing read.
+    /// A user in a channel (issue 404): up to where they read it; `None` if never stored.
     async fn get_user_channel_state(
         &self,
         user_id: UserId,
         channel_id: ChannelId,
-    ) -> StoreResult<UserChannelState>;
+    ) -> StoreResult<Option<UserChannelState>>;
     async fn put_user_channel_state(
         &self,
         user_id: UserId,
@@ -521,6 +526,142 @@ pub trait StateStore: Debug + Sync + Send {
     /// in every channel, with its transcripts and what was given to it there.
     /// Nothing to delete is not an error.
     async fn delete_agent_channel_states(&self, agent_id: AgentId) -> StoreResult<()>;
+}
+
+/// What a caller does with the states of every kind (issue 657), told by `State`.
+impl dyn StateStore + '_ {
+    /// The state of kind `S` stored under `key`; `None` if none is.
+    ///
+    /// # Errors
+    /// What reading it fails with.
+    pub async fn get<S: State + per_kind::PerKind>(&self, key: S::Key) -> StoreResult<Option<S>> {
+        S::get_from(self, key).await
+    }
+
+    /// Stores `state` under `key` and, once all of it is written, marks it stored.
+    ///
+    /// # Errors
+    /// What writing it fails with; nothing is marked then, and the next put writes it again.
+    pub async fn put<S: State + per_kind::PerKind>(
+        &self,
+        key: S::Key,
+        state: &mut S,
+    ) -> StoreResult<()> {
+        S::put_into(self, key, state).await
+    }
+
+    /// The channels in which a state of kind `S` stored has work under way
+    /// (`State::has_work_under_way`, issue 388), each once, in no particular order: what a restart
+    /// starts again. Read from the index, without loading a state.
+    ///
+    /// # Errors
+    /// What reading the index fails with.
+    pub async fn under_way<S: State + per_kind::PerKind>(&self) -> StoreResult<Vec<ChannelId>> {
+        S::under_way_in(self).await
+    }
+
+    /// Deletes the states of a channel that no longer exists: its own and that of everyone held in
+    /// it. Nothing to delete is not an error (issue 09).
+    ///
+    /// # Errors
+    /// What deleting fails with.
+    pub async fn delete_channel(&self, channel: ChannelId) -> StoreResult<()> {
+        self.delete_channel_state(channel).await
+    }
+
+    /// Deletes the states `holder` holds in every channel, with their parts - those of an agent
+    /// purged for good (issue 164). Nothing to delete is not an error.
+    ///
+    /// # Errors
+    /// `Backend` for a holder that is no agent, until every backend keeps the states by their
+    /// declaration (issue 657, step 3c); otherwise what deleting fails with.
+    pub async fn delete_held_by(&self, holder: ActorId) -> StoreResult<()> {
+        match holder {
+            ActorId::Agent(agent) => self.delete_agent_channel_states(agent).await,
+            _ => Err(StoreError::Backend(format!("the states of {holder} cannot be deleted yet"))),
+        }
+    }
+}
+
+/// Until every backend keeps the states by their declaration (issue 657, step 3c): the methods of
+/// each kind of state the typed methods of `StateStore` are answered by.
+mod per_kind {
+    use super::StateStore;
+    use async_trait::async_trait;
+    use caelumora_domain::agent::{AgentChannelState, AgentId};
+    use caelumora_domain::channel::{ChannelId, ChannelState};
+    use caelumora_domain::store::state::State;
+    use caelumora_domain::store::StoreResult;
+    use caelumora_domain::user::{UserChannelState, UserId};
+
+    /// A kind of state by the methods of its own the store has for it.
+    #[async_trait]
+    pub trait PerKind: State + Sized {
+        async fn get_from(store: &dyn StateStore, key: Self::Key) -> StoreResult<Option<Self>>;
+        async fn put_into(
+            store: &dyn StateStore,
+            key: Self::Key,
+            state: &mut Self,
+        ) -> StoreResult<()>;
+        async fn under_way_in(_store: &dyn StateStore) -> StoreResult<Vec<ChannelId>> {
+            Ok(Vec::new())
+        }
+    }
+
+    #[async_trait]
+    impl PerKind for ChannelState {
+        async fn get_from(store: &dyn StateStore, key: ChannelId) -> StoreResult<Option<Self>> {
+            store.get_channel_state(key).await
+        }
+
+        async fn put_into(
+            store: &dyn StateStore,
+            key: ChannelId,
+            state: &mut Self,
+        ) -> StoreResult<()> {
+            store.put_channel_state(key, state).await
+        }
+    }
+
+    #[async_trait]
+    impl PerKind for AgentChannelState {
+        async fn get_from(
+            store: &dyn StateStore,
+            (agent, channel): (AgentId, ChannelId),
+        ) -> StoreResult<Option<Self>> {
+            store.get_agent_channel_state(agent, channel).await
+        }
+
+        async fn put_into(
+            store: &dyn StateStore,
+            (agent, channel): (AgentId, ChannelId),
+            state: &mut Self,
+        ) -> StoreResult<()> {
+            store.put_agent_channel_state(agent, channel, state).await
+        }
+
+        async fn under_way_in(store: &dyn StateStore) -> StoreResult<Vec<ChannelId>> {
+            store.channels_with_work_under_way().await
+        }
+    }
+
+    #[async_trait]
+    impl PerKind for UserChannelState {
+        async fn get_from(
+            store: &dyn StateStore,
+            (user, channel): (UserId, ChannelId),
+        ) -> StoreResult<Option<Self>> {
+            store.get_user_channel_state(user, channel).await
+        }
+
+        async fn put_into(
+            store: &dyn StateStore,
+            (user, channel): (UserId, ChannelId),
+            state: &mut Self,
+        ) -> StoreResult<()> {
+            store.put_user_channel_state(user, channel, state).await
+        }
+    }
 }
 
 #[cfg(test)]

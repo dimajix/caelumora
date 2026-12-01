@@ -121,7 +121,7 @@ impl StateStore for PostgresStore {
         &self,
         agent_id: AgentId,
         channel_id: ChannelId,
-    ) -> StoreResult<AgentChannelState> {
+    ) -> StoreResult<Option<AgentChannelState>> {
         let mut conn = self.connection.acquire().await?;
         let key = [agent_id.to_string(), channel_id.to_string()];
         let read: Option<AgentChannelState> = read(
@@ -132,11 +132,11 @@ impl StateStore for PostgresStore {
             &of_agent_in(agent_id, channel_id),
         )
         .await?;
-        let mut state = read.unwrap_or_default();
+        let Some(mut state) = read else { return Ok(None) };
         state.transcript = transcripts::load(&mut conn, agent_id, channel_id).await?;
         drop(conn);
         load_named_by_turns(self, agent_id, channel_id, &mut state).await?;
-        Ok(state)
+        Ok(Some(state))
     }
 
     /// What was given and the transcript, then the document, with whether
@@ -186,7 +186,7 @@ impl StateStore for PostgresStore {
             .collect()
     }
 
-    async fn get_channel_state(&self, channel_id: ChannelId) -> StoreResult<ChannelState> {
+    async fn get_channel_state(&self, channel_id: ChannelId) -> StoreResult<Option<ChannelState>> {
         let mut conn = self.connection.acquire().await?;
         let read: Option<ChannelState> = read(
             &mut conn,
@@ -196,12 +196,9 @@ impl StateStore for PostgresStore {
             &of_channel(channel_id),
         )
         .await?;
-        let mut state = read.ok_or_else(|| StoreError::NotFound {
-            entity: "channel_state",
-            id: channel_id.to_string(),
-        })?;
+        let Some(mut state) = read else { return Ok(None) };
         state.history = histories::load(&mut conn, channel_id, state.history_from).await?;
-        Ok(state)
+        Ok(Some(state))
     }
 
     /// The history, then the document.
@@ -232,18 +229,17 @@ impl StateStore for PostgresStore {
         &self,
         user_id: UserId,
         channel_id: ChannelId,
-    ) -> StoreResult<UserChannelState> {
+    ) -> StoreResult<Option<UserChannelState>> {
         let mut conn = self.connection.acquire().await?;
         let key = [user_id.to_string(), channel_id.to_string()];
-        let read: Option<UserChannelState> = read(
+        read(
             &mut conn,
             "user_channel_state",
             &["user_id", "channel_id"],
             &key,
             &of_user_in(user_id, channel_id),
         )
-        .await?;
-        Ok(read.unwrap_or_default())
+        .await
     }
 
     async fn put_user_channel_state(

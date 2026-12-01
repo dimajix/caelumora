@@ -1498,7 +1498,8 @@ mod tests {
     ) {
         let agent = AgentId::default();
         let channel = ChannelId::default();
-        store.put_agent_channel_state(agent, channel, state).await.expect("put");
+        let states: &dyn StateStore = store;
+        states.put((agent, channel), state).await.expect("put");
         state.keep_window();
         let was = match change.changed() {
             Some(id) => store.message(agent, channel, id).await.expect("read"),

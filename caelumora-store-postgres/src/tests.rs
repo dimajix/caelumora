@@ -43,7 +43,7 @@ use caelumora_security::{Admission, AllowAllPolicy, OwnershipPolicy, Policies, S
 use caelumora_store::documents::Document;
 use caelumora_store::history::Attendance;
 use caelumora_store::memory::MemoryStore;
-use caelumora_store::{suite, EntityStores, Persistence, Presence};
+use caelumora_store::{suite, EntityStores, Persistence, Presence, StateStore};
 use chrono::Utc;
 use serde_json::json;
 use std::collections::BTreeSet;
@@ -356,9 +356,9 @@ async fn what_an_agent_waiting_for_an_approval_stored_survives_a_restart() {
     let asked: Vec<_> = turn.pending_approvals().into_iter().map(|request| request.id).collect();
     assert_eq!(asked.len(), 1, "waits for an approval");
 
-    let before = database.backend();
-    before.put_channel_state(channel, &mut channel_state).await.unwrap();
-    before.put_agent_channel_state(agent, channel, &mut state).await.unwrap();
+    let before: Arc<dyn StateStore> = database.backend();
+    before.put(channel, &mut channel_state).await.unwrap();
+    before.put((agent, channel), &mut state).await.unwrap();
     drop(before);
 
     let restarted = PostgresStore::new(Arc::new(Connection::new(
@@ -368,7 +368,8 @@ async fn what_an_agent_waiting_for_an_approval_stored_survives_a_restart() {
         secrets(),
     )));
     restarted.open().await.expect("opened again");
-    let loaded = restarted.get_agent_channel_state(agent, channel).await.unwrap();
+    let states: &dyn StateStore = &restarted;
+    let loaded = states.get::<AgentChannelState>((agent, channel)).await.unwrap().unwrap();
     let pending: Vec<_> = loaded
         .turn(ThreadId::default())
         .expect("the turn under way")
@@ -391,7 +392,7 @@ async fn what_an_agent_waiting_for_an_approval_stored_survives_a_restart() {
         "what its turn names of what was given"
     );
     assert_eq!(loaded.offered_tools.get(&digest::tool_sets(&sets)), Some(&sets));
-    let history = restarted.get_channel_state(channel).await.unwrap().history;
+    let history = states.get::<ChannelState>(channel).await.unwrap().unwrap().history;
     assert_eq!(history.digest(), channel_state.history.digest(), "the channel's history");
     let page =
         restarted.page(channel, &Reader::Channel, Position::START, None, 10, None).await.unwrap();
@@ -440,7 +441,7 @@ fn said(by: ActorId, content: Option<&str>) -> HistoryEntry {
 #[tokio::test]
 async fn the_database_gives_a_reader_what_the_model_gives_them() {
     let Some(database) = Database::new() else { return };
-    let store = database.backend();
+    let store: Arc<dyn StateStore> = database.backend();
     let channel = ChannelId::new();
     let (alice, bob) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
     let agent_id = AgentId::new();
@@ -491,7 +492,7 @@ async fn the_database_gives_a_reader_what_the_model_gives_them() {
     ] {
         state.history.enter(Recorded::new(entry, sender, audience, &context));
     }
-    store.put_channel_state(channel, &mut state).await.unwrap();
+    store.put(channel, &mut state).await.unwrap();
     let asked_of_all = |state: &ChannelState| {
         state.history.entries().filter(|node| node.entry.entry.is_item()).count()
     };
@@ -885,7 +886,7 @@ async fn a_kernel_keeps_its_entities_and_its_states_in_postgres() {
     assert_eq!(kept, 1, "in its table");
     let (agent, channel) = (AgentId::new(), ChannelId::new());
     let mut state = AgentChannelState::default();
-    kernel.state_store().put_agent_channel_state(agent, channel, &mut state).await.unwrap();
+    kernel.state_store().put((agent, channel), &mut state).await.unwrap();
     let states: i64 = sqlx::query_scalar("SELECT count(*) FROM agent_channel_state")
         .fetch_one(pool)
         .await

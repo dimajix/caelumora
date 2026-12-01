@@ -291,14 +291,15 @@ impl ParticipantState for AgentParticipantState {
 pub(super) struct AgentParticipant(StateRef);
 
 impl AgentParticipant {
-    /// Its state in the channel as stored, read anew on every call - what
-    /// a participant's details are taken from, read once for all of them.
+    /// Its state in the channel as stored, read anew on every call - what a participant's details
+    /// are taken from, read once for all of them; the default, nothing begun, if none is stored.
     pub(super) async fn stored(&self) -> ViewResult<AgentChannelState> {
         let place = &self.0;
         place
             .store
-            .get_agent_channel_state(place.agent, place.channel)
+            .get((place.agent, place.channel))
             .await
+            .map(Option::unwrap_or_default)
             .map_err(|e| place.failed(e))
     }
 

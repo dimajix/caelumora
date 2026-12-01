@@ -74,10 +74,8 @@ impl AgentContextView {
         use chrono::Utc;
         let ActorId::Agent(agent) = actor else { panic!("{actor} is no agent") };
         let store = Arc::new(MemoryStore::new());
-        store
-            .put_agent_channel_state(agent, channel, &mut state)
-            .await
-            .expect("a state is kept in memory");
+        let states: &dyn StateStore = &*store;
+        states.put((agent, channel), &mut state).await.expect("a state is kept in memory");
         let joined = HistoryEntry::ParticipantJoined {
             participant: actor,
             name: actor.to_string(),
@@ -91,11 +89,8 @@ impl AgentContextView {
         for node in history.entries() {
             since_join.enter(node.entry.clone());
         }
-        store
-            .put_channel_state(
-                channel,
-                &mut ChannelState { history: since_join, ..ChannelState::new(channel) },
-            )
+        states
+            .put(channel, &mut ChannelState { history: since_join, ..ChannelState::new(channel) })
             .await
             .expect("and a history");
         let mut prompts = PromptCatalogue::new();
@@ -565,9 +560,11 @@ mod tests {
         state.transcript.start_anew(ThreadId::default());
         state.transcript.push(ThreadId::default(), text("later"));
         let store = Arc::new(MemoryStore::new());
-        store.put_agent_channel_state(agent, channel, &mut state).await.expect("put");
-        store.put_channel_state(channel, &mut history).await.expect("put");
-        let held = store.get_agent_channel_state(agent, channel).await.expect("get");
+        let states: &dyn StateStore = &*store;
+        states.put((agent, channel), &mut state).await.expect("put");
+        states.put(channel, &mut history).await.expect("put");
+        let held = states.get::<AgentChannelState>((agent, channel)).await.expect("get");
+        let held = held.expect("stored");
         assert!(held.transcript.prefix(&before.expect("a digest")).is_none(), "not held");
 
         let view = AgentContextView::of(

@@ -1359,11 +1359,12 @@ mod tests {
                 if self.failing.load(Ordering::SeqCst) {
                     return Err(StoreError::Backend("not now".to_string()));
                 }
-                let state = self.state_store.get_agent_channel_state(agent, self.channel).await?;
-                self.removed
-                    .lock()
-                    .unwrap()
-                    .push((agent, state.turn(ThreadId::default()).is_none()));
+                let gone = self
+                    .state_store
+                    .get::<AgentChannelState>((agent, self.channel))
+                    .await?
+                    .is_none();
+                self.removed.lock().unwrap().push((agent, gone));
                 Ok(())
             }
         }
@@ -1395,7 +1396,7 @@ mod tests {
         let mut state = AgentChannelState::default();
         let work = Work::new(Default::default(), None, Default::default(), Default::default());
         state.begin_turn(ThreadId::default(), work);
-        kernel.state_store().put_agent_channel_state(agent.id, channel, &mut state).await.unwrap();
+        kernel.state_store().put((agent.id, channel), &mut state).await.unwrap();
         let agents = kernel.agent_manager();
         let system = SecurityContext::system();
         assert!(agents.delete(&system, agent.id).await.unwrap());

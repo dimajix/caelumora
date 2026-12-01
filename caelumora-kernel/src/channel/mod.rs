@@ -440,14 +440,13 @@ impl ChannelLoop {
         let state_store = Arc::clone(runtime.state_store());
         let history_store = Arc::clone(runtime.history_store());
 
-        let state = match state_store.get_channel_state(id).await {
-            Ok(s) => s,
-            Err(StoreError::NotFound { entity: _, id: _ }) => {
+        let state = match state_store.get::<ChannelState>(id).await? {
+            Some(state) => state,
+            None => {
                 let mut state = ChannelState::new(id);
-                state_store.put_channel_state(id, &mut state).await?;
+                state_store.put(id, &mut state).await?;
                 state
             }
-            Err(e) => return Err(e.into()),
         };
         let threads = state.threads.clone();
         let state = Mutex::new(state);

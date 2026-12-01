@@ -240,13 +240,15 @@ impl StateStore for JsonStates {
         &self,
         agent_id: AgentId,
         channel_id: ChannelId,
-    ) -> StoreResult<AgentChannelState> {
+    ) -> StoreResult<Option<AgentChannelState>> {
         let path = self.agent_channel_state_path(agent_id, channel_id).await?;
         debug!("Reading agent channel state from {}", path.display());
-        let mut state: AgentChannelState = load_state(&path).await?.unwrap_or_default();
+        let Some(mut state) = load_state::<AgentChannelState>(&path).await? else {
+            return Ok(None);
+        };
         state.transcript = self.load_transcript(agent_id, channel_id).await?;
         load_named_by_turns(self, agent_id, channel_id, &mut state).await?;
-        Ok(state)
+        Ok(Some(state))
     }
 
     /// The prompt texts and the tool sets first, which what follows names,
@@ -299,14 +301,12 @@ impl StateStore for JsonStates {
         Ok(channels.into_iter().collect())
     }
 
-    async fn get_channel_state(&self, channel_id: ChannelId) -> StoreResult<ChannelState> {
+    async fn get_channel_state(&self, channel_id: ChannelId) -> StoreResult<Option<ChannelState>> {
         let path = self.channel_state_path(channel_id).await?;
         debug!("Reading channel state from {}", path.display());
-        let mut state: ChannelState = load_state(&path)
-            .await?
-            .ok_or(StoreError::NotFound { entity: "channel_state", id: channel_id.to_string() })?;
+        let Some(mut state) = load_state::<ChannelState>(&path).await? else { return Ok(None) };
         state.history = self.load_history(channel_id, state.history_from).await?;
-        Ok(state)
+        Ok(Some(state))
     }
 
     /// The history first, then the document, which says from where it is
@@ -324,10 +324,10 @@ impl StateStore for JsonStates {
         &self,
         user_id: UserId,
         channel_id: ChannelId,
-    ) -> StoreResult<UserChannelState> {
+    ) -> StoreResult<Option<UserChannelState>> {
         let path = self.user_channel_state_path(user_id, channel_id).await?;
         debug!("Reading user channel state from {}", path.display());
-        Ok(load_state(&path).await?.unwrap_or_default())
+        load_state(&path).await
     }
 
     async fn put_user_channel_state(
@@ -530,7 +530,8 @@ mod tests {
         );
 
         // Read from the files, by a store opened anew, as after a restart.
-        let loaded = states(dir.path()).get_agent_channel_state(agent, channel).await.unwrap();
+        let loaded =
+            states(dir.path()).get_agent_channel_state(agent, channel).await.unwrap().unwrap();
         assert!(same(&loaded, &state), "{loaded:?}");
         assert_eq!(loaded.transcript.messages(ThreadId::default()).len(), 4);
         assert_eq!(
@@ -578,7 +579,10 @@ mod tests {
             "and the next one folds it, the journal being larger than the snapshot"
         );
         assert!(std_fs::metadata(&path).unwrap().len() > snapshot);
-        assert!(same(&states.get_agent_channel_state(agent, channel).await.unwrap(), &state));
+        assert!(same(
+            &states.get_agent_channel_state(agent, channel).await.unwrap().unwrap(),
+            &state
+        ));
     }
 
     #[tokio::test]
@@ -591,12 +595,12 @@ mod tests {
         states.put_agent_channel_state(agent, channel, &mut state).await.unwrap();
         said(&mut state, 2, 3);
         states.put_agent_channel_state(agent, channel, &mut state).await.unwrap();
-        let before = states.get_agent_channel_state(agent, channel).await.unwrap();
+        let before = states.get_agent_channel_state(agent, channel).await.unwrap().unwrap();
 
         let journal = journal_file(&states, agent, channel).await;
         let good = std_fs::read_to_string(&journal).unwrap();
         std_fs::write(&journal, format!("{good}[{{\"transcript\": {{\"entr")).unwrap();
-        let loaded = states.get_agent_channel_state(agent, channel).await.unwrap();
+        let loaded = states.get_agent_channel_state(agent, channel).await.unwrap().unwrap();
         assert!(same(&loaded, &before), "as of the last put that completed");
 
         std_fs::write(&journal, format!("not json\n{good}")).unwrap();
@@ -632,12 +636,12 @@ mod tests {
         assert!(!journal.exists());
         std_fs::write(&journal, &lines).unwrap();
 
-        let loaded = states.get_agent_channel_state(agent, channel).await.unwrap();
+        let loaded = states.get_agent_channel_state(agent, channel).await.unwrap().unwrap();
         assert!(same(&loaded, &state), "{loaded:?}");
         said(&mut state, 4, 5);
         states.put_agent_channel_state(agent, channel, &mut state).await.unwrap();
         assert!(
-            same(&states.get_agent_channel_state(agent, channel).await.unwrap(), &state),
+            same(&states.get_agent_channel_state(agent, channel).await.unwrap().unwrap(), &state),
             "and what comes after it is applied"
         );
     }
@@ -670,7 +674,7 @@ mod tests {
         items.as_array_mut().unwrap().truncate(1);
         write("items-0.json", &items);
         write("items-head.json", &serde_json::json!({ "end": 1 }));
-        let loaded = states.get_channel_state(channel).await.unwrap();
+        let loaded = states.get_channel_state(channel).await.unwrap().unwrap();
         assert_eq!(loaded.history.end().get(), 3);
         assert_eq!(
             states
@@ -690,7 +694,7 @@ mod tests {
         past["seq"] = serde_json::json!(3);
         chain.as_array_mut().unwrap().push(past);
         write("chain-0.json", &chain);
-        let mut loaded = states.get_channel_state(channel).await.unwrap();
+        let mut loaded = states.get_channel_state(channel).await.unwrap().unwrap();
         assert_eq!(loaded.history.end().get(), 3, "what lies past the head is not there");
         loaded.history.push(&context, make_message(id(4)));
         states.put_channel_state(channel, &mut loaded).await.unwrap();
@@ -700,7 +704,7 @@ mod tests {
             "and the next entry takes its place"
         );
         assert_eq!(
-            states.get_channel_state(channel).await.unwrap().history.digest(),
+            states.get_channel_state(channel).await.unwrap().unwrap().history.digest(),
             loaded.history.digest()
         );
     }

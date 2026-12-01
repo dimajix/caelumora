@@ -389,13 +389,13 @@ impl StateStore for MemoryStore {
         &self,
         agent_id: AgentId,
         channel_id: ChannelId,
-    ) -> StoreResult<AgentChannelState> {
-        let mut state =
-            read_lock(&self.agent_channel_states, |v| v.get(&(agent_id, channel_id)).cloned())
-                .unwrap_or_default();
+    ) -> StoreResult<Option<AgentChannelState>> {
+        let read =
+            read_lock(&self.agent_channel_states, |v| v.get(&(agent_id, channel_id)).cloned());
+        let Some(mut state) = read else { return Ok(None) };
         state.transcript = self.load_transcript(agent_id, channel_id)?;
         load_named_by_turns(self, agent_id, channel_id, &mut state).await?;
-        Ok(state)
+        Ok(Some(state))
     }
 
     /// The prompt texts and the tool sets first, as `JsonStates` writes them.
@@ -426,13 +426,11 @@ impl StateStore for MemoryStore {
         Ok(channels.into_iter().collect())
     }
 
-    async fn get_channel_state(&self, channel_id: ChannelId) -> StoreResult<ChannelState> {
-        let mut state =
-            read_lock(&self.channel_states, |v| v.get(&channel_id).cloned()).ok_or_else(|| {
-                StoreError::NotFound { entity: "channel_state", id: channel_id.to_string() }
-            })?;
+    async fn get_channel_state(&self, channel_id: ChannelId) -> StoreResult<Option<ChannelState>> {
+        let read = read_lock(&self.channel_states, |v| v.get(&channel_id).cloned());
+        let Some(mut state) = read else { return Ok(None) };
         state.history = self.load_history(channel_id, state.history_from)?;
-        Ok(state)
+        Ok(Some(state))
     }
 
     async fn put_channel_state(
@@ -452,9 +450,8 @@ impl StateStore for MemoryStore {
         &self,
         user_id: UserId,
         channel_id: ChannelId,
-    ) -> StoreResult<UserChannelState> {
-        Ok(read_lock(&self.user_channel_states, |v| v.get(&(user_id, channel_id)).cloned())
-            .unwrap_or_default())
+    ) -> StoreResult<Option<UserChannelState>> {
+        Ok(read_lock(&self.user_channel_states, |v| v.get(&(user_id, channel_id)).cloned()))
     }
 
     async fn put_user_channel_state(

@@ -76,7 +76,7 @@ async fn channel_built(
     let channel = Channel { components, participants, ..make_channel(SessionId::new(), "main") };
     let executor = builtin_commands(&kernel);
     // Its participants' joins recorded, as if they had founded it (issue 420).
-    kernel.state_store().put_channel_state(channel.id, &mut founded(&channel)).await.unwrap();
+    kernel.state_store().put(channel.id, &mut founded(&channel)).await.unwrap();
     let session =
         kernel.controller_manager().new_session_controller(bare_session(channel.session_id));
     let channel = kernel.controller_manager().new_channel_controller(channel);

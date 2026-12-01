@@ -1249,7 +1249,7 @@ pub(crate) mod testing {
         let mut state = waiting_for_approval(channel.session_id(), channel.id(), agent, calls);
         kernel
             .state_store()
-            .put_agent_channel_state(agent, channel.id(), &mut state)
+            .put((agent, channel.id()), &mut state)
             .await
             .expect("the state is stored");
         state.pending_approvals().first().expect("the call waits").id

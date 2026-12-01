@@ -1057,7 +1057,7 @@ mod tests {
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::turn::GivenUpReason;
     use caelumora_domain::user::testing::make_user;
-    use caelumora_domain::user::UserId;
+    use caelumora_domain::user::{UserChannelState, UserId};
     use caelumora_domain::value::name::Name;
     use caelumora_domain::value::text::Introduction;
     use caelumora_domain::value::text::{Briefing, Summary};
@@ -1092,11 +1092,7 @@ mod tests {
     async fn stored(kernel: &Kernel, session: Session, channels: &mut [Channel]) -> Session {
         let session = persist(kernel, &SecurityContext::system(), session, channels).await;
         for channel in channels.iter() {
-            kernel
-                .state_store()
-                .put_channel_state(channel.id, &mut founded(channel))
-                .await
-                .unwrap();
+            kernel.state_store().put(channel.id, &mut founded(channel)).await.unwrap();
         }
         session
     }
@@ -1162,13 +1158,10 @@ mod tests {
         let frame = state.keep_frame(&given.frame);
         let later = said("later");
         state.transcript.extend(ThreadId::default(), vec![later.clone()]);
-        kernel
-            .state_store()
-            .put_agent_channel_state(remote.id, channel.id, &mut state)
-            .await
-            .unwrap();
+        kernel.state_store().put((remote.id, channel.id), &mut state).await.unwrap();
         // Its channel's history, as it records what was said (issue 417).
-        let mut channel_state = kernel.state_store().get_channel_state(channel.id).await.unwrap();
+        let mut channel_state =
+            kernel.state_store().get::<ChannelState>(channel.id).await.unwrap().unwrap();
         channel_state.history.extend(
             &EventContext::new(channel.session_id, channel.id, ActorId::None, String::new()),
             vec![
@@ -1177,7 +1170,7 @@ mod tests {
                 later,
             ],
         );
-        kernel.state_store().put_channel_state(channel.id, &mut channel_state).await.unwrap();
+        kernel.state_store().put(channel.id, &mut channel_state).await.unwrap();
 
         let for_alice =
             kernel.views(as_user(alice.id)).channel(session.id, channel.id).await.unwrap();
@@ -1714,7 +1707,7 @@ mod tests {
             Message { addressees: vec![ActorId::User(bob.id)], ..said(&dave, "@bob, aside") };
         let elsewhere = EventContext { thread_id: ThreadId::new(), ..context };
         state.history.push(&elsewhere, aside.clone());
-        kernel.state_store().put_channel_state(channel.id, &mut state).await.unwrap();
+        kernel.state_store().put(channel.id, &mut state).await.unwrap();
 
         let unread_of = |viewer: &User| {
             let (kernel, viewer) = (&kernel, viewer.id);
@@ -1786,10 +1779,10 @@ mod tests {
         assert_eq!(
             kernel
                 .state_store()
-                .get_user_channel_state(bob.id, channel.id)
+                .get::<UserChannelState>((bob.id, channel.id))
                 .await
                 .unwrap()
-                .read_in(line),
+                .and_then(|state| state.read_in(line)),
             None,
             "hers alone"
         );
@@ -1881,15 +1874,11 @@ mod tests {
         state.history.enter(joined(ActorId::User(bob.id)));
         state.history.enter(joined(ActorId::Agent(helper.id)));
         state.history.push(&context, second.clone());
-        kernel.state_store().put_channel_state(channel.id, &mut state).await.unwrap();
+        kernel.state_store().put(channel.id, &mut state).await.unwrap();
         // What the agent saw.
         let mut agent_state = AgentChannelState::default();
         agent_state.transcript.push(ThreadId::default(), first.clone());
-        kernel
-            .state_store()
-            .put_agent_channel_state(helper.id, channel.id, &mut agent_state)
-            .await
-            .unwrap();
+        kernel.state_store().put((helper.id, channel.id), &mut agent_state).await.unwrap();
 
         let reach = |viewer: Viewer| {
             let kernel = &kernel;
@@ -2014,7 +2003,7 @@ mod tests {
         session.channels = vec![team.id, hers.id];
         let session = stored(&kernel, session, &mut [team.clone(), hers.clone()]).await;
         // Classified as team is: the flow rule alone would let team read it all.
-        let mut state = kernel.state_store().get_channel_state(hers.id).await.unwrap();
+        let mut state = kernel.state_store().get::<ChannelState>(hers.id).await.unwrap().unwrap();
         state.history.extend(
             &EventContext::new(hers.session_id, hers.id, ActorId::None, String::new()),
             vec![Message {
@@ -2023,7 +2012,7 @@ mod tests {
                 ..make_message(MessageId::new())
             }],
         );
-        kernel.state_store().put_channel_state(hers.id, &mut state).await.unwrap();
+        kernel.state_store().put(hers.id, &mut state).await.unwrap();
 
         let context = SecurityContext::new(ActorId::User(bob.id), session.id, team.id).next(
             ActorId::Agent(helper.id),
@@ -2085,11 +2074,7 @@ mod tests {
             ..make_message(MessageId::new())
         };
         kept.transcript.push(ThreadId::default(), heard);
-        kernel
-            .state_store()
-            .put_agent_channel_state(helper.id, channel.id, &mut kept)
-            .await
-            .unwrap();
+        kernel.state_store().put((helper.id, channel.id), &mut kept).await.unwrap();
         assert!(stores
             .personalities
             .delete(&system, helper.personality_id, &Removal::now(system.caller_id))
@@ -2139,11 +2124,7 @@ mod tests {
         let turn = state.thread_mut(ThreadId::line(channel.id)).turn.as_mut().expect("a turn");
         let waiting = turn.tool_calls.first().and_then(ToolCallState::approval_id);
         turn.tool_calls.push(ToolCallState::approved(make_tool_call("echo")));
-        kernel
-            .state_store()
-            .put_agent_channel_state(helper.id, channel.id, &mut state)
-            .await
-            .unwrap();
+        kernel.state_store().put((helper.id, channel.id), &mut state).await.unwrap();
 
         let main = kernel.views(as_user(alice.id)).channel(session.id, channel.id).await.unwrap();
         let pending = main.pending_approvals().await.unwrap();
@@ -2194,11 +2175,7 @@ mod tests {
         let mut state = waiting_for_approval(session.id, channel.id, helper.id, calls);
         state.thread_mut(ThreadId::line(channel.id)).used = TokenUsage::counted(None, &measures);
         state.transcript.push(ThreadId::default(), answer);
-        kernel
-            .state_store()
-            .put_agent_channel_state(helper.id, channel.id, &mut state)
-            .await
-            .unwrap();
+        kernel.state_store().put((helper.id, channel.id), &mut state).await.unwrap();
 
         let views = kernel.views(as_user(alice.id));
         let main = views.channel(session.id, channel.id).await.unwrap();
@@ -2301,7 +2278,7 @@ mod tests {
             classification: classification.clone(),
             ..make_message(MessageId::new())
         };
-        let mut state = kernel.state_store().get_channel_state(secret.id).await.unwrap();
+        let mut state = kernel.state_store().get::<ChannelState>(secret.id).await.unwrap().unwrap();
         let plan = said("the plan", &secret.classification);
         // Attached to what was released, each with its own label (issue 282) - kept nowhere.
         let attached = |name: &str, classification: &Classification| ContentRef {
@@ -2322,11 +2299,11 @@ mod tests {
         }
         let ended = ActorEvent::TurnGivenUp { turn_id: TurnId::new(), reason: GivenUpReason::Left };
         state.history.enter(in_line(&secret, ActorId::Agent(helper.id), ended));
-        kernel.state_store().put_channel_state(secret.id, &mut state).await.unwrap();
-        let mut state = kernel.state_store().get_channel_state(team.id).await.unwrap();
+        kernel.state_store().put(secret.id, &mut state).await.unwrap();
+        let mut state = kernel.state_store().get::<ChannelState>(team.id).await.unwrap().unwrap();
         let message = Message { sender_id: hers, ..said("internal", &team.classification) };
         state.history.enter(in_line(&team, hers, ActorEvent::CompleteMessageGenerated(message)));
-        kernel.state_store().put_channel_state(team.id, &mut state).await.unwrap();
+        kernel.state_store().put(team.id, &mut state).await.unwrap();
 
         // The agent, reading from one of its channels, as its components do.
         let reading_from = |channel: &Channel| {
@@ -2478,7 +2455,8 @@ mod tests {
             ..channel.clone()
         };
         let session = stored(&kernel, session, &mut [channel.clone(), deleted.clone()]).await;
-        let mut state = kernel.state_store().get_channel_state(channel.id).await.unwrap();
+        let mut state =
+            kernel.state_store().get::<ChannelState>(channel.id).await.unwrap().unwrap();
         state.history.extend(
             &EventContext::new(channel.session_id, channel.id, ActorId::None, String::new()),
             vec![Message {
@@ -2488,7 +2466,7 @@ mod tests {
                 ..make_message(MessageId::new())
             }],
         );
-        kernel.state_store().put_channel_state(channel.id, &mut state).await.unwrap();
+        kernel.state_store().put(channel.id, &mut state).await.unwrap();
 
         let views = kernel.views(as_user(alice.id));
         let reached =

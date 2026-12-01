@@ -14,7 +14,9 @@ use caelumora_api::command::CommandError;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::library::Library;
 use caelumora_domain::actor::{ActorEvent, ActorId};
-use caelumora_domain::agent::{Agent, AgentId, Personality, PersonalityId, PersonalityKind};
+use caelumora_domain::agent::{
+    Agent, AgentChannelState, AgentId, Personality, PersonalityId, PersonalityKind,
+};
 use caelumora_domain::channel::{ThreadId, ThreadOrigin};
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::{Classification, Confidentiality};
@@ -262,8 +264,8 @@ async fn an_agent_starts_a_sub_agent_asks_it_again_as_it_reads_its_answer_and_le
     let name = deleted.entity.name.name.to_string();
     assert!(name.ends_with("-researcher"), "an adjective and the personality: {name}");
     assert!(!main.channel().lists(ActorId::Agent(sub_agent)), "let go");
-    let state = world.store.state_store().get_agent_channel_state(lead_id, main.id()).await;
-    let messages = state.unwrap().transcript.messages(ThreadId::line(main.id()));
+    let state = world.store.state_store().get::<AgentChannelState>((lead_id, main.id())).await;
+    let messages = state.unwrap().unwrap().transcript.messages(ThreadId::line(main.id()));
     let prompts = prompts_with(NAMESPACE, PROMPTS);
     let told = |key| tool_text(&prompts, NAMESPACE, SUBAGENTS_KIND, key, ()).unwrap();
     let start = result_of(&messages, START_SUBAGENT);
@@ -976,8 +978,8 @@ async fn an_owner_has_an_agent_start_a_sub_agent_by_command() {
     });
     assert!(recorded, "the command recorded: {entries:?}");
 
-    let state = world.store.state_store().get_agent_channel_state(lead_id, main.id()).await;
-    let messages = state.unwrap().transcript.messages(line);
+    let state = world.store.state_store().get::<AgentChannelState>((lead_id, main.id())).await;
+    let messages = state.unwrap().unwrap().transcript.messages(line);
     let given =
         messages.iter().find(|m| m.id == origin.message).expect("hung at what it was given");
     assert_eq!(given.sender_id, ActorId::User(world.alice), "in her name");
@@ -1074,8 +1076,8 @@ async fn a_sub_agent_is_started_by_command_by_an_owner_on_a_listed_personality_a
     let entries = main.history_entries().await;
     let opened = entries.iter().any(|e| matches!(e, HistoryEntry::ThreadOpened { .. }));
     assert!(!opened, "no thread opened: {entries:?}");
-    let state = world.store.state_store().get_agent_channel_state(lead_id, main.id()).await;
-    let transcript = state.unwrap().transcript;
+    let state = world.store.state_store().get::<AgentChannelState>((lead_id, main.id())).await;
+    let transcript = state.unwrap().unwrap().transcript;
     let given = transcript.messages(ThreadId::line(main.id()));
     assert!(given.iter().all(|m| m.sender_id != ActorId::User(world.alice)), "{given:?}");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();

@@ -26,11 +26,10 @@ use std::collections::{BTreeSet, HashMap};
 use std::fmt::Debug;
 use std::ops::Range;
 
-/// The read side of the histories a store keeps (issue 379), one per channel
-/// (issue 417). A history is written with the state that holds it
-/// (`StateStore::put_channel_state`); what is read here is as fresh as what
-/// was put. Positions are those of the chain (`Node::seq`); a history no store
-/// holds reads as empty.
+/// The read side of the histories a store keeps (issue 379), one per channel (issue 417). A history
+/// is written with the state that holds it (`StateStore::put`); what is read here is as fresh as
+/// what was put. Positions are those of the chain (`Node::seq`); a history no store holds reads as
+/// empty.
 #[async_trait]
 pub trait HistoryStore: Debug + Send + Sync {
     /// The last `limit` items - at least one - before the position `before`,

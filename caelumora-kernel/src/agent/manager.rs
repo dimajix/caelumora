@@ -20,6 +20,7 @@ use crate::event::EventBus;
 use crate::lifecycle::Lifecycle;
 use crate::scoped::{found_or_made, ScopeHolders, ScopeMember};
 use async_trait::async_trait;
+use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{Agent, AgentId, Personality};
 use caelumora_domain::removal::Removal;
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt, Stored};
@@ -231,7 +232,7 @@ impl ScopeMember for AgentManager {
     /// # Errors
     /// Whatever the state store or a plugin reports.
     async fn remove_behind(&self, agent: &Agent) -> StoreResult<()> {
-        self.states.delete_agent_channel_states(agent.id).await?;
+        self.states.delete_held_by(ActorId::Agent(agent.id)).await?;
         for member in &self.kept_behind {
             member.remove_behind(agent.id).await?;
         }
