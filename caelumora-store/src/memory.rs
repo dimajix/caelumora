@@ -470,9 +470,7 @@ impl ChainReader for MemoryChain<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::history::Histories;
     use crate::suite;
-    use crate::transcript::Transcripts;
     use crate::{EntityStores, Persistence};
     use caelumora_domain::group::GroupId;
     use caelumora_domain::query::Query;
@@ -622,27 +620,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn behaves_as_a_state_store() {
-        suite::state_store_behaves(&MemoryStore::new()).await;
-        suite::states_are_deleted_by_their_holder(&MemoryStore::new()).await;
-        suite::a_state_put_anew_after_its_deletion_reads_whole(&MemoryStore::new()).await;
-    }
-
-    #[tokio::test]
-    async fn keeps_the_index_of_the_work_under_way() {
-        suite::work_under_way_is_indexed(&MemoryStore::new()).await;
-    }
-
-    #[tokio::test]
-    async fn keeps_the_histories_of_the_states() {
-        let store = Arc::new(MemoryStore::new());
-        let histories = Histories::over(Arc::<MemoryStore>::clone(&store));
-        let transcripts = Transcripts::over(Arc::<MemoryStore>::clone(&store));
-        suite::history_store_behaves(&*store, &histories).await;
-        suite::transcript_store_behaves(&*store, &transcripts).await;
-        suite::transcripts_keep_a_branch_per_thread(&*store).await;
-        suite::given_store_behaves(&*store, &transcripts).await;
-        suite::a_put_sent_again_changes_nothing(&*store, &histories, &transcripts).await;
+    async fn keeps_the_states() {
+        suite::states_behave(Arc::new(MemoryStore::new())).await;
     }
 
     #[tokio::test]

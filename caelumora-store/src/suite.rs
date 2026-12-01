@@ -10,16 +10,16 @@
 )]
 
 use crate::documents;
-use crate::history::HistoryStore;
+use crate::history::{Histories, HistoryStore};
 use crate::memberships::StoreMemberships;
-use crate::transcript::TranscriptStore;
+use crate::transcript::{TranscriptStore, Transcripts};
 use crate::{EntityStore, EntityStores, PersistenceBackend, Presence, StateStore};
 use caelumora_domain::actor::testing::context_in;
 use caelumora_domain::actor::{ActorEvent, Envelope, EventContext};
 use caelumora_domain::actor::{ActorId, ActorState};
 use caelumora_domain::agent::testing::make_personality;
 use caelumora_domain::agent::{Agent, AgentChannelState, AgentId, Personality, PersonalityId};
-use caelumora_domain::chain::{Node, Position};
+use caelumora_domain::chain::{HeldFrom, Node, Position};
 use caelumora_domain::channel::testing::make_channel;
 use caelumora_domain::channel::{
     moderation_components, Channel, ChannelId, ChannelState, ThreadId, ThreadOrigin,
@@ -36,9 +36,10 @@ use caelumora_domain::external_agent::ConversationId;
 use caelumora_domain::group::{Group, GroupId};
 use caelumora_domain::history::testing::items_of;
 use caelumora_domain::history::{
-    Attended, Audience, History, HistoryEntry, HistoryPage, Reader, Recorded, EVERY_POSITION,
+    Attended, Audience, History, HistoryEntry, HistoryFold, HistoryPage, Reader, Recorded,
+    EVERY_POSITION,
 };
-use caelumora_domain::kept::KeptKind;
+use caelumora_domain::kept::{Kept, KeptKind};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::project::{Project, ProjectId};
@@ -49,7 +50,7 @@ use caelumora_domain::scope::{Scope, Scoped};
 use caelumora_domain::security::{AclEntry, Grant, Secured, SecurityAttributes, Subject};
 use caelumora_domain::session::testing::bare_session;
 use caelumora_domain::session::{Session, SessionId};
-use caelumora_domain::store::state::State;
+use caelumora_domain::store::state::{Part, State, StateKind};
 use caelumora_domain::store::{
     EntityKind, Journaled, NoEntity, Revision, StoreError, StoreRecord, StoreResult, Stored,
 };
@@ -1099,10 +1100,144 @@ pub async fn names_are_unique_beyond_what_is_read(stores: &EntityStores) {
     );
 }
 
+/// The behaviour every store of the states owes (issue 657), over the core of `states`: its own
+/// and that of the read sides over it, of every kind of state - the domain's and one of the
+/// suite's own (`Tally`) -, run once per backend.
+pub async fn states_behave(states: Arc<dyn StateStore>) {
+    let histories = Histories::over(Arc::clone(&states));
+    let transcripts = Transcripts::over(Arc::clone(&states));
+    let store = states.as_ref();
+    state_store_behaves(store).await;
+    work_under_way_is_indexed(store).await;
+    states_are_deleted_by_their_holder(store).await;
+    a_state_put_anew_after_its_deletion_reads_whole(store).await;
+    a_kind_of_its_own_is_kept_as_any(store).await;
+    history_store_behaves(store, &histories).await;
+    transcript_store_behaves(store, &transcripts).await;
+    transcripts_keep_a_branch_per_thread(store).await;
+    given_store_behaves(store, &transcripts).await;
+    a_put_sent_again_changes_nothing(store, &histories, &transcripts).await;
+}
+
+/// A kind of state of the suite's own (issue 657), as `Folder` is a kind of entity: what no backend
+/// knows of - a label and the notes it names in its document, a chain of its own name folded as it
+/// is written (`MARKS`), and values kept by digest (`NOTES`) -, so that the suite holds that a new
+/// kind of state, or part of one, changes no backend.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct Tally {
+    /// What it is called.
+    label: String,
+    /// The notes it names, which are loaded with it.
+    named: Vec<Digest>,
+    /// Its chain, folded as it is written.
+    #[serde(skip)]
+    marks: History,
+    /// Its notes, kept by digest.
+    #[serde(skip)]
+    notes: Kept<String>,
+}
+
+impl Tally {
+    /// Its chain.
+    const MARKS: &'static str = "marks";
+    /// Its values kept by digest.
+    const NOTES: KeptKind<String> = KeptKind::new("notes");
+}
+
+/// What changed of a `Tally`: its document, whole, at every put.
+#[derive(Debug, Serialize, Deserialize)]
+enum TallyChange {
+    Document { label: String, named: Vec<Digest> },
+}
+
+impl Journaled for Tally {
+    type Change = TallyChange;
+
+    fn changes(&self) -> Vec<Self::Change> {
+        vec![TallyChange::Document { label: self.label.clone(), named: self.named.clone() }]
+    }
+
+    fn mark_stored(&mut self) {}
+
+    fn apply(&mut self, change: Self::Change) -> Result<(), String> {
+        let TallyChange::Document { label, named } = change;
+        self.label = label;
+        self.named = named;
+        Ok(())
+    }
+}
+
+/// Kept by its channel and a user in it.
+impl State for Tally {
+    const KIND: StateKind = StateKind::new("tally");
+    type Key = (UserId, ChannelId);
+
+    fn parts(&mut self) -> Vec<Part<'_>> {
+        let named = self.named.clone();
+        vec![
+            Part::kept(Self::NOTES, &mut self.notes, named),
+            Part::chain(Self::MARKS, HeldFrom::new(&mut self.marks, Position::START, &HistoryFold)),
+        ]
+    }
+}
+
+/// A kind of state no backend knows of is put, read, folded and deleted as any (`Tally`).
+async fn a_kind_of_its_own_is_kept_as_any(store: &dyn StateStore) {
+    use caelumora_domain::message::testing::{id, make_message};
+    let (user, channel) = (UserId::new(), ChannelId::new());
+    let context = context_in(channel);
+    let mut tally = Tally { label: "counted".to_string(), ..Tally::default() };
+    let note = digest::prompt("a note");
+    tally.notes.keep(note, || "a note".to_string());
+    tally.named.push(note);
+    tally.notes.keep(digest::prompt("unnamed"), || "unnamed".to_string());
+    tally.marks.extend(&context, (1..=3).map(|n| make_message(id(n))).collect());
+    store.put((user, channel), &mut tally).await.expect("put");
+    assert!(tally.notes.changes().is_empty(), "its parts marked stored");
+
+    let read = store.get::<Tally>((user, channel)).await.expect("get").expect("stored");
+    assert_eq!(read.label, "counted", "its document");
+    assert_eq!(read.marks.digest(), tally.marks.digest(), "its chain whole");
+    assert_eq!(read.notes.get(&note).map(String::as_str), Some("a note"), "the notes it names");
+    assert_eq!(read.notes.len(), 1, "and no other");
+    let key = (user, channel).into();
+    let items = store.items(Tally::KIND, key, Tally::MARKS, None).await.expect("items");
+    assert_eq!(items.len(), 3, "what its chain folds");
+    let folded = store.folded(Tally::KIND, key, Tally::MARKS).await.expect("folded");
+    assert_eq!(folded.map(|kept| kept.end), Some(Position::new(3)), "up to its end");
+
+    let mut more = read;
+    more.label = "counted again".to_string();
+    more.marks.push(&context, make_message(id(4)));
+    store.put((user, channel), &mut more).await.expect("put");
+    let read = store.get::<Tally>((user, channel)).await.expect("get").expect("stored");
+    assert_eq!(
+        (read.label.as_str(), read.marks.end()),
+        ("counted again", Position::new(4)),
+        "its journal replayed, its chain gone on"
+    );
+    let items = store.items(Tally::KIND, key, Tally::MARKS, None).await.expect("items");
+    assert_eq!(items.len(), 4, "folded on");
+    let folded = store.folded(Tally::KIND, key, Tally::MARKS).await.expect("folded");
+    assert_eq!(folded.map(|kept| kept.end), Some(Position::new(4)), "up to its end again");
+
+    store.delete_held_by(ActorId::User(user)).await.expect("deleted");
+    assert!(store.get::<Tally>((user, channel)).await.expect("get").is_none(), "gone");
+    let mut anew = Tally { label: "anew".to_string(), ..Tally::default() };
+    anew.marks.push(&context, make_message(id(9)));
+    store.put((user, channel), &mut anew).await.expect("put anew");
+    let read = store.get::<Tally>((user, channel)).await.expect("get").expect("stored");
+    assert_eq!(read.marks.digest(), anew.marks.digest(), "nothing of its parts left behind");
+    assert!(read.notes.is_empty(), "none of its notes");
+    let items = store.items(Tally::KIND, key, Tally::MARKS, None).await.expect("items");
+    assert_eq!(items.len(), 1, "nothing of what was folded");
+    store.delete_held_by(ActorId::User(user)).await.expect("deleted");
+}
+
 /// A state never stored is none, of every kind; deleting a channel's states takes its agents' and
 /// its users' states in the channel along - of either kind - and nothing else.
 #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
-pub async fn state_store_behaves(store: &dyn StateStore) {
+async fn state_store_behaves(store: &dyn StateStore) {
     let (agent, other_agent, remote_agent) = (AgentId::new(), AgentId::new(), AgentId::new());
     let (channel, other_channel) = (ChannelId::new(), ChannelId::new());
 
@@ -1231,7 +1366,7 @@ pub async fn state_store_behaves(store: &dyn StateStore) {
 
 /// The states a holder holds go in every channel when it is deleted, whoever it is - an agent, a
 /// user -, and those of everyone else stay (issue 657).
-pub async fn states_are_deleted_by_their_holder(store: &dyn StateStore) {
+async fn states_are_deleted_by_their_holder(store: &dyn StateStore) {
     let (channel, other_channel) = (ChannelId::new(), ChannelId::new());
     let (user, other_user) = (UserId::new(), UserId::new());
     let agent = AgentId::new();
@@ -1259,7 +1394,7 @@ pub async fn states_are_deleted_by_their_holder(store: &dyn StateStore) {
 /// parts whole, nothing of the deleted one's among them: deleting leaves no part behind, which a
 /// state read without it would not show, but a chain kept further would take the new nodes for
 /// what it holds already (issue 657).
-pub async fn a_state_put_anew_after_its_deletion_reads_whole(store: &dyn StateStore) {
+async fn a_state_put_anew_after_its_deletion_reads_whole(store: &dyn StateStore) {
     use caelumora_domain::message::testing::{id, make_message};
     let channel = ChannelId::new();
     let agent = AgentId::new();
@@ -1303,7 +1438,7 @@ pub async fn a_state_put_anew_after_its_deletion_reads_whole(store: &dyn StateSt
 /// an agent's state stored in it has work under way, once however many
 /// agents have; it leaves the list with the put that ends the last one's
 /// work, and with the agent's or the channel's state deleted.
-pub async fn work_under_way_is_indexed(store: &dyn StateStore) {
+async fn work_under_way_is_indexed(store: &dyn StateStore) {
     let (agent, other_agent) = (AgentId::new(), AgentId::new());
     let channel = ChannelId::new();
     let other_channel = ChannelId::new();
@@ -1404,7 +1539,7 @@ async fn all_pages(
 /// A put sent again - by a holder that did not learn its first one had succeeded - changes
 /// nothing (issue 657): its history's nodes, the items and the attendance folded of them - a
 /// change folded in once, a join taken in once -, and its values kept by digest are taken in once.
-pub async fn a_put_sent_again_changes_nothing(
+async fn a_put_sent_again_changes_nothing(
     states: &dyn StateStore,
     histories: &dyn HistoryStore,
     transcripts: &dyn TranscriptStore,
@@ -1454,7 +1589,7 @@ pub async fn a_put_sent_again_changes_nothing(
 /// 417); deleted with the channel's state. More entries than a segment of
 /// the JSON store holds.
 #[expect(clippy::too_many_lines, reason = "to be simplified; older than the lint (issue 452)")]
-pub async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryStore) {
+async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryStore) {
     use caelumora_domain::confidentiality::Confidentiality;
     use caelumora_domain::message::testing::{id, make_message};
     let (channel, agent) = (ChannelId::new(), AgentId::new());
@@ -1903,7 +2038,7 @@ pub async fn history_store_behaves(states: &dyn StateStore, histories: &dyn Hist
 /// `TranscriptStore` - a path to a digest, a message as it stands on its
 /// branch, which messages it holds -, nodes sent again taken in once, a
 /// digest there twice, and gone with the state.
-pub async fn transcript_store_behaves(states: &dyn StateStore, transcripts: &dyn TranscriptStore) {
+async fn transcript_store_behaves(states: &dyn StateStore, transcripts: &dyn TranscriptStore) {
     use caelumora_domain::message::testing::{id, make_message};
     let (channel, agent) = (ChannelId::new(), AgentId::new());
     let seqs = |path: Option<Vec<Node<TranscriptEntry>>>| {
@@ -2002,7 +2137,7 @@ pub async fn transcript_store_behaves(states: &dyn StateStore, transcripts: &dyn
 /// A transcript with a branch for every thread (issue 602): the head of each written with the
 /// put and its branch loaded back from it, read back however far the others went on, and what no
 /// head reaches loaded with none.
-pub async fn transcripts_keep_a_branch_per_thread(states: &dyn StateStore) {
+async fn transcripts_keep_a_branch_per_thread(states: &dyn StateStore) {
     use caelumora_domain::message::testing::{id, make_message};
     let (channel, agent) = (ChannelId::new(), AgentId::new());
     let (line, side) = (ThreadId::line(channel), ThreadId::new());
@@ -2072,7 +2207,7 @@ async fn transcripts_go_with_their_states(
 /// sets its turns under way name, in every thread, none between turns, and
 /// no frame; gone with the state.
 #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
-pub async fn given_store_behaves(states: &dyn StateStore, transcripts: &dyn TranscriptStore) {
+async fn given_store_behaves(states: &dyn StateStore, transcripts: &dyn TranscriptStore) {
     let (channel, agent) = (ChannelId::new(), AgentId::new());
     let sets = vec![ToolSet::new("calc", "calculates", Vec::new())];
     let offer = digest::tool_sets(&sets);

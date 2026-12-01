@@ -285,47 +285,9 @@ fn the_backend_is_made_from_its_parameters() {
 }
 
 #[tokio::test]
-async fn behaves_as_a_state_store() {
+async fn keeps_the_states() {
     let Some(database) = Database::new() else { return };
-    suite::state_store_behaves(database.backend().as_ref()).await;
-    suite::states_are_deleted_by_their_holder(database.backend().as_ref()).await;
-    suite::a_state_put_anew_after_its_deletion_reads_whole(database.backend().as_ref()).await;
-    database.drop().await;
-}
-
-#[tokio::test]
-async fn indexes_the_work_under_way() {
-    let Some(database) = Database::new() else { return };
-    suite::work_under_way_is_indexed(database.backend().as_ref()).await;
-    database.drop().await;
-}
-
-#[tokio::test]
-async fn keeps_the_histories() {
-    let Some(database) = Database::new() else { return };
-    let stores = Persistence::over(database.backend()).unwrap();
-    let store = stores.state_store();
-    let histories = stores.history_store();
-    let transcripts = stores.transcript_store();
-    suite::history_store_behaves(store.as_ref(), histories.as_ref()).await;
-    suite::a_put_sent_again_changes_nothing(
-        store.as_ref(),
-        histories.as_ref(),
-        transcripts.as_ref(),
-    )
-    .await;
-    database.drop().await;
-}
-
-#[tokio::test]
-async fn keeps_the_transcripts() {
-    let Some(database) = Database::new() else { return };
-    let stores = Persistence::over(database.backend()).unwrap();
-    let store = stores.state_store();
-    let transcripts = stores.transcript_store();
-    suite::transcript_store_behaves(store.as_ref(), transcripts.as_ref()).await;
-    suite::transcripts_keep_a_branch_per_thread(store.as_ref()).await;
-    suite::given_store_behaves(store.as_ref(), transcripts.as_ref()).await;
+    suite::states_behave(database.backend()).await;
     database.drop().await;
 }
 

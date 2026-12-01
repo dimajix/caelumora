@@ -517,8 +517,6 @@ mod tests {
     use caelumora_domain::store::state::State;
     use caelumora_domain::turn::TurnState;
     use caelumora_store::history::{Histories, HistoryStore};
-    use caelumora_store::suite;
-    use caelumora_store::transcript::Transcripts;
     use futures::TryStreamExt;
     use std::fs as std_fs;
     use tempfile::tempdir;
@@ -565,24 +563,36 @@ mod tests {
     }
 
     /// The states are kept wherever a layout puts them: nothing of the store assumes the places
-    /// of the JSON store's own.
+    /// of the JSON store's own - written, read, listed as under way and deleted there.
     #[tokio::test]
     async fn a_layout_of_its_own_keeps_the_states_as_well() {
         let dir = tempdir().unwrap();
         let layout = Arc::new(Nested(dir.path().to_path_buf()));
-        let states = Arc::new(JsonStates::new(layout, DEFAULT_JOURNAL_FLOOR));
-        let histories = Histories::over(Arc::<JsonStates>::clone(&states));
-        let transcripts = Transcripts::over(Arc::<JsonStates>::clone(&states));
-        suite::state_store_behaves(&*states).await;
-        suite::work_under_way_is_indexed(&*states).await;
-        suite::states_are_deleted_by_their_holder(&*states).await;
-        suite::a_state_put_anew_after_its_deletion_reads_whole(&*states).await;
-        suite::history_store_behaves(&*states, &histories).await;
-        suite::transcript_store_behaves(&*states, &transcripts).await;
-        suite::transcripts_keep_a_branch_per_thread(&*states).await;
-        suite::given_store_behaves(&*states, &transcripts).await;
-        suite::a_put_sent_again_changes_nothing(&*states, &histories, &transcripts).await;
+        let states = JsonStates::new(layout, DEFAULT_JOURNAL_FLOOR);
+        let store: &dyn StateStore = &states;
+        let (agent, channel) = (AgentId::new(), ChannelId::new());
+        let mut history = ChannelState::new(channel);
+        history.history.push(&context_in(channel), make_message(id(1)));
+        store.put(channel, &mut history).await.unwrap();
+        let mut planning = AgentChannelState::default();
+        let turn = TurnState { step: ActorState::Planning, ..TurnState::default() };
+        planning.thread_mut(ThreadId::default()).turn = Some(turn);
+        said(&mut planning, 1, 3);
+        store.put((agent, channel), &mut planning).await.unwrap();
+
+        let stored = store.get::<ChannelState>(channel).await.unwrap().expect("stored");
+        assert_eq!(stored.history.digest(), history.history.digest(), "its history");
+        assert!(same(&read(&states, agent, channel).await, &planning), "the agent's");
+        let under_way = store.under_way(AgentChannelState::KIND).await.unwrap();
+        assert_eq!(under_way, [channel], "listed as under way");
+        assert!(dir.path().join("one").join("two").join(channel.to_string()).is_dir());
         assert!(!dir.path().join("runtime").exists(), "nothing of the store's own places");
+
+        store.delete_held_by(ActorId::Agent(agent)).await.unwrap();
+        let gone = store.get::<AgentChannelState>((agent, channel)).await.unwrap();
+        assert!(gone.is_none(), "deleted by its holder, through every channel");
+        store.delete_channel(channel).await.unwrap();
+        assert!(store.get::<ChannelState>(channel).await.unwrap().is_none(), "and its channel");
     }
 
     #[tokio::test]

@@ -495,7 +495,7 @@ async fn followed_back(
 /// A chain of a state held from a position on - a channel's history, from where its window begins
 /// (`ChannelState::history_from`, issue 379) -, as a store writes and loads it (issue 657), with
 /// what is folded of it as it is written.
-pub(crate) struct HeldFrom<'a, E> {
+pub struct HeldFrom<'a, E> {
     chain: &'a mut Chain<E>,
     from: Position,
     fold: &'static dyn Fold,
@@ -503,7 +503,7 @@ pub(crate) struct HeldFrom<'a, E> {
 
 impl<'a, E> HeldFrom<'a, E> {
     /// `chain`, held from the position `from` on, `fold` folded of it as it is written.
-    pub(crate) fn new(chain: &'a mut Chain<E>, from: Position, fold: &'static dyn Fold) -> Self {
+    pub fn new(chain: &'a mut Chain<E>, from: Position, fold: &'static dyn Fold) -> Self {
         Self { chain, from, fold }
     }
 }

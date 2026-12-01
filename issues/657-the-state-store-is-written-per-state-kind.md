@@ -189,3 +189,10 @@ in `Backends`, made with the configuration of the entity store.
   alike since its own read sides went; `Persistence` makes both over the store of the states. A
   backend that keeps no states still refuses them all, by refusing `state_store` - what issue 448
   made each method fallible for.
+- **2026-12-01** — Step 3h: the suite holds "Done when" by a kind of state of its own, which no
+  backend knows of (`suite::Tally`: a document, a chain of its own name folded as a history, values
+  kept by digest), put, read, folded and deleted in every backend; and everything the suite asks of
+  the states runs from one entry, `suite::states_behave`, which makes the read sides over the store
+  it is given - once per backend, over the JSON store's own layout, the one of the tests showing in
+  a round trip that no place is assumed. A kind outside the domain declares a chain held from a
+  position as the history does, so `HeldFrom` is public.

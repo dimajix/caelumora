@@ -538,11 +538,13 @@ channel it is of, and whom of it, an agent or a user in it (`StateKey`) -, wheth
 way (see [Work under way](#work-under-way)), and its parts kept apart from its document, each by its
 name, in the order they are written - chains (`ChainPart`), loaded as far as the holder holds them,
 with what each folds as it is written (`Fold`: a history's items and attendance, see
-[Histories](#histories)), and values kept by digest (`KeptPart`), loaded those it names -, each
-left out of the document. That declaration is what a store writes and loads every state by. A
-`StateKey` is bound to a channel: a state is what one actor writes in one place, alone (issue 215);
-what an agent knows across its channels is a document of the `EntityStore`, written by many (see
-[MEMORY.md](MEMORY.md)), and a state outside a channel comes with a locator of where things lie
+[Histories](#histories)), and values kept by digest (`KeptPart`), loaded those it names -, each left
+out of the document. That declaration is what a store writes and loads every state by; a kind of
+state declared outside the domain declares a chain held from a position, folded as it is written, as
+the history does (`HeldFrom`). A `StateKey` is bound to a channel: a state is what one actor writes
+in one place, alone (issue 215); what an agent knows across its channels is a document of the
+`EntityStore`, written by many (see [MEMORY.md](MEMORY.md)), and a state outside a channel comes
+with a locator of where things lie
 ([556](../issues/556-what-an-id-lies-in-is-found-by-searching.md)).
 
 A caller reads and writes a state of every kind by the same methods of the `StateStore`, typed by
@@ -557,9 +559,11 @@ and what is folded of its chains (`items`, `items_before`, `folded`, `refold`). 
 written once above it: a put gathers what each part added, reads what the nodes new to the store
 change of what is folded, folds them, writes everything in one `write` and only then marks the state
 and its parts stored; a get replays the journal onto the snapshot and loads each part as the state
-declares. The read sides are one implementation each over the core (`Histories`, `Transcripts`),
-and the paths of a chain are followed back over its `ChainReader` once, in the domain (`path`,
-`path_to`). Every backend keeps the states so: the memory, JSON, home and Postgres stores.
+declares. The read sides are one implementation each over the core (`Histories`, `Transcripts`), and
+the paths of a chain are followed back over its `ChainReader` once, in the domain (`path`,
+`path_to`). Every backend keeps the states so: the memory, JSON, home and Postgres stores. The store
+suite holds it with a kind of state of its own, which no backend knows of (`suite::Tally`), beside
+the domain's, all of it run once per backend (`suite::states_behave`).
 
 `JsonStates` keeps the states of each channel in a directory of its own, which its `StateLayout`
 names (`runtime/channels/<channel>` in the JSON store), each below the directory of its kind under

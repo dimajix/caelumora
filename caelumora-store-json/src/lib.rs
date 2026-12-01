@@ -246,29 +246,13 @@ mod tests {
         .await;
     }
 
-    /// What it hands out is the store of its states, below its root.
+    /// What it hands out is the store of its states, below its root, which behaves as every
+    /// store of the states.
     #[tokio::test]
     async fn hands_out_the_store_of_its_states_below_its_root() {
         let dir = tempdir().unwrap();
-        let stores = files(dir.path());
-        let states = stores.state_store();
-        let histories = stores.history_store();
-        let transcripts = stores.transcript_store();
-        suite::state_store_behaves(states.as_ref()).await;
-        suite::work_under_way_is_indexed(states.as_ref()).await;
-        suite::states_are_deleted_by_their_holder(states.as_ref()).await;
-        suite::a_state_put_anew_after_its_deletion_reads_whole(states.as_ref()).await;
-        suite::history_store_behaves(states.as_ref(), histories.as_ref()).await;
-        suite::transcript_store_behaves(states.as_ref(), transcripts.as_ref()).await;
-        suite::transcripts_keep_a_branch_per_thread(states.as_ref()).await;
-        suite::given_store_behaves(states.as_ref(), transcripts.as_ref()).await;
-        suite::a_put_sent_again_changes_nothing(
-            states.as_ref(),
-            histories.as_ref(),
-            transcripts.as_ref(),
-        )
-        .await;
-
+        let states = files(dir.path()).state_store();
+        suite::states_behave(Arc::clone(&states)).await;
         let channel = ChannelId::new();
         states.put(channel, &mut ChannelState::new(channel)).await.unwrap();
         assert!(
