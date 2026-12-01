@@ -113,11 +113,11 @@ pub trait HistoryStore: Debug + Send + Sync {
 
 /// The item at the position `seq` as `reader`, with `attended` as where it took part
 /// (`Attendance::of_reader`), may see it, with the thread it happened in, if it meets `filter`:
-/// what a store returns of an item it read.
+/// what the read side returns of an item it read.
 ///
 /// # Errors
 /// `StoreError::Validation` if the item cannot be judged by `filter`.
-pub fn seen(
+fn seen(
     reader: &Reader,
     attended: &[Attended],
     filter: Option<&Filter<HistoryField>>,
@@ -136,9 +136,9 @@ pub fn seen(
 }
 
 /// The entries of `nodes` that `reader`, with `attended` as where it took part, may see, as they
-/// may see them, each in its node with what else was recorded of it: what a store returns of the
-/// chain it read.
-pub fn seen_nodes<'a>(
+/// may see them, each in its node with what else was recorded of it: what the read side returns of
+/// the chain it read.
+fn seen_nodes<'a>(
     reader: &Reader,
     attended: &[Attended],
     nodes: impl IntoIterator<Item = &'a Node<Recorded>>,
@@ -157,7 +157,7 @@ pub fn seen_nodes<'a>(
 /// gathered from `older` - the entries before its end, newest first - back to the end of the turn
 /// before of the same actor: an agent's turns do not overlap, so none of the turn's messages lies
 /// before it. Empty if `ended` is no turn's end.
-pub fn answer_of<'a>(
+fn answer_of<'a>(
     ended: &HistoryEntry,
     older: impl IntoIterator<Item = &'a Node<Recorded>>,
     reader: &Reader,
@@ -184,14 +184,14 @@ pub fn answer_of<'a>(
 }
 
 /// The page that `newest` - items newest first, as `reader` may see them and
-/// as they meet a filter (`seen`), as a store reads them backwards from a
+/// as they meet a filter (`seen`), as the read side reads them backwards from a
 /// position - gives: the first `limit` of them - at least one - from the
 /// position `from` on, oldest first, and `earlier` if one more is there;
 /// read from the history `digest` names. Reads no further than that.
 ///
 /// # Errors
 /// The first error among the items it reads.
-pub fn page_of(
+fn page_of(
     newest: impl IntoIterator<Item = StoreResult<Option<HistoryPageItem>>>,
     from: Position,
     limit: usize,

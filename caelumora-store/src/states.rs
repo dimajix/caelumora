@@ -5,7 +5,7 @@
 //! and loads every part as far as the state holds it.
 
 use crate::{FoldedDocument, FoldedWrite, StateStore, StateWrite};
-use caelumora_domain::chain::{Order, Position};
+use caelumora_domain::chain::{Node, Order, Position};
 use caelumora_domain::store::state::{AddedNodes, Fold, Part, State, StateKey, StateKind};
 use caelumora_domain::store::{StoreError, StoreResult};
 use serde::Serialize;
@@ -159,6 +159,26 @@ async fn fold_new(
     let end = new.last().map_or(from, |node| node.seq.next());
     let document = FoldedDocument { document: folded.document, end };
     Ok(Some(FoldedWrite { items: folded.items, document }))
+}
+
+/// What folding the chain `chain` of the state `key` of `kind` anew by `fold` makes of `nodes` -
+/// every node of it, in the order of their positions -, folded up to after the last of them: what
+/// a backend puts in place of everything folded of it (`StateStore::refold`), under its lock or
+/// in its transaction.
+///
+/// # Errors
+/// `Backend` if a node is not of the chain's kind.
+pub fn fold_anew(
+    kind: StateKind,
+    key: StateKey,
+    chain: &str,
+    fold: &dyn Fold,
+    nodes: &[Node<Value>],
+) -> StoreResult<FoldedWrite> {
+    let anew = fold.of(nodes).map_err(|e| failed(kind, key, &format!("its {chain}: {e}")))?;
+    let end = nodes.last().map_or(Position::START, |node| node.seq.next());
+    let document = FoldedDocument { document: anew.document, end };
+    Ok(FoldedWrite { items: anew.items, document })
 }
 
 /// `value` as it is written of the state `key` of `kind`.

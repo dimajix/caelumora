@@ -161,16 +161,16 @@ over one pool.
 *   **The revision beside the body** (`revision`): a write in place of a document names the one it
     read in its `WHERE`, so that two processes that change one entity at once do not overwrite
     each other (issue [492](../issues/492-a-document-is-written-under-two-locks.md)).
-*   **The states in tables of their own shape**, made by the migrations: `agent_channel_state` -
-    with `has_work_under_way` and a partial index on it, the index of the work under way -,
-    `channel_state` and `user_channel_state`, each holding the state's document whole, as serde
-    writes it without what is kept apart. A put writes it whole, in one transaction with what is
-    kept apart - the chain, the items derived from it, what was given -, and marks the state stored
-    once the transaction is committed; so a crash leaves nothing to repair.
-*   **A chain a row per node** (`chains`), every branch of a transcript, by its position:
-    `history_entries` and `transcript_entries`, each node written once, the heads in `histories`
-    and `transcripts`. A chain is read backwards in batches where the domain's rules follow it
-    back - a path to a digest, the answer of a turn.
+*   **The states in generic tables**, made by the migrations, each row by the state's
+    kind, its channel and its holder - `''` for the channel's own -: `states` holds each document
+    whole, as serde writes it without its parts, with `has_work_under_way` and a partial index on
+    it, the index of the work under way. A put writes it whole, in one transaction with its parts -
+    the chains, what they fold, the values kept -, and the state is marked stored once the
+    transaction is committed; so a crash leaves nothing to repair.
+*   **A chain a row per node** (`chains`), every branch of a transcript, by the name of its part
+    and its position: `state_chain_nodes`, each node written once with the message it is about,
+    which an index finds it by, the heads in `state_chains`. A chain is read backwards in batches
+    where the domain's rules follow it back - a path to a digest, the answer of a turn.
 
 Its tests run against a database: `test/docker-compose.yml` starts one, and the variable
 `CAELUMORA_TEST_POSTGRES_URL` names it, read as a secret; each test keeps its tables in a schema of
@@ -560,8 +560,7 @@ change of what is folded, folds them, writes everything in one `write` and only 
 and its parts stored; a get replays the journal onto the snapshot and loads each part as the state
 declares. The read sides are one implementation each over the core (`Histories`, `Transcripts`),
 and the paths of a chain are followed back over its `ChainReader` once, in the domain (`path`,
-`path_to`). The memory, JSON and home stores keep the states so; Postgres still keeps them by the
-methods of each kind, until issue 657 moves it.
+`path_to`). Every backend keeps the states so: the memory, JSON, home and Postgres stores.
 
 `JsonStates` keeps the states of each channel in a directory of its own, which its `StateLayout`
 names (`runtime/channels/<channel>` in the JSON store), each below the directory of its kind under
@@ -695,15 +694,15 @@ participant (issue 417), and is kept apart from the channel state's document (is
     by scanning the items, and a fitting rewrites every items segment: slow where a database has
     indexes.
 *   **In Postgres** ([04](../issues/04-postgres-state-store.md)) a history is the chain in
-    `history_entries`, the items in `history_items(channel_id, seq, message_id, item)` - each as it
-    is kept to be judged (`KeptItem`), found by the message it said through an index -, and the head
-    and the attendance in `histories`, the attendance whole, as `jsonb`. The put of the channel's
+    `state_chain_nodes`, the items in `state_folded_items` - each as it is kept to be judged
+    (`KeptItem`), found by the message it said through an index -, and the head and the attendance,
+    whole, as `jsonb`, with up to where it is folded, in `state_chains`. The put of the channel's
     state reads the items the entries it adds change - every one for a fitting -, takes them further
-    as `StandingItems` does and writes them back. A page reads the items backwards in batches,
-    asking the database for those its reader is given (`Filter::seen_by`, issue
-    [451](../issues/451-history-reader-judged-after-reading.md)) that meet its filter, as far as SQL
-    can judge it; in which form the reader sees each the domain decides (`Recorded::as_seen_by`,
-    asked by `seen`).
+    as `HistoryFold` says and writes them back, in its transaction. A page reads the items
+    backwards in batches, asking the database for those its reader is given (`Filter::seen_by`,
+    issue [451](../issues/451-history-reader-judged-after-reading.md)) that meet its filter, as far
+    as SQL can judge it; in which form the reader sees each the domain decides
+    (`Recorded::as_seen_by`, asked by `seen`).
 
 ### Transcripts
 
@@ -734,11 +733,10 @@ kept apart from the agent's state document as the history is (issue 380), with w
     and a head (`chains`) - of a transcript the heads of its threads -, the transcript in
     `<agent>.transcript/` beside the agent's snapshot, without anything folded of it. A path is
     followed back segment by segment, a message looked for
-    in every segment: slow where a database has indexes. In Postgres a transcript is the table
-    `transcript_entries(agent_id, channel_id, seq, message_id, node)`, with an index on the message
-    an entry holds or changes, and the heads of its threads in `transcripts`, written in the
-    transaction of the agent's state. A chain's head is kept as JSON (`head jsonb`), of whatever
-    kind its chain has.
+    in every segment: slow where a database has indexes. In Postgres a transcript is its rows in
+    `state_chain_nodes`, with an index on the message an entry holds or changes, and the heads of
+    its threads in `state_chains`, written in the transaction of the agent's state. A chain's head
+    is kept as JSON (`head jsonb`), of whatever kind its chain has.
 
 ### Prompt texts and tool sets
 
@@ -771,9 +769,8 @@ document as the transcript is (issue 383):
     frame it lets go of at once: the turn under way holds its own whole, in its context.
 *   **`JsonStates`** keeps each kind in a directory of its own beside the agent's snapshot,
     `<agent>.<kind>/`, one file per digest (`<digest>.json`), and looks for the file before it
-    writes one. In Postgres they are the table `kept_values`, keyed by agent, channel, kind and
-    digest,
-    written with `ON CONFLICT DO NOTHING`.
+    writes one. In Postgres they are the table `state_kept_values`, keyed by the state, its part
+    (the `KeptKind`) and the digest, written with `ON CONFLICT DO NOTHING`.
 
 ### An agent's memory has one keeper per process
 

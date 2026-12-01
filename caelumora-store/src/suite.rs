@@ -1255,6 +1255,50 @@ pub async fn states_are_deleted_by_their_holder(store: &dyn StateStore) {
     store.delete_held_by(ActorId::User(user)).await.expect("nothing to delete is no error");
 }
 
+/// A state put anew under the key of one deleted - with its channel, or with its holder - reads its
+/// parts whole, nothing of the deleted one's among them: deleting leaves no part behind, which a
+/// state read without it would not show, but a chain kept further would take the new nodes for
+/// what it holds already (issue 657).
+pub async fn a_state_put_anew_after_its_deletion_reads_whole(store: &dyn StateStore) {
+    use caelumora_domain::message::testing::{id, make_message};
+    let channel = ChannelId::new();
+    let agent = AgentId::new();
+    let context = context_in(channel);
+    let with_parts = |from: u128, to: u128| {
+        let mut state = AgentChannelState::default();
+        let messages = (from..to).map(|n| make_message(id(n))).collect();
+        state.transcript.extend(ThreadId::default(), messages);
+        state.keep_prompt(MessageRole::System, format!("told {from}"), PromptAt::Start, None);
+        state
+    };
+    for deleted_by_channel in [true, false] {
+        let mut history = ChannelState::new(channel);
+        history.history.extend(&context, (1..=3).map(|n| make_message(id(n))).collect());
+        store.put(channel, &mut history).await.expect("put");
+        store.put((agent, channel), &mut with_parts(1, 4)).await.expect("put");
+        match deleted_by_channel {
+            true => store.delete_channel(channel).await.expect("deleted"),
+            false => store.delete_held_by(ActorId::Agent(agent)).await.expect("deleted"),
+        }
+        let mut anew = with_parts(7, 8);
+        store.put((agent, channel), &mut anew).await.expect("put anew");
+        let read = store.get::<AgentChannelState>((agent, channel)).await.expect("get");
+        let read = read.expect("stored");
+        let held: Vec<_> =
+            read.transcript.messages(ThreadId::default()).iter().map(|m| m.id).collect();
+        assert_eq!(held, [id(7)], "its transcript whole, deleted by channel: {deleted_by_channel}");
+        assert_eq!(read.transcript.end(), anew.transcript.end(), "where its next node goes");
+        if deleted_by_channel {
+            let mut fresh = ChannelState::new(channel);
+            fresh.history.push(&context, make_message(id(9)));
+            store.put(channel, &mut fresh).await.expect("put anew");
+            let read = store.get::<ChannelState>(channel).await.expect("get").expect("stored");
+            assert_eq!(read.history.digest(), fresh.history.digest(), "its history whole");
+        }
+        store.delete_channel(channel).await.expect("deleted");
+    }
+}
+
 /// The index of the work under way (issue 388): a channel is listed while
 /// an agent's state stored in it has work under way, once however many
 /// agents have; it leaves the list with the put that ends the last one's

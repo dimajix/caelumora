@@ -288,6 +288,8 @@ fn the_backend_is_made_from_its_parameters() {
 async fn behaves_as_a_state_store() {
     let Some(database) = Database::new() else { return };
     suite::state_store_behaves(database.backend().as_ref()).await;
+    suite::states_are_deleted_by_their_holder(database.backend().as_ref()).await;
+    suite::a_state_put_anew_after_its_deletion_reads_whole(database.backend().as_ref()).await;
     database.drop().await;
 }
 
@@ -302,8 +304,15 @@ async fn indexes_the_work_under_way() {
 async fn keeps_the_histories() {
     let Some(database) = Database::new() else { return };
     let store = database.backend();
-    suite::history_store_behaves(store.as_ref(), store.as_ref()).await;
-    suite::a_put_sent_again_changes_nothing(store.as_ref(), store.as_ref(), store.as_ref()).await;
+    let histories = Arc::clone(&store).history_store().unwrap();
+    let transcripts = Arc::clone(&store).transcript_store().unwrap();
+    suite::history_store_behaves(store.as_ref(), histories.as_ref()).await;
+    suite::a_put_sent_again_changes_nothing(
+        store.as_ref(),
+        histories.as_ref(),
+        transcripts.as_ref(),
+    )
+    .await;
     database.drop().await;
 }
 
@@ -311,9 +320,10 @@ async fn keeps_the_histories() {
 async fn keeps_the_transcripts() {
     let Some(database) = Database::new() else { return };
     let store = database.backend();
-    suite::transcript_store_behaves(store.as_ref(), store.as_ref()).await;
+    let transcripts = Arc::clone(&store).transcript_store().unwrap();
+    suite::transcript_store_behaves(store.as_ref(), transcripts.as_ref()).await;
     suite::transcripts_keep_a_branch_per_thread(store.as_ref()).await;
-    suite::given_store_behaves(store.as_ref(), store.as_ref()).await;
+    suite::given_store_behaves(store.as_ref(), transcripts.as_ref()).await;
     database.drop().await;
 }
 
@@ -361,14 +371,15 @@ async fn what_an_agent_waiting_for_an_approval_stored_survives_a_restart() {
     before.put((agent, channel), &mut state).await.unwrap();
     drop(before);
 
-    let restarted = PostgresStore::new(Arc::new(Connection::new(
+    let restarted = Arc::new(PostgresStore::new(Arc::new(Connection::new(
         &url_secret(),
         database.connection.schema(),
         2,
         secrets(),
-    )));
+    ))));
     restarted.open().await.expect("opened again");
-    let states: &dyn StateStore = &restarted;
+    let states: &dyn StateStore = &*restarted;
+    let histories = Arc::clone(&restarted).history_store().unwrap();
     let loaded = states.get::<AgentChannelState>((agent, channel)).await.unwrap().unwrap();
     let pending: Vec<_> = loaded
         .turn(ThreadId::default())
@@ -395,7 +406,7 @@ async fn what_an_agent_waiting_for_an_approval_stored_survives_a_restart() {
     let history = states.get::<ChannelState>(channel).await.unwrap().unwrap().history;
     assert_eq!(history.digest(), channel_state.history.digest(), "the channel's history");
     let page =
-        restarted.page(channel, &Reader::Channel, Position::START, None, 10, None).await.unwrap();
+        histories.page(channel, &Reader::Channel, Position::START, None, 10, None).await.unwrap();
     assert_eq!(
         page.entries()
             .filter_map(HistoryEntry::said)
@@ -520,7 +531,7 @@ async fn the_database_gives_a_reader_what_the_model_gives_them() {
             Filter::seen_by(&reader, &ranges).map(|rule| Condition::of(&rule.by_path(), "item", 2));
         let meeting = condition.as_ref().map_or("true", |condition| condition.sql.as_str());
         let query = sqlx::query_as(sql(format!(
-            "SELECT seq FROM history_items WHERE channel_id = $1 AND {meeting} ORDER BY seq"
+            "SELECT seq FROM state_folded_items WHERE kind = 'channel_state' AND part = 'history' AND channel_id = $1 AND {meeting} ORDER BY seq"
         )))
         .bind(channel.to_string());
         let query = match &condition {
@@ -887,10 +898,11 @@ async fn a_kernel_keeps_its_entities_and_its_states_in_postgres() {
     let (agent, channel) = (AgentId::new(), ChannelId::new());
     let mut state = AgentChannelState::default();
     kernel.state_store().put((agent, channel), &mut state).await.unwrap();
-    let states: i64 = sqlx::query_scalar("SELECT count(*) FROM agent_channel_state")
-        .fetch_one(pool)
-        .await
-        .unwrap();
+    let states: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM states WHERE kind = 'agent_channel_state'")
+            .fetch_one(pool)
+            .await
+            .unwrap();
     assert_eq!(states, 1, "the states in theirs");
     database.drop().await;
 }

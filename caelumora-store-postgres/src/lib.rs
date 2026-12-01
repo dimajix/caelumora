@@ -1,12 +1,9 @@
-//! The stores in Postgres (issues 03, 04): a backend of the stores
-//! (`PersistenceBackend`) that keeps the documents of every kind in a table
-//! of its own, `entity_<kind>`, with their access entries (`access`, issue
-//! 332), and the states in tables of their own shape
-//! (`states`), with the transcripts (`transcripts`) and the histories
-//! (`histories`), each chain a row per node (`chains`). What is asked of the
-//! entities and in which order is `caelumora-store`'s, as for every backend
-//! (`CheckedStore`); the database keeps what is kept unique - an id, a name
-//! in its scope - by its indexes, so that it holds against every process
+//! The stores in Postgres (issues 03, 04): a backend of the stores (`PersistenceBackend`) that
+//! keeps the documents of every kind in a table of its own, `entity_<kind>`, with their access
+//! entries (`access`, issue 332), and the states by their core in generic tables (`states`, issue
+//! 657), each chain a row per node (`chains`). What is asked of the entities and in which order is
+//! `caelumora-store`'s, as for every backend (`CheckedStore`); the database keeps what is kept
+//! unique - an id, a name in its scope - by its indexes, so that it holds against every process
 //! that writes it. Each put of a state is one transaction.
 //!
 //! The connection is named by a secret (`PostgresStoreConfig::url_secret`),
@@ -20,12 +17,11 @@ mod chains;
 mod connection;
 mod documents;
 mod filter;
-mod histories;
+mod folded;
 pub mod plugin;
 mod states;
 #[cfg(test)]
 mod tests;
-mod transcripts;
 
 use crate::connection::Connection;
 use crate::documents::PgDocuments;
@@ -34,8 +30,8 @@ use caelumora_domain::group::Group;
 use caelumora_domain::store::{EntityKind, StoreResult, Stored};
 use caelumora_domain::value::secret_ref::SecretRef;
 use caelumora_store::documents::{DocumentOf, DocumentStorage};
-use caelumora_store::history::HistoryStore;
-use caelumora_store::transcript::TranscriptStore;
+use caelumora_store::history::{Histories, HistoryStore};
+use caelumora_store::transcript::{TranscriptStore, Transcripts};
 use caelumora_store::{PersistenceBackend, StateStore};
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -97,8 +93,8 @@ impl PostgresStore {
     }
 }
 
-/// Opens a kind in its table, `entity_<kind>`; the store of the states is
-/// the Postgres store itself.
+/// Opens a kind in its table, `entity_<kind>`; the store of the states is the Postgres store
+/// itself, read by the read sides over its core.
 #[async_trait]
 impl PersistenceBackend for PostgresStore {
     fn documents(
@@ -115,11 +111,11 @@ impl PersistenceBackend for PostgresStore {
     }
 
     fn history_store(self: Arc<Self>) -> StoreResult<Arc<dyn HistoryStore>> {
-        Ok(self)
+        Ok(Arc::new(Histories::over(self)))
     }
 
     fn transcript_store(self: Arc<Self>) -> StoreResult<Arc<dyn TranscriptStore>> {
-        Ok(self)
+        Ok(Arc::new(Transcripts::over(self)))
     }
 
     /// Connects, applies the migrations and makes the tables of the kinds

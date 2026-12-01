@@ -25,7 +25,8 @@ use caelumora_domain::message::MessageId;
 use caelumora_domain::query::{FieldPath, Filter};
 use caelumora_domain::store::state::{ChainReader, Fold, StateKey, StateKind};
 use caelumora_domain::store::{StoreError, StoreResult};
-use caelumora_store::{FoldedDocument, FoldedWrite, StateStore, StateWrite, StoredDocument};
+use caelumora_store::states::fold_anew;
+use caelumora_store::{FoldedDocument, StateStore, StateWrite, StoredDocument};
 use futures::TryStreamExt;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
@@ -422,12 +423,7 @@ impl StateStore for JsonStates {
         let dir = self.part(kind, key, chain).await?;
         let all = Position::START..Position::MAX;
         let nodes = JsonChain::new(dir.clone()).nodes(all, Order::OldestFirst, None).await?;
-        let anew = fold.of(&nodes).map_err(|e| {
-            StoreError::Backend(format!("the {chain} of {key} cannot be folded: {e}"))
-        })?;
-        let end = nodes.last().map_or(Position::START, |node| node.seq.next());
-        let document = FoldedDocument { document: anew.document, end };
-        folded::replace(&dir, FoldedWrite { items: anew.items, document }).await
+        folded::replace(&dir, fold_anew(kind, key, chain, fold, &nodes)?).await
     }
 
     async fn under_way(&self, kind: StateKind) -> StoreResult<Vec<ChannelId>> {
@@ -584,6 +580,7 @@ mod tests {
         suite::state_store_behaves(&*states).await;
         suite::work_under_way_is_indexed(&*states).await;
         suite::states_are_deleted_by_their_holder(&*states).await;
+        suite::a_state_put_anew_after_its_deletion_reads_whole(&*states).await;
         suite::history_store_behaves(&*states, &histories).await;
         suite::transcript_store_behaves(&*states, &transcripts).await;
         suite::transcripts_keep_a_branch_per_thread(&*states).await;

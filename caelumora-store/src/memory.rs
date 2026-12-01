@@ -4,6 +4,7 @@
 use crate::documents::{Document, DocumentOf, DocumentStorage};
 use crate::history::{Histories, HistoryStore};
 use crate::kept_chain::new_nodes;
+use crate::states::fold_anew;
 use crate::transcript::{TranscriptStore, Transcripts};
 use crate::{FoldedDocument, PersistenceBackend, Presence, StateStore, StateWrite, StoredDocument};
 use async_trait::async_trait;
@@ -409,13 +410,9 @@ impl StateStore for MemoryStore {
     ) -> StoreResult<()> {
         write_lock(&self.states, |states| {
             let nodes = states.chains.get(&(kind, key, chain)).map_or(&[][..], |kept| &kept.nodes);
-            let folded = fold.of(nodes).map_err(|e| {
-                StoreError::Backend(format!("the {chain} of {key} cannot be folded: {e}"))
-            })?;
-            let items = folded.items.into_iter().map(|kept| (kept.at, (kept.about, kept.item)));
-            let end = nodes.last().map_or(Position::START, |node| node.seq.next());
-            let document = FoldedDocument { document: folded.document, end };
-            let kept = KeptFolded { items: items.collect(), document: Some(document) };
+            let anew = fold_anew(kind, key, chain, fold, nodes)?;
+            let items = anew.items.into_iter().map(|kept| (kept.at, (kept.about, kept.item)));
+            let kept = KeptFolded { items: items.collect(), document: Some(anew.document) };
             states.folded.insert((kind, key, chain), kept);
             Ok(())
         })
@@ -647,6 +644,7 @@ mod tests {
     async fn behaves_as_a_state_store() {
         suite::state_store_behaves(&MemoryStore::new()).await;
         suite::states_are_deleted_by_their_holder(&MemoryStore::new()).await;
+        suite::a_state_put_anew_after_its_deletion_reads_whole(&MemoryStore::new()).await;
     }
 
     #[tokio::test]

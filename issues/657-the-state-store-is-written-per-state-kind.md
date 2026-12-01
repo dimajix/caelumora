@@ -162,3 +162,17 @@ in `Backends`, made with the configuration of the entity store.
   (`states_are_deleted_by_their_holder`, not yet run for Postgres). The JSON store's own read sides
   and path logic are gone. Stored data to delete: the JSON store's `runtime/` and the home store's
   `state/` directories below the channels, with its index of the work under way.
+- **2026-12-01** — Step 3e: Postgres on the core, in generic tables, its migration `0002_states`
+  changed in place: `states` (the document, with `has_work_under_way` and its partial index),
+  `state_chains` (a chain's head, and what is folded of it with up to where), `state_chain_nodes`,
+  `state_folded_items` and `state_kept_values`, each row by the state's kind, channel and holder -
+  `''` for the channel's own - and the name of its part; a put is one transaction, as before. The
+  Postgres store's own read sides, its chains of a kind each (`Chains<E, H>`, `Entry::about`) and
+  `load_named_by_turns` and `kept_to_write` are gone, and the suite checks deleting by a holder in
+  every backend. With the maintainer: two programs over the same files hold a session apart
+  (`SessionLocks`, issue 554, there already), so that the JSON store's `refold` without a lock is
+  a deviation named where it is made. What folds anew a chain is written once (`states::fold_anew`)
+  for every backend; Postgres keeps what a chain folds in a module of its own (`folded`), as the
+  JSON store does, and its `refold` holds the chain's row first, so that no put comes between.
+  The suite checks that a state put anew after its deletion reads its parts whole. Stored data to
+  delete: a Postgres database migrated before.

@@ -19,7 +19,6 @@ use caelumora_domain::store::{StoreError, StoreResult};
 use caelumora_domain::tool::ToolSet;
 use caelumora_domain::transcript::{known, TranscriptEntry};
 use serde::de::DeserializeOwned;
-use serde::Serialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 use std::fmt::Debug;
@@ -146,48 +145,8 @@ impl dyn TranscriptStore + '_ {
     }
 }
 
-/// Reads into `state`, that of `agent` in `channel` as a store loaded it, the prompt texts and the
-/// tool sets its turns under way name, in all its threads (issues 383, 602): what a turn cut off by
-/// a crash is resumed with. A state between turns holds none.
-pub async fn load_named_by_turns(
-    transcripts: &dyn TranscriptStore,
-    agent: AgentId,
-    channel: ChannelId,
-    state: &mut AgentChannelState,
-) -> StoreResult<()> {
-    let contexts: Vec<&ContextRef> = state.turns().map(|turn| &turn.work.context).collect();
-    if contexts.is_empty() {
-        return Ok(());
-    }
-    let (prompts, offered_tools) = transcripts.named_by(agent, channel, &contexts).await?;
-    state.prompts = prompts;
-    state.offered_tools = offered_tools;
-    Ok(())
-}
-
-/// What `kept` of `kind` added since it was last stored, each value as a store writes it beside
-/// the transcript `transcript` names (issue 657).
-///
-/// # Errors
-/// `Backend` if a value cannot be written.
-pub fn kept_to_write<V: Serialize + Clone>(
-    kind: KeptKind<V>,
-    kept: &Kept<V>,
-    transcript: &str,
-) -> StoreResult<Vec<(Digest, Value)>> {
-    let values = kept.changes().into_iter().map(|(digest, value)| {
-        let value = serde_json::to_value(value).map_err(|e| {
-            StoreError::Backend(format!(
-                "the {kind} {digest} kept beside {transcript} cannot be written: {e}"
-            ))
-        })?;
-        Ok((digest, value))
-    });
-    values.collect()
-}
-
 /// How a transcript is named where something about it fails.
-pub fn transcript_of(agent: AgentId, channel: ChannelId) -> String {
+fn transcript_of(agent: AgentId, channel: ChannelId) -> String {
     format!("the transcript of agent {agent} in channel {channel}")
 }
 

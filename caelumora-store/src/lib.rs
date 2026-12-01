@@ -13,7 +13,7 @@ pub mod kept_chain;
 pub mod memberships;
 pub mod memory;
 pub mod sessions;
-mod states;
+pub mod states;
 #[cfg(any(test, feature = "test-support"))]
 pub mod suite;
 #[cfg(any(test, feature = "test-support"))]
@@ -628,8 +628,7 @@ pub trait StateStore: Debug + Sync + Send {
     /// purged for good (issue 164). Nothing to delete is not an error.
     ///
     /// # Errors
-    /// If they cannot be deleted; `Backend` for a holder that is no agent, until the backend keeps
-    /// the states by their declaration.
+    /// If they cannot be deleted.
     async fn delete_held_by(&self, holder: ActorId) -> StoreResult<()>;
 
     /// An agent in a channel, of either kind (issue 206); `None` if never stored.
