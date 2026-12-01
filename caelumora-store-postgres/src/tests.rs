@@ -303,9 +303,10 @@ async fn indexes_the_work_under_way() {
 #[tokio::test]
 async fn keeps_the_histories() {
     let Some(database) = Database::new() else { return };
-    let store = database.backend();
-    let histories = Arc::clone(&store).history_store().unwrap();
-    let transcripts = Arc::clone(&store).transcript_store().unwrap();
+    let stores = Persistence::over(database.backend()).unwrap();
+    let store = stores.state_store();
+    let histories = stores.history_store();
+    let transcripts = stores.transcript_store();
     suite::history_store_behaves(store.as_ref(), histories.as_ref()).await;
     suite::a_put_sent_again_changes_nothing(
         store.as_ref(),
@@ -319,8 +320,9 @@ async fn keeps_the_histories() {
 #[tokio::test]
 async fn keeps_the_transcripts() {
     let Some(database) = Database::new() else { return };
-    let store = database.backend();
-    let transcripts = Arc::clone(&store).transcript_store().unwrap();
+    let stores = Persistence::over(database.backend()).unwrap();
+    let store = stores.state_store();
+    let transcripts = stores.transcript_store();
     suite::transcript_store_behaves(store.as_ref(), transcripts.as_ref()).await;
     suite::transcripts_keep_a_branch_per_thread(store.as_ref()).await;
     suite::given_store_behaves(store.as_ref(), transcripts.as_ref()).await;
@@ -378,8 +380,9 @@ async fn what_an_agent_waiting_for_an_approval_stored_survives_a_restart() {
         secrets(),
     ))));
     restarted.open().await.expect("opened again");
-    let states: &dyn StateStore = &*restarted;
-    let histories = Arc::clone(&restarted).history_store().unwrap();
+    let stores = Persistence::over(Arc::<PostgresStore>::clone(&restarted)).unwrap();
+    let states = stores.state_store();
+    let histories = stores.history_store();
     let loaded = states.get::<AgentChannelState>((agent, channel)).await.unwrap().unwrap();
     let pending: Vec<_> = loaded
         .turn(ThreadId::default())

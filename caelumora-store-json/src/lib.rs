@@ -17,8 +17,6 @@ pub use states::{JsonStates, DEFAULT_JOURNAL_FLOOR};
 
 use caelumora_domain::store::{EntityKind, StoreError, StoreResult};
 use caelumora_store::documents::{DocumentOf, DocumentStorage};
-use caelumora_store::history::{Histories, HistoryStore};
-use caelumora_store::transcript::{TranscriptStore, Transcripts};
 use caelumora_store::{PersistenceBackend, StateStore};
 use layout::{EntitiesLayout, RuntimeLayout};
 use serde::de::DeserializeOwned;
@@ -163,14 +161,6 @@ impl PersistenceBackend for JsonFileStore {
     fn state_store(self: Arc<Self>) -> StoreResult<Arc<dyn StateStore>> {
         Ok(Arc::<JsonStates>::clone(&self.states))
     }
-
-    fn history_store(self: Arc<Self>) -> StoreResult<Arc<dyn HistoryStore>> {
-        Ok(Arc::new(Histories::over(Arc::<JsonStates>::clone(&self.states))))
-    }
-
-    fn transcript_store(self: Arc<Self>) -> StoreResult<Arc<dyn TranscriptStore>> {
-        Ok(Arc::new(Transcripts::over(Arc::<JsonStates>::clone(&self.states))))
-    }
 }
 
 #[cfg(test)]
@@ -256,14 +246,14 @@ mod tests {
         .await;
     }
 
-    /// What it hands out are the state stores of its own files.
+    /// What it hands out is the store of its states, below its root.
     #[tokio::test]
-    async fn hands_out_the_stores_of_its_states_below_its_root() {
+    async fn hands_out_the_store_of_its_states_below_its_root() {
         let dir = tempdir().unwrap();
-        let store = Arc::new(store(dir.path()));
-        let states = Arc::clone(&store).state_store().unwrap();
-        let histories = Arc::clone(&store).history_store().unwrap();
-        let transcripts = store.transcript_store().unwrap();
+        let stores = files(dir.path());
+        let states = stores.state_store();
+        let histories = stores.history_store();
+        let transcripts = stores.transcript_store();
         suite::state_store_behaves(states.as_ref()).await;
         suite::work_under_way_is_indexed(states.as_ref()).await;
         suite::states_are_deleted_by_their_holder(states.as_ref()).await;

@@ -44,12 +44,10 @@ use caelumora_security::SecurityContext;
 use caelumora_security::{AccessPolicy, Admission, OwnershipPolicy};
 use caelumora_store::directories::StoreDirectories;
 use caelumora_store::documents::{Document, DocumentOf, DocumentStorage};
-use caelumora_store::history::HistoryStore;
 use caelumora_store::memberships::StoreMemberships;
 use caelumora_store::memory::MemoryStore;
 use caelumora_store::sessions::{SessionHold, SessionLocks};
 use caelumora_store::testing::record_users;
-use caelumora_store::transcript::TranscriptStore;
 use caelumora_store::Persistence;
 use caelumora_store::{PersistenceBackend, Presence, StateStore};
 use serde_json::{json, Value};
@@ -341,14 +339,6 @@ impl PersistenceBackend for FailingBackend {
     }
 
     fn state_store(self: Arc<Self>) -> StoreResult<Arc<dyn StateStore>> {
-        Err(StoreError::Backend("the entities alone".to_string()))
-    }
-
-    fn history_store(self: Arc<Self>) -> StoreResult<Arc<dyn HistoryStore>> {
-        Err(StoreError::Backend("the entities alone".to_string()))
-    }
-
-    fn transcript_store(self: Arc<Self>) -> StoreResult<Arc<dyn TranscriptStore>> {
         Err(StoreError::Backend("the entities alone".to_string()))
     }
 }

@@ -292,7 +292,7 @@ impl EntityStores {
 /// A backend of the stores (issues 446, 448) - the memory, the JSON files -:
 /// where they keep what they keep, without asking anything - the documents
 /// of every kind (`DocumentStorage`), the states and the histories and
-/// transcripts they hold. It offers each store by a method of its own and is
+/// transcripts they hold. It offers each part by a method of its own and is
 /// none of them, so that a backend that keeps only the one part refuses the
 /// other. The checks are the `Persistence`'s, which is made of a backend of
 /// the entities and a backend of the states, and checks a store by the policies it is opened by.
@@ -317,20 +317,6 @@ pub trait PersistenceBackend: Debug + Send + Sync {
     /// If it cannot be opened, or the backend keeps no states.
     fn state_store(self: Arc<Self>) -> StoreResult<Arc<dyn StateStore>>;
 
-    /// The read side of the histories the states hold (issue 379), which
-    /// reads what the state store of the same backend writes.
-    ///
-    /// # Errors
-    /// As `state_store`.
-    fn history_store(self: Arc<Self>) -> StoreResult<Arc<dyn HistoryStore>>;
-
-    /// The read side of the agents' transcripts the states hold (issue
-    /// 380), which reads what the state store of the same backend writes.
-    ///
-    /// # Errors
-    /// As `state_store`.
-    fn transcript_store(self: Arc<Self>) -> StoreResult<Arc<dyn TranscriptStore>>;
-
     /// Makes the backend ready to be used (issue 447): once, at start, after every plugin
     /// registered - so after the kinds of the kernel and of the plugins were opened -, and before
     /// anything reads or writes. A database connects here, applies its migrations and makes what
@@ -349,8 +335,9 @@ pub trait PersistenceBackend: Debug + Send + Sync {
 /// the store of a kind is checked by the policies whoever opens it gives, the same way for every
 /// backend (`CheckedStore`) - the kernel's by its own. It refuses a kind whose name another kind
 /// has already, since the name is what a kind is kept, asked about and announced by (`EntityKind`).
-/// The three state stores are taken from the backend of the states when it is made, together, since
-/// they read what one another writes.
+/// The store of the states is taken from the backend of the states when it is made, and the read
+/// sides of the histories and the transcripts are made over it (`Histories`, `Transcripts`, issue
+/// 657), the same for every backend: a backend that keeps no states refuses them all.
 #[derive(Debug, Clone)]
 pub struct Persistence {
     /// What the entities are kept in.
@@ -368,19 +355,30 @@ impl Persistence {
     /// The stores of the entities in `entities` and of the states in `states`.
     ///
     /// # Errors
-    /// If `states` keeps no states, or its state stores cannot be opened.
+    /// If `states` keeps no states, or its state store cannot be opened.
     pub fn new(
         entities: Arc<dyn PersistenceBackend>,
         states: Arc<dyn PersistenceBackend>,
     ) -> StoreResult<Self> {
-        Ok(Self {
-            state_store: Arc::clone(&states).state_store()?,
-            history_store: Arc::clone(&states).history_store()?,
-            transcript_store: Arc::clone(&states).transcript_store()?,
+        let state_store = Arc::clone(&states).state_store()?;
+        Ok(Self::of(entities, states, state_store))
+    }
+
+    /// The stores over `entities` and `states`, whose store of the states is `state_store`, with
+    /// the read sides over it.
+    fn of(
+        entities: Arc<dyn PersistenceBackend>,
+        states: Arc<dyn PersistenceBackend>,
+        state_store: Arc<dyn StateStore>,
+    ) -> Self {
+        Self {
+            history_store: Arc::new(Histories::over(Arc::clone(&state_store))),
+            transcript_store: Arc::new(Transcripts::over(Arc::clone(&state_store))),
+            state_store,
             entities,
             states,
             kinds: Default::default(),
-        })
+        }
     }
 
     /// The stores of the entities and of the states, both in `backend`.
@@ -392,18 +390,11 @@ impl Persistence {
     }
 
     /// Stores in memory, the entities and the states in one - for tests and throwaway setups.
-    /// Unlike `over`, it cannot fail: the memory store is the state store itself, read by the read
-    /// sides over its core.
+    /// Unlike `over`, it cannot fail: the memory store is the state store itself.
     pub fn in_memory() -> Self {
         let memory = Arc::new(MemoryStore::new());
-        Self {
-            entities: Arc::<MemoryStore>::clone(&memory),
-            states: Arc::<MemoryStore>::clone(&memory),
-            state_store: Arc::<MemoryStore>::clone(&memory),
-            history_store: Arc::new(Histories::over(Arc::<MemoryStore>::clone(&memory))),
-            transcript_store: Arc::new(Transcripts::over(memory)),
-            kinds: Default::default(),
-        }
+        let backend: Arc<dyn PersistenceBackend> = Arc::<MemoryStore>::clone(&memory);
+        Self::of(Arc::clone(&backend), backend, memory)
     }
 
     /// Makes its backends ready to be used (`PersistenceBackend::open`):
@@ -425,14 +416,14 @@ impl Persistence {
         Arc::clone(&self.state_store)
     }
 
-    /// The read side of the histories the states hold (issue 379), kept
-    /// where the states are.
+    /// The read side of the histories the states hold (issue 379), over
+    /// the store of the states.
     pub fn history_store(&self) -> Arc<dyn HistoryStore> {
         Arc::clone(&self.history_store)
     }
 
     /// The read side of the agents' transcripts the states hold (issue
-    /// 380), kept where the states are.
+    /// 380), over the store of the states.
     pub fn transcript_store(&self) -> Arc<dyn TranscriptStore> {
         Arc::clone(&self.transcript_store)
     }

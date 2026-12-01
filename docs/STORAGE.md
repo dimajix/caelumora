@@ -41,22 +41,21 @@ Each kind is kept by a store of its own, `EntityStore<T>` (issue
 [446](../issues/446-stores-check-access-each-and-are-enumerated.md)). A backend - `MemoryStore`, for
 tests, or `JsonFileStore`, of the plugin `caelumora-store-json` - is a `PersistenceBackend`: it
 keeps the documents of every kind, each kind in a `DocumentStorage` of its own, and the states with
-their histories and transcripts, and asks nothing. It offers each of them by a method of its own
-(`documents`, `state_store`, `history_store`, `transcript_store`, issue
-[448](../issues/448-persistence-inherits-the-state-stores.md)) and is none of them, so that a
-backend that keeps only the one part - a database of the entities alone - refuses the other; the
-memory store is the state store itself, the JSON store hands out its `JsonStates`, which keeps them
-where a `StateLayout` puts them, so that another backend over files keeps them in places of its own;
-both hand out the read sides over their core. The history and the transcript store read what the
-state store of the same backend writes, so all three are taken from one backend. A storage keeps
-documents serialized, by id, and is not generic, so that a backend opens the storage of any kind, a
-plugin's too, without knowing its type: the memory store keeps them in a map, the JSON store one
-file per document in the kind's directory, `entities/<kind>/<id>.json`, as `FileDocuments`, which
-keeps them where a `DocumentLayout` puts them and as a `DocumentFormat` writes them, so that another
-backend over files keeps them in places and forms of its own; a write holds the lock of a file,
-`entities/<kind>.lock`, against every process. What every kind's store does - read the document as
-its type, ask the policies, order the steps - is written once, in `caelumora-store` (`CheckedStore`,
-over `access`), for every backend alike.
+their histories and transcripts, and asks nothing. It offers each part by a method of its own
+(`documents`, `state_store`, issue [448](../issues/448-persistence-inherits-the-state-stores.md))
+and is none of them, so that a backend that keeps only the one part - a database of the entities
+alone - refuses the other; the memory store is the state store itself, the JSON store hands out its
+`JsonStates`, which keeps them where a `StateLayout` puts them, so that another backend over files
+keeps them in places of its own. The read sides of the histories and the transcripts are made over
+the store of the states by `Persistence` (`Histories`, `Transcripts`), the same for every backend. A
+storage keeps documents serialized, by id, and is not generic, so that a backend opens the storage
+of any kind, a plugin's too, without knowing its type: the memory store keeps them in a map, the
+JSON store one file per document in the kind's directory, `entities/<kind>/<id>.json`, as
+`FileDocuments`, which keeps them where a `DocumentLayout` puts them and as a `DocumentFormat`
+writes them, so that another backend over files keeps them in places and forms of its own; a write
+holds the lock of a file, `entities/<kind>.lock`, against every process. What every kind's store
+does - read the document as its type, ask the policies, order the steps - is written once, in
+`caelumora-store` (`CheckedStore`, over `access`), for every backend alike.
 
 A backend is made ready once, at start (`PersistenceBackend::open`, issue
 [447](../issues/447-store-seam-not-fit-for-a-database.md)): after every plugin registered, so after
@@ -73,8 +72,8 @@ under `persistence.entity_store`, the one it names under `persistence.state_stor
 of the `Backends` like every other, the kernel's `memory` and `json` or a plugin's
 (`dyn PersistenceBackend`, see [CONFIGURATION.md](CONFIGURATION.md#backends)), the same type or two
 (`Persistence::new`; `Persistence::over` for one backend in both roles). It takes the documents from
-the first, as their kinds are opened, and the three state stores from the second when it is made,
-together - so that a backend that keeps no states fails the start, as the state store. It holds no
+the first, as their kinds are opened, and the store of the states from the second when it is made,
+with the read sides over it - so that a backend that keeps no states fails the start. It holds no
 policies: the store of a kind is checked by the `Policies` - the `AccessPolicy` and the
 `ConfidentialityPolicy` - given where it is opened (`Persistence::entity_store::<T>(&policies)`),
 and the kernel opens its stores by its own, those it was given (`KernelBuilder::new`), so that the

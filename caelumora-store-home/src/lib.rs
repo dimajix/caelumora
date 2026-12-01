@@ -18,9 +18,7 @@ pub use definitions::{
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::{EntityKind, StoreResult, Stored};
 use caelumora_store::documents::{DocumentOf, DocumentStorage};
-use caelumora_store::history::{Histories, HistoryStore};
 use caelumora_store::sessions::{SessionHold, SessionLocks};
-use caelumora_store::transcript::{TranscriptStore, Transcripts};
 use caelumora_store::{PersistenceBackend, StateStore};
 use caelumora_store_json::{
     lock_file, to_backend_error, FileDocuments, JsonFormat, JsonStates, DEFAULT_JOURNAL_FLOOR,
@@ -157,14 +155,6 @@ impl PersistenceBackend for HomeStore {
 
     fn state_store(self: Arc<Self>) -> StoreResult<Arc<dyn StateStore>> {
         Ok(Arc::<JsonStates>::clone(&self.states))
-    }
-
-    fn history_store(self: Arc<Self>) -> StoreResult<Arc<dyn HistoryStore>> {
-        Ok(Arc::new(Histories::over(Arc::<JsonStates>::clone(&self.states))))
-    }
-
-    fn transcript_store(self: Arc<Self>) -> StoreResult<Arc<dyn TranscriptStore>> {
-        Ok(Arc::new(Transcripts::over(Arc::<JsonStates>::clone(&self.states))))
     }
 }
 
@@ -323,10 +313,10 @@ mod tests {
     #[tokio::test]
     async fn keeps_the_states() {
         let dir = tempdir().unwrap();
-        let store = store(dir.path());
-        let states = Arc::clone(&store).state_store().unwrap();
-        let histories = Arc::clone(&store).history_store().unwrap();
-        let transcripts = store.transcript_store().unwrap();
+        let stores = persistence(&store(dir.path()));
+        let states = stores.state_store();
+        let histories = stores.history_store();
+        let transcripts = stores.transcript_store();
         suite::state_store_behaves(states.as_ref()).await;
         suite::work_under_way_is_indexed(states.as_ref()).await;
         suite::states_are_deleted_by_their_holder(states.as_ref()).await;

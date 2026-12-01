@@ -1,6 +1,6 @@
 # 657 — The state store is written per kind of state, and every backend spells out each state's parts
 
-**Status:** done
+**Status:** in progress
 **Type:** refactoring
 **Priority:** medium
 **Area:** Persistence
@@ -184,3 +184,8 @@ in `Backends`, made with the configuration of the entity store.
   `kept_chain` is gone, as is `Part::name`, which only a test used. Done: a new part or kind
   of state changes no backend's code - its `State` declares it -, the read sides of histories and
   transcripts are one each over the core, and `PersistenceBackend` is persistence alone.
+- **2026-12-01** — With the maintainer, three steps more from the last review: 3g, 3h, 3i. Step 3g:
+  `PersistenceBackend` loses `history_store` and `transcript_store`, which every backend answered
+  alike since its own read sides went; `Persistence` makes both over the store of the states. A
+  backend that keeps no states still refuses them all, by refusing `state_store` - what issue 448
+  made each method fallible for.

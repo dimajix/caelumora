@@ -7,9 +7,7 @@
 #![expect(clippy::expect_used, reason = "test code: what fails here fails the test that runs it")]
 
 use crate::documents::{Document, DocumentOf, DocumentStorage};
-use crate::history::HistoryStore;
 use crate::memory::MemoryStore;
-use crate::transcript::TranscriptStore;
 use crate::{EntityStores, Persistence, PersistenceBackend, Presence, StateStore};
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
@@ -65,14 +63,6 @@ impl PersistenceBackend for ContendedStore {
 
     fn state_store(self: Arc<Self>) -> StoreResult<Arc<dyn StateStore>> {
         Arc::clone(&self.inner).state_store()
-    }
-
-    fn history_store(self: Arc<Self>) -> StoreResult<Arc<dyn HistoryStore>> {
-        Arc::clone(&self.inner).history_store()
-    }
-
-    fn transcript_store(self: Arc<Self>) -> StoreResult<Arc<dyn TranscriptStore>> {
-        Arc::clone(&self.inner).transcript_store()
     }
 }
 

@@ -2,9 +2,7 @@
 //! (issue 657), for tests and throwaway setups, gone when the process ends.
 
 use crate::documents::{Document, DocumentOf, DocumentStorage};
-use crate::history::{Histories, HistoryStore};
 use crate::states::{fold_anew, new_nodes};
-use crate::transcript::{TranscriptStore, Transcripts};
 use crate::{FoldedDocument, PersistenceBackend, Presence, StateStore, StateWrite, StoredDocument};
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
@@ -106,14 +104,6 @@ impl PersistenceBackend for MemoryStore {
 
     fn state_store(self: Arc<Self>) -> StoreResult<Arc<dyn StateStore>> {
         Ok(self)
-    }
-
-    fn history_store(self: Arc<Self>) -> StoreResult<Arc<dyn HistoryStore>> {
-        Ok(Arc::new(Histories::over(self)))
-    }
-
-    fn transcript_store(self: Arc<Self>) -> StoreResult<Arc<dyn TranscriptStore>> {
-        Ok(Arc::new(Transcripts::over(self)))
     }
 }
 
@@ -480,7 +470,9 @@ impl ChainReader for MemoryChain<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::history::Histories;
     use crate::suite;
+    use crate::transcript::Transcripts;
     use crate::{EntityStores, Persistence};
     use caelumora_domain::group::GroupId;
     use caelumora_domain::query::Query;

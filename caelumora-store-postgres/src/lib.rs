@@ -30,8 +30,6 @@ use caelumora_domain::group::Group;
 use caelumora_domain::store::{EntityKind, StoreResult, Stored};
 use caelumora_domain::value::secret_ref::SecretRef;
 use caelumora_store::documents::{DocumentOf, DocumentStorage};
-use caelumora_store::history::{Histories, HistoryStore};
-use caelumora_store::transcript::{TranscriptStore, Transcripts};
 use caelumora_store::{PersistenceBackend, StateStore};
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -108,14 +106,6 @@ impl PersistenceBackend for PostgresStore {
 
     fn state_store(self: Arc<Self>) -> StoreResult<Arc<dyn StateStore>> {
         Ok(self)
-    }
-
-    fn history_store(self: Arc<Self>) -> StoreResult<Arc<dyn HistoryStore>> {
-        Ok(Arc::new(Histories::over(self)))
-    }
-
-    fn transcript_store(self: Arc<Self>) -> StoreResult<Arc<dyn TranscriptStore>> {
-        Ok(Arc::new(Transcripts::over(self)))
     }
 
     /// Connects, applies the migrations and makes the tables of the kinds
