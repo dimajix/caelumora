@@ -1415,7 +1415,7 @@ mod tests {
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::user::UserId;
     use caelumora_store::memory::MemoryStore;
-    use caelumora_store::transcript::TranscriptStore;
+    use caelumora_store::transcript::{TranscriptStore, Transcripts};
     use caelumora_store::StateStore;
 
     /// Issue 591: a task lost is due again after a pause that doubles with each try in a row, up
@@ -1492,17 +1492,18 @@ mod tests {
     /// given of the message from `store`, which `state` is put into first,
     /// as the actor stores it before it takes a change in.
     async fn tell_from(
-        store: &MemoryStore,
+        store: &Arc<MemoryStore>,
         state: &mut AgentChannelState,
         change: TranscriptEntry,
     ) {
         let agent = AgentId::default();
         let channel = ChannelId::default();
-        let states: &dyn StateStore = store;
+        let states: &dyn StateStore = &**store;
         states.put((agent, channel), state).await.expect("put");
         state.keep_window();
+        let transcripts = Transcripts::over(Arc::<MemoryStore>::clone(store));
         let was = match change.changed() {
-            Some(id) => store.message(agent, channel, id).await.expect("read"),
+            Some(id) => transcripts.message(agent, channel, id).await.expect("read"),
             None => None,
         };
         give_notice(state, ThreadId::default(), change, was);
@@ -1525,7 +1526,7 @@ mod tests {
                 .map(|m| (m.notice_of, m.content.unwrap_or_default()))
                 .collect::<Vec<_>>()
         };
-        let store = MemoryStore::new();
+        let store = Arc::new(MemoryStore::new());
         let mut state = AgentChannelState::default();
         state.transcript.extend(ThreadId::default(), vec![first.clone(), second.clone()]);
         state.transcript.start_anew(ThreadId::default());
@@ -1584,7 +1585,7 @@ mod tests {
         revoked.transcript.push(ThreadId::default(), first.clone());
         revoked.record_change(TranscriptEntry::Revoked { message: first.id, at });
         revoked.transcript.start_anew(ThreadId::default());
-        tell_from(&MemoryStore::new(), &mut revoked, modified("again")).await;
+        tell_from(&Arc::new(MemoryStore::new()), &mut revoked, modified("again")).await;
         assert!(
             revoked.transcript.messages(ThreadId::default()).is_empty(),
             "taken back where it was given"

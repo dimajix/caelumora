@@ -4,7 +4,7 @@
 use super::{ChannelId, Delegation, Opening, ThreadId, ThreadState};
 use crate::actor::ActorId;
 use crate::chain::{HeldFrom, Position};
-use crate::history::{History, HistoryEntry, WINDOW};
+use crate::history::{History, HistoryEntry, HistoryFold, WINDOW};
 use crate::store::state::{Part, State, StateKind};
 use crate::store::Journaled;
 use serde::{Deserialize, Serialize};
@@ -221,7 +221,7 @@ impl State for ChannelState {
 
     fn parts(&mut self) -> Vec<Part<'_>> {
         let from = self.history_from;
-        vec![Part::chain(Self::HISTORY, HeldFrom::new(&mut self.history, from))]
+        vec![Part::chain(Self::HISTORY, HeldFrom::new(&mut self.history, from, &HistoryFold))]
     }
 }
 

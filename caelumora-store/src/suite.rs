@@ -49,6 +49,7 @@ use caelumora_domain::scope::{Scope, Scoped};
 use caelumora_domain::security::{AclEntry, Grant, Secured, SecurityAttributes, Subject};
 use caelumora_domain::session::testing::bare_session;
 use caelumora_domain::session::{Session, SessionId};
+use caelumora_domain::store::state::State;
 use caelumora_domain::store::{
     EntityKind, Journaled, NoEntity, Revision, StoreError, StoreRecord, StoreResult, Stored,
 };
@@ -1239,7 +1240,7 @@ pub async fn work_under_way_is_indexed(store: &dyn StateStore) {
     let waiting_channel = ChannelId::new();
     let listed = async || {
         store
-            .under_way::<AgentChannelState>()
+            .under_way(AgentChannelState::KIND)
             .await
             .expect("listed")
             .into_iter()
@@ -1328,6 +1329,52 @@ async fn all_pages(
         }
     }
     pages.into_iter().rev().flatten().collect()
+}
+
+/// A put sent again - by a holder that did not learn its first one had succeeded - changes
+/// nothing (issue 657): its history's nodes, the items and the attendance folded of them - a
+/// change folded in once, a join taken in once -, and its values kept by digest are taken in once.
+pub async fn a_put_sent_again_changes_nothing(
+    states: &dyn StateStore,
+    histories: &dyn HistoryStore,
+    transcripts: &dyn TranscriptStore,
+) {
+    use caelumora_domain::history::testing::joined;
+    use caelumora_domain::message::testing::{id, make_message};
+    let channel = ChannelId::new();
+    let context = context_in(channel);
+    let alice = ActorId::User(UserId::new());
+    let mut state = ChannelState::new(channel);
+    state.history.push(&context, make_message(id(1)));
+    states.put(channel, &mut state).await.expect("put");
+    state.history.enter(Recorded::new(joined(alice), alice, Audience::Everybody, &context));
+    let corrected = Message { content: Some("corrected".to_string()), ..make_message(id(1)) };
+    assert!(state.history.modify(&context, corrected));
+    state.history.push(&context, make_message(id(2)));
+    let mut sent_again = state.clone();
+    states.put(channel, &mut state).await.expect("put");
+    states.put(channel, &mut sent_again).await.expect("sent again");
+    let page = histories.page(channel, &Reader::Channel, Position::START, None, 10, None).await;
+    let items: Vec<_> = page.unwrap().items.iter().map(|item| item.seq.get()).collect();
+    assert_eq!(items, [0, 1, 3], "every item once: the message, the join, the next message");
+    let entries = histories.entries(channel, &Reader::Channel, Position::START..Position::MAX);
+    assert_eq!(entries.await.unwrap().len(), 4, "every node once");
+    let said = histories.said(channel, &Reader::Channel, id(1)).await.unwrap();
+    let content = said.and_then(|(_, item)| item.entry.said().and_then(|m| m.content.clone()));
+    assert_eq!(content.as_deref(), Some("corrected"), "the change folded in");
+    let attended = histories.attendance(channel, alice).await.unwrap();
+    assert_eq!(attended.len(), 1, "the join taken in once: {attended:?}");
+    let stored = states.get::<ChannelState>(channel).await.unwrap().expect("stored");
+    assert_eq!(stored.history.digest(), state.history.digest(), "the history as it was put");
+
+    let agent = AgentId::new();
+    let mut given = AgentChannelState::default();
+    let text = given.keep_prompt(MessageRole::System, "told".to_string(), PromptAt::Start, None);
+    let mut given_again = given.clone();
+    states.put((agent, channel), &mut given).await.expect("put");
+    states.put((agent, channel), &mut given_again).await.expect("sent again");
+    let read = transcripts.kept(agent, channel, AgentChannelState::PROMPTS, &[text.text]).await;
+    assert_eq!(read.unwrap().into_values().collect::<Vec<_>>(), ["told"], "kept once");
 }
 
 /// The histories a store keeps with the states (issue 379): written by the

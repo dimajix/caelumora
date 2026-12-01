@@ -6,7 +6,7 @@
 //! what happened (issue 197).
 
 use crate::actor::ActorId;
-use crate::chain::{Node, Position};
+use crate::chain::{path_to, Node, Position};
 use crate::channel::{ThreadId, ThreadOrigin};
 use crate::confidentiality::Classification;
 use crate::context::KnowledgeSource;
@@ -861,14 +861,14 @@ impl ChainPart for Transcript {
     async fn load(&mut self, stored: &dyn ChainReader) -> StoreResult<()> {
         let heads: BTreeMap<ThreadId, Position> = match stored.head().await? {
             Value::Null => BTreeMap::new(),
-            heads => read_as(stored, heads)?,
+            heads => read_as(heads)?,
         };
         let mut branches = BTreeMap::new();
         for (thread, at) in heads {
-            branches.insert(thread, nodes_as(stored, stored.path_to(at).await?)?);
+            branches.insert(thread, nodes_as(path_to(stored, at).await?)?);
         }
         *self = Transcript::loaded(stored.end().await?, branches)
-            .map_err(|e| StoreError::Backend(format!("{} cannot be read: {e}", stored.name())))?;
+            .map_err(|e| StoreError::Backend(format!("cannot be read: {e}")))?;
         Ok(())
     }
 }

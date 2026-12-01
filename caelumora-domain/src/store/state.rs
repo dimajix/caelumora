@@ -1,13 +1,14 @@
 //! What a state is to the `StateStore` (issue 657): its kind and where it lies (`StateKind`,
 //! `StateKey`), its document, journaled (`Journaled`), and the parts it keeps apart from it
-//! (`Part`) - chains and values kept by digest -, each written by what it added since it was
-//! stored and loaded as far as its holder holds it. The declaration is what a store is to write and
-//! load every state by, so that a new kind of state or a new part of one changes no store.
+//! (`Part`) - chains, with what each folds as it is written (`Fold`), and values kept by digest -,
+//! each written by what it added since it was stored and loaded as far as its holder holds it,
+//! through what a store keeps of it (`ChainReader`). The declaration is what a store writes and
+//! loads every state by, so that a new kind of state or a new part of one changes no store.
 
 use super::{Journaled, StoreError, StoreResult};
 use crate::actor::ActorId;
 use crate::agent::AgentId;
-use crate::chain::{Node, Position};
+use crate::chain::{Node, Order, Position};
 use crate::channel::ChannelId;
 use crate::digest::Digest;
 use crate::kept::{Kept, KeptKind};
@@ -20,6 +21,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::fmt::Display;
+use std::ops::Range;
 
 /// A kind of state the `StateStore` keeps, as `EntityKind` is of entities: the name its states are
 /// kept under, unique among the kinds of state.
@@ -73,6 +75,17 @@ impl StateKey {
     /// Whom of its channel the state is, `None` for the channel's own.
     pub fn holder(&self) -> Option<ActorId> {
         self.holder
+    }
+}
+
+/// Written as the channel it is of, and its holder: `channel <id>`, `<holder> in channel <id>`, as
+/// errors give it.
+impl Display for StateKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.holder {
+            Some(holder) => write!(f, "{holder} in channel {}", self.channel),
+            None => write!(f, "channel {}", self.channel),
+        }
     }
 }
 
@@ -168,6 +181,12 @@ pub trait ChainPart: Send {
     /// Forgets what it added: it is stored.
     fn mark_stored(&mut self);
 
+    /// What is folded of it as it is written, if anything (`Fold`); nothing by default: a chain
+    /// without is folded as it is read.
+    fn fold(&self) -> Option<&dyn Fold> {
+        None
+    }
+
     /// Loads it from what a store keeps of it, `stored`, as far as its holder holds it.
     ///
     /// # Errors
@@ -186,18 +205,73 @@ impl<T: ChainPart + ?Sized> ChainPart for &mut T {
         (**self).mark_stored();
     }
 
+    fn fold(&self) -> Option<&dyn Fold> {
+        (**self).fold()
+    }
+
     async fn load(&mut self, stored: &dyn ChainReader) -> StoreResult<()> {
         (**self).load(stored).await
     }
+}
+
+/// What a chain folds of its nodes as they are written (issue 657): items as they stand, each at
+/// the position of the node that added it and about a message, and one document of the whole chain:
+/// a history's items and its attendance (issues 379, 417). A chain folded as it is written is read
+/// by how things stand now - a page of a history is filtered by it -; one without is folded as it
+/// is read (a transcript, `known`). How a node is folded in is the entry's rule; the `Fold` says
+/// what is kept of it.
+pub trait Fold: Send + Sync {
+    /// The messages whose items the nodes `added` change; `None` if they change every item.
+    ///
+    /// # Errors
+    /// If a node is not of the chain's kind.
+    fn changes(&self, added: &[Node<Value>]) -> Result<Option<Vec<MessageId>>, String>;
+
+    /// Folds the nodes `added`, each new, into `items` - those they change, as stored - and into
+    /// `document`, the chain's as stored, if any: the items as they stand after them, and the
+    /// document.
+    ///
+    /// # Errors
+    /// If a node, an item or the document is not of the chain's kind.
+    fn take(
+        &self,
+        items: Vec<(Position, Value)>,
+        document: Option<Value>,
+        added: &[Node<Value>],
+    ) -> Result<Folded, String>;
+
+    /// Everything folded anew from `nodes`, every node of the chain, in the order of their
+    /// positions.
+    ///
+    /// # Errors
+    /// If a node is not of the chain's kind.
+    fn of(&self, nodes: &[Node<Value>]) -> Result<Folded, String>;
+}
+
+/// What a `Fold` makes of the nodes it takes, as a store keeps it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Folded {
+    /// The items changed or added.
+    pub items: Vec<FoldedItem>,
+    /// The document of the whole chain, as it is written.
+    pub document: Value,
+}
+
+/// An item a chain folds as it is written, as a store keeps it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FoldedItem {
+    /// The position of the node that added it.
+    pub at: Position,
+    /// The message it is about, which it is found by.
+    pub about: Option<MessageId>,
+    /// The item as it stands, as it is written.
+    pub item: Value,
 }
 
 /// What a store keeps of one chain of one state, as `ChainPart::load` reads it: its nodes by
 /// position, each as it was written, and its head.
 #[async_trait]
 pub trait ChainReader: Send + Sync {
-    /// How the chain is named where something about it fails.
-    fn name(&self) -> &str;
-
     /// Its head as it was written; `Value::Null` if nothing is kept.
     ///
     /// # Errors
@@ -211,18 +285,24 @@ pub trait ChainReader: Send + Sync {
     /// If what is kept cannot be read.
     async fn end(&self) -> StoreResult<Position>;
 
-    /// Its nodes from the position `seq` on up to its end, in the order of their positions.
+    /// Its nodes at the positions `range` holds, up to its end, in the order `order`, at most
+    /// `limit`.
     ///
     /// # Errors
     /// If what is kept cannot be read.
-    async fn from(&self, seq: Position) -> StoreResult<Vec<Node<Value>>>;
+    async fn nodes(
+        &self,
+        range: Range<Position>,
+        order: Order,
+        limit: Option<usize>,
+    ) -> StoreResult<Vec<Node<Value>>>;
 
-    /// The path from a root up to the node at the position `seq`.
+    /// Its nodes about one of the messages `messages` - holding or changing it -, in the order of
+    /// their positions.
     ///
     /// # Errors
-    /// `Backend` if no node is kept at `seq`, or the path does not lead back to a root; or if what
-    /// is kept cannot be read.
-    async fn path_to(&self, seq: Position) -> StoreResult<Vec<Node<Value>>>;
+    /// If what is kept cannot be read.
+    async fn about(&self, messages: &[MessageId]) -> StoreResult<Vec<Node<Value>>>;
 }
 
 /// Values kept once by digest beside a state, as a store writes and loads them.
@@ -248,27 +328,15 @@ pub(crate) fn written<E: Serialize>(entry: &E) -> Result<Value, String> {
     serde_json::to_value(entry).map_err(|e| e.to_string())
 }
 
-/// What `stored` names, as `T`; `Backend` naming the chain of `reader` if it is none.
-pub(crate) fn read_as<T: DeserializeOwned>(
-    reader: &dyn ChainReader,
-    stored: Value,
-) -> StoreResult<T> {
-    serde_json::from_value(stored)
-        .map_err(|e| StoreError::Backend(format!("{} cannot be read: {e}", reader.name())))
+/// What `stored` names, as `T`; `Backend` if it is none.
+pub(crate) fn read_as<T: DeserializeOwned>(stored: Value) -> StoreResult<T> {
+    serde_json::from_value(stored).map_err(|e| StoreError::Backend(format!("cannot be read: {e}")))
 }
 
-/// The nodes `stored`, each with its entry as `E`; `Backend` naming the chain of `reader` if one is
-/// none.
-pub(crate) fn nodes_as<E: DeserializeOwned>(
-    reader: &dyn ChainReader,
-    stored: Vec<Node<Value>>,
-) -> StoreResult<Vec<Node<E>>> {
-    stored
-        .into_iter()
-        .map(|Node { seq, digest, parent, entry }| {
-            Ok(Node { seq, digest, parent, entry: read_as(reader, entry)? })
-        })
-        .collect()
+/// The nodes `stored`, each with its entry as `E`; `Backend` if one is none.
+pub(crate) fn nodes_as<E: DeserializeOwned>(stored: Vec<Node<Value>>) -> StoreResult<Vec<Node<E>>> {
+    let read = stored.into_iter().map(|node| node.read().map_err(StoreError::Backend));
+    read.collect()
 }
 
 #[cfg(test)]
@@ -277,6 +345,7 @@ mod tests {
     use crate::actor::testing::context_in;
     use crate::actor::EventContext;
     use crate::agent::AgentChannelState;
+    use crate::chain::{path, path_to};
     use crate::channel::{ChannelState, ThreadId};
     use crate::confidentiality::Classification;
     use crate::context::PromptAt;
@@ -288,9 +357,11 @@ mod tests {
     use crate::user::UserChannelState;
     use crate::work::Work;
 
-    /// One chain of one state as a store keeps it: every node written, by position, and its head.
+    /// One chain of one state as a store keeps it: every node written, by position, with the
+    /// message it is about, and its head.
     struct KeptNodes {
         nodes: Vec<Node<Value>>,
+        about: Vec<Option<MessageId>>,
         head: Value,
     }
 
@@ -298,18 +369,14 @@ mod tests {
         /// What `part` added, kept as a store keeps it; the message each node is about, in order.
         fn of(part: &dyn ChainPart) -> (Self, Vec<Option<MessageId>>) {
             let added = part.added().unwrap().expect("something added");
-            let about = added.nodes.iter().map(|(_, about)| *about).collect();
+            let about: Vec<_> = added.nodes.iter().map(|(_, about)| *about).collect();
             let nodes = added.nodes.into_iter().map(|(node, _)| node).collect();
-            (Self { nodes, head: added.head }, about)
+            (Self { nodes, about: about.clone(), head: added.head }, about)
         }
     }
 
     #[async_trait]
     impl ChainReader for KeptNodes {
-        fn name(&self) -> &str {
-            "the chain of the test"
-        }
-
         async fn head(&self) -> StoreResult<Value> {
             Ok(self.head.clone())
         }
@@ -318,25 +385,60 @@ mod tests {
             Ok(Position::START.after(self.nodes.len() as u64))
         }
 
-        async fn from(&self, seq: Position) -> StoreResult<Vec<Node<Value>>> {
-            Ok(self.nodes.iter().filter(|node| node.seq >= seq).cloned().collect())
+        async fn nodes(
+            &self,
+            range: Range<Position>,
+            order: Order,
+            limit: Option<usize>,
+        ) -> StoreResult<Vec<Node<Value>>> {
+            let mut nodes: Vec<_> =
+                self.nodes.iter().filter(|node| range.contains(&node.seq)).cloned().collect();
+            if order == Order::NewestFirst {
+                nodes.reverse();
+            }
+            nodes.truncate(limit.unwrap_or(usize::MAX));
+            Ok(nodes)
         }
 
-        async fn path_to(&self, seq: Position) -> StoreResult<Vec<Node<Value>>> {
-            if !self.nodes.iter().any(|node| node.seq == seq) {
-                return Err(StoreError::Backend(format!("no node at {seq}")));
-            }
-            let mut path: Vec<Node<Value>> = Vec::new();
-            for node in self.nodes.iter().rev().filter(|node| node.seq <= seq) {
-                let wanted =
-                    path.last().map_or(node.seq == seq, |last| last.parent == Some(node.digest));
-                if wanted {
-                    path.push(node.clone());
-                }
-            }
-            path.reverse();
-            Ok(path)
+        async fn about(&self, messages: &[MessageId]) -> StoreResult<Vec<Node<Value>>> {
+            let about = self.nodes.iter().zip(&self.about);
+            let found = about.filter(|(_, about)| about.is_some_and(|id| messages.contains(&id)));
+            Ok(found.map(|(node, _)| node.clone()).collect())
         }
+    }
+
+    /// A path is followed back from the newest node with its digest, or from the node at a
+    /// position, through the newest node before it with the digest it follows.
+    #[tokio::test]
+    async fn a_path_is_followed_back_from_the_newest_node_with_its_digest() {
+        let node = |seq: u64, label: &str, parent: Option<&str>| -> Node<Value> {
+            let parent = parent.map(digest::prompt);
+            Node {
+                seq: Position::new(seq),
+                digest: digest::prompt(label),
+                parent,
+                entry: label.into(),
+            }
+        };
+        // a - b, then anew: a again, and c after it.
+        let nodes = vec![node(0, "a", None), node(1, "b", Some("a")), node(2, "a", None)];
+        let nodes = [nodes, vec![node(3, "c", Some("a"))]].concat();
+        let kept = KeptNodes { about: vec![None; nodes.len()], nodes, head: Value::Null };
+        let seqs = |path: Vec<Node<Value>>| path.iter().map(|n| n.seq.get()).collect::<Vec<_>>();
+        let found = path(&kept, digest::prompt("c")).await.unwrap().map(seqs);
+        assert_eq!(found, Some(vec![2, 3]), "through the newest a before it");
+        let found = path(&kept, digest::prompt("b")).await.unwrap().map(seqs);
+        assert_eq!(found, Some(vec![0, 1]), "through the a before it");
+        assert_eq!(path(&kept, digest::prompt("x")).await.unwrap(), None);
+        assert_eq!(seqs(path_to(&kept, Position::new(1)).await.unwrap()), [0, 1], "by position");
+        assert!(path_to(&kept, Position::new(9)).await.is_err(), "no node there");
+
+        let broken = KeptNodes {
+            nodes: vec![node(0, "b", Some("a"))],
+            about: vec![None],
+            head: Value::Null,
+        };
+        assert!(path(&broken, digest::prompt("b")).await.is_err(), "what it follows is not there");
     }
 
     /// The names of the parts of `state`, in the order they are written.
@@ -399,7 +501,7 @@ mod tests {
             ChannelState { history_from: Position::new(5), ..ChannelState::new(channel) };
         let mut parts = never.parts();
         let Part::Chain { chain, .. } = &mut parts[0] else { panic!("a chain") };
-        let none = KeptNodes { nodes: Vec::new(), head: Value::Null };
+        let none = KeptNodes { nodes: Vec::new(), about: Vec::new(), head: Value::Null };
         chain.load(&none).await.expect("nothing kept: empty");
         drop(parts);
         assert_eq!(never.history.entries().count(), 0);
@@ -432,7 +534,7 @@ mod tests {
         assert_eq!(branch(&loaded), branch(&transcript), "the branch its head ends");
         assert!(ChainPart::added(&loaded).unwrap().is_none(), "nothing to store");
         let mut never = Transcript::default();
-        let none = KeptNodes { nodes: Vec::new(), head: Value::Null };
+        let none = KeptNodes { nodes: Vec::new(), about: Vec::new(), head: Value::Null };
         never.load(&none).await.expect("nothing kept: empty");
         assert_eq!(never.threads().count(), 0);
     }

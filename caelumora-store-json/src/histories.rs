@@ -17,14 +17,13 @@ use caelumora_domain::actor::ActorId;
 use caelumora_domain::chain::{Node, Position};
 use caelumora_domain::channel::{ChannelId, ThreadId};
 use caelumora_domain::history::{
-    Attended, History, HistoryEntry, HistoryField, HistoryPage, HistoryPageItem, Reader, Recorded,
+    Attendance, Attended, History, HistoryEntry, HistoryField, HistoryPage, HistoryPageItem,
+    Reader, Recorded, StandingItems,
 };
 use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::query::Filter;
 use caelumora_domain::store::{StoreError, StoreResult};
-use caelumora_store::history::{
-    answer_of, page_of, seen, seen_nodes, Attendance, HistoryStore, StandingItems,
-};
+use caelumora_store::history::{answer_of, page_of, seen, seen_nodes, HistoryStore};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;

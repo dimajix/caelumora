@@ -34,6 +34,7 @@ use caelumora_domain::removal::Removal;
 use caelumora_domain::scope::{Scope, ScopeField};
 use caelumora_domain::security::{Grant, Subject};
 use caelumora_domain::session::{Session, SessionId};
+use caelumora_domain::store::state::State;
 use caelumora_domain::store::{StoreError, StoreResultExt, Stored};
 use caelumora_domain::template::{
     ScopeTemplate, SessionTemplate, SessionTemplateId, WorkspaceTemplate,
@@ -1252,7 +1253,7 @@ pub async fn resume_interrupted(kernel: &Kernel) -> usize {
 /// the state store's index of the work under way lists them (`StateStore::under_way`), read in the
 /// kernel's name; a channel that is gone is passed over.
 async fn interrupted(kernel: &Kernel) -> Vec<SessionId> {
-    let channels = match kernel.state_store().under_way::<AgentChannelState>().await {
+    let channels = match kernel.state_store().under_way(AgentChannelState::KIND).await {
         Ok(channels) => channels,
         Err(error) => {
             warn!("The work under way at the last end cannot be read, nothing is started again: {error}");

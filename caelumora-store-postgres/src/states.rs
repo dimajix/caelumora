@@ -9,9 +9,10 @@ use crate::chains::failed;
 use crate::connection::sql;
 use crate::{histories, transcripts, PostgresStore};
 use async_trait::async_trait;
+use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{AgentChannelState, AgentId};
 use caelumora_domain::channel::{ChannelId, ChannelState};
-use caelumora_domain::store::state::State;
+use caelumora_domain::store::state::{State, StateKind};
 use caelumora_domain::store::{Journaled, StoreError, StoreResult};
 use caelumora_domain::user::{UserChannelState, UserId};
 use caelumora_store::transcript::load_named_by_turns;
@@ -167,7 +168,12 @@ impl StateStore for PostgresStore {
     }
 
     /// Read from the partial index of `has_work_under_way`.
-    async fn channels_with_work_under_way(&self) -> StoreResult<Vec<ChannelId>> {
+    /// Of the agents' states alone, the only ones with work under way, until the store keeps the
+    /// states by their declaration.
+    async fn under_way(&self, kind: StateKind) -> StoreResult<Vec<ChannelId>> {
+        if kind != AgentChannelState::KIND {
+            return Ok(Vec::new());
+        }
         let pool = self.connection.pool().await?;
         let name = "the index of the work under way";
         let channels: Vec<String> = sqlx::query_scalar(
@@ -266,13 +272,18 @@ impl StateStore for PostgresStore {
 
     /// Its own, of the agents and users in it, the transcripts and what was
     /// given there, and its history.
-    async fn delete_channel_state(&self, channel_id: ChannelId) -> StoreResult<()> {
+    async fn delete_channel(&self, channel_id: ChannelId) -> StoreResult<()> {
         let tables = [OF_CHANNELS, transcripts::TABLES, histories::TABLES].concat();
         delete(self, &tables, "channel_id", channel_id.to_string(), &of_channel(channel_id)).await
     }
 
     /// In every channel, its transcripts and what was given to it.
-    async fn delete_agent_channel_states(&self, agent_id: AgentId) -> StoreResult<()> {
+    async fn delete_held_by(&self, holder: ActorId) -> StoreResult<()> {
+        let ActorId::Agent(agent_id) = holder else {
+            return Err(StoreError::Backend(format!(
+                "the states of {holder} cannot be deleted yet"
+            )));
+        };
         let tables = [OF_AGENTS, transcripts::TABLES].concat();
         delete(self, &tables, "agent_id", agent_id.to_string(), &of_agent(agent_id)).await
     }

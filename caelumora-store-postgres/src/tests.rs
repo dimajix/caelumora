@@ -20,7 +20,7 @@ use caelumora_domain::config::{AppConfig, BackendConfig};
 use caelumora_domain::context::PromptAt;
 use caelumora_domain::digest;
 use caelumora_domain::group::Group;
-use caelumora_domain::history::{Audience, HistoryEntry, Reader, Recorded};
+use caelumora_domain::history::{Attendance, Audience, HistoryEntry, Reader, Recorded};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::query::{FieldPath, FieldValue, Filter};
@@ -41,7 +41,6 @@ use caelumora_kernel::secret::env::EnvSecretBackend;
 use caelumora_security::secret::SecretManager;
 use caelumora_security::{Admission, AllowAllPolicy, OwnershipPolicy, Policies, SecurityContext};
 use caelumora_store::documents::Document;
-use caelumora_store::history::Attendance;
 use caelumora_store::memory::MemoryStore;
 use caelumora_store::{suite, EntityStores, Persistence, Presence, StateStore};
 use chrono::Utc;
@@ -304,6 +303,7 @@ async fn keeps_the_histories() {
     let Some(database) = Database::new() else { return };
     let store = database.backend();
     suite::history_store_behaves(store.as_ref(), store.as_ref()).await;
+    suite::a_put_sent_again_changes_nothing(store.as_ref(), store.as_ref(), store.as_ref()).await;
     database.drop().await;
 }
 

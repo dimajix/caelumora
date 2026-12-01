@@ -5,11 +5,11 @@
 //! that no node is there past what its head was written with.
 
 use crate::connection::sql;
-use caelumora_domain::chain::{Chain, Node, Position, StoredChain};
+use caelumora_domain::chain::{follow_back, followed, Chain, Node, Position, StoredChain};
 use caelumora_domain::digest::Digest;
 use caelumora_domain::message::MessageId;
 use caelumora_domain::store::{StoreError, StoreResult};
-use caelumora_store::kept_chain::{follow_back, followed, new_nodes};
+use caelumora_store::kept_chain::new_nodes;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;

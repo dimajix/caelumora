@@ -5,22 +5,25 @@
 //! written by the same put, and held by the actor only while its turns under way name them, and of
 //! the frames the contexts of its messages had (issue 426), held only until they are stored.
 
+use crate::StateStore;
 use async_trait::async_trait;
 use caelumora_domain::agent::{AgentChannelState, AgentId};
-use caelumora_domain::chain::Node;
+use caelumora_domain::chain::{self, Node};
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::context::ContextRef;
 use caelumora_domain::digest::Digest;
 use caelumora_domain::kept::{Kept, KeptKind};
 use caelumora_domain::message::{Message, MessageId};
+use caelumora_domain::store::state::{ChainReader, State};
 use caelumora_domain::store::{StoreError, StoreResult};
 use caelumora_domain::tool::ToolSet;
-use caelumora_domain::transcript::TranscriptEntry;
+use caelumora_domain::transcript::{known, TranscriptEntry};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 use std::fmt::Debug;
+use std::sync::Arc;
 
 /// The read side of the transcripts a store keeps (issue 380), each of an
 /// agent in a channel, with the prompt texts, the tool sets and the frames
@@ -186,4 +189,97 @@ pub fn kept_to_write<V: Serialize + Clone>(
 /// How a transcript is named where something about it fails.
 pub fn transcript_of(agent: AgentId, channel: ChannelId) -> String {
     format!("the transcript of agent {agent} in channel {channel}")
+}
+
+/// The read side of the transcripts over the core of a `StateStore` (issue 657), the same for every
+/// backend that keeps the states by it: the chain of an agent's state in a channel
+/// (`AgentChannelState::TRANSCRIPT`), folded as it is read (`known`), and the values kept by digest
+/// beside it.
+#[derive(Debug)]
+pub struct Transcripts {
+    states: Arc<dyn StateStore>,
+}
+
+impl Transcripts {
+    /// The transcripts `states` keeps.
+    pub fn over(states: Arc<dyn StateStore>) -> Self {
+        Self { states }
+    }
+
+    /// What is kept of the transcript of `agent` in `channel`.
+    fn chain(&self, agent: AgentId, channel: ChannelId) -> StoreResult<Box<dyn ChainReader + '_>> {
+        let key = (agent, channel).into();
+        self.states.chain(AgentChannelState::KIND, key, AgentChannelState::TRANSCRIPT)
+    }
+
+    /// The nodes of the transcript of `agent` in `channel` about one of `ids`, in the order they
+    /// were added.
+    async fn about(
+        &self,
+        agent: AgentId,
+        channel: ChannelId,
+        ids: &[MessageId],
+    ) -> StoreResult<Vec<Node<TranscriptEntry>>> {
+        let nodes = self.chain(agent, channel)?.about(ids).await?;
+        typed(agent, channel, nodes)
+    }
+}
+
+/// `nodes`, kept of the transcript of `agent` in `channel`, each with its entry read.
+fn typed(
+    agent: AgentId,
+    channel: ChannelId,
+    nodes: Vec<Node<Value>>,
+) -> StoreResult<Vec<Node<TranscriptEntry>>> {
+    let typed = nodes.into_iter().map(|node| node.read().map_err(|e| unread(agent, channel, &e)));
+    typed.collect()
+}
+
+/// That what is kept of the transcript of `agent` in `channel` cannot be read, as `why` tells.
+fn unread(agent: AgentId, channel: ChannelId, why: &str) -> StoreError {
+    StoreError::Backend(format!("{} cannot be read: {why}", transcript_of(agent, channel)))
+}
+
+#[async_trait]
+impl TranscriptStore for Transcripts {
+    async fn path(
+        &self,
+        agent: AgentId,
+        channel: ChannelId,
+        digest: Digest,
+    ) -> StoreResult<Option<Vec<Node<TranscriptEntry>>>> {
+        let path = chain::path(&*self.chain(agent, channel)?, digest).await;
+        let path = path.map_err(|e| unread(agent, channel, &e.to_string()))?;
+        path.map(|path| typed(agent, channel, path)).transpose()
+    }
+
+    /// The nodes about it, from the one that holds it on.
+    async fn message(
+        &self,
+        agent: AgentId,
+        channel: ChannelId,
+        id: MessageId,
+    ) -> StoreResult<Option<Message>> {
+        Ok(known(self.about(agent, channel, &[id]).await?.iter(), id))
+    }
+
+    async fn in_transcript(
+        &self,
+        agent: AgentId,
+        channel: ChannelId,
+        ids: &[MessageId],
+    ) -> StoreResult<HashSet<MessageId>> {
+        let nodes = self.about(agent, channel, ids).await?;
+        Ok(nodes.iter().filter_map(|node| node.entry.message().map(|message| message.id)).collect())
+    }
+
+    async fn kept_values(
+        &self,
+        agent: AgentId,
+        channel: ChannelId,
+        kind: &'static str,
+        digests: &[Digest],
+    ) -> StoreResult<BTreeMap<Digest, Value>> {
+        self.states.kept(AgentChannelState::KIND, (agent, channel).into(), kind, digests).await
+    }
 }

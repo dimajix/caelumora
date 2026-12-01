@@ -20,14 +20,13 @@ use caelumora_domain::actor::ActorId;
 use caelumora_domain::chain::{Node, Position};
 use caelumora_domain::channel::{ChannelId, ThreadId};
 use caelumora_domain::history::{
-    Attended, History, HistoryEntry, HistoryField, HistoryPage, KeptItem, Reader, Recorded,
+    Attendance, Attended, History, HistoryEntry, HistoryField, HistoryPage, KeptItem, Reader,
+    Recorded, StandingItems,
 };
 use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::query::Filter;
 use caelumora_domain::store::{StoreError, StoreResult};
-use caelumora_store::history::{
-    answer_of, page_of, seen, seen_nodes, Attendance, HistoryStore, StandingItems,
-};
+use caelumora_store::history::{answer_of, page_of, seen, seen_nodes, HistoryStore};
 use serde_json::Value;
 use sqlx::postgres::PgConnection;
 use sqlx::types::Json;

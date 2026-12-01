@@ -13,6 +13,7 @@ pub mod kept_chain;
 pub mod memberships;
 pub mod memory;
 pub mod sessions;
+mod states;
 #[cfg(any(test, feature = "test-support"))]
 pub mod suite;
 #[cfg(any(test, feature = "test-support"))]
@@ -20,20 +21,25 @@ pub mod testing;
 pub mod transcript;
 
 use crate::documents::{CheckedStore, Document, DocumentOf, DocumentStorage};
-use crate::history::HistoryStore;
+use crate::history::{Histories, HistoryStore};
 use crate::memory::MemoryStore;
-use crate::transcript::TranscriptStore;
+use crate::transcript::{TranscriptStore, Transcripts};
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{Agent, AgentChannelState, AgentId, Personality};
+use caelumora_domain::chain::Position;
 use caelumora_domain::channel::{Channel, ChannelId, ChannelState};
 use caelumora_domain::component::ComponentBundle;
+use caelumora_domain::digest::Digest;
 use caelumora_domain::group::Group;
+use caelumora_domain::message::MessageId;
 use caelumora_domain::project::Project;
-use caelumora_domain::query::{Page, Query};
+use caelumora_domain::query::{FieldPath, Filter, Page, Query};
 use caelumora_domain::removal::{Removal, RemovalId};
 use caelumora_domain::session::Session;
-use caelumora_domain::store::state::State;
+use caelumora_domain::store::state::{
+    AddedNodes, ChainReader, Fold, Folded, State, StateKey, StateKind,
+};
 use caelumora_domain::store::{EntityKind, StoreError, StoreResult, StoreResultExt, Stored};
 use caelumora_domain::template::SessionTemplate;
 use caelumora_domain::type_map::TypeKey;
@@ -41,9 +47,11 @@ use caelumora_domain::user::{User, UserChannelState, UserId, UserProfile};
 use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::workspace::Workspace;
 use caelumora_security::{Policies, SecurityContext, Verb};
-use std::collections::HashMap;
+use serde_json::Value;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Debug;
 use std::future::Future;
+use std::ops::Range;
 use std::ptr;
 use std::sync::Arc;
 use std::sync::{Mutex, PoisonError};
@@ -385,15 +393,16 @@ impl Persistence {
     }
 
     /// Stores in memory, the entities and the states in one - for tests and throwaway setups.
-    /// Unlike `over`, it cannot fail: the memory store is the three state stores itself.
+    /// Unlike `over`, it cannot fail: the memory store is the state store itself, read by the read
+    /// sides over its core.
     pub fn in_memory() -> Self {
         let memory = Arc::new(MemoryStore::new());
         Self {
             entities: Arc::<MemoryStore>::clone(&memory),
             states: Arc::<MemoryStore>::clone(&memory),
             state_store: Arc::<MemoryStore>::clone(&memory),
-            history_store: Arc::<MemoryStore>::clone(&memory),
-            transcript_store: memory,
+            history_store: Arc::new(Histories::over(Arc::<MemoryStore>::clone(&memory))),
+            transcript_store: Arc::new(Transcripts::over(memory)),
             kinds: Default::default(),
         }
     }
@@ -457,75 +466,261 @@ impl Persistence {
     }
 }
 
-/// The runtime state (issue 193): every kind `Journaled`, read whole and put as it stands. A put
-/// takes the state mutably: the store stores it - whole, or only what changed since it was last
-/// stored, as the store chooses - and on `Ok` has marked it stored (`Journaled::mark_stored`). On
-/// `Err` nothing is marked: the changes stay pending, and the next put includes them. So what is
-/// pending is never what a store has.
+/// The runtime state (issue 193), as a backend keeps it (issue 657): every state of a kind under
+/// its key (`StateKind`, `StateKey`) - its document, journaled, the chains it holds apart and what
+/// is folded of them as they are written, its values kept by digest -, and the index of the work
+/// under way. It knows no kind of state: what a state holds, and how it is written and loaded, the
+/// state declares (`State`), and the typed methods on `dyn StateStore` read and write it by that,
+/// the same for every backend (`get`, `put`). A put takes the state mutably, writes what it added
+/// in one `write`, and on `Ok` has marked it stored (`Journaled::mark_stored`); on `Err` nothing is
+/// marked: the changes stay pending, and the next put includes them - writing what is there already
+/// again changes nothing. So what is pending is never what a store has.
 ///
-/// Every state has exactly one writer, and its puts never overlap (issue
-/// 215): a store may keep only what changed since the state was last stored,
-/// which is known of the one instance that stored it, not of another. Two
-/// writers of one state, even one after the other, would store the changes
-/// of the one onto what the other stored.
+/// Every state has exactly one writer, and its puts never overlap (issue 215): a store may keep
+/// only what changed since the state was last stored, which is known of the one instance that
+/// stored it, not of another. Two writers of one state, even one after the other, would store the
+/// changes of the one onto what the other stored.
 ///
-/// A caller reads and writes the states by the typed methods on `dyn StateStore` (`get`, `put`,
-/// issue 657); the methods of each kind below are what a backend implements until every backend
-/// keeps the states by their declaration.
+/// Until every backend keeps the states by their declaration (`declared`), one that does not
+/// implements the methods of each kind instead, and its methods of the core fail - but
+/// `under_way`, `delete_channel` and `delete_held_by`, which every backend answers.
 #[async_trait]
 pub trait StateStore: Debug + Sync + Send {
+    /// Whether it keeps the states by their declaration, by the methods of the core; not, unless a
+    /// backend says so.
+    fn declared(&self) -> bool {
+        false
+    }
+
+    /// The document of the state `key` of `kind` as stored: its snapshot and the changes journaled
+    /// after it, oldest first; `None` if none is.
+    ///
+    /// # Errors
+    /// If what is kept cannot be read.
+    async fn document(
+        &self,
+        _kind: StateKind,
+        _key: StateKey,
+    ) -> StoreResult<Option<StoredDocument>> {
+        Err(kept_by_kind())
+    }
+
+    /// Writes what a put of the state `key` of `kind` brings (`StateWrite`): its parts' additions,
+    /// then its document, with whether it has work under way - in one transaction where the backend
+    /// has them, else in that order, so that a document never names what is not written. A node, an
+    /// item or a value kept there already is written again without effect. Where no document of the
+    /// state is stored, what a crash left of its parts is gone before.
+    ///
+    /// # Errors
+    /// If it cannot be written, or a chain's nodes do not fit what is kept of it.
+    async fn write(&self, _kind: StateKind, _key: StateKey, _write: StateWrite) -> StoreResult<()> {
+        Err(kept_by_kind())
+    }
+
+    /// What is kept of the chain `chain` of the state `key` of `kind`; an empty chain if nothing
+    /// is.
+    ///
+    /// # Errors
+    /// If the backend keeps no chains.
+    fn chain(
+        &self,
+        _kind: StateKind,
+        _key: StateKey,
+        _chain: &'static str,
+    ) -> StoreResult<Box<dyn ChainReader + '_>> {
+        Err(kept_by_kind())
+    }
+
+    /// The values of the part `part` of the state `key` of `kind` with the digests `digests`,
+    /// those kept.
+    ///
+    /// # Errors
+    /// If what is kept cannot be read.
+    async fn kept(
+        &self,
+        _kind: StateKind,
+        _key: StateKey,
+        _part: &'static str,
+        _digests: &[Digest],
+    ) -> StoreResult<BTreeMap<Digest, Value>> {
+        Err(kept_by_kind())
+    }
+
+    /// The items folded of the chain `chain` of the state `key` of `kind` about one of `about`,
+    /// every one for `None`, in the order of their positions.
+    ///
+    /// # Errors
+    /// If what is kept cannot be read.
+    async fn items(
+        &self,
+        _kind: StateKind,
+        _key: StateKey,
+        _chain: &'static str,
+        _about: Option<&[MessageId]>,
+    ) -> StoreResult<Vec<(Position, Value)>> {
+        Err(kept_by_kind())
+    }
+
+    /// The items folded of the chain `chain` of the state `key` of `kind` at the positions `range`
+    /// holds, newest first, those that meet `filter` as far as the backend judges it - every one,
+    /// if it judges none -, at most `limit`: what a page reads in batches until it is filled.
+    ///
+    /// # Errors
+    /// If what is kept cannot be read, or `Validation` if `filter` cannot judge an item.
+    async fn items_before(
+        &self,
+        _kind: StateKind,
+        _key: StateKey,
+        _chain: &'static str,
+        _range: Range<Position>,
+        _filter: Option<&Filter<FieldPath>>,
+        _limit: usize,
+    ) -> StoreResult<Vec<(Position, Value)>> {
+        Err(kept_by_kind())
+    }
+
+    /// The document folded of the chain `chain` of the state `key` of `kind`; `None` if none is
+    /// kept.
+    ///
+    /// # Errors
+    /// If what is kept cannot be read.
+    async fn folded(
+        &self,
+        _kind: StateKind,
+        _key: StateKey,
+        _chain: &'static str,
+    ) -> StoreResult<Option<Value>> {
+        Err(kept_by_kind())
+    }
+
+    /// Folds the chain `chain` of the state `key` of `kind` anew by `fold`, from every node kept,
+    /// and puts that in place of everything folded of it (`HistoryStore::rebuild`): in one
+    /// transaction, or under one lock, so that no put comes between the reading and the writing.
+    ///
+    /// # Errors
+    /// If it cannot be read or written, or `Backend` if a node is not of the chain's kind.
+    async fn refold(
+        &self,
+        _kind: StateKind,
+        _key: StateKey,
+        _chain: &'static str,
+        _fold: &dyn Fold,
+    ) -> StoreResult<()> {
+        Err(kept_by_kind())
+    }
+
+    /// The channels in which a state of `kind` stored has work under way
+    /// (`State::has_work_under_way`, issue 388), each once, in no particular order: what a restart
+    /// starts again. Read from the index, without loading a state.
+    ///
+    /// # Errors
+    /// If the index cannot be read.
+    async fn under_way(&self, kind: StateKind) -> StoreResult<Vec<ChannelId>>;
+
+    /// Deletes the states of a channel that no longer exists: its own and that of everyone held in
+    /// it, with their parts. Nothing to delete is not an error (issue 09).
+    ///
+    /// # Errors
+    /// If they cannot be deleted.
+    async fn delete_channel(&self, channel: ChannelId) -> StoreResult<()>;
+
+    /// Deletes the states `holder` holds in every channel, with their parts - those of an agent
+    /// purged for good (issue 164). Nothing to delete is not an error.
+    ///
+    /// # Errors
+    /// If they cannot be deleted; `Backend` for a holder that is no agent, until the backend keeps
+    /// the states by their declaration.
+    async fn delete_held_by(&self, holder: ActorId) -> StoreResult<()>;
+
     /// An agent in a channel, of either kind (issue 206); `None` if never stored.
     async fn get_agent_channel_state(
         &self,
-        agent_id: AgentId,
-        channel_id: ChannelId,
-    ) -> StoreResult<Option<AgentChannelState>>;
-    /// Stores the agent's state in the channel, and keeps the index of the
-    /// work under way with it (issue 388): the agent is in it for the channel
-    /// while the state stored has work under way
-    /// (`AgentChannelState::has_work_under_way`).
+        _agent_id: AgentId,
+        _channel_id: ChannelId,
+    ) -> StoreResult<Option<AgentChannelState>> {
+        Err(kept_by_declaration())
+    }
+
+    /// Stores the agent's state in the channel, and keeps the index of the work under way with it
+    /// (issue 388).
     async fn put_agent_channel_state(
         &self,
-        agent_id: AgentId,
-        channel_id: ChannelId,
-        state: &mut AgentChannelState,
-    ) -> StoreResult<()>;
-
-    /// The channels in which an agent's state stored has work under way
-    /// (issue 388), each once, in no particular order: what a restart starts
-    /// again. Read from the index, without loading a state.
-    async fn channels_with_work_under_way(&self) -> StoreResult<Vec<ChannelId>>;
+        _agent_id: AgentId,
+        _channel_id: ChannelId,
+        _state: &mut AgentChannelState,
+    ) -> StoreResult<()> {
+        Err(kept_by_declaration())
+    }
 
     /// A channel's own state; `None` if never stored.
-    async fn get_channel_state(&self, channel_id: ChannelId) -> StoreResult<Option<ChannelState>>;
+    async fn get_channel_state(&self, _channel_id: ChannelId) -> StoreResult<Option<ChannelState>> {
+        Err(kept_by_declaration())
+    }
+
     async fn put_channel_state(
         &self,
-        channel_id: ChannelId,
-        state: &mut ChannelState,
-    ) -> StoreResult<()>;
+        _channel_id: ChannelId,
+        _state: &mut ChannelState,
+    ) -> StoreResult<()> {
+        Err(kept_by_declaration())
+    }
 
     /// A user in a channel (issue 404): up to where they read it; `None` if never stored.
     async fn get_user_channel_state(
         &self,
-        user_id: UserId,
-        channel_id: ChannelId,
-    ) -> StoreResult<Option<UserChannelState>>;
+        _user_id: UserId,
+        _channel_id: ChannelId,
+    ) -> StoreResult<Option<UserChannelState>> {
+        Err(kept_by_declaration())
+    }
+
     async fn put_user_channel_state(
         &self,
-        user_id: UserId,
-        channel_id: ChannelId,
-        state: &mut UserChannelState,
-    ) -> StoreResult<()>;
+        _user_id: UserId,
+        _channel_id: ChannelId,
+        _state: &mut UserChannelState,
+    ) -> StoreResult<()> {
+        Err(kept_by_declaration())
+    }
+}
 
-    /// Deletes the state of a channel that no longer exists: its own and that
-    /// of every agent and user in it. Nothing to delete is not an error
-    /// (issue 09).
-    async fn delete_channel_state(&self, channel_id: ChannelId) -> StoreResult<()>;
+/// What a backend that keeps the states by their kinds answers a method of the core with.
+fn kept_by_kind() -> StoreError {
+    StoreError::Backend("the backend keeps the states by their kinds, not by the core".to_string())
+}
 
-    /// Deletes the states of an agent purged for good (issue 164): its state
-    /// in every channel, with its transcripts and what was given to it there.
-    /// Nothing to delete is not an error.
-    async fn delete_agent_channel_states(&self, agent_id: AgentId) -> StoreResult<()>;
+/// What a backend that keeps the states by their declaration answers a method of a kind with.
+fn kept_by_declaration() -> StoreError {
+    StoreError::Backend("the backend keeps the states by their declaration".to_string())
+}
+
+/// A state's document as a backend keeps it (`StateStore::document`): the state as it was last
+/// written whole, and what changed since, each a put's changes (`Journaled::changes`) as written.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StoredDocument {
+    /// The state as it was last written whole.
+    pub snapshot: Value,
+    /// What changed since, oldest first: each line the changes of one put, as written.
+    pub journal: Vec<Value>,
+}
+
+/// What one put of a state writes (`StateStore::write`), its parts by their names in the order the
+/// state declares them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StateWrite {
+    /// The state whole, as it is written: what a backend keeps as its snapshot.
+    pub document: Value,
+    /// What changed since it was stored, as it is written: what a backend keeps as a line of its
+    /// journal, if it keeps one. A backend keeps the one or the other.
+    pub changes: Value,
+    /// Whether it has work under way (`State::has_work_under_way`).
+    pub under_way: bool,
+    /// The values each part kept by digest added.
+    pub kept: Vec<(&'static str, Vec<(Digest, Value)>)>,
+    /// The nodes each chain added, and its head.
+    pub chains: Vec<(&'static str, AddedNodes)>,
+    /// What each chain folded of the nodes new to the store (`Fold`).
+    pub folded: Vec<(&'static str, Folded)>,
 }
 
 /// What a caller does with the states of every kind (issue 657), told by `State`.
@@ -535,7 +730,10 @@ impl dyn StateStore + '_ {
     /// # Errors
     /// What reading it fails with.
     pub async fn get<S: State + per_kind::PerKind>(&self, key: S::Key) -> StoreResult<Option<S>> {
-        S::get_from(self, key).await
+        match self.declared() {
+            true => states::get(self, key).await,
+            false => S::get_from(self, key).await,
+        }
     }
 
     /// Stores `state` under `key` and, once all of it is written, marks it stored.
@@ -547,44 +745,15 @@ impl dyn StateStore + '_ {
         key: S::Key,
         state: &mut S,
     ) -> StoreResult<()> {
-        S::put_into(self, key, state).await
-    }
-
-    /// The channels in which a state of kind `S` stored has work under way
-    /// (`State::has_work_under_way`, issue 388), each once, in no particular order: what a restart
-    /// starts again. Read from the index, without loading a state.
-    ///
-    /// # Errors
-    /// What reading the index fails with.
-    pub async fn under_way<S: State + per_kind::PerKind>(&self) -> StoreResult<Vec<ChannelId>> {
-        S::under_way_in(self).await
-    }
-
-    /// Deletes the states of a channel that no longer exists: its own and that of everyone held in
-    /// it. Nothing to delete is not an error (issue 09).
-    ///
-    /// # Errors
-    /// What deleting fails with.
-    pub async fn delete_channel(&self, channel: ChannelId) -> StoreResult<()> {
-        self.delete_channel_state(channel).await
-    }
-
-    /// Deletes the states `holder` holds in every channel, with their parts - those of an agent
-    /// purged for good (issue 164). Nothing to delete is not an error.
-    ///
-    /// # Errors
-    /// `Backend` for a holder that is no agent, until every backend keeps the states by their
-    /// declaration (issue 657, step 3c); otherwise what deleting fails with.
-    pub async fn delete_held_by(&self, holder: ActorId) -> StoreResult<()> {
-        match holder {
-            ActorId::Agent(agent) => self.delete_agent_channel_states(agent).await,
-            _ => Err(StoreError::Backend(format!("the states of {holder} cannot be deleted yet"))),
+        match self.declared() {
+            true => states::put(self, key, state).await,
+            false => S::put_into(self, key, state).await,
         }
     }
 }
 
-/// Until every backend keeps the states by their declaration (issue 657, step 3c): the methods of
-/// each kind of state the typed methods of `StateStore` are answered by.
+/// Until every backend keeps the states by their declaration (issue 657): the methods of each kind
+/// of state the typed methods of `StateStore` are answered by in a backend that does not.
 mod per_kind {
     use super::StateStore;
     use async_trait::async_trait;
@@ -603,9 +772,6 @@ mod per_kind {
             key: Self::Key,
             state: &mut Self,
         ) -> StoreResult<()>;
-        async fn under_way_in(_store: &dyn StateStore) -> StoreResult<Vec<ChannelId>> {
-            Ok(Vec::new())
-        }
     }
 
     #[async_trait]
@@ -638,10 +804,6 @@ mod per_kind {
             state: &mut Self,
         ) -> StoreResult<()> {
             store.put_agent_channel_state(agent, channel, state).await
-        }
-
-        async fn under_way_in(store: &dyn StateStore) -> StoreResult<Vec<ChannelId>> {
-            store.channels_with_work_under_way().await
         }
     }
 

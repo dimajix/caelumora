@@ -13,9 +13,10 @@
 use super::layout::StateLayout;
 use super::{delete_if_exists, make_parent, read_json_opt, to_backend_error, write_json_atomic};
 use async_trait::async_trait;
+use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{AgentChannelState, AgentId};
 use caelumora_domain::channel::{ChannelId, ChannelState};
-use caelumora_domain::store::state::State;
+use caelumora_domain::store::state::{State, StateKind};
 use caelumora_domain::store::{Journaled, StoreError, StoreResult};
 use caelumora_domain::user::{UserChannelState, UserId};
 use caelumora_store::transcript::load_named_by_turns;
@@ -275,7 +276,12 @@ impl StateStore for JsonStates {
         }
     }
 
-    async fn channels_with_work_under_way(&self) -> StoreResult<Vec<ChannelId>> {
+    /// Of the agents' states alone, the only ones with work under way, until the store keeps the
+    /// states by their declaration.
+    async fn under_way(&self, kind: StateKind) -> StoreResult<Vec<ChannelId>> {
+        if kind != AgentChannelState::KIND {
+            return Ok(Vec::new());
+        }
         let mut entries = match fs::read_dir(self.layout.under_way()).await {
             Ok(entries) => entries,
             Err(err) if err.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
@@ -339,7 +345,7 @@ impl StateStore for JsonStates {
         self.store_state(&self.user_channel_state_path(user_id, channel_id).await?, state).await
     }
 
-    async fn delete_channel_state(&self, channel_id: ChannelId) -> StoreResult<()> {
+    async fn delete_channel(&self, channel_id: ChannelId) -> StoreResult<()> {
         debug!("Deleting the state of channel {}", channel_id);
         let path = self.channel_state_path(channel_id).await?;
         delete_if_exists(&path).await?;
@@ -351,7 +357,12 @@ impl StateStore for JsonStates {
         self.leave_under_way(|channel, _| channel == channel_id).await
     }
 
-    async fn delete_agent_channel_states(&self, agent_id: AgentId) -> StoreResult<()> {
+    async fn delete_held_by(&self, holder: ActorId) -> StoreResult<()> {
+        let ActorId::Agent(agent_id) = holder else {
+            return Err(StoreError::Backend(format!(
+                "the states of {holder} cannot be deleted yet"
+            )));
+        };
         for channel in self.layout.agents_of_every_channel().await? {
             let path = channel.join(format!("{agent_id}.json"));
             delete_if_exists(&path).await?;
@@ -461,7 +472,7 @@ mod tests {
         let turn = TurnState { step: ActorState::Planning, ..TurnState::default() };
         planning.thread_mut(ThreadId::default()).turn = Some(turn);
         states(dir.path()).put_agent_channel_state(agent, channel, &mut planning).await.unwrap();
-        assert_eq!(states(dir.path()).channels_with_work_under_way().await.unwrap(), [channel]);
+        assert_eq!(states(dir.path()).under_way(AgentChannelState::KIND).await.unwrap(), [channel]);
     }
 
     /// The lines of the journal of the agent channel state of `agent` in
@@ -721,7 +732,7 @@ mod tests {
         let journal = journal_path(&states.channel_state_path(channel).await.unwrap());
         assert!(journal.exists());
         assert!(states.history_dir(channel).await.unwrap().exists());
-        states.delete_channel_state(channel).await.unwrap();
+        states.delete_channel(channel).await.unwrap();
         assert!(!journal.exists() && !states.channel_state_path(channel).await.unwrap().exists());
         assert!(!states.history_dir(channel).await.unwrap().exists(), "and its history");
     }

@@ -8,14 +8,15 @@
 //! see (`Recorded::as_seen_by`), and who stands somewhere in it (`Heard`).
 //!
 //! Its parts: what happened (`entry`), what is recorded of it and whom it went to (`recorded`), who
-//! reads it and where they stand (`reader`), and what a page of it is filtered by (`filter`); here
-//! the history itself, what is read from it and how it is changed (`History`, `fold`,
-//! `HistoryPage`).
+//! reads it and where they stand (`reader`), what a page of it is filtered by (`filter`), and what
+//! it folds as it is written (`standing`); here the history itself, what is read from it and how it
+//! is changed (`History`, `fold`, `HistoryPage`).
 
 mod entry;
 mod filter;
 mod reader;
 mod recorded;
+mod standing;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 
@@ -23,6 +24,7 @@ pub use entry::HistoryEntry;
 pub use filter::{HistoryField, KeptItem};
 pub use reader::{Attended, Heard, Reader, EVERY_POSITION};
 pub use recorded::{Audience, Recipients, Recorded};
+pub use standing::{Attendance, HistoryFold, StandingItems};
 
 use crate::actor::{ActorId, EventContext};
 use crate::chain::{Chain, Node, Position};

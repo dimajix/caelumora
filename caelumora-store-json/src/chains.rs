@@ -5,10 +5,10 @@
 //! What is laid over a chain - a history's items - keeps files of its own beside these.
 
 use super::{read_json_opt, to_backend_error, write_json_atomic};
-use caelumora_domain::chain::{Chain, Node, Position, StoredChain};
+use caelumora_domain::chain::{follow_back, followed, Chain, Node, Position, StoredChain};
 use caelumora_domain::digest::Digest;
 use caelumora_domain::store::{StoreError, StoreResult};
-use caelumora_store::kept_chain::{follow_back, followed, new_nodes};
+use caelumora_store::kept_chain::new_nodes;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

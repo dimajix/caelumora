@@ -1,30 +1,35 @@
 //! A history as a store keeps it (issue 379): its chain, which is the truth and only appended to,
-//! and beside it the items as they stand - every message with every change since folded into it -
-//! and who took part when and where (`Attendance`), both derived from the chain and rebuilt from it
-//! at any time. The chain is written by the put of the state that holds it (`StateStore`); the
-//! `HistoryStore` is the read side, for whoever reads a history without holding it - always as a
-//! reader, who is given what of each entry they may see (`Recorded::as_seen_by`, issue 417): a
-//! predicate over what the store keeps of an entry and where the reader took part, which the domain
-//! gives as data too (`Filter::seen_by`, issue 451), so that a database answers it as a `WHERE`.
-//! What else a page keeps - the messages of one sender, those heard, those of a classification the
-//! reader may copy - is a condition as data as well (`Filter<HistoryField>`, issue 421). Both are
-//! judged on an item as it is kept (`KeptItem`).
+//! and beside it what it folds as it is written (`HistoryFold`: the items as they stand and who
+//! took part when and where), folded anew from the chain at any time. The chain is written by the
+//! put of the state that holds it (`StateStore`); the `HistoryStore` is the read side - over the
+//! core of a `StateStore`, `Histories` (issue 657) -, for whoever reads a history without holding
+//! it - always as a reader, who is given what of each entry they may see (`Recorded::as_seen_by`,
+//! issue 417): a predicate over what the store keeps of an entry and where the reader took part,
+//! which the domain gives as data too (`Filter::seen_by`, issue 451), so that a database answers it
+//! as a `WHERE`. What else a page keeps - the messages of one sender, those heard, those of a
+//! classification the reader may copy - is a condition as data as well (`Filter<HistoryField>`,
+//! issue 421). Both are judged on an item as it is kept (`KeptItem`).
 
+use crate::StateStore;
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::chain::{Node, Position};
-use caelumora_domain::channel::{ChannelId, ThreadId};
+use caelumora_domain::chain::{Node, Order, Position};
+use caelumora_domain::channel::{ChannelId, ChannelState, ThreadId};
 use caelumora_domain::digest::Digest;
 use caelumora_domain::history::{
-    Attended, HistoryEntry, HistoryField, HistoryPage, HistoryPageItem, KeptItem, Reader, Recorded,
+    Attendance, Attended, HistoryEntry, HistoryField, HistoryFold, HistoryPage, HistoryPageItem,
+    KeptItem, Reader, Recorded,
 };
 use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::query::{meeting, Filter};
-use caelumora_domain::store::StoreResult;
-use serde::{Deserialize, Serialize};
+use caelumora_domain::store::state::{ChainReader, State};
+use caelumora_domain::store::{StoreError, StoreResult};
+use serde::de::DeserializeOwned;
+use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
 use std::fmt::Debug;
 use std::ops::Range;
+use std::sync::Arc;
 
 /// The read side of the histories a store keeps (issue 379), one per channel (issue 417). A history
 /// is written with the state that holds it (`StateStore::put`); what is read here is as fresh as
@@ -101,224 +106,9 @@ pub trait HistoryStore: Debug + Send + Sync {
         channel: ChannelId,
     ) -> StoreResult<HashMap<ActorId, BTreeSet<ThreadId>>>;
 
-    /// Derives the items and the attendance anew from the chain: what
-    /// repairs them, and what shows that they are derived.
+    /// Folds the items and the attendance anew from the chain: what
+    /// repairs them, and what shows that they are folded of it.
     async fn rebuild(&self, channel: ChannelId) -> StoreResult<()>;
-}
-
-/// Who took part in a channel when and where (issues 417, 557, 602): each participant's ranges of
-/// positions in which it was given what went to every participant, oldest first, each in the thread
-/// the context of its `ParticipantJoined` names, from the `from` of the `HistoryShared` before that
-/// join, or else from the join, up to the `until` of its `ParticipantLeft` in that thread
-/// (`Attended`). At most one range of a participant is open in a thread, and several in several
-/// threads: a join recorded in a thread while it is - an actor started again without a leave
-/// recorded before, issue 568 - continues it.
-/// Derived from the chain beside the items, by `take`, and rebuilt with them; kept whole beside the
-/// chain - also by a database (issue 04), which would otherwise rebuild in SQL what a share before
-/// a join gives.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct Attendance {
-    attended: Vec<(ActorId, Attended)>,
-    /// What the `HistoryShared` before a join shared, from where.
-    shared: Vec<(ActorId, Position)>,
-    /// The position after the last entry taken in.
-    end: Position,
-}
-
-impl Attendance {
-    /// The attendance that `nodes` - a chain from its start, in the order its
-    /// entries were added - record.
-    pub fn of<'a>(nodes: impl IntoIterator<Item = &'a Node<Recorded>>) -> Self {
-        let mut attendance = Self::default();
-        for node in nodes {
-            attendance.take(node);
-        }
-        attendance
-    }
-
-    /// Takes `node`, the next of the chain, in - once: a node before the end of what was taken in
-    /// is not taken in again. A share is kept for the join that follows it, a join opens a range in
-    /// its thread - or, while one of its participant is open there, moves its start back to where
-    /// the join's share begins, if that lies before -, a leave closes the one open in its thread.
-    pub fn take(&mut self, node: &Node<Recorded>) {
-        if node.seq < self.end {
-            return;
-        }
-        self.end = node.seq.next();
-        match &node.entry.entry {
-            HistoryEntry::HistoryShared { participant, from, .. } => {
-                self.shared.retain(|(of, _)| of != participant);
-                self.shared.push((*participant, *from));
-            }
-            HistoryEntry::ParticipantJoined { participant, .. } => {
-                let from = self
-                    .shared
-                    .iter()
-                    .position(|(of, _)| of == participant)
-                    .map_or(node.seq, |at| self.shared.remove(at).1);
-                let thread = node.entry.context.thread_id;
-                match self.open_range(*participant, thread) {
-                    Some(open) => open.start = open.start.min(from),
-                    None => {
-                        let range = from..Position::MAX;
-                        self.attended.push((*participant, Attended { thread, range }));
-                    }
-                }
-            }
-            HistoryEntry::ParticipantLeft { participant, until, .. } => {
-                if let Some(open) = self.open_range(*participant, node.entry.context.thread_id) {
-                    open.end = (*until).max(open.start);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    /// The open range of `participant` in `thread`, if it takes part there.
-    fn open_range(
-        &mut self,
-        participant: ActorId,
-        thread: ThreadId,
-    ) -> Option<&mut Range<Position>> {
-        self.attended
-            .iter_mut()
-            .rev()
-            .find(|(of, at)| {
-                *of == participant && at.thread == thread && at.range.end == Position::MAX
-            })
-            .map(|(_, at)| &mut at.range)
-    }
-
-    /// Where `participant` took part, oldest first.
-    pub fn of_participant(&self, participant: ActorId) -> Vec<Attended> {
-        self.attended
-            .iter()
-            .filter(|(of, _)| *of == participant)
-            .map(|(_, at)| at.clone())
-            .collect()
-    }
-
-    /// Who takes part now, each with the threads of its open ranges (`HistoryStore::attending`).
-    pub fn attending(&self) -> HashMap<ActorId, BTreeSet<ThreadId>> {
-        let mut attending: HashMap<ActorId, BTreeSet<ThreadId>> = HashMap::new();
-        for (actor, at) in self.attended.iter().filter(|(_, at)| at.range.end == Position::MAX) {
-            attending.entry(*actor).or_default().insert(at.thread);
-        }
-        attending
-    }
-
-    /// Where `reader` took part, which it reads by (`Recorded::seen_by`): a participant's own;
-    /// nowhere for anyone else.
-    pub fn of_reader(&self, reader: &Reader) -> Vec<Attended> {
-        match reader {
-            Reader::Participant { actor, .. } => self.of_participant(*actor),
-            Reader::Outsider | Reader::Channel => Vec::new(),
-        }
-    }
-}
-
-/// Items of a history as they stand, each at the position of the entry that
-/// added it, in the order of their positions: all of a history's items, or
-/// a run of them, as a store keeps them (issue 379). Derived from the chain
-/// by `take`, by the one rule of folding (`HistoryEntry::fold_into`).
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(from = "Vec<(Position, Recorded)>", into = "Vec<(Position, Recorded)>")]
-pub struct StandingItems {
-    items: Vec<(Position, Recorded)>,
-    /// Where the item of each message is in `items`.
-    by_message: HashMap<MessageId, usize>,
-}
-
-impl StandingItems {
-    /// The items of `nodes` - a chain from its start, in the order its
-    /// entries were added - as they stand.
-    pub fn of<'a>(nodes: impl IntoIterator<Item = &'a Node<Recorded>>) -> Self {
-        let mut items = Self::default();
-        for node in nodes {
-            items.take(node);
-        }
-        items
-    }
-
-    /// Takes `node`, the next of the chain, in: an item after the last, a
-    /// change into the item it changes - a fitting into every item.
-    pub fn take(&mut self, node: &Node<Recorded>) {
-        if node.entry.entry.is_item() {
-            self.push(node);
-        } else {
-            self.amend(&node.entry.entry);
-        }
-    }
-
-    /// Adds `node`, an item, after the last - once: an item at a position
-    /// it holds already, or before it, is not added again.
-    pub fn push(&mut self, node: &Node<Recorded>) {
-        if self.items.last().is_some_and(|(last, _)| *last >= node.seq) {
-            return;
-        }
-        if let Some(message) = node.entry.entry.said() {
-            self.by_message.insert(message.id, self.items.len());
-        }
-        self.items.push((node.seq, node.entry.clone()));
-    }
-
-    /// Applies `change` to the item it changes, if it holds it - a fitting
-    /// to every item -, and says whether it held any.
-    pub fn amend(&mut self, change: &HistoryEntry) -> bool {
-        if matches!(change, HistoryEntry::Fitted { .. }) {
-            for (_, item) in &mut self.items {
-                if let HistoryEntry::Said { message, .. } = &mut item.entry {
-                    change.fold_into(message);
-                }
-            }
-            return !self.items.is_empty();
-        }
-        let Some(&at) = change.changed().and_then(|id| self.by_message.get(&id)) else {
-            return false;
-        };
-        if let HistoryEntry::Said { message, .. } = &mut self.items[at].1.entry {
-            change.fold_into(message);
-        }
-        true
-    }
-
-    /// The item that said the message `id`, as it stands, with its
-    /// position, if it holds it.
-    pub fn said(&self, id: MessageId) -> Option<&(Position, Recorded)> {
-        self.by_message.get(&id).map(|&at| &self.items[at])
-    }
-
-    /// The items before the position `before`, newest first.
-    pub fn newest_before(&self, before: Position) -> impl Iterator<Item = &(Position, Recorded)> {
-        let end = self.items.partition_point(|(seq, _)| *seq < before);
-        self.items[..end].iter().rev()
-    }
-
-    /// The position after the last item, `0` if it holds none.
-    pub fn end(&self) -> Position {
-        self.items.last().map_or(Position::START, |(seq, _)| seq.next())
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.items.is_empty()
-    }
-}
-
-impl From<Vec<(Position, Recorded)>> for StandingItems {
-    fn from(items: Vec<(Position, Recorded)>) -> Self {
-        let by_message = items
-            .iter()
-            .enumerate()
-            .filter_map(|(at, (_, item))| item.entry.said().map(|message| (message.id, at)))
-            .collect();
-        Self { items, by_message }
-    }
-}
-
-impl From<StandingItems> for Vec<(Position, Recorded)> {
-    fn from(items: StandingItems) -> Self {
-        items.items
-    }
 }
 
 /// The item at the position `seq` as `reader`, with `attended` as where it took part
@@ -429,85 +219,197 @@ pub fn page_of(
     Ok(HistoryPage { items: read, earlier, digest })
 }
 
+/// How many items or nodes a history is read back by at once.
+const BATCH: usize = 256;
+
+/// The read side of the histories over the core of a `StateStore` (issue 657), the same for every
+/// backend that keeps the states by it: the chain of a channel's state (`ChannelState::HISTORY`),
+/// and what is folded of it as it is written (`HistoryFold`).
+#[derive(Debug)]
+pub struct Histories {
+    states: Arc<dyn StateStore>,
+}
+
+impl Histories {
+    /// The histories `states` keeps.
+    pub fn over(states: Arc<dyn StateStore>) -> Self {
+        Self { states }
+    }
+
+    /// What is kept of the history of `channel`.
+    fn chain(&self, channel: ChannelId) -> StoreResult<Box<dyn ChainReader + '_>> {
+        self.states.chain(ChannelState::KIND, channel.into(), ChannelState::HISTORY)
+    }
+
+    /// Who took part in the history of `channel` when; nobody if nothing is kept.
+    async fn attendance_of(&self, channel: ChannelId) -> StoreResult<Attendance> {
+        let kept = self.states.folded(ChannelState::KIND, channel.into(), ChannelState::HISTORY);
+        kept.await?.map_or(Ok(Attendance::default()), |kept| read(channel, kept))
+    }
+
+    /// The nodes of the history of `channel` at the positions `range` holds, in the order `order`,
+    /// at most `limit`.
+    async fn nodes(
+        &self,
+        channel: ChannelId,
+        range: Range<Position>,
+        order: Order,
+        limit: Option<usize>,
+    ) -> StoreResult<Vec<Node<Recorded>>> {
+        let nodes = self.chain(channel)?.nodes(range, order, limit).await?;
+        nodes.into_iter().map(|node| node.read().map_err(|e| unread(channel, &e))).collect()
+    }
+}
+
+/// `value`, kept of the history of `channel`, as a `T`.
+fn read<T: DeserializeOwned>(channel: ChannelId, value: Value) -> StoreResult<T> {
+    serde_json::from_value(value).map_err(|e| unread(channel, &e.to_string()))
+}
+
+/// That what is kept of the history of `channel` cannot be read, as `why` tells.
+fn unread(channel: ChannelId, why: &str) -> StoreError {
+    StoreError::Backend(format!("the history of channel {channel} cannot be read: {why}"))
+}
+
+#[async_trait]
+impl HistoryStore for Histories {
+    /// Reads the items backwards in batches of those the reader is given and the filter may meet,
+    /// until the page is filled.
+    async fn page(
+        &self,
+        channel: ChannelId,
+        reader: &Reader,
+        from: Position,
+        before: Option<Position>,
+        limit: usize,
+        filter: Option<&Filter<HistoryField>>,
+    ) -> StoreResult<HistoryPage> {
+        let head: Option<Digest> = read(channel, self.chain(channel)?.head().await?)?;
+        let attended = self.attendance_of(channel).await?.of_reader(reader);
+        let asked = Filter::all_given([Filter::seen_by(reader, &attended), filter.cloned()]);
+        let asked = asked.map(|asked| asked.by_path());
+        let mut before = before.unwrap_or(Position::MAX);
+        let mut newest = Vec::new();
+        loop {
+            let batch = self
+                .states
+                .items_before(
+                    ChannelState::KIND,
+                    channel.into(),
+                    ChannelState::HISTORY,
+                    from..before,
+                    asked.as_ref(),
+                    BATCH,
+                )
+                .await?;
+            let whole = batch.len() == BATCH;
+            for (at, kept) in batch {
+                before = at;
+                let item = (at, read::<KeptItem>(channel, kept)?.item);
+                newest.extend(seen(reader, &attended, filter, &item)?);
+            }
+            if newest.len() > limit || !whole {
+                break;
+            }
+        }
+        page_of(newest.into_iter().map(|item| Ok(Some(item))), from, limit, head)
+    }
+
+    async fn said(
+        &self,
+        channel: ChannelId,
+        reader: &Reader,
+        id: MessageId,
+    ) -> StoreResult<Option<(Position, Recorded)>> {
+        let kept = self
+            .states
+            .items(ChannelState::KIND, channel.into(), ChannelState::HISTORY, Some(&[id]))
+            .await?;
+        let Some((at, kept)) = kept.into_iter().next() else { return Ok(None) };
+        let found = read::<KeptItem>(channel, kept)?.item;
+        let attended = self.attendance_of(channel).await?.of_reader(reader);
+        Ok(found.as_seen_by(at, reader, &attended).map(|seen| (at, seen)))
+    }
+
+    async fn entries(
+        &self,
+        channel: ChannelId,
+        reader: &Reader,
+        range: Range<Position>,
+    ) -> StoreResult<Vec<Node<Recorded>>> {
+        let nodes = self.nodes(channel, range, Order::OldestFirst, None).await?;
+        let attended = self.attendance_of(channel).await?.of_reader(reader);
+        Ok(seen_nodes(reader, &attended, &nodes))
+    }
+
+    /// Reads the chain backwards in batches, until one holds the end of the turn before.
+    async fn answer(
+        &self,
+        channel: ChannelId,
+        reader: &Reader,
+        end: Position,
+    ) -> StoreResult<Vec<Message>> {
+        let Some(ended) =
+            self.nodes(channel, end..end.next(), Order::OldestFirst, None).await?.pop()
+        else {
+            return Ok(Vec::new());
+        };
+        let HistoryEntry::TurnFinished { actor, .. } = &ended.entry.entry else {
+            return Ok(Vec::new());
+        };
+        let mut older: Vec<Node<Recorded>> = Vec::new();
+        let mut before = end;
+        loop {
+            let read = self
+                .nodes(channel, Position::START..before, Order::NewestFirst, Some(BATCH))
+                .await?;
+            let Some(oldest) = read.last() else { break };
+            before = oldest.seq;
+            let reached = read.iter().any(|node| node.entry.entry.ends_turn_of(*actor));
+            older.extend(read);
+            if reached {
+                break;
+            }
+        }
+        let attended = self.attendance_of(channel).await?.of_reader(reader);
+        Ok(answer_of(&ended.entry.entry, &older, reader, &attended))
+    }
+
+    async fn attendance(&self, channel: ChannelId, actor: ActorId) -> StoreResult<Vec<Attended>> {
+        Ok(self.attendance_of(channel).await?.of_participant(actor))
+    }
+
+    async fn attending(
+        &self,
+        channel: ChannelId,
+    ) -> StoreResult<HashMap<ActorId, BTreeSet<ThreadId>>> {
+        Ok(self.attendance_of(channel).await?.attending())
+    }
+
+    async fn rebuild(&self, channel: ChannelId) -> StoreResult<()> {
+        let key = channel.into();
+        self.states.refold(ChannelState::KIND, key, ChannelState::HISTORY, &HistoryFold).await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use caelumora_domain::actor::testing::context_in;
-    use caelumora_domain::actor::{EventContext, RequestReason};
+    use caelumora_domain::actor::RequestReason;
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::confidentiality::{
         Classification, Compartment, Compartments, Confidentiality, Reading,
     };
     use caelumora_domain::content::testing::make_content_ref;
-    use caelumora_domain::history::testing::items_of;
-    use caelumora_domain::history::{Attended, Audience, History};
+    use caelumora_domain::history::testing::{items_of, joined};
+    use caelumora_domain::history::{Attendance, Attended, Audience, History, StandingItems};
     use caelumora_domain::message::testing::{id, make_generated, make_message};
     use caelumora_domain::message::{Message, MessageRole};
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::tool::ToolCall;
     use caelumora_domain::user::UserId;
     use chrono::Utc;
-
-    /// Issue 557: a participant takes part in the thread the context of its join names.
-    #[test]
-    fn a_participant_takes_part_in_the_thread_its_join_names() {
-        use caelumora_domain::actor::{ActorEvent, Envelope};
-        let alice = ActorId::User(UserId::new());
-        let thread = ThreadId::new();
-        let context = EventContext { thread_id: thread, ..EventContext::default() };
-        let joined = ActorEvent::ParticipantJoined {
-            participant: alice,
-            name: "alice".to_string(),
-            into_channel: false,
-        };
-        let mut history = History::default();
-        let recorded = Recorded::of(&Envelope::new(context, joined), alice, Audience::Everybody);
-        assert!(history.enter(recorded.expect("a join is recorded")));
-        assert_eq!(
-            Attendance::of(history.entries()).of_participant(alice),
-            [Attended { thread, range: Position::START..Position::MAX }],
-            "in its join's thread, from its join on"
-        );
-    }
-
-    /// Issue 590: who takes part now is whoever has a range open, with its thread - not one who
-    /// left.
-    #[test]
-    fn who_takes_part_now_is_whoever_has_a_range_open() {
-        let context = context_in(ChannelId::new());
-        let (alice, bob) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
-        let mut history = History::default();
-        let left = HistoryEntry::ParticipantLeft {
-            participant: alice,
-            name: String::new(),
-            by: alice,
-            by_name: String::new(),
-            until: Position::new(2),
-            at: Utc::now(),
-            out_of_channel: false,
-        };
-        for (entry, sender) in [(joined(alice), alice), (left, alice)] {
-            assert!(history.enter(Recorded::new(entry, sender, Audience::Everybody, &context)));
-        }
-        let thread = ThreadId::new();
-        let elsewhere = EventContext { thread_id: thread, ..context };
-        assert!(history.enter(Recorded::new(joined(bob), bob, Audience::Everybody, &elsewhere)));
-        let attending = Attendance::of(history.entries()).attending();
-        let only_bob = HashMap::from([(bob, BTreeSet::from([thread]))]);
-        assert_eq!(attending, only_bob, "bob, in the thread he joined");
-    }
-
-    /// That `participant` joined, by their own act.
-    fn joined(participant: ActorId) -> HistoryEntry {
-        HistoryEntry::ParticipantJoined {
-            participant,
-            name: String::new(),
-            by: participant,
-            by_name: String::new(),
-            at: Utc::now(),
-            into_channel: false,
-        }
-    }
 
     fn label(item: &HistoryEntry) -> String {
         match item.said() {
@@ -1070,98 +972,5 @@ mod tests {
             attendance.of_participant(bob),
             "an entry taken in twice changes nothing"
         );
-    }
-
-    /// Issue 568: a join recorded while its participant's range is open - its actor started again
-    /// without a leave recorded before - opens no second range, and moves the start of the open one
-    /// back only where its share reaches further; the leave closes the one range.
-    #[test]
-    fn a_join_while_its_participant_takes_part_continues_its_range() {
-        let context = context_in(ChannelId::new());
-        let (alice, bob) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
-        let said = |n: u128| HistoryEntry::Said {
-            message: Message { sender_id: bob, ..make_message(id(n)) },
-        };
-        let mut history = History::default();
-        for (entry, sender) in [
-            (joined(bob), bob),     // 0
-            (said(1), bob),         // 1
-            (joined(alice), alice), // 2
-            (said(2), bob),         // 3
-            (joined(alice), alice), // 4: nothing shared, the range goes on from 2
-            (
-                HistoryEntry::HistoryShared {
-                    participant: alice,
-                    from: Position::new(1),
-                    by: bob,
-                    by_name: String::new(),
-                    at: Utc::now(),
-                },
-                ActorId::System,
-            ), // 5
-            (joined(alice), alice), // 6: what was shared reaches back to 1
-            (said(3), bob),         // 7
-            (
-                HistoryEntry::ParticipantLeft {
-                    participant: alice,
-                    name: String::new(),
-                    by: alice,
-                    by_name: String::new(),
-                    until: Position::new(8),
-                    at: Utc::now(),
-                    out_of_channel: false,
-                },
-                alice,
-            ), // 8
-            (said(4), bob),         // 9: after she left
-        ] {
-            assert!(history.enter(Recorded::new(entry, sender, Audience::Everybody, &context)));
-        }
-        let ranges: Vec<_> = Attendance::of(history.entries())
-            .of_participant(alice)
-            .into_iter()
-            .map(|at| (at.range.start.get(), at.range.end.get()))
-            .collect();
-        assert_eq!(ranges, [(1, 8)], "one range, from what was shared to where she left");
-    }
-
-    /// Issue 602: a participant takes part in two threads at once, with a range in each, and a
-    /// leave in one thread closes the range there alone.
-    #[test]
-    fn a_participant_takes_part_in_threads_each_with_a_range_of_its_own() {
-        let context = context_in(ChannelId::new());
-        let line = context.thread_id;
-        let thread = ThreadId::new();
-        let there = EventContext { thread_id: thread, ..context.clone() };
-        let alice = ActorId::User(UserId::new());
-        let left = HistoryEntry::ParticipantLeft {
-            participant: alice,
-            name: String::new(),
-            by: alice,
-            by_name: String::new(),
-            until: Position::new(3),
-            at: Utc::now(),
-            out_of_channel: false,
-        };
-        let mut history = History::default();
-        for (entry, context) in [
-            (joined(alice), &context), // 0: in the line
-            (joined(alice), &there),   // 1: in the thread as well
-            (joined(alice), &there),   // 2: again there, which goes on
-            (left, &there),            // 3: out of the thread alone
-        ] {
-            assert!(history.enter(Recorded::new(entry, alice, Audience::Everybody, context)));
-        }
-        let attendance = Attendance::of(history.entries());
-        assert_eq!(
-            attendance.of_participant(alice),
-            [
-                Attended { thread: line, range: Position::START..Position::MAX },
-                Attended { thread, range: Position::new(1)..Position::new(3) },
-            ],
-            "a range in each thread, the thread's closed by its leave"
-        );
-        let attending = HashMap::from([(alice, BTreeSet::from([line]))]);
-        assert_eq!(attendance.attending(), attending, "in the line still");
     }
 }

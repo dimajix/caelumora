@@ -333,6 +333,12 @@ mod tests {
         suite::transcript_store_behaves(states.as_ref(), transcripts.as_ref()).await;
         suite::transcripts_keep_a_branch_per_thread(states.as_ref()).await;
         suite::given_store_behaves(states.as_ref(), transcripts.as_ref()).await;
+        suite::a_put_sent_again_changes_nothing(
+            states.as_ref(),
+            histories.as_ref(),
+            transcripts.as_ref(),
+        )
+        .await;
     }
 
     #[tokio::test]

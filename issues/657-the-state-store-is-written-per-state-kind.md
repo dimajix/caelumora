@@ -110,3 +110,39 @@ in `Backends`, made with the configuration of the entity store.
   (`per_kind::PerKind`) that 3c deletes with them; `delete_held_by` deletes the states of an agent
   alone until then. The tests of a backend's own files and journals keep calling its methods of
   each kind, which go with them in 3c. No stored data changes.
+- **2026-12-01** — The rest cut anew with the maintainer, by backend, as "Decided" first ordered
+  it: 3c the core of `StateStore` - `document`, one `write` per put (`StateWrite`: the document
+  whole and its changes, whether it has work under way, the kept values, the chains' nodes and the
+  items derived of them), `chain`, `kept`, `items`, `under_way`, `delete_channel`,
+  `delete_held_by` -, the typed `get` and `put` over it, the declaration of what a chain derives,
+  and `HistoryStore` and `TranscriptStore` each one implementation over the core, all in the
+  memory store; 3d the JSON and home stores, 3e Postgres, each its own read sides gone; 3f the
+  methods of each kind and `PerKind` deleted. Until then the methods of each kind answer by
+  default over the core, and a backend not moved yet overrides them. `StateKey` stays bound to a
+  channel: a state is what one actor writes in one place, alone (issue 215); what an agent knows
+  across channels is a document of the `EntityStore`, written by many (its memory, its notes),
+  and a state outside a channel comes with the locator of issue 556.
+- **2026-12-01** — With the maintainer, what a chain keeps folded as it is written is named for
+  what it is, a fold (`Fold`, `Folded`), not a derivation. Step 3c: the core of `StateStore` and
+  the memory store on it. A chain declares what it folds as it is written (`ChainPart::fold`;
+  the history's `HistoryFold`, with `StandingItems` and `Attendance` moved into the domain beside
+  it); `ChainReader` is the reading a backend owes - `head`, `end`, `nodes` in an `Order`, `about`,
+  without the name it had, which its callers add to an error -, and the paths of a chain are
+  followed back over it once, in the domain, beside `follow_back` and `followed` (`chain::path`,
+  `path_to`), as
+  a node kept is read once (`Node::read`). The core adds to the agreed one `items_before` (what a
+  page reads in batches, filtered by a `Filter<FieldPath>` as far as the backend judges it),
+  `folded` and `refold`, which folds a chain anew in the backend under one lock or transaction.
+  `get` and `put` are written once over it (`states`), and `HistoryStore`
+  and `TranscriptStore` once each (`Histories`, `Transcripts`); the memory store keeps every state
+  under one lock, and `KeptChain` is gone. Until JSON, home and Postgres move, `declared` tells a
+  backend kept by its core from one kept by the methods of each kind, whose core methods fail;
+  unlike the plan of the entry before, the methods of each kind do not answer over the core by
+  default but fail in a backend kept by it, the typed methods choosing by `declared`;
+  `under_way`, `delete_channel` and `delete_held_by` are methods of the core already, which those
+  backends answer as before - deleting by a holder that is no agent fails there still, so the suite
+  gains that case once they move. The suite checks a put sent again in every backend, a test the
+  journal replayed onto a snapshot. `load_named_by_turns`, `kept_to_write` and the Postgres
+  `Entry::about`, which 3a meant 3c to delete, go with the stores that still use them, in 3d and
+  3e. No stored data changes yet: the JSON, home and Postgres stores keep their layout and tables
+  until their steps.

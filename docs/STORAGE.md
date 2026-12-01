@@ -537,12 +537,30 @@ Every state is a `State` (issue 657): its kind (`StateKind`), what names one of 
 channel it is of, and whom of it, an agent or a user in it (`StateKey`) -, whether it has work under
 way (see [Work under way](#work-under-way)), and its parts kept apart from its document, each by its
 name, in the order they are written - chains (`ChainPart`), loaded as far as the holder holds them,
-and values kept by digest (`KeptPart`), loaded those it names -, each left out of the document. That
-declaration is what a store is to write and load every state by.
+with what each folds as it is written (`Fold`: a history's items and attendance, see
+[Histories](#histories)), and values kept by digest (`KeptPart`), loaded those it names -, each
+left out of the document. That declaration is what a store writes and loads every state by. A
+`StateKey` is bound to a channel: a state is what one actor writes in one place, alone (issue 215);
+what an agent knows across its channels is a document of the `EntityStore`, written by many (see
+[MEMORY.md](MEMORY.md)), and a state outside a channel comes with a locator of where things lie
+([556](../issues/556-what-an-id-lies-in-is-found-by-searching.md)).
 
 A caller reads and writes a state of every kind by the same methods of the `StateStore`, typed by
-the state: `get` - `None` for a state never stored, of whatever kind -, `put`, `under_way` and
-deleting by channel (`delete_channel`) and by holder (`delete_held_by`).
+the state: `get` - `None` for a state never stored, of whatever kind - and `put`; beside them
+`under_way` and deleting by channel (`delete_channel`) and by holder (`delete_held_by`).
+
+A backend keeps the states by one core of the `StateStore`, which knows no kind of state: a state's
+document with its journal (`document`), one `write` per put (`StateWrite`: the document whole and
+what changed, whether it has work under way, the values kept, the chains' nodes and what is folded
+of them), its chains (`chain`, read through a `ChainReader`), its values kept by digest (`kept`),
+and what is folded of its chains (`items`, `items_before`, `folded`, `refold`). `get` and `put` are
+written once above it: a put gathers what each part added, reads what the nodes new to the store
+change of what is folded, folds them, writes everything in one `write` and only then marks the state
+and its parts stored; a get replays the journal onto the snapshot and loads each part as the state
+declares. The read sides are one implementation each over the core (`Histories`, `Transcripts`),
+and the paths of a chain are followed back over its `ChainReader` once, in the domain (`path`,
+`path_to`). The `MemoryStore` keeps the states so; the JSON, home and Postgres stores still keep
+them by the methods of each kind, until issue 657 moves them.
 
 Every state is `Journaled`: it tells what changed since it was last stored, as a sequence of
 changes, and replays such changes onto what was stored before. Its changes are one enum per state,
@@ -597,8 +615,8 @@ participant (issue 417), and is kept apart from the channel state's document (is
     behind. What an actor depends on receiving is recorded for that alone - a command or a request
     to answer again asked of an agent, approvals, questions asked and closed -: entries that are
     neither items nor changes, in the chain alone, never in a page.
-*   **The items are derived.** Beside the chain the store keeps the items as they stand - every
-    message with every change since folded into it by the one rule of folding
+*   **The items are folded as the chain is written.** Beside the chain the store keeps the items
+    as they stand - every message with every change since folded into it by the one rule of folding
     (`HistoryEntry::fold_into`), the marks of turns, steps, commands, activities, compactions and
     of who joined or left -
     each at the position of the entry that added it (`StandingItems`). So is who took part
@@ -607,12 +625,14 @@ participant (issue 417), and is kept apart from the channel state's document (is
     `ParticipantLeft` in that thread - where the channel stopped delivering to it -, each in the
     thread the context of its join names (`Attended`, issue 557); a join in a thread while its range
     there is open continues it, so that at most one is open in a thread, and several in several
-    threads (issue 602). Both are derived entry by entry
-    as the chain grows and rebuilt from it at any time (`HistoryStore::rebuild`); the store suite
-    checks that the items equal the chain folded, and what each reader is given.
+    threads (issue 602). Both are folded entry by entry as the chain is written, as the history
+    declares (`HistoryFold`, in the domain beside them), and folded anew from it at any time
+    (`HistoryStore::rebuild`); the store suite checks that the items equal the chain folded, and
+    what each reader is given.
 *   **The read side is the `HistoryStore`**, handed out by the `Persistence` beside the
-    `StateStore`: a page of items before a position, of those that meet a filter, with the digest it
-    was read from; the item that said a message, with what it was produced from; the chain from a
+    `StateStore` - over the core, `Histories` -: a page of items before a position, of those that
+    meet a filter, with the digest it was read from; the item that said a message, with what it was
+    produced from; the chain from a
     position. Every read is a reader's (`Reader`): a participant, given what went to them and what
     they sent - the latter in full; an outsider - a session's owner who takes no part, a reader from
     another channel -, given what went to every user; the channel itself, for its own checks.
@@ -697,7 +717,7 @@ kept apart from the agent's state document as the history is (issue 380), with w
     been one. Both name the same content after the same predecessors; the store makes no
     digest unique, and a path is followed back from the newest entry with the digest.
 *   **One way of keeping a chain.** Both stores keep a history's and a transcript's chain alike, by
-    position: the `MemoryStore` as nodes by position (`KeptChain`), `JsonStates` in segments
+    position: the `MemoryStore` as nodes by position, `JsonStates` in segments
     and a head (`chains`) - of a transcript the heads of its threads -, the transcript in
     `<agent>.transcript/` beside the agent's snapshot,
     without anything laid over it. A path is followed back segment by segment, a message looked for
@@ -734,8 +754,8 @@ document as the transcript is (issue 383):
     context of an older message is resolved with.
 *   **The holder keeps what its turns under way name**, and lets go of the rest after every put
     (`keep_window`); between turns it holds none, and a state loaded holds those its turns name
-    (`load_named_by_turns`), so that a turn cut off by a crash is resumed with them. A frame it lets
-    go of at once: the turn under way holds its own whole, in its context.
+    (as the state declares its parts), so that a turn cut off by a crash is resumed with them. A
+    frame it lets go of at once: the turn under way holds its own whole, in its context.
 *   **`JsonStates`** keeps them in `<agent>.given/` beside the agent's snapshot, one file per
     digest named by its kind (`<kind>-<digest>.json`), and looks for the file before it writes
     one. In Postgres they are the table `kept_values`, keyed by agent, channel, kind and digest,
@@ -794,8 +814,8 @@ as current after a crash as after an orderly shutdown.
 `JsonStates` keeps an empty file per entry, `<channel_id>.<agent_id>`, in the directory its layout
 names (`runtime/under_way` in the JSON store), written only when the entry comes or goes. It is
 entered before the state is written and taken out after it: what a crash leaves between the two is
-a session started for nothing, never work that is not started. The `MemoryStore` asks the states
-it keeps.
+a session started for nothing, never work that is not started. The `MemoryStore` asks the
+documents it keeps.
 
 ### Deleting state
 

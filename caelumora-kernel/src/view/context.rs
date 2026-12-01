@@ -69,7 +69,9 @@ impl AgentContextView {
         use caelumora_domain::channel::ChannelState;
         use caelumora_domain::history::{Audience, HistoryEntry, Recorded};
         use caelumora_domain::prompt_catalogue::{KERNEL, KERNEL_PROMPTS};
+        use caelumora_store::history::Histories;
         use caelumora_store::memory::MemoryStore;
+        use caelumora_store::transcript::Transcripts;
         use caelumora_store::StateStore;
         use chrono::Utc;
         let ActorId::Agent(agent) = actor else { panic!("{actor} is no agent") };
@@ -95,7 +97,9 @@ impl AgentContextView {
             .expect("and a history");
         let mut prompts = PromptCatalogue::new();
         prompts.add(KERNEL, KERNEL_PROMPTS).expect("the kernel's texts are compiled in");
-        Self::of(agent, channel, state, Arc::<MemoryStore>::clone(&store), store, Arc::new(prompts))
+        let histories = Arc::new(Histories::over(Arc::<MemoryStore>::clone(&store)));
+        let transcripts = Arc::new(Transcripts::over(store));
+        Self::of(agent, channel, state, histories, transcripts, Arc::new(prompts))
     }
 }
 
@@ -534,7 +538,9 @@ mod tests {
     #[tokio::test]
     async fn the_context_of_a_message_on_a_branch_the_state_does_not_hold_is_read_from_the_store() {
         use caelumora_domain::channel::ChannelState;
+        use caelumora_store::history::Histories;
         use caelumora_store::memory::MemoryStore;
+        use caelumora_store::transcript::Transcripts;
         use caelumora_store::StateStore;
         let agent = AgentId::new();
         let channel = ChannelId::new();
@@ -571,8 +577,8 @@ mod tests {
             agent,
             channel,
             held,
-            Arc::<MemoryStore>::clone(&store),
-            store,
+            Arc::new(Histories::over(Arc::<MemoryStore>::clone(&store))),
+            Arc::new(Transcripts::over(store)),
             Arc::new(PromptCatalogue::new()),
         );
         let seen = view.context_of(answer.id).await.expect("read from the store");
