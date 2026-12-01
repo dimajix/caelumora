@@ -622,7 +622,8 @@ whether what it carries may flow in:
 | `ApprovalAnswered` | sent by a user, saying their own part alone - which agent asked, and whether they may approve its calls (`ApproveToolCall`), is the approver's to tell, which holds the request (issues 312, 567) |
 | `ApprovalGranted`, `ApprovalDenied`, `ApprovalTimedOut` | sent by an approver: its decision |
 | `EventRefused` | sent by an actor in its own name, to someone else in the channel (issue 567) |
-| `PlanStepStarted`, `CommandExecuted` of a turn, `ActivityStarted`, `ActivityFinished`, `TurnFinished`, `TurnGivenUp` | sent by an agent in its own name: nobody else has turns, and the history records them (issue 284) |
+| `PlanStepStarted`, `PlanStepFinished`, `CommandExecuted` of a turn, `ActivityStarted`, `ActivityFinished`, `TurnFinished`, `TurnGivenUp` | sent by an agent in its own name: nobody else has turns; the history records what it keeps of them (issue 284) |
+| `CommandStarted`, `CommandFailed` | sent by an agent in its own name, in a turn or before one (issue 658) |
 
 A message is admitted as it arrives, so one said after the channel was lowered below its turn is
 rejected. What is rejected is written nowhere and delivered to nobody. The channel tells its sender

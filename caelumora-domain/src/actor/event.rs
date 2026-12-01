@@ -502,7 +502,8 @@ pub enum SentBy {
     Anyone,
     /// A person: a command asked of an agent, a nudge, an answer to an approval request.
     User,
-    /// An agent: the steps and the end of its turn, what it was given, a compaction of its context.
+    /// An agent: the steps and the end of its turn, a command it begins or fails, what it was
+    /// given, a compaction of its context.
     Agent,
     /// The channel's approver: what came of an approval request.
     Approver,
@@ -801,10 +802,15 @@ impl ActorEvent {
             | ActorEvent::ResponseRequested { .. }
             // Why it did not let something in, to its sender alone (issue 304).
             | ActorEvent::EventRejected { .. } => SentBy::Channel,
-            // What the channel records of a turn besides its messages, and the start of an
-            // activity (issue 284): nobody else has turns; what an agent was given to read and a
-            // compaction of its context (issue 417).
+            // What the channel records of a turn besides its messages, the start of an activity
+            // and the end of a step of its plan (issue 284): nobody else has turns; what an agent
+            // was given to read and a compaction of its context (issue 417). A command asked of an
+            // agent is begun and fails as the agent says, in a turn or before one (issues 299,
+            // 658).
             ActorEvent::PlanStepStarted { .. }
+            | ActorEvent::PlanStepFinished { .. }
+            | ActorEvent::CommandStarted { .. }
+            | ActorEvent::CommandFailed { .. }
             | ActorEvent::MessageWithdrawn { .. }
             | ActorEvent::ContextCompacted { .. }
             | ActorEvent::CommandExecuted { turn_id: Some(_), .. }
@@ -837,10 +843,7 @@ impl ActorEvent {
             | ActorEvent::WakeupRequested
             | ActorEvent::IntermediatePartialGenerated(_)
             | ActorEvent::IntermediateMessageGenerated(_)
-            | ActorEvent::PlanStepFinished { .. }
             | ActorEvent::CommandExecuted { turn_id: None, .. }
-            | ActorEvent::CommandStarted { .. }
-            | ActorEvent::CommandFailed { .. }
             | ActorEvent::MessageModified(_)
             | ActorEvent::MessageRevoked { .. }
             | ActorEvent::MessageReclassified { .. }

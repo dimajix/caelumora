@@ -206,3 +206,11 @@ state changes leaves the running objects.**
   `ActorEvent::is_announcement` and `Envelope::announced` go, the two places that asked compare
   `sent_by`, and the agent's intake takes the entry of a join or a leave as it is. "Announcement"
   stays the word for a change of who takes part or of a thread.
+- **2026-12-01** — Step 7 committed. Step 8 implemented, not committed yet: `PlanStepFinished`,
+  `CommandStarted` and `CommandFailed` come from an agent alone, as `PlanStepStarted` does
+  (`SentBy::Agent`). No turn tells them apart: the agent sends all three - `CommandFailed` before a
+  turn too, for a command it does not carry out -, and a person sends `CommandExecuted` alone
+  outside a turn, for a command of the session, which stays open to anyone.
+  After the review: the documents say "an agent", not "the agent the command was asked of", which
+  nothing checks - the channel keeps no record of whom a command was asked of -, and no longer that
+  the history records every kind an agent alone sends of its turn.

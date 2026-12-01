@@ -84,10 +84,11 @@ impl ChannelLoop {
     ///   thread was opened -, in the delegating chain's name, to whom runs there; a text alone, as
     ///   it is classified (`admit_given`);
     /// - what the channel records of a turn besides its messages - where a step of its plan began,
-    ///   a command or an activity it carried out, how it ended - and the start of an activity come
-    ///   from an agent in its own name (issue 284): nobody else has turns; so does what an agent
-    ///   was given to read and a compaction of its context (issue 417), what it was given
-    ///   classified so that it may flow in;
+    ///   a command or an activity it carried out, how it ended -, the start of an activity and the
+    ///   end of a step come from an agent in its own name (issue 284): nobody else has turns; so
+    ///   does a command begun or failed, in a turn or before one (issue 658), what an agent was
+    ///   given to read and a compaction of its context (issue 417), what it was given classified so
+    ///   that it may flow in;
     /// - who joined or left, a thread opened, closed or delegated, what came of a routing - a chain
     ///   cut off, a responder undecided, one not drawn in, a request to respond - and a rejection
     ///   are the channel's own word (`SentBy::Channel`, issues 408, 658), never an actor's;
@@ -482,7 +483,7 @@ mod tests {
     use tokio::time;
 
     #[tokio::test]
-    async fn what_is_recorded_of_a_turn_comes_from_an_agent_in_its_own_name() {
+    async fn what_an_agent_says_of_its_turns_and_commands_comes_from_it_alone() {
         let alice = make_user("alice");
         let channel = channel_with(&[&alice], Arc::new(AllowAllPolicy::new())).await;
         let agent = ActorId::Agent(AgentId::new());
@@ -506,6 +507,31 @@ mod tests {
                 to: None,
                 turn_id: Some(turn_id),
             },
+            ActorEvent::PlanStepFinished {
+                turn_id,
+                step_index: 0,
+                total_steps: 1,
+                description: "first".to_string(),
+            },
+            // A command it was asked for, begun, and failed in its turn or before one (issue 658).
+            ActorEvent::CommandStarted {
+                command: "compact".to_string(),
+                args: String::new(),
+                to: her,
+                turn_id,
+            },
+            ActorEvent::CommandFailed {
+                command: "compact".to_string(),
+                reason: "it failed".to_string(),
+                to: her,
+                turn_id: Some(turn_id),
+            },
+            ActorEvent::CommandFailed {
+                command: "compact".to_string(),
+                reason: "no such command".to_string(),
+                to: her,
+                turn_id: None,
+            },
             ActorEvent::ActivityStarted { turn_id, activity: activity.clone() },
             ActorEvent::ActivityFinished { turn_id, activity, output: "done".to_string() },
             ActorEvent::TurnFinished { turn_id, messages: Vec::new(), deferred: false },
@@ -523,7 +549,7 @@ mod tests {
             assert_eq!(
                 channel.admission_of(&sent(her, event)).await,
                 Err(Rejection::Invalid),
-                "{kind}: a user has no turns"
+                "{kind}: no user's to say"
             );
         }
         let of_the_session = ActorEvent::CommandExecuted {
