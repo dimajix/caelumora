@@ -38,7 +38,7 @@ use caelumora_domain::query::{FieldPath, Filter, Page, Query};
 use caelumora_domain::removal::{Removal, RemovalId};
 use caelumora_domain::session::Session;
 use caelumora_domain::store::state::{
-    AddedNodes, ChainReader, Fold, Folded, State, StateKey, StateKind,
+    AddedNodes, ChainReader, Fold, FoldedItem, State, StateKey, StateKind,
 };
 use caelumora_domain::store::{EntityKind, StoreError, StoreResult, StoreResultExt, Stored};
 use caelumora_domain::template::SessionTemplate;
@@ -509,7 +509,7 @@ pub trait StateStore: Debug + Sync + Send {
     /// then its document, with whether it has work under way - in one transaction where the backend
     /// has them, else in that order, so that a document never names what is not written. A node, an
     /// item or a value kept there already is written again without effect. Where no document of the
-    /// state is stored, what a crash left of its parts is gone before.
+    /// state is stored, what a crash left of its parts is gone before - and not read until then.
     ///
     /// # Errors
     /// If it cannot be written, or a chain's nodes do not fit what is kept of it.
@@ -579,8 +579,8 @@ pub trait StateStore: Debug + Sync + Send {
         Err(kept_by_kind())
     }
 
-    /// The document folded of the chain `chain` of the state `key` of `kind`; `None` if none is
-    /// kept.
+    /// The document folded of the chain `chain` of the state `key` of `kind`, with up to where it
+    /// is folded; `None` if nothing is.
     ///
     /// # Errors
     /// If what is kept cannot be read.
@@ -589,7 +589,7 @@ pub trait StateStore: Debug + Sync + Send {
         _kind: StateKind,
         _key: StateKey,
         _chain: &'static str,
-    ) -> StoreResult<Option<Value>> {
+    ) -> StoreResult<Option<FoldedDocument>> {
         Err(kept_by_kind())
     }
 
@@ -704,6 +704,16 @@ pub struct StoredDocument {
     pub journal: Vec<Value>,
 }
 
+/// The document folded of a chain as a backend keeps it (`StateStore::folded`), with the position
+/// after the last node folded (`end`), which the store sets, not a `Fold`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FoldedDocument {
+    /// The document, as written.
+    pub document: Value,
+    /// Up to where the chain is folded.
+    pub end: Position,
+}
+
 /// What one put of a state writes (`StateStore::write`), its parts by their names in the order the
 /// state declares them.
 #[derive(Debug, Clone, PartialEq)]
@@ -720,7 +730,18 @@ pub struct StateWrite {
     /// The nodes each chain added, and its head.
     pub chains: Vec<(&'static str, AddedNodes)>,
     /// What each chain folded of the nodes new to the store (`Fold`).
-    pub folded: Vec<(&'static str, Folded)>,
+    pub folded: Vec<(&'static str, FoldedWrite)>,
+}
+
+/// What a put writes of what a chain folds (`Fold`): the items it changed or added, and the chain's
+/// document with up to where the chain is folded then - the position after the last node folded,
+/// which the store keeps, so that what a crash left unfolded is folded later.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FoldedWrite {
+    /// The items changed or added.
+    pub items: Vec<FoldedItem>,
+    /// The chain's document, and up to where it is folded.
+    pub document: FoldedDocument,
 }
 
 /// What a caller does with the states of every kind (issue 657), told by `State`.

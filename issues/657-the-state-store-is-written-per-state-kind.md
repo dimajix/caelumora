@@ -146,3 +146,19 @@ in `Backends`, made with the configuration of the entity store.
   `Entry::about`, which 3a meant 3c to delete, go with the stores that still use them, in 3d and
   3e. No stored data changes yet: the JSON, home and Postgres stores keep their layout and tables
   until their steps.
+- **2026-12-01** — Step 3d, agreed with the maintainer: the JSON and home stores on the core.
+  `JsonStates` keeps a state by its kind and key in the directory of its channel - below that of
+  its kind, under its holder's name, `channel` for the channel's own: `<holder>.json` and
+  `<holder>.jsonl`, each part in `<holder>.<part>/` -, and `StateLayout` names only the directory of
+  a channel (`channel`, `every_channel`) and that of the index of the work under way, whose entries
+  are `<kind>.<channel>.<holder>`. A chain's segments keep each node with the message it is about;
+  what it folds lies beside it (`items-<from>.json`, `folded.json`). Since the JSON store writes no
+  transaction, the core keeps up to where a chain is folded (`FoldedDocument::end`, set by the
+  store, not by a `Fold`), and a chain folded short is folded anew as its state is loaded
+  (`refold`), so that a channel's loop reads who takes part whole as it starts, and a put folds
+  on from there. What a crash left of a state before its first snapshot is not read, and a first
+  put removes it; a torn last line of a journal is cut before the next is appended.
+  Deleting by a holder works for every holder, which the suite checks
+  (`states_are_deleted_by_their_holder`, not yet run for Postgres). The JSON store's own read sides
+  and path logic are gone. Stored data to delete: the JSON store's `runtime/` and the home store's
+  `state/` directories below the channels, with its index of the work under way.

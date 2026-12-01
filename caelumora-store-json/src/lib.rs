@@ -6,11 +6,10 @@
 
 mod chains;
 mod documents;
-mod histories;
+mod folded;
 mod layout;
 pub mod plugin;
 mod states;
-mod transcripts;
 
 pub use documents::{lock_file, DocumentFormat, FileDocuments, JsonFormat};
 pub use layout::{entries_in, id_named, DocumentLayout, StateLayout};
@@ -18,8 +17,8 @@ pub use states::{JsonStates, DEFAULT_JOURNAL_FLOOR};
 
 use caelumora_domain::store::{EntityKind, StoreError, StoreResult};
 use caelumora_store::documents::{DocumentOf, DocumentStorage};
-use caelumora_store::history::HistoryStore;
-use caelumora_store::transcript::TranscriptStore;
+use caelumora_store::history::{Histories, HistoryStore};
+use caelumora_store::transcript::{TranscriptStore, Transcripts};
 use caelumora_store::{PersistenceBackend, StateStore};
 use layout::{EntitiesLayout, RuntimeLayout};
 use serde::de::DeserializeOwned;
@@ -143,7 +142,8 @@ pub fn to_backend_error(err: impl Display) -> StoreError {
     StoreError::Backend(err.to_string())
 }
 
-/// Opens a kind in the directory of its name, `entities/<kind>`. The states are its `JsonStates`.
+/// Opens a kind in the directory of its name, `entities/<kind>`. The states are its `JsonStates`,
+/// read by the read sides over their core.
 impl PersistenceBackend for JsonFileStore {
     fn documents(
         &self,
@@ -165,11 +165,11 @@ impl PersistenceBackend for JsonFileStore {
     }
 
     fn history_store(self: Arc<Self>) -> StoreResult<Arc<dyn HistoryStore>> {
-        Ok(Arc::<JsonStates>::clone(&self.states))
+        Ok(Arc::new(Histories::over(Arc::<JsonStates>::clone(&self.states))))
     }
 
     fn transcript_store(self: Arc<Self>) -> StoreResult<Arc<dyn TranscriptStore>> {
-        Ok(Arc::<JsonStates>::clone(&self.states))
+        Ok(Arc::new(Transcripts::over(Arc::<JsonStates>::clone(&self.states))))
     }
 }
 
@@ -266,6 +266,7 @@ mod tests {
         let transcripts = store.transcript_store().unwrap();
         suite::state_store_behaves(states.as_ref()).await;
         suite::work_under_way_is_indexed(states.as_ref()).await;
+        suite::states_are_deleted_by_their_holder(states.as_ref()).await;
         suite::history_store_behaves(states.as_ref(), histories.as_ref()).await;
         suite::transcript_store_behaves(states.as_ref(), transcripts.as_ref()).await;
         suite::transcripts_keep_a_branch_per_thread(states.as_ref()).await;
@@ -280,7 +281,9 @@ mod tests {
         let channel = ChannelId::new();
         states.put(channel, &mut ChannelState::new(channel)).await.unwrap();
         assert!(
-            dir.path().join("runtime/channel_state").join(format!("{channel}.json")).exists(),
+            dir.path()
+                .join(format!("runtime/channels/{channel}/channel_state/channel.json"))
+                .exists(),
             "below its root"
         );
     }
@@ -292,9 +295,7 @@ mod tests {
         let (agent, channel) = (AgentId::new(), ChannelId::new());
         let journal = dir
             .path()
-            .join("runtime/agent_channel_state")
-            .join(channel.to_string())
-            .join(format!("{agent}.jsonl"));
+            .join(format!("runtime/channels/{channel}/agent_channel_state/{agent}.jsonl"));
         let mut state = AgentChannelState::default();
         for _ in 0..2 {
             states.put((agent, channel), &mut state).await.unwrap();
@@ -518,7 +519,7 @@ mod tests {
         // Write out channel state so we can assert it gets removed.
         let agent_id = AgentId::new();
         states.put((agent_id, channel_id), &mut AgentChannelState::default()).await.unwrap();
-        let agents = layout.agents_in(channel_id).await.unwrap();
+        let agents = layout.channel(channel_id).await.unwrap().join("agent_channel_state");
 
         assert!(path_of::<Session>(dir.path(), &session_id).exists());
         assert!(agents.exists());
@@ -531,7 +532,7 @@ mod tests {
 
         states.put(channel_id, &mut ChannelState::new(channel_id)).await.unwrap();
         states.delete_channel(channel_id).await.unwrap();
-        assert!(!layout.channel_state(channel_id).await.unwrap().exists());
+        assert!(!layout.channel(channel_id).await.unwrap().exists());
         assert!(!agents.exists());
         states.delete_channel(channel_id).await.expect("nothing to delete is no error");
 

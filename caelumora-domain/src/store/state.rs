@@ -227,9 +227,9 @@ pub trait Fold: Send + Sync {
     /// If a node is not of the chain's kind.
     fn changes(&self, added: &[Node<Value>]) -> Result<Option<Vec<MessageId>>, String>;
 
-    /// Folds the nodes `added`, each new, into `items` - those they change, as stored - and into
-    /// `document`, the chain's as stored, if any: the items as they stand after them, and the
-    /// document.
+    /// Folds the nodes `added`, each new and none missing, into `items` - those they change, as
+    /// stored - and into `document`, the chain's as stored, if any: the items as they stand after
+    /// them, and the document.
     ///
     /// # Errors
     /// If a node, an item or the document is not of the chain's kind.

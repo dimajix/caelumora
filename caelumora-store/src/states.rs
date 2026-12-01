@@ -4,15 +4,18 @@
 //! the state and its parts stored once that returned; a get replays the journal onto the snapshot
 //! and loads every part as far as the state holds it.
 
-use crate::{StateStore, StateWrite};
-use caelumora_domain::chain::Node;
-use caelumora_domain::store::state::{Part, State, StateKey, StateKind};
+use crate::{FoldedDocument, FoldedWrite, StateStore, StateWrite};
+use caelumora_domain::chain::{Order, Position};
+use caelumora_domain::store::state::{AddedNodes, Fold, Part, State, StateKey, StateKind};
 use caelumora_domain::store::{StoreError, StoreResult};
 use serde::Serialize;
 use serde_json::Value;
+use tracing::warn;
 
 /// The state of kind `S` stored under `key`, with its parts as far as it holds them; `None` if none
-/// is.
+/// is. A chain a crash left folded short is folded anew first (`fold_on`), so that what reads its
+/// fold after the state was loaded - who takes part in a channel, as its loop starts - reads it
+/// whole.
 ///
 /// # Errors
 /// What reading it fails with; `Backend` if what is kept is not such a state.
@@ -33,6 +36,9 @@ pub(crate) async fn get<S: State>(store: &dyn StateStore, key: S::Key) -> StoreR
     for part in state.parts() {
         match part {
             Part::Chain { name, mut chain } => {
+                if let Some(fold) = chain.fold() {
+                    fold_on(store, S::KIND, key, name, fold).await?;
+                }
                 let loaded = chain.load(&*store.chain(S::KIND, key, name)?).await;
                 loaded.map_err(|e| failed(S::KIND, key, &format!("its {name}: {e}")))?;
             }
@@ -74,22 +80,8 @@ pub(crate) async fn put<S: State>(
                     continue;
                 };
                 if let Some(fold) = chain.fold() {
-                    let end = store.chain(S::KIND, key, name)?.end().await?;
-                    let new: Vec<Node<Value>> = added
-                        .nodes
-                        .iter()
-                        .filter(|(node, _)| node.seq >= end)
-                        .map(|(node, _)| node.clone())
-                        .collect();
-                    if !new.is_empty() {
-                        let about = fold.changes(&new).map_err(|e| failed(S::KIND, key, &e))?;
-                        let items = store.items(S::KIND, key, name, about.as_deref()).await?;
-                        let document = store.folded(S::KIND, key, name).await?;
-                        let taken = fold
-                            .take(items, document, &new)
-                            .map_err(|e| failed(S::KIND, key, &e))?;
-                        folded.push((name, taken));
-                    }
+                    let taken = fold_new(store, S::KIND, key, name, fold, &added).await?;
+                    folded.extend(taken.map(|taken| (name, taken)));
                 }
                 chains.push((name, added));
             }
@@ -112,6 +104,61 @@ pub(crate) async fn put<S: State>(
     }
     state.mark_stored();
     Ok(())
+}
+
+/// Folds the chain `chain` of the state `key` of `kind` anew by `fold` if a crash left it folded
+/// short - not up to its end -, which a store that writes no transaction may.
+///
+/// # Errors
+/// What reading or folding anew fails with.
+async fn fold_on(
+    store: &dyn StateStore,
+    kind: StateKind,
+    key: StateKey,
+    chain: &'static str,
+    fold: &dyn Fold,
+) -> StoreResult<()> {
+    let end = store.chain(kind, key, chain)?.end().await?;
+    let folded = store.folded(kind, key, chain).await?;
+    if folded.map_or(Position::START, |kept| kept.end) < end {
+        warn!("The {chain} of {key} is folded short of its end, {end}; it is folded anew");
+        store.refold(kind, key, chain, fold).await?;
+    }
+    Ok(())
+}
+
+/// What `fold` folds of the chain `chain` of the state `key` of `kind`, from where it is folded up
+/// to on: the nodes kept past it - what a crash left unfolded - and those of `added` new to the
+/// store; `None` if there are none.
+///
+/// # Errors
+/// What reading what is kept fails with; `Backend` if a node is not of the chain's kind.
+async fn fold_new(
+    store: &dyn StateStore,
+    kind: StateKind,
+    key: StateKey,
+    chain: &'static str,
+    fold: &dyn Fold,
+    added: &AddedNodes,
+) -> StoreResult<Option<FoldedWrite>> {
+    let kept = store.chain(kind, key, chain)?;
+    let end = kept.end().await?;
+    let document = store.folded(kind, key, chain).await?;
+    let from = document.as_ref().map_or(Position::START, |kept| kept.end).min(end);
+    let mut new = kept.nodes(from..end, Order::OldestFirst, None).await?;
+    new.extend(
+        added.nodes.iter().filter(|(node, _)| node.seq >= end).map(|(node, _)| node.clone()),
+    );
+    if new.is_empty() {
+        return Ok(None);
+    }
+    let about = fold.changes(&new).map_err(|e| failed(kind, key, &e))?;
+    let items = store.items(kind, key, chain, about.as_deref()).await?;
+    let document = document.map(|kept| kept.document);
+    let folded = fold.take(items, document, &new).map_err(|e| failed(kind, key, &e))?;
+    let end = new.last().map_or(from, |node| node.seq.next());
+    let document = FoldedDocument { document: folded.document, end };
+    Ok(Some(FoldedWrite { items: folded.items, document }))
 }
 
 /// `value` as it is written of the state `key` of `kind`.

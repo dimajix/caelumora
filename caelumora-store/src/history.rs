@@ -244,7 +244,7 @@ impl Histories {
     /// Who took part in the history of `channel` when; nobody if nothing is kept.
     async fn attendance_of(&self, channel: ChannelId) -> StoreResult<Attendance> {
         let kept = self.states.folded(ChannelState::KIND, channel.into(), ChannelState::HISTORY);
-        kept.await?.map_or(Ok(Attendance::default()), |kept| read(channel, kept))
+        kept.await?.map_or(Ok(Attendance::default()), |kept| read(channel, kept.document))
     }
 
     /// The nodes of the history of `channel` at the positions `range` holds, in the order `order`,

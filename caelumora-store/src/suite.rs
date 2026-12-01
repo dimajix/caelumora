@@ -1229,6 +1229,32 @@ pub async fn state_store_behaves(store: &dyn StateStore) {
     store.delete_channel(channel).await.expect("nothing left to delete is no error");
 }
 
+/// The states a holder holds go in every channel when it is deleted, whoever it is - an agent, a
+/// user -, and those of everyone else stay (issue 657).
+pub async fn states_are_deleted_by_their_holder(store: &dyn StateStore) {
+    let (channel, other_channel) = (ChannelId::new(), ChannelId::new());
+    let (user, other_user) = (UserId::new(), UserId::new());
+    let agent = AgentId::new();
+    let line = ThreadId::line(channel);
+    let mut read = UserChannelState::default();
+    read.read_up_to(line, ReadMark { position: Position::new(3), message: MessageId::new() });
+    for channel in [channel, other_channel] {
+        store.put((user, channel), &mut read.clone()).await.expect("put");
+        store.put((other_user, channel), &mut read.clone()).await.expect("put");
+        store.put((agent, channel), &mut AgentChannelState::default()).await.expect("put");
+    }
+    store.delete_held_by(ActorId::User(user)).await.expect("deleted");
+    for channel in [channel, other_channel] {
+        let gone = store.get::<UserChannelState>((user, channel)).await.expect("get");
+        assert!(gone.is_none(), "the user's states in every channel are gone");
+        let kept = store.get::<UserChannelState>((other_user, channel)).await.expect("get");
+        assert!(kept.is_some(), "another user's stay");
+        let kept = store.get::<AgentChannelState>((agent, channel)).await.expect("get");
+        assert!(kept.is_some(), "an agent's stay");
+    }
+    store.delete_held_by(ActorId::User(user)).await.expect("nothing to delete is no error");
+}
+
 /// The index of the work under way (issue 388): a channel is listed while
 /// an agent's state stored in it has work under way, once however many
 /// agents have; it leaves the list with the put that ends the last one's

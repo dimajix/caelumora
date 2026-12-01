@@ -18,9 +18,9 @@ pub use definitions::{
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::{EntityKind, StoreResult, Stored};
 use caelumora_store::documents::{DocumentOf, DocumentStorage};
-use caelumora_store::history::HistoryStore;
+use caelumora_store::history::{Histories, HistoryStore};
 use caelumora_store::sessions::{SessionHold, SessionLocks};
-use caelumora_store::transcript::TranscriptStore;
+use caelumora_store::transcript::{TranscriptStore, Transcripts};
 use caelumora_store::{PersistenceBackend, StateStore};
 use caelumora_store_json::{
     lock_file, to_backend_error, FileDocuments, JsonFormat, JsonStates, DEFAULT_JOURNAL_FLOOR,
@@ -160,11 +160,11 @@ impl PersistenceBackend for HomeStore {
     }
 
     fn history_store(self: Arc<Self>) -> StoreResult<Arc<dyn HistoryStore>> {
-        Ok(Arc::<JsonStates>::clone(&self.states))
+        Ok(Arc::new(Histories::over(Arc::<JsonStates>::clone(&self.states))))
     }
 
     fn transcript_store(self: Arc<Self>) -> StoreResult<Arc<dyn TranscriptStore>> {
-        Ok(Arc::<JsonStates>::clone(&self.states))
+        Ok(Arc::new(Transcripts::over(Arc::<JsonStates>::clone(&self.states))))
     }
 }
 
@@ -329,6 +329,7 @@ mod tests {
         let transcripts = store.transcript_store().unwrap();
         suite::state_store_behaves(states.as_ref()).await;
         suite::work_under_way_is_indexed(states.as_ref()).await;
+        suite::states_are_deleted_by_their_holder(states.as_ref()).await;
         suite::history_store_behaves(states.as_ref(), histories.as_ref()).await;
         suite::transcript_store_behaves(states.as_ref(), transcripts.as_ref()).await;
         suite::transcripts_keep_a_branch_per_thread(states.as_ref()).await;
@@ -456,9 +457,9 @@ mod tests {
         let channel_dir = session_dir.join("channels").join(channel.id.to_string());
         assert!(session_dir.join("session.json").is_file());
         assert!(channel_dir.join("channel.json").is_file());
-        assert!(channel_dir.join("state/channel.json").is_file());
-        assert!(channel_dir.join(format!("state/agents/{agent}.json")).is_file());
-        assert!(channel_dir.join(format!("state/users/{user}.json")).is_file());
+        assert!(channel_dir.join("state/channel_state/channel.json").is_file());
+        assert!(channel_dir.join(format!("state/agent_channel_state/{agent}.json")).is_file());
+        assert!(channel_dir.join(format!("state/user_channel_state/{user}.json")).is_file());
 
         channel.name = Name::new("renamed").unwrap();
         stores.channels.update(&system, &mut channel).await.unwrap();
@@ -496,7 +497,7 @@ mod tests {
         let in_channel = Scope::ChannelScope { session_id: session, channel_id: channel.id };
         let channel_dir = directories.directory_of(&in_channel).await.unwrap();
         assert!(channel_dir.join("channel.json").is_file(), "{}", channel_dir.display());
-        assert!(channel_dir.join("state/channel.json").is_file(), "with its states");
+        assert!(channel_dir.join("state/channel_state/channel.json").is_file(), "with its states");
     }
 
     /// What is in a document's directory and did not go before it stays: only what is empty goes.
@@ -523,7 +524,10 @@ mod tests {
         let states = store(dir.path()).state_store().unwrap();
         let channel = ChannelId::new();
         states.put(channel, &mut ChannelState::new(channel)).await.unwrap();
-        assert!(dir.path().join(format!("channels/{channel}/state/channel.json")).is_file());
+        assert!(dir
+            .path()
+            .join(format!("channels/{channel}/state/channel_state/channel.json"))
+            .is_file());
     }
 
     #[tokio::test]

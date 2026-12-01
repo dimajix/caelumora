@@ -5,7 +5,7 @@ use crate::documents::{Document, DocumentOf, DocumentStorage};
 use crate::history::{Histories, HistoryStore};
 use crate::kept_chain::new_nodes;
 use crate::transcript::{TranscriptStore, Transcripts};
-use crate::{PersistenceBackend, Presence, StateStore, StateWrite, StoredDocument};
+use crate::{FoldedDocument, PersistenceBackend, Presence, StateStore, StateWrite, StoredDocument};
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::chain::{Node, Order, Position};
@@ -68,7 +68,7 @@ struct KeptNodes {
 #[derive(Debug, Default)]
 struct KeptFolded {
     items: BTreeMap<Position, (Option<MessageId>, Value)>,
-    document: Option<Value>,
+    document: Option<FoldedDocument>,
 }
 
 impl MemoryStore {
@@ -393,7 +393,7 @@ impl StateStore for MemoryStore {
         kind: StateKind,
         key: StateKey,
         chain: &'static str,
-    ) -> StoreResult<Option<Value>> {
+    ) -> StoreResult<Option<FoldedDocument>> {
         Ok(read_lock(&self.states, |states| {
             states.folded.get(&(kind, key, chain)).and_then(|kept| kept.document.clone())
         }))
@@ -413,7 +413,9 @@ impl StateStore for MemoryStore {
                 StoreError::Backend(format!("the {chain} of {key} cannot be folded: {e}"))
             })?;
             let items = folded.items.into_iter().map(|kept| (kept.at, (kept.about, kept.item)));
-            let kept = KeptFolded { items: items.collect(), document: Some(folded.document) };
+            let end = nodes.last().map_or(Position::START, |node| node.seq.next());
+            let document = FoldedDocument { document: folded.document, end };
+            let kept = KeptFolded { items: items.collect(), document: Some(document) };
             states.folded.insert((kind, key, chain), kept);
             Ok(())
         })
@@ -644,6 +646,7 @@ mod tests {
     #[tokio::test]
     async fn behaves_as_a_state_store() {
         suite::state_store_behaves(&MemoryStore::new()).await;
+        suite::states_are_deleted_by_their_holder(&MemoryStore::new()).await;
     }
 
     #[tokio::test]

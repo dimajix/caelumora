@@ -1,29 +1,36 @@
-//! The states of channels, agents and users as JSON files (issue 193), where a `StateLayout` puts
-//! them (issue 554).
+//! The states as JSON files (issues 193, 657), where a `StateLayout` puts them (issue 554), each by
+//! its kind and its key: in the directory of its channel, below that of its kind, under the name of
+//! its holder - `channel` for the channel's own -, its document as `<holder>.json` and its parts
+//! beside it, each in a directory `<holder>.<part>` - a chain (`chains`) and what it folds
+//! (`folded`), or values kept by digest, a file `<digest>.json` each.
 //!
-//! A state is kept as a snapshot and a journal: the state as it was last written whole in
-//! `<key>.json`, and what changed since as one line per put in `<key>.jsonl`. Loading reads the
-//! snapshot and replays the journal; a put appends a line, or writes a new snapshot and empties the
-//! journal once the journal is at least as large as the snapshot and `journal_floor`. What a crash
-//! leaves is read as it is: a torn last line is dropped, and a journal that survived its snapshot
-//! replays onto it without effect, since replaying is idempotent. A state's history and an agent's
-//! transcript are kept apart, in segments beside the snapshot (`chains`; `histories`,
-//! `transcripts`, issues 379, 380).
+//! A document is kept as a snapshot and a journal: the state as it was last written whole in
+//! `<holder>.json`, and what changed since as one line per put in `<holder>.jsonl`. A put appends a
+//! line, or writes a new snapshot and empties the journal once the journal is at least as large as
+//! the snapshot and `journal_floor`. What a crash leaves is read as it is: a torn last line is
+//! dropped, a journal that survived its snapshot replays onto it without effect, since replaying is
+//! idempotent, and parts written before a first snapshot that never came are gone with the next
+//! first put.
 
-use super::layout::StateLayout;
+use super::chains::{self, JsonChain};
+use super::folded;
+use super::layout::{entries_in, StateLayout};
 use super::{delete_if_exists, make_parent, read_json_opt, to_backend_error, write_json_atomic};
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::agent::{AgentChannelState, AgentId};
-use caelumora_domain::channel::{ChannelId, ChannelState};
-use caelumora_domain::store::state::{State, StateKind};
-use caelumora_domain::store::{Journaled, StoreError, StoreResult};
-use caelumora_domain::user::{UserChannelState, UserId};
-use caelumora_store::transcript::load_named_by_turns;
-use caelumora_store::StateStore;
-use serde::Serialize;
-use std::collections::HashSet;
+use caelumora_domain::chain::{Node, Order, Position};
+use caelumora_domain::channel::ChannelId;
+use caelumora_domain::digest::Digest;
+use caelumora_domain::message::MessageId;
+use caelumora_domain::query::{FieldPath, Filter};
+use caelumora_domain::store::state::{ChainReader, Fold, StateKey, StateKind};
+use caelumora_domain::store::{StoreError, StoreResult};
+use caelumora_store::{FoldedDocument, FoldedWrite, StateStore, StateWrite, StoredDocument};
+use futures::TryStreamExt;
+use serde_json::Value;
+use std::collections::{BTreeMap, HashSet};
 use std::io::ErrorKind;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::fs;
@@ -36,8 +43,10 @@ use tracing::{debug, warn};
 /// written whole at every other put. `journal_floor` of the configuration.
 pub const DEFAULT_JOURNAL_FLOOR: u64 = 64 * 1024;
 
-/// The states, their histories and their transcripts in JSON files, where a layout puts them: the
-/// three state stores of a backend over files.
+/// The name a state's files have in the directory of its kind for the state of a channel itself.
+const OF_THE_CHANNEL: &str = "channel";
+
+/// The states in JSON files, where a layout puts them: the state store of a backend over files.
 #[derive(Debug)]
 pub struct JsonStates {
     layout: Arc<dyn StateLayout>,
@@ -51,33 +60,107 @@ impl JsonStates {
         Self { layout, journal_floor }
     }
 
-    /// The snapshot of the state of `channel`.
-    pub(super) async fn channel_state_path(&self, channel: ChannelId) -> StoreResult<PathBuf> {
-        self.layout.channel_state(channel).await
+    /// The directory of the states of `kind` in the channel of `key`, and the name of the files of
+    /// the state `key` in it.
+    async fn place(&self, kind: StateKind, key: StateKey) -> StoreResult<(PathBuf, String)> {
+        let dir = self.layout.channel(key.channel()).await?.join(kind.name());
+        let name = key.holder().map_or_else(|| OF_THE_CHANNEL.to_string(), |of| of.to_string());
+        Ok((dir, name))
     }
 
-    /// The snapshot of the state of `agent` in `channel`.
-    pub(super) async fn agent_channel_state_path(
+    /// The snapshot of the state `key` of `kind`.
+    async fn snapshot(&self, kind: StateKind, key: StateKey) -> StoreResult<PathBuf> {
+        let (dir, name) = self.place(kind, key).await?;
+        Ok(dir.join(format!("{name}.json")))
+    }
+
+    /// The directory of the part `part` of the state `key` of `kind`.
+    async fn part(&self, kind: StateKind, key: StateKey, part: &str) -> StoreResult<PathBuf> {
+        let (dir, name) = self.place(kind, key).await?;
+        Ok(dir.join(format!("{name}.{part}")))
+    }
+
+    /// The directory of the part `part` of the state `key` of `kind`, as it is read: `None` while
+    /// no snapshot of the state is stored, so that what a crash left before a first snapshot is
+    /// not taken for what the state holds.
+    async fn held_part(
         &self,
-        agent: AgentId,
-        channel: ChannelId,
-    ) -> StoreResult<PathBuf> {
-        Ok(self.layout.agents_in(channel).await?.join(format!("{agent}.json")))
+        kind: StateKind,
+        key: StateKey,
+        part: &str,
+    ) -> StoreResult<Option<PathBuf>> {
+        if size_of(&self.snapshot(kind, key).await?).await?.is_none() {
+            return Ok(None);
+        }
+        self.part(kind, key, part).await.map(Some)
     }
 
-    /// The snapshot of the state of `user` in `channel`.
-    async fn user_channel_state_path(
+    /// The entry of the state `key` of `kind` in the index of the work under way (issue 388): an
+    /// empty file `<kind>.<channel_id>.<holder>`.
+    fn under_way_path(&self, kind: StateKind, key: StateKey) -> PathBuf {
+        let name = key.holder().map_or_else(|| OF_THE_CHANNEL.to_string(), |of| of.to_string());
+        self.layout.under_way().join(format!("{kind}.{}.{name}", key.channel()))
+    }
+
+    /// Removes what a crash left of the state `key` of `kind` before its first snapshot: every file
+    /// and directory of its name.
+    async fn forget_left(&self, kind: StateKind, key: StateKey) -> StoreResult<()> {
+        let (dir, name) = self.place(kind, key).await?;
+        remove_named(&dir, &name).await
+    }
+
+    /// Writes `document` - or `changes`, as a line of its journal - as the document of the state
+    /// whose snapshot is at `path`: as a line, or - if there is no snapshot yet, or the journal is
+    /// as large as the snapshot and `journal_floor` - as a new snapshot, after which the journal is
+    /// emptied. The sizes are asked of the file system every time; nothing is kept between puts.
+    async fn store_document(
         &self,
-        user: UserId,
-        channel: ChannelId,
-    ) -> StoreResult<PathBuf> {
-        Ok(self.layout.users_in(channel).await?.join(format!("{user}.json")))
+        path: &Path,
+        document: &Value,
+        changes: &Value,
+    ) -> StoreResult<()> {
+        make_parent(path).await?;
+        let journal = journal_path(path);
+        let journal_len = size_of(&journal).await?.unwrap_or(0);
+        match size_of(path).await? {
+            Some(snapshot_len) if journal_len < snapshot_len.max(self.journal_floor) => {
+                debug!("Appending to the journal {}", journal.display());
+                let whole = cut_torn(&journal, journal_len).await?;
+                append_line(&journal, whole, changes).await
+            }
+            _ => {
+                debug!("Writing the snapshot {}", path.display());
+                write_json_atomic(path, document).await?;
+                delete_if_exists(&journal).await.map(drop)
+            }
+        }
     }
 
-    /// The entry of `agent` in `channel` in the index of the work under way (issue 388): an empty
-    /// file `<channel_id>.<agent_id>`.
-    fn under_way_path(&self, agent: AgentId, channel: ChannelId) -> PathBuf {
-        self.layout.under_way().join(format!("{channel}.{agent}"))
+    /// Takes out of the index of the work under way every entry whose kind, channel and holder, as
+    /// written in its name, `matches`.
+    async fn leave_under_way(&self, matches: impl Fn(&str, &str, &str) -> bool) -> StoreResult<()> {
+        for (name, path) in under_way_entries(&self.layout.under_way()).await? {
+            if let Some((kind, channel, holder)) = split_entry(&name) {
+                if matches(kind, channel, holder) {
+                    delete_if_exists(&path).await?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The journal of the state whose snapshot is at `path`: `<holder>.jsonl`.
+fn journal_path(path: &Path) -> PathBuf {
+    path.with_extension("jsonl")
+}
+
+/// The size of the file at `path`, `None` if there is none.
+async fn size_of(path: &Path) -> StoreResult<Option<u64>> {
+    match fs::metadata(path).await {
+        Ok(metadata) => Ok(Some(metadata.len())),
+        Err(err) if err.kind() == ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(to_backend_error(err)),
     }
 }
 
@@ -99,73 +182,96 @@ async fn delete_dir_if_exists(path: &Path) -> StoreResult<bool> {
     }
 }
 
-/// The journal of the state whose snapshot is at `path`: `<key>.jsonl`.
-fn journal_path(path: &Path) -> PathBuf {
-    path.with_extension("jsonl")
-}
-
-/// The size of the file at `path`, `None` if there is none.
-pub(super) async fn size_of(path: &Path) -> StoreResult<Option<u64>> {
-    match fs::metadata(path).await {
-        Ok(metadata) => Ok(Some(metadata.len())),
-        Err(err) if err.kind() == ErrorKind::NotFound => Ok(None),
-        Err(err) => Err(to_backend_error(err)),
+/// Removes every file and directory in `dir` named `name` or `name.<anything>`.
+async fn remove_named(dir: &Path, name: &str) -> StoreResult<()> {
+    let prefix = format!("{name}.");
+    let entries: Vec<_> = entries_in(dir.to_path_buf()).try_collect().await?;
+    for entry in entries {
+        let found = entry.file_name();
+        if found.to_str().is_some_and(|found| found == name || found.starts_with(&prefix)) {
+            let path = entry.path();
+            match entry.file_type().await.map_err(to_backend_error)?.is_dir() {
+                true => delete_dir_if_exists(&path).await?,
+                false => delete_if_exists(&path).await?,
+            };
+        }
     }
+    Ok(())
 }
 
-/// The state whose snapshot is at `path`, with its journal replayed onto
-/// it; `None` if there is no snapshot. A last line the journal does not end
-/// with a newline and that does not parse is what a crash during an append
-/// left, and is dropped; any other line that does not parse, or does not
-/// fit the state, is a corrupt state.
-async fn load_state<T: Journaled>(path: &Path) -> StoreResult<Option<T>> {
-    let Some(mut state) = read_json_opt::<T>(path).await? else { return Ok(None) };
+/// The entries of the index of the work under way in `dir`, each by its name; none if there is no
+/// index.
+async fn under_way_entries(dir: &Path) -> StoreResult<Vec<(String, PathBuf)>> {
+    let named = entries_in(dir.to_path_buf())
+        .map_ok(|entry| (entry.file_name().to_string_lossy().into_owned(), entry.path()));
+    named.try_collect().await
+}
+
+/// Cuts the journal at `journal`, `len` bytes long, back to after its last whole line, should a
+/// crash have torn its last one, so that the next line does not join it. Returns how long it is
+/// then.
+async fn cut_torn(journal: &Path, len: u64) -> StoreResult<u64> {
+    if len == 0 {
+        return Ok(0);
+    }
+    let text = fs::read(journal).await.map_err(to_backend_error)?;
+    if text.ends_with(b"\n") {
+        return Ok(len);
+    }
+    let whole = text.iter().rposition(|byte| *byte == b'\n').map_or(0, |at| at + 1) as u64;
+    warn!("The journal {} ends in a torn line, left by a crash; it is cut", journal.display());
+    let file = OpenOptions::new().write(true).open(journal).await.map_err(to_backend_error)?;
+    file.set_len(whole).await.map_err(to_backend_error)?;
+    Ok(whole)
+}
+
+/// The kind, the channel and the holder an entry of the index of the work under way names.
+fn split_entry(name: &str) -> Option<(&str, &str, &str)> {
+    let (kind, rest) = name.split_once('.')?;
+    let (channel, holder) = rest.split_once('.')?;
+    Some((kind, channel, holder))
+}
+
+/// The document whose snapshot is at `path`, with the lines of its journal; `None` if there is no
+/// snapshot. A last line the journal does not end with a newline and that does not parse is what a
+/// crash during an append left, and is dropped; any other line that does not parse is a corrupt
+/// state.
+async fn read_document(path: &Path) -> StoreResult<Option<StoredDocument>> {
+    let Some(snapshot) = read_json_opt::<Value>(path).await? else { return Ok(None) };
     let journal = journal_path(path);
     let text = match fs::read_to_string(&journal).await {
         Ok(text) => text,
-        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(Some(state)),
+        Err(err) if err.kind() == ErrorKind::NotFound => String::new(),
         Err(err) => return Err(to_backend_error(err)),
     };
-    let torn = !text.ends_with('\n');
+    let torn = !text.is_empty() && !text.ends_with('\n');
     let lines: Vec<&str> = text.lines().collect();
-    for (i, line) in lines.iter().enumerate() {
-        let changes: Vec<T::Change> = match serde_json::from_str(line) {
-            Ok(changes) => changes,
-            Err(err) if torn && i + 1 == lines.len() => {
+    let mut read = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        match serde_json::from_str(line) {
+            Ok(changes) => read.push(changes),
+            Err(err) if torn && at + 1 == lines.len() => {
                 warn!(
                     "The journal {} ends in a torn line, left by a crash; it is dropped: {}",
                     journal.display(),
                     err
                 );
-                break;
             }
             Err(err) => {
                 return Err(StoreError::Backend(format!(
                     "line {} of the journal of a stored state is corrupt: {err}",
-                    i + 1
+                    at + 1
                 )))
             }
-        };
-        for change in changes {
-            state.apply(change).map_err(|e| {
-                StoreError::Backend(format!(
-                    "line {} of the journal does not fit the stored state: {e}",
-                    i + 1
-                ))
-            })?;
         }
     }
-    Ok(Some(state))
+    Ok(Some(StoredDocument { snapshot, journal: read }))
 }
 
-/// Appends `changes` as one line to the journal at `journal`, which is
-/// `len_before` bytes long. Should the write fail, the journal is cut back
-/// to what it was, so that a torn line is never followed by a good one.
-async fn append_changes<C: Serialize>(
-    journal: &Path,
-    len_before: u64,
-    changes: &[C],
-) -> StoreResult<()> {
+/// Appends `changes` as one line to the journal at `journal`, which is `len_before` bytes long.
+/// Should the write fail, the journal is cut back to what it was, so that a torn line is never
+/// followed by a good one.
+async fn append_line(journal: &Path, len_before: u64, changes: &Value) -> StoreResult<()> {
     let mut line = serde_json::to_vec(changes).map_err(to_backend_error)?;
     line.push(b'\n');
     let mut file = OpenOptions::new()
@@ -187,221 +293,257 @@ async fn append_changes<C: Serialize>(
     Ok(())
 }
 
-/// The state operations: a snapshot and a journal per state (issue 193).
-impl JsonStates {
-    /// Takes out of the index of the work under way every entry whose
-    /// channel and agent, as written in its name, `matches`.
-    async fn leave_under_way(&self, matches: impl Fn(&str, &str) -> bool) -> StoreResult<()> {
-        let mut entries = match fs::read_dir(self.layout.under_way()).await {
-            Ok(entries) => entries,
-            Err(err) if err.kind() == ErrorKind::NotFound => return Ok(()),
-            Err(err) => return Err(to_backend_error(err)),
-        };
-        while let Some(entry) = entries.next_entry().await.map_err(to_backend_error)? {
-            let name = entry.file_name();
-            if name
-                .to_str()
-                .and_then(|name| name.split_once('.'))
-                .is_some_and(|(channel, agent)| matches(channel, agent))
-            {
-                delete_if_exists(&entry.path()).await?;
-            }
-        }
-        Ok(())
-    }
-
-    /// Stores `state` at `path`, and marks it stored: as a line of its
-    /// journal, or - if there is no snapshot yet, or the journal is as large
-    /// as the snapshot and `journal_floor` - as a new snapshot, after which
-    /// the journal is emptied. The sizes are asked of the file system every
-    /// time; nothing is kept between puts.
-    async fn store_state<T: Journaled>(&self, path: &Path, state: &mut T) -> StoreResult<()> {
-        make_parent(path).await?;
-        let journal = journal_path(path);
-        let journal_len = size_of(&journal).await?.unwrap_or(0);
-        match size_of(path).await? {
-            Some(snapshot_len) if journal_len < snapshot_len.max(self.journal_floor) => {
-                debug!("Appending to the journal {}", journal.display());
-                append_changes(&journal, journal_len, &state.changes()).await?;
-            }
-            _ => {
-                debug!("Writing the snapshot {}", path.display());
-                write_json_atomic(path, state).await?;
-                delete_if_exists(&journal).await?;
-            }
-        }
-        state.mark_stored();
-        Ok(())
-    }
-}
-
+/// The states by their core (issue 657).
 #[async_trait]
 impl StateStore for JsonStates {
-    async fn get_agent_channel_state(
-        &self,
-        agent_id: AgentId,
-        channel_id: ChannelId,
-    ) -> StoreResult<Option<AgentChannelState>> {
-        let path = self.agent_channel_state_path(agent_id, channel_id).await?;
-        debug!("Reading agent channel state from {}", path.display());
-        let Some(mut state) = load_state::<AgentChannelState>(&path).await? else {
-            return Ok(None);
-        };
-        state.transcript = self.load_transcript(agent_id, channel_id).await?;
-        load_named_by_turns(self, agent_id, channel_id, &mut state).await?;
-        Ok(Some(state))
+    fn declared(&self) -> bool {
+        true
     }
 
-    /// The prompt texts and the tool sets first, which what follows names,
-    /// then the transcript, then the document, which says from where it is
-    /// loaded. The index of the work under way is entered before the
-    /// document and left after it: what a crash leaves between the two is a
-    /// session started for nothing, never work that is not started.
-    async fn put_agent_channel_state(
+    async fn document(
         &self,
-        agent_id: AgentId,
-        channel_id: ChannelId,
-        state: &mut AgentChannelState,
-    ) -> StoreResult<()> {
-        self.append_given(agent_id, channel_id, state).await?;
-        self.append_transcript(agent_id, channel_id, &mut state.transcript).await?;
-        let under_way = self.under_way_path(agent_id, channel_id);
-        let path = self.agent_channel_state_path(agent_id, channel_id).await?;
-        if state.has_work_under_way() {
+        kind: StateKind,
+        key: StateKey,
+    ) -> StoreResult<Option<StoredDocument>> {
+        let path = self.snapshot(kind, key).await?;
+        debug!("Reading the state {}", path.display());
+        read_document(&path).await
+    }
+
+    /// What a crash left of a state never stored first, then the values kept, the chains, what they
+    /// fold, then the document. The index of the work under way is entered before the document and
+    /// left after it: what a crash leaves between the two is a session started for nothing, never
+    /// work that is not started.
+    async fn write(&self, kind: StateKind, key: StateKey, write: StateWrite) -> StoreResult<()> {
+        let snapshot = self.snapshot(kind, key).await?;
+        if size_of(&snapshot).await?.is_none() {
+            self.forget_left(kind, key).await?;
+        }
+        for (part, values) in write.kept {
+            let dir = self.part(kind, key, part).await?;
+            fs::create_dir_all(&dir).await.map_err(to_backend_error)?;
+            for (digest, value) in values {
+                let path = dir.join(format!("{digest}.json"));
+                if size_of(&path).await?.is_none() {
+                    write_json_atomic(&path, &value).await?;
+                }
+            }
+        }
+        for (chain, added) in write.chains {
+            let dir = self.part(kind, key, chain).await?;
+            let name = format!("the {chain} of {key}");
+            chains::append(&dir, &name, added.nodes, added.head).await?;
+        }
+        for (chain, taken) in write.folded {
+            folded::write(&self.part(kind, key, chain).await?, taken).await?;
+        }
+        let under_way = self.under_way_path(kind, key);
+        if write.under_way {
             create_if_missing(&under_way).await?;
-            self.store_state(&path, state).await
+            self.store_document(&snapshot, &write.document, &write.changes).await
         } else {
-            self.store_state(&path, state).await?;
+            self.store_document(&snapshot, &write.document, &write.changes).await?;
             delete_if_exists(&under_way).await.map(drop)
         }
     }
 
-    /// Of the agents' states alone, the only ones with work under way, until the store keeps the
-    /// states by their declaration.
-    async fn under_way(&self, kind: StateKind) -> StoreResult<Vec<ChannelId>> {
-        if kind != AgentChannelState::KIND {
-            return Ok(Vec::new());
+    fn chain(
+        &self,
+        kind: StateKind,
+        key: StateKey,
+        chain: &'static str,
+    ) -> StoreResult<Box<dyn ChainReader + '_>> {
+        Ok(Box::new(StateChain { states: self, kind, key, chain }))
+    }
+
+    async fn kept(
+        &self,
+        kind: StateKind,
+        key: StateKey,
+        part: &'static str,
+        digests: &[Digest],
+    ) -> StoreResult<BTreeMap<Digest, Value>> {
+        let Some(dir) = self.held_part(kind, key, part).await? else { return Ok(BTreeMap::new()) };
+        let mut found = BTreeMap::new();
+        for digest in digests {
+            if let Some(value) = read_json_opt(&dir.join(format!("{digest}.json"))).await? {
+                found.insert(*digest, value);
+            }
         }
-        let mut entries = match fs::read_dir(self.layout.under_way()).await {
-            Ok(entries) => entries,
-            Err(err) if err.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(err) => return Err(to_backend_error(err)),
-        };
+        Ok(found)
+    }
+
+    async fn items(
+        &self,
+        kind: StateKind,
+        key: StateKey,
+        chain: &'static str,
+        about: Option<&[MessageId]>,
+    ) -> StoreResult<Vec<(Position, Value)>> {
+        let Some(dir) = self.held_part(kind, key, chain).await? else { return Ok(Vec::new()) };
+        folded::items(&dir, about).await
+    }
+
+    /// Judges `filter` on every item it reads.
+    async fn items_before(
+        &self,
+        kind: StateKind,
+        key: StateKey,
+        chain: &'static str,
+        range: Range<Position>,
+        filter: Option<&Filter<FieldPath>>,
+        limit: usize,
+    ) -> StoreResult<Vec<(Position, Value)>> {
+        let Some(dir) = self.held_part(kind, key, chain).await? else { return Ok(Vec::new()) };
+        folded::items_before(&dir, range, filter, limit).await
+    }
+
+    async fn folded(
+        &self,
+        kind: StateKind,
+        key: StateKey,
+        chain: &'static str,
+    ) -> StoreResult<Option<FoldedDocument>> {
+        let Some(dir) = self.held_part(kind, key, chain).await? else { return Ok(None) };
+        folded::document(&dir).await
+    }
+
+    /// Not under a lock, unlike what the core asks - a deviation named here: the JSON store has
+    /// none for a state, which has one writer, also across the programs over the same files, which
+    /// hold a session apart (`SessionLocks`, issue 554). Folding anew is what that writer does as
+    /// it loads the state; a `rebuild` from elsewhere may meet one of its puts.
+    async fn refold(
+        &self,
+        kind: StateKind,
+        key: StateKey,
+        chain: &'static str,
+        fold: &dyn Fold,
+    ) -> StoreResult<()> {
+        let dir = self.part(kind, key, chain).await?;
+        let all = Position::START..Position::MAX;
+        let nodes = JsonChain::new(dir.clone()).nodes(all, Order::OldestFirst, None).await?;
+        let anew = fold.of(&nodes).map_err(|e| {
+            StoreError::Backend(format!("the {chain} of {key} cannot be folded: {e}"))
+        })?;
+        let end = nodes.last().map_or(Position::START, |node| node.seq.next());
+        let document = FoldedDocument { document: anew.document, end };
+        folded::replace(&dir, FoldedWrite { items: anew.items, document }).await
+    }
+
+    async fn under_way(&self, kind: StateKind) -> StoreResult<Vec<ChannelId>> {
         let mut channels = HashSet::new();
-        while let Some(entry) = entries.next_entry().await.map_err(to_backend_error)? {
-            let name = entry.file_name();
-            match name
-                .to_str()
-                .and_then(|name| name.split_once('.'))
-                .and_then(|(channel, _)| channel.parse::<ChannelId>().ok())
-            {
-                Some(channel_id) => {
-                    channels.insert(channel_id);
-                }
-                None => warn!(
-                    "The index of the work under way holds a file that names no channel: {}",
-                    name.to_string_lossy()
-                ),
+        for (name, _) in under_way_entries(&self.layout.under_way()).await? {
+            let named =
+                split_entry(&name).and_then(|(of, channel, _)| Some((of, channel.parse().ok()?)));
+            let Some((of, channel)) = named else {
+                warn!("The index of the work under way holds a file that names no channel: {name}");
+                continue;
+            };
+            if of == kind.name() {
+                channels.insert(channel);
             }
         }
         Ok(channels.into_iter().collect())
     }
 
-    async fn get_channel_state(&self, channel_id: ChannelId) -> StoreResult<Option<ChannelState>> {
-        let path = self.channel_state_path(channel_id).await?;
-        debug!("Reading channel state from {}", path.display());
-        let Some(mut state) = load_state::<ChannelState>(&path).await? else { return Ok(None) };
-        state.history = self.load_history(channel_id, state.history_from).await?;
-        Ok(Some(state))
-    }
-
-    /// The history first, then the document, which says from where it is
-    /// loaded.
-    async fn put_channel_state(
-        &self,
-        channel_id: ChannelId,
-        state: &mut ChannelState,
-    ) -> StoreResult<()> {
-        self.append_history(channel_id, &mut state.history).await?;
-        self.store_state(&self.channel_state_path(channel_id).await?, state).await
-    }
-
-    async fn get_user_channel_state(
-        &self,
-        user_id: UserId,
-        channel_id: ChannelId,
-    ) -> StoreResult<Option<UserChannelState>> {
-        let path = self.user_channel_state_path(user_id, channel_id).await?;
-        debug!("Reading user channel state from {}", path.display());
-        load_state(&path).await
-    }
-
-    async fn put_user_channel_state(
-        &self,
-        user_id: UserId,
-        channel_id: ChannelId,
-        state: &mut UserChannelState,
-    ) -> StoreResult<()> {
-        self.store_state(&self.user_channel_state_path(user_id, channel_id).await?, state).await
-    }
-
-    async fn delete_channel(&self, channel_id: ChannelId) -> StoreResult<()> {
-        debug!("Deleting the state of channel {}", channel_id);
-        let path = self.channel_state_path(channel_id).await?;
-        delete_if_exists(&path).await?;
-        delete_if_exists(&journal_path(&path)).await?;
-        delete_dir_if_exists(&self.history_dir(channel_id).await?).await?;
-        delete_dir_if_exists(&self.layout.agents_in(channel_id).await?).await?;
-        delete_dir_if_exists(&self.layout.users_in(channel_id).await?).await?;
-        let channel_id = channel_id.to_string();
-        self.leave_under_way(|channel, _| channel == channel_id).await
+    async fn delete_channel(&self, channel: ChannelId) -> StoreResult<()> {
+        debug!("Deleting the states of channel {}", channel);
+        delete_dir_if_exists(&self.layout.channel(channel).await?).await?;
+        let channel = channel.to_string();
+        self.leave_under_way(|_, of, _| of == channel).await
     }
 
     async fn delete_held_by(&self, holder: ActorId) -> StoreResult<()> {
-        let ActorId::Agent(agent_id) = holder else {
-            return Err(StoreError::Backend(format!(
-                "the states of {holder} cannot be deleted yet"
-            )));
-        };
-        for channel in self.layout.agents_of_every_channel().await? {
-            let path = channel.join(format!("{agent_id}.json"));
-            delete_if_exists(&path).await?;
-            delete_if_exists(&journal_path(&path)).await?;
-            delete_dir_if_exists(&path.with_extension("history")).await?;
-            delete_dir_if_exists(&path.with_extension("transcript")).await?;
-            delete_dir_if_exists(&path.with_extension("given")).await?;
+        let name = holder.to_string();
+        for channel in self.layout.every_channel().await? {
+            let kinds: Vec<_> = entries_in(channel).try_collect().await?;
+            for kind in kinds {
+                remove_named(&kind.path(), &name).await?;
+            }
         }
-        let agent_id = agent_id.to_string();
-        self.leave_under_way(|_, agent| agent == agent_id).await
+        self.leave_under_way(|_, _, of| of == name).await
+    }
+}
+
+/// A chain of a state, read where its directory is when it is read.
+struct StateChain<'a> {
+    states: &'a JsonStates,
+    kind: StateKind,
+    key: StateKey,
+    chain: &'static str,
+}
+
+impl StateChain<'_> {
+    /// The chain as kept in its directory; `None` while the state has no snapshot.
+    async fn kept(&self) -> StoreResult<Option<JsonChain>> {
+        let dir = self.states.held_part(self.kind, self.key, self.chain).await?;
+        Ok(dir.map(JsonChain::new))
+    }
+}
+
+/// An empty chain while the state has no snapshot.
+#[async_trait]
+impl ChainReader for StateChain<'_> {
+    async fn head(&self) -> StoreResult<Value> {
+        let Some(kept) = self.kept().await? else { return Ok(Value::Null) };
+        kept.head().await
+    }
+
+    async fn end(&self) -> StoreResult<Position> {
+        let Some(kept) = self.kept().await? else { return Ok(Position::START) };
+        kept.end().await
+    }
+
+    async fn nodes(
+        &self,
+        range: Range<Position>,
+        order: Order,
+        limit: Option<usize>,
+    ) -> StoreResult<Vec<Node<Value>>> {
+        let Some(kept) = self.kept().await? else { return Ok(Vec::new()) };
+        kept.nodes(range, order, limit).await
+    }
+
+    async fn about(&self, messages: &[MessageId]) -> StoreResult<Vec<Node<Value>>> {
+        let Some(kept) = self.kept().await? else { return Ok(Vec::new()) };
+        kept.about(messages).await
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::layout::RuntimeLayout;
+    use super::super::layout::{entries_in, RuntimeLayout};
     use super::*;
     use caelumora_domain::actor::testing::context_in;
     use caelumora_domain::actor::ActorState;
-    use caelumora_domain::chain::Position;
-    use caelumora_domain::channel::ThreadId;
+    use caelumora_domain::agent::{AgentChannelState, AgentId};
+    use caelumora_domain::channel::{ChannelState, ThreadId};
     use caelumora_domain::content::testing::make_content_ref;
     use caelumora_domain::history::Reader;
     use caelumora_domain::message::testing::{id, make_message};
     use caelumora_domain::message::Message;
+    use caelumora_domain::store::state::State;
     use caelumora_domain::turn::TurnState;
-    use caelumora_store::history::HistoryStore;
+    use caelumora_store::history::{Histories, HistoryStore};
     use caelumora_store::suite;
+    use caelumora_store::transcript::Transcripts;
+    use futures::TryStreamExt;
     use std::fs as std_fs;
     use tempfile::tempdir;
 
     /// The states under `dir`, laid out as the JSON store lays them out.
-    fn states(dir: &Path) -> JsonStates {
+    fn states(dir: &Path) -> Arc<JsonStates> {
         floored(dir, DEFAULT_JOURNAL_FLOOR)
     }
 
     /// `states`, a journal folded into its snapshot once it is `journal_floor` large.
-    fn floored(dir: &Path, journal_floor: u64) -> JsonStates {
-        JsonStates::new(Arc::new(RuntimeLayout::new(dir).unwrap()), journal_floor)
+    fn floored(dir: &Path, journal_floor: u64) -> Arc<JsonStates> {
+        Arc::new(JsonStates::new(Arc::new(RuntimeLayout::new(dir).unwrap()), journal_floor))
+    }
+
+    /// The snapshot of the state of `agent` in `channel`.
+    async fn snapshot_of(states: &JsonStates, agent: AgentId, channel: ChannelId) -> PathBuf {
+        states.snapshot(AgentChannelState::KIND, (agent, channel).into()).await.unwrap()
     }
 
     /// A layout that puts everything of a channel into a directory of its own, three levels down,
@@ -410,34 +552,19 @@ mod tests {
     struct Nested(PathBuf);
 
     impl Nested {
-        fn channel(&self, channel: ChannelId) -> PathBuf {
-            self.0.join("one").join("two").join(channel.to_string())
+        fn channels(&self) -> PathBuf {
+            self.0.join("one").join("two")
         }
     }
 
     #[async_trait]
     impl StateLayout for Nested {
-        async fn channel_state(&self, channel: ChannelId) -> StoreResult<PathBuf> {
-            Ok(self.channel(channel).join("state.json"))
+        async fn channel(&self, channel: ChannelId) -> StoreResult<PathBuf> {
+            Ok(self.channels().join(channel.to_string()))
         }
 
-        async fn agents_in(&self, channel: ChannelId) -> StoreResult<PathBuf> {
-            Ok(self.channel(channel).join("agents"))
-        }
-
-        async fn users_in(&self, channel: ChannelId) -> StoreResult<PathBuf> {
-            Ok(self.channel(channel).join("users"))
-        }
-
-        async fn agents_of_every_channel(&self) -> StoreResult<Vec<PathBuf>> {
-            let Ok(mut channels) = fs::read_dir(self.0.join("one").join("two")).await else {
-                return Ok(Vec::new());
-            };
-            let mut found = Vec::new();
-            while let Some(channel) = channels.next_entry().await.map_err(to_backend_error)? {
-                found.push(channel.path().join("agents"));
-            }
-            Ok(found)
+        async fn every_channel(&self) -> StoreResult<Vec<PathBuf>> {
+            entries_in(self.channels()).map_ok(|entry| entry.path()).try_collect().await
         }
 
         fn under_way(&self) -> PathBuf {
@@ -450,14 +577,18 @@ mod tests {
     #[tokio::test]
     async fn a_layout_of_its_own_keeps_the_states_as_well() {
         let dir = tempdir().unwrap();
-        let states =
-            JsonStates::new(Arc::new(Nested(dir.path().to_path_buf())), DEFAULT_JOURNAL_FLOOR);
-        suite::state_store_behaves(&states).await;
-        suite::work_under_way_is_indexed(&states).await;
-        suite::history_store_behaves(&states, &states).await;
-        suite::transcript_store_behaves(&states, &states).await;
-        suite::transcripts_keep_a_branch_per_thread(&states).await;
-        suite::given_store_behaves(&states, &states).await;
+        let layout = Arc::new(Nested(dir.path().to_path_buf()));
+        let states = Arc::new(JsonStates::new(layout, DEFAULT_JOURNAL_FLOOR));
+        let histories = Histories::over(Arc::<JsonStates>::clone(&states));
+        let transcripts = Transcripts::over(Arc::<JsonStates>::clone(&states));
+        suite::state_store_behaves(&*states).await;
+        suite::work_under_way_is_indexed(&*states).await;
+        suite::states_are_deleted_by_their_holder(&*states).await;
+        suite::history_store_behaves(&*states, &histories).await;
+        suite::transcript_store_behaves(&*states, &transcripts).await;
+        suite::transcripts_keep_a_branch_per_thread(&*states).await;
+        suite::given_store_behaves(&*states, &transcripts).await;
+        suite::a_put_sent_again_changes_nothing(&*states, &histories, &transcripts).await;
         assert!(!dir.path().join("runtime").exists(), "nothing of the store's own places");
     }
 
@@ -471,7 +602,8 @@ mod tests {
         let mut planning = AgentChannelState::default();
         let turn = TurnState { step: ActorState::Planning, ..TurnState::default() };
         planning.thread_mut(ThreadId::default()).turn = Some(turn);
-        states(dir.path()).put_agent_channel_state(agent, channel, &mut planning).await.unwrap();
+        let written: Arc<dyn StateStore> = states(dir.path());
+        written.put((agent, channel), &mut planning).await.unwrap();
         assert_eq!(states(dir.path()).under_way(AgentChannelState::KIND).await.unwrap(), [channel]);
     }
 
@@ -488,7 +620,7 @@ mod tests {
     }
 
     async fn journal_file(states: &JsonStates, agent: AgentId, channel: ChannelId) -> PathBuf {
-        journal_path(&states.agent_channel_state_path(agent, channel).await.unwrap())
+        journal_path(&snapshot_of(states, agent, channel).await)
     }
 
     /// A state with messages `from..to` in its transcript, taken in as an
@@ -509,40 +641,41 @@ mod tests {
         serde_json::to_value(a).unwrap() == serde_json::to_value(b).unwrap()
     }
 
+    /// The state of `agent` in `channel` as `states` reads it.
+    async fn read(states: &JsonStates, agent: AgentId, channel: ChannelId) -> AgentChannelState {
+        let store: &dyn StateStore = states;
+        store.get((agent, channel)).await.unwrap().expect("stored")
+    }
+
     #[tokio::test]
     async fn a_put_appends_what_changed_to_the_journal_and_a_get_replays_it() {
         let dir = tempdir().unwrap();
         let opened = states(dir.path());
+        let store: &dyn StateStore = &*opened;
         let (agent, channel) = (AgentId::new(), ChannelId::new());
         let mut state = AgentChannelState::default();
         said(&mut state, 1, 3);
-        opened.put_agent_channel_state(agent, channel, &mut state).await.unwrap();
+        store.put((agent, channel), &mut state).await.unwrap();
         assert_eq!(
             journal_lines(&opened, agent, channel).await,
             None,
             "the first put is the snapshot"
         );
-        let snapshot =
-            std_fs::metadata(opened.agent_channel_state_path(agent, channel).await.unwrap())
-                .unwrap()
-                .len();
+        let snapshot = std_fs::metadata(snapshot_of(&opened, agent, channel).await).unwrap().len();
 
         said(&mut state, 3, 5);
-        opened.put_agent_channel_state(agent, channel, &mut state).await.unwrap();
+        store.put((agent, channel), &mut state).await.unwrap();
         state.asleep = true;
-        opened.put_agent_channel_state(agent, channel, &mut state).await.unwrap();
+        store.put((agent, channel), &mut state).await.unwrap();
         assert_eq!(journal_lines(&opened, agent, channel).await, Some(2), "one line per put");
         assert_eq!(
-            std_fs::metadata(opened.agent_channel_state_path(agent, channel).await.unwrap())
-                .unwrap()
-                .len(),
+            std_fs::metadata(snapshot_of(&opened, agent, channel).await).unwrap().len(),
             snapshot,
             "the snapshot is untouched"
         );
 
         // Read from the files, by a store opened anew, as after a restart.
-        let loaded =
-            states(dir.path()).get_agent_channel_state(agent, channel).await.unwrap().unwrap();
+        let loaded = read(&states(dir.path()), agent, channel).await;
         assert!(same(&loaded, &state), "{loaded:?}");
         assert_eq!(loaded.transcript.messages(ThreadId::default()).len(), 4);
         assert_eq!(
@@ -556,17 +689,18 @@ mod tests {
     async fn the_journal_is_folded_into_the_snapshot_once_it_is_as_large() {
         let dir = tempdir().unwrap();
         let states = floored(dir.path(), 0);
+        let store: &dyn StateStore = &*states;
         let (agent, channel) = (AgentId::new(), ChannelId::new());
         let mut state = AgentChannelState::default();
         said(&mut state, 1, 2);
-        states.put_agent_channel_state(agent, channel, &mut state).await.unwrap();
-        let path = states.agent_channel_state_path(agent, channel).await.unwrap();
+        store.put((agent, channel), &mut state).await.unwrap();
+        let path = snapshot_of(&states, agent, channel).await;
         let snapshot = std_fs::metadata(&path).unwrap().len();
 
         // Small puts go to the journal until it is as large as the snapshot.
         let mut puts = 0;
         while journal_lines(&states, agent, channel).await.is_some() || puts == 0 {
-            states.put_agent_channel_state(agent, channel, &mut state).await.unwrap();
+            store.put((agent, channel), &mut state).await.unwrap();
             puts += 1;
             assert!(puts < 1000, "the journal is never folded");
         }
@@ -578,44 +712,48 @@ mod tests {
         );
 
         said(&mut state, 2, 40);
-        states.put_agent_channel_state(agent, channel, &mut state).await.unwrap();
+        store.put((agent, channel), &mut state).await.unwrap();
         assert!(
             journal_lines(&states, agent, channel).await.is_some(),
             "a large put still goes to the journal"
         );
-        states.put_agent_channel_state(agent, channel, &mut state).await.unwrap();
+        store.put((agent, channel), &mut state).await.unwrap();
         assert_eq!(
             journal_lines(&states, agent, channel).await,
             None,
             "and the next one folds it, the journal being larger than the snapshot"
         );
         assert!(std_fs::metadata(&path).unwrap().len() > snapshot);
-        assert!(same(
-            &states.get_agent_channel_state(agent, channel).await.unwrap().unwrap(),
-            &state
-        ));
+        assert!(same(&read(&states, agent, channel).await, &state));
     }
 
     #[tokio::test]
     async fn a_torn_last_line_is_dropped_and_a_corrupt_line_before_is_not() {
         let dir = tempdir().unwrap();
         let states = states(dir.path());
+        let store: &dyn StateStore = &*states;
         let (agent, channel) = (AgentId::new(), ChannelId::new());
         let mut state = AgentChannelState::default();
         said(&mut state, 1, 2);
-        states.put_agent_channel_state(agent, channel, &mut state).await.unwrap();
+        store.put((agent, channel), &mut state).await.unwrap();
         said(&mut state, 2, 3);
-        states.put_agent_channel_state(agent, channel, &mut state).await.unwrap();
-        let before = states.get_agent_channel_state(agent, channel).await.unwrap().unwrap();
+        store.put((agent, channel), &mut state).await.unwrap();
+        let before = read(&states, agent, channel).await;
 
         let journal = journal_file(&states, agent, channel).await;
         let good = std_fs::read_to_string(&journal).unwrap();
         std_fs::write(&journal, format!("{good}[{{\"transcript\": {{\"entr")).unwrap();
-        let loaded = states.get_agent_channel_state(agent, channel).await.unwrap().unwrap();
+        let loaded = read(&states, agent, channel).await;
         assert!(same(&loaded, &before), "as of the last put that completed");
+        let mut going_on = loaded;
+        going_on.asleep = true;
+        store.put((agent, channel), &mut going_on).await.unwrap();
+        let after = read(&states, agent, channel).await;
+        assert!(same(&after, &going_on), "the torn line cut before the next is appended");
+        std_fs::write(&journal, &good).unwrap();
 
         std_fs::write(&journal, format!("not json\n{good}")).unwrap();
-        let corrupt = states.get_agent_channel_state(agent, channel).await.unwrap_err();
+        let corrupt = store.get::<AgentChannelState>((agent, channel)).await.unwrap_err();
         assert!(
             matches!(
                 corrupt,
@@ -629,111 +767,154 @@ mod tests {
     async fn a_journal_that_survived_its_snapshot_replays_without_effect() {
         let dir = tempdir().unwrap();
         let states = states(dir.path());
+        let store: &dyn StateStore = &*states;
         let (agent, channel) = (AgentId::new(), ChannelId::new());
         let mut state = AgentChannelState::default();
         said(&mut state, 1, 2);
-        states.put_agent_channel_state(agent, channel, &mut state).await.unwrap();
+        store.put((agent, channel), &mut state).await.unwrap();
         said(&mut state, 2, 3);
-        states.put_agent_channel_state(agent, channel, &mut state).await.unwrap();
+        store.put((agent, channel), &mut state).await.unwrap();
         said(&mut state, 3, 4);
-        states.put_agent_channel_state(agent, channel, &mut state).await.unwrap();
+        store.put((agent, channel), &mut state).await.unwrap();
         let journal = journal_file(&states, agent, channel).await;
         let lines = std_fs::read_to_string(&journal).unwrap();
         assert!(lines.lines().count() > 1, "a line older than the snapshot's last: {lines}");
 
         // As if the crash came after the snapshot and before the journal was emptied.
-        let folding = floored(dir.path(), 0);
-        folding.put_agent_channel_state(agent, channel, &mut state).await.unwrap();
+        let folding: Arc<dyn StateStore> = floored(dir.path(), 0);
+        folding.put((agent, channel), &mut state).await.unwrap();
         assert!(!journal.exists());
         std_fs::write(&journal, &lines).unwrap();
 
-        let loaded = states.get_agent_channel_state(agent, channel).await.unwrap().unwrap();
+        let loaded = read(&states, agent, channel).await;
         assert!(same(&loaded, &state), "{loaded:?}");
         said(&mut state, 4, 5);
-        states.put_agent_channel_state(agent, channel, &mut state).await.unwrap();
+        store.put((agent, channel), &mut state).await.unwrap();
         assert!(
-            same(&states.get_agent_channel_state(agent, channel).await.unwrap().unwrap(), &state),
+            same(&read(&states, agent, channel).await, &state),
             "and what comes after it is applied"
         );
     }
 
+    /// A crash after the chain and before what it folds leaves it folded short, which is folded
+    /// anew as the state is loaded; one after the nodes and before the head leaves nodes that are
+    /// not there.
     #[tokio::test]
-    async fn items_behind_their_chain_and_entries_past_its_head_are_what_a_crash_leaves() {
+    async fn a_chain_folded_short_and_nodes_past_its_head_are_what_a_crash_leaves() {
         let dir = tempdir().unwrap();
         let states = states(dir.path());
+        let store: &dyn StateStore = &*states;
+        let histories = Histories::over(Arc::<JsonStates>::clone(&states));
         let channel = ChannelId::new();
         let context = context_in(channel);
-        let key = channel;
         let mut state = ChannelState::new(channel);
         state
             .history
             .extend(&context, vec![make_message(id(1)), make_message(id(2)), make_message(id(3))]);
-        states.put_channel_state(channel, &mut state).await.unwrap();
-        let history = states.history_dir(key).await.unwrap();
+        store.put(channel, &mut state).await.unwrap();
+        let history =
+            states.part(ChannelState::KIND, channel.into(), ChannelState::HISTORY).await.unwrap();
         let read = |file: &str| {
-            serde_json::from_str::<serde_json::Value>(
-                &std_fs::read_to_string(history.join(file)).unwrap(),
-            )
-            .unwrap()
+            serde_json::from_str::<Value>(&std_fs::read_to_string(history.join(file)).unwrap())
+                .unwrap()
         };
-        let write = |file: &str, value: &serde_json::Value| {
+        let write = |file: &str, value: &Value| {
             std_fs::write(history.join(file), value.to_string()).unwrap()
         };
+        let page = async || {
+            let page = histories.page(channel, &Reader::Channel, Position::START, None, 10, None);
+            page.await.unwrap().items.len()
+        };
 
-        // As if the crash came after the chain and its head, before the items.
+        // As if the crash came after the chain and its head, before what it folds.
         let mut items = read("items-0.json");
         items.as_array_mut().unwrap().truncate(1);
         write("items-0.json", &items);
-        write("items-head.json", &serde_json::json!({ "end": 1 }));
-        let loaded = states.get_channel_state(channel).await.unwrap().unwrap();
-        assert_eq!(loaded.history.end().get(), 3);
-        assert_eq!(
-            states
-                .page(key, &Reader::Channel, Position::START, None, 10, None)
-                .await
-                .unwrap()
-                .items
-                .len(),
-            3,
-            "the items are derived anew from the chain"
-        );
-        assert_eq!(read("items-head.json")["end"], serde_json::json!(3));
+        let mut folded = read("folded.json");
+        folded["end"] = serde_json::json!(1);
+        write("folded.json", &folded);
+        assert_eq!(page().await, 1, "folded short");
+        let mut loaded = store.get::<ChannelState>(channel).await.unwrap().expect("stored");
+        assert_eq!(loaded.history.end().get(), 3, "the chain whole");
+        assert_eq!(page().await, 3, "folded anew as the state is loaded");
+        assert_eq!(read("folded.json")["end"], serde_json::json!(3));
+        loaded.history.push(&context, make_message(id(4)));
+        store.put(channel, &mut loaded).await.unwrap();
+        assert_eq!(page().await, 4, "and folded on by the put");
 
-        // As if the crash came after the chain, before its head.
+        // As if the crash came after the nodes, before the head.
         let mut chain = read("chain-0.json");
-        let mut past = chain[2].clone();
-        past["seq"] = serde_json::json!(3);
+        let mut past = chain[3].clone();
+        past["seq"] = serde_json::json!(4);
         chain.as_array_mut().unwrap().push(past);
         write("chain-0.json", &chain);
-        let mut loaded = states.get_channel_state(channel).await.unwrap().unwrap();
-        assert_eq!(loaded.history.end().get(), 3, "what lies past the head is not there");
-        loaded.history.push(&context, make_message(id(4)));
-        states.put_channel_state(channel, &mut loaded).await.unwrap();
-        assert_eq!(
-            states.said(key, &Reader::Channel, id(4)).await.unwrap().map(|(at, _)| at.get()),
-            Some(3),
-            "and the next entry takes its place"
-        );
-        assert_eq!(
-            states.get_channel_state(channel).await.unwrap().unwrap().history.digest(),
-            loaded.history.digest()
-        );
+        let mut loaded = store.get::<ChannelState>(channel).await.unwrap().expect("stored");
+        assert_eq!(loaded.history.end().get(), 4, "what lies past the head is not there");
+        loaded.history.push(&context, make_message(id(5)));
+        store.put(channel, &mut loaded).await.unwrap();
+        let said = histories.said(channel, &Reader::Channel, id(5)).await.unwrap();
+        assert_eq!(said.map(|(at, _)| at.get()), Some(4), "and the next entry takes its place");
+        let stored = store.get::<ChannelState>(channel).await.unwrap().expect("stored");
+        assert_eq!(stored.history.digest(), loaded.history.digest());
+    }
+
+    /// What a crash left of a state before its first snapshot - its parts written, its document
+    /// not - is gone with the next first put, so that it is not taken for what the new state holds.
+    #[tokio::test]
+    async fn what_a_crash_left_before_a_first_snapshot_is_gone_with_the_next() {
+        let dir = tempdir().unwrap();
+        let states = states(dir.path());
+        let store: &dyn StateStore = &*states;
+        let (agent, channel) = (AgentId::new(), ChannelId::new());
+        let mut left = AgentChannelState::default();
+        said(&mut left, 1, 4);
+        store.put((agent, channel), &mut left).await.unwrap();
+        // As if the crash came after the transcript, before the first snapshot.
+        std_fs::remove_file(snapshot_of(&states, agent, channel).await).unwrap();
+
+        let mut anew = AgentChannelState::default();
+        said(&mut anew, 7, 8);
+        store.put((agent, channel), &mut anew).await.unwrap();
+        let read = read(&states, agent, channel).await;
+        let held: Vec<_> =
+            read.transcript.messages(ThreadId::default()).iter().map(|m| m.id).collect();
+        assert_eq!(held, [id(7)], "nothing of what was left");
+
+        // A chain folded as it is written: what is folded of it is not read before.
+        let histories = Histories::over(Arc::<JsonStates>::clone(&states));
+        let context = context_in(channel);
+        let mut left = ChannelState::new(channel);
+        left.history.extend(&context, (1..=3).map(|n| make_message(id(n))).collect());
+        store.put(channel, &mut left).await.unwrap();
+        let snapshot = states.snapshot(ChannelState::KIND, channel.into()).await.unwrap();
+        std_fs::remove_file(snapshot).unwrap();
+        let mut anew = ChannelState::new(channel);
+        anew.history.push(&context, make_message(id(7)));
+        store.put(channel, &mut anew).await.unwrap();
+        let page = histories.page(channel, &Reader::Channel, Position::START, None, 10, None);
+        let items: Vec<_> = page.await.unwrap().items.iter().map(|item| item.seq.get()).collect();
+        assert_eq!(items, [0], "only the new state's");
+        let said = histories.said(channel, &Reader::Channel, id(1)).await.unwrap();
+        assert!(said.is_none(), "nothing of what was left");
     }
 
     #[tokio::test]
-    async fn deleting_a_channels_state_removes_its_journal_too() {
+    async fn deleting_a_channels_state_removes_its_journal_and_its_parts_too() {
         let dir = tempdir().unwrap();
         let states = states(dir.path());
+        let store: &dyn StateStore = &*states;
         let channel = ChannelId::new();
         let mut state = ChannelState::new(channel);
-        states.put_channel_state(channel, &mut state).await.unwrap();
+        store.put(channel, &mut state).await.unwrap();
         state.history.extend(&context_in(channel), vec![make_message(id(1))]);
-        states.put_channel_state(channel, &mut state).await.unwrap();
-        let journal = journal_path(&states.channel_state_path(channel).await.unwrap());
-        assert!(journal.exists());
-        assert!(states.history_dir(channel).await.unwrap().exists());
-        states.delete_channel(channel).await.unwrap();
-        assert!(!journal.exists() && !states.channel_state_path(channel).await.unwrap().exists());
-        assert!(!states.history_dir(channel).await.unwrap().exists(), "and its history");
+        store.put(channel, &mut state).await.unwrap();
+        let snapshot = states.snapshot(ChannelState::KIND, channel.into()).await.unwrap();
+        let history =
+            states.part(ChannelState::KIND, channel.into(), ChannelState::HISTORY).await.unwrap();
+        assert!(journal_path(&snapshot).exists());
+        assert!(history.exists());
+        store.delete_channel(channel).await.unwrap();
+        assert!(!journal_path(&snapshot).exists() && !snapshot.exists());
+        assert!(!history.exists(), "and its history");
     }
 }
