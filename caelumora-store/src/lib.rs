@@ -9,7 +9,6 @@ pub(crate) mod access;
 pub mod directories;
 pub mod documents;
 pub mod history;
-pub mod kept_chain;
 pub mod memberships;
 pub mod memory;
 pub mod sessions;
@@ -26,9 +25,9 @@ use crate::memory::MemoryStore;
 use crate::transcript::{TranscriptStore, Transcripts};
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::agent::{Agent, AgentChannelState, AgentId, Personality};
+use caelumora_domain::agent::{Agent, Personality};
 use caelumora_domain::chain::Position;
-use caelumora_domain::channel::{Channel, ChannelId, ChannelState};
+use caelumora_domain::channel::{Channel, ChannelId};
 use caelumora_domain::component::ComponentBundle;
 use caelumora_domain::digest::Digest;
 use caelumora_domain::group::Group;
@@ -43,7 +42,7 @@ use caelumora_domain::store::state::{
 use caelumora_domain::store::{EntityKind, StoreError, StoreResult, StoreResultExt, Stored};
 use caelumora_domain::template::SessionTemplate;
 use caelumora_domain::type_map::TypeKey;
-use caelumora_domain::user::{User, UserChannelState, UserId, UserProfile};
+use caelumora_domain::user::{User, UserProfile};
 use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::workspace::Workspace;
 use caelumora_security::{Policies, SecurityContext, Verb};
@@ -480,30 +479,15 @@ impl Persistence {
 /// only what changed since the state was last stored, which is known of the one instance that
 /// stored it, not of another. Two writers of one state, even one after the other, would store the
 /// changes of the one onto what the other stored.
-///
-/// Until every backend keeps the states by their declaration (`declared`), one that does not
-/// implements the methods of each kind instead, and its methods of the core fail - but
-/// `under_way`, `delete_channel` and `delete_held_by`, which every backend answers.
 #[async_trait]
 pub trait StateStore: Debug + Sync + Send {
-    /// Whether it keeps the states by their declaration, by the methods of the core; not, unless a
-    /// backend says so.
-    fn declared(&self) -> bool {
-        false
-    }
-
     /// The document of the state `key` of `kind` as stored: its snapshot and the changes journaled
     /// after it, oldest first; `None` if none is.
     ///
     /// # Errors
     /// If what is kept cannot be read.
-    async fn document(
-        &self,
-        _kind: StateKind,
-        _key: StateKey,
-    ) -> StoreResult<Option<StoredDocument>> {
-        Err(kept_by_kind())
-    }
+    async fn document(&self, kind: StateKind, key: StateKey)
+        -> StoreResult<Option<StoredDocument>>;
 
     /// Writes what a put of the state `key` of `kind` brings (`StateWrite`): its parts' additions,
     /// then its document, with whether it has work under way - in one transaction where the backend
@@ -513,23 +497,16 @@ pub trait StateStore: Debug + Sync + Send {
     ///
     /// # Errors
     /// If it cannot be written, or a chain's nodes do not fit what is kept of it.
-    async fn write(&self, _kind: StateKind, _key: StateKey, _write: StateWrite) -> StoreResult<()> {
-        Err(kept_by_kind())
-    }
+    async fn write(&self, kind: StateKind, key: StateKey, write: StateWrite) -> StoreResult<()>;
 
     /// What is kept of the chain `chain` of the state `key` of `kind`; an empty chain if nothing
     /// is.
-    ///
-    /// # Errors
-    /// If the backend keeps no chains.
     fn chain(
         &self,
-        _kind: StateKind,
-        _key: StateKey,
-        _chain: &'static str,
-    ) -> StoreResult<Box<dyn ChainReader + '_>> {
-        Err(kept_by_kind())
-    }
+        kind: StateKind,
+        key: StateKey,
+        chain: &'static str,
+    ) -> Box<dyn ChainReader + '_>;
 
     /// The values of the part `part` of the state `key` of `kind` with the digests `digests`,
     /// those kept.
@@ -538,13 +515,11 @@ pub trait StateStore: Debug + Sync + Send {
     /// If what is kept cannot be read.
     async fn kept(
         &self,
-        _kind: StateKind,
-        _key: StateKey,
-        _part: &'static str,
-        _digests: &[Digest],
-    ) -> StoreResult<BTreeMap<Digest, Value>> {
-        Err(kept_by_kind())
-    }
+        kind: StateKind,
+        key: StateKey,
+        part: &'static str,
+        digests: &[Digest],
+    ) -> StoreResult<BTreeMap<Digest, Value>>;
 
     /// The items folded of the chain `chain` of the state `key` of `kind` about one of `about`,
     /// every one for `None`, in the order of their positions.
@@ -553,13 +528,11 @@ pub trait StateStore: Debug + Sync + Send {
     /// If what is kept cannot be read.
     async fn items(
         &self,
-        _kind: StateKind,
-        _key: StateKey,
-        _chain: &'static str,
-        _about: Option<&[MessageId]>,
-    ) -> StoreResult<Vec<(Position, Value)>> {
-        Err(kept_by_kind())
-    }
+        kind: StateKind,
+        key: StateKey,
+        chain: &'static str,
+        about: Option<&[MessageId]>,
+    ) -> StoreResult<Vec<(Position, Value)>>;
 
     /// The items folded of the chain `chain` of the state `key` of `kind` at the positions `range`
     /// holds, newest first, those that meet `filter` as far as the backend judges it - every one,
@@ -569,15 +542,13 @@ pub trait StateStore: Debug + Sync + Send {
     /// If what is kept cannot be read, or `Validation` if `filter` cannot judge an item.
     async fn items_before(
         &self,
-        _kind: StateKind,
-        _key: StateKey,
-        _chain: &'static str,
-        _range: Range<Position>,
-        _filter: Option<&Filter<FieldPath>>,
-        _limit: usize,
-    ) -> StoreResult<Vec<(Position, Value)>> {
-        Err(kept_by_kind())
-    }
+        kind: StateKind,
+        key: StateKey,
+        chain: &'static str,
+        range: Range<Position>,
+        filter: Option<&Filter<FieldPath>>,
+        limit: usize,
+    ) -> StoreResult<Vec<(Position, Value)>>;
 
     /// The document folded of the chain `chain` of the state `key` of `kind`, with up to where it
     /// is folded; `None` if nothing is.
@@ -586,12 +557,10 @@ pub trait StateStore: Debug + Sync + Send {
     /// If what is kept cannot be read.
     async fn folded(
         &self,
-        _kind: StateKind,
-        _key: StateKey,
-        _chain: &'static str,
-    ) -> StoreResult<Option<FoldedDocument>> {
-        Err(kept_by_kind())
-    }
+        kind: StateKind,
+        key: StateKey,
+        chain: &'static str,
+    ) -> StoreResult<Option<FoldedDocument>>;
 
     /// Folds the chain `chain` of the state `key` of `kind` anew by `fold`, from every node kept,
     /// and puts that in place of everything folded of it (`HistoryStore::rebuild`): in one
@@ -601,13 +570,11 @@ pub trait StateStore: Debug + Sync + Send {
     /// If it cannot be read or written, or `Backend` if a node is not of the chain's kind.
     async fn refold(
         &self,
-        _kind: StateKind,
-        _key: StateKey,
-        _chain: &'static str,
-        _fold: &dyn Fold,
-    ) -> StoreResult<()> {
-        Err(kept_by_kind())
-    }
+        kind: StateKind,
+        key: StateKey,
+        chain: &'static str,
+        fold: &dyn Fold,
+    ) -> StoreResult<()>;
 
     /// The channels in which a state of `kind` stored has work under way
     /// (`State::has_work_under_way`, issue 388), each once, in no particular order: what a restart
@@ -630,67 +597,6 @@ pub trait StateStore: Debug + Sync + Send {
     /// # Errors
     /// If they cannot be deleted.
     async fn delete_held_by(&self, holder: ActorId) -> StoreResult<()>;
-
-    /// An agent in a channel, of either kind (issue 206); `None` if never stored.
-    async fn get_agent_channel_state(
-        &self,
-        _agent_id: AgentId,
-        _channel_id: ChannelId,
-    ) -> StoreResult<Option<AgentChannelState>> {
-        Err(kept_by_declaration())
-    }
-
-    /// Stores the agent's state in the channel, and keeps the index of the work under way with it
-    /// (issue 388).
-    async fn put_agent_channel_state(
-        &self,
-        _agent_id: AgentId,
-        _channel_id: ChannelId,
-        _state: &mut AgentChannelState,
-    ) -> StoreResult<()> {
-        Err(kept_by_declaration())
-    }
-
-    /// A channel's own state; `None` if never stored.
-    async fn get_channel_state(&self, _channel_id: ChannelId) -> StoreResult<Option<ChannelState>> {
-        Err(kept_by_declaration())
-    }
-
-    async fn put_channel_state(
-        &self,
-        _channel_id: ChannelId,
-        _state: &mut ChannelState,
-    ) -> StoreResult<()> {
-        Err(kept_by_declaration())
-    }
-
-    /// A user in a channel (issue 404): up to where they read it; `None` if never stored.
-    async fn get_user_channel_state(
-        &self,
-        _user_id: UserId,
-        _channel_id: ChannelId,
-    ) -> StoreResult<Option<UserChannelState>> {
-        Err(kept_by_declaration())
-    }
-
-    async fn put_user_channel_state(
-        &self,
-        _user_id: UserId,
-        _channel_id: ChannelId,
-        _state: &mut UserChannelState,
-    ) -> StoreResult<()> {
-        Err(kept_by_declaration())
-    }
-}
-
-/// What a backend that keeps the states by their kinds answers a method of the core with.
-fn kept_by_kind() -> StoreError {
-    StoreError::Backend("the backend keeps the states by their kinds, not by the core".to_string())
-}
-
-/// What a backend that keeps the states by their declaration answers a method of a kind with.
-fn kept_by_declaration() -> StoreError {
-    StoreError::Backend("the backend keeps the states by their declaration".to_string())
 }
 
 /// A state's document as a backend keeps it (`StateStore::document`): the state as it was last
@@ -749,100 +655,16 @@ impl dyn StateStore + '_ {
     ///
     /// # Errors
     /// What reading it fails with.
-    pub async fn get<S: State + per_kind::PerKind>(&self, key: S::Key) -> StoreResult<Option<S>> {
-        match self.declared() {
-            true => states::get(self, key).await,
-            false => S::get_from(self, key).await,
-        }
+    pub async fn get<S: State>(&self, key: S::Key) -> StoreResult<Option<S>> {
+        states::get(self, key).await
     }
 
     /// Stores `state` under `key` and, once all of it is written, marks it stored.
     ///
     /// # Errors
     /// What writing it fails with; nothing is marked then, and the next put writes it again.
-    pub async fn put<S: State + per_kind::PerKind>(
-        &self,
-        key: S::Key,
-        state: &mut S,
-    ) -> StoreResult<()> {
-        match self.declared() {
-            true => states::put(self, key, state).await,
-            false => S::put_into(self, key, state).await,
-        }
-    }
-}
-
-/// Until every backend keeps the states by their declaration (issue 657): the methods of each kind
-/// of state the typed methods of `StateStore` are answered by in a backend that does not.
-mod per_kind {
-    use super::StateStore;
-    use async_trait::async_trait;
-    use caelumora_domain::agent::{AgentChannelState, AgentId};
-    use caelumora_domain::channel::{ChannelId, ChannelState};
-    use caelumora_domain::store::state::State;
-    use caelumora_domain::store::StoreResult;
-    use caelumora_domain::user::{UserChannelState, UserId};
-
-    /// A kind of state by the methods of its own the store has for it.
-    #[async_trait]
-    pub trait PerKind: State + Sized {
-        async fn get_from(store: &dyn StateStore, key: Self::Key) -> StoreResult<Option<Self>>;
-        async fn put_into(
-            store: &dyn StateStore,
-            key: Self::Key,
-            state: &mut Self,
-        ) -> StoreResult<()>;
-    }
-
-    #[async_trait]
-    impl PerKind for ChannelState {
-        async fn get_from(store: &dyn StateStore, key: ChannelId) -> StoreResult<Option<Self>> {
-            store.get_channel_state(key).await
-        }
-
-        async fn put_into(
-            store: &dyn StateStore,
-            key: ChannelId,
-            state: &mut Self,
-        ) -> StoreResult<()> {
-            store.put_channel_state(key, state).await
-        }
-    }
-
-    #[async_trait]
-    impl PerKind for AgentChannelState {
-        async fn get_from(
-            store: &dyn StateStore,
-            (agent, channel): (AgentId, ChannelId),
-        ) -> StoreResult<Option<Self>> {
-            store.get_agent_channel_state(agent, channel).await
-        }
-
-        async fn put_into(
-            store: &dyn StateStore,
-            (agent, channel): (AgentId, ChannelId),
-            state: &mut Self,
-        ) -> StoreResult<()> {
-            store.put_agent_channel_state(agent, channel, state).await
-        }
-    }
-
-    #[async_trait]
-    impl PerKind for UserChannelState {
-        async fn get_from(
-            store: &dyn StateStore,
-            (user, channel): (UserId, ChannelId),
-        ) -> StoreResult<Option<Self>> {
-            store.get_user_channel_state(user, channel).await
-        }
-
-        async fn put_into(
-            store: &dyn StateStore,
-            (user, channel): (UserId, ChannelId),
-            state: &mut Self,
-        ) -> StoreResult<()> {
-            store.put_user_channel_state(user, channel, state).await
-        }
+    pub async fn put<S: State>(&self, key: S::Key, state: &mut S) -> StoreResult<()> {
+        states::put(self, key, state).await
     }
 }
 

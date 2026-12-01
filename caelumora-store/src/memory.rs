@@ -3,8 +3,7 @@
 
 use crate::documents::{Document, DocumentOf, DocumentStorage};
 use crate::history::{Histories, HistoryStore};
-use crate::kept_chain::new_nodes;
-use crate::states::fold_anew;
+use crate::states::{fold_anew, new_nodes};
 use crate::transcript::{TranscriptStore, Transcripts};
 use crate::{FoldedDocument, PersistenceBackend, Presence, StateStore, StateWrite, StoredDocument};
 use async_trait::async_trait;
@@ -272,10 +271,6 @@ impl DocumentStorage for MemoryDocuments {
 /// The states by their core, every write under the one lock.
 #[async_trait]
 impl StateStore for MemoryStore {
-    fn declared(&self) -> bool {
-        true
-    }
-
     async fn document(
         &self,
         kind: StateKind,
@@ -293,20 +288,14 @@ impl StateStore for MemoryStore {
             let mut chains = Vec::new();
             for (name, added) in write.chains {
                 let end = states.chains.get(&(kind, key, name)).map_or(0, |kept| kept.nodes.len());
-                let nodes = added.nodes.into_iter().map(|(node, about)| {
-                    let Node { seq, digest, parent, entry } = node;
-                    Node { seq, digest, parent, entry: (entry, about) }
-                });
-                let new =
-                    new_nodes(Position::START.after(end as u64), nodes.collect()).map_err(|e| {
-                        StoreError::Backend(format!("what the {name} of {key} added: {e}"))
-                    })?;
+                let end = Position::START.after(end as u64);
+                let new = new_nodes(&format!("the {name} of {key}"), end, added.nodes)?;
                 chains.push((name, new, added.head));
             }
             for (name, new, head) in chains {
                 let kept = states.chains.entry((kind, key, name)).or_default();
-                for Node { seq, digest, parent, entry: (entry, about) } in new {
-                    kept.nodes.push(Node { seq, digest, parent, entry });
+                for (node, about) in new {
+                    kept.nodes.push(node);
                     kept.about.push(about);
                 }
                 kept.head = head;
@@ -335,8 +324,8 @@ impl StateStore for MemoryStore {
         kind: StateKind,
         key: StateKey,
         chain: &'static str,
-    ) -> StoreResult<Box<dyn ChainReader + '_>> {
-        Ok(Box::new(MemoryChain { states: &self.states, part: (kind, key, chain) }))
+    ) -> Box<dyn ChainReader + '_> {
+        Box::new(MemoryChain { states: &self.states, part: (kind, key, chain) })
     }
 
     async fn kept(

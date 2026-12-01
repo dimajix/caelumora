@@ -11,8 +11,8 @@ use async_trait::async_trait;
 use caelumora_domain::chain::{Node, Order, Position};
 use caelumora_domain::message::MessageId;
 use caelumora_domain::store::state::ChainReader;
-use caelumora_domain::store::{StoreError, StoreResult};
-use caelumora_store::kept_chain::new_nodes;
+use caelumora_domain::store::StoreResult;
+use caelumora_store::states::new_nodes;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -83,17 +83,11 @@ pub(super) async fn append(
 ) -> StoreResult<()> {
     fs::create_dir_all(dir).await.map_err(to_backend_error)?;
     let kept_end = read_head(dir).await?.end;
-    let nodes = nodes.into_iter().map(|(node, about)| {
-        let seq = node.seq;
-        let kept = KeptNode { node, about };
-        Node { seq, digest: kept.node.digest, parent: kept.node.parent, entry: kept }
-    });
-    let added = new_nodes(kept_end, nodes.collect())
-        .map_err(|e| StoreError::Backend(format!("what {name} added does not fit: {e}")))?;
+    let added = new_nodes(name, kept_end, nodes)?;
     let end = kept_end.after(added.len() as u64);
     let mut by_segment: BTreeMap<Position, Vec<KeptNode>> = BTreeMap::new();
-    for node in added {
-        by_segment.entry(segment_of(node.seq)).or_default().push(node.entry);
+    for (node, about) in added {
+        by_segment.entry(segment_of(node.seq)).or_default().push(KeptNode { node, about });
     }
     for (from, nodes) in by_segment {
         let mut stored = read_segment(dir, from).await?;

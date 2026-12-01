@@ -151,9 +151,8 @@ fn transcript_of(agent: AgentId, channel: ChannelId) -> String {
 }
 
 /// The read side of the transcripts over the core of a `StateStore` (issue 657), the same for every
-/// backend that keeps the states by it: the chain of an agent's state in a channel
-/// (`AgentChannelState::TRANSCRIPT`), folded as it is read (`known`), and the values kept by digest
-/// beside it.
+/// backend: the chain of an agent's state in a channel (`AgentChannelState::TRANSCRIPT`), folded as
+/// it is read (`known`), and the values kept by digest beside it.
 #[derive(Debug)]
 pub struct Transcripts {
     states: Arc<dyn StateStore>,
@@ -166,7 +165,7 @@ impl Transcripts {
     }
 
     /// What is kept of the transcript of `agent` in `channel`.
-    fn chain(&self, agent: AgentId, channel: ChannelId) -> StoreResult<Box<dyn ChainReader + '_>> {
+    fn chain(&self, agent: AgentId, channel: ChannelId) -> Box<dyn ChainReader + '_> {
         let key = (agent, channel).into();
         self.states.chain(AgentChannelState::KIND, key, AgentChannelState::TRANSCRIPT)
     }
@@ -179,7 +178,7 @@ impl Transcripts {
         channel: ChannelId,
         ids: &[MessageId],
     ) -> StoreResult<Vec<Node<TranscriptEntry>>> {
-        let nodes = self.chain(agent, channel)?.about(ids).await?;
+        let nodes = self.chain(agent, channel).about(ids).await?;
         typed(agent, channel, nodes)
     }
 }
@@ -207,7 +206,7 @@ impl TranscriptStore for Transcripts {
         channel: ChannelId,
         digest: Digest,
     ) -> StoreResult<Option<Vec<Node<TranscriptEntry>>>> {
-        let path = chain::path(&*self.chain(agent, channel)?, digest).await;
+        let path = chain::path(&*self.chain(agent, channel), digest).await;
         let path = path.map_err(|e| unread(agent, channel, &e.to_string()))?;
         path.map(|path| typed(agent, channel, path)).transpose()
     }

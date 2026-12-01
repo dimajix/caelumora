@@ -297,10 +297,6 @@ async fn append_line(journal: &Path, len_before: u64, changes: &Value) -> StoreR
 /// The states by their core (issue 657).
 #[async_trait]
 impl StateStore for JsonStates {
-    fn declared(&self) -> bool {
-        true
-    }
-
     async fn document(
         &self,
         kind: StateKind,
@@ -353,8 +349,8 @@ impl StateStore for JsonStates {
         kind: StateKind,
         key: StateKey,
         chain: &'static str,
-    ) -> StoreResult<Box<dyn ChainReader + '_>> {
-        Ok(Box::new(StateChain { states: self, kind, key, chain }))
+    ) -> Box<dyn ChainReader + '_> {
+        Box::new(StateChain { states: self, kind, key, chain })
     }
 
     async fn kept(

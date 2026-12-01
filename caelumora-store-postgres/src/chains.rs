@@ -10,7 +10,7 @@ use caelumora_domain::chain::{Node, Order, Position};
 use caelumora_domain::message::MessageId;
 use caelumora_domain::store::state::ChainReader;
 use caelumora_domain::store::{StoreError, StoreResult};
-use caelumora_store::kept_chain::new_nodes;
+use caelumora_store::states::new_nodes;
 use serde_json::Value;
 use sqlx::postgres::PgConnection;
 use sqlx::types::Json;
@@ -50,21 +50,14 @@ pub(crate) async fn append(
     head: Value,
 ) -> StoreResult<()> {
     let kept_end = end(conn, key, name).await?;
-    let nodes = nodes.into_iter().map(|(node, about)| {
-        let Node { seq, digest, parent, entry } = node;
-        Node { seq, digest, parent, entry: (entry, about) }
-    });
-    let added = new_nodes(kept_end, nodes.collect())
-        .map_err(|e| StoreError::Backend(format!("what {name} added does not fit: {e}")))?;
+    let added = new_nodes(name, kept_end, nodes)?;
     if !added.is_empty() {
-        let seqs: Vec<i64> = added.iter().map(|node| seq(node.seq)).collect();
+        let seqs: Vec<i64> = added.iter().map(|(node, _)| seq(node.seq)).collect();
         let about: Vec<Option<String>> =
-            added.iter().map(|node| node.entry.1.map(|id| id.to_string())).collect();
+            added.iter().map(|(_, about)| about.map(|id| id.to_string())).collect();
         let rows: Vec<Value> = added
             .into_iter()
-            .map(|Node { seq, digest, parent, entry: (entry, _) }| {
-                serde_json::to_value(Node { seq, digest, parent, entry })
-            })
+            .map(|(node, _)| serde_json::to_value(node))
             .collect::<Result<_, _>>()
             .map_err(|e| StoreError::Backend(format!("{name} cannot be written: {e}")))?;
         let insert = "INSERT INTO state_chain_nodes (kind, channel_id, holder, part, seq, about, node) \

@@ -51,10 +51,6 @@ fn named(kind: StateKind, key: StateKey, part: &str) -> String {
 /// The states by their core, each put in one transaction (issue 657).
 #[async_trait]
 impl StateStore for PostgresStore {
-    fn declared(&self) -> bool {
-        true
-    }
-
     async fn document(
         &self,
         kind: StateKind,
@@ -123,10 +119,10 @@ impl StateStore for PostgresStore {
         kind: StateKind,
         key: StateKey,
         chain: &'static str,
-    ) -> StoreResult<Box<dyn ChainReader + '_>> {
+    ) -> Box<dyn ChainReader + '_> {
         let key_of = part_key(kind, key, chain);
         let name = named(kind, key, chain);
-        Ok(Box::new(PgChain::new(Arc::clone(&self.connection), key_of, name)))
+        Box::new(PgChain::new(Arc::clone(&self.connection), key_of, name))
     }
 
     async fn kept(

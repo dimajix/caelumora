@@ -1,6 +1,6 @@
 # 657 — The state store is written per kind of state, and every backend spells out each state's parts
 
-**Status:** in progress
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Persistence
@@ -176,3 +176,11 @@ in `Backends`, made with the configuration of the entity store.
   JSON store does, and its `refold` holds the chain's row first, so that no put comes between.
   The suite checks that a state put anew after its deletion reads its parts whole. Stored data to
   delete: a Postgres database migrated before.
+- **2026-12-01** — Step 3f: the methods of each kind are gone from `StateStore`, with `PerKind`
+  and `declared`; the methods of the core are what every backend implements, without a default,
+  and `get` and `put` are the one way a caller reads and writes a state. `chain` answers its
+  reader without an error, which only the failing default had; the rule by which a store takes in
+  a chain's nodes is written once for the pairs a put brings (`states::new_nodes`), and
+  `kept_chain` is gone, as is `Part::name`, which only a test used. Done: a new part or kind
+  of state changes no backend's code - its `State` declares it -, the read sides of histories and
+  transcripts are one each over the core, and `PersistenceBackend` is persistence alone.

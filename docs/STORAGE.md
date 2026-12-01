@@ -85,7 +85,7 @@ stores of the kernel's kinds are `EntityStores` (`EntityStores::open(&persistenc
 plugin asks the builder for the store of its kind while it registers. A manager is made with
 `&EntityStores` - or the store of its kind - and keeps the stores of the kinds it uses as fields, as
 every service is held. Tests make their stores the same way, `Persistence::in_memory()` for stores
-in memory, which cannot fail, since the memory store is the three state stores itself; what a test
+in memory, which cannot fail, since the memory store is the state store itself; what a test
 writes before it runs what it tests, it writes through stores it opens by policies it names - most
 by `Policies::permitting_all()` -, while the kernel it runs checks by its own.
 
@@ -728,12 +728,12 @@ kept apart from the agent's state document as the history is (issue 380), with w
     holds, so a root given again after a branch began anew is a second entry where it would have
     been one. Both name the same content after the same predecessors; the store makes no
     digest unique, and a path is followed back from the newest entry with the digest.
-*   **One way of keeping a chain.** Both stores keep a history's and a transcript's chain alike, by
-    position: the `MemoryStore` as nodes by position, `JsonStates` in segments
-    and a head (`chains`) - of a transcript the heads of its threads -, the transcript in
-    `<agent>.transcript/` beside the agent's snapshot, without anything folded of it. A path is
-    followed back segment by segment, a message looked for
-    in every segment: slow where a database has indexes. In Postgres a transcript is its rows in
+*   **One way of keeping a chain.** Every backend keeps a history's and a transcript's chain alike,
+    as the core asks, by position, each node with the message it is about, and its head: the
+    `MemoryStore` as nodes, `JsonStates` in segments (`chains`) - of a transcript the heads of its
+    threads -, the transcript in `<agent>.transcript/` beside the agent's snapshot, without anything
+    folded of it. A path is followed back in batches, a message looked for in every segment: slow
+    where a database has indexes. In Postgres a transcript is its rows in
     `state_chain_nodes`, with an index on the message an entry holds or changes, and the heads of
     its threads in `state_chains`, written in the transaction of the agent's state. A chain's head
     is kept as JSON (`head jsonb`), of whatever kind its chain has.
@@ -815,12 +815,12 @@ other's.
 
 ### Work under way
 
-What a restart is to start again is read from an index the state store keeps beside the agents'
-states (issue 388), not by loading every state: a put of an `AgentChannelState` enters the agent
-and channel in it while the state has work under way (`AgentChannelState::has_work_under_way`) and
-takes them out with the put that has none, and deleting the state takes them out with it.
-`StateStore::under_way` lists the channels. Since a turn is stored after every step, the index is
-as current after a crash as after an orderly shutdown.
+What a restart is to start again is read from an index the state store keeps beside the states
+(issue 388), not by loading every state: a put of a state enters it in the index of its kind while
+it has work under way (`State::has_work_under_way` - an agent's in a channel, the only kind that
+has) and takes it out with the put that has none, and deleting the state takes it out with it.
+`StateStore::under_way` lists the channels of a kind. Since a turn is stored after every step, the
+index is as current after a crash as after an orderly shutdown.
 
 `JsonStates` keeps an empty file per entry, `<kind>.<channel_id>.<holder>`, in the directory its
 layout names (`runtime/under_way` in the JSON store), written only when the entry comes or goes. It

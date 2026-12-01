@@ -149,13 +149,6 @@ impl<'a> Part<'a> {
     {
         Self::Kept { name: kind.name(), kept, load }
     }
-
-    /// Its name, unique among the parts of its state.
-    pub fn name(&self) -> &'static str {
-        match self {
-            Self::Chain { name, .. } | Self::Kept { name, .. } => name,
-        }
-    }
 }
 
 /// What a chain of a state added since it was stored, as a store writes it.
@@ -443,7 +436,10 @@ mod tests {
 
     /// The names of the parts of `state`, in the order they are written.
     fn names(state: &mut impl State) -> Vec<&'static str> {
-        state.parts().iter().map(Part::name).collect()
+        let named = state.parts().into_iter().map(|part| match part {
+            Part::Chain { name, .. } | Part::Kept { name, .. } => name,
+        });
+        named.collect()
     }
 
     /// Each kind of state is kept under a name of its own, its parts before its document in the

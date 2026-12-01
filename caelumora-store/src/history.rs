@@ -223,8 +223,8 @@ fn page_of(
 const BATCH: usize = 256;
 
 /// The read side of the histories over the core of a `StateStore` (issue 657), the same for every
-/// backend that keeps the states by it: the chain of a channel's state (`ChannelState::HISTORY`),
-/// and what is folded of it as it is written (`HistoryFold`).
+/// backend: the chain of a channel's state (`ChannelState::HISTORY`), and what is folded of it as
+/// it is written (`HistoryFold`).
 #[derive(Debug)]
 pub struct Histories {
     states: Arc<dyn StateStore>,
@@ -237,7 +237,7 @@ impl Histories {
     }
 
     /// What is kept of the history of `channel`.
-    fn chain(&self, channel: ChannelId) -> StoreResult<Box<dyn ChainReader + '_>> {
+    fn chain(&self, channel: ChannelId) -> Box<dyn ChainReader + '_> {
         self.states.chain(ChannelState::KIND, channel.into(), ChannelState::HISTORY)
     }
 
@@ -256,7 +256,7 @@ impl Histories {
         order: Order,
         limit: Option<usize>,
     ) -> StoreResult<Vec<Node<Recorded>>> {
-        let nodes = self.chain(channel)?.nodes(range, order, limit).await?;
+        let nodes = self.chain(channel).nodes(range, order, limit).await?;
         nodes.into_iter().map(|node| node.read().map_err(|e| unread(channel, &e))).collect()
     }
 }
@@ -284,7 +284,7 @@ impl HistoryStore for Histories {
         limit: usize,
         filter: Option<&Filter<HistoryField>>,
     ) -> StoreResult<HistoryPage> {
-        let head: Option<Digest> = read(channel, self.chain(channel)?.head().await?)?;
+        let head: Option<Digest> = read(channel, self.chain(channel).head().await?)?;
         let attended = self.attendance_of(channel).await?.of_reader(reader);
         let asked = Filter::all_given([Filter::seen_by(reader, &attended), filter.cloned()]);
         let asked = asked.map(|asked| asked.by_path());
