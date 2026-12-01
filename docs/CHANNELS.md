@@ -598,12 +598,17 @@ it as later. Not recorded: what streams, a beginning whose end is recorded, wher
 approvals and questions.
 
 **The channel decides what enters it.** Every event an actor sends is admitted or rejected by the
-channel's loop, one after another, as it takes it in (`ChannelLoop::admission`) - against the
-channel as it is at that moment, so that nothing changes between a check and the entry. An actor
-asks nothing of the policy for what it sends; it reads of the channel only what it needs to build
-what it sends, or to address it. It rejects first whatever names a thread it does not have (issue
-557, `Rejection::Invalid`), or one closed (`Rejection::ThreadClosed`). The channel asks, in the
-sender's name, then whether the sender may act so, then whether what it carries may flow in:
+channel's loop, one after another, as it takes it in (`ChannelLoop::admit`, in the module
+`admission`), against the channel as it is at that moment, so that nothing changes between a check
+and the entry. An actor asks nothing of the policy for what it sends; it reads of the channel only
+what it needs to build what it sends, or to address it. It rejects first whatever names a thread it
+does not have (issue 557, `Rejection::Invalid`), or one closed (`Rejection::ThreadClosed`), then
+what comes from a sender the event is not for: who may send an event is the event's
+(`ActorEvent::sent_by`, issue 658) - anyone, a person, an agent, the approver, a thread's delegate,
+or no actor, for the channel's own word. The channel asks, in the sender's name, then whether the
+sender may act so - the action an event asks of the access policy is one table (`action`), but for a
+command asked of an agent, which asks the actions of the command it names (`admit_command`) -, then
+whether what it carries may flow in:
 
 | What enters | What the channel asks |
 |---|---|
@@ -1027,9 +1032,9 @@ A join or a leave is announced on the event bus like every change of who takes p
 (`channel::JOINED`, `channel::LEFT`): where it changed who is listed - one added while listed
 already, an agent whose actor did not run, is not announced again -, and as an agent rests or is
 restored, which changes no listing (see above). In the channel itself, it is the channel's own word
-(issue 408): `ParticipantJoined` and `ParticipantLeft`, which no actor may send (`admission`
-rejects them), told as an actor comes or goes by someone's act - for one added while listed
-already, too, whose actor starts now -, in the name of whoever made the change - who added or
+(issue 408): `ParticipantJoined` and `ParticipantLeft`, which no actor may send (`SentBy::Channel`,
+the admission rejects them), told as an actor comes or goes by someone's act - for one added while
+listed already, too, whose actor starts now -, in the name of whoever made the change - who added or
 removed the participant, the participant itself if it joined by itself, `System` if the kernel did,
 as for an agent deleted or restored. The event is named for what happened to the participant; who
 made it happen is its sender. Each carries the participant's name as it was, so that it reads the
@@ -1548,7 +1553,8 @@ records with the change they announce (`ChannelStateController`), and its reject
 sender alone, go where the rule sends them; what a routing gave rise to, the requests to respond
 and the notices, goes to whom it named, recorded so, and no moderator is asked of it again. So what
 is delivered without a moderator is delivered as a reader of the history is given it, and what a
-moderator decided is recorded as what it gave rise to.
+moderator decided is recorded as what it gave rise to. The channel's admission alone makes what a
+moderator is asked of (`Admitted`, in a module of its own), so that nothing else reaches one.
 
 The built-in moderator, `policy_moderator` (the default), lets every event go where the rule sends
 it, and decides:

@@ -1,0 +1,849 @@
+//! The admission of a running channel, its door: whether what an actor sends may enter it, and as
+//! what (issues 304, 516, 567, 658) - the one way what an actor sends reaches a moderator
+//! (`Admitted`).
+
+use super::thread::Thread;
+use super::ChannelLoop;
+use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, Rejection, RetryTarget};
+use caelumora_domain::channel::{ChannelState, Circle};
+use caelumora_domain::confidentiality::Classification;
+use caelumora_domain::message::Message;
+use caelumora_domain::security::SecurityAttributes;
+use caelumora_security::confidentiality::ConfidentialityQuestions;
+use caelumora_security::{ActionType, Enforcement, Reclassified, SecurityContext};
+use std::iter;
+
+/// An event an actor sent into the channel, as the channel admitted it (`ChannelLoop::admit`): the
+/// envelope, its mentions resolved, and the context of its sender the channel built to admit it.
+/// Made by admission alone, and what a moderator is asked of (`ChannelLoop::record_and_route`): so
+/// that what the channel says itself never reaches one (issue 658).
+#[derive(Debug)]
+pub(super) struct Admitted {
+    envelope: Envelope,
+    context: SecurityContext,
+}
+
+impl Admitted {
+    /// The event as admitted.
+    pub(super) fn envelope(&self) -> &Envelope {
+        &self.envelope
+    }
+
+    /// The context of its sender, as the channel admitted it.
+    pub(super) fn context(&self) -> &SecurityContext {
+        &self.context
+    }
+
+    /// The event as admitted, taken out to be recorded and delivered.
+    pub(super) fn into_envelope(self) -> Envelope {
+        self.envelope
+    }
+}
+
+impl ChannelLoop {
+    /// `event` admitted, its mentions resolved (`resolve_mentions`) - or, with it, why it may not
+    /// enter the channel (issue 304): the channel's one decision of what enters it, made here, in
+    /// order, against the channel as it is when the event is taken in, so that nothing changed
+    /// between a check and the entry. Actors ask nothing for what they send; who sent what is not
+    /// let in is told (`EventRejected`). Whether whoever sends it may act so is asked before the
+    /// flow of what it carries. In order: its thread; its sender, as the event says who may send it
+    /// (`ActorEvent::sent_by`, issue 658); the message it is about, if any; the action it asks of
+    /// the access policy (`action`); what it needs of the channel as it stands (`precondition`);
+    /// its parts; its attachments. Decided:
+    ///
+    /// - first, it happens in a thread the channel has (issue 557), else it does not fit the
+    ///   channel as it is (`Rejection::Invalid`);
+    /// - a message, in a thread whose circle is closed by one taking part there alone (issue 602,
+    ///   `Rejection::ClosedCircle`); by the actor that is acting - only who acts puts something
+    ///   into the channel -, each part of it, the message, its attachments, its tool results and
+    ///   what they gave and showed, as it is classified (`ConfidentialityPolicy::may_publish`,
+    ///   issue 133): its sender misclassified what does not flow in; what a result gave or showed
+    ///   lies in the channel's key space (issues 282, 512);
+    /// - a change of a message (issue 234): the message is in its history, its author - the sender
+    ///   the history names - may change it, and it can be changed so as it stands
+    ///   (`Message::modify`, `Message::revoke`); a reclassification (issue 239) by its author or
+    ///   the channel's owner (`Reclassify`), never above the channel;
+    /// - a request to answer again (`RetryMessage`): of a message, not taken back, or of a turn, of
+    ///   an agent taking part in the thread it is made in (issues 362, 602), that can be answered
+    ///   again - under way, or its last turn given up with nothing after it, in that thread
+    ///   (`retryable_turn`, issue 567);
+    /// - an answer to an agent's questions (`AnswerQuestion`, issue 165) - whether its sender was
+    ///   asked is the agent's to check;
+    /// - a user's answer to an approval request (`ApprovalAnswered`), from that user, with their
+    ///   part alone - which agent asked, and whether they may approve its calls (`ApproveToolCall`,
+    ///   issues 14, 312), the approver asks, which holds the request (issue 567); a decision comes
+    ///   from an approver alone;
+    /// - what an actor did not take (`EventRefused`, issue 567), from that actor in its own name,
+    ///   to someone else in the channel;
+    /// - a command for an agent (issue 269) comes from a user, names an agent taking part in the
+    ///   thread it is sent in (issue 602) that carries it out, and is one the issuer may see and
+    ///   ask for (`admit_command`, issue 516); a nudge (issue 278) comes from a user and names
+    ///   someone else taking part in the thread it is sent in;
+    /// - something given to read (issue 557) comes from the delegate of a thread opened and gives
+    ///   what its delegation says - the open brief into the thread, what came of it back where the
+    ///   thread was opened -, in the delegating chain's name, to whom runs there; a text alone, as
+    ///   it is classified (`admit_given`);
+    /// - what the channel records of a turn besides its messages - where a step of its plan began,
+    ///   a command or an activity it carried out, how it ended - and the start of an activity come
+    ///   from an agent in its own name (issue 284): nobody else has turns; so does what an agent
+    ///   was given to read and a compaction of its context (issue 417), what it was given
+    ///   classified so that it may flow in;
+    /// - who joined or left, and a thread opened, closed or delegated, are the channel's own word
+    ///   (`SentBy::Channel`, issue 408), never an actor's;
+    /// - last, once everything else is admitted, a message said or changed claims its attachments
+    ///   (`AttachmentManager::claim`, issue 282): it carries what it carried before or what the
+    ///   actor acting uploaded for the channel, never what lies elsewhere nor another's upload. A
+    ///   message streamed, or repeated as its turn ends, claims nothing - it is not what the
+    ///   history keeps.
+    ///
+    /// The event refused comes back with why, boxed: refusing is rare, and an envelope is large.
+    pub(super) async fn admit(
+        &self,
+        event: Envelope,
+    ) -> Result<Admitted, Box<(Envelope, Rejection)>> {
+        let context = self.admitted_in(&event);
+        match self.admission(&event, &context).await {
+            Ok(()) => Ok(Admitted { envelope: self.resolve_mentions(event).await, context }),
+            Err(reason) => Err(Box::new((event, reason))),
+        }
+    }
+
+    /// Nothing if `event`, sent in `context`, may enter the channel; why not otherwise - in the
+    /// order `admit` names.
+    async fn admission(
+        &self,
+        event: &Envelope,
+        context: &SecurityContext,
+    ) -> Result<(), Rejection> {
+        // In a thread of the channel, and one still open (issue 557).
+        let thread = event.context.thread_id;
+        let Some(there) = self.thread(thread) else {
+            let closed =
+                |state: &ChannelState| state.threads.get(&thread).is_some_and(|t| t.closed);
+            let closed = self.state.read(closed).await;
+            return Err(if closed { Rejection::ThreadClosed } else { Rejection::Invalid });
+        };
+        // The channel as it is as the event is taken in, read once.
+        let channel = self.security_attributes();
+        let classification = self.classification();
+        if !event.event.sent_by().admits(event.context.sender_id) {
+            return Err(Rejection::Invalid);
+        }
+        let about = self.about(&event.event).await?;
+        if let Some(action) = action(&event.event, &channel, about.as_ref())? {
+            let policy = self.policies.access_policy();
+            policy.require(context, action, |_| Rejection::Forbidden).await?;
+        }
+        // What a message changed carried before: what it may claim again.
+        let kept = about.as_ref().map(|message| message.attachments.clone()).unwrap_or_default();
+        self.precondition(event, &there, about, context, &classification).await?;
+        for message in event.event.messages() {
+            self.require_parts(context, message, &classification)?;
+        }
+        // The message said or changed, with what it carried before: what claims attachments.
+        let said = match &event.event {
+            ActorEvent::CompleteMessageGenerated(message)
+            | ActorEvent::IntermediateMessageGenerated(message) => Some((message, Vec::new())),
+            ActorEvent::MessageModified(modified) => Some((modified, kept)),
+            _ => None,
+        };
+        match said {
+            Some((message, kept)) => self
+                .attachments
+                .claim(context.caller_id, self.id, &message.attachments, &kept)
+                .then_some(())
+                .ok_or(Rejection::Invalid),
+            None => Ok(()),
+        }
+    }
+
+    /// The message `event` changes or asks to be answered again, as the history holds it; `None`
+    /// for an event about no message.
+    ///
+    /// # Errors
+    /// `Rejection::MessageNotFound` for a message the channel's history does not hold.
+    async fn about(&self, event: &ActorEvent) -> Result<Option<Message>, Rejection> {
+        let id = match event {
+            ActorEvent::MessageModified(modified) => modified.id,
+            ActorEvent::MessageRevoked { message, .. }
+            | ActorEvent::MessageReclassified { message, .. }
+            | ActorEvent::RetryRequested { target: RetryTarget::Message(message), .. } => *message,
+            _ => return Ok(None),
+        };
+        self.message(id).await.map(Some).ok_or(Rejection::MessageNotFound)
+    }
+
+    /// Nothing if what `event`, sent in `context`, needs of the channel as it stands holds - in
+    /// `there`, its thread, about `about`, the message it is about, in a channel classified
+    /// `classification`; why not otherwise (the points of `admit` but its sender, its action, its
+    /// parts and its attachments).
+    async fn precondition(
+        &self,
+        event: &Envelope,
+        there: &Thread,
+        about: Option<Message>,
+        context: &SecurityContext,
+        classification: &Classification,
+    ) -> Result<(), Rejection> {
+        let (sender, thread) = (event.context.sender_id, event.context.thread_id);
+        let about = move || about.ok_or(Rejection::MessageNotFound);
+        let given = |holds: bool| holds.then_some(()).ok_or(Rejection::Invalid);
+        let changed = |holds: bool| holds.then_some(()).ok_or(Rejection::MessageUnchangeable);
+        match &event.event {
+            // One outside it runs and takes no part there; one leaving still says what it says
+            // until its task has ended (issue 262).
+            ActorEvent::CompleteMessageGenerated(_)
+            | ActorEvent::IntermediateMessageGenerated(_) => {
+                let actors = self.actors.load();
+                let outside = actors.get(&sender).is_some_and(|actor| !actor.takes_part_in(thread));
+                (there.circle() == Circle::Open || !outside)
+                    .then_some(())
+                    .ok_or(Rejection::ClosedCircle)
+            }
+            ActorEvent::MessageModified(modified) => changed(about()?.modify(modified)),
+            ActorEvent::MessageRevoked { at, .. } => changed(about()?.revoke(*at)),
+            ActorEvent::MessageReclassified { classification: new, .. } => {
+                self.policies.confidentiality().require_publish(
+                    context,
+                    new,
+                    classification,
+                    || Rejection::ClassificationRefused,
+                )?;
+                changed(about()?.reclassify(new))
+            }
+            ActorEvent::RetryRequested { target: RetryTarget::Message(_), author } => {
+                let message = about()?;
+                if message.revoked.is_some() {
+                    return Err(Rejection::MessageUnchangeable);
+                }
+                let there = self.runs_in(*author, thread);
+                given(message.sender_id == *author && self.agent_actor(*author).is_some() && there)
+            }
+            // Whether the turn can be answered again is asked here (issue 567); whether it is still
+            // under way as the request is delivered, where the turn is ended (`enter`). Where the
+            // turn runs or ran, which the request names (issue 602).
+            ActorEvent::RetryRequested { target: RetryTarget::Turn(turn), author } => {
+                let ran_there = self.retryable_turn(*author, *turn).await == Some(thread);
+                let in_its_thread = ran_there && self.runs_in(*author, thread);
+                given(self.agent_actor(*author).is_some() && in_its_thread)
+            }
+            // A person's answer says their part alone (issue 419): who decided is the approver's to
+            // say, from their answers - and which agent asked, and whether they may approve its
+            // calls, which the approver asks, holding the request (issue 567).
+            ActorEvent::ApprovalAnswered { decision, .. } => given(decision.by == sender),
+            // What an actor did not take it tells whom it was of, someone else in the channel.
+            ActorEvent::EventRefused { to, .. } => given(*to != sender && self.runs(*to)),
+            // Of an agent that takes part in the thread it is issued in (issue 602).
+            ActorEvent::CommandRequested { agent, command, .. } => {
+                self.admit_command(context, *agent, command).await?;
+                given(self.runs_in(*agent, thread))
+            }
+            // It asks nothing of the policy beyond what a message does - an `@`-mention asks the
+            // same -, of someone who takes part in the thread it names (issue 602), whose
+            // moderator routes it.
+            ActorEvent::NudgeRequested { participant } => {
+                given(*participant != sender && self.runs_in(*participant, thread))
+            }
+            ActorEvent::GivenToRead { recipient, message } => {
+                self.admit_given(event, *recipient, message, context, classification).await
+            }
+            ActorEvent::MessageGiven { message } => self
+                .policies
+                .confidentiality()
+                .require_publish(context, &message.classification, classification, || {
+                    Rejection::ClassificationRefused
+                }),
+            _ => Ok(()),
+        }
+    }
+
+    /// The context `event` is admitted in: its sender's, as the channel knows it now, for the
+    /// initiator the event names (`security_context_of`).
+    pub(super) fn admitted_in(&self, event: &Envelope) -> SecurityContext {
+        self.security_context_of(event.context.sender_id, event.context.initiator_id)
+    }
+
+    /// Nothing if `issuer` may ask the agent `agent` of this channel for its command `command`
+    /// (issue 516); why not otherwise. The agent takes part and carries the command out, and the
+    /// issuer may see it (`ShowAgentCommand`) and ask for it (`ExecuteAgentCommand`) - asked here,
+    /// at the door, with the attributes of the agent and of the channel, never by the agent. A
+    /// command the issuer may not see does not fit the channel as they see it; one they may see
+    /// but not ask for is forbidden.
+    pub(super) async fn admit_command(
+        &self,
+        issuer: &SecurityContext,
+        agent: ActorId,
+        command: &str,
+    ) -> Result<(), Rejection> {
+        let (commands, agent) = self.commands_held(agent).await.ok_or(Rejection::Invalid)?;
+        let command =
+            commands.iter().find(|c| c.name.as_str() == command).ok_or(Rejection::Invalid)?;
+        let channel = self.security_attributes();
+        let policy = self.policies.access_policy();
+        policy
+            .require(
+                issuer,
+                ActionType::ShowAgentCommand { command, agent: &agent, channel: &channel },
+                |_| Rejection::Invalid,
+            )
+            .await?;
+        policy
+            .require(
+                issuer,
+                ActionType::ExecuteAgentCommand { command, agent: &agent, channel: &channel },
+                |_| Rejection::Forbidden,
+            )
+            .await
+    }
+
+    /// Nothing if `event`, sent in `context`, may give `recipient` `message` to read (issue 557);
+    /// why not otherwise. It comes from the delegate of a thread opened - no thread delegates into
+    /// the line - and gives what that thread's delegation says (`Delegation`): into the thread, the
+    /// open brief to the recipient, unless the thread is quiet; back into the thread it was opened
+    /// at, what came of the open brief - answered, refused, its recipient gone -, of the recipient
+    /// to the giver; in the name of the chain that delegated (its initiator), to whom runs there;
+    /// and the message is a text - no attachment, which only a message said claims, no tool call or
+    /// result -, classified so that it may enter the channel (`require_parts`).
+    async fn admit_given(
+        &self,
+        event: &Envelope,
+        recipient: ActorId,
+        message: &Message,
+        context: &SecurityContext,
+        classification: &Classification,
+    ) -> Result<(), Rejection> {
+        let thread = event.context.thread_id;
+        let ActorId::Delegate(delegated) = event.context.sender_id else {
+            return Err(Rejection::Invalid);
+        };
+        let Some(origin) = self.origin_of(delegated) else {
+            return Err(Rejection::Invalid);
+        };
+        let as_delegated = |state: &ChannelState| {
+            let held = state.threads.get(&delegated).and_then(|held| held.delegation.as_ref());
+            held.is_some_and(|delegation| {
+                // A brief into a quiet thread would ask nobody, not even once it is woken: refused,
+                // its delegate gives back that the recipient could not be asked (issue 557).
+                let gives = if event.is_brief() {
+                    delegation.gives_brief(recipient, message) && !self.is_quiet(thread)
+                } else {
+                    thread == origin.thread && delegation.gives_back(recipient, message)
+                };
+                gives && event.context.initiator_id == delegation.initiator
+            })
+        };
+        let as_delegated = self.state.read(as_delegated).await;
+        let running_there = self.runs_in(recipient, thread);
+        let text = message.attachments.is_empty()
+            && message.tool_calls.is_empty()
+            && message.tool_results.is_empty();
+        if !(as_delegated && running_there && text) {
+            return Err(Rejection::Invalid);
+        }
+        self.require_parts(context, message, classification)
+    }
+
+    /// Nothing if every part of `message` - the message, its attachments, its tool results and what
+    /// they gave and showed - may enter the channel, classified `classification`, in `context`
+    /// (issue 133); why not otherwise. What a result showed its model is one of the channel's
+    /// attachments (issue 282), what it gave was kept for the channel (issue 512): both lie in its
+    /// key space.
+    fn require_parts(
+        &self,
+        context: &SecurityContext,
+        message: &Message,
+        classification: &Classification,
+    ) -> Result<(), Rejection> {
+        let mut seen =
+            message.tool_results.iter().flat_map(|result| result.files.iter().chain(&result.shown));
+        if !seen.all(|content| self.attachments.lies_in(self.id, content)) {
+            return Err(Rejection::Invalid);
+        }
+        let carried = message.carried().map(|content| &content.classification);
+        let parts = iter::once(&message.classification)
+            .chain(carried)
+            .chain(message.tool_results.iter().map(|r| &r.classification));
+        for part in parts {
+            self.policies.confidentiality().require_publish(
+                context,
+                part,
+                classification,
+                || Rejection::ClassificationRefused,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Resolves the `@`-mentions in every complete message carried by `event` and stores them
+    /// with it (`Message::resolve_mentions`): whom it mentions by name, and whom it addresses - a
+    /// group handle those taking part in the thread it is said in (`taking_part_in`, issue 594):
+    /// the event's, and of a modification, which happens in the whole channel, the thread the
+    /// message was said in. Done here, once, as the message enters the channel, so that every
+    /// frontend, the history, the moderator and the thread it draws into all see the same
+    /// resolution (issues 29, 602).
+    async fn resolve_mentions(&self, mut event: Envelope) -> Envelope {
+        let directory = self.mentions();
+        let thread = event.context.thread_id;
+        match &mut event.event {
+            ActorEvent::CompleteMessageGenerated(m)
+            | ActorEvent::IntermediateMessageGenerated(m) => {
+                m.resolve_mentions(&directory, &self.taking_part_in(thread));
+            }
+            ActorEvent::MessageModified(m) => {
+                let said_in = self.said_in(m.id).await.map(|(_, thread)| thread);
+                let present = said_in.map(|thread| self.taking_part_in(thread));
+                m.resolve_mentions(&directory, &present.unwrap_or_default());
+            }
+            ActorEvent::TurnFinished { messages, .. } => {
+                let present = self.taking_part_in(thread);
+                messages.iter_mut().for_each(|m| m.resolve_mentions(&directory, &present));
+            }
+            _ => {}
+        }
+        event
+    }
+}
+
+/// The action `event` asks of the access policy in `channel`, as the channel admits it (issue 658):
+/// of a change of a message, or a request to answer it again, about `about`, the message - by its
+/// author, the sender its history names -; `None` for an event that asks none at the door. A
+/// command asked of an agent asks the actions of its command (`ChannelLoop::admit_command`).
+///
+/// # Errors
+/// `Rejection::MessageNotFound` for a change of a message without the message: no action is
+/// asked of what is not there.
+fn action<'a>(
+    event: &ActorEvent,
+    channel: &'a SecurityAttributes,
+    about: Option<&Message>,
+) -> Result<Option<ActionType<'a>>, Rejection> {
+    let author = || about.map(|message| message.sender_id).ok_or(Rejection::MessageNotFound);
+    Ok(match event {
+        ActorEvent::MessageModified(_) => {
+            Some(ActionType::ModifyMessage { author: author()?, channel })
+        }
+        ActorEvent::MessageRevoked { .. } => {
+            Some(ActionType::RevokeMessage { author: author()?, channel })
+        }
+        ActorEvent::MessageReclassified { .. } => {
+            let target = Reclassified::Message { author: author()?, attributes: channel };
+            Some(ActionType::Reclassify(target))
+        }
+        ActorEvent::RetryRequested { .. } => Some(ActionType::RetryMessage(channel)),
+        ActorEvent::QuestionAnswered { .. } | ActorEvent::QuestionDeclined { .. } => {
+            Some(ActionType::AnswerQuestion(channel))
+        }
+        _ => None,
+    })
+}
+
+/// What the tests do with the channel's admission past its own API: let an event in as admitted,
+/// asking nothing, and ask whether one is admitted.
+#[cfg(test)]
+impl ChannelLoop {
+    /// `event` as the channel admits it - in the context it builds for its sender, its mentions
+    /// resolved -, without asking whether it may enter.
+    pub(super) async fn admitted_unchecked(&self, event: Envelope) -> Admitted {
+        let context = self.admitted_in(&event);
+        Admitted { envelope: self.resolve_mentions(event).await, context }
+    }
+
+    /// Whether `event` is admitted, as it is live (`admit`), or why not.
+    pub(super) async fn admission_of(&self, event: &Envelope) -> Result<(), Rejection> {
+        self.admit(event.clone()).await.map(drop).map_err(|refused| refused.1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::channel::tests::*;
+    use crate::testing::{file, shown, World};
+    use bytes::Bytes;
+    use caelumora_api::error::AttachmentError;
+    use caelumora_domain::actor::EventContext;
+    use caelumora_domain::agent::AgentId;
+    use caelumora_domain::channel::{ChannelId, ThreadId};
+    use caelumora_domain::confidentiality::Confidentiality;
+    use caelumora_domain::content::ContentRef;
+    use caelumora_domain::message::testing::make_message;
+    use caelumora_domain::message::{MessageId, MessageRole};
+    use caelumora_domain::tool::testing::make_tool_call;
+    use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolContent};
+    use caelumora_domain::turn::GivenUpReason;
+    use caelumora_domain::user::testing::make_user;
+    use caelumora_domain::work::TurnId;
+    use caelumora_security::AllowAllPolicy;
+    use chrono::Utc;
+    use std::slice;
+    use std::sync::Arc;
+    use std::time::Duration;
+    use tokio::time;
+
+    #[tokio::test]
+    async fn what_is_recorded_of_a_turn_comes_from_an_agent_in_its_own_name() {
+        let alice = make_user("alice");
+        let channel = channel_with(&[&alice], Arc::new(AllowAllPolicy::new())).await;
+        let agent = ActorId::Agent(AgentId::new());
+        let her = ActorId::User(alice.id);
+        let sent = |sender: ActorId, event: ActorEvent| {
+            Envelope::new(EventContext { sender_id: sender, ..channel.event_context() }, event)
+        };
+        let turn_id = TurnId::new();
+        let activity = "compacting its context".to_string();
+        let of_a_turn = [
+            ActorEvent::PlanStepStarted {
+                turn_id,
+                step_index: 0,
+                total_steps: 1,
+                description: "first".to_string(),
+            },
+            ActorEvent::CommandExecuted {
+                command: "compact".to_string(),
+                args: String::new(),
+                output: "done".to_string(),
+                to: None,
+                turn_id: Some(turn_id),
+            },
+            ActorEvent::ActivityStarted { turn_id, activity: activity.clone() },
+            ActorEvent::ActivityFinished { turn_id, activity, output: "done".to_string() },
+            ActorEvent::TurnFinished { turn_id, messages: Vec::new(), deferred: false },
+            ActorEvent::TurnGivenUp { turn_id, reason: GivenUpReason::Left },
+            // A prompt part its turn no longer gives (issue 537).
+            ActorEvent::MessageWithdrawn { message: MessageId::new(), at: Utc::now() },
+        ];
+        for event in of_a_turn {
+            let kind = event.kind();
+            assert_eq!(
+                channel.admission_of(&sent(agent, event.clone())).await,
+                Ok(()),
+                "{kind} of an agent's turn, in its own name"
+            );
+            assert_eq!(
+                channel.admission_of(&sent(her, event)).await,
+                Err(Rejection::Invalid),
+                "{kind}: a user has no turns"
+            );
+        }
+        let of_the_session = ActorEvent::CommandExecuted {
+            command: "agent wakeup".to_string(),
+            args: String::new(),
+            output: "Woke.".to_string(),
+            to: None,
+            turn_id: None,
+        };
+        assert_eq!(
+            channel.admission_of(&sent(her, of_the_session)).await,
+            Ok(()),
+            "a command of the session is run by a user, in no turn"
+        );
+    }
+
+    /// Issue 557: what a delegate gives is admitted as its thread's delegation says - what came of
+    /// a brief given, back where the thread was opened, of its recipient to its giver, in the
+    /// delegating chain's name -, from the delegate of a thread opened alone, to whom runs there,
+    /// as a text of a classification the channel may hold.
+    #[tokio::test]
+    async fn a_delegate_gives_what_its_delegation_says_alone() {
+        let (alice, bob) = (make_user("alice"), make_user("bob"));
+        let (channel, thread) = with_a_delegate(&alice, &bob).await;
+        let hers = ActorId::User(alice.id);
+        let his = ActorId::User(bob.id);
+        let line = ThreadId::line(channel.id);
+        let delegate = ActorId::Delegate(thread);
+        let given = |sender, thread_id, recipient, giver, classification| {
+            given(&channel, sender, thread_id, recipient, giver, classification)
+        };
+        let fits = Classification::CHANNEL_DEFAULT;
+        let back = given(delegate, line, his, hers, fits.clone());
+        assert_eq!(channel.admission_of(&back).await, Ok(()), "back where the thread was opened");
+        let refused = [
+            (given(hers, line, his, hers, fits.clone()), "from one who is no delegate"),
+            (
+                given(ActorId::Delegate(ThreadId::new()), line, his, hers, fits.clone()),
+                "from the delegate of a thread not opened at it",
+            ),
+            (given(ActorId::Delegate(line), line, his, hers, fits.clone()), "from the line's"),
+            (given(delegate, thread, his, hers, fits.clone()), "into its thread but the brief"),
+            (given(delegate, thread, delegate, hers, fits.clone()), "to itself"),
+            (given(delegate, line, hers, hers, fits.clone()), "back to another than its giver"),
+            (
+                given(delegate, line, his, ActorId::Agent(AgentId::new()), fits.clone()),
+                "of another than its recipient",
+            ),
+            (
+                Envelope {
+                    context: EventContext { initiator_id: his, ..back.context.clone() },
+                    ..back.clone()
+                },
+                "in another chain than the one that delegated",
+            ),
+            (
+                Envelope {
+                    event: ActorEvent::GivenToRead {
+                        recipient: his,
+                        message: Message {
+                            sender_id: hers,
+                            tool_calls: vec![make_tool_call("calculator")],
+                            classification: fits.clone(),
+                            ..make_message(MessageId::new())
+                        },
+                    },
+                    ..back.clone()
+                },
+                "but a text",
+            ),
+        ];
+        for (envelope, why) in refused {
+            assert_eq!(channel.admission_of(&envelope).await, Err(Rejection::Invalid), "not {why}");
+        }
+        let above = Classification::general(Confidentiality::StrictlyConfidential);
+        assert_eq!(
+            channel.admission_of(&given(delegate, line, his, hers, above)).await,
+            Err(Rejection::ClassificationRefused),
+            "nor what may not flow in"
+        );
+    }
+
+    #[tokio::test]
+    #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
+    async fn a_message_carries_only_what_its_sender_uploaded_for_the_channel() {
+        let world = World::new().await;
+        let session = world.shared_session(&[], &[]).await;
+        let main = Arc::clone(&session.channels()[0]);
+        let channel = main.channel();
+        let hers = World::as_user(world.alice);
+        let attachments = world.kernel.attachment_manager();
+        let upload = || attachments.create(&hers, &channel, "a.txt", None, (1, file("a")));
+        let (alice, bob) = (ActorId::User(world.alice), ActorId::User(world.bob));
+        let sent = |sender: ActorId, event: ActorEvent| {
+            Envelope::new(EventContext { sender_id: sender, ..main.event_context() }, event)
+        };
+        let said = |sender: ActorId, attachments: Vec<ContentRef>| {
+            sent(
+                sender,
+                ActorEvent::CompleteMessageGenerated(Message {
+                    sender_id: sender,
+                    attachments,
+                    content: None,
+                    classification: main.classification(),
+                    ..make_message(MessageId::new())
+                }),
+            )
+        };
+
+        let hers = upload().await.unwrap();
+        assert_eq!(
+            main.admission_of(&said(bob, vec![hers.clone()])).await,
+            Err(Rejection::Invalid),
+            "not his"
+        );
+        let in_her_name = sent(
+            bob,
+            ActorEvent::CompleteMessageGenerated(Message {
+                sender_id: alice,
+                attachments: vec![hers.clone()],
+                content: None,
+                classification: main.classification(),
+                ..make_message(MessageId::new())
+            }),
+        );
+        assert_eq!(
+            main.admission_of(&in_her_name).await,
+            Err(Rejection::Invalid),
+            "not his for a message naming her"
+        );
+        let call = ToolCall { id: None, arguments: serde_json::json!({}), ..make_tool_call("f") };
+        let giving = |file: ContentRef| {
+            let result = ToolCallResult {
+                files: vec![file],
+                ..ToolCallResult::of(
+                    &call,
+                    Default::default(),
+                    "done".to_string(),
+                    main.classification(),
+                )
+            };
+            sent(
+                alice,
+                ActorEvent::CompleteMessageGenerated(Message {
+                    sender_id: alice,
+                    role: MessageRole::Tool,
+                    tool_results: vec![result],
+                    content: None,
+                    classification: main.classification(),
+                    ..make_message(MessageId::new())
+                }),
+            )
+        };
+        let png = ToolContent {
+            name: "d.png".to_string(),
+            bytes: Bytes::from_static(b"\x89PNG\r\n\x1a\ndrawn"),
+        };
+        let drawn = attachments
+            .create_content(
+                &World::as_user(world.alice),
+                &channel,
+                main.classification(),
+                vec![png],
+            )
+            .await
+            .unwrap()
+            .remove(0);
+        assert_eq!(
+            main.admission_of(&giving(drawn.clone())).await,
+            Ok(()),
+            "what a tool gave (issue 512): kept for the channel"
+        );
+        assert_eq!(
+            main.admission_of(&giving(drawn.clone())).await,
+            Ok(()),
+            "and waiting for no message, so claimed by none"
+        );
+        let drawn_elsewhere = ContentRef {
+            key: format!("attachments/{}/{}", ChannelId::new(), drawn.id),
+            ..drawn.clone()
+        };
+        assert_eq!(
+            main.admission_of(&giving(drawn_elsewhere)).await,
+            Err(Rejection::Invalid),
+            "not another channel's"
+        );
+        let drawn_above = ContentRef {
+            classification: Classification::general(Confidentiality::StrictlyConfidential),
+            ..drawn
+        };
+        assert_eq!(
+            main.admission_of(&giving(drawn_above)).await,
+            Err(Rejection::ClassificationRefused),
+            "nor what may not flow in"
+        );
+        let elsewhere = ContentRef {
+            key: format!("attachments/{}/{}", ChannelId::new(), hers.id),
+            ..hers.clone()
+        };
+        let showing = |shown: ContentRef| {
+            sent(
+                alice,
+                ActorEvent::CompleteMessageGenerated(Message {
+                    sender_id: alice,
+                    role: MessageRole::Tool,
+                    tool_results: vec![ToolCallResult {
+                        shown: vec![shown],
+                        ..ToolCallResult::of(
+                            &call,
+                            Default::default(),
+                            "shown".to_string(),
+                            main.classification(),
+                        )
+                    }],
+                    content: None,
+                    classification: main.classification(),
+                    ..make_message(MessageId::new())
+                }),
+            )
+        };
+        assert_eq!(
+            main.admission_of(&showing(hers.clone())).await,
+            Ok(()),
+            "what a result showed: one of the channel's"
+        );
+        assert_eq!(
+            main.admission_of(&showing(elsewhere.clone())).await,
+            Err(Rejection::Invalid),
+            "not another channel's"
+        );
+        let above = ContentRef {
+            classification: Classification::general(Confidentiality::StrictlyConfidential),
+            ..hers.clone()
+        };
+        assert_eq!(
+            main.admission_of(&showing(above)).await,
+            Err(Rejection::ClassificationRefused),
+            "nor what may not flow in"
+        );
+        assert_eq!(
+            main.admission_of(&said(alice, vec![elsewhere])).await,
+            Err(Rejection::Invalid),
+            "only as it was uploaded"
+        );
+        let mut many = Vec::new();
+        for _ in 0..11 {
+            many.push(upload().await.unwrap());
+        }
+        assert_eq!(
+            main.admission_of(&said(alice, many.clone())).await,
+            Err(Rejection::Invalid),
+            "more than a message carries"
+        );
+        assert_eq!(
+            main.admission_of(&said(alice, many[..10].to_vec())).await,
+            Ok(()),
+            "and claimed so"
+        );
+        assert_eq!(
+            main.admission_of(&said(alice, many[..1].to_vec())).await,
+            Err(Rejection::Invalid),
+            "by one message only"
+        );
+
+        let actor = main.user_actor(world.alice).unwrap();
+        let mut watch = actor.watch();
+        actor
+            .send_message(None, None, None, vec![hers.id])
+            .await
+            .expect("an attachment alone is a message");
+        let ActorEvent::CompleteMessageGenerated(message) =
+            shown(&mut watch, "CompleteMessageGenerated").await
+        else {
+            unreachable!()
+        };
+        assert_eq!(message.attachments, slice::from_ref(&hers));
+        assert_eq!(
+            main.admission_of(&said(alice, vec![hers.clone()])).await,
+            Err(Rejection::Invalid),
+            "claimed by the message said"
+        );
+
+        let modified = |attachments: Vec<ContentRef>| {
+            sent(alice, ActorEvent::MessageModified(Message { attachments, ..message.clone() }))
+        };
+        let added = upload().await.unwrap();
+        assert_eq!(
+            main.admission_of(&modified(vec![hers.clone(), added.clone()])).await,
+            Ok(()),
+            "what it carries, and what she uploaded"
+        );
+        let his = attachments
+            .create(&World::as_user(world.bob), &channel, "b.txt", None, (1, file("b")))
+            .await
+            .unwrap();
+        assert_eq!(
+            main.admission_of(&modified(vec![hers.clone(), his])).await,
+            Err(Rejection::Invalid),
+            "never another's upload"
+        );
+
+        // Taken back, it carries nothing any more: of what it carried her actor finds none to make
+        // a modification of, and refuses at once; one naming none the channel rejects (issue 567).
+        actor.revoke_message(message.id).await.expect("hers to take back");
+        time::timeout(Duration::from_secs(5), async {
+            while main.message(message.id).await.is_none_or(|m| m.revoked.is_none()) {
+                time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("taken back");
+        let refused = actor
+            .modify_message(message.id, None, None, vec![hers.id])
+            .await
+            .expect_err("nothing it carried is found")
+            .downcast::<AttachmentError>()
+            .expect("an attachment's error");
+        assert!(matches!(refused, AttachmentError::NotFound(id) if id == hers.id));
+        actor
+            .modify_message(message.id, Some("again".to_string()), None, Vec::new())
+            .await
+            .expect("for the channel to reject");
+    }
+}

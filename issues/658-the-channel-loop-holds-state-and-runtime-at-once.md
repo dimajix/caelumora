@@ -160,3 +160,24 @@ state changes leaves the running objects.**
   are done; the loop orchestrating and reconciling is 659's; thread membership kept once is 659's
   and 660's; admission as data is step 5, one membership value for sessions and channels step 6; the
   documents follow each step.
+- **2026-12-01** — Step 4 committed as going to 659 and 660. Step 5 implemented, not committed yet:
+  who may send an event into a channel is the event's (`ActorEvent::sent_by`, `SentBy` - anyone, a
+  person, an agent, the approver, a thread's delegate, or no actor for the channel's own word, which
+  `is_announcement` now is); the admission lives in a module of its own (`channel::admission`),
+  `ChannelLoop::admit` asking in order the thread, the sender's rule, the message the event is
+  about, the one action it asks of the access policy (`action`, a table), what it needs of the
+  channel as it stands (`precondition`, the small match left), its parts and its attachments, and
+  resolving its mentions. What it admits is an `Admitted`, which only that module makes and which
+  `record_and_route` takes: the rule of step 2 is held by the type now, as decided when step 2 left
+  it to this one. A command asked of an agent asks the actions of its command in its precondition,
+  which need the command it names.
+  After the review: a thread routes only what was admitted (`Thread::route` takes the `Admitted` and
+  publishes it itself), so that the type holds the rule at the moderator, not only at
+  `record_and_route`; `action` refuses a change of a message without its message rather than asking
+  nothing; the channel is read once as the event is taken in, as before; `sent_by` names every kind,
+  so that a new one is decided for; the tests of admission alone moved with it, and the helpers of a
+  delegate's tests into the channel's shared test module. Left to the maintainer, as they stood
+  before: an actor may send the notices only the moderator and the channel say (`ChainCutOff`,
+  `ResponderUndecided`, `NotDrawnIn`, all `SentBy::Anyone`); `PlanStepFinished`, `CommandStarted`
+  and `CommandFailed` come from anyone where `PlanStepStarted` comes from an agent alone; and
+  "admission" names both the channel's door and a policy's rule for listing (`Admission`).

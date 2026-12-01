@@ -2,6 +2,7 @@
 //! a thread within it is `thread`'s, what is chosen of a new one `spec`'s, opening and closing one
 //! `threads`'.
 
+mod admission;
 mod control;
 mod delegation;
 mod history;

@@ -69,7 +69,7 @@ error what was refused (`Refused`, see [SECURITY.md](SECURITY.md)). The flow is 
 | **Store** (`caelumora-store/src/access.rs`), rule 1 and reach | `Get*` on every read; `List*`, then the admission of `Get*` (`ReadDeleted` for what was deleted) handed to the storage and the verb per item as a filter; `Create*` with the new attributes; `Get*` then `Update*`/`Delete*` on the stored ones; `ReadDeleted` then `Restore`/`Purge` - always Read before the verb; after the Read, for what is classified, `cleared_for` (issue 322) | `require`, `require_cleared_for`; `may_reach` as the list filter | `NotFound` for what may not be read or is not cleared for, `PermissionDenied` for what may not be changed, `Ok(false)` for what cannot be deleted |
 | **Procedures** (`caelumora-kernel/src/procedure`, a plugin's own; issue 593), rules 2 and 4 | an action across objects - the lifecycle of a session, a channel or a shared project, taking someone in or letting them go, opening or closing a thread -, once, under the locks, first in carrying it out, before anything is asked of others; ahead only what must stand before another object changes, which that object asks again as it acts (`channel::require_opening`) | `require`, `require_*`, `Participation` | the procedure's error |
 | **Managers** (`SessionLoop`, `AgentManager`, `WorkspaceManager`, `ProjectController`, `ArtifactManager`, `AttachmentManager`, `SkillManager`, `GroupManager`, `SecretManager`), rules 2 and 4 | their verb before they act, where they act before they store; the flow of what they keep or make | `require`, `require_*` | the manager's error |
-| **Channel loop** (`ChannelLoop`), rules 2, 3 and 4 | what changes the channel, who is admitted, and what enters it (`admission`) | `require`, `require_*` | `ChannelError::Forbidden`, `NotCleared`; `EventRejected` to the sender |
+| **Channel loop** (`ChannelLoop`), rules 2, 3 and 4 | what changes the channel, who is admitted, and what enters it (`admit`) | `require`, `require_*` | `ChannelError::Forbidden`, `NotCleared`; `EventRejected` to the sender |
 | **Owners of acts** (`ToolExecutor` - asking the kernel through the agent's runtime, issue 516 -, `CommandExecutor`, the approver, components on what they keep - asking it the same way), rule 4 | the act's own question, once | `require` | the act's own answer: a forbidden result, an answer refused (`EventRefused`, issue 567) |
 | **Views** (`caelumora-kernel/src/view`), rule 5 and reach | reaching (concept 4) and the flags of a snapshot | `may_*`; `require` for reading a participant's tools, components and context | `*NotFound`, a flag false, `Forbidden` |
 | **Filters** (event bus, command lists, store lists), rule 5 | the read question per item | `check` | silently left out |
@@ -154,7 +154,7 @@ manager's - counts once: it is one write.
 
 ### What enters a channel
 
-`ChannelLoop::admission`, in the envelope's context (**E**), in the loop, in order, against the
+`ChannelLoop::admit`, in the envelope's context (**E**), in the loop, in order, against the
 channel as it is when the event is taken in; a rejection is answered to the sender alone with
 `EventRejected`. The actors ask nothing for what they send. All rows R3; the sender's own
 permission first, then the flow of what it carries.
@@ -162,6 +162,8 @@ permission first, then the flow of what it carries.
 | Event | Questions in order | `Rejection` |
 |---|---|---|
 | any event | its sender is E's caller by construction; a sender that takes no part has no rights | - |
+| any event, first | in a thread the channel has, and one not closed (structural, issue 557) | `Invalid`, `ThreadClosed` |
+| any event, then | from a sender the event is for (`ActorEvent::sent_by`, structural, issue 658): anyone; a person; an agent - the steps and the end of its turn, what it was given (`MessageGiven`), a compaction; the approver; a thread's delegate; the channel's own word from no actor | `Invalid` |
 | a message, a turn's messages | per part - the message, each attachment and each tool result - `require_publish` (E,2) | `ClassificationRefused` |
 | a message, a turn's messages | what a result gave (`files`, issue 512) and `shown` (issue 282) lies in the channel's key space (`AttachmentManager::lies_in`, structural) and may flow into the channel as every part | `Invalid`, `ClassificationRefused` |
 | a message said (`CompleteMessageGenerated`, `IntermediateMessageGenerated`) | in a thread whose circle is closed, from one taking part there (structural, issue 602); whoever says it, if of no turn, and whom it mentions are drawn into a thread whose circle is open as it enters (`ChannelLoop::draw_in`), asking nothing of their own: its sender may write in the channel, and whom it draws in takes part in the channel, which is all a thread asks | `ClosedCircle` |
@@ -173,11 +175,12 @@ permission first, then the flow of what it carries.
 | `QuestionAnswered`, `QuestionDeclined` | `AnswerQuestion` (E,1); whether its sender was asked is the agent's | `Forbidden` |
 | `CommandRequested` | from a user (structural); the agent named takes part in the thread it is sent in (issue 602) and carries the command out (structural); `ShowAgentCommand`, `ExecuteAgentCommand` (E,3) with the agent's attributes and the channel's - asked again, with the issuer's rights as they are then, when the request is read back from the history for the agent (issue 516) | `Invalid`, `Forbidden` |
 | `NudgeRequested` | form only: from a user, naming someone taking part in the thread it is sent in (issue 602) | `Invalid` |
+| `MessageGiven` | from an agent; what it was given may flow into the channel (`require_publish`, E,2) | `Invalid`, `ClassificationRefused` |
 | `GivenToRead` (issue 557) | from the delegate of a thread opened, as the thread's delegation says: into it the open brief to its recipient, back where the thread was opened what came of the open brief, of the recipient to the giver; in the delegating chain's name; to whom runs in that thread; a text, without attachments, tool calls or results (structural); the flow of the message as for a message said (E,2) | `Invalid`, `ClassificationRefused` |
 | `ApprovalAnswered` | from a user, saying their own part alone (`decision`, issue 419, structural); which agent asked and `ApproveToolCall` are the approver's (issue 567) | `Invalid` |
 | `ApprovalGranted`, `ApprovalDenied`, `ApprovalTimedOut` | from an approver alone (structural) | `Invalid` |
 | `EventRefused` | to someone else taking part (structural, issue 567) | `Invalid` |
-| everything else | nothing | - |
+| everything else | nothing beyond its sender | - |
 
 Before sending, the `UserActor` refuses only what it cannot send: a message not there to modify or
 to ask to answer again - it reads it to make the modification of, or to address the request -,

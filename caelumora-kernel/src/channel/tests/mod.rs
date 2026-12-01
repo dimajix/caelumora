@@ -12,14 +12,22 @@ use crate::moderator::{Moderator, Routing};
 use crate::testing::{Script, ScriptedAgent, ScriptedAgents, StandIn, TestKernel};
 use caelumora_api::actor::Actor;
 use caelumora_api::error::RegisteredTwice;
-use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, RequestReason};
+use caelumora_domain::actor::{
+    ActorEvent, ActorId, ActorState, Envelope, EventContext, RequestReason,
+};
 use caelumora_domain::agent::testing::make_personality;
 use caelumora_domain::agent::AgentId;
+use caelumora_domain::chain::Position;
 use caelumora_domain::channel::testing::founded;
 use caelumora_domain::channel::testing::make_channel;
-use caelumora_domain::channel::{moderation_components, Channel, Participant};
+use caelumora_domain::channel::{
+    moderation_components, Brief, BriefStage, Channel, Delegation, Participant, Word,
+};
 use caelumora_domain::component::ComponentConfig;
+use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::history::Audience;
+use caelumora_domain::message::testing::make_message;
+use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::session::testing::bare_session;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::user::testing::make_user;
@@ -30,6 +38,7 @@ use caelumora_store::testing::record_users;
 use caelumora_store::EntityStores;
 use caelumora_store::Persistence;
 use std::any::Any;
+use std::collections::VecDeque;
 use std::sync::{Arc, Weak};
 
 /// A channel of `users`, who are recorded in the store its actors are
@@ -246,4 +255,48 @@ pub(super) async fn scripted_channel(
 pub(super) fn scripted(actor: &Arc<dyn Actor>) -> &ScriptedAgent {
     let any: &dyn Any = actor.as_ref();
     any.downcast_ref::<ScriptedAgent>().expect("a scripted agent")
+}
+
+/// A channel of alice and bob with a thread at its line delegated into by bob, to alice, in
+/// her chain, its brief given, whose delegate is forged (`ChannelLoop::forge_delegate`): what
+/// the delegate gives back is admitted as the delegation says (issue 557).
+pub(super) async fn with_a_delegate(alice: &User, bob: &User) -> (Arc<ChannelLoop>, ThreadId) {
+    let channel = channel_with(&[alice, bob], Arc::new(AllowAllPolicy::new())).await;
+    let (hers, his) = (ActorId::User(alice.id), ActorId::User(bob.id));
+    let message = Message {
+        sender_id: his,
+        content: Some("look this up".to_string()),
+        ..make_message(MessageId::new())
+    };
+    let brief = Brief { message, stage: BriefStage::Given { at: Position::START } };
+    let briefs = VecDeque::from([brief]);
+    let delegation =
+        Delegation { giver: his, recipient: hers, initiator: hers, briefs, word: Word::NotDue };
+    let thread = channel.forge_delegate(delegation, |_| Vec::new()).await;
+    (channel, thread)
+}
+
+/// `sender` gives `recipient` in `thread_id` a message of `giver`, classified
+/// `classification`, to read, in the chain of `giver` (issue 557).
+pub(super) fn given(
+    channel: &ChannelLoop,
+    sender: ActorId,
+    thread_id: ThreadId,
+    recipient: ActorId,
+    giver: ActorId,
+    classification: Classification,
+) -> Envelope {
+    let context = EventContext {
+        sender_id: sender,
+        initiator_id: giver,
+        thread_id,
+        ..channel.event_context()
+    };
+    let message = Message {
+        sender_id: giver,
+        content: Some("found it".to_string()),
+        classification,
+        ..make_message(MessageId::new())
+    };
+    Envelope::new(context, ActorEvent::GivenToRead { recipient, message })
 }
