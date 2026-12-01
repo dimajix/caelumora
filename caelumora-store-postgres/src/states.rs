@@ -11,6 +11,7 @@ use crate::{histories, transcripts, PostgresStore};
 use async_trait::async_trait;
 use caelumora_domain::agent::{AgentChannelState, AgentId};
 use caelumora_domain::channel::{ChannelId, ChannelState};
+use caelumora_domain::store::state::State;
 use caelumora_domain::store::{Journaled, StoreError, StoreResult};
 use caelumora_domain::user::{UserChannelState, UserId};
 use caelumora_store::transcript::load_named_by_turns;

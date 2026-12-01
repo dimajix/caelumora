@@ -5,6 +5,10 @@
 //! them is told by its `KeptKind`, which a store keeps them under and reads them by (issue 657).
 
 use crate::digest::Digest;
+use crate::store::state::{written, KeptPart};
+use serde::de::DeserializeOwned;
+use serde::Serialize;
+use serde_json::Value;
 use std::collections::btree_map::Entry;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -107,6 +111,30 @@ impl<V> Kept<V> {
     /// pending: they are stored.
     pub fn stored(values: impl IntoIterator<Item = (Digest, V)>) -> Self {
         Self { values: values.into_iter().collect(), pending: Vec::new() }
+    }
+}
+
+/// Written by the values added since they were stored, loaded those a store read.
+impl<V> KeptPart for Kept<V>
+where
+    V: Serialize + DeserializeOwned + Clone + Send,
+{
+    fn added(&self) -> Result<Vec<(Digest, Value)>, String> {
+        let values = self.changes().into_iter();
+        values.map(|(digest, value)| Ok((digest, written(&value)?))).collect()
+    }
+
+    fn mark_stored(&mut self) {
+        Kept::mark_stored(self);
+    }
+
+    fn load(&mut self, values: BTreeMap<Digest, Value>) -> Result<(), String> {
+        let typed = values.into_iter().map(|(digest, value)| {
+            let value = serde_json::from_value(value).map_err(|e| format!("{digest}: {e}"))?;
+            Ok((digest, value))
+        });
+        *self = Kept::stored(typed.collect::<Result<Vec<_>, String>>()?);
+        Ok(())
     }
 }
 

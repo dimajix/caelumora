@@ -1,10 +1,11 @@
 //! What the domain says of being stored (issues 93, 323, 523): what an entity is to be stored
 //! (`Stored`) - its kind (`EntityKind`), what the store keeps of it (`StoreRecord`, its `Revision`
 //! among it), what encloses it (`Enclosing`) -, what a state the stores keep tells of its changes
-//! (`Journaled`), and how a store fails (`StoreError`). What a query of a store asks is `query`'s,
-//! what a page of a history is filtered by is `history`'s; the stores themselves are
-//! `caelumora-store`'s (issue 517).
+//! (`Journaled`) and what it is to the state store (`state`), and how a store fails (`StoreError`).
+//! What a query of a store asks is `query`'s, what a page of a history is filtered by is
+//! `history`'s; the stores themselves are `caelumora-store`'s (issue 517).
 
+pub mod state;
 #[cfg(test)]
 pub(crate) mod testing;
 

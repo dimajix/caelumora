@@ -14,6 +14,7 @@ use caelumora_domain::digest::Digest;
 use caelumora_domain::history::{Attended, History, HistoryField, HistoryPage, Reader, Recorded};
 use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::query::{ordered_after, FieldPath, Filter};
+use caelumora_domain::store::state::State;
 use caelumora_domain::store::{EntityKind, Journaled, Revision, StoreError, StoreResult};
 use caelumora_domain::transcript::{known, Transcript, TranscriptEntry};
 use caelumora_domain::user::{UserChannelState, UserId};

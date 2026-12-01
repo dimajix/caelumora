@@ -50,6 +50,8 @@ test-support = []
 
 [dev-dependencies]
 tempfile.workspace = true
+# What reads a part of a state from a store is asynchronous (issue 657).
+tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true

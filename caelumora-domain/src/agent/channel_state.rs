@@ -1,14 +1,14 @@
 //! An agent in one channel as it is kept: its `AgentChannelState` - its transcript, its part of
 //! each thread - and the changes by which a store records it (`AgentChannelStateChange`).
 
-use super::{AgentThreadState, AttachmentIndex};
+use super::{AgentId, AgentThreadState, AttachmentIndex};
 use crate::actor::{ActorEvent, ActorId};
 use crate::approval::ApprovalRequest;
-use crate::channel::{ThreadId, ThreadOrigin};
+use crate::channel::{ChannelId, ThreadId, ThreadOrigin};
 use crate::confidentiality::Classification;
 use crate::content::ContentId;
 use crate::context::{
-    ContextResolver, FrameRef, KnowledgeRef, KnowledgeSource, PromptAt, PromptRef,
+    ContextRef, ContextResolver, FrameRef, KnowledgeRef, KnowledgeSource, PromptAt, PromptRef,
 };
 use crate::digest;
 use crate::digest::Digest;
@@ -19,6 +19,7 @@ use crate::message::{executed_calls, CallMeasures, Message, MessageId, MessageRo
 use crate::prompt_catalogue::PromptCatalogue;
 use crate::question::QuestionRequest;
 use crate::store;
+use crate::store::state::{Part, State, StateKind};
 use crate::store::Journaled;
 use crate::tool::{ToolCallState, ToolSet};
 use crate::transcript::{
@@ -118,6 +119,8 @@ impl AgentChannelState {
     pub const OFFERED_TOOLS: KeptKind<Vec<ToolSet>> = KeptKind::new("offered_tools");
     /// The kind of the frames of its contexts (`frames`).
     pub const FRAMES: KeptKind<FrameRef> = KeptKind::new("frames");
+    /// The name of its transcript among its parts, as a store keeps it.
+    pub const TRANSCRIPT: &'static str = "transcript";
 
     /// The agent's part of `thread`, `None` if it has none there yet.
     pub fn thread(&self, thread: ThreadId) -> Option<&AgentThreadState> {
@@ -213,16 +216,6 @@ impl AgentChannelState {
     /// executed by `not_executed` of its turn. Returns how many calls were answered so.
     pub fn prepare_resume(&mut self, not_executed: impl Fn(&TurnState) -> String) -> usize {
         self.threads.values_mut().map(|part| part.prepare_resume(&not_executed)).sum()
-    }
-
-    /// Whether the agent has work under way that goes on by itself once its
-    /// channel runs again (issue 388): a turn in one of its threads stored
-    /// at a step it resumes from (`AgentThreadState::has_work_under_way`),
-    /// or a remote task the remote agent works on. What a store keeps an
-    /// index of, so that a restart finds the sessions to start.
-    pub fn has_work_under_way(&self) -> bool {
-        self.threads.values().any(AgentThreadState::has_work_under_way)
-            || self.remote.has_work_under_way()
     }
 
     /// Takes in what it perceived of what others said (issues 196, 206), the same for both kinds of
@@ -936,6 +929,39 @@ impl Journaled for AgentChannelState {
             AgentChannelStateChange::Attachments(given) => self.attachments.apply(given),
         }
         Ok(())
+    }
+}
+
+/// Kept by its actor (issue 215): its prompt texts, tool sets and frames apart, written before
+/// everything that names them, and its transcript (issues 380, 383, 426, 657). A state loaded holds
+/// the texts and the tool sets its turns under way name, so that a turn cut off by a crash is
+/// resumed with them, and no frame: the turn under way holds its own whole.
+impl State for AgentChannelState {
+    const KIND: StateKind = StateKind::new("agent_channel_state");
+    type Key = (AgentId, ChannelId);
+
+    fn parts(&mut self) -> Vec<Part<'_>> {
+        let contexts: Vec<&ContextRef> = self.turns().map(|turn| &turn.work.context).collect();
+        let texts: Vec<Digest> = contexts
+            .iter()
+            .flat_map(|context| context.frame.prompts.iter().map(|prompt| prompt.text))
+            .collect();
+        let offers: Vec<Digest> =
+            contexts.iter().filter_map(|context| context.frame.tools).collect();
+        vec![
+            Part::kept(Self::PROMPTS, &mut self.prompts, texts),
+            Part::kept(Self::OFFERED_TOOLS, &mut self.offered_tools, offers),
+            Part::kept(Self::FRAMES, &mut self.frames, Vec::new()),
+            Part::chain(Self::TRANSCRIPT, &mut self.transcript),
+        ]
+    }
+
+    /// Whether the agent has work under way that goes on by itself once its channel runs again
+    /// (issue 388): a turn in one of its threads stored at a step it resumes from
+    /// (`AgentThreadState::has_work_under_way`), or a remote task the remote agent works on.
+    fn has_work_under_way(&self) -> bool {
+        self.threads.values().any(AgentThreadState::has_work_under_way)
+            || self.remote.has_work_under_way()
     }
 }
 

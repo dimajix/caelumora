@@ -87,3 +87,15 @@ in `Backends`, made with the configuration of the entity store.
   the entity store's configuration where its type has them (`Backends::make_beside`), as it makes
   the storages and the user backends; the tests that share their stores with another process name
   the backends of a plugin of the tests there (`SharedStore`). No stored data changes.
+- **2026-11-30** — The steps of the core cut anew with the maintainer, by layer, since the core
+  takes the place of the trait every backend implements and no backend can go alone: 3a the domain's
+  declaration, 3b the callers on the generic methods, 3c the core in every backend, 3d the read
+  sides. Step 3a: every state is a `State` - its `StateKind`, its key (`StateKey`: its channel and
+  whom of it), whether it has work under way, and its parts (`Part`): chains (`ChainPart`, loaded
+  through a `ChainReader`; `Transcript` by its heads, a history `HeldFrom` its window) and values
+  kept by digest (`KeptPart`, `Kept`), each named by a constant of its state
+  (`ChannelState::HISTORY`, `AgentChannelState::TRANSCRIPT`, the `KeptKind`s). `has_work_under_way`
+  is the `State`'s alone. No store uses it yet. The items a history derives are not declared yet:
+  the chain part of a history grows a declaration of what is derived of it in 3d, with the read
+  side. 3c deletes what the declaration repeats in the stores: `load_named_by_turns`,
+  `kept_to_write`, the Postgres `Entry::about`.

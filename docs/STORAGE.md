@@ -533,6 +533,13 @@ The `StateStore` (in `caelumora-store`) stores the runtime state of channels and
 
 ### What a state tells a store
 
+Every state is a `State` (issue 657): its kind (`StateKind`), what names one of the kind - the
+channel it is of, and whom of it, an agent or a user in it (`StateKey`) -, whether it has work under
+way (see [Work under way](#work-under-way)), and its parts kept apart from its document, each by its
+name, in the order they are written - chains (`ChainPart`), loaded as far as the holder holds them,
+and values kept by digest (`KeptPart`), loaded those it names -, each left out of the document. That
+declaration is what a store is to write and load every state by.
+
 Every state is `Journaled`: it tells what changed since it was last stored, as a sequence of
 changes, and replays such changes onto what was stored before. Its changes are one enum per state,
 named "state change" on purpose: a change of the state - what was said, noted, remembered - as

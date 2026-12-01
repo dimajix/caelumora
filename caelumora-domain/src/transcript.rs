@@ -14,10 +14,14 @@ use crate::digest;
 use crate::digest::Digest;
 use crate::history::HistoryEntry;
 use crate::message::{Message, MessageId};
+use crate::store::state::{nodes_as, read_as, written, AddedNodes, ChainPart, ChainReader};
+use crate::store::{StoreError, StoreResult};
 use crate::turn::GivenUpReason;
 use crate::work::TurnId;
+use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// What happened in a `Transcript`; its node carries the digest of the
@@ -831,6 +835,41 @@ impl TranscriptEntry {
             | TranscriptEntry::ParticipantJoined { .. }
             | TranscriptEntry::ParticipantLeft { .. } => {}
         }
+    }
+}
+
+/// Written by every node it added - also those no head reaches any more -, each with the message
+/// it holds or changes, and the heads of its threads; loaded by its heads, the branch of every
+/// thread followed back from its head to its root (issues 380, 602, 657).
+#[async_trait]
+impl ChainPart for Transcript {
+    fn added(&self) -> Result<Option<AddedNodes>, String> {
+        let Some(changes) = self.changes() else { return Ok(None) };
+        let nodes = changes.entries.iter().map(|node| {
+            let about =
+                node.entry.message().map(|message| message.id).or_else(|| node.entry.changed());
+            Ok((node.with_entry(written(&node.entry)?), about))
+        });
+        let nodes = nodes.collect::<Result<_, String>>()?;
+        Ok(Some(AddedNodes { nodes, head: written(&changes.heads)? }))
+    }
+
+    fn mark_stored(&mut self) {
+        Transcript::mark_stored(self);
+    }
+
+    async fn load(&mut self, stored: &dyn ChainReader) -> StoreResult<()> {
+        let heads: BTreeMap<ThreadId, Position> = match stored.head().await? {
+            Value::Null => BTreeMap::new(),
+            heads => read_as(stored, heads)?,
+        };
+        let mut branches = BTreeMap::new();
+        for (thread, at) in heads {
+            branches.insert(thread, nodes_as(stored, stored.path_to(at).await?)?);
+        }
+        *self = Transcript::loaded(stored.end().await?, branches)
+            .map_err(|e| StoreError::Backend(format!("{} cannot be read: {e}", stored.name())))?;
+        Ok(())
     }
 }
 

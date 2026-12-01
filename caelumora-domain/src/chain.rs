@@ -24,6 +24,10 @@
 //! added, not the chain, in the form it writes the chain.
 
 use crate::digest::Digest;
+use crate::store::state::{nodes_as, read_as, written, AddedNodes, ChainPart, ChainReader};
+use crate::store::{StoreError, StoreResult};
+use async_trait::async_trait;
+use serde::de::DeserializeOwned;
 use serde::de::Error;
 use serde::ser;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -379,6 +383,48 @@ impl<'de, E: Deserialize<'de>> Deserialize<'de> for Chain<E> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         Chain::from_stored(StoredChain::deserialize(deserializer)?)
             .map_err(|e| Error::custom(format!("not a chain: {e}")))
+    }
+}
+
+/// A chain of a state held from a position on - a channel's history, from where its window begins
+/// (`ChannelState::history_from`, issue 379) -, as a store writes and loads it (issue 657).
+pub(crate) struct HeldFrom<'a, E> {
+    chain: &'a mut Chain<E>,
+    from: Position,
+}
+
+impl<'a, E> HeldFrom<'a, E> {
+    /// `chain`, held from the position `from` on.
+    pub(crate) fn new(chain: &'a mut Chain<E>, from: Position) -> Self {
+        Self { chain, from }
+    }
+}
+
+/// Written by the nodes it added, none about a message: a history is found by its items. Loaded as
+/// the suffix from where it is held, with the head.
+#[async_trait]
+impl<E> ChainPart for HeldFrom<'_, E>
+where
+    E: Serialize + DeserializeOwned + Clone + Send + Sync,
+{
+    fn added(&self) -> Result<Option<AddedNodes>, String> {
+        let Some(changes) = self.chain.changes() else { return Ok(None) };
+        let nodes =
+            changes.entries.iter().map(|node| Ok((node.with_entry(written(&node.entry)?), None)));
+        let nodes = nodes.collect::<Result<_, String>>()?;
+        Ok(Some(AddedNodes { nodes, head: written(&changes.head)? }))
+    }
+
+    fn mark_stored(&mut self) {
+        self.chain.mark_stored();
+    }
+
+    async fn load(&mut self, stored: &dyn ChainReader) -> StoreResult<()> {
+        let entries = nodes_as(stored, stored.from(self.from).await?)?;
+        let head = read_as(stored, stored.head().await?)?;
+        *self.chain = Chain::suffix(self.from, StoredChain { entries, head })
+            .map_err(|e| StoreError::Backend(format!("{} cannot be read: {e}", stored.name())))?;
+        Ok(())
     }
 }
 
