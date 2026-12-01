@@ -135,4 +135,18 @@ state changes leaves the running objects.**
   routing named - from what goes by the rule; the test holds a thread closed and a leave too. The
   names a brief is announced with are looked up for every brief, not only the first: no lookup
   waits under the state's lock.
-
+- **2026-12-01** — Step 2 committed. Step 3 cut anew with the maintainer, then taken back. Two
+  parts of *Decided* are replaced by 659's decision of 2026-11-30, by which a running loop records
+  joins, leaves and threads itself as it reconciles: delivering what the controller appended from
+  elsewhere - nothing appends to a running channel's history from elsewhere -, and one reconcile
+  as the state changes, which goes to 659 with its callers. Taking actors and threads in and out
+  of what runs goes there too: callers decide on those tables from their own tasks -
+  `procedure::session::open` has the agents followed (`ChannelLoop::follow_agents`) before `run`
+  took the starts queued as the channel was built, `remove_actor` looks for an actor to end,
+  `take_into_thread` and `require_closing` for the thread -, which only a reconcile that decides
+  in `run` itself makes safe. Building the mention handles in `run` alone was implemented and
+  taken back after the review: the handles derive from the actors, and built apart from where the
+  actors are taken in and out, they were empty until `run` took its queue, kept one let go while
+  the actors no longer did, and lagged a rename further; `building_mentions` is the right guard
+  while the actors change in the callers' tasks. The handles go to 659 with the actors. Step 3
+  thus has nothing left in 658.

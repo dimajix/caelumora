@@ -127,3 +127,11 @@ With the maintainer on 2026-11-30, as issue
   `channel_controller`), each taking over the document it is given, if not older than its own;
   `let_go_where_not_running` writes through the channel's controller of the instance, no longer
   one made to be thrown away. Procedures still start the session; that is this issue's.
+- **2026-12-01** — From 658 (step 3): the reconcile that decides in `run` takes over what callers
+  of a running channel still change of what runs from their own tasks - taking actors in and out
+  (`ChannelLoop::adopt`, `drop_actor`), and threads (`open_thread`) -, and with it what they decide
+  on those tables: having the agents followed as the session starts (`follow_agents`), finding an
+  actor to end (`remove_actor`), a thread to take into or close; and the mention handles, which
+  derive from the actors and are built where they are taken in and out. `still_taken_in` and
+  `building_mentions` go then.
+
