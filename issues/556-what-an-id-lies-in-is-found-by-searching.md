@@ -89,3 +89,11 @@ generalised, or give way to it.
   lies in. The maintainer holds that none of the options so far is satisfying, and that being able
   to derive the access path from a given id has value; to be thought through here, `Address`
   included.
+- **2026-12-01** — A consideration from issue
+  [657](657-the-state-store-is-written-per-state-kind.md), left here with the maintainer: the state
+  store addresses a state by its kind and its key (`StateKind`, `StateKey`, private fields so that a
+  locator can take its place) and a part of it by both and the part's name (`PartKey`). The pair of
+  kind and key has no name of its own - two parameters of `StateStore::document` and `write`, a
+  tuple in the memory store, "the <kind> of <key>" written in three places. Whether it becomes one
+  type is to be decided with the locator, which cuts anew what a state carries as its address, not
+  as a step before it.
