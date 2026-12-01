@@ -1,9 +1,10 @@
 //! What a state is to the `StateStore` (issue 657): its kind and where it lies (`StateKind`,
-//! `StateKey`), its document, journaled (`Journaled`), and the parts it keeps apart from it
-//! (`Part`) - chains, with what each folds as it is written (`Fold`), and values kept by digest -,
-//! each written by what it added since it was stored and loaded as far as its holder holds it,
-//! through what a store keeps of it (`ChainReader`). The declaration is what a store writes and
-//! loads every state by, so that a new kind of state or a new part of one changes no store.
+//! `StateKey`, and of a part of it `PartKey`), its document, journaled (`Journaled`), and the parts
+//! it keeps apart from it (`Part`) - chains, with what each folds as it is written (`Fold`), and
+//! values kept by digest -, each written by what it added since it was stored and loaded as far as
+//! its holder holds it, through what a store keeps of it (`ChainReader`). The declaration is what a
+//! store writes and loads every state by, so that a new kind of state or a new part of one changes
+//! no store.
 
 use super::{Journaled, StoreError, StoreResult};
 use crate::actor::ActorId;
@@ -104,6 +105,45 @@ impl From<(AgentId, ChannelId)> for StateKey {
 impl From<(UserId, ChannelId)> for StateKey {
     fn from((user, channel): (UserId, ChannelId)) -> Self {
         Self::held_by(ActorId::User(user), channel)
+    }
+}
+
+/// Where a part of a state lies: the state's kind and key, and the part's name, unique among the
+/// parts of its state - what a store keeps a chain, what it folds or values kept by digest under,
+/// and names where something about it fails.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct PartKey {
+    kind: StateKind,
+    key: StateKey,
+    name: &'static str,
+}
+
+impl PartKey {
+    /// The part `name` of the state `key` of `kind`.
+    pub fn new(kind: StateKind, key: StateKey, name: &'static str) -> Self {
+        Self { kind, key, name }
+    }
+
+    /// The kind of its state.
+    pub fn kind(&self) -> StateKind {
+        self.kind
+    }
+
+    /// The key of its state.
+    pub fn state_key(&self) -> StateKey {
+        self.key
+    }
+
+    /// Its name among the parts of its state.
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
+}
+
+/// Written as `the <name> of the <kind> of <key>`, as errors give it.
+impl Display for PartKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "the {} of the {} of {}", self.name, self.kind, self.key)
     }
 }
 

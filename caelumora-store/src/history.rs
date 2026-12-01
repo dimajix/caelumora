@@ -22,7 +22,7 @@ use caelumora_domain::history::{
 };
 use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::query::{meeting, Filter};
-use caelumora_domain::store::state::{ChainReader, State};
+use caelumora_domain::store::state::{ChainReader, PartKey, State};
 use caelumora_domain::store::{StoreError, StoreResult};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -238,12 +238,12 @@ impl Histories {
 
     /// What is kept of the history of `channel`.
     fn chain(&self, channel: ChannelId) -> Box<dyn ChainReader + '_> {
-        self.states.chain(ChannelState::KIND, channel.into(), ChannelState::HISTORY)
+        self.states.chain(history_of(channel))
     }
 
     /// Who took part in the history of `channel` when; nobody if nothing is kept.
     async fn attendance_of(&self, channel: ChannelId) -> StoreResult<Attendance> {
-        let kept = self.states.folded(ChannelState::KIND, channel.into(), ChannelState::HISTORY);
+        let kept = self.states.folded(history_of(channel));
         kept.await?.map_or(Ok(Attendance::default()), |kept| read(channel, kept.document))
     }
 
@@ -261,6 +261,11 @@ impl Histories {
     }
 }
 
+/// Where the history of `channel` lies: the chain of the channel's state.
+fn history_of(channel: ChannelId) -> PartKey {
+    PartKey::new(ChannelState::KIND, channel.into(), ChannelState::HISTORY)
+}
+
 /// `value`, kept of the history of `channel`, as a `T`.
 fn read<T: DeserializeOwned>(channel: ChannelId, value: Value) -> StoreResult<T> {
     serde_json::from_value(value).map_err(|e| unread(channel, &e.to_string()))
@@ -268,7 +273,7 @@ fn read<T: DeserializeOwned>(channel: ChannelId, value: Value) -> StoreResult<T>
 
 /// That what is kept of the history of `channel` cannot be read, as `why` tells.
 fn unread(channel: ChannelId, why: &str) -> StoreError {
-    StoreError::Backend(format!("the history of channel {channel} cannot be read: {why}"))
+    StoreError::Backend(format!("{} cannot be read: {why}", history_of(channel)))
 }
 
 #[async_trait]
@@ -293,14 +298,7 @@ impl HistoryStore for Histories {
         loop {
             let batch = self
                 .states
-                .items_before(
-                    ChannelState::KIND,
-                    channel.into(),
-                    ChannelState::HISTORY,
-                    from..before,
-                    asked.as_ref(),
-                    BATCH,
-                )
+                .items_before(history_of(channel), from..before, asked.as_ref(), BATCH)
                 .await?;
             let whole = batch.len() == BATCH;
             for (at, kept) in batch {
@@ -321,10 +319,7 @@ impl HistoryStore for Histories {
         reader: &Reader,
         id: MessageId,
     ) -> StoreResult<Option<(Position, Recorded)>> {
-        let kept = self
-            .states
-            .items(ChannelState::KIND, channel.into(), ChannelState::HISTORY, Some(&[id]))
-            .await?;
+        let kept = self.states.items(history_of(channel), Some(&[id])).await?;
         let Some((at, kept)) = kept.into_iter().next() else { return Ok(None) };
         let found = read::<KeptItem>(channel, kept)?.item;
         let attended = self.attendance_of(channel).await?.of_reader(reader);
@@ -387,8 +382,7 @@ impl HistoryStore for Histories {
     }
 
     async fn rebuild(&self, channel: ChannelId) -> StoreResult<()> {
-        let key = channel.into();
-        self.states.refold(ChannelState::KIND, key, ChannelState::HISTORY, &HistoryFold).await
+        self.states.refold(history_of(channel), &HistoryFold).await
     }
 }
 

@@ -37,7 +37,7 @@ use caelumora_domain::query::{FieldPath, Filter, Page, Query};
 use caelumora_domain::removal::{Removal, RemovalId};
 use caelumora_domain::session::Session;
 use caelumora_domain::store::state::{
-    AddedNodes, ChainReader, Fold, FoldedItem, State, StateKey, StateKind,
+    AddedNodes, ChainReader, Fold, FoldedItem, PartKey, State, StateKey, StateKind,
 };
 use caelumora_domain::store::{EntityKind, StoreError, StoreResult, StoreResultExt, Stored};
 use caelumora_domain::template::SessionTemplate;
@@ -490,82 +490,55 @@ pub trait StateStore: Debug + Sync + Send {
     /// If it cannot be written, or a chain's nodes do not fit what is kept of it.
     async fn write(&self, kind: StateKind, key: StateKey, write: StateWrite) -> StoreResult<()>;
 
-    /// What is kept of the chain `chain` of the state `key` of `kind`; an empty chain if nothing
-    /// is.
-    fn chain(
-        &self,
-        kind: StateKind,
-        key: StateKey,
-        chain: &'static str,
-    ) -> Box<dyn ChainReader + '_>;
+    /// What is kept of the chain `chain`; an empty chain if nothing is.
+    fn chain(&self, chain: PartKey) -> Box<dyn ChainReader + '_>;
 
-    /// The values of the part `part` of the state `key` of `kind` with the digests `digests`,
-    /// those kept.
+    /// The values of the part `part` with the digests `digests`, those kept.
     ///
     /// # Errors
     /// If what is kept cannot be read.
-    async fn kept(
-        &self,
-        kind: StateKind,
-        key: StateKey,
-        part: &'static str,
-        digests: &[Digest],
-    ) -> StoreResult<BTreeMap<Digest, Value>>;
+    async fn kept(&self, part: PartKey, digests: &[Digest])
+        -> StoreResult<BTreeMap<Digest, Value>>;
 
-    /// The items folded of the chain `chain` of the state `key` of `kind` about one of `about`,
-    /// every one for `None`, in the order of their positions.
+    /// The items folded of the chain `chain` about one of `about`, every one for `None`, in the
+    /// order of their positions.
     ///
     /// # Errors
     /// If what is kept cannot be read.
     async fn items(
         &self,
-        kind: StateKind,
-        key: StateKey,
-        chain: &'static str,
+        chain: PartKey,
         about: Option<&[MessageId]>,
     ) -> StoreResult<Vec<(Position, Value)>>;
 
-    /// The items folded of the chain `chain` of the state `key` of `kind` at the positions `range`
-    /// holds, newest first, those that meet `filter` as far as the backend judges it - every one,
-    /// if it judges none -, at most `limit`: what a page reads in batches until it is filled.
+    /// The items folded of the chain `chain` at the positions `range` holds, newest first, those
+    /// that meet `filter` as far as the backend judges it - every one, if it judges none -, at most
+    /// `limit`: what a page reads in batches until it is filled.
     ///
     /// # Errors
     /// If what is kept cannot be read, or `Validation` if `filter` cannot judge an item.
     async fn items_before(
         &self,
-        kind: StateKind,
-        key: StateKey,
-        chain: &'static str,
+        chain: PartKey,
         range: Range<Position>,
         filter: Option<&Filter<FieldPath>>,
         limit: usize,
     ) -> StoreResult<Vec<(Position, Value)>>;
 
-    /// The document folded of the chain `chain` of the state `key` of `kind`, with up to where it
-    /// is folded; `None` if nothing is.
+    /// The document folded of the chain `chain`, with up to where it is folded; `None` if nothing
+    /// is.
     ///
     /// # Errors
     /// If what is kept cannot be read.
-    async fn folded(
-        &self,
-        kind: StateKind,
-        key: StateKey,
-        chain: &'static str,
-    ) -> StoreResult<Option<FoldedDocument>>;
+    async fn folded(&self, chain: PartKey) -> StoreResult<Option<FoldedDocument>>;
 
-    /// Folds the chain `chain` of the state `key` of `kind` anew by `fold`, from every node kept,
-    /// and puts that in place of everything folded of it (`HistoryStore::rebuild`): in one
-    /// transaction, or under one lock, so that no put comes between the reading and the writing.
+    /// Folds the chain `chain` anew by `fold`, from every node kept, and puts that in place of
+    /// everything folded of it (`HistoryStore::rebuild`): in one transaction, or under one lock,
+    /// so that no put comes between the reading and the writing.
     ///
     /// # Errors
     /// If it cannot be read or written, or `Backend` if a node is not of the chain's kind.
-    async fn refold(
-        &self,
-        kind: StateKind,
-        key: StateKey,
-        chain: &'static str,
-        fold: &dyn Fold,
-    ) -> StoreResult<()>;
+    async fn refold(&self, chain: PartKey, fold: &dyn Fold) -> StoreResult<()>;
 
     /// The channels in which a state of `kind` stored has work under way
     /// (`State::has_work_under_way`, issue 388), each once, in no particular order: what a restart

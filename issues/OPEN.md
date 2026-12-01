@@ -16,7 +16,6 @@ issue files by `issues/generate.sh`, like [INDEX.md](INDEX.md) - never edit it b
 | No. | Status | Priority | Type | Issue |
 |---|---|---|---|---|
 | [638](638-attributes-are-changed-by-copies-per-kind.md) | in progress | medium | refactoring | What every named, owned and shared entity has - a name in a scope, a description, an access list - is changed by methods and update variants written again for each kind, the registry of shared controllers is copied five times and the revision retry four times. Part of epic [632](632-epic-architecture-of-the-core.md). |
-| [657](657-the-state-store-is-written-per-state-kind.md) | in progress | medium | refactoring | `StateStore` has a get and a put for each of three kinds of state, which the memory, JSON and Postgres backends each implement with the parts kept apart and the order of writing spelled out per state, so that a new part or kind of state edits every backend, and `TranscriptStore` reads the transcript and, beside it, three near-identical kinds of values kept by digest. Part of epic [632](632-epic-architecture-of-the-core.md). |
 
 ## Sessions and channels
 

@@ -50,7 +50,7 @@ use caelumora_domain::scope::{Scope, Scoped};
 use caelumora_domain::security::{AclEntry, Grant, Secured, SecurityAttributes, Subject};
 use caelumora_domain::session::testing::bare_session;
 use caelumora_domain::session::{Session, SessionId};
-use caelumora_domain::store::state::{Part, State, StateKind};
+use caelumora_domain::store::state::{Part, PartKey, State, StateKind};
 use caelumora_domain::store::{
     EntityKind, Journaled, NoEntity, Revision, StoreError, StoreRecord, StoreResult, Stored,
 };
@@ -1200,10 +1200,10 @@ async fn a_kind_of_its_own_is_kept_as_any(store: &dyn StateStore) {
     assert_eq!(read.marks.digest(), tally.marks.digest(), "its chain whole");
     assert_eq!(read.notes.get(&note).map(String::as_str), Some("a note"), "the notes it names");
     assert_eq!(read.notes.len(), 1, "and no other");
-    let key = (user, channel).into();
-    let items = store.items(Tally::KIND, key, Tally::MARKS, None).await.expect("items");
+    let marks = PartKey::new(Tally::KIND, (user, channel).into(), Tally::MARKS);
+    let items = store.items(marks, None).await.expect("items");
     assert_eq!(items.len(), 3, "what its chain folds");
-    let folded = store.folded(Tally::KIND, key, Tally::MARKS).await.expect("folded");
+    let folded = store.folded(marks).await.expect("folded");
     assert_eq!(folded.map(|kept| kept.end), Some(Position::new(3)), "up to its end");
 
     let mut more = read;
@@ -1216,9 +1216,9 @@ async fn a_kind_of_its_own_is_kept_as_any(store: &dyn StateStore) {
         ("counted again", Position::new(4)),
         "its journal replayed, its chain gone on"
     );
-    let items = store.items(Tally::KIND, key, Tally::MARKS, None).await.expect("items");
+    let items = store.items(marks, None).await.expect("items");
     assert_eq!(items.len(), 4, "folded on");
-    let folded = store.folded(Tally::KIND, key, Tally::MARKS).await.expect("folded");
+    let folded = store.folded(marks).await.expect("folded");
     assert_eq!(folded.map(|kept| kept.end), Some(Position::new(4)), "up to its end again");
 
     store.delete_held_by(ActorId::User(user)).await.expect("deleted");
@@ -1229,7 +1229,7 @@ async fn a_kind_of_its_own_is_kept_as_any(store: &dyn StateStore) {
     let read = store.get::<Tally>((user, channel)).await.expect("get").expect("stored");
     assert_eq!(read.marks.digest(), anew.marks.digest(), "nothing of its parts left behind");
     assert!(read.notes.is_empty(), "none of its notes");
-    let items = store.items(Tally::KIND, key, Tally::MARKS, None).await.expect("items");
+    let items = store.items(marks, None).await.expect("items");
     assert_eq!(items.len(), 1, "nothing of what was folded");
     store.delete_held_by(ActorId::User(user)).await.expect("deleted");
 }

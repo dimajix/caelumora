@@ -1,6 +1,6 @@
 # 657 — The state store is written per kind of state, and every backend spells out each state's parts
 
-**Status:** in progress
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Persistence
@@ -196,3 +196,9 @@ in `Backends`, made with the configuration of the entity store.
   it is given - once per backend, over the JSON store's own layout, the one of the tests showing in
   a round trip that no place is assumed. A kind outside the domain declares a chain held from a
   position as the history does, so `HeldFrom` is public.
+- **2026-12-01** — Step 3i: where a part of a state lies is a type of the domain, `PartKey` - the
+  state's kind and key and the part's name, written as `the <part> of the <kind> of <key>` -, which
+  the methods of the core take in place of three parameters each. Every backend keeps a part by it
+  and names it by it where something fails, the same words in every backend and in the read sides,
+  which name a history and a transcript by theirs (`history_of`, `transcript_of`); the memory store
+  keys its maps by it, the Postgres store binds its columns of it.

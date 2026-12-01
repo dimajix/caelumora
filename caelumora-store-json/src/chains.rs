@@ -10,7 +10,7 @@ use super::{read_json_opt, to_backend_error, write_json_atomic};
 use async_trait::async_trait;
 use caelumora_domain::chain::{Node, Order, Position};
 use caelumora_domain::message::MessageId;
-use caelumora_domain::store::state::ChainReader;
+use caelumora_domain::store::state::{ChainReader, PartKey};
 use caelumora_domain::store::StoreResult;
 use caelumora_store::states::new_nodes;
 use serde::{Deserialize, Serialize};
@@ -69,21 +69,20 @@ async fn read_segment(dir: &Path, from: Position) -> StoreResult<Vec<KeptNode>> 
     Ok(read_json_opt(&segment_path(dir, from)).await?.unwrap_or_default())
 }
 
-/// Writes `nodes` - what a chain added since it was stored, each with the message it is about -
-/// and its `head` into the chain kept in `dir`, which `name` names where it fails: the segments,
-/// then the head.
+/// Writes `nodes` - what the chain `chain` added since it was stored, each with the message it is
+/// about - and its `head` into the directory `dir` it is kept in: the segments, then the head.
 ///
 /// # Errors
 /// If they do not fit (`new_nodes`), or cannot be written.
 pub(super) async fn append(
     dir: &Path,
-    name: &str,
+    chain: PartKey,
     nodes: Vec<(Node<Value>, Option<MessageId>)>,
     head: Value,
 ) -> StoreResult<()> {
     fs::create_dir_all(dir).await.map_err(to_backend_error)?;
     let kept_end = read_head(dir).await?.end;
-    let added = new_nodes(name, kept_end, nodes)?;
+    let added = new_nodes(chain, kept_end, nodes)?;
     let end = kept_end.after(added.len() as u64);
     let mut by_segment: BTreeMap<Position, Vec<KeptNode>> = BTreeMap::new();
     for (node, about) in added {
@@ -93,7 +92,7 @@ pub(super) async fn append(
         let mut stored = read_segment(dir, from).await?;
         stored.retain(|kept| kept.node.seq < kept_end);
         stored.extend(nodes);
-        debug!("Writing the entries of {} from position {}", name, from);
+        debug!("Writing the entries of {} from position {}", chain, from);
         write_json_atomic(&segment_path(dir, from), &stored).await?;
     }
     write_json_atomic(&head_path(dir), &ChainHead { head, end }).await

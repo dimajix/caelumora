@@ -14,7 +14,7 @@ use caelumora_domain::context::ContextRef;
 use caelumora_domain::digest::Digest;
 use caelumora_domain::kept::{Kept, KeptKind};
 use caelumora_domain::message::{Message, MessageId};
-use caelumora_domain::store::state::{ChainReader, State};
+use caelumora_domain::store::state::{ChainReader, PartKey, State};
 use caelumora_domain::store::{StoreError, StoreResult};
 use caelumora_domain::tool::ToolSet;
 use caelumora_domain::transcript::{known, TranscriptEntry};
@@ -91,12 +91,10 @@ impl dyn TranscriptStore + '_ {
         digests: &[Digest],
     ) -> StoreResult<BTreeMap<Digest, V>> {
         let values = self.kept_values(agent, channel, kind.name(), digests).await?;
+        let part = PartKey::new(AgentChannelState::KIND, (agent, channel).into(), kind.name());
         let typed = values.into_iter().map(|(digest, value)| {
             let value = serde_json::from_value(value).map_err(|e| {
-                StoreError::Backend(format!(
-                    "the {kind} {digest} kept beside {} cannot be read: {e}",
-                    transcript_of(agent, channel)
-                ))
+                StoreError::Backend(format!("{digest} of {part} cannot be read: {e}"))
             })?;
             Ok((digest, value))
         });
@@ -145,9 +143,10 @@ impl dyn TranscriptStore + '_ {
     }
 }
 
-/// How a transcript is named where something about it fails.
-fn transcript_of(agent: AgentId, channel: ChannelId) -> String {
-    format!("the transcript of agent {agent} in channel {channel}")
+/// Where the transcript of `agent` in `channel` lies: the chain of the agent's state there.
+fn transcript_of(agent: AgentId, channel: ChannelId) -> PartKey {
+    let key = (agent, channel).into();
+    PartKey::new(AgentChannelState::KIND, key, AgentChannelState::TRANSCRIPT)
 }
 
 /// The read side of the transcripts over the core of a `StateStore` (issue 657), the same for every
@@ -166,8 +165,7 @@ impl Transcripts {
 
     /// What is kept of the transcript of `agent` in `channel`.
     fn chain(&self, agent: AgentId, channel: ChannelId) -> Box<dyn ChainReader + '_> {
-        let key = (agent, channel).into();
-        self.states.chain(AgentChannelState::KIND, key, AgentChannelState::TRANSCRIPT)
+        self.states.chain(transcript_of(agent, channel))
     }
 
     /// The nodes of the transcript of `agent` in `channel` about one of `ids`, in the order they
@@ -238,6 +236,7 @@ impl TranscriptStore for Transcripts {
         kind: &'static str,
         digests: &[Digest],
     ) -> StoreResult<BTreeMap<Digest, Value>> {
-        self.states.kept(AgentChannelState::KIND, (agent, channel).into(), kind, digests).await
+        let part = PartKey::new(AgentChannelState::KIND, (agent, channel).into(), kind);
+        self.states.kept(part, digests).await
     }
 }

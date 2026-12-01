@@ -11,7 +11,7 @@ use caelumora_domain::channel::ChannelId;
 use caelumora_domain::digest::Digest;
 use caelumora_domain::message::MessageId;
 use caelumora_domain::query::{ordered_after, FieldPath, Filter};
-use caelumora_domain::store::state::{ChainReader, Fold, FoldedItem, StateKey, StateKind};
+use caelumora_domain::store::state::{ChainReader, Fold, FoldedItem, PartKey, StateKey, StateKind};
 use caelumora_domain::store::{EntityKind, Revision, StoreError, StoreResult};
 use caelumora_domain::value::name::ScopedName;
 use caelumora_security::Admission;
@@ -32,17 +32,14 @@ pub struct MemoryStore {
     states: RwLock<MemoryStates>,
 }
 
-/// A part of a state: the state's kind and key, and the part's name.
-type PartOf = (StateKind, StateKey, &'static str);
-
 /// The states as the memory store keeps them: each document whole - the journal is a store's on
 /// disk -, and every part by the state it is of and its name.
 #[derive(Debug, Default)]
 struct MemoryStates {
     documents: HashMap<(StateKind, StateKey), KeptDocument>,
-    chains: HashMap<PartOf, KeptNodes>,
-    folded: HashMap<PartOf, KeptFolded>,
-    kept: HashMap<PartOf, BTreeMap<Digest, Value>>,
+    chains: HashMap<PartKey, KeptNodes>,
+    folded: HashMap<PartKey, KeptFolded>,
+    kept: HashMap<PartKey, BTreeMap<Digest, Value>>,
 }
 
 /// A state's document, with whether it has work under way: the index of the work under way.
@@ -81,9 +78,9 @@ impl MemoryStates {
     /// Deletes every state and part whose key `goes`.
     fn delete(&mut self, goes: impl Fn(&StateKey) -> bool) {
         self.documents.retain(|(_, key), _| !goes(key));
-        self.chains.retain(|(_, key, _), _| !goes(key));
-        self.folded.retain(|(_, key, _), _| !goes(key));
-        self.kept.retain(|(_, key, _), _| !goes(key));
+        self.chains.retain(|part, _| !goes(&part.state_key()));
+        self.folded.retain(|part, _| !goes(&part.state_key()));
+        self.kept.retain(|part, _| !goes(&part.state_key()));
     }
 }
 
@@ -277,13 +274,14 @@ impl StateStore for MemoryStore {
         write_lock(&self.states, |states| {
             let mut chains = Vec::new();
             for (name, added) in write.chains {
-                let end = states.chains.get(&(kind, key, name)).map_or(0, |kept| kept.nodes.len());
+                let chain = PartKey::new(kind, key, name);
+                let end = states.chains.get(&chain).map_or(0, |kept| kept.nodes.len());
                 let end = Position::START.after(end as u64);
-                let new = new_nodes(&format!("the {name} of {key}"), end, added.nodes)?;
-                chains.push((name, new, added.head));
+                let new = new_nodes(chain, end, added.nodes)?;
+                chains.push((chain, new, added.head));
             }
-            for (name, new, head) in chains {
-                let kept = states.chains.entry((kind, key, name)).or_default();
+            for (chain, new, head) in chains {
+                let kept = states.chains.entry(chain).or_default();
                 for (node, about) in new {
                     kept.nodes.push(node);
                     kept.about.push(about);
@@ -291,13 +289,13 @@ impl StateStore for MemoryStore {
                 kept.head = head;
             }
             for (name, values) in write.kept {
-                let kept = states.kept.entry((kind, key, name)).or_default();
+                let kept = states.kept.entry(PartKey::new(kind, key, name)).or_default();
                 for (digest, value) in values {
                     kept.entry(digest).or_insert(value);
                 }
             }
             for (name, folded) in write.folded {
-                let kept = states.folded.entry((kind, key, name)).or_default();
+                let kept = states.folded.entry(PartKey::new(kind, key, name)).or_default();
                 for FoldedItem { at, about, item } in folded.items {
                     kept.items.insert(at, (about, item));
                 }
@@ -309,24 +307,17 @@ impl StateStore for MemoryStore {
         })
     }
 
-    fn chain(
-        &self,
-        kind: StateKind,
-        key: StateKey,
-        chain: &'static str,
-    ) -> Box<dyn ChainReader + '_> {
-        Box::new(MemoryChain { states: &self.states, part: (kind, key, chain) })
+    fn chain(&self, chain: PartKey) -> Box<dyn ChainReader + '_> {
+        Box::new(MemoryChain { states: &self.states, part: chain })
     }
 
     async fn kept(
         &self,
-        kind: StateKind,
-        key: StateKey,
-        part: &'static str,
+        part: PartKey,
         digests: &[Digest],
     ) -> StoreResult<BTreeMap<Digest, Value>> {
         Ok(read_lock(&self.states, |states| {
-            let Some(kept) = states.kept.get(&(kind, key, part)) else { return BTreeMap::new() };
+            let Some(kept) = states.kept.get(&part) else { return BTreeMap::new() };
             let found =
                 digests.iter().filter_map(|digest| Some((*digest, kept.get(digest)?.clone())));
             found.collect()
@@ -335,13 +326,11 @@ impl StateStore for MemoryStore {
 
     async fn items(
         &self,
-        kind: StateKind,
-        key: StateKey,
-        chain: &'static str,
+        chain: PartKey,
         about: Option<&[MessageId]>,
     ) -> StoreResult<Vec<(Position, Value)>> {
         Ok(read_lock(&self.states, |states| {
-            let Some(kept) = states.folded.get(&(kind, key, chain)) else { return Vec::new() };
+            let Some(kept) = states.folded.get(&chain) else { return Vec::new() };
             let asked = kept.items.iter().filter(|(_, (of, _))| {
                 about.is_none_or(|about| of.is_some_and(|of| about.contains(&of)))
             });
@@ -352,15 +341,13 @@ impl StateStore for MemoryStore {
     /// Judges `filter` on every item.
     async fn items_before(
         &self,
-        kind: StateKind,
-        key: StateKey,
-        chain: &'static str,
+        chain: PartKey,
         range: Range<Position>,
         filter: Option<&Filter<FieldPath>>,
         limit: usize,
     ) -> StoreResult<Vec<(Position, Value)>> {
         Ok(read_lock(&self.states, |states| {
-            let kept = states.folded.get(&(kind, key, chain));
+            let kept = states.folded.get(&chain);
             let Some(kept) = kept.filter(|_| range.start < range.end) else { return Vec::new() };
             let newest = kept.items.range(range).rev();
             let meeting = newest.filter(|(_, (_, item))| filter.is_none_or(|f| f.matches(item)));
@@ -368,31 +355,20 @@ impl StateStore for MemoryStore {
         }))
     }
 
-    async fn folded(
-        &self,
-        kind: StateKind,
-        key: StateKey,
-        chain: &'static str,
-    ) -> StoreResult<Option<FoldedDocument>> {
+    async fn folded(&self, chain: PartKey) -> StoreResult<Option<FoldedDocument>> {
         Ok(read_lock(&self.states, |states| {
-            states.folded.get(&(kind, key, chain)).and_then(|kept| kept.document.clone())
+            states.folded.get(&chain).and_then(|kept| kept.document.clone())
         }))
     }
 
     /// Under the one lock, the nodes read and what is folded of them written.
-    async fn refold(
-        &self,
-        kind: StateKind,
-        key: StateKey,
-        chain: &'static str,
-        fold: &dyn Fold,
-    ) -> StoreResult<()> {
+    async fn refold(&self, chain: PartKey, fold: &dyn Fold) -> StoreResult<()> {
         write_lock(&self.states, |states| {
-            let nodes = states.chains.get(&(kind, key, chain)).map_or(&[][..], |kept| &kept.nodes);
-            let anew = fold_anew(kind, key, chain, fold, nodes)?;
+            let nodes = states.chains.get(&chain).map_or(&[][..], |kept| &kept.nodes);
+            let anew = fold_anew(chain, fold, nodes)?;
             let items = anew.items.into_iter().map(|kept| (kept.at, (kept.about, kept.item)));
             let kept = KeptFolded { items: items.collect(), document: Some(anew.document) };
-            states.folded.insert((kind, key, chain), kept);
+            states.folded.insert(chain, kept);
             Ok(())
         })
     }
@@ -421,7 +397,7 @@ impl StateStore for MemoryStore {
 /// A chain of a state the memory store keeps, read under its lock call by call.
 struct MemoryChain<'a> {
     states: &'a RwLock<MemoryStates>,
-    part: PartOf,
+    part: PartKey,
 }
 
 impl MemoryChain<'_> {

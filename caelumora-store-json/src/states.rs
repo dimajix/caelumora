@@ -23,7 +23,7 @@ use caelumora_domain::channel::ChannelId;
 use caelumora_domain::digest::Digest;
 use caelumora_domain::message::MessageId;
 use caelumora_domain::query::{FieldPath, Filter};
-use caelumora_domain::store::state::{ChainReader, Fold, StateKey, StateKind};
+use caelumora_domain::store::state::{ChainReader, Fold, PartKey, StateKey, StateKind};
 use caelumora_domain::store::{StoreError, StoreResult};
 use caelumora_store::states::fold_anew;
 use caelumora_store::{FoldedDocument, StateStore, StateWrite, StoredDocument};
@@ -75,25 +75,20 @@ impl JsonStates {
         Ok(dir.join(format!("{name}.json")))
     }
 
-    /// The directory of the part `part` of the state `key` of `kind`.
-    async fn part(&self, kind: StateKind, key: StateKey, part: &str) -> StoreResult<PathBuf> {
-        let (dir, name) = self.place(kind, key).await?;
-        Ok(dir.join(format!("{name}.{part}")))
+    /// The directory of the part `part`.
+    async fn part(&self, part: PartKey) -> StoreResult<PathBuf> {
+        let (dir, name) = self.place(part.kind(), part.state_key()).await?;
+        Ok(dir.join(format!("{name}.{}", part.name())))
     }
 
-    /// The directory of the part `part` of the state `key` of `kind`, as it is read: `None` while
-    /// no snapshot of the state is stored, so that what a crash left before a first snapshot is
-    /// not taken for what the state holds.
-    async fn held_part(
-        &self,
-        kind: StateKind,
-        key: StateKey,
-        part: &str,
-    ) -> StoreResult<Option<PathBuf>> {
-        if size_of(&self.snapshot(kind, key).await?).await?.is_none() {
+    /// The directory of the part `part`, as it is read: `None` while no snapshot of its state is
+    /// stored, so that what a crash left before a first snapshot is not taken for what the state
+    /// holds.
+    async fn held_part(&self, part: PartKey) -> StoreResult<Option<PathBuf>> {
+        if size_of(&self.snapshot(part.kind(), part.state_key()).await?).await?.is_none() {
             return Ok(None);
         }
-        self.part(kind, key, part).await.map(Some)
+        self.part(part).await.map(Some)
     }
 
     /// The entry of the state `key` of `kind` in the index of the work under way (issue 388): an
@@ -317,7 +312,7 @@ impl StateStore for JsonStates {
             self.forget_left(kind, key).await?;
         }
         for (part, values) in write.kept {
-            let dir = self.part(kind, key, part).await?;
+            let dir = self.part(PartKey::new(kind, key, part)).await?;
             fs::create_dir_all(&dir).await.map_err(to_backend_error)?;
             for (digest, value) in values {
                 let path = dir.join(format!("{digest}.json"));
@@ -327,12 +322,11 @@ impl StateStore for JsonStates {
             }
         }
         for (chain, added) in write.chains {
-            let dir = self.part(kind, key, chain).await?;
-            let name = format!("the {chain} of {key}");
-            chains::append(&dir, &name, added.nodes, added.head).await?;
+            let chain = PartKey::new(kind, key, chain);
+            chains::append(&self.part(chain).await?, chain, added.nodes, added.head).await?;
         }
         for (chain, taken) in write.folded {
-            folded::write(&self.part(kind, key, chain).await?, taken).await?;
+            folded::write(&self.part(PartKey::new(kind, key, chain)).await?, taken).await?;
         }
         let under_way = self.under_way_path(kind, key);
         if write.under_way {
@@ -344,23 +338,16 @@ impl StateStore for JsonStates {
         }
     }
 
-    fn chain(
-        &self,
-        kind: StateKind,
-        key: StateKey,
-        chain: &'static str,
-    ) -> Box<dyn ChainReader + '_> {
-        Box::new(StateChain { states: self, kind, key, chain })
+    fn chain(&self, chain: PartKey) -> Box<dyn ChainReader + '_> {
+        Box::new(StateChain { states: self, chain })
     }
 
     async fn kept(
         &self,
-        kind: StateKind,
-        key: StateKey,
-        part: &'static str,
+        part: PartKey,
         digests: &[Digest],
     ) -> StoreResult<BTreeMap<Digest, Value>> {
-        let Some(dir) = self.held_part(kind, key, part).await? else { return Ok(BTreeMap::new()) };
+        let Some(dir) = self.held_part(part).await? else { return Ok(BTreeMap::new()) };
         let mut found = BTreeMap::new();
         for digest in digests {
             if let Some(value) = read_json_opt(&dir.join(format!("{digest}.json"))).await? {
@@ -372,36 +359,27 @@ impl StateStore for JsonStates {
 
     async fn items(
         &self,
-        kind: StateKind,
-        key: StateKey,
-        chain: &'static str,
+        chain: PartKey,
         about: Option<&[MessageId]>,
     ) -> StoreResult<Vec<(Position, Value)>> {
-        let Some(dir) = self.held_part(kind, key, chain).await? else { return Ok(Vec::new()) };
+        let Some(dir) = self.held_part(chain).await? else { return Ok(Vec::new()) };
         folded::items(&dir, about).await
     }
 
     /// Judges `filter` on every item it reads.
     async fn items_before(
         &self,
-        kind: StateKind,
-        key: StateKey,
-        chain: &'static str,
+        chain: PartKey,
         range: Range<Position>,
         filter: Option<&Filter<FieldPath>>,
         limit: usize,
     ) -> StoreResult<Vec<(Position, Value)>> {
-        let Some(dir) = self.held_part(kind, key, chain).await? else { return Ok(Vec::new()) };
+        let Some(dir) = self.held_part(chain).await? else { return Ok(Vec::new()) };
         folded::items_before(&dir, range, filter, limit).await
     }
 
-    async fn folded(
-        &self,
-        kind: StateKind,
-        key: StateKey,
-        chain: &'static str,
-    ) -> StoreResult<Option<FoldedDocument>> {
-        let Some(dir) = self.held_part(kind, key, chain).await? else { return Ok(None) };
+    async fn folded(&self, chain: PartKey) -> StoreResult<Option<FoldedDocument>> {
+        let Some(dir) = self.held_part(chain).await? else { return Ok(None) };
         folded::document(&dir).await
     }
 
@@ -409,17 +387,11 @@ impl StateStore for JsonStates {
     /// none for a state, which has one writer, also across the programs over the same files, which
     /// hold a session apart (`SessionLocks`, issue 554). Folding anew is what that writer does as
     /// it loads the state; a `rebuild` from elsewhere may meet one of its puts.
-    async fn refold(
-        &self,
-        kind: StateKind,
-        key: StateKey,
-        chain: &'static str,
-        fold: &dyn Fold,
-    ) -> StoreResult<()> {
-        let dir = self.part(kind, key, chain).await?;
+    async fn refold(&self, chain: PartKey, fold: &dyn Fold) -> StoreResult<()> {
+        let dir = self.part(chain).await?;
         let all = Position::START..Position::MAX;
         let nodes = JsonChain::new(dir.clone()).nodes(all, Order::OldestFirst, None).await?;
-        folded::replace(&dir, fold_anew(kind, key, chain, fold, &nodes)?).await
+        folded::replace(&dir, fold_anew(chain, fold, &nodes)?).await
     }
 
     async fn under_way(&self, kind: StateKind) -> StoreResult<Vec<ChannelId>> {
@@ -460,15 +432,13 @@ impl StateStore for JsonStates {
 /// A chain of a state, read where its directory is when it is read.
 struct StateChain<'a> {
     states: &'a JsonStates,
-    kind: StateKind,
-    key: StateKey,
-    chain: &'static str,
+    chain: PartKey,
 }
 
 impl StateChain<'_> {
     /// The chain as kept in its directory; `None` while the state has no snapshot.
     async fn kept(&self) -> StoreResult<Option<JsonChain>> {
-        let dir = self.states.held_part(self.kind, self.key, self.chain).await?;
+        let dir = self.states.held_part(self.chain).await?;
         Ok(dir.map(JsonChain::new))
     }
 }
@@ -815,8 +785,10 @@ mod tests {
             .history
             .extend(&context, vec![make_message(id(1)), make_message(id(2)), make_message(id(3))]);
         store.put(channel, &mut state).await.unwrap();
-        let history =
-            states.part(ChannelState::KIND, channel.into(), ChannelState::HISTORY).await.unwrap();
+        let history = states
+            .part(PartKey::new(ChannelState::KIND, channel.into(), ChannelState::HISTORY))
+            .await
+            .unwrap();
         let read = |file: &str| {
             serde_json::from_str::<Value>(&std_fs::read_to_string(history.join(file)).unwrap())
                 .unwrap()
@@ -912,8 +884,10 @@ mod tests {
         state.history.extend(&context_in(channel), vec![make_message(id(1))]);
         store.put(channel, &mut state).await.unwrap();
         let snapshot = states.snapshot(ChannelState::KIND, channel.into()).await.unwrap();
-        let history =
-            states.part(ChannelState::KIND, channel.into(), ChannelState::HISTORY).await.unwrap();
+        let history = states
+            .part(PartKey::new(ChannelState::KIND, channel.into(), ChannelState::HISTORY))
+            .await
+            .unwrap();
         assert!(journal_path(&snapshot).exists());
         assert!(history.exists());
         store.delete_channel(channel).await.unwrap();

@@ -7,7 +7,7 @@
 use crate::{FoldedDocument, FoldedWrite, StateStore, StateWrite};
 use caelumora_domain::chain::{Node, Order, Position};
 use caelumora_domain::message::MessageId;
-use caelumora_domain::store::state::{AddedNodes, Fold, Part, State, StateKey, StateKind};
+use caelumora_domain::store::state::{AddedNodes, Fold, Part, PartKey, State, StateKey, StateKind};
 use caelumora_domain::store::{StoreError, StoreResult};
 use serde::Serialize;
 use serde_json::Value;
@@ -37,15 +37,17 @@ pub(crate) async fn get<S: State>(store: &dyn StateStore, key: S::Key) -> StoreR
     for part in state.parts() {
         match part {
             Part::Chain { name, mut chain } => {
+                let part = PartKey::new(S::KIND, key, name);
                 if let Some(fold) = chain.fold() {
-                    fold_on(store, S::KIND, key, name, fold).await?;
+                    fold_on(store, part, fold).await?;
                 }
-                let loaded = chain.load(&*store.chain(S::KIND, key, name)).await;
-                loaded.map_err(|e| failed(S::KIND, key, &format!("its {name}: {e}")))?;
+                let loaded = chain.load(&*store.chain(part)).await;
+                loaded.map_err(|e| StoreError::Backend(format!("{part}: {e}")))?;
             }
             Part::Kept { name, kept, load } => {
-                let values = store.kept(S::KIND, key, name, &load).await?;
-                kept.load(values).map_err(|e| failed(S::KIND, key, &format!("its {name}: {e}")))?;
+                let part = PartKey::new(S::KIND, key, name);
+                let values = store.kept(part, &load).await?;
+                kept.load(values).map_err(|e| StoreError::Backend(format!("{part}: {e}")))?;
             }
         }
     }
@@ -71,17 +73,20 @@ pub(crate) async fn put<S: State>(
     for part in state.parts() {
         match part {
             Part::Kept { name, kept: values, .. } => {
-                let added = values.added().map_err(|e| failed(S::KIND, key, &e))?;
+                let part = PartKey::new(S::KIND, key, name);
+                let added =
+                    values.added().map_err(|e| StoreError::Backend(format!("{part}: {e}")))?;
                 if !added.is_empty() {
                     kept.push((name, added));
                 }
             }
             Part::Chain { name, chain } => {
-                let Some(added) = chain.added().map_err(|e| failed(S::KIND, key, &e))? else {
-                    continue;
-                };
+                let part = PartKey::new(S::KIND, key, name);
+                let added =
+                    chain.added().map_err(|e| StoreError::Backend(format!("{part}: {e}")))?;
+                let Some(added) = added else { continue };
                 if let Some(fold) = chain.fold() {
-                    let taken = fold_new(store, S::KIND, key, name, fold, &added).await?;
+                    let taken = fold_new(store, part, fold, &added).await?;
                     folded.extend(taken.map(|taken| (name, taken)));
                 }
                 chains.push((name, added));
@@ -107,44 +112,36 @@ pub(crate) async fn put<S: State>(
     Ok(())
 }
 
-/// Folds the chain `chain` of the state `key` of `kind` anew by `fold` if a crash left it folded
-/// short - not up to its end -, which a store that writes no transaction may.
+/// Folds the chain `chain` anew by `fold` if a crash left it folded short - not up to its end -,
+/// which a store that writes no transaction may.
 ///
 /// # Errors
 /// What reading or folding anew fails with.
-async fn fold_on(
-    store: &dyn StateStore,
-    kind: StateKind,
-    key: StateKey,
-    chain: &'static str,
-    fold: &dyn Fold,
-) -> StoreResult<()> {
-    let end = store.chain(kind, key, chain).end().await?;
-    let folded = store.folded(kind, key, chain).await?;
+async fn fold_on(store: &dyn StateStore, chain: PartKey, fold: &dyn Fold) -> StoreResult<()> {
+    let end = store.chain(chain).end().await?;
+    let folded = store.folded(chain).await?;
     if folded.map_or(Position::START, |kept| kept.end) < end {
-        warn!("The {chain} of {key} is folded short of its end, {end}; it is folded anew");
-        store.refold(kind, key, chain, fold).await?;
+        warn!("{chain} is folded short of its end, {end}; it is folded anew");
+        store.refold(chain, fold).await?;
     }
     Ok(())
 }
 
-/// What `fold` folds of the chain `chain` of the state `key` of `kind`, from where it is folded up
-/// to on: the nodes kept past it - what a crash left unfolded - and those of `added` new to the
-/// store; `None` if there are none.
+/// What `fold` folds of the chain `chain`, from where it is folded up to on: the nodes kept past
+/// it - what a crash left unfolded - and those of `added` new to the store; `None` if there are
+/// none.
 ///
 /// # Errors
 /// What reading what is kept fails with; `Backend` if a node is not of the chain's kind.
 async fn fold_new(
     store: &dyn StateStore,
-    kind: StateKind,
-    key: StateKey,
-    chain: &'static str,
+    chain: PartKey,
     fold: &dyn Fold,
     added: &AddedNodes,
 ) -> StoreResult<Option<FoldedWrite>> {
-    let kept = store.chain(kind, key, chain);
+    let kept = store.chain(chain);
     let end = kept.end().await?;
-    let document = store.folded(kind, key, chain).await?;
+    let document = store.folded(chain).await?;
     let from = document.as_ref().map_or(Position::START, |kept| kept.end).min(end);
     let mut new = kept.nodes(from..end, Order::OldestFirst, None).await?;
     new.extend(
@@ -153,17 +150,19 @@ async fn fold_new(
     if new.is_empty() {
         return Ok(None);
     }
-    let about = fold.changes(&new).map_err(|e| failed(kind, key, &e))?;
-    let items = store.items(kind, key, chain, about.as_deref()).await?;
+    let about = fold.changes(&new).map_err(|e| StoreError::Backend(format!("{chain}: {e}")))?;
+    let items = store.items(chain, about.as_deref()).await?;
     let document = document.map(|kept| kept.document);
-    let folded = fold.take(items, document, &new).map_err(|e| failed(kind, key, &e))?;
+    let folded = fold
+        .take(items, document, &new)
+        .map_err(|e| StoreError::Backend(format!("{chain}: {e}")))?;
     let end = new.last().map_or(from, |node| node.seq.next());
     let document = FoldedDocument { document: folded.document, end };
     Ok(Some(FoldedWrite { items: folded.items, document }))
 }
 
-/// The nodes of `added` - what a chain named `name` added since it was stored, each with the
-/// message it is about - that a store keeping it up to the position `end` takes in: those from
+/// The nodes of `added` - what the chain `chain` added since it was stored, each with the message
+/// it is about - that a store keeping it up to the position `end` takes in: those from
 /// `end` on, each right after the last. A node before `end` is there already - stored by a put its
 /// holder did not learn had succeeded - and stays as it is, since a node never changes once stored
 /// (issue 394). A store keeps a chain by position, not as a `Transcript`, which makes a digest
@@ -172,7 +171,7 @@ async fn fold_new(
 /// # Errors
 /// `Backend` if a node lies past the one after the last.
 pub fn new_nodes(
-    name: &str,
+    chain: PartKey,
     end: Position,
     added: Vec<(Node<Value>, Option<MessageId>)>,
 ) -> StoreResult<Vec<(Node<Value>, Option<MessageId>)>> {
@@ -181,8 +180,8 @@ pub fn new_nodes(
     for (node, _) in &new {
         if node.seq != next {
             return Err(StoreError::Backend(format!(
-                "what {name} added does not fit: an entry at position {} after the one after the \
-                 last, {next}",
+                "what {chain} added does not fit: an entry at position {} after the one after \
+                 the last, {next}",
                 node.seq
             )));
         }
@@ -191,7 +190,7 @@ pub fn new_nodes(
     Ok(new)
 }
 
-/// What folding the chain `chain` of the state `key` of `kind` anew by `fold` makes of `nodes` -
+/// What folding the chain `chain` anew by `fold` makes of `nodes` -
 /// every node of it, in the order of their positions -, folded up to after the last of them: what
 /// a backend puts in place of everything folded of it (`StateStore::refold`), under its lock or
 /// in its transaction.
@@ -199,13 +198,11 @@ pub fn new_nodes(
 /// # Errors
 /// `Backend` if a node is not of the chain's kind.
 pub fn fold_anew(
-    kind: StateKind,
-    key: StateKey,
-    chain: &str,
+    chain: PartKey,
     fold: &dyn Fold,
     nodes: &[Node<Value>],
 ) -> StoreResult<FoldedWrite> {
-    let anew = fold.of(nodes).map_err(|e| failed(kind, key, &format!("its {chain}: {e}")))?;
+    let anew = fold.of(nodes).map_err(|e| StoreError::Backend(format!("{chain}: {e}")))?;
     let end = nodes.last().map_or(Position::START, |node| node.seq.next());
     let document = FoldedDocument { document: anew.document, end };
     Ok(FoldedWrite { items: anew.items, document })
@@ -257,20 +254,13 @@ mod tests {
             Err(StoreError::Backend("a document alone is kept here".to_string()))
         }
 
-        fn chain(
-            &self,
-            _kind: StateKind,
-            _key: StateKey,
-            _chain: &'static str,
-        ) -> Box<dyn ChainReader + '_> {
+        fn chain(&self, _chain: PartKey) -> Box<dyn ChainReader + '_> {
             unreachable!("a state without parts is read without a chain")
         }
 
         async fn kept(
             &self,
-            _kind: StateKind,
-            _key: StateKey,
-            _part: &'static str,
+            _part: PartKey,
             _digests: &[Digest],
         ) -> StoreResult<BTreeMap<Digest, Value>> {
             Ok(BTreeMap::new())
@@ -278,9 +268,7 @@ mod tests {
 
         async fn items(
             &self,
-            _kind: StateKind,
-            _key: StateKey,
-            _chain: &'static str,
+            _chain: PartKey,
             _about: Option<&[MessageId]>,
         ) -> StoreResult<Vec<(Position, Value)>> {
             Ok(Vec::new())
@@ -288,9 +276,7 @@ mod tests {
 
         async fn items_before(
             &self,
-            _kind: StateKind,
-            _key: StateKey,
-            _chain: &'static str,
+            _chain: PartKey,
             _range: Range<Position>,
             _filter: Option<&Filter<FieldPath>>,
             _limit: usize,
@@ -298,22 +284,11 @@ mod tests {
             Ok(Vec::new())
         }
 
-        async fn folded(
-            &self,
-            _kind: StateKind,
-            _key: StateKey,
-            _chain: &'static str,
-        ) -> StoreResult<Option<FoldedDocument>> {
+        async fn folded(&self, _chain: PartKey) -> StoreResult<Option<FoldedDocument>> {
             Ok(None)
         }
 
-        async fn refold(
-            &self,
-            _kind: StateKind,
-            _key: StateKey,
-            _chain: &'static str,
-            _fold: &dyn Fold,
-        ) -> StoreResult<()> {
+        async fn refold(&self, _chain: PartKey, _fold: &dyn Fold) -> StoreResult<()> {
             Ok(())
         }
 
@@ -346,10 +321,11 @@ mod tests {
             (node, None)
         };
         let end = Position::new(2);
-        let added = new_nodes("a chain", end, vec![node(1, "b"), node(2, "a"), node(3, "c")]);
+        let chain = PartKey::new(StateKind::new("test"), ChannelId::new().into(), "chain");
+        let added = new_nodes(chain, end, vec![node(1, "b"), node(2, "a"), node(3, "c")]);
         let seqs: Vec<_> = added.unwrap().iter().map(|(node, _)| node.seq.get()).collect();
         assert_eq!(seqs, [2, 3], "the one before its end there already");
-        let refused = new_nodes("a chain", end, vec![node(4, "c")]);
+        let refused = new_nodes(chain, end, vec![node(4, "c")]);
         assert!(matches!(refused, Err(StoreError::Backend(_))), "past the one after the last");
     }
 

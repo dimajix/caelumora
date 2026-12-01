@@ -555,15 +555,17 @@ A backend keeps the states by one core of the `StateStore`, which knows no kind 
 document with its journal (`document`), one `write` per put (`StateWrite`: the document whole and
 what changed, whether it has work under way, the values kept, the chains' nodes and what is folded
 of them), its chains (`chain`, read through a `ChainReader`), its values kept by digest (`kept`),
-and what is folded of its chains (`items`, `items_before`, `folded`, `refold`). `get` and `put` are
-written once above it: a put gathers what each part added, reads what the nodes new to the store
-change of what is folded, folds them, writes everything in one `write` and only then marks the state
-and its parts stored; a get replays the journal onto the snapshot and loads each part as the state
-declares. The read sides are one implementation each over the core (`Histories`, `Transcripts`), and
-the paths of a chain are followed back over its `ChainReader` once, in the domain (`path`,
-`path_to`). Every backend keeps the states so: the memory, JSON, home and Postgres stores. The store
-suite holds it with a kind of state of its own, which no backend knows of (`suite::Tally`), beside
-the domain's, all of it run once per backend (`suite::states_behave`).
+and what is folded of its chains (`items`, `items_before`, `folded`, `refold`), each part addressed
+by its `PartKey` - the state's kind and key and the part's name -, which a backend keeps it under
+and names where it fails. `get` and `put` are written once above it: a put gathers what each part
+added, reads what the nodes new to the store change of what is folded, folds them, writes everything
+in one `write` and only then marks the state and its parts stored; a get replays the journal onto
+the snapshot and loads each part as the state declares. The read sides are one implementation each
+over the core (`Histories`, `Transcripts`), and the paths of a chain are followed back over its
+`ChainReader` once, in the domain (`path`, `path_to`). Every backend keeps the states so: the
+memory, JSON, home and Postgres stores. The store suite holds it with a kind of state of its own,
+which no backend knows of (`suite::Tally`), beside the domain's, all of it run once per backend
+(`suite::states_behave`).
 
 `JsonStates` keeps the states of each channel in a directory of its own, which its `StateLayout`
 names (`runtime/channels/<channel>` in the JSON store), each below the directory of its kind under
