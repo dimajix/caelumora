@@ -150,3 +150,13 @@ state changes leaves the running objects.**
   the actors no longer did, and lagged a rename further; `building_mentions` is the right guard
   while the actors change in the callers' tasks. The handles go to 659 with the actors. Step 3
   thus has nothing left in 658.
+- **2026-12-01** — Step 3 committed as withdrawn. Step 4 goes too, with the maintainer: the
+  moderator given the members with each call, `ModeratorActors` gone, is 660's, whose
+  *Considerations* name it and which rebuilds `Moderator::route` for the `ResponderPolicy` anyway;
+  an actor's threads derived from the attendance the state holds, which the controller would keep
+  live, are 659's: an actor is taken in by its caller before `run` records its join, so a set
+  derived from the state would miss it until then, as the handles of step 3 did. *Done when*, as it
+  stands now: one writer reachable without the loop, and the read marks with a writer of their own,
+  are done; the loop orchestrating and reconciling is 659's; thread membership kept once is 659's
+  and 660's; admission as data is step 5, one membership value for sessions and channels step 6; the
+  documents follow each step.

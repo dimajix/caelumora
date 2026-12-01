@@ -57,3 +57,7 @@ thread may have a responder policy of its own, else the channel's applies (557, 
 - **2026-11-29** — Opened from the architecture review of the core
   ([work/2026-11-29-architecture-review.md](../work/2026-11-29-architecture-review.md), T6.6),
   with the maintainer's answer to its question 7.
+- **2026-12-01** — From 658 (step 4): the moderator given the members of its thread with each
+  call, in place of `ModeratorActors` and `Moderator::add_actor`/`remove_actor`, as
+  *Considerations* says; until 659 derives them from the state, from the actors that take part in
+  the thread (`ChannelActor::threads`).

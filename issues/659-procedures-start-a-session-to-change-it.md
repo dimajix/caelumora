@@ -134,4 +134,7 @@ With the maintainer on 2026-11-30, as issue
   actor to end (`remove_actor`), a thread to take into or close; and the mention handles, which
   derive from the actors and are built where they are taken in and out. `still_taken_in` and
   `building_mentions` go then.
-
+- **2026-12-01** — From 658 (step 4): an actor's threads derived from the attendance the
+  channel's state holds, which its `ChannelStateController` then keeps live, so that who takes part
+  in a thread is kept once - with the reconcile that takes actors in and out in `run`, which
+  records their joins and leaves as it does.
