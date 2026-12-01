@@ -279,8 +279,8 @@ impl From<UserProfileFields> for UserProfile {
 }
 
 /// A user in one channel (issue 404): up to where they read each of its threads. The user's
-/// counterpart of an agent's `AgentChannelState`, kept in the `StateStore`, written by the user's
-/// controller alone and read by nobody but the user.
+/// counterpart of an agent's `AgentChannelState`, kept in the `StateStore`, written by the
+/// controller of the user's state in the channel alone and read by nobody but the user.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct UserChannelState {
     /// The last message of someone else the user read in each thread (issue 595) - the line under
@@ -346,7 +346,8 @@ impl Journaled for UserChannelState {
     }
 }
 
-/// Kept by the user's controller (issue 404), its marks the document alone (issue 657).
+/// Kept by the controller of the user's state in the channel (issues 404, 658), its marks the
+/// document alone (issue 657).
 impl State for UserChannelState {
     const KIND: StateKind = StateKind::new("user_channel_state");
     type Key = (UserId, ChannelId);

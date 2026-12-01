@@ -15,11 +15,10 @@ use caelumora_api::logging::envelope_span;
 use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, Rejection, RetryTarget};
 use caelumora_domain::agent::AgentId;
 use caelumora_domain::chain::Position;
-use caelumora_domain::channel::{ChannelState, Circle, Said, ThreadId, ThreadState};
+use caelumora_domain::channel::{ChannelState, Circle, ThreadId};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::history::{Audience, Heard, Reader, Recorded};
 use caelumora_domain::message::Message;
-use caelumora_domain::store::StoreResult;
 use caelumora_security::confidentiality::ConfidentialityQuestions;
 use caelumora_security::{AccessQuestions, ActionType, Enforcement, Reclassified, SecurityContext};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -239,7 +238,7 @@ impl ChannelLoop {
                 // join in the thread it joined in, the part of the history it was given, to it
                 // alone and in the system's name, if it was given anything before its join (issue
                 // 417). An actor that starts again with its channel joins nothing.
-                let end = self.state.lock().await.history.end();
+                let end = self.state.read(|state| state.history.end()).await;
                 if let Some(adder) = joined.clone() {
                     let threads = BTreeSet::clone(&started.threads.load());
                     let joined_in = joined_in(self.id, &threads);
@@ -279,7 +278,7 @@ impl ChannelLoop {
             ChannelLoopChange::Leave(id, name, remover, threads) => {
                 // Nothing is delivered to it from here on (issue 417), in every thread its actor
                 // takes part in now: one may have drawn it in while it was let go (issue 602).
-                let until = self.state.lock().await.history.end();
+                let until = self.state.read(|state| state.history.end()).await;
                 let threads = BTreeSet::clone(&threads.load());
                 let carried_out = vec![carried_out];
                 let leaving = Leaving { remover, name, until, threads, carried_out };
@@ -295,12 +294,13 @@ impl ChannelLoop {
                 let _ = carried_out.send(());
             }
             ChannelLoopChange::End => self.wait_for_end(carried_out, running),
-            // A thread opened or closed (issue 557) is of the whole channel: announced in its
-            // line, and recorded among the threads open with its entry, which stores them.
+            // A thread opened or closed (issue 557) is of the whole channel: recorded among its
+            // threads by its state, and announced in its line.
             ChannelLoopChange::Open(thread, opening, by) => {
                 let origin = opening.origin;
-                let state = ThreadState { opening: Some(opening), closed: false, delegation: None };
-                self.state.lock().await.threads.insert(thread, state);
+                if let Err(e) = self.state.open(thread, opening).await {
+                    warn!("Cannot store thread {} opened in channel {}: {}", thread, self.id, e);
+                }
                 let opened = ActorEvent::ThreadOpened { thread, origin };
                 self.announce(opened, by, ThreadId::line(self.id), running).await;
                 let _ = carried_out.send(());
@@ -310,7 +310,7 @@ impl ChannelLoop {
             // it drew in since closing it was asked (issue 602).
             ChannelLoopChange::Close(thread, by) => {
                 if !self.runs_anyone_in(thread, &[]) {
-                    self.let_delegate_go(thread, running).await;
+                    self.let_delegate_go(thread, running);
                     self.close(thread, by, running).await;
                 }
                 let _ = carried_out.send(());
@@ -374,7 +374,7 @@ impl ChannelLoop {
         by: SecurityContext,
         running: &HashMap<ActorId, RunningActor>,
     ) -> bool {
-        let until = self.state.lock().await.history.end();
+        let until = self.state.read(|state| state.history.end()).await;
         let Some(changed) = self.take_part(id, thread, change) else { return false };
         if changed {
             let changed = match change {
@@ -467,7 +467,7 @@ impl ChannelLoop {
     }
 
     /// Closes `thread` on behalf of `by` (issue 557): recorded closed among the channel's threads
-    /// with its entry, which stores them, no longer held, and announced in the line in its name.
+    /// by its state, no longer held, and announced in the line in its name.
     /// Whoever closes it holds it (`procedure::thread::Close`), as letting someone go from it does
     /// until they have left (issue 593): what they still sent until their task ended entered it,
     /// and their leave is recorded there.
@@ -477,8 +477,8 @@ impl ChannelLoop {
         by: SecurityContext,
         running: &HashMap<ActorId, RunningActor>,
     ) {
-        if let Some(state) = self.state.lock().await.threads.get_mut(&thread) {
-            state.closed = true;
+        if let Err(e) = self.state.close(thread).await {
+            warn!("Cannot store thread {} closed in channel {}: {}", thread, self.id, e);
         }
         self.threads.rcu(|threads| {
             let mut threads = HashMap::clone(threads);
@@ -755,7 +755,7 @@ impl ChannelLoop {
     ) -> RunningActor {
         let ChannelActor { actor, task, .. } = channel_actor.clone();
         let id = actor.id();
-        let end = self.state.lock().await.history.end();
+        let end = self.state.read(|state| state.history.end()).await;
         let behind: Weak<dyn Behind> = match self.runtime.channel_loop() {
             Some(channel) => {
                 let channel: Arc<dyn Behind> = channel;
@@ -919,8 +919,9 @@ impl ChannelLoop {
         // In a thread of the channel, and one still open (issue 557).
         let thread = event.context.thread_id;
         let Some(there) = self.thread(thread) else {
-            let state = self.state.lock().await;
-            let closed = state.threads.get(&thread).is_some_and(|thread| thread.closed);
+            let closed =
+                |state: &ChannelState| state.threads.get(&thread).is_some_and(|t| t.closed);
+            let closed = self.state.read(closed).await;
             return Err(if closed { Rejection::ThreadClosed } else { Rejection::Invalid });
         };
         let messages = event.event.messages();
@@ -1120,8 +1121,7 @@ impl ChannelLoop {
         let Some(origin) = self.origin_of(delegated) else {
             return Err(Rejection::Invalid);
         };
-        let as_delegated = {
-            let state = self.state.lock().await;
+        let as_delegated = |state: &ChannelState| {
             let held = state.threads.get(&delegated).and_then(|held| held.delegation.as_ref());
             held.is_some_and(|delegation| {
                 // A brief into a quiet thread would ask nobody, not even once it is woken: refused,
@@ -1134,6 +1134,7 @@ impl ChannelLoop {
                 gives && event.context.initiator_id == delegation.initiator
             })
         };
+        let as_delegated = self.state.read(as_delegated).await;
         let running_there = self.runs_in(recipient, thread);
         let text = message.attachments.is_empty()
             && message.tool_calls.is_empty()
@@ -1447,79 +1448,26 @@ impl ChannelLoop {
         self.record(Recorded::of(envelope, envelope.context.sender_id, audience)?).await
     }
 
-    /// Records `recorded` in the channel's history and stores it (`append_history`); returns its
-    /// position, or `None` if it was not recorded - a change of a message that changes nothing.
-    /// What a delegate gave is followed in its delegation (`Delegation::follow`), stored with it,
-    /// and so is its recipient's turn ending with its answer deferred (issue 591), and what its
-    /// giver did with what came back (issue 598): its reading, then its turn's end or its leave,
-    /// which let the delegation go - announced once stored (`channel::DELEGATION_LET_GO`).
+    /// Records `recorded` in the channel's history by its state (`ChannelStateController::record`,
+    /// `append_history`), and has the delegates of the delegations it moved on follow them (issues
+    /// 557, 591, 598). Returns its position, or `None` if it was not recorded - a change of a
+    /// message that changes nothing.
     async fn record(&self, recorded: Recorded) -> Option<Position> {
-        let (thread, sender) = (recorded.context.thread_id, recorded.sender);
-        let in_line = recorded.thread().is_none_or(|of| of == ThreadId::line(self.id));
-        let said = recorded
-            .entry
-            .published()
-            .and_then(|entry| entry.said().cloned())
-            .filter(|message| (in_line || message.addresses_a_user()) && message.is_heard())
-            .map(|message| Said { message, thread });
-        let entry = recorded.entry.clone();
-        let mut state = self.state.lock().await;
-        if !state.history.enter(recorded) {
-            return None;
+        let (position, moved) = self.state.record(recorded).await?;
+        for (thread, delegation) in &moved {
+            self.sync_delegate(*thread, delegation);
         }
-        let position = state.history.end().previous();
-        // What a delegate gave, its recipient's answer deferred, and what its giver did with what
-        // came back, followed in the delegation with its entry, stored together, and its delegate
-        // in step with it (issues 557, 591, 598).
-        let delegated = position.and_then(|at| state.follow_given(&entry, at));
-        let deferred = state.follow_deferred(&entry, thread);
-        let read = state.follow_read(sender, &entry);
-        let let_go = state.follow_giver(&entry, thread);
-        let followed = delegated.into_iter().chain(deferred).chain(read);
-        for followed in followed.chain(let_go.iter().copied()) {
-            if let Some(delegation) = state.delegation(followed) {
-                self.sync_delegate(followed, delegation);
-            }
-        }
-        match self.store_state(&mut state).await {
-            Ok(()) => {
-                if let Some(message) = said {
-                    self.channel.announce_said(&message);
-                }
-                for thread in let_go {
-                    self.channel.announce_delegation_let_go(thread);
-                }
-            }
-            Err(e) => warn!("Cannot store state of channel {}: {}", self.id, e),
-        }
-        position
+        Some(position)
     }
 
     /// Follows the channel refusing `event`, if a delegate gave something with it (issue 557,
-    /// `ChannelState::follow_refused`): stored, and its delegate in step with it - ahead of the
-    /// rejection it is told.
+    /// `ChannelStateController::follow_refused`): stored, and its delegate in step with it - ahead
+    /// of the rejection it is told.
     async fn follow_refused(&self, event: &Envelope) {
         let Some(entry) = event.entry() else { return };
-        let mut state = self.state.lock().await;
-        let Some(thread) = state.follow_refused(&entry) else { return };
-        if let Err(e) = self.store_state(&mut state).await {
-            warn!("Cannot store the delegation into thread {}: {}", thread, e);
+        if let Some((thread, delegation)) = self.state.follow_refused(&entry).await {
+            self.sync_delegate(thread, &delegation);
         }
-        if let Some(delegation) = state.delegation(thread) {
-            self.sync_delegate(thread, delegation);
-        }
-    }
-
-    /// Stores `state`, the channel's, and then lets go of what its history
-    /// holds before its window (`ChannelState::keep_window`, issue 379): the
-    /// store has it.
-    ///
-    /// # Errors
-    /// Whatever the `StateStore` reports; nothing is let go then.
-    pub(super) async fn store_state(&self, state: &mut ChannelState) -> StoreResult<()> {
-        self.state_store.put(self.id, state).await?;
-        state.keep_window();
-        Ok(())
     }
 }
 
@@ -1538,7 +1486,7 @@ impl Behind for ChannelLoop {
         actor: ActorId,
         from: Position,
     ) -> Result<(Vec<Envelope>, Position)> {
-        let end = self.state.lock().await.history.end();
+        let end = self.state.read(|state| state.history.end()).await;
         let to = from.after(CAPACITY as u64).min(end);
         if from >= to {
             return Ok((Vec::new(), from));
@@ -2685,7 +2633,8 @@ mod tests {
             Some("changed")
         );
 
-        let loaded = channel.state_store.get::<ChannelState>(channel.id).await.unwrap().unwrap();
+        let states = channel.runtime.kernel().state_store();
+        let loaded = states.get::<ChannelState>(channel.id).await.unwrap().unwrap();
         assert!(loaded.history.base() > Position::START, "loaded from where its window began");
         assert_ne!(loaded.history.digest(), digest, "with the change after it");
         assert_eq!(loaded.history.end(), Position::new(252));

@@ -172,23 +172,21 @@ pub(super) async fn get_channel_history(
     Ok(Json(HistoryPageResponse::of(page, |message, _| message)))
 }
 
-/// Marks the channel's line read by the user up to the message the body names
-/// (issue 404): the newest message of someone else they were shown. `204`;
-/// a message before the one marked changes nothing. Answers `404
-/// channel_not_found` for a channel they do not read and
-/// `message_not_found` for a message they do not see in it. Kept by the
-/// user's controller, without starting the session.
+/// Marks the channel's line read by the user up to the message the body names (issue 404): the
+/// newest message of someone else they were shown. `204`; a message before the one marked changes
+/// nothing. Answers `404 channel_not_found` for a channel they do not read and `message_not_found`
+/// for a message they do not see in it. Kept by the controller of the user's state in the channel,
+/// without starting the session.
 pub(super) async fn mark_read(
     State(state): State<Arc<AppState>>,
     Path((session_id, channel_id)): Path<(SessionId, ChannelId)>,
     user: AuthenticatedUser,
     Json(payload): Json<ReadRequest>,
 ) -> Result<StatusCode, ApiError> {
-    let controller = state.kernel.controller_manager().user_controller(user.id).await?;
+    let controllers = state.kernel.controller_manager();
+    let controller = controllers.user_channel_state_controller(user.id, channel_id).await?;
     let line = ThreadId::line(channel_id);
-    controller
-        .mark_read(&user.security_context(), session_id, channel_id, line, payload.message_id)
-        .await?;
+    controller.mark_read(&user.security_context(), session_id, line, payload.message_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -200,10 +198,9 @@ pub(super) async fn mark_thread_read(
     user: AuthenticatedUser,
     Json(payload): Json<ReadRequest>,
 ) -> Result<StatusCode, ApiError> {
-    let controller = state.kernel.controller_manager().user_controller(user.id).await?;
-    controller
-        .mark_read(&user.security_context(), session_id, channel_id, thread, payload.message_id)
-        .await?;
+    let controllers = state.kernel.controller_manager();
+    let controller = controllers.user_channel_state_controller(user.id, channel_id).await?;
+    controller.mark_read(&user.security_context(), session_id, thread, payload.message_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

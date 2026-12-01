@@ -23,7 +23,6 @@ use caelumora_security::Policies;
 use caelumora_store::history::HistoryStore;
 #[cfg(any(test, feature = "test-support"))]
 use caelumora_store::transcript::TranscriptStore;
-use caelumora_store::StateStore;
 use std::collections::BTreeSet;
 use std::sync::{Arc, OnceLock, Weak};
 
@@ -179,9 +178,6 @@ impl ChannelRuntime {
         self.kernel.agent_kinds()
     }
 
-    pub(crate) fn state_store(&self) -> &Arc<dyn StateStore> {
-        self.kernel.state_store()
-    }
     pub(crate) fn history_store(&self) -> &Arc<dyn HistoryStore> {
         self.kernel.history_store()
     }

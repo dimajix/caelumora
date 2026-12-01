@@ -111,12 +111,12 @@ impl ThreadState {
 }
 
 /// What was delegated into a thread (issue 557): who gives, who works on it, the root of the chain
-/// that delegated - what both directions carry as their initiator -, the briefs, the first the
-/// one open, and the giver's word on what came of the last (issue 598, `Word`). The thread's
-/// delegate carries it out; the channel alone writes it, following what the delegate gives as the
-/// channel records it (`follow`), its recipient's turn ending with its answer deferred
-/// (`follow_deferred`, issue 591), and what the giver does with what came back (`follow_read`,
-/// `follow_turn_end`).
+/// that delegated - what both directions carry as their initiator -, the briefs, the first the one
+/// open, and the giver's word on what came of the last (issue 598, `Word`). The thread's delegate
+/// carries it out; the channel alone writes it, by the controller of its state, following what the
+/// delegate gives as the channel records it (`follow`), its recipient's turn ending with its answer
+/// deferred (`follow_deferred`, issue 591), and what the giver does with what came back
+/// (`follow_read`, `follow_turn_end`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Delegation {
     pub giver: ActorId,

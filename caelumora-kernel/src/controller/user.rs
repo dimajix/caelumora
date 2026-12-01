@@ -1,5 +1,4 @@
-//! `UserController`: the live user of this instance, with their profile and their states in
-//! channels (issues 121, 404).
+//! `UserController`: the live user of this instance, with their profile (issue 121).
 
 use super::document::log_changed;
 use super::follower::SharedController;
@@ -7,21 +6,17 @@ use arc_swap::{ArcSwap, Guard};
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::approval::{ApprovalRule, ApprovalRuleId};
-use caelumora_domain::channel::{Channel, ChannelId, ThreadId};
+use caelumora_domain::channel::ChannelId;
 use caelumora_domain::event::{Announcing, EntityChange, EventPublisher, GlobalEvent};
-use caelumora_domain::history::Reader;
-use caelumora_domain::message::MessageId;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt};
-use caelumora_domain::user::{ReadMark, User, UserChannelState, UserId, UserProfile};
+use caelumora_domain::user::{User, UserId, UserProfile};
 use caelumora_domain::value::language::Language;
 use caelumora_security::SecurityContext;
-use caelumora_store::history::HistoryStore;
-use caelumora_store::{EntityStore, EntityStores, StateStore};
+use caelumora_store::{EntityStore, EntityStores};
 use chrono::Utc;
 use std::sync::Arc;
 use tokio::sync::Mutex;
-use tracing::debug;
 
 /// The live user of this instance, shared by all the user's actors in all
 /// sessions (issue 121), with their profile. The user record is not changed
@@ -34,10 +29,6 @@ use tracing::debug;
 /// does not write, and the profile is created with its first change rather
 /// than changed, and announced as it then stands rather than by an update
 /// event. It logs its own changes as the others do.
-///
-/// It is also the one writer of the user's states in channels in this
-/// instance (issue 404): up to where they read each - whether the channel
-/// runs or not, and whether they take part in it or only read it.
 #[derive(Debug)]
 pub struct UserController {
     id: UserId,
@@ -50,16 +41,9 @@ pub struct UserController {
     /// about either and where announcements were lost (issue 502).
     users: Arc<dyn EntityStore<User>>,
     profiles: Arc<dyn EntityStore<UserProfile>>,
-    /// Where a channel the user marks read is reached, as they read it.
-    channels: Arc<dyn EntityStore<Channel>>,
-    states: Arc<dyn StateStore>,
-    histories: Arc<dyn HistoryStore>,
     /// Held while the profile is changed and stored, like the other
     /// controllers, and while the user and their profile are read anew.
     write_lock: Mutex<()>,
-    /// Held while a state of the user in a channel is read, changed and
-    /// stored: its puts never overlap.
-    read_lock: Mutex<()>,
 }
 
 impl UserController {
@@ -70,8 +54,6 @@ impl UserController {
         profile: UserProfile,
         event_publisher: Arc<dyn EventPublisher>,
         stores: &EntityStores,
-        states: Arc<dyn StateStore>,
-        histories: Arc<dyn HistoryStore>,
     ) -> Self {
         let id = user.id;
         Self {
@@ -81,11 +63,7 @@ impl UserController {
             event_publisher,
             users: Arc::clone(&stores.users),
             profiles: Arc::clone(&stores.user_profiles),
-            channels: Arc::clone(&stores.channels),
-            states,
-            histories,
             write_lock: Mutex::new(()),
-            read_lock: Mutex::new(()),
         }
     }
 
@@ -231,57 +209,6 @@ impl UserController {
         self.profiles.create(ctx, profile).await.created()
     }
 
-    /// Marks the thread `thread` of channel `channel_id` of session `session_id` - its line, or
-    /// another (issue 595) - read by the user up to message `message_id` (issue 404), on behalf of
-    /// `ctx`, the user's own: the newest message of someone else they were shown in its view. The
-    /// channel is reached as `ctx` reads it - the store asks whether they may read it and are
-    /// cleared for it -, and the message must be one of its history they see, from where their
-    /// view of it begins - of a thread other than the line, said in it. The mark only moves
-    /// forward: a message before it changes nothing.
-    ///
-    /// # Errors
-    /// `StoreError::NotFound` for a channel `ctx` does not reach in the session and for a message
-    /// the user does not see there; `Validation` for a context not the user's; otherwise whatever
-    /// the stores report. Nothing is changed then.
-    pub async fn mark_read(
-        &self,
-        ctx: &SecurityContext,
-        session_id: SessionId,
-        channel_id: ChannelId,
-        thread: ThreadId,
-        message_id: MessageId,
-    ) -> StoreResult<()> {
-        let reader = ActorId::User(self.id);
-        if ctx.caller_id != reader {
-            return Err(StoreError::Validation(format!(
-                "only user {} marks what they read",
-                self.id
-            )));
-        }
-        let channel = self.channels.get(ctx, channel_id).await?;
-        if channel.session_id != session_id {
-            return Err(StoreError::NotFound { entity: "channel", id: channel_id.to_string() });
-        }
-        let not_seen = || StoreError::NotFound { entity: "message", id: message_id.to_string() };
-        let (position, said) = self
-            .histories
-            .said(channel_id, &Reader::participant(reader), message_id)
-            .await?
-            .ok_or_else(not_seen)?;
-        // The line's view shows messages of other threads too; another thread's, its own alone.
-        if thread != ThreadId::line(channel_id) && said.thread() != Some(thread) {
-            return Err(not_seen());
-        }
-        let _guard = self.read_lock.lock().await;
-        let mut state: UserChannelState =
-            self.states.get((self.id, channel_id)).await?.unwrap_or_default();
-        if state.read_up_to(thread, ReadMark { position, message: message_id }) {
-            self.states.put((self.id, channel_id), &mut state).await?;
-            debug!(user = %self.id, channel = %channel_id, "Read up to message {}", message_id);
-        }
-        Ok(())
-    }
-
     /// The user `id` and their profile as stored, read in the kernel's name - an empty one of
     /// theirs while they never wrote one: what a controller of them is made from and read again
     /// from.
@@ -360,8 +287,6 @@ mod tests {
             UserProfile::new(user.id, None),
             event_publisher,
             &EntityStores::open(store, policies).unwrap(),
-            store.state_store(),
-            store.history_store(),
         )
     }
 

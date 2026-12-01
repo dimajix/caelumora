@@ -5,8 +5,8 @@
 use super::follower::{self, Follows};
 use super::registry::LiveRegistry;
 use super::{
-    AgentController, ChannelController, LivePersonality, ProjectController, SessionController,
-    UserController, WorkspaceController,
+    AgentController, ChannelController, ChannelStateController, LivePersonality, ProjectController,
+    SessionController, UserChannelStateController, UserController, WorkspaceController,
 };
 use crate::backend::NamedBackends;
 use crate::event::EventBus;
@@ -33,12 +33,12 @@ use std::sync::{Arc, OnceLock};
 ///   caller has loaded the document, with its own permissions, and the
 ///   session that runs it owns the controller; that there is only one per
 ///   document follows from a session running only once (`SessionManager`).
-/// - `…_controller(id)` gives the controller of an agent, a personality, a
-///   user, a workspace or a project that this instance shares among all
-///   that use it (issues 121, 344, 406, 467): the one that lives,
-///   or loaded from the store if none does. Hence an id rather than a
-///   document - whether to load is the manager's to decide - and `async`
-///   and fallible.
+/// - `…_controller(id)` gives the controller of an agent, a personality, a user, a workspace or a
+///   project that this instance shares among all that use it (issues 121, 344, 406, 467): the one
+///   that lives, or loaded from the store if none does. Hence an id rather than a document -
+///   whether to load is the manager's to decide - and `async` and fallible. So are the controllers
+///   of a user's state in a channel and of a channel's state (issue 658) - the latter by the
+///   controller of the channel's document, which it announces through.
 #[derive(Debug)]
 pub struct ControllerManager {
     stores: EntityStores,
@@ -50,8 +50,8 @@ pub struct ControllerManager {
     /// The storages of workspaces, by name, shared with the `WorkspaceManager` and the
     /// `ProcessReaper`: a workspace's controller holds its own.
     storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
-    /// The states and their histories: a user's controller keeps what the
-    /// user read of each channel (issue 404).
+    /// The states and the histories: what the writers of a channel's state and of a user's in a
+    /// channel keep and read (issues 404, 658).
     states: Arc<dyn StateStore>,
     histories: Arc<dyn HistoryStore>,
     agents: Arc<LiveRegistry<AgentId, AgentController>>,
@@ -59,6 +59,12 @@ pub struct ControllerManager {
     users: Arc<LiveRegistry<UserId, UserController>>,
     workspaces: Arc<LiveRegistry<WorkspaceId, WorkspaceController>>,
     projects: Arc<LiveRegistry<ProjectId, ProjectController>>,
+    /// The writers of the channels' states (issue 658), each held by whoever writes or runs its
+    /// channel, and loaded anew once nobody does. Changed by nobody else in this instance, they
+    /// follow no change announced.
+    channel_states: LiveRegistry<ChannelId, ChannelStateController>,
+    /// The writers of the users' states in channels (issue 658), kept as the channels' are.
+    user_channel_states: LiveRegistry<(UserId, ChannelId), UserChannelStateController>,
     /// The task that takes announced changes into the live agent, user,
     /// workspace and project controllers, started with the first of them.
     follower: OnceLock<()>,
@@ -85,6 +91,8 @@ impl ControllerManager {
             users: Default::default(),
             workspaces: Default::default(),
             projects: Default::default(),
+            channel_states: Default::default(),
+            user_channel_states: Default::default(),
             follower: OnceLock::new(),
         }
     }
@@ -103,6 +111,22 @@ impl ControllerManager {
             Arc::<EventBus>::clone(&self.event_bus),
             &self.stores,
         ))
+    }
+
+    /// The controller of the state of the channel whose document `channel` holds, in this
+    /// instance (issue 658): the one that lives - held by the running channel -, or loaded from the
+    /// store if none does, once however many ask at the same time.
+    ///
+    /// # Errors
+    /// Whatever the store reports.
+    pub(crate) async fn channel_state_controller(
+        &self,
+        channel: &Arc<ChannelController>,
+    ) -> StoreResult<Arc<ChannelStateController>> {
+        let id = channel.id();
+        let states = Arc::clone(&self.states);
+        let channel = Arc::clone(channel);
+        self.channel_states.get_or_load(id, || ChannelStateController::load(states, channel)).await
     }
 
     /// Whether agent `id` exists - neither deleted nor purged -, asked of the agents' store rather
@@ -177,9 +201,29 @@ impl ControllerManager {
                     profile,
                     Arc::<EventBus>::clone(&self.event_bus),
                     &self.stores,
-                    Arc::clone(&self.states),
-                    Arc::clone(&self.histories),
                 ))
+            })
+            .await
+    }
+
+    /// The controller of the state of user `user` in channel `channel`, in this instance (issue
+    /// 658): the one that lives, or loaded from the store if none does, like
+    /// `channel_state_controller`. Read as the kernel: what is asked of it, it asks of whoever
+    /// asks.
+    ///
+    /// # Errors
+    /// Whatever the store reports.
+    pub async fn user_channel_state_controller(
+        &self,
+        user: UserId,
+        channel: ChannelId,
+    ) -> StoreResult<Arc<UserChannelStateController>> {
+        self.user_channel_states
+            .get_or_load((user, channel), || {
+                let states = Arc::clone(&self.states);
+                let channels = Arc::clone(&self.stores.channels);
+                let histories = Arc::clone(&self.histories);
+                UserChannelStateController::load(user, channel, states, channels, histories)
             })
             .await
     }

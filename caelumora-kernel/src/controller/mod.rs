@@ -1,8 +1,8 @@
-//! The live documents of a running session and their one writer each (issue 86): a controller holds
+//! The live documents and states and their one writer each (issues 86, 658): a controller holds
 //! the current `Session`, `Channel`, `Agent`, `User` or `Workspace`, stores a change first - which
 //! is where the permission is checked - and only then takes it over and announces it on the event
-//! bus. The documents themselves are the domain's; keeping them live, writing them and announcing
-//! is the kernel's.
+//! bus; or it holds the state of a channel or of a user in one, as below. The documents and states
+//! themselves are the domain's; keeping them live, writing them and announcing is the kernel's.
 //!
 //! Every controller holds its document as a `LiveDocument` (issue 358), which keeps it live, holds
 //! a lock while it is changed, stores it - the store noting when it was changed -,
@@ -21,12 +21,20 @@
 //! that use it (`LiveRegistry`), and takes the changes announced about them into those controllers
 //! (issue 121).
 //!
+//! A channel's state and a user's in a channel have controllers of their own (issue 658), which
+//! hold it as a `LiveState` - what a `LiveDocument` is for a document, but for the order: loaded
+//! once, changed in memory under its lock, then stored with what changed of it, which the store
+//! asks no permission for. The `ControllerManager` keeps them in a `LiveRegistry` too, by the
+//! channel, or the user and the channel; written by nobody else in the instance, they follow no
+//! change announced.
+//!
 //! A personality is kept the same way, though it has no controller, since it has no writer:
 //! personalities are changed in the store, and its `LivePersonality` holds the one copy what runs
 //! answers from, taken in anew whenever it is asked for (issue 406).
 
 mod agent;
 mod channel;
+mod channel_state;
 mod document;
 mod follower;
 mod manager;
@@ -34,16 +42,20 @@ mod personality;
 mod project;
 mod registry;
 mod session;
+mod state;
 mod user;
+mod user_channel_state;
 mod workspace;
 
 pub use agent::AgentController;
 pub use channel::ChannelController;
+pub(crate) use channel_state::ChannelStateController;
 pub use manager::ControllerManager;
 pub use personality::LivePersonality;
 pub use project::ProjectController;
 pub use session::SessionController;
 pub use user::UserController;
+pub use user_channel_state::UserChannelStateController;
 pub use workspace::WorkspaceController;
 
 use caelumora_domain::approval::ApprovalRule;

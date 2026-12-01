@@ -488,14 +488,15 @@ message of another that comes earlier in the history and was not shown yet. The 
 reach a user in the order of the history, since the channel appends and routes in one step; so
 their positions in the history order them as the user sees them.
 
-*   **Kept by the user's controller.** The marks are the user's state in the channel
+*   **Kept by the controller of the user's state.** The marks are the user's state in the channel
     (`UserChannelState`, see [STORAGE.md](STORAGE.md#the-state-store)): for each thread the position
     of the message in the history and the message - of a thread other than the line, one said in
-    it. The `UserController` is its one writer
-    (`UserController::mark_read`), so that it is kept whether the channel runs or not, and for a
-    reader who takes no part. It reaches the channel as the user reads it - the store asks - and
-    takes only a message from where the user's view of the history begins. The mark only moves
-    forward, so that two frontends of the user cannot move it back, and nobody else reads it.
+    it. The `UserChannelStateController` is its one writer
+    (`UserChannelStateController::mark_read`), so that it is kept whether the channel runs or not,
+    and for a reader who takes no part. It reaches the channel as the user reads it - the store
+    asks - and takes only a message from where the user's view of the history begins. The mark
+    only moves forward, so that two frontends of the user cannot move it back, and nobody else
+    reads it.
 *   **Counted by the views.** What is new in a thread (`ChannelView::unread_in`) is what others
     said that a participant hears in its view (`Message::is_heard`: no steps of a plan, no notices
     of the kernel, nothing taken back; `Filter::shown_in`: of the line `Filter::shown_in_line`, of
@@ -1174,8 +1175,8 @@ thread delegated into takes no other giver nor recipient (`DelegatedOtherwise`).
 delegated to is announced in the line once, in the giver's name, as its first brief is recorded
 and before its delegate gives it (`ThreadDelegated`, issue 621): of the whole channel and told to
 its users, as the opening of a thread is, so that a frontend that keeps the threads from the
-stream need not guess it. The channel alone writes the delegation, one change after the other in
-`run`: a brief recorded as it is delegated - dropped,
+stream need not guess it. The channel alone writes the delegation, by the controller of its state,
+one change after the other in `run`: a brief recorded as it is delegated - dropped,
 logged, and refused to the giver, if the thread is no longer open by then, or its delegation was
 let go meanwhile -, given as the channel records it, answered as the channel records what came of
 it (`Delegation::follow`), dropped with what came of it if that cannot reach the giver, gone from

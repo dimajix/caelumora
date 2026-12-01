@@ -12,7 +12,8 @@ use std::sync::{Arc, Weak};
 use tokio::sync::Mutex;
 
 /// The objects of one kind this instance holds live and shares among all that use them, by id: a
-/// controller of an agent, a user, a workspace or a project, or a personality as it lives.
+/// controller of an agent, a user, a workspace or a project, of a channel's state or a user's in a
+/// channel, or a personality as it lives.
 #[derive(Debug)]
 pub(super) struct LiveRegistry<K, L> {
     objects: Mutex<HashMap<K, Weak<L>>>,

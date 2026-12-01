@@ -1,6 +1,6 @@
 # 658 — The running channel holds its stored state and its runtime at once, written from two sides
 
-**Status:** open
+**Status:** in progress
 **Type:** refactoring
 **Priority:** high
 **Area:** Sessions and channels
@@ -71,3 +71,35 @@ state changes leaves the running objects.**
 - **2026-11-29** — Opened from the architecture review of the core
   ([work/2026-11-29-architecture-review.md](../work/2026-11-29-architecture-review.md), T6 as
   revised), with the maintainer's answers to its questions 8 and 9.
+- **2026-12-01** — Planned with the maintainer in steps without a change of behaviour: (1) the
+  generic `LiveState<S>` and the `ChannelStateController` taken out of `ChannelLoop`, which records
+  by it, and the users' read marks onto a `UserChannelStateController`; (2) the channel's own word
+  recorded by the controller with the change it records, in one write; (3) no caller's task changes
+  the runtime: the loop follows the end of the history, delivers what it did not record by the
+  inboxes reading on - an entry of its own that begins past what it delivered marks them behind -
+  and reconciles by one function; (4) membership kept once; (5) admission as data; (6) one
+  `Membership` value for `Session` and `Channel`; the documents with each step. The loop's facade
+  and its answers stay, so that the procedures change in 659. The state controller holds the
+  channel's `ChannelController` and announces through it; the writer of the read marks is one per
+  user and channel, not an `ActorChannelStateController`: an agent's `Heard` is stored with what
+  it made of what it heard, by its actor, in one write. `LiveState` announces nothing: the read
+  marks have nothing to announce.
+- **2026-12-01** — Step 1 implemented, not committed yet: `LiveState` - loaded by its controller,
+  read and changed under its lock (`StateWriting`), stored with its journal - in
+  `controller::state`; the `ChannelStateController` - `read`, `record`, `follow_refused`, `open`,
+  `close`, `delegate`, `reclassify` - and the `UserChannelStateController` - `mark_read`, out of
+  the `UserController` -, each kept by the `ControllerManager` in a `LiveRegistry`. `record`
+  answers the delegations it moved on, which the loop has its delegates follow. Opening and
+  closing a thread are stored at once, until step 2 stores them with their entry. What the history
+  holds before its window is let go by the controller as it stores, as an agent's actor does:
+  `ChannelState::mark_stored` would change what `put` leaves of a state, which the store's suite
+  holds. After the review: `mark_read` sets the mark back where its put fails, as it changed
+  nothing before; how a `LiveState` differs from a `LiveDocument` - changed first, stored after,
+  readers waiting, no permission asked of the store - is named in its doc and in STORAGE.md; a
+  test holds one writer per channel and a thread stored as it is opened and closed. A running
+  channel takes its state over as stored as it starts (`LiveState::take_stored`): its controller,
+  kept per instance, may live on from an earlier run - a frontend that follows a channel holds
+  its loop - while another program ran the session (554). Decided with the maintainer: that
+  controller holds the `ChannelController` it was first loaded with, which would announce for an
+  earlier run; the controllers of a session's and a channel's documents are kept per instance
+  too, as 659 decided, in a step of their own (1c), before step 2.

@@ -2,7 +2,6 @@
 
 use super::{ChannelActor, ChannelError, ChannelLoop};
 use anyhow::Result;
-use caelumora_domain::actor::{ActorId, EventContext};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_security::confidentiality::ConfidentialityQuestions;
 use caelumora_security::{ActionType, Reclassified, SecurityContext};
@@ -62,10 +61,7 @@ impl ChannelLoop {
         if lowered {
             self.cancel_actors(None);
         }
-        let mut state = self.state.lock().await;
-        let own = EventContext::new(self.session_id, self.id, ActorId::None, String::new());
-        state.history.fit_into(&own, &classification);
-        self.store_state(&mut state).await?;
+        self.state.reclassify(&classification).await?;
         info!(channel = %self.id, %classification, lowered, by = %context.caller_id, "Channel reclassified");
         Ok(())
     }

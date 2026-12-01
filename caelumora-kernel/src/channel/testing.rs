@@ -38,7 +38,7 @@ use caelumora_domain::channel::testing::{founded, make_channel};
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::channel::{
     Channel, Circle, Delegation, HistoryAccess, InternalActor, Opening, Participant, ThreadId,
-    ThreadOrigin, ThreadState,
+    ThreadOrigin,
 };
 use caelumora_domain::component::ComponentFailPolicy;
 use caelumora_domain::confidentiality::Classification;
@@ -293,12 +293,8 @@ impl ChannelLoop {
         let origin = ThreadOrigin { thread: ThreadId::line(self.id), message: MessageId::new() };
         let opening =
             Opening { origin, by: ActorId::System, circle: Circle::Closed, owned: Vec::new() };
-        let held = ThreadState {
-            opening: Some(opening.clone()),
-            closed: false,
-            delegation: Some(delegation),
-        };
-        self.state.lock().await.threads.insert(thread, held);
+        self.state.open(thread, opening.clone()).await.expect("the thread is stored");
+        self.state.delegate(thread, delegation).await.expect("the delegation is taken");
         let moderator = self.moderator().await.expect("a moderator");
         let opened = Arc::new(Thread::new(moderator, Some(opening)));
         self.threads.rcu(|threads| {
@@ -333,13 +329,13 @@ impl ChannelLoop {
     /// The messages of the history it holds in memory, as they stand: what
     /// a test of the channel looks at.
     pub(crate) async fn history(&self) -> Vec<Message> {
-        messages_of(&self.state.lock().await.history)
+        self.state.read(|state| messages_of(&state.history)).await
     }
 
     /// What `read` makes of the history the channel holds in memory, as it was recorded: its
     /// entries with their senders and recipients, where it begins and ends.
     pub async fn reading_history<R>(&self, read: impl FnOnce(&History) -> R) -> R {
-        read(&self.state.lock().await.history)
+        self.state.read(|state| read(&state.history)).await
     }
 
     /// The whole history, whoever may see it (`ChannelLoop::history`).
@@ -348,18 +344,17 @@ impl ChannelLoop {
     }
 
     /// Records `messages` as said in the channel - in its history, in its line (issue 557),
-    /// stored - without routing them: what an actor that starts reads from there (issue 223).
+    /// stored and announced, one after the other, by its state (`ChannelStateController::record`) -
+    /// without routing them: what an actor that starts reads from there (issue 223).
     pub async fn record_said(&self, messages: Vec<Message>) {
-        let mut state = self.state.lock().await;
         for message in messages {
             let sender = message.sender_id;
             let context =
                 EventContext { sender_id: sender, initiator_id: sender, ..self.event_context() };
             let said = Envelope::new(context, ActorEvent::CompleteMessageGenerated(message));
             let recorded = Recorded::of(&said, sender, Audience::Everybody).expect("it is said");
-            state.history.enter(recorded);
+            self.state.record(recorded).await.expect("the message is recorded");
         }
-        self.state_store.put(self.id, &mut *state).await.expect("the history is stored");
     }
 
     /// Has `user` say `text`, with the attachments `attachments` they uploaded for it, and waits
@@ -451,7 +446,7 @@ impl ChannelLoop {
 
     /// The entries of the whole history, its messages folded as they stand.
     pub async fn history_entries(&self) -> Vec<HistoryEntry> {
-        items_of(&self.state.lock().await.history)
+        self.state.read(|state| items_of(&state.history)).await
     }
 
     /// The thread the message saying `text` was said in, once the history holds it (issue 595) - at
@@ -461,13 +456,15 @@ impl ChannelLoop {
             |entry: &HistoryEntry| entry.said().is_some_and(|m| m.content.as_deref() == Some(text));
         time::timeout(Duration::from_secs(5), async {
             loop {
-                let found = {
-                    let state = self.state.lock().await;
-                    let mut nodes = state.history.from(Position::START);
-                    nodes
-                        .find(|node| saying(&node.entry.entry))
-                        .and_then(|node| node.entry.thread())
-                };
+                let found = self
+                    .state
+                    .read(|state| {
+                        let mut nodes = state.history.from(Position::START);
+                        nodes
+                            .find(|node| saying(&node.entry.entry))
+                            .and_then(|node| node.entry.thread())
+                    })
+                    .await;
                 if let Some(thread) = found {
                     return thread;
                 }
@@ -496,7 +493,7 @@ impl ChannelLoop {
 
     /// The last entry of the history as it was recorded, unfolded.
     pub async fn last_history_entry(&self) -> Option<HistoryEntry> {
-        self.state.lock().await.history.last().map(|node| node.entry.entry.clone())
+        self.state.read(|state| state.history.last().map(|node| node.entry.entry.clone())).await
     }
 
     /// The message `id` of the history (`ChannelLoop::message`).
@@ -567,7 +564,8 @@ impl ChannelLoop {
         &self,
         agent: AgentId,
     ) -> StoreResult<AgentChannelState> {
-        self.state_store.get((agent, self.id)).await.map(Option::unwrap_or_default)
+        let states = self.runtime.kernel().state_store();
+        states.get((agent, self.id)).await.map(Option::unwrap_or_default)
     }
 
     /// What `agent` saw in the channel, as a viewer who may read it is shown

@@ -681,8 +681,9 @@ participant (issue 417), and is kept apart from the channel state's document (is
     (`HistoryStore::attendance`); who takes part now, and where, is whoever has a range open
     (`HistoryStore::attending`). A page is addressed by the position (`seq`) of its oldest item; a
     client passes it back without computing with it.
-*   **The holder keeps a window.** The channel loop holds the history from `history_from` on, a
-    small part of the document: the last `WINDOW` (200) entries. After every put it lets go of what
+*   **The holder keeps a window.** The writer of the channel's state, its
+    `ChannelStateController`, holds the history from `history_from` on, a small part of the
+    document: the last `WINDOW` (200) entries. After every put it lets go of what
     lies before (`keep_window`, `Chain::keep_from`), and a state is loaded from there. What a holder
     reads in memory reads from the end and stays within its window (see
     [AGENT-TURN.md](AGENT-TURN.md#what-is-held-in-memory)); a change of a message before the window
@@ -800,9 +801,11 @@ since the state was last stored, and what changed is known of the one instance t
 second writer would have its changes replayed onto what the first stored. A lock in the store would
 not help; the rule is the kernel's to keep:
 
-*   `ChannelState`: its `ChannelLoop`;
+*   `ChannelState`: its `ChannelStateController`, one per channel in the instance, which the
+    running channel records by;
 *   `AgentChannelState`: the actor of that agent and channel;
-*   `UserChannelState`: the user's controller, one per user in the instance;
+*   `UserChannelState`: its `UserChannelStateController`, one per user and channel in the
+    instance;
 
 each holding the state under a lock of its own while it changes and stores it.
 
@@ -846,9 +849,11 @@ effect of the `EntityStore`.
 The live state of the entities of a running session is held by controllers
 (`caelumora_kernel::controller`): `SessionController`, `ChannelController`, `AgentController`,
 `UserController` and `WorkspaceController`, made by the `ControllerManager`, which keeps a
-personality's `LivePersonality` too. The domain only defines the documents; keeping them live,
-writing them and announcing changes is the kernel's. What a controller changes and what its entity's
-manager does is in [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers).
+personality's `LivePersonality` too, and the controllers of a channel's state and of a user's in a
+channel (below). The domain only defines the documents; keeping them live, writing them and
+announcing changes is the kernel's. What a controller changes and what its entity's manager does is
+in [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers). The first four points are about the
+controllers of documents.
 
 *   **Live state.** A controller holds its entity for atomic, lock-free reads of the current value.
 *   **One writer.** A controller is the one writer of its document. It holds a write lock while it
@@ -861,7 +866,8 @@ manager does is in [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers).
     those the `ControllerManager` keeps take over changes announced elsewhere (see
     [Following changes](#following-changes)), while a session's and a channel's are the one writer
     of their document in the one instance where the session runs.
-*   **One shape.** Every controller holds its document as a `LiveDocument` (issue 358), which does
+*   **One shape.** Every controller of a document holds it as a `LiveDocument` (issue 358), which
+    does
     all of the above alike for every kind: a change told by the kind's update event
     (`Updatable::apply`, in the domain) is applied, stored - with when it was changed, which the
     store notes as it writes (`Stored::touch`, `updated_at` where a kind keeps it) - without the
@@ -880,14 +886,27 @@ manager does is in [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers).
     personality has no controller (issue 406): personalities are changed in the store, and its
     `LivePersonality` only holds the one copy every running agent of a personality answers from
     (see below).
+*   **States.** A channel's state and a user's in a channel have controllers of their own, the
+    `ChannelStateController` and the `UserChannelStateController` (issue 658), which hold it as a
+    `LiveState`: loaded once, changed under its lock and stored with what changed of it, and what
+    is announced of a change - a message said, a delegation let go - announced while the lock is
+    held, so that it follows the order of the changes. Unlike a document, a state is changed in
+    memory first and stored after: the state store writes what changed since the last put, which
+    only the state changed knows (see [One writer per state](#one-writer-per-state)). It asks no
+    permission - whoever asks the controller is asked by it -, readers wait for a change under way,
+    and where a put fails, the controller decides: the channel's keeps the change, stored with the
+    next, the user's sets the mark back. The `ControllerManager` keeps one per channel and one per
+    user and channel, in a `LiveRegistry` (below); a channel's is reached by the controller of its
+    document, which it announces through - the running channel's, which records by it.
 
 ### Session-owned and per-instance controllers
 
 A `SessionController` and its `ChannelController`s are made with the running session and live as
 long as it does: a session runs once, so there is never a second. An agent or a user takes part in
 any number of sessions, and a workspace may be attached to several and is used directly too, so the
-`ControllerManager` keeps **one controller per agent, per user, per workspace and per project, and
-one `LivePersonality` per personality, in the instance**, each kind in a `LiveRegistry`: loaded once
+`ControllerManager` keeps **one controller per agent, per user, per workspace and per project, one
+per channel's state and per user's state in a channel, and one `LivePersonality` per personality,
+in the instance**, each kind in a `LiveRegistry`: loaded once
 when the first one needs it, however many ask at the same time, shared by all that use it, and held
 only as long as one of them holds it. An agent thus has one writer per instance. A personality's
 `LivePersonality` is held beside its agent's controller, not by it - an agent's personality is fixed

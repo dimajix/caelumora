@@ -29,7 +29,7 @@ use crate::actor::user::UserActor;
 use crate::actor::AgentKinds;
 use crate::attachment::AttachmentManager;
 use crate::component::BuildContext;
-use crate::controller::{ChannelController, ControllerManager};
+use crate::controller::{ChannelController, ChannelStateController, ControllerManager};
 use crate::kernel::ChannelRuntime;
 use crate::moderator::Moderator;
 use crate::session::SessionError;
@@ -42,9 +42,7 @@ use caelumora_domain::actor::ActorId;
 #[cfg(any(test, feature = "test-support"))]
 use caelumora_domain::actor::Envelope;
 use caelumora_domain::chain::Position;
-use caelumora_domain::channel::{
-    Channel, ChannelId, ChannelState, Delegation, Opening, Participant, ThreadId,
-};
+use caelumora_domain::channel::{Channel, ChannelId, Delegation, Opening, Participant, ThreadId};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::mention::MentionDirectory;
 use caelumora_domain::message::MessageId;
@@ -58,7 +56,6 @@ use caelumora_domain::value::name::Name;
 use caelumora_domain::work::TurnId;
 use caelumora_security::{ActionType, Enforcement, Policies, SecurityContext};
 use caelumora_store::history::HistoryStore;
-use caelumora_store::StateStore;
 use futures::future;
 use std::any::Any;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -68,7 +65,7 @@ use std::time::Duration;
 use thread::Thread;
 #[cfg(any(test, feature = "test-support"))]
 use tokio::sync::broadcast;
-use tokio::sync::{mpsc, oneshot, Mutex};
+use tokio::sync::{mpsc, oneshot};
 use tokio::time;
 use tokio_util::task::TaskTracker;
 use tracing::{info, warn};
@@ -413,8 +410,9 @@ pub struct ChannelLoop {
     /// every one handed in after, are answered with nothing (issue 593).
     requests_tx: mpsc::UnboundedSender<Request>,
     requests_rx: sync::Mutex<Option<mpsc::UnboundedReceiver<Request>>>,
-    state: Mutex<ChannelState>,
-    state_store: Arc<dyn StateStore>,
+    /// The writer of its state (issue 658): its history, its threads and their delegations,
+    /// which it records what happens in it by.
+    state: Arc<ChannelStateController>,
     /// The read side of the histories (issue 379): the channel's own, as it
     /// is stored with its state after every entry.
     history_store: Arc<dyn HistoryStore>,
@@ -437,19 +435,11 @@ impl ChannelLoop {
         let channel = Arc::clone(&channel_controller.load());
         let id = channel.id;
         let session_id = channel.session_id;
-        let state_store = Arc::clone(runtime.state_store());
         let history_store = Arc::clone(runtime.history_store());
-
-        let state = match state_store.get::<ChannelState>(id).await? {
-            Some(state) => state,
-            None => {
-                let mut state = ChannelState::new(id);
-                state_store.put(id, &mut state).await?;
-                state
-            }
-        };
-        let threads = state.threads.clone();
-        let state = Mutex::new(state);
+        let controllers = runtime.controller_manager();
+        let state = controllers.channel_state_controller(&channel_controller).await?;
+        state.take_stored().await?;
+        let threads = state.read(|state| state.threads.clone()).await;
 
         let (requests_tx, requests_rx) = mpsc::unbounded_channel();
         let channel_loop = Arc::new(Self {
@@ -470,7 +460,6 @@ impl ChannelLoop {
             requests_tx,
             requests_rx: sync::Mutex::new(Some(requests_rx)),
             state,
-            state_store,
             history_store,
             #[cfg(any(test, feature = "test-support"))]
             observed: broadcast::channel(128).0,
@@ -775,9 +764,8 @@ impl ChannelLoop {
     /// Whether `turn` is `author`'s last turn given up in `thread` and may be answered anew after
     /// (issues 259, 602).
     async fn given_up_last(&self, author: ActorId, turn: TurnId, thread: ThreadId) -> bool {
-        let state = self.state.lock().await;
-        let given_up = state.history.turn_given_up_last(author, thread);
-        given_up.is_some_and(|(last, reason)| last == turn && reason.may_be_answered_again())
+        let given_up = self.state.read(|state| state.history.turn_given_up_last(author, thread));
+        given_up.await.is_some_and(|(last, reason)| last == turn && reason.may_be_answered_again())
     }
 
     /// The actor `user` acts through in this channel, or `None` if they are
