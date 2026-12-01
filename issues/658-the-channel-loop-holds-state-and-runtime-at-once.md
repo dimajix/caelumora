@@ -103,3 +103,17 @@ state changes leaves the running objects.**
   controller holds the `ChannelController` it was first loaded with, which would announce for an
   earlier run; the controllers of a session's and a channel's documents are kept per instance
   too, as 659 decided, in a step of their own (1c), before step 2.
+- **2026-12-01** — Step 1 committed. Step 1c implemented, not committed yet: the controllers of a
+  session's and a channel's documents are kept per instance, in a `LiveRegistry` each
+  (`ControllerManager::session_controller`, `channel_controller`), as 659 decided, and the
+  controller of a channel's state holds the one of its channel. Whoever asks for one gives the
+  document as they read it, which a controller that lives on - held by a loop of an earlier run -
+  takes over (`LiveDocument::take_over`); they follow no change made elsewhere, as before (590).
+  `let_go_where_not_running` writes through the channel's controller of the instance, not one made
+  to be thrown away. A runtime of a test outside a session (`ChannelRuntime::outside_a_session`)
+  makes controllers of its own: kept per instance, they would make every helper of the agents'
+  tests that builds one asynchronous - some 65 places -, for a channel nobody writes besides;
+  built again (`ChannelRuntime::restarted`), it keeps its controller. After the review: a
+  controller takes over no copy older than its own (`StoreRecord::revision`), which two
+  procedures letting go from one channel that does not run, at once, would otherwise set back;
+  `session_controller` is the crate's; 659 records what was brought forward.

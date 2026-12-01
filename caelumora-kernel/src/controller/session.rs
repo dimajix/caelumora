@@ -1,4 +1,4 @@
-//! `SessionController`: the one writer of a running session's document.
+//! `SessionController`: the one writer of a session's document in this instance.
 
 use super::check_restricting;
 use super::document::LiveDocument;
@@ -46,6 +46,12 @@ impl SessionController {
             ),
             groups: Lifecycle::new(&stores.groups, event_publisher),
         }
+    }
+
+    /// Takes `session` over as it now stands (`LiveDocument::take_over`): as the session starts
+    /// here (issue 658).
+    pub(super) async fn take_over(&self, session: Session) {
+        self.session.take_over(session).await;
     }
 
     pub fn load(&self) -> Guard<Arc<Session>> {

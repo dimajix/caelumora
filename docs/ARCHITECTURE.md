@@ -607,7 +607,7 @@ The design repeats a few decisions; new code follows them.
 *   **Reconciled as it starts.** A running object - a session, a channel - decides what it
     derives from its document as it runs: its actors, and what its history records, which a
     channel's state controller writes. What changes while it
-    does not run is stored in its document alone, by a controller of its own in the kernel's name -
+    does not run is stored in its document alone, by its controller in the kernel's name -
     the groups of its participants follow as it is stored -, and as the object is put into service
     again, it first brings what it derives in line with its document, as though the change had
     happened while it ran (reconciling, issue [590](../issues/590-a-session-lets-nobody-go.md)).

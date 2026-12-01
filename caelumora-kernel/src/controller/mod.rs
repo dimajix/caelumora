@@ -5,9 +5,9 @@
 //! themselves are the domain's; keeping them live, writing them and announcing is the kernel's.
 //!
 //! Every controller holds its document as a `LiveDocument` (issue 358), which keeps it live, holds
-//! a lock while it is changed, stores it - the store noting when it was changed -,
-//! announces it, and notes each change in the log. The controllers the `ControllerManager` keeps
-//! read their document anew on every change made elsewhere (`SharedController`); a session's and a
+//! a lock while it is changed, stores it - the store noting when it was changed -, announces it,
+//! and notes each change in the log. The controllers of agents, users, workspaces and projects read
+//! their document anew on every change made elsewhere (`SharedController`); a session's and a
 //! channel's are the one writer of their document where the session runs, and follow none (issue
 //! 590). What a controller does besides, it does between the steps of a `Writing`. The user's
 //! writes the user's profile; the user record itself belongs to the system and is not changed
@@ -17,9 +17,11 @@
 //! do not belong to a session: one of them takes part in several, perhaps in several instances. Nor
 //! do workspaces: one may be attached to several sessions, and is used directly too (issue 344),
 //! nor projects, which several sessions lie in (issue 467). The `ControllerManager` keeps one
-//! controller per agent, per user, per workspace and per project of its instance, shared by all
-//! that use it (`LiveRegistry`), and takes the changes announced about them into those controllers
-//! (issue 121).
+//! controller per session, per channel, per agent, per user, per workspace and per project of its
+//! instance, shared by all that use it (`LiveRegistry`), and takes the changes announced about
+//! agents, users, workspaces and projects into their controllers (issue 121); a session's and a
+//! channel's take their document over as it is given them, as the session or the channel starts
+//! (issue 658).
 //!
 //! A channel's state and a user's in a channel have controllers of their own (issue 658), which
 //! hold it as a `LiveState` - what a `LiveDocument` is for a document, but for the order: loaded

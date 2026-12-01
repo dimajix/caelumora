@@ -863,7 +863,7 @@ controllers of documents.
     outdated - the document was written elsewhere since the controller took it over - is read
     again as stored and applied once more (issue 492).
 *   **Events.** Controllers publish their changes on the `EventBus` (see [EVENTS.md](EVENTS.md));
-    those the `ControllerManager` keeps take over changes announced elsewhere (see
+    those of agents, users, workspaces and projects take over changes announced elsewhere (see
     [Following changes](#following-changes)), while a session's and a channel's are the one writer
     of their document in the one instance where the session runs.
 *   **One shape.** Every controller of a document holds it as a `LiveDocument` (issue 358), which
@@ -899,16 +899,19 @@ controllers of documents.
     user and channel, in a `LiveRegistry` (below); a channel's is reached by the controller of its
     document, which it announces through - the running channel's, which records by it.
 
-### Session-owned and per-instance controllers
+### Controllers per instance
 
-A `SessionController` and its `ChannelController`s are made with the running session and live as
-long as it does: a session runs once, so there is never a second. An agent or a user takes part in
-any number of sessions, and a workspace may be attached to several and is used directly too, so the
-`ControllerManager` keeps **one controller per agent, per user, per workspace and per project, one
-per channel's state and per user's state in a channel, and one `LivePersonality` per personality,
-in the instance**, each kind in a `LiveRegistry`: loaded once
-when the first one needs it, however many ask at the same time, shared by all that use it, and held
-only as long as one of them holds it. An agent thus has one writer per instance. A personality's
+The `ControllerManager` keeps **one controller per session, per channel, per agent, per user, per
+workspace and per project, one per channel's state and per user's state in a channel, and one
+`LivePersonality` per personality, in the instance**, each kind in a `LiveRegistry`: made or loaded
+once when the first one needs it, however many ask at the same time, shared by all that use it, and
+held only as long as one of them holds it. A session runs once, and its loop and its channels' hold
+their controllers while it runs; an agent or a user takes part in any number of sessions, and a
+workspace may be attached to several and is used directly too. Each thus has one writer per
+instance. A session's and a channel's controller is given the document by whoever asks for it,
+read with their own permissions - as the session or the channel starts, or is changed while it
+does not run -, and takes it over: one that lives on, held by a loop of an earlier run that a
+frontend still holds, so begins from the document as it is now (issue 658). A personality's
 `LivePersonality` is held beside its agent's controller, not by it - an agent's personality is fixed
 with the agent, and another one could make it another kind of agent, which only a new actor can be.
 The manager also answers what an actor is called - an entity's current name, or the fixed name of an

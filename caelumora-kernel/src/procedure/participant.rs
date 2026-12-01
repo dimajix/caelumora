@@ -1030,11 +1030,12 @@ pub(crate) async fn let_go_from_thread(
 }
 
 /// `channel`, which does not run, with `participants` let go by `by` (issue 590): stored in the
-/// kernel's name - letting them go from the session was permitted - by a controller of its own,
-/// which keeps each as a former participant, lets the group of its participants follow and
-/// announces it, as for a running channel (`ChannelController::remove_participant`): one left out
-/// as the session opened (`let_go_from_session`), or one restored - before it is built, for the
-/// document of a deleted channel cannot be changed (`procedure::channel::Restore`).
+/// kernel's name - letting them go from the session was permitted - by its controller in the
+/// instance (`ControllerManager::channel_controller`), which keeps each as a former participant,
+/// lets the group of its participants follow and announces it, as for a running channel
+/// (`ChannelController::remove_participant`): one left out as the session opened
+/// (`let_go_from_session`), or one restored - before it is built, for the document of a deleted
+/// channel cannot be changed (`procedure::channel::Restore`).
 ///
 /// # Errors
 /// Whatever storing the channel reports.
@@ -1047,7 +1048,7 @@ pub(crate) async fn let_go_where_not_running(
     if participants.is_empty() {
         return Ok(channel);
     }
-    let controller = kernel.controller_manager().new_channel_controller(channel);
+    let controller = kernel.controller_manager().channel_controller(channel).await;
     for participant in participants {
         controller.remove_participant(&SecurityContext::system(), *participant, by).await?;
     }

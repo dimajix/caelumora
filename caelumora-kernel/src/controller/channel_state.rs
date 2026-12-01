@@ -231,7 +231,7 @@ mod tests {
         kernel.entity_stores().channels.create(&system, &mut channel).await.unwrap();
         let id = channel.id;
         let controllers = kernel.controller_manager();
-        let document = controllers.new_channel_controller(channel);
+        let document = controllers.channel_controller(channel).await;
         let state = controllers.channel_state_controller(&document).await.unwrap();
         let again = controllers.channel_state_controller(&document).await.unwrap();
         assert!(Arc::ptr_eq(&state, &again), "one while it lives");

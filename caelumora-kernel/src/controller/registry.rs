@@ -1,5 +1,5 @@
 //! `LiveRegistry`: the objects of one kind this instance holds live and shares among all that use
-//! them, by id (issues 121, 406, 467).
+//! them, by id (issues 121, 406, 467, 658).
 //!
 //! An object is held weakly: whoever uses it - an actor, a running session, a view - keeps it
 //! alive, and one nobody uses any more is loaded again the next time it is asked for. However many
@@ -12,8 +12,8 @@ use std::sync::{Arc, Weak};
 use tokio::sync::Mutex;
 
 /// The objects of one kind this instance holds live and shares among all that use them, by id: a
-/// controller of an agent, a user, a workspace or a project, of a channel's state or a user's in a
-/// channel, or a personality as it lives.
+/// controller of a session, a channel, an agent, a user, a workspace or a project, of a channel's
+/// state or a user's in a channel, or a personality as it lives.
 #[derive(Debug)]
 pub(super) struct LiveRegistry<K, L> {
     objects: Mutex<HashMap<K, Weak<L>>>,

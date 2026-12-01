@@ -198,8 +198,8 @@ pub async fn channel_of_alice_and(
     kernel.state_store().put(channel.id, &mut founded(&channel)).await.unwrap();
     let commands = Arc::new(builtin_commands(&kernel));
     let session =
-        kernel.controller_manager().new_session_controller(bare_session(channel.session_id));
-    let channel = kernel.controller_manager().new_channel_controller(channel);
+        kernel.controller_manager().session_controller(bare_session(channel.session_id)).await;
+    let channel = kernel.controller_manager().channel_controller(channel).await;
     ChannelLoop::new(ChannelRuntime::new(kernel, commands, session, channel, Weak::new()))
         .await
         .unwrap()

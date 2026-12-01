@@ -122,3 +122,8 @@ With the maintainer on 2026-11-30, as issue
   the workspace taken over from 636, after 658 (*Decided*).
 - **2026-11-30** — Attaching the session's workspace decided to be a procedure, as the definition
   of 636 makes it one (*Decided*).
+- **2026-12-01** — Brought forward in 658 (step 1c): the controllers of a session's and a channel's
+  documents are kept per instance by the `ControllerManager` (`session_controller`,
+  `channel_controller`), each taking over the document it is given, if not older than its own;
+  `let_go_where_not_running` writes through the channel's controller of the instance, no longer
+  one made to be thrown away. Procedures still start the session; that is this issue's.

@@ -110,6 +110,19 @@ impl<T: Updatable + SecuredMut> LiveDocument<T> {
         Ok(())
     }
 
+    /// Takes `document` over, as whoever starts what holds the document read it (issue 658) -
+    /// under the lock, after a change under way, and only if it is not older than the document as
+    /// it stands (`StoreRecord::revision`), so that a copy read before a change of this instance
+    /// does not set it back. One of the same revision is taken over: a document never stored has
+    /// the first.
+    pub(super) async fn take_over(&self, document: T) {
+        let _lock = self.write_lock.lock().await;
+        let held = self.current.load().record().revision().number();
+        if document.record().revision().number() >= held {
+            self.current.store(Arc::new(document));
+        }
+    }
+
     /// Takes the document over as it is stored now, as `reload` does, under
     /// the lock: for a change made elsewhere, announced or lost (issue 502),
     /// which a change of this instance under way must not be set back by.

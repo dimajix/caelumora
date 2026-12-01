@@ -1,6 +1,6 @@
-//! `ControllerManager`: where the kernel gets its controllers - made for the documents of a running
-//! session, or shared in this instance for agents, personalities, users, workspaces and projects
-//! (issues 121, 406, 467) -, and whether an agent exists, which its controller cannot tell.
+//! `ControllerManager`: where the kernel gets its controllers, one per document or state in this
+//! instance (issues 121, 406, 467, 658), and whether an agent exists, which its controller cannot
+//! tell.
 
 use super::follower::{self, Follows};
 use super::registry::LiveRegistry;
@@ -23,16 +23,18 @@ use caelumora_domain::workspace::WorkspaceId;
 use caelumora_security::{Policies, SecurityContext};
 use caelumora_store::history::HistoryStore;
 use caelumora_store::{EntityStores, StateStore};
+use std::convert::Infallible;
 use std::sync::{Arc, OnceLock};
 
-/// Where the kernel gets its controllers, in two ways that differ on purpose - and, beside them,
-/// whether an agent exists (`agent_exists`), which the shared controllers cannot tell:
+/// Where the kernel gets its controllers, one per document or state in the instance, in two ways
+/// that differ on purpose - and, beside them, whether an agent exists (`agent_exists`), which the
+/// shared controllers cannot tell:
 ///
-/// - `new_…_controller(document)` makes a new controller for a document
-///   that belongs to a running session - its `Session` and `Channel`s. The
-///   caller has loaded the document, with its own permissions, and the
-///   session that runs it owns the controller; that there is only one per
-///   document follows from a session running only once (`SessionManager`).
+/// - `session_controller(document)` and `channel_controller(document)` give the controller of a
+///   session's or a channel's document - the one that lives, held by a loop of an earlier run, or
+///   one made - with the document taken over as the caller read it, with its own permissions: as
+///   the session or the channel starts, or is changed while it does not run here (issue 658). They
+///   follow no change made elsewhere: where the session runs, they are its one writer (issue 590).
 /// - `…_controller(id)` gives the controller of an agent, a personality, a user, a workspace or a
 ///   project that this instance shares among all that use it (issues 121, 344, 406, 467): the one
 ///   that lives, or loaded from the store if none does. Hence an id rather than a document -
@@ -59,6 +61,11 @@ pub struct ControllerManager {
     users: Arc<LiveRegistry<UserId, UserController>>,
     workspaces: Arc<LiveRegistry<WorkspaceId, WorkspaceController>>,
     projects: Arc<LiveRegistry<ProjectId, ProjectController>>,
+    /// The writers of the sessions' and the channels' documents (issue 658), each held by whoever
+    /// runs or changes it, and made anew once nobody does. They follow no change announced: where
+    /// the session runs, they are its one writer, and they take the document over as it starts.
+    sessions: LiveRegistry<SessionId, SessionController>,
+    channels: LiveRegistry<ChannelId, ChannelController>,
     /// The writers of the channels' states (issue 658), each held by whoever writes or runs its
     /// channel, and loaded anew once nobody does. Changed by nobody else in this instance, they
     /// follow no change announced.
@@ -91,31 +98,45 @@ impl ControllerManager {
             users: Default::default(),
             workspaces: Default::default(),
             projects: Default::default(),
+            sessions: Default::default(),
+            channels: Default::default(),
             channel_states: Default::default(),
             user_channel_states: Default::default(),
             follower: OnceLock::new(),
         }
     }
 
-    pub fn new_session_controller(&self, session: Session) -> Arc<SessionController> {
-        Arc::new(SessionController::new(
-            session,
-            Arc::<EventBus>::clone(&self.event_bus),
-            &self.stores,
-        ))
+    /// The controller of `session` in this instance (issues 658, 659): the one that lives - held
+    /// by a loop of an earlier run, say - with `session` taken over as it now stands
+    /// (`LiveDocument::take_over`), or one made of it; for a session as it starts here. Not
+    /// `LiveRegistry::read_anew`, whose renewing is synchronous: taking a document over waits for
+    /// a change under way, which the registry is not held for.
+    pub(crate) async fn session_controller(&self, session: Session) -> Arc<SessionController> {
+        let made = || async {
+            let event_bus = Arc::<EventBus>::clone(&self.event_bus);
+            Ok::<_, Infallible>(SessionController::new(session.clone(), event_bus, &self.stores))
+        };
+        let Ok(controller) = self.sessions.get_or_load(session.id, made).await;
+        controller.take_over(session).await;
+        controller
     }
 
-    pub(crate) fn new_channel_controller(&self, channel: Channel) -> Arc<ChannelController> {
-        Arc::new(ChannelController::new(
-            channel,
-            Arc::<EventBus>::clone(&self.event_bus),
-            &self.stores,
-        ))
+    /// The controller of `channel` in this instance, as `session_controller` gives a session's: as
+    /// the channel starts here, or is changed while it does not run.
+    pub(crate) async fn channel_controller(&self, channel: Channel) -> Arc<ChannelController> {
+        let made = || async {
+            let event_bus = Arc::<EventBus>::clone(&self.event_bus);
+            Ok::<_, Infallible>(ChannelController::new(channel.clone(), event_bus, &self.stores))
+        };
+        let Ok(controller) = self.channels.get_or_load(channel.id, made).await;
+        controller.take_over(channel).await;
+        controller
     }
 
     /// The controller of the state of the channel whose document `channel` holds, in this
     /// instance (issue 658): the one that lives - held by the running channel -, or loaded from the
-    /// store if none does, once however many ask at the same time.
+    /// store if none does, once however many ask at the same time. The channel's controller is the
+    /// one of the instance (`channel_controller`), which it announces through.
     ///
     /// # Errors
     /// Whatever the store reports.
@@ -354,12 +375,14 @@ mod tests {
     use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::agent::{Agent, AgentUpdateEvent, Personality, PersonalityId};
     use caelumora_domain::approval::ApproverId;
+    use caelumora_domain::channel::testing::make_channel;
     use caelumora_domain::event::GlobalEvent;
     use caelumora_domain::project::{Project, ProjectUpdateEvent};
     use caelumora_domain::removal::Removal;
     use caelumora_domain::role::RoleId;
     use caelumora_domain::scope::Scope;
     use caelumora_domain::security::{AclEntry, Grant, Subject};
+    use caelumora_domain::session::testing::bare_session;
     use caelumora_domain::store::StoreError;
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::{User, UserProfile, UserUpdateEvent};
@@ -554,6 +577,40 @@ mod tests {
             matches!(gone, Err(StoreError::NotFound { .. })),
             "an agent that does not exist has none, got {gone:?}"
         );
+    }
+
+    /// Issue 658: a session and a channel have one controller in the instance while it is used,
+    /// which takes over the document whoever asks for it gives - as one that lives on from an
+    /// earlier run begins from the document as it is now -, but not a copy older than its own; and
+    /// a new one once nobody uses it.
+    #[tokio::test]
+    async fn a_session_and_a_channel_have_one_controller_in_the_instance_while_it_is_used() {
+        let (store, _, manager) = manager();
+        let session = bare_session(SessionId::new());
+        assert!(
+            Arc::ptr_eq(
+                &manager.session_controller(session.clone()).await,
+                &manager.session_controller(session).await
+            ),
+            "one session controller"
+        );
+        let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
+        let system = SecurityContext::system();
+        let mut channel = make_channel(SessionId::new(), "main");
+        stores.channels.create(&system, &mut channel).await.unwrap();
+        let earlier = manager.channel_controller(channel.clone()).await;
+        let mut renamed = Channel { name: Name::new("renamed").unwrap(), ..channel.clone() };
+        stores.channels.update(&system, &mut renamed).await.unwrap();
+
+        let now = manager.channel_controller(renamed).await;
+        assert!(Arc::ptr_eq(&earlier, &now), "one channel controller");
+        assert_eq!(now.name().to_string(), "renamed", "with the document given");
+        drop(manager.channel_controller(channel.clone()).await);
+        assert_eq!(now.name().to_string(), "renamed", "an older copy sets nothing back");
+
+        // Nobody uses it any more: the next one is made of what is given.
+        drop((earlier, now));
+        assert_eq!(manager.channel_controller(channel).await.name().to_string(), "main");
     }
 
     /// Issue 406: the actors of a personality's agents answer from one copy
