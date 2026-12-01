@@ -38,7 +38,7 @@ use caelumora_domain::channel::testing::{founded, make_channel};
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::channel::{
     Channel, Circle, Delegation, HistoryAccess, InternalActor, Opening, Participant, ThreadId,
-    ThreadOrigin,
+    ThreadOrigin, ThreadState,
 };
 use caelumora_domain::component::ComponentFailPolicy;
 use caelumora_domain::confidentiality::Classification;
@@ -293,8 +293,12 @@ impl ChannelLoop {
         let origin = ThreadOrigin { thread: ThreadId::line(self.id), message: MessageId::new() };
         let opening =
             Opening { origin, by: ActorId::System, circle: Circle::Closed, owned: Vec::new() };
-        self.state.open(thread, opening.clone()).await.expect("the thread is stored");
-        self.state.delegate(thread, delegation).await.expect("the delegation is taken");
+        let held = ThreadState {
+            opening: Some(opening.clone()),
+            closed: false,
+            delegation: Some(delegation),
+        };
+        self.state.keep_thread(thread, held).await;
         let moderator = self.moderator().await.expect("a moderator");
         let opened = Arc::new(Thread::new(moderator, Some(opening)));
         self.threads.rcu(|threads| {

@@ -1048,8 +1048,9 @@ same after a renaming.
     starts under the same id. Until then the channel takes what the actor still sends; after it,
     nothing of the actor enters the channel. That is how a frontend ends what an actor aborted
     without a word left under way.
-*   **Told to everybody**: every moderator forwards it to the users and the agents, also to whoever
-    it is told in the name of - nothing of theirs is echoed back to them; it is no word of theirs.
+*   **Told to everybody**: the channel delivers it to the users and the agents by the rule, without
+    a moderator (see [Moderators](#moderators)), also to whoever it is told in the name of - nothing
+    of theirs is echoed back to them; it is no word of theirs.
     An agent takes note of it without responding (see [AGENT-TURN.md](AGENT-TURN.md)).
 
 A participant removed without an actor - a resting agent, one left out as the channel started -
@@ -1540,6 +1541,15 @@ every envelope from it: the event as it entered, a request to respond in the eve
 notice in the system's name. So a moderator cannot change what anyone is told, nor speak in
 anybody's name.
 
+A moderator routes what an actor sends into the channel and the channel admitted, and nothing else
+(issue 658). What the channel says itself is delivered without a moderator: its announcements of a
+change of who takes part or of a thread (`ActorEvent::is_announcement`), which the channel's state
+records with the change they announce (`ChannelStateController`), and its rejections, to the
+sender alone, go where the rule sends them; what a routing gave rise to, the requests to respond
+and the notices, goes to whom it named, recorded so, and no moderator is asked of it again. So what
+is delivered without a moderator is delivered as a reader of the history is given it, and what a
+moderator decided is recorded as what it gave rise to.
+
 The built-in moderator, `policy_moderator` (the default), lets every event go where the rule sends
 it, and decides:
 
@@ -1659,14 +1669,15 @@ A user's message starts a new chain. What an external agent says unasked when a 
 continues the context of its answer to the request that began the task, so it is as many hops away
 as that answer was.
 
-Routing is bounded by the moderator alone; the channel asks it about every event (issue 422). Only
-an ask makes anyone respond to what was delivered - a turn speaks on in the context of the request
-it answers, an approval or a question is answered once -, so a moderator that bounds its asks
-bounds every chain. Beneath the hops, the `policy_moderator` asks nobody to respond to an event as
-deep in its span as `max_span_depth` (`EventContext::span_depth`, default 100): a net against
-routing that goes on without end, not a rule for users. What was said is delivered all the same,
-and nothing is told but whom it mentioned by name and its thread did not draw in. A moderator of a
-plugin bounds its asks itself.
+Routing is bounded by the moderator alone; the channel asks it about every event an actor sends and
+the channel admits (issue 422), and what the channel says itself asks nobody. Only an ask makes
+anyone respond to what was delivered - a turn speaks on in the context of the request it answers, an
+approval or a question is answered once -, so a moderator that bounds its asks bounds every chain.
+Beneath the hops, the `policy_moderator` asks nobody to respond to an event as deep in its span as
+`max_span_depth` (`EventContext::span_depth`, default 100): a net against routing that goes on
+without end, not a rule for users. What was said is delivered all the same, and nothing is told but
+whom it mentioned by name and its thread did not draw in. A moderator of a plugin bounds its asks
+itself.
 
 The REST API returns each channel's `moderator` and `responder_policy`, and the web UI explains the
 policy to the user (see [WEB-UI.md](WEB-UI.md)).

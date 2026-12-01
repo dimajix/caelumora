@@ -8,9 +8,9 @@ use super::ResolvedParticipant;
 use super::{ChannelActor, ChannelError, ChannelLoop, ChannelLoopChange};
 use crate::actor::delegate::DelegateActor;
 use anyhow::{anyhow, Result};
-use caelumora_domain::actor::{ActorEvent, ActorId};
+use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::{
-    Brief, BriefStage, Channel, ChannelState, Circle, Delegated, Delegation, ThreadId, Word,
+    Brief, BriefStage, Channel, ChannelState, Circle, Delegation, ThreadId, Word,
 };
 use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::store::Stored;
@@ -145,9 +145,9 @@ impl ChannelLoop {
     }
 
     /// Has the channel's state record `delegation`'s briefs behind those of the delegation of
-    /// `thread`, or as its delegation if it has none (`ChannelStateController::delegate`), where
-    /// the thread is open; a delegation begun so (`Delegated::Begun`) is announced in the line in
-    /// the name of `by`'s caller, the giver (`ThreadDelegated`, issue 621). Then has its delegate
+    /// `thread`, or as its delegation if it has none, where the thread is open - a delegation begun
+    /// so announced with it in the line in the name of `by`'s caller, the giver (`ThreadDelegated`,
+    /// issue 621; `ChannelStateController::delegate`), and delivered. Then has its delegate
     /// follow - starting it if it does not run, built from what was just stored -, so that the
     /// brief it gives comes after the announcement. For `run` alone, which carries out what
     /// `delegate` asked, one change after the other. Whether it was taken: a thread no longer open,
@@ -161,18 +161,19 @@ impl ChannelLoop {
         running: &HashMap<ActorId, RunningActor>,
     ) -> bool {
         let taken = match self.is_open(thread) {
-            true => self.state.delegate(thread, delegation).await,
+            true => {
+                let recipient_name = self.name_of(delegation.recipient).await;
+                let announcing = self.answering(&by, ThreadId::line(self.id)).await;
+                self.state.delegate(thread, delegation, &announcing, recipient_name).await
+            }
             false => None,
         };
-        let Some((held, delegated)) = taken else {
+        let Some((held, begun)) = taken else {
             warn!("A brief into thread {} of channel {} is dropped", thread, self.id);
             return false;
         };
-        if delegated == Delegated::Begun {
-            let recipient = held.recipient;
-            let recipient_name = self.name_of(recipient).await;
-            let delegated = ActorEvent::ThreadDelegated { thread, recipient, recipient_name };
-            self.announce(delegated, by, ThreadId::line(self.id), running).await;
+        if let Some(begun) = begun {
+            self.deliver_announcement(begun, running).await;
         }
         match self.delegate_of(thread) {
             Some(delegate) => delegate.sync(held),

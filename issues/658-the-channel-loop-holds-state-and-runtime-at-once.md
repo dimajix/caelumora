@@ -117,3 +117,22 @@ state changes leaves the running objects.**
   controller takes over no copy older than its own (`StoreRecord::revision`), which two
   procedures letting go from one channel that does not run, at once, would otherwise set back;
   `session_controller` is the crate's; 659 records what was brought forward.
+- **2026-12-01** — Step 1c committed. Step 2 implemented, not committed yet: a thread opened,
+  closed or delegated into is recorded by the `ChannelStateController` with its announcement, in
+  one write (`open`, `close`, `delegate`, each taking the `Answering` the channel speaks by and
+  answering the announcement with its position); a join or a leave in a thread needed nothing,
+  its attendance folded of its entry. Decided with the maintainer: a moderator routes what an
+  actor sends into the channel and the channel admitted, nothing else; what the channel says
+  itself - its announcements, its rejections, what a routing gave rise to - goes where the rule
+  sends it, as a reader of the history is given it (`ChannelLoop::deliver_announcement`, in
+  CHANNELS.md). The production moderator answered every announcement by the rule already. A type
+  only admission makes was weighed and left: admission shares its module with every other path,
+  so it would prove nothing; a test holds the rule, and step 5, which gives admission a place of
+  its own, looks at it again. After the review: the state is stored with the change also where its
+  announcement records nothing (`enter_announcement`, named so beside announcing on the event
+  bus); the `Moderator` says what it is given; CHANNELS.md no longer says a moderator forwards a
+  join or is asked of every event, and tells the requests to respond and the notices - to whom the
+  routing named - from what goes by the rule; the test holds a thread closed and a leave too. The
+  names a brief is announced with are looked up for every brief, not only the first: no lookup
+  waits under the state's lock.
+

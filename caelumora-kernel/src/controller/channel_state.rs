@@ -3,13 +3,14 @@
 
 use super::state::{LiveState, StateWriting};
 use super::ChannelController;
-use caelumora_domain::actor::{ActorId, EventContext};
+use caelumora_api::actor::Answering;
+use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, EventContext};
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::{
     ChannelState, Delegated, Delegation, Opening, Said, ThreadId, ThreadState,
 };
 use caelumora_domain::confidentiality::Classification;
-use caelumora_domain::history::{HistoryEntry, Recorded};
+use caelumora_domain::history::{Audience, HistoryEntry, Recorded};
 use caelumora_domain::store::StoreResult;
 use caelumora_store::StateStore;
 use std::sync::Arc;
@@ -18,10 +19,13 @@ use tracing::warn;
 /// The one writer of a channel's state in this instance (issue 658): its history, its threads and
 /// their delegations, held live per process (`ControllerManager::channel_state_controller`) and
 /// reached by the controller of the channel's document. Every change is stored as it is made, under
-/// the lock of its `LiveState`, and what the bus is told of it - a message said, a delegation let
-/// go - is announced through the channel's document (`ChannelController`) once it is stored. What
-/// runs in the channel follows what the controller answers: the running channel hands it what it
-/// records, and has the delegates follow their delegations as they moved on.
+/// the lock of its `LiveState`, and what the event bus is told of it - a message said, a delegation
+/// let go - is announced there through the channel's document (`ChannelController`) once it is
+/// stored. What runs in the channel follows what the controller answers: the running channel hands
+/// it what it records, and has the delegates follow their delegations as they moved on; of a thread
+/// opened, closed or delegated into, the controller makes the channel's own word in the history
+/// itself, with the change (`enter_announcement`), and answers it, with its position, for the
+/// channel to deliver.
 #[derive(Debug)]
 pub(crate) struct ChannelStateController {
     state: LiveState<ChannelState>,
@@ -134,53 +138,65 @@ impl ChannelStateController {
         state.delegation(thread).map(|held| (thread, held.clone()))
     }
 
-    /// Records the thread `thread` opened as `opening` says among the channel's threads (issue
-    /// 557), and stores it.
-    ///
-    /// # Errors
-    /// Whatever the store reports; the thread stays recorded, and is stored with the next change.
-    pub(crate) async fn open(&self, thread: ThreadId, opening: Opening) -> StoreResult<()> {
+    /// Opens `thread` as `opening` says (issue 557): recorded among the channel's threads, and
+    /// announced as `announcing` speaks - in its caller's name, in the thread it names, the line
+    /// for the channel - at the end of the history (`ThreadOpened`), stored together
+    /// (`enter_announcement`). The announcement, carrying its
+    /// position, for the running channel to deliver.
+    pub(crate) async fn open(
+        &self,
+        thread: ThreadId,
+        opening: Opening,
+        announcing: &Answering,
+    ) -> Option<Envelope> {
+        let origin = opening.origin;
         let mut state = self.state.write().await;
         let held = ThreadState { opening: Some(opening), closed: false, delegation: None };
         state.threads.insert(thread, held);
-        Self::store(&mut state).await
+        let opened = announcing.envelope(ActorEvent::ThreadOpened { thread, origin });
+        Self::enter_announcement(&mut state, opened).await
     }
 
-    /// Records `thread` closed (issue 557) - its delegation dropped with what was open of it -, and
-    /// stores it; a thread the channel never had stays so.
-    ///
-    /// # Errors
-    /// Whatever the store reports; the thread stays recorded closed, and is stored with the next
-    /// change.
-    pub(crate) async fn close(&self, thread: ThreadId) -> StoreResult<()> {
+    /// Closes `thread` (issue 557) - its delegation dropped with what was open of it -, announced
+    /// as `announcing` speaks (`ThreadClosed`), stored together, as `open` opens one; `None` for a
+    /// thread the channel does not have.
+    pub(crate) async fn close(&self, thread: ThreadId, announcing: &Answering) -> Option<Envelope> {
         let mut state = self.state.write().await;
-        let Some(held) = state.threads.get_mut(&thread) else { return Ok(()) };
+        let held = state.threads.get_mut(&thread)?;
         held.closed = true;
         held.delegation = None;
-        Self::store(&mut state).await
+        let closed = announcing.envelope(ActorEvent::ThreadClosed { thread });
+        Self::enter_announcement(&mut state, closed).await
     }
 
     /// Records `delegation`'s briefs behind those of the delegation of `thread`, or as its
-    /// delegation if it has none (`ThreadState::delegate`), and stores them - a store that fails is
-    /// logged. The delegation as it now stands, and how the briefs were taken; `None` where they
-    /// were not: a thread the channel does not have, delegated otherwise, or whose delegation was
-    /// let go (issue 598).
+    /// delegation if it has none (`ThreadState::delegate`); a delegation begun so is announced as
+    /// `announcing` speaks - whom it is delegated to, `recipient_name` (`ThreadDelegated`, issue
+    /// 621) -, stored together, as `open` opens a thread, and else the briefs are stored alone - a
+    /// store that fails is logged. The delegation as it now stands, with its announcement if one
+    /// was made; `None` where the briefs were not taken: a thread the channel does not have,
+    /// delegated otherwise, or whose delegation was let go (issue 598).
     pub(crate) async fn delegate(
         &self,
         thread: ThreadId,
         delegation: Delegation,
-    ) -> Option<(Delegation, Delegated)> {
+        announcing: &Answering,
+        recipient_name: String,
+    ) -> Option<(Delegation, Option<Envelope>)> {
         let mut state = self.state.write().await;
         let held = state.threads.get_mut(&thread)?;
         let delegated = held.delegate(delegation);
-        if delegated == Delegated::Refused {
-            return None;
+        let taken = held.delegation.clone().filter(|_| delegated != Delegated::Refused)?;
+        if delegated == Delegated::Begun {
+            let recipient = taken.recipient;
+            let event = ActorEvent::ThreadDelegated { thread, recipient, recipient_name };
+            let begun = Self::enter_announcement(&mut state, announcing.envelope(event)).await;
+            return Some((taken, begun));
         }
-        let taken = held.delegation.clone()?;
         if let Err(e) = Self::store(&mut state).await {
             warn!("Cannot store the delegation into thread {}: {}", thread, e);
         }
-        Some((taken, delegated))
+        Some((taken, None))
     }
 
     /// Fits every message of the history into `classification` (`History::fit_into`, issue 133),
@@ -196,6 +212,26 @@ impl ChannelStateController {
         Self::store(&mut state).await
     }
 
+    /// Enters `announcement` - the channel's own word of a change of a thread, which goes to whom
+    /// its recipients name (`Audience::Everybody`) - at the end of the history `state` holds, and
+    /// stores the state with the change made before it: the announcement, carrying its position;
+    /// `None` if the history took nothing of it, the change stored all the same. Such an entry
+    /// follows no delegation and says nothing (`record`). A store that fails is logged: the entry
+    /// and the change stay, and are stored with the next.
+    async fn enter_announcement(
+        state: &mut StateWriting<'_, ChannelState>,
+        mut announcement: Envelope,
+    ) -> Option<Envelope> {
+        let sender = announcement.context.sender_id;
+        let recorded = Recorded::of(&announcement, sender, Audience::Everybody);
+        let entered = recorded.is_some_and(|recorded| state.history.enter(recorded));
+        announcement.context.position = state.history.end().previous().filter(|_| entered);
+        if let Err(e) = Self::store(state).await {
+            warn!("Cannot store the state of channel {}: {}", state.channel_id, e);
+        }
+        entered.then_some(announcement)
+    }
+
     /// Stores `state`, the channel's, and then lets go of what its history holds before its window
     /// (`ChannelState::keep_window`, issue 379): the store has it.
     ///
@@ -208,9 +244,26 @@ impl ChannelStateController {
     }
 }
 
+/// What the tests do with a channel's state past what it records: keep a thread as the channel
+/// builds it as it starts, opened by nobody and announced nowhere (`ChannelLoop::forge_delegate`).
+#[cfg(any(test, feature = "test-support"))]
+impl ChannelStateController {
+    /// Keeps `held` as the thread `thread`, stored, nothing recorded of it.
+    ///
+    /// # Panics
+    /// If it cannot be stored.
+    #[expect(clippy::expect_used, reason = "test code: a thread a test keeps is stored")]
+    pub(crate) async fn keep_thread(&self, thread: ThreadId, held: ThreadState) {
+        let mut state = self.state.write().await;
+        state.threads.insert(thread, held);
+        Self::store(&mut state).await.expect("the thread is stored");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::actor::ChannelAnswering;
     use crate::session::testing::test_kernel;
     use caelumora_domain::channel::testing::make_channel;
     use caelumora_domain::channel::{Circle, ThreadOrigin, Word};
@@ -220,16 +273,17 @@ mod tests {
     use std::collections::VecDeque;
 
     /// Issue 658: the state of a channel has one writer in the instance - whoever asks for it while
-    /// one lives is given that one -, and a thread opened or closed is stored as it is recorded,
-    /// its delegation dropped with its closing. The channel's document is stored alone, without a
-    /// session: the test is about what its state's controller holds and stores.
+    /// one lives is given that one -, and a thread opened, delegated into or closed is stored with
+    /// its announcement, which carries where it was recorded; its delegation is dropped with its
+    /// closing. The channel's document is stored alone, without a session: the test is about what
+    /// its state's controller holds and stores.
     #[tokio::test]
-    async fn a_channels_state_has_one_writer_which_stores_a_thread_as_it_records_it() {
+    async fn a_channels_state_has_one_writer_which_stores_a_thread_with_its_announcement() {
         let kernel = test_kernel();
         let mut channel = make_channel(SessionId::new(), "main");
         let system = SecurityContext::system();
         kernel.entity_stores().channels.create(&system, &mut channel).await.unwrap();
-        let id = channel.id;
+        let (session, id) = (channel.session_id, channel.id);
         let controllers = kernel.controller_manager();
         let document = controllers.channel_controller(channel).await;
         let state = controllers.channel_state_controller(&document).await.unwrap();
@@ -239,20 +293,29 @@ mod tests {
             let states = kernel.state_store();
             states.get::<ChannelState>(id).await.unwrap().expect("stored as it was loaded")
         };
+        let announcing =
+            Answering::in_channel(session, id, "system", &system).in_thread(ThreadId::line(id));
+        let recorded_last = |announced: Option<Envelope>| async {
+            let at = announced.and_then(|announced| announced.context.position).expect("recorded");
+            assert_eq!(stored().await.history.end(), at.next(), "stored with it");
+        };
 
         let thread = ThreadId::new();
         let origin = ThreadOrigin { thread: ThreadId::line(id), message: MessageId::new() };
         let opening =
             Opening { origin, by: ActorId::System, circle: Circle::Closed, owned: Vec::new() };
-        state.open(thread, opening).await.expect("opened");
+        recorded_last(state.open(thread, opening, &announcing).await).await;
         let opened = stored().await.threads.get(&thread).cloned().expect("stored at once");
         assert!(!opened.closed);
         let (giver, recipient) = (ActorId::System, ActorId::System);
         let briefs = VecDeque::new();
         let word = Word::NotDue;
         let delegation = Delegation { giver, recipient, initiator: giver, briefs, word };
-        state.delegate(thread, delegation).await.expect("taken");
-        state.close(thread).await.expect("closed");
+        let name = "system".to_string();
+        let taken = state.delegate(thread, delegation, &announcing, name).await;
+        let (_, begun) = taken.expect("taken");
+        recorded_last(begun).await;
+        recorded_last(state.close(thread, &announcing).await).await;
         let closed = stored().await.threads.get(&thread).cloned().expect("still kept");
         assert!(closed.closed && closed.delegation.is_none(), "closed, its delegation dropped");
     }

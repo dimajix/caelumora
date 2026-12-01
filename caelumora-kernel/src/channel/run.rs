@@ -297,12 +297,10 @@ impl ChannelLoop {
             // A thread opened or closed (issue 557) is of the whole channel: recorded among its
             // threads by its state, and announced in its line.
             ChannelLoopChange::Open(thread, opening, by) => {
-                let origin = opening.origin;
-                if let Err(e) = self.state.open(thread, opening).await {
-                    warn!("Cannot store thread {} opened in channel {}: {}", thread, self.id, e);
+                let announcing = self.answering(&by, ThreadId::line(self.id)).await;
+                if let Some(opened) = self.state.open(thread, opening, &announcing).await {
+                    self.deliver_announcement(opened, running).await;
                 }
-                let opened = ActorEvent::ThreadOpened { thread, origin };
-                self.announce(opened, by, ThreadId::line(self.id), running).await;
                 let _ = carried_out.send(());
             }
             // Its delegate goes as it is closed (issue 557): it has nothing more to give, and what
@@ -477,16 +475,16 @@ impl ChannelLoop {
         by: SecurityContext,
         running: &HashMap<ActorId, RunningActor>,
     ) {
-        if let Err(e) = self.state.close(thread).await {
-            warn!("Cannot store thread {} closed in channel {}: {}", thread, self.id, e);
-        }
+        let announcing = self.answering(&by, ThreadId::line(self.id)).await;
+        let closed = self.state.close(thread, &announcing).await;
         self.threads.rcu(|threads| {
             let mut threads = HashMap::clone(threads);
             threads.remove(&thread);
             threads
         });
-        let closed = ActorEvent::ThreadClosed { thread };
-        self.announce(closed, by, ThreadId::line(self.id), running).await;
+        if let Some(closed) = closed {
+            self.deliver_announcement(closed, running).await;
+        }
     }
 
     /// Announces that `participant` left as `leaving` says - called its name, in the name of its
@@ -529,22 +527,48 @@ impl ChannelLoop {
 
     /// Announces `event` in the channel in the name of `by`'s caller, in the thread `thread`: a
     /// change of who takes part (issue 408) in a thread the participant takes part in (issues 557,
-    /// 602) - which makes its attendance there -, a thread opened, closed or delegated (issue 621)
-    /// in the line. The channel's own word, which enters it without `admission` - that lets no
-    /// actor say it -, is recorded in its history and told to whom it goes.
-    pub(super) async fn announce(
+    /// 602) - which makes its attendance there -, or what a newcomer was given (issue 417). The
+    /// channel's own word, which enters it without `admission` - that lets no actor say it -, is
+    /// recorded in its history by its state, to whom its recipients name, and delivered so
+    /// (`deliver_announcement`); dropped, unrecorded, in a thread the channel does not hold. A
+    /// thread opened, closed or delegated is announced by the state with its change
+    /// (`ChannelStateController::open`, `close`, `delegate`).
+    async fn announce(
         &self,
         event: ActorEvent,
         by: SecurityContext,
         thread: ThreadId,
         running: &HashMap<ActorId, RunningActor>,
     ) {
-        let name = self.name_of(by.caller_id).await;
-        let envelope = Answering::in_channel(self.session_id, self.id, name, &by)
-            .in_thread(thread)
-            .envelope(event);
+        let mut envelope = self.answering(&by, thread).await.envelope(event);
+        if self.thread(thread).is_none() {
+            warn!("Dropped {}: the channel has no thread {}", envelope.describe(), thread);
+            return;
+        }
         debug!("Announcing {}", envelope.describe());
-        self.record_and_route(envelope, &by, running).await;
+        envelope.context.position = self.append_history(&envelope, Audience::Everybody).await;
+        self.deliver_announcement(envelope, running).await;
+    }
+
+    /// How the channel speaks in the name of `by`'s caller, in the thread `thread`: its
+    /// announcements' context (`ChannelAnswering::in_channel`).
+    pub(super) async fn answering(&self, by: &SecurityContext, thread: ThreadId) -> Answering {
+        let name = self.name_of(by.caller_id).await;
+        Answering::in_channel(self.session_id, self.id, name, by).in_thread(thread)
+    }
+
+    /// Delivers `announcement`, the channel's own word, recorded at the position it carries, to
+    /// whom its recipients name (`Envelope::recipients`), without its thread's moderator: a
+    /// moderator routes what an actor sends into the channel, and what the channel says itself
+    /// goes as it is recorded, as a reader of the history is given it (issue 658).
+    pub(super) async fn deliver_announcement(
+        &self,
+        announcement: Envelope,
+        running: &HashMap<ActorId, RunningActor>,
+    ) {
+        let position = announcement.context.position;
+        let decided = announcement.published().map(|shown| (shown, Routing::default()));
+        self.route_event(running, announcement, decided, None, position).await;
     }
 
     async fn handle_actor_event(&self, event: Envelope, running: &HashMap<ActorId, RunningActor>) {
@@ -607,14 +631,14 @@ impl ChannelLoop {
         self.record_and_route(event, context, running).await;
     }
 
-    /// Records `event`, admitted or the channel's own, in `context` - its sender's, as the channel
-    /// built it to admit the event, or the one the channel speaks in (issue 516), which the
-    /// moderator routes it by -, and routes it by the thread it happens in (issue 557), which
-    /// admission made sure the channel has - dropped, unrecorded, if it has not. What its sender's
-    /// owner alone sees is recorded with it, and given to nobody else (issue 417): the moderator
-    /// decides on what everybody may see of it, and that is what is delivered; of an event with
-    /// nothing left to show, nothing is, and its entry went to nobody - but where it carries
-    /// reasoning that is the owner's, which whoever may read the sender's context is given
+    /// Records `event`, admitted, in `context` - its sender's, as the channel built it to admit the
+    /// event (issue 516), which the moderator routes it by -, and routes it by the thread it
+    /// happens in (issue 557), which admission made sure the channel has - dropped, unrecorded, if
+    /// it has not. What the channel says itself goes without a moderator (`announce`). What its
+    /// sender's owner alone sees is recorded with it, and given to nobody else (issue 417): the
+    /// moderator decides on what everybody may see of it, and that is what is delivered; of an
+    /// event with nothing left to show, nothing is, and its entry went to nobody - but where it
+    /// carries reasoning that is the owner's, which whoever may read the sender's context is given
     /// (`route_event`, issues 628, 630): then it went where the rule sends it, no moderator asked,
     /// so that a read of the history gives them what was delivered live (`Recorded::seen_by`).
     ///
@@ -1235,8 +1259,9 @@ impl ChannelLoop {
         event
     }
 
-    /// Delivers `event`, recorded at `position`, as `decided`: the event as published and the
-    /// moderator's routing of it, `None` where nothing of it is published (`route_event_impl`).
+    /// Delivers `event`, recorded at `position`, as `decided`: the event as published and its
+    /// routing - the moderator's of what an actor sent, the rule's of what the channel says itself
+    /// (`deliver_announcement`) -, `None` where nothing of it is published (`route_event_impl`).
     /// Everybody is given the event as published, but whoever may read its sender's context, who
     /// is given `piece`, a message with its reasoning that is the owner's
     /// (`Envelope::for_context_readers`, issues 628, 630) - also where nothing else of it is
@@ -4017,6 +4042,88 @@ mod tests {
         }
         fn add_actor(&self, _: Arc<dyn Actor>) {}
         fn remove_actor(&self, _: ActorId) {}
+    }
+
+    /// Issue 658: a moderator routes what an actor sends into the channel and is admitted, never
+    /// what the channel says itself - a thread opened and closed, someone taken into it and let go
+    /// from it -, which goes to whom its recipients name, as it is recorded.
+    #[tokio::test]
+    async fn a_moderator_routes_what_an_actor_sends_and_never_what_the_channel_announces() {
+        use tokio::sync::broadcast;
+        let alice = make_user("alice");
+        let told = Arc::new(Told::default());
+        let channel = channel_moderated_by(&[&alice], Arc::<Told>::clone(&told)).await;
+        let mut events = channel.observe();
+        let running = tokio::spawn({
+            let channel = Arc::clone(&channel);
+            async move { channel.run().await }
+        });
+        let hers = ActorId::User(alice.id);
+        let context = channel.context_of(hers);
+        let line = ThreadId::line(channel.id());
+        let origin = ThreadOrigin { thread: line, message: MessageId::new() };
+        let spec = ThreadSpec::new(origin);
+        let thread = channel.open_thread_by_procedure(&context, spec).await.expect("opened");
+        channel.take_into_thread_by_procedure(&context, thread, hers).await.expect("taken in");
+        let actor = channel.user_actor(alice.id).expect("hers");
+        let said = Some("hello".to_string());
+        actor.send_message(Some(thread), said, None, Vec::new()).await.expect("sent");
+
+        /// Takes the kinds of what is delivered into `delivered`, up to the first of kind `last`.
+        async fn until(
+            events: &mut broadcast::Receiver<Envelope>,
+            last: &str,
+            delivered: &mut Vec<String>,
+        ) {
+            let taking = async {
+                loop {
+                    let kind = events.recv().await.expect("open").event.kind().to_string();
+                    let done = kind == last;
+                    delivered.push(kind);
+                    if done {
+                        break;
+                    }
+                }
+            };
+            time::timeout(Duration::from_secs(5), taking).await.expect("delivered");
+        }
+        let mut delivered = Vec::new();
+        let said = ActorEvent::CompleteMessageGenerated(make_message(MessageId::new())).kind();
+        until(&mut events, said, &mut delivered).await;
+        let left = channel.let_go_from_thread(hers, thread, &context).expect("let go");
+        assert!(left.carried_out().await, "she left the thread");
+        assert!(channel.close_thread_by_procedure(&context, thread).await.expect("closed"));
+        let closed = ActorEvent::ThreadClosed { thread }.kind();
+        until(&mut events, closed, &mut delivered).await;
+
+        let routed: Vec<ActorEvent> =
+            told.0.lock().unwrap().iter().map(|envelope| envelope.event.clone()).collect();
+        assert!(
+            routed.iter().any(|event| matches!(event, ActorEvent::CompleteMessageGenerated(_))),
+            "what she said is routed"
+        );
+        assert!(
+            routed.iter().all(|event| !event.is_announcement()),
+            "no announcement is: {:?}",
+            routed.iter().map(ActorEvent::kind).collect::<Vec<_>>()
+        );
+        let joined = ActorEvent::ParticipantJoined {
+            participant: hers,
+            name: String::new(),
+            into_channel: false,
+        };
+        let left = ActorEvent::ParticipantLeft {
+            participant: hers,
+            name: String::new(),
+            until: Position::START,
+            out_of_channel: false,
+        };
+        let opened = ActorEvent::ThreadOpened { thread, origin };
+        for announced in [opened.kind(), joined.kind(), left.kind(), closed] {
+            let delivered_it = delivered.iter().any(|kind| kind == announced);
+            assert!(delivered_it, "{announced} is delivered: {delivered:?}");
+        }
+        running.abort();
     }
 
     /// Issue 417: what only its sender's owner sees enters the channel and is
