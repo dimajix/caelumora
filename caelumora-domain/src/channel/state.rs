@@ -44,6 +44,11 @@ impl ChannelState {
         }
     }
 
+    /// Whether the channel holds `thread` open: its line, or a thread opened and not closed.
+    pub fn is_open(&self, thread: ThreadId) -> bool {
+        self.threads.get(&thread).is_some_and(|held| !held.closed)
+    }
+
     /// Follows what a thread's delegate gave, as `entry` records it at `at` (issue 557,
     /// `Delegation::follow`); the thread whose delegation it moved on, if it moved one on.
     pub fn follow_given(&mut self, entry: &HistoryEntry, at: Position) -> Option<ThreadId> {

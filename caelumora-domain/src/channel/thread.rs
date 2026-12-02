@@ -7,7 +7,7 @@ use crate::agent::AgentId;
 use crate::chain::Position;
 use crate::message::{Message, MessageId};
 use serde::{Deserialize, Serialize};
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 
 define_id!(ThreadId);
 
@@ -16,6 +16,20 @@ impl ThreadId {
     /// made for the channel happens in, unless it was made for another thread.
     pub fn line(channel: ChannelId) -> Self {
         Self(channel.0)
+    }
+
+    /// The thread a participant of `channel` counts as joined in, of the threads `taking_part` it
+    /// takes part in (issue 602): the line if it takes part there, else the first. Where it joined
+    /// the channel - its line, or the thread it founded -, but for one that founded a thread and
+    /// was taken into the line since, or let go from where it joined: which thread an actor joined
+    /// in first, nothing keeps but its attendance. Where what a newcomer was given is recorded,
+    /// with its join of the channel, and its leave of the channel.
+    pub fn joined_in(channel: ChannelId, taking_part: &BTreeSet<ThreadId>) -> Self {
+        let line = Self::line(channel);
+        match taking_part.contains(&line) {
+            true => line,
+            false => taking_part.first().copied().unwrap_or(line),
+        }
     }
 }
 

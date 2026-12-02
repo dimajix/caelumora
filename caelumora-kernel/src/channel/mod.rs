@@ -210,20 +210,6 @@ fn cannot_run(error: &Error) -> bool {
             .any(|e| e.downcast_ref::<ComponentError>().is_some_and(ComponentError::is_unavailable))
 }
 
-/// The thread a participant of `channel` counts as joined in, of the threads `taking_part` it takes
-/// part in (issue 602): the line if it takes part there, else the first. Where it joined the
-/// channel - its line, or the thread it founded -, but for one that founded a thread and was taken
-/// into the line since, or let go from where it joined: which thread an actor joined in first,
-/// nothing keeps but its attendance. What tells it is where `run` announces what a newcomer was
-/// given, and the newcomer's join first.
-pub(super) fn joined_in(channel: ChannelId, taking_part: &BTreeSet<ThreadId>) -> ThreadId {
-    let line = ThreadId::line(channel);
-    match taking_part.contains(&line) {
-        true => line,
-        false => taking_part.first().copied().unwrap_or(line),
-    }
-}
-
 /// The actor of a channel's participant, with the participant it was built
 /// from, resolved, and what tells when its task has ended.
 #[derive(Debug, Clone)]

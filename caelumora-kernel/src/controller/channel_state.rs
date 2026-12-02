@@ -3,6 +3,7 @@
 
 use super::state::{LiveState, StateWriting};
 use super::ChannelController;
+use crate::actor::ChannelAnswering;
 use caelumora_api::actor::Answering;
 use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, EventContext};
 use caelumora_domain::chain::Position;
@@ -12,9 +13,18 @@ use caelumora_domain::channel::{
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::history::{Audience, HistoryEntry, Recorded};
 use caelumora_domain::store::StoreResult;
+use caelumora_security::SecurityContext;
 use caelumora_store::StateStore;
+use std::collections::BTreeSet;
+use std::iter;
 use std::sync::Arc;
 use tracing::warn;
+
+/// What a change of who takes part recorded (`ChannelStateController::join`, `leave`,
+/// `join_thread`, `leave_thread`): its
+/// announcements, each carrying its position, for a running channel to deliver, and the
+/// delegations they moved on, as they now stand, whose delegates are to follow them.
+pub(crate) type Announced = (Vec<Envelope>, Vec<(ThreadId, Delegation)>);
 
 /// The one writer of a channel's state in this instance (issue 658): its history, its threads and
 /// their delegations, held live per process (`ControllerManager::channel_state_controller`) and
@@ -23,9 +33,9 @@ use tracing::warn;
 /// let go - is announced there through the channel's document (`ChannelController`) once it is
 /// stored. What runs in the channel follows what the controller answers: the running channel hands
 /// it what it records, and has the delegates follow their delegations as they moved on; of a thread
-/// opened, closed or delegated into, the controller makes the channel's own word in the history
-/// itself, with the change (`enter_announcement`), and answers it, with its position, for the
-/// channel to deliver.
+/// opened, closed or delegated into, and of who joins or leaves (issue 659), the controller makes
+/// the channel's own word in the history itself, with the change (`enter_announcement`,
+/// `enter_announcements`), and answers it, with its position, for the channel to deliver.
 #[derive(Debug)]
 pub(crate) struct ChannelStateController {
     state: LiveState<ChannelState>,
@@ -199,6 +209,132 @@ impl ChannelStateController {
         Some((taken, None))
     }
 
+    /// Records `participant`, called `name`, joining the channel in `threads` - first, in the
+    /// thread it counts as joined in (`ThreadId::joined_in`), what it was given of the history from
+    /// `from` on, if anything before the end, to it alone and in the system's name, naming whom
+    /// `announcing` speaks for (`HistoryShared`, issue 417) -, its join announced in each as
+    /// `announcing` speaks (`ParticipantJoined`, issues 408, 602), that thread's first
+    /// (`enter_announcements`). The announcements, each carrying its position, and the delegations
+    /// they moved on.
+    pub(crate) async fn join(
+        &self,
+        participant: ActorId,
+        name: String,
+        threads: &BTreeSet<ThreadId>,
+        from: Option<Position>,
+        announcing: &Answering,
+    ) -> Announced {
+        let joined_in = ThreadId::joined_in(self.channel.id(), threads);
+        let end = self.state.read(|state| state.history.end()).await;
+        let mut announcements = Vec::new();
+        if let Some(from) = from.filter(|from| *from < end) {
+            let shared = ActorEvent::HistoryShared {
+                participant,
+                from,
+                by: announcing.event_context.sender_id,
+                by_name: announcing.event_context.sender_name.clone(),
+            };
+            announcements.push(self.in_systems_name().in_thread(joined_in).envelope(shared));
+        }
+        let others = threads.iter().copied().filter(|thread| *thread != joined_in);
+        for thread in iter::once(joined_in).chain(others) {
+            let into_channel = thread == joined_in;
+            let joined =
+                ActorEvent::ParticipantJoined { participant, name: name.clone(), into_channel };
+            announcements.push(announcing.clone().in_thread(thread).envelope(joined));
+        }
+        self.enter_announcements(announcements).await
+    }
+
+    /// Records `participant`, called `name`, leaving the channel from `threads` - nothing delivered
+    /// to it from `until` on -, its leave announced in each as `announcing` speaks
+    /// (`ParticipantLeft`, issues 408, 602), that of the thread it counts as joined in as its leave
+    /// of the channel (`enter_announcements`). The announcements, each carrying its position, and
+    /// the delegations they moved on - a giver's leave lets a delegation go.
+    pub(crate) async fn leave(
+        &self,
+        participant: ActorId,
+        name: String,
+        threads: &BTreeSet<ThreadId>,
+        until: Position,
+        announcing: &Answering,
+    ) -> Announced {
+        let left_in = ThreadId::joined_in(self.channel.id(), threads);
+        let announcements = threads.iter().map(|thread| {
+            let out_of_channel = *thread == left_in;
+            let left = ActorEvent::ParticipantLeft {
+                participant,
+                name: name.clone(),
+                until,
+                out_of_channel,
+            };
+            announcing.clone().in_thread(*thread).envelope(left)
+        });
+        self.enter_announcements(announcements.collect()).await
+    }
+
+    /// Records `participant`, called `name`, joining `thread` alone as `announcing` speaks
+    /// (issue 602), as `join` records it in a further thread; answered as `join` answers.
+    pub(crate) async fn join_thread(
+        &self,
+        participant: ActorId,
+        name: String,
+        thread: ThreadId,
+        announcing: &Answering,
+    ) -> Announced {
+        let joined = ActorEvent::ParticipantJoined { participant, name, into_channel: false };
+        self.enter_announcements(vec![announcing.clone().in_thread(thread).envelope(joined)]).await
+    }
+
+    /// Records `participant`, called `name`, leaving `thread` alone as `announcing` speaks
+    /// (issue 602), nothing delivered to it there from the end of the history on; answered as
+    /// `leave` answers.
+    pub(crate) async fn leave_thread(
+        &self,
+        participant: ActorId,
+        name: String,
+        thread: ThreadId,
+        announcing: &Answering,
+    ) -> Announced {
+        let until = self.state.read(|state| state.history.end()).await;
+        let left = ActorEvent::ParticipantLeft { participant, name, until, out_of_channel: false };
+        self.enter_announcements(vec![announcing.clone().in_thread(thread).envelope(left)]).await
+    }
+
+    /// Records each of `announcements` - the channel's own word of a change of who takes part,
+    /// which goes to whom its recipients name (`Audience::Everybody`) - as `record` records it,
+    /// in order; one in a thread the channel does not hold open is dropped, unrecorded, as it
+    /// cannot be delivered there.
+    async fn enter_announcements(&self, announcements: Vec<Envelope>) -> Announced {
+        let mut announced = Vec::with_capacity(announcements.len());
+        let mut moved = Vec::new();
+        for mut announcement in announcements {
+            let thread = announcement.context.thread_id;
+            if !self.state.read(|state| state.is_open(thread)).await {
+                warn!("Dropped {}: the channel has no thread {}", announcement.describe(), thread);
+                continue;
+            }
+            let sender = announcement.context.sender_id;
+            let recorded = Recorded::of(&announcement, sender, Audience::Everybody);
+            let entered = match recorded {
+                Some(recorded) => self.record(recorded).await,
+                None => None,
+            };
+            announcement.context.position = entered.as_ref().map(|(position, _)| *position);
+            moved.extend(entered.into_iter().flat_map(|(_, followed)| followed));
+            announced.push(announcement);
+        }
+        (announced, moved)
+    }
+
+    /// How the channel speaks in the system's name, in its line.
+    fn in_systems_name(&self) -> Answering {
+        let channel = self.channel.load();
+        let name = ActorId::System.fixed_name().unwrap_or_default();
+        let system = SecurityContext::system();
+        Answering::in_channel(channel.session_id, channel.id, name, &system)
+    }
+
     /// Fits every message of the history into `classification` (`History::fit_into`, issue 133),
     /// as the channel was lowered to it, and stores it.
     ///
@@ -263,13 +399,12 @@ impl ChannelStateController {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::actor::ChannelAnswering;
     use crate::session::testing::test_kernel;
     use caelumora_domain::channel::testing::make_channel;
     use caelumora_domain::channel::{Circle, ThreadOrigin, Word};
     use caelumora_domain::message::MessageId;
     use caelumora_domain::session::SessionId;
-    use caelumora_security::SecurityContext;
+    use caelumora_domain::user::UserId;
     use std::collections::VecDeque;
 
     /// Issue 658: the state of a channel has one writer in the instance - whoever asks for it while
@@ -318,5 +453,69 @@ mod tests {
         recorded_last(state.close(thread, &announcing).await).await;
         let closed = stored().await.threads.get(&thread).cloned().expect("still kept");
         assert!(closed.closed && closed.delegation.is_none(), "closed, its delegation dropped");
+    }
+
+    /// Issue 659: who joins or leaves is recorded by the channel's state, in each thread it takes
+    /// part in - its join of the channel, and its leave, in the thread it counts as joined in -,
+    /// each announcement carrying where it was recorded, and its attendance follows.
+    #[tokio::test]
+    async fn who_joins_or_leaves_is_recorded_by_the_channels_state() {
+        let kernel = test_kernel();
+        let mut channel = make_channel(SessionId::new(), "main");
+        let system = SecurityContext::system();
+        kernel.entity_stores().channels.create(&system, &mut channel).await.unwrap();
+        let (session, id) = (channel.session_id, channel.id);
+        let controllers = kernel.controller_manager();
+        let document = controllers.channel_controller(channel).await;
+        let state = controllers.channel_state_controller(&document).await.unwrap();
+        let line = ThreadId::line(id);
+        let announcing = Answering::in_channel(session, id, "system", &system).in_thread(line);
+        let thread = ThreadId::new();
+        let origin = ThreadOrigin { thread: line, message: MessageId::new() };
+        let opening =
+            Opening { origin, by: ActorId::System, circle: Circle::Closed, owned: Vec::new() };
+        state.open(thread, opening, &announcing).await.expect("opened");
+        let participant = ActorId::User(UserId::new());
+        let threads = BTreeSet::from([line, thread]);
+        let attending = async || kernel.history_store().attending(id).await.unwrap();
+
+        let from = Some(Position::START);
+        let (joined, _) =
+            state.join(participant, "alice".into(), &threads, from, &announcing).await;
+        let what: Vec<_> = joined
+            .iter()
+            .map(|announced| {
+                assert!(announced.context.position.is_some(), "recorded");
+                let thread = announced.context.thread_id;
+                match &announced.event {
+                    ActorEvent::HistoryShared { .. } => (thread, "given"),
+                    ActorEvent::ParticipantJoined { into_channel: true, .. } => (thread, "channel"),
+                    ActorEvent::ParticipantJoined { .. } => (thread, "thread"),
+                    other => panic!("a join, not {other:?}"),
+                }
+            })
+            .collect();
+        let expected = [(line, "given"), (line, "channel"), (thread, "thread")];
+        assert_eq!(what, expected, "what it was given first, then the channel's join in its line");
+        assert_eq!(joined[0].context.sender_id, ActorId::System, "given in the system's name");
+        assert_eq!(attending().await.get(&participant), Some(&threads), "attending both");
+
+        let end = state.read(|state| state.history.end()).await;
+        let (left, _) = state.leave(participant, "alice".into(), &threads, end, &announcing).await;
+        let of_channel: Vec<_> = left
+            .iter()
+            .filter(|announced| announced.context.position.is_some())
+            .filter(|announced| {
+                matches!(announced.event, ActorEvent::ParticipantLeft { out_of_channel: true, .. })
+            })
+            .map(|announced| announced.context.thread_id)
+            .collect();
+        assert_eq!((left.len(), of_channel), (2, vec![line]), "left both, the channel in its line");
+        assert!(!attending().await.contains_key(&participant), "attending no longer");
+
+        state.close(thread, &announcing).await.expect("closed");
+        let (dropped, _) =
+            state.leave_thread(participant, "alice".into(), thread, &announcing).await;
+        assert!(dropped.is_empty(), "nothing recorded in a thread closed");
     }
 }

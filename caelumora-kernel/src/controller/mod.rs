@@ -51,7 +51,7 @@ mod workspace;
 
 pub use agent::AgentController;
 pub use channel::ChannelController;
-pub(crate) use channel_state::ChannelStateController;
+pub(crate) use channel_state::{Announced, ChannelStateController};
 pub use manager::ControllerManager;
 pub use personality::LivePersonality;
 pub use project::ProjectController;

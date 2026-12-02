@@ -4,10 +4,10 @@
 use super::door::Admitted;
 use super::inbox::{Behind, Inbox, InboxReceiver, CAPACITY};
 use super::{
-    joined_in, stopped, ChannelActor, ChannelLoop, ChannelLoopChange, Request, TakenIn,
-    ThreadChange,
+    stopped, ChannelActor, ChannelLoop, ChannelLoopChange, Request, TakenIn, ThreadChange,
 };
 use crate::actor::ChannelAnswering;
+use crate::controller::Announced;
 use crate::moderator::Routing;
 use crate::transport::{InMemoryEventSender, OriginEventSender};
 use anyhow::{anyhow, Result};
@@ -23,7 +23,6 @@ use caelumora_domain::history::{Audience, Heard, Reader, Recorded};
 use caelumora_security::{AccessQuestions, SecurityContext};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::convert::Infallible;
-use std::iter;
 use std::sync::{self, Arc, Weak};
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::Sender;
@@ -285,37 +284,19 @@ impl ChannelLoop {
                         self.task_ended(old, running).await;
                     }
                 }
-                // Who joined is announced before the newcomer runs, in each thread it takes part
-                // in (issue 602), so that its join is recorded - and with it where its view of the
-                // history begins - before it reads (issue 223); also if it was removed again
-                // before it got to run: it was added, and its removal follows. Right before its
-                // join in the thread it joined in, the part of the history it was given, to it
-                // alone and in the system's name, if it was given anything before its join (issue
-                // 417). An actor that starts again with its channel joins nothing.
+                // Who joined is recorded before the newcomer runs, in each thread it takes part in
+                // (issue 602), so that its join - and with it where its view of the history
+                // begins - is recorded before it reads (issue 223); also if it was removed again
+                // before it got to run: it was added, and its removal follows. With what it was
+                // given of the history (`ChannelStateController::join`). An actor that starts
+                // again with its channel joins nothing.
                 let end = self.state.read(|state| state.history.end()).await;
-                if let Some(adder) = joined.clone() {
+                if let Some(adder) = &joined {
                     let threads = BTreeSet::clone(&started.threads.load());
-                    let joined_in = joined_in(self.id, &threads);
-                    if let Some(from) = from.filter(|from| *from < end) {
-                        let shared = ActorEvent::HistoryShared {
-                            participant: id,
-                            from,
-                            by: adder.caller_id,
-                            by_name: self.name_of(adder.caller_id).await,
-                        };
-                        let system = SecurityContext::system();
-                        self.announce(shared, system, joined_in, running).await;
-                    }
+                    let by = self.answering(adder, ThreadId::line(self.id)).await;
                     let name = started.actor.name().to_string();
-                    let first = iter::once(joined_in);
-                    for thread in first.chain(threads.into_iter().filter(|t| *t != joined_in)) {
-                        let joined = ActorEvent::ParticipantJoined {
-                            participant: id,
-                            name: name.clone(),
-                            into_channel: thread == joined_in,
-                        };
-                        self.announce(joined, adder.clone(), thread, running).await;
-                    }
+                    let announced = self.state.join(id, name, &threads, from, &by).await;
+                    self.deliver_announced(announced, running).await;
                 }
                 if starts {
                     let heard = Self::opening(
@@ -428,21 +409,14 @@ impl ChannelLoop {
         by: SecurityContext,
         running: &HashMap<ActorId, RunningActor>,
     ) -> bool {
-        let until = self.state.read(|state| state.history.end()).await;
         let Some(changed) = self.take_part(id, thread, change) else { return false };
         if changed {
-            let changed = match change {
-                ThreadChange::Joins => {
-                    ActorEvent::ParticipantJoined { participant: id, name, into_channel: false }
-                }
-                ThreadChange::Leaves => ActorEvent::ParticipantLeft {
-                    participant: id,
-                    name,
-                    until,
-                    out_of_channel: false,
-                },
+            let by = self.answering(&by, thread).await;
+            let announced = match change {
+                ThreadChange::Joins => self.state.join_thread(id, name, thread, &by).await,
+                ThreadChange::Leaves => self.state.leave_thread(id, name, thread, &by).await,
             };
-            self.announce(changed, by, thread, running).await;
+            self.deliver_announced(announced, running).await;
         }
         true
     }
@@ -557,16 +531,9 @@ impl ChannelLoop {
         running: &HashMap<ActorId, RunningActor>,
     ) {
         let Leaving { remover, name, until, threads, carried_out } = leaving;
-        let left_in = joined_in(self.id, &threads);
-        for thread in threads {
-            let removed = ActorEvent::ParticipantLeft {
-                participant,
-                name: name.clone(),
-                until,
-                out_of_channel: thread == left_in,
-            };
-            self.announce(removed, remover.clone(), thread, running).await;
-        }
+        let by = self.answering(&remover, ThreadId::line(self.id)).await;
+        let announced = self.state.leave(participant, name, &threads, until, &by).await;
+        self.deliver_announced(announced, running).await;
         for asked in carried_out {
             let _ = asked.send(());
         }
@@ -581,29 +548,22 @@ impl ChannelLoop {
         })
     }
 
-    /// Announces `event` in the channel in the name of `by`'s caller, in the thread `thread`: a
-    /// change of who takes part (issue 408) in a thread the participant takes part in (issues 557,
-    /// 602) - which makes its attendance there -, or what a newcomer was given (issue 417). The
-    /// channel's own word, which enters it without being admitted (`SentBy::Channel`) - no actor
-    /// may say it -, is recorded in its history by its state, to whom its recipients name, and
-    /// delivered so (`deliver_announcement`); dropped, unrecorded, in a thread the channel does not
-    /// hold. A thread opened, closed or delegated is announced by the state with its change
-    /// (`ChannelStateController::open`, `close`, `delegate`).
-    async fn announce(
+    /// Delivers what a change of who takes part recorded (`ChannelStateController::join`, `leave`,
+    /// `join_thread`, `leave_thread`, issue 659): the delegates of the delegations it moved on
+    /// follow them, and each announcement - the channel's own word, which no actor may say
+    /// (`SentBy::Channel`) - goes as it was recorded (`deliver_announcement`).
+    async fn deliver_announced(
         &self,
-        event: ActorEvent,
-        by: SecurityContext,
-        thread: ThreadId,
+        (announcements, moved): Announced,
         running: &HashMap<ActorId, RunningActor>,
     ) {
-        let mut envelope = self.answering(&by, thread).await.envelope(event);
-        if self.thread(thread).is_none() {
-            warn!("Dropped {}: the channel has no thread {}", envelope.describe(), thread);
-            return;
+        for (thread, delegation) in &moved {
+            self.sync_delegate(*thread, delegation);
         }
-        debug!("Announcing {}", envelope.describe());
-        envelope.context.position = self.append_history(&envelope, Audience::Everybody).await;
-        self.deliver_announcement(envelope, running).await;
+        for announcement in announcements {
+            debug!("Announcing {}", announcement.describe());
+            self.deliver_announcement(announcement, running).await;
+        }
     }
 
     /// How the channel speaks in the name of `by`'s caller, in the thread `thread`: its
@@ -686,13 +646,14 @@ impl ChannelLoop {
     /// Records `admitted` and routes it by the thread it happens in (issue 557), which the door
     /// made sure the channel has - dropped, unrecorded, if it has not -, its moderator asked in the
     /// context of its sender, as the channel built it to admit the event (issue 516). What the
-    /// channel says itself is never admitted, and goes without a moderator (`announce`). What its
-    /// sender's owner alone sees is recorded with it, and given to nobody else (issue 417): the
-    /// moderator decides on what everybody may see of it, and that is what is delivered; of an
-    /// event with nothing left to show, nothing is, and its entry went to nobody - but where it
-    /// carries reasoning that is the owner's, which whoever may read the sender's context is given
-    /// (`route_event`, issues 628, 630): then it went where the rule sends it, no moderator asked,
-    /// so that a read of the history gives them what was delivered live (`Recorded::seen_by`).
+    /// channel says itself is never admitted, and goes without a moderator
+    /// (`deliver_announcement`). What its sender's owner alone sees is recorded with it, and given
+    /// to nobody else (issue 417): the moderator decides on what everybody may see of it, and that
+    /// is what is delivered; of an event with nothing left to show, nothing is, and its entry went
+    /// to nobody - but where it carries reasoning that is the owner's, which whoever may read the
+    /// sender's context is given (`route_event`, issues 628, 630): then it went where the rule
+    /// sends it, no moderator asked, so that a read of the history gives them what was delivered
+    /// live (`Recorded::seen_by`).
     ///
     /// An answer under way asked for again (issue 235) has its turn ended first, so that the agent
     /// finds it given up as it takes the request in, and only if it is still the turn under way. A
@@ -1122,9 +1083,8 @@ impl ChannelLoop {
     /// too - nothing said is unsaid (issue 258) -, where a step of a plan
     /// begins before the step's messages (issue 263), a turn's end after
     /// them, a command an agent carried out (issue 269) and what came of
-    /// what it did of its own accord (issue 284) before its turn's end, who
-    /// joined or left where it happened (issue 408), and a change of a
-    /// message, admitted, so that it applies (`admit`, issues 234, 304).
+    /// what it did of its own accord (issue 284) before its turn's end, and
+    /// a change of a message, admitted, so that it applies (`admit`, issues 234, 304).
     /// Stored at once; what others hear of a message in the line, or of one
     /// mentioning a user in another thread, as everybody may see it, is
     /// announced as news once it is stored (issues 404, 557): what a frontend
@@ -1259,6 +1219,7 @@ mod tests {
     use caelumora_security::{AccessPolicy, AllowAllPolicy};
     use chrono::Utc;
     use std::collections::VecDeque;
+    use std::iter;
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
     use tokio::task::JoinSet;

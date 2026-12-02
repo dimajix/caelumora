@@ -248,3 +248,23 @@ With the maintainer on 2026-11-30, as issue
   was added - a session whose `run` ended with a channel that panicked starts no channel any
   more, and such a wait would hang, as the wait for whoever is added does already. Tests: of a
   delegate `run` starts, and of a rename and a removal of nobody through `run`.
+- **2026-12-02** — Step 3 committed; issue
+  [666](666-a-session-whose-run-ended-stays-registered.md) opened for a session whose run ended
+  with a panicking channel, which stays registered while what waits for it waits for ever. With
+  the maintainer, step 4 in parts: (4a) the channel's state records who joins and leaves; (4b)
+  `InSession` hands the session running or stored (`SessionAt`), and what still needs it running
+  starts it itself; (4c) letting go and (4d) taking in without starting the session; (4e, 3c) an
+  actor's threads from the attendance. Step 4a implemented, not committed yet:
+  `ChannelStateController::join`, `leave`, `join_thread` and `leave_thread` record the joins and
+  leaves - with what a newcomer was given (`HistoryShared`) - as `record` records an entry, each
+  announcement carrying its position, with the delegations they moved on; `run` delivers them
+  (`deliver_announced`) where it announced them itself before. Each entry is stored as it is
+  recorded, as they were: not all of a join's entries in one write.
+  After the review: `until` is a position, given by whoever lets go - a running actor's leave the
+  position from which nothing was delivered to it; who decides where a thread counts as joined in
+  is the domain's (`ThreadId::joined_in`), and whether the state holds a thread open
+  (`ChannelState::is_open`), so that the controllers reach nothing of the running channel's
+  module; the controller's private recording is `enter_announcements`, beside
+  `enter_announcement`. A participant's joins, or leaves, in several threads now share one span,
+  where each announcement began one of its own: one action, as *Correlation* has it.
+  With the maintainer: the speaking context is `announcing`, as in the controller's other methods.
