@@ -8,6 +8,7 @@ issue files by `issues/generate.sh`, like [INDEX.md](INDEX.md) - never edit it b
 
 | No. | Status | Priority | Type | Issue |
 |---|---|---|---|---|
+| [666](666-a-session-whose-run-ended-stays-registered.md) | open | medium | bug | A channel that panics ends `SessionLoop::run` with every channel, but the session stays registered as running until it is stopped: none of its channels runs any more, a channel created in it never starts, and a procedure that waits for `run` of one of them - taking someone in, a founder's start, a thread opened - waits for ever, holding its locks. |
 | [143](143-joining-a-channel-with-foreign-knowledge.md) | open | low | bug | A participant added to a channel later sees what its agents read from other sessions, whose participants never agreed to be read by them. |
 | [588](588-a-person-s-call-is-released-without-its-result.md) | open | low | bug | A message carrying a person's call (issue 587) is reclassified and fitted into a lowered channel by its own classification alone, while its tool results keep theirs, so whoever is given the message is labelled below what it read, or loses more than the result. |
 
