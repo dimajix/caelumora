@@ -613,11 +613,12 @@ The design repeats a few decisions; new code follows them.
     failed turn leaves nothing behind.
 *   **Reconciled as it starts.** A running object - a session, a channel - decides what it
     derives from its document as it runs: its actors, and what its history records, which a
-    channel's state controller writes. What changes while it
-    does not run is stored in its document alone, by its controller in the kernel's name -
-    the groups of its participants follow as it is stored -, and as the object is put into service
-    again, it first brings what it derives in line with its document, as though the change had
-    happened while it ran (reconciling, issue [590](../issues/590-a-session-lets-nobody-go.md)).
+    channel's state controller writes. What changes while it does not run is stored in its
+    document alone, by its controller - in the kernel's name where the change was permitted in
+    another's, as letting someone go is; the groups of its participants follow as it is stored -,
+    and as the object is put into service again, it first brings what it derives in line with its
+    document, as though the change had happened while it ran (reconciling, issue
+    [590](../issues/590-a-session-lets-nobody-go.md)).
     What the document does not keep - the order of such changes among each other, their exact
     time - is lost; the acts themselves are not queued. A channel records the leave of whoever it
     let go meanwhile as it is built (`ChannelLoop::reconcile`, see

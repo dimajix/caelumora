@@ -2971,6 +2971,20 @@ async fn a_session_is_put_into_a_project_by_who_may_change_it_and_read_the_proje
         projects.get(&bob, project.id).await.is_err(),
         "the project it left is no longer shared with them"
     );
+
+    // One that does not run is asked the same and not started (issue 659).
+    let id = session.id();
+    assert!(world.kernel.stop_session(&alice, id).await.unwrap());
+    let refused = world.kernel.move_session(&bob, id, Some(project.id)).await;
+    assert!(denied(&refused.expect_err("not his, running or not")));
+    let (put, asked) = world.asked(world.kernel.move_session(&alice, id, Some(project.id))).await;
+    put.expect("hers, running or not");
+    assert_eq!(asked.permissions(), permissions(&["alice: UpdateSession(alice's) yes"]));
+    assert_eq!(
+        world.kernel.entity_stores().sessions.get(&alice, id).await.unwrap().project,
+        project.id
+    );
+    assert!(!world.kernel.stop_session(&alice, id).await.unwrap(), "not started to be moved");
 }
 
 /// Lifting a session's own project (issue 467) makes it a shared project of its owner's, with the

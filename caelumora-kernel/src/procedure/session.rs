@@ -13,12 +13,13 @@
 //! session's loop and controller, and by the services of the kernel: the groups of the
 //! participants, what lies in a scope, the processes, the state of the channels.
 
-use super::in_session::{open, InSession, Reach, Reaching};
+use super::in_session::{InSession, Reach, Reaching};
 use super::{
     all_or_nothing, Compensation, Conflict, Key, Locks, Procedure, ProcedureError,
     ProcedureExecutor,
 };
 use crate::channel::Ending;
+use crate::controller::SessionController;
 use crate::group::GroupManager;
 use crate::kernel::Kernel;
 use crate::project::ProjectError;
@@ -289,7 +290,7 @@ async fn complete(
         controller.share(context, group, *grant).await.map_err(Error::from)?;
     }
     if let Some(project) = spec.project {
-        move_to(log, kernel, session, context, Some(project)).await?;
+        move_to(log, kernel, session.controller(), context, Some(project)).await?;
     }
     Ok(())
 }
@@ -994,7 +995,8 @@ fn lying_in(id: SessionId) -> Query<ScopeField> {
 }
 
 /// Puts session `id` into the shared project `project` on behalf of `context`, or with `None` into
-/// a project of its own again (`move_to`, issue 467) - starting it, if it does not run. Locks the
+/// a project of its own again (`move_to`, issue 467), by the controller of its document, which a
+/// session that runs here holds - one that does not is not started (issue 659). Locks the
 /// project it goes to shared, so that it is not deleted meanwhile: deleting a project enumerates
 /// the sessions that lie in it, and one put into it meanwhile would be missed. The project it
 /// leaves needs no lock: deleting that one locks the session, and enumerates anew once it is moved.
@@ -1030,8 +1032,11 @@ impl Procedure for Move {
         Ok(true)
     }
 
+    /// Found as `context` may read it, running or not (`SessionManager::find`).
+    ///
     /// # Errors
-    /// As `open`, and as `move_to`.
+    /// `SessionError::NotFound` if there is no such session or `context` may not read it; as
+    /// `move_to`.
     async fn carry_out(
         self,
         there: bool,
@@ -1042,7 +1047,10 @@ impl Procedure for Move {
             return Err(SessionError::NotFound(self.id));
         }
         let Self { context, id, project } = self;
-        let session = open(kernel, &context, id).await?;
+        let session = match kernel.session_manager().find(&context, id).await? {
+            Found::Running(running) => Arc::clone(running.controller()),
+            Found::Stored(stored) => kernel.controller_manager().session_controller(stored).await,
+        };
         move_to(log, kernel, &session, &context, project).await
     }
 
@@ -1051,24 +1059,24 @@ impl Procedure for Move {
     }
 }
 
-/// Puts `session` into the shared project `project` on behalf of `context`, or with `None` takes it
-/// out into its own (issue 467), for a procedure that holds the session exclusively and the project
-/// it goes to shared - `Move`, and the creation of a session (issue 593). Asked first
-/// (`project_to_move_to`); nothing where it lies already. The project it goes to is shared with its
-/// participants for reading, or its new own made, before the session is stored as lying there
-/// (`SessionController::update_project`, which asks `UpdateSession`), so that it never lies where
-/// its participants read nothing - taken back by `log` if storing it fails, a new own marked
-/// deleted again, announced so as it was announced made, and purged -; then the shared project it
-/// left has the entry of its participants taken away, in the kernel's name - what cannot be is
-/// logged. Nothing moves: what went to the project before stays there, only what comes now goes to
-/// the other.
+/// Puts the session `session` is the controller of into the shared project `project` on behalf of
+/// `context`, or with `None` takes it out into its own (issue 467), for a procedure that holds the
+/// session exclusively and the project it goes to shared - `Move`, and the creation of a session
+/// (issue 593). Asked first (`project_to_move_to`); nothing where it lies already. The project it
+/// goes to is shared with its participants for reading, or its new own made, before the session is
+/// stored as lying there (`SessionController::update_project`, which asks `UpdateSession`), so that
+/// it never lies where its participants read nothing - taken back by `log` if storing it fails, a
+/// new own marked deleted again, announced so as it was announced made, and purged -; then the
+/// shared project it left has the entry of its participants taken away, in the kernel's name - what
+/// cannot be is logged. Nothing moves: what went to the project before stays there, only what comes
+/// now goes to the other.
 ///
 /// # Errors
 /// As `project_to_move_to`; whatever making, sharing or storing reports.
 pub(crate) async fn move_to(
     log: &mut Compensation,
     kernel: &Kernel,
-    session: &Arc<SessionLoop>,
+    session: &SessionController,
     context: &SecurityContext,
     project: Option<ProjectId>,
 ) -> Result<(), SessionError> {
@@ -1078,7 +1086,7 @@ pub(crate) async fn move_to(
     };
     let controllers = kernel.controller_manager();
     let system = SecurityContext::system();
-    let lying_in = session.session().project;
+    let lying_in = session.load().project;
     let left = kernel.entity_stores().projects.get(&system, lying_in).await.optional()?;
     let left = left.filter(|left| !left.is_own());
     match &mut target {
@@ -1102,7 +1110,7 @@ pub(crate) async fn move_to(
         MoveTarget::Own(_) => {}
     }
     let to = target.project().id;
-    session.controller().update_project(context, to).await?;
+    session.update_project(context, to).await?;
     if let Some(left) = left {
         let participants = Subject::Group(GroupId::of_session(session.id()));
         let unsharing = async {
@@ -1152,11 +1160,11 @@ impl MoveTarget {
 /// new own is needed and the session is no user's; whatever reading reports.
 async fn project_to_move_to(
     kernel: &Kernel,
-    session: &SessionLoop,
+    session: &SessionController,
     context: &SecurityContext,
     project: Option<ProjectId>,
 ) -> Result<Option<MoveTarget>> {
-    let document = session.session();
+    let document = Arc::clone(&session.load());
     let changing = ActionType::update(Session::KIND, &document.security_attributes);
     kernel.access_policy().require(context, changing, StoreError::PermissionDenied).await?;
     let stores = kernel.entity_stores();
@@ -2480,6 +2488,32 @@ mod tests {
                 .any(|entry| entry.subject == Subject::Group(GroupId::of_session(session.id()))),
             "the share is taken back: {shared:?}"
         );
+    }
+
+    /// Issue 659: a session that does not run is put into another project without being started -
+    /// its document changed by its controller, and taken out of the project again the same way.
+    #[tokio::test]
+    async fn a_session_that_does_not_run_is_moved_without_starting_it() {
+        let kernel = test_kernel();
+        let owner = UserId::new();
+        let ctx =
+            SecurityContext::new(ActorId::User(owner), Default::default(), Default::default());
+        let session = make_session("moving", owner);
+        let id = session.id;
+        persist(&kernel, &ctx, session.clone(), &mut [main_channel(&session)]).await;
+        let project = kernel
+            .project_manager()
+            .create(&ctx, ProjectSpec::new("report", Scope::UserScope { user_id: owner }))
+            .await
+            .unwrap();
+        let stored = async || kernel.entity_stores().sessions.get(&ctx, id).await.unwrap();
+
+        kernel.move_session(&ctx, id, Some(project.id)).await.unwrap();
+        assert_eq!(stored().await.project, project.id, "it lies in the project");
+        assert!(kernel.session_manager().running(id).is_none(), "and was not started");
+        kernel.move_session(&ctx, id, None).await.unwrap();
+        assert_ne!(stored().await.project, project.id, "taken out again");
+        assert!(kernel.session_manager().running(id).is_none(), "still not started");
     }
 
     /// Issue 593: a session taken out of a shared project into a new own - the one in its scope was

@@ -49,7 +49,7 @@ impl SessionController {
     }
 
     /// Takes `session` over as it now stands (`LiveDocument::take_over`): as the session starts
-    /// here (issue 658).
+    /// here (issue 658), or is changed while it does not run (issue 659).
     pub(super) async fn take_over(&self, session: Session) {
         self.session.take_over(session).await;
     }

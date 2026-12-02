@@ -209,3 +209,17 @@ With the maintainer on 2026-11-30, as issue
   implementations of `Procedure` overlap.
   With the maintainer: `InSession` in a module of its own (`procedure::in_session`), with what
   locks and opens a session for it, so that the first sentence of `procedure::session` stays one.
+- **2026-12-02** — Step 1b committed. Step 2 implemented, not committed yet: putting a session into
+  another project, or taking it out, no longer starts it (`procedure::session::Move`). It finds the
+  session as its caller may read it (`SessionManager::find`) and writes its document by the
+  controller of the instance - the running loop's, or the one
+  `ControllerManager::session_controller` gives of the stored document, which takes it over where
+  it is not older -, so that a session that runs holds what changed at once; `move_to` takes that
+  controller, from session creation too. No new interface: the controller is given the document
+  read, as the session's start gives it, rather than loading it by id as planned. Opening a
+  session leaves the procedures of `procedure::session` but for `Open`, which is one within it
+  (`in_session::open`, private, reading in the kernel's name what `InSession` reached).
+  With the maintainer: ARCHITECTURE.md, *Reconciled as it starts*, says that a change while an
+  object does not run is stored in the kernel's name where it was permitted in another's - as
+  letting someone go is -, not for every change: moving a session, renaming it, are stored in the
+  caller's name, as while it runs.

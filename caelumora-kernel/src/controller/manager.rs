@@ -106,11 +106,12 @@ impl ControllerManager {
         }
     }
 
-    /// The controller of `session` in this instance (issues 658, 659): the one that lives - held
-    /// by a loop of an earlier run, say - with `session` taken over as it now stands
-    /// (`LiveDocument::take_over`), or one made of it; for a session as it starts here. Not
-    /// `LiveRegistry::read_anew`, whose renewing is synchronous: taking a document over waits for
-    /// a change under way, which the registry is not held for.
+    /// The controller of `session` in this instance (issues 658, 659): the one that lives - held by
+    /// a loop of an earlier run, say - with `session` taken over as it now stands
+    /// (`LiveDocument::take_over`), or one made of it; for a session as it starts here, or is
+    /// changed while it does not run (issue 659). Not `LiveRegistry::read_anew`, whose renewing is
+    /// synchronous: taking a document over waits for a change under way, which the registry is not
+    /// held for.
     pub(crate) async fn session_controller(&self, session: Session) -> Arc<SessionController> {
         let made = || async {
             let event_bus = Arc::<EventBus>::clone(&self.event_bus);

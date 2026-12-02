@@ -113,7 +113,7 @@ impl<P: InSession> Procedure for P {
     ) -> Result<P::Output, SessionError> {
         let plan = plan?;
         let id = self.reach().session;
-        let session = open(kernel, &SecurityContext::system(), id).await?;
+        let session = open(kernel, id).await?;
         InSession::carry_out(self, plan, kernel, session, log).await
     }
 }
@@ -148,30 +148,27 @@ async fn reached(
     }
 }
 
-/// Session `id` for `context`, for a procedure that holds it as `lock_to_open` locks it -
-/// exclusively where it does not run: the running one - whose channels left out as it started
-/// whoever opens it has built again (`procedure::channel::Start`, issue 463) -, or loaded from the
-/// store and started (`SessionManager::start`) - which announces it as `session::STARTED`, not as
-/// created, as the session exists already -, its channels loaded in the kernel's name: starting a
-/// session the caller may read follows from an action already permitted, and it must not fail
-/// because the caller is not in one of its channels. An agent deleted or restored while its
-/// channels were built the follower missed, as the session ran nowhere yet: its channels follow
-/// their agents as it starts (`SessionLoop::follow_agents`).
+/// Session `id`, for a procedure that reached it for its caller and holds it as `lock_to_open`
+/// locks it - exclusively where it does not run -, read in the kernel's name: the running one -
+/// whose channels left out as it started whoever opens it has built again
+/// (`procedure::channel::Start`, issue 463) -, or loaded from the store and started
+/// (`SessionManager::start`) - which announces it as `session::STARTED`, not as created, as the
+/// session exists already -, its channels loaded in the kernel's name: starting a session the
+/// caller may read follows from an action already permitted, and it must not fail because the
+/// caller is not in one of its channels. An agent deleted or restored while its channels were built
+/// the follower missed, as the session ran nowhere yet: its channels follow their agents as it
+/// starts (`SessionLoop::follow_agents`).
 ///
 /// # Errors
-/// `SessionError::NotFound` if there is no such session or `context` may not read it; whatever
-/// loading or starting it reports otherwise.
-pub(crate) async fn open(
-    kernel: &Kernel,
-    context: &SecurityContext,
-    id: SessionId,
-) -> Result<Arc<SessionLoop>, SessionError> {
+/// `SessionError::NotFound` if there is no such session any more; whatever loading or starting it
+/// reports otherwise.
+async fn open(kernel: &Kernel, id: SessionId) -> Result<Arc<SessionLoop>, SessionError> {
     let sessions = kernel.session_manager();
-    let session = match sessions.find(context, id).await? {
+    let system = SecurityContext::system();
+    let session = match sessions.find(&system, id).await? {
         Found::Running(running) => return Ok(running),
         Found::Stored(session) => session,
     };
-    let system = SecurityContext::system();
     let mut channels = Vec::with_capacity(session.channels.len());
     for channel in &session.channels {
         channels.push(kernel.entity_stores().channels.get(&system, *channel).await?);
