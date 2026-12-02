@@ -257,6 +257,8 @@ pub struct SharedLocks {
     here: Arc<Mutex<HashSet<SessionId>>>,
     /// The sessions whose holds were forgotten, as they were purged.
     pub forgotten: Mutex<Vec<SessionId>>,
+    /// The sessions a hold was asked for, held or not.
+    pub tried: Mutex<Vec<SessionId>>,
 }
 
 impl SharedLocks {
@@ -268,6 +270,7 @@ impl SharedLocks {
 
 impl SessionLocks for SharedLocks {
     fn try_hold(&self, id: SessionId) -> StoreResult<Option<SessionHold>> {
+        self.tried.lock().unwrap().push(id);
         if self.elsewhere.lock().unwrap().contains(&id) || !self.here.lock().unwrap().insert(id) {
             return Ok(None);
         }

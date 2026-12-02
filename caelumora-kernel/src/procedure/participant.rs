@@ -5,17 +5,18 @@
 //! channels that list it.
 //!
 //! Each locks the participant exclusively (`Key::Participant`) and the channels it changes shared.
-//! Taking in and letting go lock the session as opening it does, shared where it runs, exclusively
-//! where it starts it; following, which opens none, locks the running sessions shared with their
-//! participants. Each asks what the change asks - whoever acts across the session and its channels
-//! enforces it, as `Participation` and the access policy decide (SECURITY.md) -, stores it by the
-//! controllers of the session and the channels, which announce it, and has the loops start and end
-//! the actors (`ChannelLoop::add_actor`, `remove_actor`); it holds what it locked until `run` has
-//! carried the change out - an actor started and its join announced, an actor ended and its leave
-//! announced -, so that nobody takes the same participant in or lets them go meanwhile.
+//! Taking in and letting go are procedures within the session (`InSession`), which reaches it for
+//! their caller and locks it, shared where it runs, exclusively where it starts it; following,
+//! which opens none, locks the running sessions shared with their participants. Each asks what the
+//! change asks - whoever acts across the session and its channels enforces it, as `Participation`
+//! and the access policy decide (SECURITY.md) -, stores it by the controllers of the session and
+//! the channels, which announce it, and has the loops start and end the actors
+//! (`ChannelLoop::add_actor`, `remove_actor`); it holds what it locked until `run` has carried the
+//! change out - an actor started and its join announced, an actor ended and its leave announced -,
+//! so that nobody takes the same participant in or lets them go meanwhile.
 
-use super::session::{self, lock_to_open};
-use super::{Compensation, Conflict, Key, Locks, Procedure, ProcedureError};
+use super::in_session::{InSession, Reach, Reaching};
+use super::{Compensation, Conflict, Key, Locks, Procedure};
 use crate::channel::{ChannelError, ChannelLoop, ResolvedParticipant};
 use crate::kernel::Kernel;
 use crate::session::{ChannelRun, SessionError, SessionLoop};
@@ -35,8 +36,8 @@ use tracing::{info, warn};
 
 /// Takes a participant into a session, and into a channel of it at once if one is named - added
 /// by whoever may change them, or joining by their own act -, starting the session where it does
-/// not run: as opening it does for who adds (`session::open`), in the kernel's name
-/// for who may join or read it for who joins (`session::open_to_take_in`).
+/// not run (`InSession`): reached by reading it for who adds, and for who joins by joining it or
+/// reading it (`Reaching::Joining`).
 pub struct TakeIn {
     context: SecurityContext,
     session: SessionId,
@@ -77,13 +78,24 @@ impl TakeIn {
 }
 
 #[async_trait]
-impl Procedure for TakeIn {
+impl InSession for TakeIn {
     type Plan = ();
     type Output = Arc<SessionLoop>;
-    type Error = SessionError;
 
-    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
-        lock_to_open(kernel, locks, self.session)?;
+    fn reach(&self) -> Reach<'_> {
+        let by = match self.coming_in {
+            ComingIn::Added(_) => Reaching::Reading,
+            ComingIn::Joining(_) => Reaching::Joining,
+        };
+        Reach { context: &self.context, session: self.session, by }
+    }
+
+    async fn enumerate(
+        &self,
+        _: &Kernel,
+        _: Option<&SessionLoop>,
+        locks: &mut Locks<'_>,
+    ) -> Result<(), Conflict> {
         locks.exclusive(Key::Participant(self.session, self.participant))?;
         let channel = match self.coming_in {
             ComingIn::Added(into) => into.map(|(channel, _)| channel),
@@ -102,21 +114,21 @@ impl Procedure for TakeIn {
     /// it: running, not asked whether they may read it - joining it decides.
     ///
     /// # Errors
-    /// As `session::open` or `open_to_take_in`; `StoreError::PermissionDenied` if
-    /// whoever adds may not change the session or the channel; as `SessionLoop::channel_for`;
-    /// `SessionError::ChannelNotFound` or `ChannelUnavailable` for a channel to join that the
-    /// session does not list or that does not run (issue 463); as `take_in`.
+    /// `StoreError::PermissionDenied` if whoever adds may not change the session or the channel;
+    /// as `SessionLoop::channel_for`; `SessionError::ChannelNotFound` or `ChannelUnavailable` for a
+    /// channel to join that the session does not list or that does not run (issue 463); as
+    /// `take_in`.
     async fn carry_out(
         self,
         (): (),
         kernel: &Kernel,
+        session: Arc<SessionLoop>,
         log: &mut Compensation,
     ) -> Result<Arc<SessionLoop>, SessionError> {
-        let Self { context, session, participant, coming_in } = self;
+        let Self { context, participant, coming_in, .. } = self;
         let access = kernel.access_policy();
-        let (session, entry, into) = match coming_in {
+        let (entry, into) = match coming_in {
             ComingIn::Added(into) => {
-                let session = session::open(kernel, &context, session).await?;
                 let document = session.session();
                 if into.is_none() || !document.takes_part(participant) {
                     let changing = ActionType::update(Session::KIND, &document.security_attributes);
@@ -132,34 +144,19 @@ impl Procedure for TakeIn {
                     }
                     None => None,
                 };
-                (session, Entry::Added, channel)
+                (Entry::Added, channel)
             }
             ComingIn::Joining(into) => {
-                let session = session::open_to_take_in(kernel, &context, session).await?;
                 let channel = match into {
                     Some(id) => Some((channel_to_join(&session, id)?, HistoryAccess::All)),
                     None => None,
                 };
-                (session, Entry::Joining, channel)
+                (Entry::Joining, channel)
             }
         };
         let line = into.as_ref().map(|(c, history)| (c, *history, ThreadId::line(c.id())));
         take_in(log, kernel, &session, &context, participant, entry, line).await?;
         Ok(session)
-    }
-
-    async fn refused(
-        self,
-        kernel: &Kernel,
-        refusal: ProcedureError,
-    ) -> Result<Arc<SessionLoop>, SessionError> {
-        let Self { context, session, coming_in, .. } = self;
-        Err(match coming_in {
-            ComingIn::Added(_) => session::refused(kernel, &context, session, refusal).await,
-            ComingIn::Joining(_) => {
-                session::refused_to_take_in(kernel, &context, session, refusal).await
-            }
-        })
     }
 }
 
@@ -236,30 +233,36 @@ impl LetGo {
 }
 
 #[async_trait]
-impl Procedure for LetGo {
+impl InSession for LetGo {
     type Plan = ();
     type Output = ();
-    type Error = SessionError;
+
+    fn reach(&self) -> Reach<'_> {
+        Reach { context: &self.context, session: self.session, by: Reaching::Reading }
+    }
 
     /// A session it starts is locked exclusively, its channels with it; one that runs as letting
     /// go needs it (`lock_letting_go`).
-    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
-        lock_to_open(kernel, locks, self.session)?;
-        let running = kernel.session_manager().running(self.session);
-        lock_letting_go(locks, running.as_deref(), self.session, self.participant, self.from).await
+    async fn enumerate(
+        &self,
+        _: &Kernel,
+        running: Option<&SessionLoop>,
+        locks: &mut Locks<'_>,
+    ) -> Result<(), Conflict> {
+        lock_letting_go(locks, running, self.session, self.participant, self.from).await
     }
 
     /// # Errors
-    /// As `session::open`, `SessionLoop::channel_for` for the channel named, and as
-    /// `let_go_from_channel` or `let_go_from_session`.
+    /// As `SessionLoop::channel_for` for the channel named, and as `let_go_from_channel` or
+    /// `let_go_from_session`.
     async fn carry_out(
         self,
         (): (),
         kernel: &Kernel,
+        session: Arc<SessionLoop>,
         _: &mut Compensation,
     ) -> Result<(), SessionError> {
-        let Self { context, session, participant, from, exit } = self;
-        let session = session::open(kernel, &context, session).await?;
+        let Self { context, participant, from, exit, .. } = self;
         match from {
             Some(channel) => {
                 let channel = session.channel_for(&context, channel).await?;
@@ -267,10 +270,6 @@ impl Procedure for LetGo {
             }
             None => let_go_from_session(kernel, &session, &context, participant, exit).await,
         }
-    }
-
-    async fn refused(self, kernel: &Kernel, refusal: ProcedureError) -> Result<(), SessionError> {
-        Err(session::refused(kernel, &self.context, self.session, refusal).await)
     }
 }
 
@@ -315,33 +314,36 @@ impl TakeIntoThread {
 }
 
 #[async_trait]
-impl Procedure for TakeIntoThread {
+impl InSession for TakeIntoThread {
     type Plan = ();
     type Output = ();
-    type Error = SessionError;
 
-    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
-        lock_to_open(kernel, locks, self.session)?;
+    fn reach(&self) -> Reach<'_> {
+        Reach { context: &self.context, session: self.session, by: Reaching::Reading }
+    }
+
+    async fn enumerate(
+        &self,
+        _: &Kernel,
+        _: Option<&SessionLoop>,
+        locks: &mut Locks<'_>,
+    ) -> Result<(), Conflict> {
         lock_thread_change(locks, self.session, self.channel, self.thread, self.participant)
     }
 
     /// # Errors
-    /// As `session::open`, `SessionLoop::channel_for` and `take_into_thread`.
+    /// As `SessionLoop::channel_for` and `take_into_thread`.
     async fn carry_out(
         self,
         (): (),
         kernel: &Kernel,
+        session: Arc<SessionLoop>,
         log: &mut Compensation,
     ) -> Result<(), SessionError> {
-        let Self { context, session, channel, thread, participant, entry } = self;
-        let session = session::open(kernel, &context, session).await?;
+        let Self { context, channel, thread, participant, entry, .. } = self;
         let channel = session.channel_for(&context, channel).await?;
         require_thread_entry(kernel, &channel, &context, participant, entry).await?;
         take_into_thread(log, &channel, &context, participant, thread).await
-    }
-
-    async fn refused(self, kernel: &Kernel, refusal: ProcedureError) -> Result<(), SessionError> {
-        Err(session::refused(kernel, &self.context, self.session, refusal).await)
     }
 }
 
@@ -386,32 +388,35 @@ impl LetGoFromThread {
 }
 
 #[async_trait]
-impl Procedure for LetGoFromThread {
+impl InSession for LetGoFromThread {
     type Plan = ();
     type Output = ();
-    type Error = SessionError;
 
-    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
-        lock_to_open(kernel, locks, self.session)?;
+    fn reach(&self) -> Reach<'_> {
+        Reach { context: &self.context, session: self.session, by: Reaching::Reading }
+    }
+
+    async fn enumerate(
+        &self,
+        _: &Kernel,
+        _: Option<&SessionLoop>,
+        locks: &mut Locks<'_>,
+    ) -> Result<(), Conflict> {
         lock_thread_change(locks, self.session, self.channel, self.thread, self.participant)
     }
 
     /// # Errors
-    /// As `session::open`, `SessionLoop::channel_for` and `let_go_from_thread`.
+    /// As `SessionLoop::channel_for` and `let_go_from_thread`.
     async fn carry_out(
         self,
         (): (),
         kernel: &Kernel,
+        session: Arc<SessionLoop>,
         _: &mut Compensation,
     ) -> Result<(), SessionError> {
-        let Self { context, session, channel, thread, participant, exit } = self;
-        let session = session::open(kernel, &context, session).await?;
+        let Self { context, channel, thread, participant, exit, .. } = self;
         let channel = session.channel_for(&context, channel).await?;
         let_go_from_thread(kernel, &channel, &context, participant, thread, exit).await
-    }
-
-    async fn refused(self, kernel: &Kernel, refusal: ProcedureError) -> Result<(), SessionError> {
-        Err(session::refused(kernel, &self.context, self.session, refusal).await)
     }
 }
 

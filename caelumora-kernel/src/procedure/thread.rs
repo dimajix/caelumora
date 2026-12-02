@@ -5,17 +5,17 @@
 //! shared, so that it is not closed meanwhile, and its founders; closing holds the thread
 //! exclusively, and what letting each agent it owns go needs. Whoever lets someone go holds the
 //! threads they take part in shared, until they have left (`participant::LetGo`), so that a thread
-//! is closed only once whoever left it has left. Both open the session as opening it does; the
-//! `ChannelLoop` opens and closes the thread, enforcing who may (`ChannelLoop::open_thread`,
-//! `close_thread`) - as a plugin's procedure may have it opened within a change of its own (issue
-//! 558's sub-agents).
+//! is closed only once whoever left it has left. Both are procedures within the session
+//! (`InSession`), which reaches and opens it for them; the `ChannelLoop` opens and closes the
+//! thread, enforcing who may (`ChannelLoop::open_thread`, `close_thread`) - as a plugin's procedure
+//! may have it opened within a change of its own (issue 558's sub-agents).
 
+use super::in_session::{InSession, Reach, Reaching};
 use super::participant::{
     let_go_from_session, lock_letting_go, require_thread_entry, take_into_channel,
     take_into_session, take_into_thread, Entry, Exit, ThreadEntry,
 };
-use super::session::{self, lock_to_open};
-use super::{Compensation, Conflict, Key, Locks, Procedure, ProcedureError};
+use super::{Compensation, Conflict, Key, Locks};
 use crate::channel::{require_opening, ThreadSpec};
 use crate::kernel::Kernel;
 use crate::session::{SessionError, SessionLoop};
@@ -54,13 +54,20 @@ impl Open {
 }
 
 #[async_trait]
-impl Procedure for Open {
+impl InSession for Open {
     type Plan = ();
     type Output = ThreadId;
-    type Error = SessionError;
 
-    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
-        lock_to_open(kernel, locks, self.session)?;
+    fn reach(&self) -> Reach<'_> {
+        Reach { context: &self.context, session: self.session, by: Reaching::Reading }
+    }
+
+    async fn enumerate(
+        &self,
+        _: &Kernel,
+        _: Option<&SessionLoop>,
+        locks: &mut Locks<'_>,
+    ) -> Result<(), Conflict> {
         locks.exclusive(Key::Thread(self.session, self.channel, self.thread))?;
         locks.shared(Key::Thread(self.session, self.channel, self.spec.origin.thread))?;
         for founder in &self.spec.founders {
@@ -70,25 +77,17 @@ impl Procedure for Open {
     }
 
     /// # Errors
-    /// As `session::open` and `open`.
+    /// As `open`.
     async fn carry_out(
         self,
         (): (),
         kernel: &Kernel,
+        session: Arc<SessionLoop>,
         log: &mut Compensation,
     ) -> Result<ThreadId, SessionError> {
-        let Self { context, session, channel, thread, spec } = self;
-        let session = session::open(kernel, &context, session).await?;
+        let Self { context, channel, thread, spec, .. } = self;
         open(log, kernel, &session, &context, channel, thread, &spec).await?;
         Ok(thread)
-    }
-
-    async fn refused(
-        self,
-        kernel: &Kernel,
-        refusal: ProcedureError,
-    ) -> Result<ThreadId, SessionError> {
-        Err(session::refused(kernel, &self.context, self.session, refusal).await)
     }
 }
 
@@ -209,24 +208,30 @@ impl Close {
 }
 
 #[async_trait]
-impl Procedure for Close {
+impl InSession for Close {
     type Plan = ();
     type Output = bool;
-    type Error = SessionError;
+
+    fn reach(&self) -> Reach<'_> {
+        Reach { context: &self.context, session: self.session, by: Reaching::Reading }
+    }
 
     /// The thread exclusively; in a session that runs, what letting each agent it owns go needs
     /// (`participant::lock_letting_go`) - one it starts is locked exclusively, its channels with
     /// it.
-    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
-        lock_to_open(kernel, locks, self.session)?;
-        let running = kernel.session_manager().running(self.session);
-        let owned = match running.as_ref().and_then(|running| running.channel(self.channel)) {
+    async fn enumerate(
+        &self,
+        _: &Kernel,
+        running: Option<&SessionLoop>,
+        locks: &mut Locks<'_>,
+    ) -> Result<(), Conflict> {
+        let owned = match running.and_then(|running| running.channel(self.channel)) {
             Some(channel) => channel.owned_by(self.thread).await,
             None => Vec::new(),
         };
         for agent in owned {
             let agent = ActorId::Agent(agent);
-            lock_letting_go(locks, running.as_deref(), self.session, agent, None).await?;
+            lock_letting_go(locks, running, self.session, agent, None).await?;
         }
         locks.exclusive(Key::Thread(self.session, self.channel, self.thread))
     }
@@ -235,17 +240,17 @@ impl Procedure for Close {
     /// half-way, its thread still open, finishes as it is asked again.
     ///
     /// # Errors
-    /// As `session::open`, `SessionLoop::channel_for`, `ChannelLoop::require_closing` - asked
-    /// ahead, with the agents it owns leaving -, `participant::let_go_from_session`,
-    /// `ChannelLoop::close_thread` and `AgentManager::delete`.
+    /// As `SessionLoop::channel_for`, `ChannelLoop::require_closing` - asked ahead, with the agents
+    /// it owns leaving -, `participant::let_go_from_session`, `ChannelLoop::close_thread` and
+    /// `AgentManager::delete`.
     async fn carry_out(
         self,
         (): (),
         kernel: &Kernel,
+        session: Arc<SessionLoop>,
         _: &mut Compensation,
     ) -> Result<bool, SessionError> {
-        let Self { context, session, channel, thread } = self;
-        let session = session::open(kernel, &context, session).await?;
+        let Self { context, channel, thread, .. } = self;
         let channel = session.channel_for(&context, channel).await?;
         let owned = channel.owned_by(thread).await;
         // Asked ahead, so that nobody is let go for a closing that is refused.
@@ -263,10 +268,6 @@ impl Procedure for Close {
         }
         let closed = channel.close_thread(&context, thread).await?;
         Ok(closed)
-    }
-
-    async fn refused(self, kernel: &Kernel, refusal: ProcedureError) -> Result<bool, SessionError> {
-        Err(session::refused(kernel, &self.context, self.session, refusal).await)
     }
 }
 

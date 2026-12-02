@@ -186,3 +186,26 @@ With the maintainer on 2026-11-30, as issue
   runs, and the lock file of the backend `home` stays behind - a step of its own, `InSession<P>`,
   reads the session as the caller once before anything locks it, in place of
   `Procedure::refused`.
+- **2026-12-02** — Step 1 committed. Step 1b implemented, not committed yet: a procedure within a
+  session - opening it, creating, deleting, restoring and reclassifying a channel, opening and
+  closing a thread, taking in and letting go - is written as one (`InSession`, the step type taken
+  over from 636), which a blanket implementation makes a procedure: the session read as its caller
+  once, before anything is locked (`Reach`, `Reaching::Reading` or `Joining`), one they do not
+  reach neither locked nor held and answered as not there; then locked to be opened, and opened
+  for it in the kernel's name as it is carried out. `lock_to_open` and opening the session leave
+  the procedures, `open_to_take_in` goes, and so do their overrides of `Procedure::refused`, which
+  stays for stopping, moving, deleting, restoring and purging a session and for the procedures of a
+  project, whose reads of the session are their own. These lock nothing of a session there is
+  none of, live or deleted, as read in the kernel's name (`is_there`), so that a procedure on an id
+  no session has holds nothing and leaves no lock behind.
+  After the review: whether there is the session goes into the plan, so that one there is none of
+  is answered without being read again and nothing is done unlocked; it is read live, deleted and
+  live again, so that a session whose mark a restoring takes away between the reads is not missed,
+  by one function with the project it lies in (`project_of`); the test asks the shared locks
+  whether a hold was asked at all (`SharedLocks::tried`). A procedure within a session on a
+  deleted session another process holds now answers that it is not there, where it answered
+  `RunsElsewhere`: it acts on none that is deleted. A further step type over `InSession` - 636's
+  `InChannel` - would be one of it (`impl<P: InChannel> InSession for P`), as two blanket
+  implementations of `Procedure` overlap.
+  With the maintainer: `InSession` in a module of its own (`procedure::in_session`), with what
+  locks and opens a session for it, so that the first sentence of `procedure::session` stays one.

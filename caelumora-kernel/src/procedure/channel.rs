@@ -3,18 +3,19 @@
 //! reclassifying one.
 //!
 //! Each locks the channels it changes exclusively (`Key::Channel`) and the participants it takes in
-//! or lets go; each but building again, which opens no session, locks its session as opening it
-//! does - shared where it runs, exclusively where it starts it. Each carries the change out by the
-//! services of the kernel, the session's controller and the session's loop, which runs the
-//! channels: asked first, in the order of issue 304, then one step after the other, each that can
-//! be set back undone by its compensation if a later one fails - not what deleting a channel
-//! deleted of its scope, nor whom restoring it let go. Whoever takes someone into a channel or lets
-//! them go holds it shared (`participant`), so that neither crosses a channel being made, deleted,
-//! restored, built again or reclassified.
+//! or lets go; each but building again, which opens no session, is a procedure within its session
+//! (`InSession`), which reaches it for its caller and locks it - shared where it runs, exclusively
+//! where it starts it. Each carries the change out by the services of the kernel, the session's
+//! controller and the session's loop, which runs the channels: asked first, in the order of issue
+//! 304, then one step after the other, each that can be set back undone by its compensation if a
+//! later one fails - not what deleting a channel deleted of its scope, nor whom restoring it let
+//! go. Whoever takes someone into a channel or lets them go holds it shared (`participant`), so
+//! that neither crosses a channel being made, deleted, restored, built again or reclassified.
 
+use super::in_session::{InSession, Reach, Reaching};
 use super::participant::{let_go_where_not_running, take_in, Entry};
-use super::session::{self, lock_to_open, record_discarding_group};
-use super::{Compensation, Conflict, Key, Locks, Procedure, ProcedureError};
+use super::session::record_discarding_group;
+use super::{Compensation, Conflict, Key, Locks, Procedure};
 use crate::channel::{ChannelLoop, ResolvedParticipant};
 use crate::kernel::Kernel;
 use crate::scoped::ScopeNotEmpty;
@@ -63,14 +64,21 @@ impl Create {
 }
 
 #[async_trait]
-impl Procedure for Create {
+impl InSession for Create {
     type Plan = ();
     type Output = Arc<ChannelLoop>;
-    type Error = SessionError;
+
+    fn reach(&self) -> Reach<'_> {
+        Reach { context: &self.context, session: self.session, by: Reaching::Reading }
+    }
 
     /// The founders it may take in: the creator and those `spec` names.
-    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
-        lock_to_open(kernel, locks, self.session)?;
+    async fn enumerate(
+        &self,
+        _: &Kernel,
+        _: Option<&SessionLoop>,
+        locks: &mut Locks<'_>,
+    ) -> Result<(), Conflict> {
         locks.exclusive(Key::Channel(self.session, self.id))?;
         let founders =
             iter::once(self.context.initiator_id).chain(self.spec.participants.iter().copied());
@@ -91,18 +99,18 @@ impl Procedure for Create {
     /// issue 420), so that its history records them as anyone who joins later.
     ///
     /// # Errors
-    /// As `session::open` and `asked_for`; `StoreError::NameTaken` if the session has
-    /// a channel of that name (issue 250), `StoreError::PermissionDenied` if `context` may not
-    /// create it or change the session; whatever building it and taking a founder in report.
+    /// As `asked_for`; `StoreError::NameTaken` if the session has a channel of that name (issue
+    /// 250), `StoreError::PermissionDenied` if `context` may not create it or change the session;
+    /// whatever building it and taking a founder in report.
     async fn carry_out(
         self,
         (): (),
         kernel: &Kernel,
+        session: Arc<SessionLoop>,
         log: &mut Compensation,
     ) -> Result<Arc<ChannelLoop>, SessionError> {
-        let Self { context, session, id, spec } = self;
+        let Self { context, id, spec, .. } = self;
         let sessions = kernel.session_manager();
-        let session = session::open(kernel, &context, session).await?;
         let (mut document, founders) = asked_for(kernel, &session, &context, id, spec).await?;
         // Its group first, so that whoever it lets read the channel hears it created.
         let groups = kernel.group_manager();
@@ -138,14 +146,6 @@ impl Procedure for Create {
         }
         info!("Channel {}/{} created in session {}", document.name, id, session.id());
         Ok(channel)
-    }
-
-    async fn refused(
-        self,
-        kernel: &Kernel,
-        refusal: ProcedureError,
-    ) -> Result<Arc<ChannelLoop>, SessionError> {
-        Err(session::refused(kernel, &self.context, self.session, refusal).await)
     }
 }
 
@@ -250,13 +250,20 @@ impl Delete {
 }
 
 #[async_trait]
-impl Procedure for Delete {
+impl InSession for Delete {
     type Plan = ();
     type Output = bool;
-    type Error = SessionError;
 
-    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
-        lock_to_open(kernel, locks, self.session)?;
+    fn reach(&self) -> Reach<'_> {
+        Reach { context: &self.context, session: self.session, by: Reaching::Reading }
+    }
+
+    async fn enumerate(
+        &self,
+        _: &Kernel,
+        _: Option<&SessionLoop>,
+        locks: &mut Locks<'_>,
+    ) -> Result<(), Conflict> {
         locks.exclusive(Key::Channel(self.session, self.channel))
     }
 
@@ -274,19 +281,18 @@ impl Procedure for Delete {
     /// the caller reaches, as every deletion answers (issue 513).
     ///
     /// # Errors
-    /// As `session::open` and `mark_deleted`; `StoreError::PermissionDenied` if
-    /// `context` may not delete the channel or change the session; `SessionError::ScopeNotEmpty` if
-    /// something of its scope is left that `context` may not delete; whatever else the stores
-    /// report.
+    /// As `mark_deleted`; `StoreError::PermissionDenied` if `context` may not delete the channel or
+    /// change the session; `SessionError::ScopeNotEmpty` if something of its scope is left that
+    /// `context` may not delete; whatever else the stores report.
     async fn carry_out(
         self,
         (): (),
         kernel: &Kernel,
+        session: Arc<SessionLoop>,
         log: &mut Compensation,
     ) -> Result<bool, SessionError> {
-        let Self { context, session, channel: id } = self;
+        let Self { context, channel: id, .. } = self;
         let sessions = kernel.session_manager();
-        let session = session::open(kernel, &context, session).await?;
         let Some((channel, _)) = session.listed_channel_for(&context, id).await else {
             return Ok(false);
         };
@@ -323,10 +329,6 @@ impl Procedure for Delete {
             context.caller_id
         );
         Ok(true)
-    }
-
-    async fn refused(self, kernel: &Kernel, refusal: ProcedureError) -> Result<bool, SessionError> {
-        Err(session::refused(kernel, &self.context, self.session, refusal).await)
     }
 }
 
@@ -371,11 +373,14 @@ impl Restore {
 }
 
 #[async_trait]
-impl Procedure for Restore {
+impl InSession for Restore {
     /// What reading the deleted channel's participants failed at, answered as it is carried out.
     type Plan = Result<(), SessionError>;
     type Output = Arc<ChannelLoop>;
-    type Error = SessionError;
+
+    fn reach(&self) -> Reach<'_> {
+        Reach { context: &self.context, session: self.session, by: Reaching::Reading }
+    }
 
     /// Its participants as the deleted channel lists them, read in the kernel's name, in a session
     /// that runs - none for one that is no deleted channel of the session; one it starts it holds
@@ -383,11 +388,10 @@ impl Procedure for Restore {
     async fn enumerate(
         &self,
         kernel: &Kernel,
+        running: Option<&SessionLoop>,
         locks: &mut Locks<'_>,
     ) -> Result<Self::Plan, Conflict> {
-        lock_to_open(kernel, locks, self.session)?;
         locks.exclusive(Key::Channel(self.session, self.channel))?;
-        let running = kernel.session_manager().running(self.session);
         if running.is_none() {
             return Ok(Ok(()));
         }
@@ -415,19 +419,19 @@ impl Procedure for Restore {
     /// comes back last (issue 178) - what cannot is logged, and the channel stays restored.
     ///
     /// # Errors
-    /// As `session::open` and `to_restore`; `StoreError::NameTaken` if its name was
-    /// taken since (issue 250), `StoreError::PermissionDenied` if `context` may not restore it or
-    /// change the session; whatever building it reports.
+    /// As `to_restore`; `StoreError::NameTaken` if its name was taken since (issue 250),
+    /// `StoreError::PermissionDenied` if `context` may not restore it or change the session;
+    /// whatever building it reports.
     async fn carry_out(
         self,
         read: Result<(), SessionError>,
         kernel: &Kernel,
+        session: Arc<SessionLoop>,
         log: &mut Compensation,
     ) -> Result<Arc<ChannelLoop>, SessionError> {
         read?;
-        let Self { context, session, channel: id } = self;
+        let Self { context, channel: id, .. } = self;
         let sessions = kernel.session_manager();
-        let session = session::open(kernel, &context, session).await?;
         let (Deleted { removal, .. }, gone) = to_restore(kernel, &session, &context, id).await?;
         // Its group first, so that whoever it lets read the channel hears it restored; its
         // restoring was permitted: deleted again in the kernel's name.
@@ -476,14 +480,6 @@ impl Procedure for Restore {
             context.caller_id
         );
         Ok(channel)
-    }
-
-    async fn refused(
-        self,
-        kernel: &Kernel,
-        refusal: ProcedureError,
-    ) -> Result<Arc<ChannelLoop>, SessionError> {
-        Err(session::refused(kernel, &self.context, self.session, refusal).await)
     }
 }
 
@@ -625,33 +621,35 @@ impl Reclassify {
 }
 
 #[async_trait]
-impl Procedure for Reclassify {
+impl InSession for Reclassify {
     type Plan = ();
     type Output = ();
-    type Error = SessionError;
 
-    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
-        lock_to_open(kernel, locks, self.session)?;
+    fn reach(&self) -> Reach<'_> {
+        Reach { context: &self.context, session: self.session, by: Reaching::Reading }
+    }
+
+    async fn enumerate(
+        &self,
+        _: &Kernel,
+        _: Option<&SessionLoop>,
+        locks: &mut Locks<'_>,
+    ) -> Result<(), Conflict> {
         locks.exclusive(Key::Channel(self.session, self.channel))
     }
 
     /// # Errors
-    /// As `session::open`, `SessionLoop::channel_for` and
-    /// `ChannelLoop::reclassify`.
+    /// As `SessionLoop::channel_for` and `ChannelLoop::reclassify`.
     async fn carry_out(
         self,
         (): (),
-        kernel: &Kernel,
+        _: &Kernel,
+        session: Arc<SessionLoop>,
         _: &mut Compensation,
     ) -> Result<(), SessionError> {
-        let Self { context, session, channel, classification } = self;
-        let session = session::open(kernel, &context, session).await?;
+        let Self { context, channel, classification, .. } = self;
         let channel = session.channel_for(&context, channel).await?;
         Ok(channel.reclassify(&context, classification).await?)
-    }
-
-    async fn refused(self, kernel: &Kernel, refusal: ProcedureError) -> Result<(), SessionError> {
-        Err(session::refused(kernel, &self.context, self.session, refusal).await)
     }
 }
 

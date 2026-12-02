@@ -29,23 +29,26 @@
 //! anew, at the end. One that locks many keys under steady traffic on them can so be held back
 //! long - fair for each key, not across keys.
 //!
-//! What a procedure locks under a session holds that session against the other processes that
-//! share the stores, until the procedure is done (`SessionHolds`, issue 659): one that another
-//! process holds refuses the procedure as it locks it (`ProcedureError::RunsElsewhere`), which ends
-//! without waiting - that process may hold it as long as the session runs there. Whether it does is
-//! told only to whoever may read the session: a procedure of a session asks, once refused, whether
-//! its caller may read it, and answers as for one that is not there otherwise
-//! (`Procedure::refused`).
+//! What a procedure locks under a session holds that session against the other processes that share
+//! the stores, until the procedure is done (`SessionHolds`, issue 659): one that another process
+//! holds refuses the procedure as it locks it (`ProcedureError::RunsElsewhere`), which ends without
+//! waiting - that process may hold it as long as the session runs there. Whether it does is told
+//! only to whoever may read the session: a procedure within a session reads it as its caller before
+//! it locks anything (`in_session::InSession`), and the others ask, once refused, whether their
+//! caller may read it, and answer as for one that is not there otherwise (`Procedure::refused`).
 //!
 //! No procedure is carried out within another: it would wait for the keys the other holds, and so
 //! for itself; the executor refuses it (`ProcedureError::Nested`). Code procedures share is shared
-//! as functions. What holds the objects lies around them, in the executor: the objects know
-//! nothing of locking, and nothing of it is in their signatures.
+//! as functions, and what every procedure within a session does - reaching, locking and opening
+//! it - by the step type they are written as (`in_session::InSession`). What holds the objects lies
+//! around them, in the executor: the objects know nothing of locking, and nothing of it is in their
+//! signatures.
 
 pub mod channel;
 mod compensation;
 mod executor;
 pub mod follower;
+pub mod in_session;
 mod locks;
 pub mod participant;
 pub mod project;

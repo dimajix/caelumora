@@ -824,10 +824,11 @@ Who is not in the session yet is taken into it first, and with a channel named i
 once - by whoever may change the session (`TakeIn::added`), which opens it as opening any session
 does, or by their own act where an entry of the session's access list grants them `Join`
 (`TakeIn::joining`), which opens it in the kernel's name for one who may join or read it
-(`procedure::session::open_to_take_in`): who joins reads nothing of it before they did. Who joins
-takes in themselves or their own agent, never someone else. A third way in is founding a thread
-(`procedure::thread::Open`, see [Its threads](#its-threads)): its founders, the opener's own, are
-taken into the session and the channel in the kernel's name, opening the thread being permitted.
+(`procedure::in_session::Reaching::Joining`): who joins reads nothing of it before they did. Who
+joins takes in themselves or their own agent, never someone else. A third way in is founding a
+thread (`procedure::thread::Open`, see [Its threads](#its-threads)): its founders, the opener's own,
+are taken into the session and the channel in the kernel's name, opening the thread being
+permitted.
 
 *   **Everything is asked before anything is stored**: changing the session and the channel - or,
     for one who joins, the `Join` entries of the session and the channel, in their own context -,

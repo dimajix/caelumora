@@ -3760,9 +3760,10 @@ async fn purging_a_session_is_not_its_owners() {
 }
 
 /// A session another process holds (issue 554) is told of only to whoever sees it: whoever may not
-/// learns nothing of it as they delete, purge, open, stop or join it or create a channel in it -
-/// refused as the procedure locks it, which asks whether they may read it only then (issue 659);
-/// its owner is refused each of it.
+/// learns nothing of it as they delete, purge, open, stop or join it or create a channel in it
+/// (issue 659): opening, joining and creating a channel ask first whether they reach it and lock
+/// nothing of one they do not (`InSession`), deleting, purging and stopping ask once refused
+/// (`Procedure::refused`); its owner is refused each of it.
 #[tokio::test]
 async fn a_session_another_process_holds_is_told_of_only_to_who_sees_it() {
     let world = World::new().await;
@@ -6280,7 +6281,7 @@ async fn one_the_channel_cannot_take_in_is_rolled_back_out_of_the_session() {
     assert_eq!(
         asked.permissions(),
         permissions(&[
-            // Whether he may join the session (`procedure::session::open_to_take_in`).
+            // Whether he may join the session (`procedure::in_session::Reaching::Joining`).
             "bob: JoinSession(alice's) yes",
             // Out of the session again: its entry in its name, as the first time, the channel's,
             // whether it may run and be cleared.

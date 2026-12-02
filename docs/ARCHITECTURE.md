@@ -540,8 +540,11 @@ finds and the permissions of what no single object does - before it asks anythin
 carries the change out by the building blocks of the objects, which enforce what they do themselves
 (who acts enforces, see [SECURITY.md](SECURITY.md#where-permission-checks-go)) and know nothing of
 locking - what holds them lies around them, in the executor -; how to undo each step it records,
-and the executor undoes it if a later step fails (`Compensation`). No
-procedure is carried out within another - it would wait for itself -, and the executor refuses it. A
+and the executor undoes it if a later step fails (`Compensation`). A procedure within a session -
+opening it, or changing what lies in it: a channel, a thread, someone taking part - is written as
+one (`procedure::in_session::InSession`), which has the session read as its caller once, before
+anything is locked, locked to be opened and opened for it (issue 659). No procedure is carried out
+within another - it would wait for itself -, and the executor refuses it. A
 procedure that a channel's `run` carries a step out for holds its objects until `run` answers. The
 REST server, as it opens a session for a request, has its channels left out as it started built
 again by a procedure of its own (`procedure::channel::Start`). A plugin writes procedures of its
@@ -553,8 +556,10 @@ Where several processes share the stores, what a procedure locks under a session
 against the others as well, until the procedure is done, and the session's run for as long as it
 runs here - one hold of the process, shared by both (`SessionHolds`, issues 554 and 659). A
 procedure on a session another process holds is refused as it locks it
-(`ProcedureError::RunsElsewhere`), which names the session only to a caller who may read it;
-whoever may not is answered as for what is not there (`Procedure::refused`).
+(`ProcedureError::RunsElsewhere`), which names the session only to a caller who may read it -
+a procedure within a session locks nothing of one its caller does not reach, the others answer
+whoever may not read it as for what is not there (`Procedure::refused`) -, and nothing is locked or
+held of a session there is none of, but by the procedure that creates it.
 
 Beside the procedures, guards stay where no procedure reaches. The managers of a kind put what they
 make or restore into a scope without a procedure, though that conflicts with deleting the holder of
