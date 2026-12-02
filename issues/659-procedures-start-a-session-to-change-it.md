@@ -223,3 +223,28 @@ With the maintainer on 2026-11-30, as issue
   object does not run is stored in the kernel's name where it was permitted in another's - as
   letting someone go is -, not for every change: moving a session, renaming it, are stored in the
   caller's name, as while it runs.
+- **2026-12-02** — Step 2 committed. Step 3 (a and b) implemented, not committed yet: once a
+  channel's `run` runs, it alone changes who runs in the channel, in which threads and by which
+  handle. Actors and the moderators of threads are built where they are taken in, and taken into
+  the channel by `run` as it starts them (`ChannelLoopChange::Start`, `Open` carrying the
+  moderator); letting go is a request of its own (`ChannelLoopChange::Remove`), whose actor `run`
+  finds, ends and takes out, or whose open attendance it records, as `remove_actor` and following
+  the agents did in their callers' tasks; renames and rebuilding the handles are requests
+  (`ChannelLoopChange::Mentions`), so that `building_mentions` goes. A founder's start is waited
+  for, as anyone's is, and opening a thread waits for `run` before its founders are taken in, so
+  that what decides on the threads finds it. Before `run` runs - as the channel is built, or as it
+  is to start - the channel takes actors and threads in and out itself, as before: `run` starts an
+  actor taken in so only while it is still taken in (`TakenIn::Already`), which is what
+  `still_taken_in` was, now for that case alone - a deviation from the plan, which had it go. 3c,
+  deriving an actor's threads from the attendance, goes into step 4, with the maintainer.
+  After the review: a delegate is started by `run` itself, or as the channel is built, and so
+  taken in at once (`start_delegate`), where handing it to `run` behind what was queued let a
+  second brief start a second delegate and a closing queued behind leave one running; what is
+  carried out at once before `run` runs goes through one place, under the lock `run` takes its
+  requests by (`ChannelLoop::change_runs`, `before_run`), so that a change made there crosses
+  neither `run` starting nor another - what `building_mentions` kept apart. A rename takes effect
+  once `run` gets to it, as the run loop takes it behind what it routes first; and a procedure now
+  waits for a founder's start and a thread's opening without a bound, as it waited for whoever
+  was added - a session whose `run` ended with a channel that panicked starts no channel any
+  more, and such a wait would hang, as the wait for whoever is added does already. Tests: of a
+  delegate `run` starts, and of a rename and a removal of nobody through `run`.

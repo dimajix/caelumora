@@ -719,7 +719,14 @@ impl ChannelLoop {
         anyhow::ensure!(spec.founders.is_empty(), "a channel of no session takes no founders in");
         let (channel, context) = (Arc::clone(self), context.clone());
         let opened = ThreadId::new();
-        let opening = async move { channel.open_thread(&context, opened, &spec).await };
+        // Waited for where `run` ran: a channel in a test may not run, and is not waited for then.
+        let opening = async move {
+            let answer = channel.open_thread(&context, opened, &spec).await?;
+            if channel.has_run() {
+                answer.carried_out().await;
+            }
+            Ok(())
+        };
         self.holding(opening).await?;
         Ok(opened)
     }

@@ -5,9 +5,10 @@
 
 use super::run::RunningActor;
 use super::ResolvedParticipant;
-use super::{ChannelActor, ChannelError, ChannelLoop, ChannelLoopChange};
+use super::{ChannelActor, ChannelError, ChannelLoop, ChannelLoopChange, TakenIn};
 use crate::actor::delegate::DelegateActor;
 use anyhow::{anyhow, Result};
+use arc_swap::ArcSwap;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::{
     Brief, BriefStage, Channel, ChannelState, Circle, Delegation, ThreadId, Word,
@@ -18,6 +19,7 @@ use caelumora_security::{ActionType, SecurityContext};
 use std::any::Any;
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
+use tokio_util::task::TaskTracker;
 use tracing::{debug, warn};
 
 impl ChannelLoop {
@@ -217,12 +219,26 @@ impl ChannelLoop {
         }
     }
 
-    /// Starts the delegate of `thread`, in it.
+    /// Starts the delegate of `thread`, in it: by `run`, as a brief is delegated into the thread,
+    /// or as the channel is built - either of which changes who runs in the channel itself -, so
+    /// that it is taken in at once and found by what `run` carries out after it (issue 659).
     async fn start_delegate(&self, thread: ThreadId) {
         let resolved = ResolvedParticipant::delegate(thread, self.session_id, self.id);
-        if let Err(e) = self.add_actor(resolved, BTreeSet::from([thread]), None, None).await {
-            warn!("The delegate of thread {} of channel {} cannot start: {:#}", thread, self.id, e);
-        }
+        let threads = Arc::new(ArcSwap::from_pointee(BTreeSet::from([thread])));
+        let delegate = match self.create_actor(&resolved, &threads).await {
+            Ok(delegate) => Arc::from(delegate),
+            Err(e) => {
+                warn!(
+                    "The delegate of thread {} of channel {} cannot start: {:#}",
+                    thread, self.id, e
+                );
+                return;
+            }
+        };
+        let task = TaskTracker::new();
+        let adopted = ChannelActor { actor: delegate, participant: resolved, threads, task };
+        self.take_in_actor(&adopted);
+        drop(self.request(ChannelLoopChange::Start(adopted, TakenIn::Already, None, None)));
     }
 
     /// The delegate of `thread`, built from what the channel's state holds of its delegation, and

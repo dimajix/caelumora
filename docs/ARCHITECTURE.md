@@ -570,8 +570,8 @@ restored it (`ScopeHolders`, issue 458), so that nothing is left in the scope of
 meanwhile. A writer writes on the revision it read (issue 492), which keeps apart two changes of one
 document that no procedure orders - an attribute its controller changes. And what holds nothing
 against such changes is no procedure: the ordinary flow of a channel's `run` - what is said,
-cancelling, waking, delegating into an open thread, an actor that ends by itself -, and the handles
-of a channel's participants, built under a lock of their own (`ChannelLoop::building_mentions`).
+cancelling, waking, delegating into an open thread, an actor that ends by itself -; once it runs,
+`run` alone carries out the changes of who runs in the channel and by which handle (issue 659).
 
 An attachment is no entity: it is part of its message, read and taken back with it. The lifecycle
 of its content is the `AttachmentManager`'s: kept as it is uploaded for a message - or copied, as an

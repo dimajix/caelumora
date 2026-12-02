@@ -456,8 +456,7 @@ pub(crate) enum Entry {
 }
 
 impl Entry {
-    /// Whether it founds a channel or a thread: given what is said from its join on, and started
-    /// with what it founds rather than waited for.
+    /// Whether it founds a channel or a thread: given what is said from its join on.
     fn founds(self) -> bool {
         matches!(self, Entry::Founding | Entry::FoundingThread)
     }
@@ -650,18 +649,18 @@ async fn require_entry(
     Ok(())
 }
 
-/// The second part of taking someone in (`take_in`), once they were asked and are in `session`,
-/// as `resolved`: listed in the channel of `line`, seeing as much of its history as granted -
-/// refused for one whose actor runs in it, or one the session does not list; one listed whose
-/// actor does not run, left out as the channel started, is taken in again (issue 568) -, stored
-/// in the name the way `entry` says and announced by the channel's controller; then their actor is
-/// started to take part in its thread (`ChannelLoop::add_actor`), and waited for - but a
-/// founder's, which starts with the channel or the thread it founds: what `run` is handed after it
-/// comes after its start. Taken back by `log` if a later step fails: the channel is again as it
-/// was, their invitation given back, and then the actor leaves, waited for - stored first, as
-/// letting someone go stores first (`let_go_out_of`), so that whoever follows the participants by
-/// the leave the channel tells, the approver among them, reads them gone (issue 603). An actor
-/// that cannot be started takes the channel back at once.
+/// The second part of taking someone in (`take_in`), once they were asked and are in `session`, as
+/// `resolved`: listed in the channel of `line`, seeing as much of its history as granted - refused
+/// for one whose actor runs in it, or one the session does not list; one listed whose actor does
+/// not run, left out as the channel started, is taken in again (issue 568) -, stored in the name
+/// the way `entry` says and announced by the channel's controller; then their actor is started to
+/// take part in its thread (`ChannelLoop::add_actor`), and waited for - a founder's too, so that
+/// the channel holds it once taken in, as `run` takes it in (issue 659). Taken back by `log` if a
+/// later step fails: the channel is again as it was, their invitation given back, and then the
+/// actor leaves, waited for - stored first, as letting someone go stores first (`let_go_out_of`),
+/// so that whoever follows the participants by the leave the channel tells, the approver among
+/// them, reads them gone (issue 603). An actor that cannot be started takes the channel back at
+/// once.
 ///
 /// # Errors
 /// As `ChannelLoop::history_start` and `add_actor`; `ChannelError::AlreadyParticipant` or
@@ -717,7 +716,7 @@ pub(crate) async fn take_into_channel(
             Ok(undone?)
         });
     }
-    if !entry.founds() && !started.carried_out().await {
+    if !started.carried_out().await {
         return Err(refusal(ChannelError::Stopped { participant, channel: channel.id() }));
     }
     info!("{} joined channel {}", participant, channel.id());

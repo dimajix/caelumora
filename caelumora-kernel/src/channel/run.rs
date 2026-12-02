@@ -4,12 +4,14 @@
 use super::door::Admitted;
 use super::inbox::{Behind, Inbox, InboxReceiver, CAPACITY};
 use super::{
-    joined_in, stopped, ChannelActor, ChannelLoop, ChannelLoopChange, Request, ThreadChange,
+    joined_in, stopped, ChannelActor, ChannelLoop, ChannelLoopChange, Request, TakenIn,
+    ThreadChange,
 };
 use crate::actor::ChannelAnswering;
 use crate::moderator::Routing;
 use crate::transport::{InMemoryEventSender, OriginEventSender};
 use anyhow::{anyhow, Result};
+use arc_swap::ArcSwap;
 use async_trait::async_trait;
 use caelumora_api::actor::Answering;
 use caelumora_api::logging::envelope_span;
@@ -198,6 +200,58 @@ impl ChannelLoop {
         }
     }
 
+    /// Lets `id` go on behalf of `remover` (`ChannelLoopChange::Remove`): its actor, if one runs,
+    /// ended and taken out of the channel (`drop_actor`), its leave announced once its task has
+    /// ended, in every thread it takes part in; without an actor but attending the history - left
+    /// out as the channel started (issue 590) -, its leave announced at once; nothing otherwise.
+    /// `carried_out` answered once its leave is announced.
+    async fn remove(
+        &self,
+        id: ActorId,
+        remover: SecurityContext,
+        carried_out: oneshot::Sender<()>,
+        running: &mut HashMap<ActorId, RunningActor>,
+    ) {
+        let left = match self.drop_running(id) {
+            Some(left) => Some(left),
+            None => match self.attending().await.remove(&id) {
+                Some(threads) => {
+                    let threads = Arc::new(ArcSwap::from_pointee(threads));
+                    Some((self.name_of(id).await, threads))
+                }
+                None => None,
+            },
+        };
+        match left {
+            Some((name, threads)) => {
+                self.leave_with(id, name, remover, threads, carried_out, running).await;
+            }
+            None => {
+                let _ = carried_out.send(());
+            }
+        }
+    }
+
+    /// Takes the leave of `id`, called `name`, on behalf of `remover`, from `threads`: announced
+    /// once its actor's task has ended - at once without one -, `carried_out` answered then.
+    async fn leave_with(
+        &self,
+        id: ActorId,
+        name: String,
+        remover: SecurityContext,
+        threads: Arc<ArcSwap<BTreeSet<ThreadId>>>,
+        carried_out: oneshot::Sender<()>,
+        running: &mut HashMap<ActorId, RunningActor>,
+    ) {
+        // In every thread its actor takes part in now: one may have drawn it in while it was let
+        // go (issue 602).
+        let threads = BTreeSet::clone(&threads.load());
+        let until = self.state.read(|state| state.history.end()).await;
+        let carried_out = vec![carried_out];
+        let leaving = Leaving { remover, name, until, threads, carried_out };
+        self.take_leave(id, leaving, running).await;
+    }
+
     /// Starts an actor taken in, as the channel was built or as someone joined, or stops one that
     /// left (issue 46); records a thread opened, or closes one (issue 557) - whoever closes it
     /// holds it, so that nobody is still leaving it; ends every actor (`end`); answers `request`
@@ -211,16 +265,18 @@ impl ChannelLoop {
     ) {
         let Request { change, carried_out } = request;
         match change {
-            ChannelLoopChange::Start(started, from, joined) => {
-                // Removed again before `run` got to start it: never started,
-                // so that it cannot run next to whoever joins under its id
-                // after it (issue 171).
+            ChannelLoopChange::Start(started, taken_in, from, joined) => {
+                // Taken into the channel here (issue 659) - whoever removes it again is handed to
+                // `run` after it -, or before `run` ran, and removed again meanwhile: never started
+                // then (`TakenIn::Already`).
                 let id = started.actor.id();
-                let still_taken_in = self
-                    .actors
-                    .load()
-                    .get(&id)
-                    .is_some_and(|current| Arc::ptr_eq(&current.actor, &started.actor));
+                let starts = match taken_in {
+                    TakenIn::ByRun => {
+                        self.take_in_actor(&started);
+                        true
+                    }
+                    TakenIn::Already => self.is_taken_in(&started.actor),
+                };
                 // Its old actor has ended - whoever let it go waited for that, holding the
                 // participant (`left`) - but its task's end may not have been seen yet: the
                 // removal is announced before anything of the new actor (issue 262).
@@ -261,7 +317,7 @@ impl ChannelLoop {
                         self.announce(joined, adder.clone(), thread, running).await;
                     }
                 }
-                if still_taken_in {
+                if starts {
                     let heard = Self::opening(
                         started.actor.heard().await,
                         joined.is_some().then(|| from.unwrap_or(end)),
@@ -273,14 +329,15 @@ impl ChannelLoop {
                 }
                 let _ = carried_out.send(());
             }
+            ChannelLoopChange::Remove(id, remover) => {
+                self.remove(id, remover, carried_out, running).await;
+            }
             ChannelLoopChange::Leave(id, name, remover, threads) => {
-                // Nothing is delivered to it from here on (issue 417), in every thread its actor
-                // takes part in now: one may have drawn it in while it was let go (issue 602).
-                let until = self.state.read(|state| state.history.end()).await;
-                let threads = BTreeSet::clone(&threads.load());
-                let carried_out = vec![carried_out];
-                let leaving = Leaving { remover, name, until, threads, carried_out };
-                self.take_leave(id, leaving, running).await;
+                self.leave_with(id, name, remover, threads, carried_out, running).await;
+            }
+            ChannelLoopChange::Mentions(renamed) => {
+                self.build_mentions(renamed.as_ref().map(|(id, name)| (*id, name)));
+                let _ = carried_out.send(());
             }
             ChannelLoopChange::Thread(id, name, thread, change, by) => {
                 if self.change_thread(id, name, thread, change, by, running).await {
@@ -294,7 +351,8 @@ impl ChannelLoop {
             ChannelLoopChange::End => self.wait_for_end(carried_out, running),
             // A thread opened or closed (issue 557) is of the whole channel: recorded among its
             // threads by its state, and announced in its line.
-            ChannelLoopChange::Open(thread, opening, by) => {
+            ChannelLoopChange::Open(thread, opening, opened, by) => {
+                self.take_in_thread(thread, &opened);
                 let announcing = self.answering(&by, ThreadId::line(self.id)).await;
                 if let Some(opened) = self.state.open(thread, opening, &announcing).await {
                     self.deliver_announcement(opened, running).await;
@@ -1164,6 +1222,7 @@ mod tests {
     use crate::actor::user::ChannelWatch;
     use crate::actor::Shown;
     use crate::channel::tests::*;
+    use crate::channel::Thread;
     use crate::channel::{
         require_opening, ChannelError, ChannelLoopChange, Ending, ResolvedParticipant, ThreadSpec,
     };
@@ -1182,7 +1241,8 @@ mod tests {
     };
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::{
-        ChannelId, ChannelState, Delegation, Opening, ThreadId, ThreadOrigin, Word,
+        Brief, BriefStage, ChannelId, ChannelState, Delegation, Opening, ThreadId, ThreadOrigin,
+        Word,
     };
     use caelumora_domain::confidentiality::{Classification, Confidentiality};
     use caelumora_domain::history::{HistoryEntry, Recipients};
@@ -2595,7 +2655,10 @@ mod tests {
         let thread = ThreadId::new();
         let opening =
             Opening { origin, by: system.caller_id, circle: Circle::Closed, owned: Vec::new() };
-        let opened = channel.request(ChannelLoopChange::Open(thread, opening, system.clone()));
+        let moderator = channel.moderator().await.unwrap();
+        let moderated = Arc::new(Thread::new(moderator, Some(opening.clone())));
+        let opening = ChannelLoopChange::Open(thread, opening, moderated, system.clone());
+        let opened = channel.request(opening);
         let briefs = VecDeque::new();
         let delegation = Delegation {
             giver: gone,
@@ -2604,7 +2667,7 @@ mod tests {
             briefs,
             word: Word::NotDue,
         };
-        let delegating = ChannelLoopChange::Delegate(thread, delegation, system.clone());
+        let delegating = ChannelLoopChange::Delegate(ThreadId::new(), delegation, system.clone());
         let delegated = channel.request(delegating);
         let mut running = HashMap::new();
         carry_out_requests(&channel, &mut running, &event_tx, &mut join_set).await;
@@ -2618,6 +2681,95 @@ mod tests {
         let close = channel.request(ChannelLoopChange::Close(thread, system.clone()));
         carry_out_requests(&channel, &mut running, &event_tx, &mut join_set).await;
         assert!(close.carried_out().await, "a closing, announced");
+    }
+
+    /// Issue 659: the delegate `run` starts as a brief is delegated into a thread is taken in at
+    /// once, as `run` changes who runs in the channel itself: a brief delegated behind it is handed
+    /// to it, not to a second delegate, and a closing behind it lets it go before it would start.
+    #[tokio::test]
+    async fn a_delegate_run_starts_is_taken_in_at_once() {
+        let alice = make_user("alice");
+        let channel = channel_with(&[&alice], Arc::new(AllowAllPolicy::new())).await;
+        let system = SecurityContext::system();
+        let (event_tx, _event_rx) = mpsc::channel(10);
+        let mut join_set = JoinSet::new();
+        let mut running = HashMap::new();
+        let line = ThreadId::line(channel.id);
+        let opened = async |thread: ThreadId| {
+            let origin = ThreadOrigin { thread: line, message: MessageId::new() };
+            let opening =
+                Opening { origin, by: system.caller_id, circle: Circle::Closed, owned: Vec::new() };
+            let moderator = channel.moderator().await.unwrap();
+            let moderated = Arc::new(Thread::new(moderator, Some(opening.clone())));
+            drop(channel.request(ChannelLoopChange::Open(
+                thread,
+                opening,
+                moderated,
+                system.clone(),
+            )));
+        };
+        let giver = ActorId::User(alice.id);
+        let recipient = ActorId::Agent(AgentId::new());
+        let delegating = |thread: ThreadId| {
+            let brief =
+                Brief { message: make_message(MessageId::new()), stage: BriefStage::Waiting };
+            let briefs = VecDeque::from([brief]);
+            let delegation =
+                Delegation { giver, recipient, initiator: giver, briefs, word: Word::NotDue };
+            channel.request(ChannelLoopChange::Delegate(thread, delegation, system.clone()))
+        };
+
+        // Its participants started, as it starts.
+        carry_out_requests(&channel, &mut running, &event_tx, &mut join_set).await;
+        let participants = join_set.len();
+        let thread = ThreadId::new();
+        opened(thread).await;
+        let first = delegating(thread);
+        let second = delegating(thread);
+        carry_out_requests(&channel, &mut running, &event_tx, &mut join_set).await;
+        assert!(first.carried_out().await && second.carried_out().await, "both briefs taken");
+        let started = join_set.len() - participants;
+        assert_eq!(started, 1, "one delegate started, the second brief handed to it");
+
+        let closed = ThreadId::new();
+        opened(closed).await;
+        let delegated = delegating(closed);
+        let closing = channel.request(ChannelLoopChange::Close(closed, system.clone()));
+        carry_out_requests(&channel, &mut running, &event_tx, &mut join_set).await;
+        assert!(delegated.carried_out().await && closing.carried_out().await, "both answered");
+        let delegate = ActorId::Delegate(closed);
+        assert!(channel.actor(delegate).is_none(), "its delegate let go with the thread");
+        assert!(!running.contains_key(&delegate), "and never started");
+        assert_eq!(join_set.len() - participants, 1, "only the first thread's delegate runs");
+    }
+
+    /// Issue 659: once it runs, `run` takes renames in - the handles built anew by the name
+    /// announced, one of who takes no part changing nothing - and answers a removal of one who
+    /// neither runs nor attends at once, letting nobody go.
+    #[tokio::test]
+    async fn run_takes_renames_in_and_answers_a_removal_of_nobody_at_once() {
+        let alice = make_user("alice");
+        let channel = channel_with(&[&alice], Arc::new(AllowAllPolicy::new())).await;
+        let system = SecurityContext::system();
+        let (event_tx, _event_rx) = mpsc::channel(10);
+        let mut join_set = JoinSet::new();
+        let mut running = HashMap::new();
+        let hers = ActorId::User(alice.id);
+        let renamed = |id: ActorId, name: &str| {
+            let renamed = Some((id, Name::new(name).unwrap()));
+            channel.request(ChannelLoopChange::Mentions(renamed))
+        };
+        let as_alicia = renamed(hers, "Alicia");
+        let nobodys = renamed(ActorId::User(UserId::new()), "Alice");
+        let nobody = ActorId::Agent(AgentId::new());
+        let removal = channel.request(ChannelLoopChange::Remove(nobody, system));
+        carry_out_requests(&channel, &mut running, &event_tx, &mut join_set).await;
+
+        assert!(as_alicia.carried_out().await && nobodys.carried_out().await, "renames answered");
+        assert!(removal.carried_out().await, "the removal answered");
+        assert_eq!(channel.mentions().resolve("@alicia", &[]).0, [hers], "by the name announced");
+        assert!(channel.mentions().resolve("@alice", &[]).0.is_empty(), "nobody else renamed");
+        assert!(channel.actor(hers).is_some(), "the removal let nobody go");
     }
 
     /// Issue 602: a leave is announced in every thread the participant took part in - the first
@@ -2740,12 +2892,8 @@ mod tests {
 
         let threads = Arc::new(ArcSwap::from_pointee(in_line.clone()));
         let leave = || {
-            ChannelLoopChange::Leave(
-                helper,
-                "helper".to_string(),
-                system.clone(),
-                Arc::clone(&threads),
-            )
+            let threads = Arc::clone(&threads);
+            ChannelLoopChange::Leave(helper, "helper".to_string(), system.clone(), threads)
         };
         let left = tokio::spawn(channel.request(leave()).carried_out());
         let again = tokio::spawn(channel.request(leave()).carried_out());
@@ -2809,7 +2957,9 @@ mod tests {
             leaving.carried_out.push(left);
         }
         let mut running = HashMap::from([(participant, old)]);
-        let change = ChannelLoopChange::Start(joined, Some(Position::START), Some(context.clone()));
+        let from = Some(Position::START);
+        let by = Some(context.clone());
+        let change = ChannelLoopChange::Start(joined, TakenIn::Already, from, by);
         let (carried_out, started) = oneshot::channel();
         channel
             .apply_change(Request { change, carried_out }, &mut running, &event_tx, &mut join_set)
@@ -2860,7 +3010,7 @@ mod tests {
 
     /// What a `Listener` took in, in the order it took it in.
     #[derive(Debug, PartialEq)]
-    enum TakenIn {
+    enum Delivered {
         Heard(&'static str, Option<Position>),
     }
 
@@ -2869,11 +3019,11 @@ mod tests {
     #[derive(Debug)]
     struct Listener {
         id: ActorId,
-        taken_in: mpsc::UnboundedSender<TakenIn>,
+        taken_in: mpsc::UnboundedSender<Delivered>,
     }
 
     impl Listener {
-        fn new(id: ActorId) -> (Arc<Self>, mpsc::UnboundedReceiver<TakenIn>) {
+        fn new(id: ActorId) -> (Arc<Self>, mpsc::UnboundedReceiver<Delivered>) {
             let (taken_in, told) = mpsc::unbounded_channel();
             (Arc::new(Self { id, taken_in }), told)
         }
@@ -2901,7 +3051,7 @@ mod tests {
             while let Some(envelope) = rx.recv().await {
                 let _ = self
                     .taken_in
-                    .send(TakenIn::Heard(envelope.event.kind(), envelope.context.position));
+                    .send(Delivered::Heard(envelope.event.kind(), envelope.context.position));
             }
             Ok(())
         }
@@ -2964,10 +3114,10 @@ mod tests {
         }
         join_set.abort_all();
         assert_eq!(told, [
-            TakenIn::Heard("CompleteMessageGenerated", Some(from)),
-            TakenIn::Heard("HistoryShared", Some(from.next())),
-            TakenIn::Heard("ParticipantJoined", Some(from.after(2))),
-            TakenIn::Heard("CompleteMessageGenerated", Some(from.after(3))),
+            Delivered::Heard("CompleteMessageGenerated", Some(from)),
+            Delivered::Heard("HistoryShared", Some(from.next())),
+            Delivered::Heard("ParticipantJoined", Some(from.after(2))),
+            Delivered::Heard("CompleteMessageGenerated", Some(from.after(3))),
         ], "what was said before it ran, read from the history, its join, and what is said from there on: nothing twice, nothing missed (issues 423, 223)");
     }
 

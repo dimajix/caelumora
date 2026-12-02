@@ -44,26 +44,25 @@ impl ChannelLoop {
     /// run - has nothing to stop; where its attendance in the history is still open - it was left
     /// out as the channel started rather than stopped while it ran -, its leave is recorded at
     /// once (issue 590). An internal actor of the channel - its approver - is none (issue 420).
+    /// `run` decides which it is, and takes the actor out of the channel (issue 659).
     pub(crate) async fn remove_actor(&self, participant: ActorId, by: &SecurityContext) {
-        let running = self.actors.load().get(&participant).cloned();
-        let left = match running {
-            Some(running) => Some(self.leave_actor(participant, running, by)),
-            // Without an actor - left out as the channel started - but taking part in its history
-            // all the same: its leave is recorded at once, so that its attendance ends here.
-            None => match self.attending().await.remove(&participant) {
-                Some(threads) => {
-                    let name = self.name_of(participant).await;
-                    let threads = Arc::new(ArcSwap::from_pointee(threads));
-                    let leave = ChannelLoopChange::Leave(participant, name, by.clone(), threads);
-                    Some(self.request(leave))
-                }
-                None => None,
-            },
-        };
-        if let Some(left) = left {
-            self.left(participant, left).await;
-        }
+        let left = self.change_runs(ChannelLoopChange::Remove(participant, by.clone()));
+        self.left(participant, left).await;
         info!("{} left channel {}, removed by {}", participant, self.id, by.caller_id);
+    }
+
+    /// Ends the actor of `participant`, if one runs, and takes it out of the channel
+    /// (`drop_actor`) - nothing is delivered to it from then on (issue 417) -: what letting it go
+    /// leaves to announce, what it is called and the threads it takes part in, as its runtime holds
+    /// them, which `run` reads as it takes the leave in. By `run`, or before it ran (`before_run`).
+    pub(super) fn drop_running(
+        &self,
+        participant: ActorId,
+    ) -> Option<(String, Arc<ArcSwap<BTreeSet<ThreadId>>>)> {
+        let running = self.actors.load().get(&participant).cloned();
+        let ChannelActor { actor, threads, .. } = running?;
+        self.drop_actor(participant, &actor, &threads.load());
+        Some((actor.name().to_string(), threads))
     }
 
     /// Has the actors of the channel's agents follow whether the agents exist (issue 314) - of
@@ -97,11 +96,11 @@ impl ChannelLoop {
             let actor = participant.actor_id();
             match self.actors.load().get(&actor).cloned() {
                 // Running: only whether it still exists matters.
-                Some(running) => match self.controllers.agent_exists(id).await {
+                Some(_) => match self.controllers.agent_exists(id).await {
                     Ok(true) => {}
                     Ok(false) => {
                         let system = SecurityContext::system();
-                        let left = self.leave_actor(actor, running, &system);
+                        let left = self.change_runs(ChannelLoopChange::Remove(actor, system));
                         // For a procedure that holds the agent (`participant::Follow`), or a
                         // session it starts, whose channels have no task to wait for (`left`).
                         self.left(actor, left).await;
@@ -289,24 +288,10 @@ impl ChannelLoop {
         Some(true)
     }
 
-    /// Ends `running`, the actor of `participant` (`Actor::end`), and takes it out of the channel's
-    /// actors, its threads and the mentions; `run` announces it in the name of `remover` once its
-    /// task has ended, and answers then (`left`). The document is the caller's.
-    fn leave_actor(
-        &self,
-        participant: ActorId,
-        running: ChannelActor,
-        remover: &SecurityContext,
-    ) -> Answer {
-        let ChannelActor { actor, threads, .. } = running;
-        let name = actor.name().to_string();
-        self.drop_actor(participant, &actor, &threads.load());
-        self.request(ChannelLoopChange::Leave(participant, name, remover.clone(), threads))
-    }
-
     /// Takes `actor`, of `id`, out of the channel's actors, of the `threads` it takes part in and
     /// of the mentions, and ends it (`Actor::end`): what letting it go means for the running
-    /// channel, a participant's actor (`leave_actor`) or a thread's delegate (`let_delegate_go`).
+    /// channel, a participant's actor (`run`, as it is removed) or a thread's delegate
+    /// (`let_delegate_go`).
     pub(super) fn drop_actor(
         &self,
         id: ActorId,
@@ -321,7 +306,7 @@ impl ChannelLoop {
         for taking_part in threads.iter().filter_map(|thread| self.thread(*thread)) {
             taking_part.remove_actor(id);
         }
-        self.rebuild_mentions();
+        self.store_mentions(None);
         actor.end();
     }
 
@@ -344,31 +329,42 @@ impl ChannelLoop {
         }
     }
 
-    /// Builds the handles of the participants anew from the names of the actors that run in the
-    /// channel: as one joins or leaves, and for a session that lost the announcements of renames
-    /// (issue 585).
+    /// Has the handles of the participants built anew from the names of the actors that run in the
+    /// channel, for a session that lost the announcements of renames (issue 585): by `run`, as it
+    /// builds them as one joins or leaves (issue 659).
     pub(crate) fn rebuild_mentions(&self) {
-        self.store_mentions(None);
+        self.mentions_anew(None);
     }
 
     /// Takes in that `participant` is called `name` now, as announced: mentions resolve by the
-    /// handle of its new name from now on. The name is the announcement's, as its actor may not
-    /// tell it yet - the controller the actor reads takes over a rename made elsewhere in a task of
-    /// its own (issue 585). The next rebuild reads the actors again: one before that controller
-    /// took the rename over - as another participant joins or leaves meanwhile - brings the old
-    /// handle back, until the rebuild after. Changes nothing where it takes no part.
+    /// handle of its new name once `run` has built the handles anew, behind what it carries out
+    /// first - at once before it runs (`change_runs`); not waited for. The name is the
+    /// announcement's, as its actor may not tell it yet - the controller the actor reads takes over
+    /// a rename made elsewhere in a task of its own (issue 585). The next rebuild reads the actors
+    /// again: one before that controller took the rename over - as another participant joins or
+    /// leaves meanwhile - brings the old handle back, until the rebuild after. Changes nothing
+    /// where it takes no part.
     pub(crate) fn participant_renamed(&self, participant: ActorId, name: &Name) {
-        if self.actors.load().contains_key(&participant) {
-            self.store_mentions(Some((participant, name)));
+        self.mentions_anew(Some((participant, name.clone())));
+    }
+
+    /// Has the handles built anew as `renamed` says (`change_runs`), not waiting for it.
+    fn mentions_anew(&self, renamed: Option<(ActorId, Name)>) {
+        drop(self.change_runs(ChannelLoopChange::Mentions(renamed)));
+    }
+
+    /// Builds the handles anew, of `renamed` - if it takes part - by the name given.
+    pub(super) fn build_mentions(&self, renamed: Option<(ActorId, &Name)>) {
+        let takes_part = |(id, _): &(ActorId, &Name)| self.actors.load().contains_key(id);
+        if renamed.is_none_or(|renamed| takes_part(&renamed)) {
+            self.store_mentions(renamed);
         }
     }
 
     /// Builds the handles of the participants from the names of the actors that run in the
     /// channel - `renamed` called by the name given - and keeps them, warning of a handle that is
-    /// not one participant's.
-    fn store_mentions(&self, renamed: Option<(ActorId, &Name)>) {
-        let _building =
-            self.building_mentions.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    /// not one participant's: by `run`, or as the channel is built.
+    pub(super) fn store_mentions(&self, renamed: Option<(ActorId, &Name)>) {
         let mentions = Self::mention_directory(&self.actors.load(), &self.channel(), renamed);
         for handle in mentions.ambiguous() {
             warn!("Channel {}: handle @{} is not a single participant's; mentioning it addresses more than one", self.id, handle);

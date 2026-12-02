@@ -423,8 +423,8 @@ may use it. How a session comes to its workspace and who reaches the files is in
 `SessionLoop::run` runs every channel, those the session had and those created later - but for one
 whose components cannot be read (see below).
 
-Every actor of a channel is started the one way (`ChannelLoop::add_actor`): built, taken in
-(`adopt`) and handed to `run` (`ChannelLoopChange::Start`), which starts its task - as the channel
+Every actor of a channel is started the one way (`ChannelLoop::add_actor`): built and handed to
+`run` (`adopt`, `ChannelLoopChange::Start`), which takes it in and starts its task - as the channel
 is built, its participants and its internal actors, as someone is added, joins or founds it, and as
 an agent is restored. They differ only in what they hand over: from which position the actor is
 given the history, and on whose behalf it joined, if it did - a channel started again records no
@@ -1012,7 +1012,13 @@ conversation.
 ### What changes in the running channel
 
 The channel starts the new actor's task, tells the moderator and rebuilds the mentions; a handle
-that becomes ambiguous is logged.
+that becomes ambiguous is logged. Once the run loop runs, it alone changes who runs in the channel,
+in which threads and by which handle (issue 659): an actor is built where it is taken in, and taken
+into the channel, a thread's moderator likewise, by the run loop as it starts it - as it lets one
+go, and as a participant is renamed; whoever needs the change waits for its answer, but a rename,
+which takes effect once the run loop gets to it. Before the run loop runs - as the channel is
+built, or is about to start -, the channel takes them in and out itself, under the lock the run
+loop takes its requests by.
 
 A removed actor leaves at once - an agent without finishing its turn, which it gives up and says
 so - and its state is kept, for the record and for a later return, as are its notes; what it noted

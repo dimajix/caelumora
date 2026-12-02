@@ -161,7 +161,9 @@ pub async fn open(
         let taking_in = take_into_session(log, kernel, session, context, founder, founding, into);
         asked.push(taking_in.await?);
     }
-    channel.open_thread(context, thread, spec).await?;
+    // Opened before its founders are taken into it, as they take part in it; a channel that
+    // stopped meanwhile refuses them as they are.
+    channel.open_thread(context, thread, spec).await?.carried_out().await;
     {
         let (channel, context) = (Arc::clone(&channel), context.clone());
         log.record("opening a thread", async move {

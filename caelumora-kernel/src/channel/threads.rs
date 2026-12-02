@@ -132,11 +132,12 @@ impl ChannelLoop {
 
     /// Opens thread `thread` of the channel at the origin and with the circle `spec` names, on
     /// behalf of `context`, if they may (`require_opening`), for a procedure that holds it
-    /// (`procedure::thread::open`), which asked it ahead and takes its founders in after: the
-    /// thread is there at once, with a moderator of its own, and `run` announces it
+    /// (`procedure::thread::open`), which asked it ahead and takes its founders in after: `run`
+    /// takes it into the channel, with a moderator of its own built here, and announces it
     /// (`ThreadOpened`) in the name of `context`'s caller - after whatever was sent into the
     /// channel before, which `run` takes first, the message with the call that opened it among
-    /// them - and before the founders' joins, which are handed to it after.
+    /// them - and before the founders' joins, which are handed to it after. Taken in at once while
+    /// `run` has not run, as an actor is (`adopt`). What `run` answers once it opened it.
     ///
     /// # Errors
     /// As `require_opening`; as building its moderator: `SessionError::InvalidComponents` if the
@@ -146,21 +147,17 @@ impl ChannelLoop {
         context: &SecurityContext,
         thread: ThreadId,
         spec: &ThreadSpec,
-    ) -> Result<()> {
+    ) -> Result<Answer> {
         let ThreadSpec { origin, circle, .. } = *spec;
         let open = self.is_open(origin.thread);
         let access = self.policies.access_policy();
         require_opening(access.as_ref(), context, &self.channel(), origin, open).await?;
         let opening = Opening { origin, by: context.caller_id, circle, owned: spec.owned() };
         let opened = Arc::new(Thread::new(self.moderator().await?, Some(opening.clone())));
-        self.threads.rcu(|threads| {
-            let mut threads = HashMap::clone(threads);
-            threads.insert(thread, Arc::clone(&opened));
-            threads
-        });
-        let _ = self.request(ChannelLoopChange::Open(thread, opening, context.clone()));
+        let answer =
+            self.change_runs(ChannelLoopChange::Open(thread, opening, opened, context.clone()));
         info!("Thread {} opened in channel {} by {}", thread, self.id, context.caller_id);
-        Ok(())
+        Ok(answer)
     }
 
     /// Takes into `thread`, just opened, the author of the message it hangs at, as far as the
