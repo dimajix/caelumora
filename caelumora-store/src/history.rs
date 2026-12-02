@@ -99,6 +99,10 @@ pub trait HistoryStore: Debug + Send + Sync {
     /// none if it never was one, the last open - to `Position::MAX` - while it is.
     async fn attendance(&self, channel: ChannelId, actor: ActorId) -> StoreResult<Vec<Attended>>;
 
+    /// Where `actor` last left the channel, as its attendance records it (`Attendance::left`,
+    /// issue 659).
+    async fn left(&self, channel: ChannelId, actor: ActorId) -> StoreResult<Option<Position>>;
+
     /// Who takes part in the channel's history now, and where: each actor with a range of
     /// attendance still open, with the threads of those ranges (issues 590, 602).
     async fn attending(
@@ -372,6 +376,10 @@ impl HistoryStore for Histories {
 
     async fn attendance(&self, channel: ChannelId, actor: ActorId) -> StoreResult<Vec<Attended>> {
         Ok(self.attendance_of(channel).await?.of_participant(actor))
+    }
+
+    async fn left(&self, channel: ChannelId, actor: ActorId) -> StoreResult<Option<Position>> {
+        Ok(self.attendance_of(channel).await?.left(actor))
     }
 
     async fn attending(

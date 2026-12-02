@@ -12,6 +12,7 @@ use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{Agent, AgentChannelState, Personality};
 use caelumora_domain::approval::ApprovalRuleId;
+use caelumora_domain::chain::Position;
 use caelumora_domain::channel::{ChannelId, ThreadId, ThreadOrigin};
 use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::confidentiality::Classification;
@@ -97,6 +98,14 @@ pub trait ActorRuntime: Send + Sync + Debug {
     /// # Errors
     /// If it cannot be stored; nothing is let go then.
     async fn store_channel_state(&self, state: &mut AgentChannelState) -> StoreResult<()>;
+
+    /// Where its participant last left its channel, as the history records it now (issue 659):
+    /// after what it kept (`Actor::heard`) if it was let go since, while it did not run; `None`
+    /// if it never left it.
+    ///
+    /// # Errors
+    /// If the history cannot be read.
+    async fn left(&self) -> StoreResult<Option<Position>>;
 
     /// The message `id` as the agent's transcript in its channel holds it, on whichever branch,
     /// with every change of it recorded since (issue 380); `None` if it holds it nowhere.

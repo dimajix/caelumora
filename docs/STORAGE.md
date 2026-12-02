@@ -639,7 +639,9 @@ participant (issue 417), and is kept apart from the channel state's document (is
     `ParticipantLeft` in that thread - where the channel stopped delivering to it -, each in the
     thread the context of its join names (`Attended`, issue 557); a join in a thread while its range
     there is open continues it, so that at most one is open in a thread, and several in several
-    threads (issue 602). Both are folded entry by entry as the chain is written, as the history
+    threads (issue 602); beside them, where each participant last left the channel
+    (`HistoryStore::left`, issue 659). Both are folded entry by entry as the chain is written, as
+    the history
     declares (`HistoryFold`, in the domain beside them), and folded anew from it at any time
     (`HistoryStore::rebuild`); the store suite checks that the items equal the chain folded, and
     what each reader is given.

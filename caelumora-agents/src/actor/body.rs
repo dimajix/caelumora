@@ -351,6 +351,20 @@ impl AgentBody {
         })
     }
 
+    /// Whether it was away since what its `state` kept (issue 659): let go from its channel while
+    /// it did not run - and taken in again -, as it last left it at or after where it stands
+    /// (`ActorRuntime::left`). Work under way then was begun in an attendance that ended, and is
+    /// given up as it starts. Not if its leave cannot be read, which is logged.
+    pub(super) async fn was_away(&self, state: &AgentChannelState) -> bool {
+        match self.runtime.left().await {
+            Ok(left) => left.is_some_and(|left| left >= state.heard.next()),
+            Err(e) => {
+                warn!("Agent {} cannot read where it left its channel: {:#}", self.id(), e);
+                false
+            }
+        }
+    }
+
     /// Stores its `state` in the channel, with where its actor stands now (issue 602): the step of
     /// the turn under way, with the turn, and whether it sleeps, its own as a whole. A failure is
     /// logged: the actor carries on with the state in memory.

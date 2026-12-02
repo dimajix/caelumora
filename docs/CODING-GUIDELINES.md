@@ -560,7 +560,7 @@ carried out with a compensation of its own (`procedure::all_or_nothing`). Elsewh
 does so is named `roll_back_…` after what it rolls back (`AttachmentManager::roll_back_content`).
 It is no transaction: what cannot be set back is logged and stays (issue 354). One exception: who
 is let go from a session stays let go when one of its channels fails to let them go, since taking
-them out of the others ended their turns - asking again finishes it (see
+them out of the others ended their turns or recorded their leaves - asking again finishes it (see
 [CHANNELS.md](CHANNELS.md#letting-someone-go-from-the-session)).
 
 ### Errors in a turn end the turn, not the agent

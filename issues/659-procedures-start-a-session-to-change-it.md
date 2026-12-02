@@ -313,3 +313,20 @@ With the maintainer on 2026-11-30, as issue
   start as well), so that one taken in while its channel did not run sees no more of the history
   than it was granted; and an agent whose inbox opens after what it kept was away and drops the
   work it had under way - done by the agent side, not by the kernel writing its state.
+- **2026-12-02** — Step 4d-1 committed. A step 4d-2 - an actor that starts again with its
+  channel opening its inbox no earlier than its open attendance begins - was implemented and
+  discarded with the maintainer: the inbox reads the history as the participant, so that it never
+  read more than it was given, and where its view begins tells neither way whether an agent was
+  away - not for one taken in again with a share reaching back before what it kept, wrongly for
+  one let go from the line alone. Step 4d-3 implemented, not committed yet: where a participant
+  last left the channel is named (`Attendance::left`, `HistoryStore::left`, `ActorRuntime::left`),
+  and an agent that last left it at or after what it kept was let go while it did not run
+  (`AgentBody::was_away`): as it starts it gives up every turn, as it leaves
+  (`GivenUpReason::Left`), staying asleep if it slept, and an external agent gives up every open
+  task, cancelled at its remote agent - by the one way it gives them up as it leaves, which now
+  tells the turn of each working one given up as well; one that asked back ended its turn with the
+  question. First the last join was named; the review showed that a
+  join recorded without a leave - an agent left out as its channel started and given back (issue
+  568), or one restored - would have dropped work of an agent that never left, so the maintainer
+  chose the leave. Stored histories must be folded anew (`HistoryStore::rebuild`) or deleted: an
+  attendance folded before keeps no leaves and is not read.

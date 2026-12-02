@@ -354,6 +354,12 @@ resumed:
     running it again would repeat its effect. So every call that was ready to run is answered as
     *not executed*, and the model decides again.
 
+Unless the agent was **away** since its turns began (issue 659): let go from its channel while it
+did not run - and taken in again -, it last left the channel at or after where it stands
+(`ActorRuntime::left`, `AgentBody::was_away`). Then it resumes nothing of before: as it starts, it
+gives up every turn, as it does when it leaves (`GivenUpReason::Left`), and stays asleep if it
+slept; an external agent gives up every open task, the remote agent asked to cancel it.
+
 What the agent took in is stored with where it stands in its channel's history (`heard`, issue
 223): taking in writes both into the state, so that every store after it - the run loop's after
 each step, a command's, a turn's end - stores them together. When the agent runs again, its inbox

@@ -956,10 +956,14 @@ session, so they go out of every channel of it as well:
     [ARCHITECTURE.md](ARCHITECTURE.md#principles)): one whose actor had not ended as its session
     stopped, and - rarely - one let go from a channel that does not run whose history could not
     be stored then, though its document was: asking again finds them gone from the document.
-*   **Not rolled back.** Taking them out of a channel ended their turn, so a channel that fails
-    leaves its error to the caller, and asking again - for one out of the session and still in a
-    channel of it - finishes it: by whoever may change the session, as who left by their own act
-    no longer reaches it once they are out of it (issue 593).
+    What an agent let go so had under way stays in its state, nothing being told then; taken in
+    again, it gives it up as it starts, away since it began (see
+    [AGENT-TURN.md](AGENT-TURN.md#storing-and-resuming)).
+*   **Not rolled back.** Taking them out of a channel ended their turn, or recorded their leave
+    where it does not run, so a channel that fails leaves its error to the caller, and asking
+    again - for one out of the session and still in a channel of it - finishes it: by whoever may
+    change the session, as who left by their own act no longer reaches it once they are out of it
+    (issue 593).
 *   **Nothing is deleted.** What they said stays in the histories, and an agent's state stays; the
     session keeps no former participants of its own, its channels keep theirs. A personal
     invitation was used up as they came in. No rule for the owner or the last one, as for a
@@ -1416,9 +1420,10 @@ It publishes what comes back: pieces as partial messages, the answer as the end 
 task the remote agent failed as given up. A question back from the remote agent is its answer; the
 next request continues that task, which is then done as that request's work. A cancel cancels the
 remote task and publishes what came so far - unless it came from lowering the channel, which gives
-the answer up; a stop cancels every open task and publishes nothing. Each request is a piece of
-work, as a turn is: bound by the channel's classification as it begins, and classified as what it
-has seen - all that was given and what the remote agent declares to bring in.
+the answer up; leaving the channel cancels every open task and publishes nothing of what came, the
+turn of each working one given up (issue 659), while a stop keeps them, to be followed again. Each
+request is a piece of work, as a turn is: bound by the channel's classification as it begins, and
+classified as what it has seen - all that was given and what the remote agent declares to bring in.
 
 **An external agent speaks on its own** when a task outlives the request it was given for: the
 answer broke off before the task ended, or the channel was restarted meanwhile - a task is stored as
@@ -1430,16 +1435,17 @@ if nothing came, so that whoever waits for its answer is not left waiting. The a
 task left working beside the channel's events. An open task is the external agent's counterpart of a
 turn: it keeps the work of the request that began it, and is followed, cancelled and told of in it -
 as asked by whoever asked, with its owner's rights, and in the context of the answer to that
-request. One whose channel was lowered since it began is given up. A cancel reaches it between
-requests too, as it reaches a request under way (issue 591): the remote task is cancelled, and what
-came of it so far is said as the end of the request's turn - or, from lowering the channel, given
-up. What a task says wakes nobody and does not end a thread's being quiet; only an agent it mentions
-is woken, to answer it. Only the end of a task is said: a failed task keeps nothing of what came
-before, and a stream that breaks before the task ends says nothing - the task stays open and is
-followed again, as is one that could not be followed, after a pause that doubles with each try in a
-row, from a second up to five minutes (issue 591). A task its remote agent does not know
-(`ExternalAgentError::UnknownTask`) is given up as failed. While it answers a request, what its
-other tasks send waits.
+request. One whose channel was lowered since it began is given up, and every one as the agent starts
+again away since they began - let go and taken in again while it did not run (issue 659). A cancel
+reaches it between requests too, as it reaches a request under way (issue 591): the remote task is
+cancelled, and what came of it so far is said as the end of the request's turn - or, from lowering
+the channel, given up. What a task says wakes nobody and does not end a thread's being quiet; only
+an agent it mentions is woken, to answer it. Only the end of a task is said: a failed task keeps
+nothing of what came before, and a stream that breaks before the task ends says nothing - the task
+stays open and is followed again, as is one that could not be followed, after a pause that doubles
+with each try in a row, from a second up to five minutes (issue 591). A task its remote agent does
+not know (`ExternalAgentError::UnknownTask`) is given up as failed. While it answers a request, what
+its other tasks send waits.
 
 What an external agent heard and said is kept in its `AgentChannelState` as every agent's, with
 what ties it to the remote side (see [STORAGE.md](STORAGE.md)).

@@ -16,19 +16,23 @@ use caelumora_domain::agent::{
     AgentChannelState, AgentId, HearsDuringTurn, HearsFrom, RetryRefused,
 };
 use caelumora_domain::approval::{ApprovalId, ApprovalRequest, ApprovalStrategy};
-use caelumora_domain::channel::{ThreadId, ThreadOrigin};
+use caelumora_domain::channel::{ChannelId, HistoryAccess, ThreadId, ThreadOrigin};
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::ModelProfile;
-use caelumora_domain::history::HistoryEntry;
+use caelumora_domain::history::{HistoryEntry, Reader, EVERY_POSITION};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{MessageEvent, MessageId, MessageRole};
+use caelumora_domain::session::testing::make_session;
+use caelumora_domain::session::SessionId;
 use caelumora_domain::tool::testing::make_tool_call;
 use caelumora_domain::tool::{ToolDescription, ToolResultStatus};
 use caelumora_domain::transcript::TranscriptEntry;
 use caelumora_domain::turn::GivenUpReason;
 use caelumora_domain::work::TurnId;
 use caelumora_kernel::actor::user::UserActor;
+use caelumora_kernel::procedure::participant::{LetGo, TakeIn};
+use caelumora_kernel::session::testing::{create, spec};
 use caelumora_kernel::session::SessionLoop;
 use caelumora_security::AllowAllPolicy;
 use futures::stream;
@@ -701,6 +705,164 @@ async fn what_an_agent_was_delivered_and_did_not_store_before_a_restart_is_deliv
         .collect();
     assert_eq!(heard, ["hello, corrected", "and this too"], "each once, as it stands");
     running.abort();
+}
+
+/// A running session of alice and an agent of `components` that talks to `model`, with a channel
+/// of both, "talk".
+struct InASession {
+    kernel: Arc<Kernel>,
+    context: SecurityContext,
+    agent: AgentId,
+    alice: UserId,
+    session: Arc<SessionLoop>,
+    channel: Arc<ChannelLoop>,
+}
+
+impl InASession {
+    async fn new(model: Arc<dyn TestModel>, components: ComponentConfig) -> Self {
+        let store = Persistence::in_memory();
+        let personality = Personality { components, ..make_personality("plain") };
+        let (context, agent, alice) = alice_and_an_agent(&store, "helper", personality).await;
+        let kernel = agent_kernel(store, Arc::new(AllowAllPolicy::new()), model);
+        let mut session = make_session("away", alice);
+        session.participants = vec![Participant::User(alice), Participant::Agent(agent)];
+        let session = create(&kernel, &context, session).await.unwrap();
+        let founders = vec![ActorId::User(alice), ActorId::Agent(agent)];
+        let channel = session.create_channel(&context, spec("talk", founders)).await.unwrap();
+        Self { kernel, context, agent, alice, session, channel }
+    }
+
+    /// Alice says "hello", and the agent comes to stand at `standing`.
+    async fn hello(&self, standing: ActorState) {
+        let said = Some("hello".to_string());
+        let alice = self.channel.user_actor(self.alice).unwrap();
+        alice.send_message(None, said, None, Vec::new()).await.unwrap();
+        settled(&self.channel.actor_of(ActorId::Agent(self.agent)).unwrap(), standing).await;
+    }
+
+    /// Lets the agent go from the channel and takes it in again, by the procedures that do it.
+    async fn let_go_and_take_in(&self) {
+        let (procedures, context) = (self.kernel.procedures(), &self.context);
+        let (helper, id, talk) = (ActorId::Agent(self.agent), self.session.id(), self.channel.id());
+        procedures.run(LetGo::removed(context, id, helper, Some(talk))).await.unwrap();
+        let into = Some((talk, HistoryAccess::All));
+        procedures.run(TakeIn::added(context, id, helper, into)).await.unwrap();
+    }
+}
+
+/// `InASession`, after alice said "hello" and the agent came to stand at `standing`: the session
+/// stopped, the agent let go from the channel while it did not run, and taken in again - which
+/// starts the session again, so that the agent is built before its join is recorded (issue 659).
+struct AwayWhileStopped {
+    kernel: Arc<Kernel>,
+    context: SecurityContext,
+    agent: AgentId,
+    session: SessionId,
+    channel: ChannelId,
+}
+
+impl AwayWhileStopped {
+    async fn new(
+        model: Arc<dyn TestModel>,
+        components: ComponentConfig,
+        standing: ActorState,
+    ) -> Self {
+        let running = InASession::new(model, components).await;
+        running.hello(standing).await;
+        running.kernel.stop_session(&running.context, running.session.id()).await.unwrap();
+        let away = Self {
+            kernel: Arc::clone(&running.kernel),
+            context: running.context.clone(),
+            agent: running.agent,
+            session: running.session.id(),
+            channel: running.channel.id(),
+        };
+        assert!(away.stored().await.turns().next().is_some(), "stored under way, to be resumed");
+        running.let_go_and_take_in().await;
+        away
+    }
+
+    /// The agent's state in the channel, as stored.
+    async fn stored(&self) -> AgentChannelState {
+        let stored = self.kernel.state_store().get((self.agent, self.channel)).await.unwrap();
+        stored.unwrap_or_default()
+    }
+
+    /// The agent's state once it gave up every turn as it started again.
+    async fn given_up(&self) -> AgentChannelState {
+        let line = ThreadId::line(self.channel);
+        time::timeout(Duration::from_secs(5), async {
+            loop {
+                let state = self.stored().await;
+                if state.turns().next().is_none() && !given_up_turns(&state, line).is_empty() {
+                    break state;
+                }
+                time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the turn is given up as it starts")
+    }
+}
+
+/// Issue 659: an agent let go from its channel while its session did not run, and taken in again,
+/// was away since its turn began: it gives the turn up as it starts again, as it leaves - resuming
+/// nothing of before -, and its model is not asked again.
+#[tokio::test]
+async fn an_agent_away_since_its_turn_began_gives_it_up_as_it_starts_again() {
+    let model = Arc::new(Gated::saying(&["never given", "Answered."], 0));
+    let model_of = Arc::<Gated>::clone(&model);
+    let away = AwayWhileStopped::new(model_of, Default::default(), ActorState::Planning).await;
+
+    let given_up = away.given_up().await;
+    let line = ThreadId::line(away.channel);
+    assert_eq!(given_up_turns(&given_up, line)[0].1, GivenUpReason::Left, "as it left");
+    assert_eq!(model.seen.lock().unwrap().len(), 1, "not resumed: its model is not asked again");
+    away.kernel.stop_session(&away.context, away.session).await.unwrap();
+}
+
+/// Issue 659: an agent let go and taken in again while its session ran, whose next turn is stored
+/// under way as the session stops, was not away since that turn began: it resumes the turn as the
+/// session runs again.
+#[tokio::test]
+async fn an_agent_let_go_before_its_turn_began_resumes_it() {
+    let model = Arc::new(Gated::saying(&["never given", "Answered."], 0));
+    let running = InASession::new(Arc::<Gated>::clone(&model) as _, Default::default()).await;
+    running.let_go_and_take_in().await;
+    running.hello(ActorState::Planning).await;
+    let (kernel, context, id) = (&running.kernel, &running.context, running.session.id());
+    kernel.stop_session(context, id).await.unwrap();
+
+    kernel.open_session(context, id).await.unwrap();
+    asked(&model, 2).await;
+    kernel.stop_session(context, id).await.unwrap();
+}
+
+/// Issue 659: an agent away since its turn began to wait for an approval withdraws the request as
+/// it gives the turn up, as for any turn given up (issue 262).
+#[tokio::test]
+async fn an_agent_away_while_waiting_for_approval_withdraws_the_request() {
+    let (call, components) = a_call_needing_approval();
+    let model = Arc::new(Scripted::new([call]));
+    let away = AwayWhileStopped::new(model, components, ActorState::WaitingForUser).await;
+
+    away.given_up().await;
+    let withdrawn = time::timeout(Duration::from_secs(5), async {
+        loop {
+            let history = away.kernel.history_store();
+            let entries = history.entries(away.channel, &Reader::Channel, EVERY_POSITION).await;
+            let entries = entries.unwrap();
+            if entries.iter().any(|node| {
+                matches!(node.entry.entry, HistoryEntry::ApprovalRequestWithdrawn { .. })
+            }) {
+                break;
+            }
+            time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    assert!(withdrawn.is_ok(), "the approval request is withdrawn");
+    away.kernel.stop_session(&away.context, away.session).await.unwrap();
 }
 
 /// A gated model whose first answer calls the calculator and whose next say "done" and "again",

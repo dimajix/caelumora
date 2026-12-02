@@ -554,6 +554,30 @@ impl AgentActor {
             .await;
     }
 
+    /// Gives up every turn as it starts, if it was away since they began (issue 659): let go from
+    /// its channel while it did not run (`AgentBody::was_away`). Asleep it stays so: being away
+    /// wakes nobody.
+    async fn give_up_if_away(&self, state: &mut AgentChannelState, output: &dyn EventSender) {
+        if state.turns().next().is_none() || !self.body.was_away(state).await {
+            return;
+        }
+        info!("AgentActor {} was away since its turns began: it gives them up", self.id());
+        let settled = if state.asleep { ActorState::Sleeping } else { ActorState::Idle };
+        self.give_up_every_turn(state, output).await;
+        self.settle(state, settled).await;
+    }
+
+    /// Gives up the turn under way and every turn set aside (issue 602), as it leaves the channel
+    /// (`GivenUpReason::Left`): told to leave, or as it starts again, away since they began (issue
+    /// 659). Where it settles then is its caller's.
+    async fn give_up_every_turn(&self, state: &mut AgentChannelState, output: &dyn EventSender) {
+        self.give_up(state, GivenUpReason::Left, output).await;
+        for thread in self.body.control.waiting_threads() {
+            self.body.control.resume(thread, ActorState::WaitingForUser);
+            self.give_up(state, GivenUpReason::Left, output).await;
+        }
+    }
+
     /// Gives the turn under way in `state` up for `reason` (issue 145) -
     /// failed, lowered, stopped, asked for again: its messages stay where
     /// they were said, followed by its end (issue 258) - recorded as lowered
@@ -1072,6 +1096,7 @@ impl Actor for AgentActor {
         info!("AgentActor {} is starting", self.id());
         // Whoever watches already learns where it starts, as a whole (issue 602).
         self.body.announce(self.body.control.standing(), &*output).await;
+        self.give_up_if_away(&mut state, &*output).await;
         if self.body.control.state().in_turn() {
             info!(
                 "AgentActor {} resumes a turn in state {:?}",
@@ -1195,12 +1220,7 @@ impl Actor for AgentActor {
             // that comes next below and ends there (issue 377).
             let interrupt = self.body.control.take_interrupt();
             if interrupt == Some(Interrupt::Leave) {
-                self.give_up(&mut state, GivenUpReason::Left, &*output).await;
-                // And every turn set aside (issue 602).
-                for thread in self.body.control.waiting_threads() {
-                    self.body.control.resume(thread, ActorState::WaitingForUser);
-                    self.give_up(&mut state, GivenUpReason::Left, &*output).await;
-                }
+                self.give_up_every_turn(&mut state, &*output).await;
                 self.settle(&mut state, ActorState::Idle).await;
                 break;
             }

@@ -87,7 +87,8 @@ fn kept(items: StandingItems, attendance: &Attendance) -> Result<Folded, String>
 /// join, or else from the join, up to the `until` of its `ParticipantLeft` in that thread
 /// (`Attended`). At most one range of a participant is open in a thread, and several in several
 /// threads: a join recorded in a thread while it is - an actor started again without a leave
-/// recorded before, issue 568 - continues it. Folded of the chain beside the items, by `take`, and
+/// recorded before, issue 568 - continues it. Beside them, where each last left the channel (issue
+/// 659). Folded of the chain beside the items, by `take`, and
 /// folded anew with them; kept whole beside the chain - also by a database (issue 04), which would
 /// otherwise rebuild in SQL what a share before a join gives.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -95,6 +96,8 @@ pub struct Attendance {
     attended: Vec<(ActorId, Attended)>,
     /// What the `HistoryShared` before a join shared, from where.
     shared: Vec<(ActorId, Position)>,
+    /// Where each participant last left the channel.
+    left: Vec<(ActorId, Position)>,
     /// The position after the last entry taken in.
     end: Position,
 }
@@ -113,7 +116,8 @@ impl Attendance {
     /// Takes `node`, the next of the chain, in - once: a node before the end of what was taken in
     /// is not taken in again. A share is kept for the join that follows it, a join opens a range in
     /// its thread - or, while one of its participant is open there, moves its start back to where
-    /// the join's share begins, if that lies before -, a leave closes the one open in its thread.
+    /// the join's share begins, if that lies before -, a leave closes the one open in its thread,
+    /// and a leave out of the channel is where its participant last left it.
     pub fn take(&mut self, node: &Node<Recorded>) {
         if node.seq < self.end {
             return;
@@ -139,9 +143,13 @@ impl Attendance {
                     }
                 }
             }
-            HistoryEntry::ParticipantLeft { participant, until, .. } => {
+            HistoryEntry::ParticipantLeft { participant, until, out_of_channel, .. } => {
                 if let Some(open) = self.open_range(*participant, node.entry.context.thread_id) {
                     open.end = (*until).max(open.start);
+                }
+                if *out_of_channel {
+                    self.left.retain(|(of, _)| of != participant);
+                    self.left.push((*participant, node.seq));
                 }
             }
             _ => {}
@@ -161,6 +169,12 @@ impl Attendance {
                 *of == participant && at.thread == thread && at.range.end == Position::MAX
             })
             .map(|(_, at)| &mut at.range)
+    }
+
+    /// Where `participant` last left the channel (`ParticipantLeft` out of it, issue 659); `None`
+    /// if it never did.
+    pub fn left(&self, participant: ActorId) -> Option<Position> {
+        self.left.iter().find(|(of, _)| *of == participant).map(|(_, at)| *at)
     }
 
     /// Where `participant` took part, oldest first.
@@ -408,6 +422,33 @@ mod tests {
         let attending = Attendance::of(history.entries()).attending();
         let only_bob = HashMap::from([(bob, BTreeSet::from([thread]))]);
         assert_eq!(attending, only_bob, "bob, in the thread he joined");
+    }
+
+    /// Issue 659: where a participant last left the channel is its last leave out of it - not an
+    /// earlier one, nor a leave of a thread alone.
+    #[test]
+    fn where_a_participant_last_left_is_its_last_leave_out_of_the_channel() {
+        let context = context_in(ChannelId::new());
+        let alice = ActorId::User(UserId::new());
+        let left = |out_of_channel| HistoryEntry::ParticipantLeft {
+            participant: alice,
+            name: String::new(),
+            by: alice,
+            by_name: String::new(),
+            until: Position::START,
+            at: Utc::now(),
+            out_of_channel,
+        };
+        let mut history = History::default();
+        assert_eq!(Attendance::of(history.entries()).left(alice), None, "never left");
+        // 0: joined, 1: let go, 2: joined again, 3: let go again, 4: joined, 5: out of a thread.
+        for entry in
+            [joined(alice), left(true), joined(alice), left(true), joined(alice), left(false)]
+        {
+            assert!(history.enter(Recorded::new(entry, alice, Audience::Everybody, &context)));
+        }
+        let left = Attendance::of(history.entries()).left(alice);
+        assert_eq!(left, Some(Position::new(3)), "where she was last let go from the channel");
     }
 
     /// Issue 568: a join recorded while its participant's range is open - its actor started again

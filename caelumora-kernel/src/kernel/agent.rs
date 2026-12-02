@@ -17,6 +17,7 @@ use caelumora_api::staging::{CommitError, CommitResult};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{Agent, AgentChannelState, Personality};
 use caelumora_domain::approval::{ApprovalRule, ApprovalRuleId, RuleDecision};
+use caelumora_domain::chain::Position;
 use caelumora_domain::channel::{ChannelId, ThreadId, ThreadOrigin};
 use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::confidentiality::{Classification, Place};
@@ -239,6 +240,11 @@ impl ActorRuntime for AgentRuntime {
         self.kernel.state_store().put((agent, channel), state).await?;
         state.keep_window();
         Ok(())
+    }
+
+    async fn left(&self) -> StoreResult<Option<Position>> {
+        let (channel, actor) = (self.participant.channel_id, self.participant.actor);
+        self.kernel.history_store().left(channel, actor).await
     }
 
     async fn transcript_message(&self, id: MessageId) -> StoreResult<Option<Message>> {
