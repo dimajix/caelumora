@@ -599,7 +599,7 @@ approvals and questions.
 
 **The channel decides what enters it.** Every event an actor sends is admitted or rejected by the
 channel's loop, one after another, as it takes it in (`ChannelLoop::admit`, in the module
-`admission`), against the channel as it is at that moment, so that nothing changes between a check
+`door`), against the channel as it is at that moment, so that nothing changes between a check
 and the entry. An actor asks nothing of the policy for what it sends; it reads of the channel only
 what it needs to build what it sends, or to address it. It rejects first whatever names a thread it
 does not have (issue 557, `Rejection::Invalid`), or one closed (`Rejection::ThreadClosed`), then
@@ -1034,7 +1034,7 @@ A join or a leave is announced on the event bus like every change of who takes p
 already, an agent whose actor did not run, is not announced again -, and as an agent rests or is
 restored, which changes no listing (see above). In the channel itself, it is the channel's own word
 (issue 408): `ParticipantJoined` and `ParticipantLeft`, which no actor may send (`SentBy::Channel`,
-the admission rejects them), told as an actor comes or goes by someone's act - for one added while
+the door rejects them), told as an actor comes or goes by someone's act - for one added while
 listed already, too, whose actor starts now -, in the name of whoever made the change - who added or
 removed the participant, the participant itself if it joined by itself, `System` if the kernel did,
 as for an agent deleted or restored. The event is named for what happened to the participant; who
@@ -1554,7 +1554,7 @@ channel's state records with the change they announce (`ChannelStateController`)
 rejections, to the sender alone, go where the rule sends them; what a routing gave rise to, the
 requests to respond and the notices, goes to whom it named, recorded so, and no moderator is asked
 of it again. So what is delivered without a moderator is delivered as a reader of the history is
-given it, and what a moderator decided is recorded as what it gave rise to. The channel's admission
+given it, and what a moderator decided is recorded as what it gave rise to. The channel's door
 alone makes what a moderator is asked of (`Admitted`, in a module of its own), so that nothing else
 reaches one.
 

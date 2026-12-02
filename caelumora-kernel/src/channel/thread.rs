@@ -1,7 +1,7 @@
 //! A thread of a running channel (issue 557): what decides whom the events that happen in it go
 //! to and who is asked to respond in it.
 
-use super::admission::Admitted;
+use super::door::Admitted;
 use crate::moderator::{Moderator, Routing};
 use caelumora_api::actor::Actor;
 use caelumora_api::component::ComponentImpl;

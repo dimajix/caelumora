@@ -493,7 +493,7 @@ pub enum RequestReason {
 }
 
 /// Who may send an event into a channel (`ActorEvent::sent_by`, issue 658): what the channel's
-/// admission asks of its sender before anything else.
+/// door asks of its sender before anything else.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SentBy {
     /// Any actor taking part: what is said and changes of it, answers to questions, requests to
@@ -782,7 +782,7 @@ impl ActorEvent {
         }
     }
 
-    /// Who may send it into a channel (issue 658): what the channel's admission asks of its sender
+    /// Who may send it into a channel (issue 658): what the channel's door asks of its sender
     /// before anything else.
     pub fn sent_by(&self) -> SentBy {
         match self {

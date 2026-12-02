@@ -1,7 +1,7 @@
 //! The run loop of a channel: starting and stopping its actors, admitting, routing, recording and
 //! appending to the history what they send.
 
-use super::admission::Admitted;
+use super::door::Admitted;
 use super::inbox::{Behind, Inbox, InboxReceiver, CAPACITY};
 use super::{
     joined_in, stopped, ChannelActor, ChannelLoop, ChannelLoopChange, Request, ThreadChange,
@@ -625,7 +625,7 @@ impl ChannelLoop {
         self.record_and_route(admitted, running).await;
     }
 
-    /// Records `admitted` and routes it by the thread it happens in (issue 557), which admission
+    /// Records `admitted` and routes it by the thread it happens in (issue 557), which the door
     /// made sure the channel has - dropped, unrecorded, if it has not -, its moderator asked in the
     /// context of its sender, as the channel built it to admit the event (issue 516). What the
     /// channel says itself is never admitted, and goes without a moderator (`announce`). What its
@@ -636,15 +636,13 @@ impl ChannelLoop {
     /// (`route_event`, issues 628, 630): then it went where the rule sends it, no moderator asked,
     /// so that a read of the history gives them what was delivered live (`Recorded::seen_by`).
     ///
-    /// An answer under way asked for again (issue 235) has its turn ended
-    /// first, so that the agent finds it given up as it takes the request
-    /// in, and only if it is still the turn under way. A turn given up
-    /// already is asked for as it is, if it is the agent's last (issue 259).
-    /// Otherwise there is nothing to answer again - the turn ended since its
-    /// admission, which asked whether it could be (issue 567) -, and the
-    /// request is dropped, unrecorded: its users see the answer end, and
-    /// what is not delivered is not recorded, so that the history never
-    /// delivers it either (issue 223).
+    /// An answer under way asked for again (issue 235) has its turn ended first, so that the agent
+    /// finds it given up as it takes the request in, and only if it is still the turn under way. A
+    /// turn given up already is asked for as it is, if it is the agent's last (issue 259).
+    /// Otherwise there is nothing to answer again - the turn ended since the door admitted the
+    /// request, having asked whether it could be answered again (issue 567) -, and the request is
+    /// dropped, unrecorded: its users see the answer end, and what is not delivered is not
+    /// recorded, so that the history never delivers it either (issue 223).
     async fn record_and_route(&self, admitted: Admitted, running: &HashMap<ActorId, RunningActor>) {
         let event = admitted.envelope();
         let Some(thread) = self.thread(event.context.thread_id) else {
@@ -3217,11 +3215,7 @@ mod tests {
                 }),
             )
         };
-        assert_eq!(
-            channel.admission_of(&said("while open")).await,
-            Ok(()),
-            "let in while it is open"
-        );
+        assert_eq!(channel.try_admit(&said("while open")).await, Ok(()), "let in while it is open");
         let agent =
             SecurityContext::new(ActorId::Agent(AgentId::new()), Default::default(), channel.id);
         let deeper = ThreadOrigin { thread, message: MessageId::new() };
@@ -3247,16 +3241,12 @@ mod tests {
         });
         time::sleep(Duration::from_millis(20)).await;
         assert!(!closing.is_finished(), "it waits until `run` closed it");
-        assert_eq!(
-            channel.admission_of(&said("being closed")).await,
-            Ok(()),
-            "until `run` closes it"
-        );
+        assert_eq!(channel.try_admit(&said("being closed")).await, Ok(()), "until `run` closes it");
         applied().await;
         assert!(closing.await.unwrap().expect("closed"), "by its opener");
         assert!(!channel.close_thread_by_procedure(&system, thread).await.unwrap(), "closed once");
         assert_eq!(
-            channel.admission_of(&said("once closed")).await,
+            channel.try_admit(&said("once closed")).await,
             Err(Rejection::ThreadClosed),
             "nothing more once it is closed"
         );

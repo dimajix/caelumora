@@ -1,6 +1,5 @@
-//! The admission of a running channel, its door: whether what an actor sends may enter it, and as
-//! what (issues 304, 516, 567, 658) - the one way what an actor sends reaches a moderator
-//! (`Admitted`).
+//! The door of a running channel: whether what an actor sends may enter it, and as what (issues
+//! 304, 516, 567, 658) - the one way what an actor sends reaches a moderator (`Admitted`).
 
 use super::thread::Thread;
 use super::ChannelLoop;
@@ -15,7 +14,7 @@ use std::iter;
 
 /// An event an actor sent into the channel, as the channel admitted it (`ChannelLoop::admit`): the
 /// envelope, its mentions resolved, and the context of its sender the channel built to admit it.
-/// Made by admission alone, and what a moderator is asked of (`ChannelLoop::record_and_route`): so
+/// Made by the door alone, and what a moderator is asked of (`ChannelLoop::record_and_route`): so
 /// that what the channel says itself never reaches one (issue 658).
 #[derive(Debug)]
 pub(super) struct Admitted {
@@ -104,7 +103,7 @@ impl ChannelLoop {
         event: Envelope,
     ) -> Result<Admitted, Box<(Envelope, Rejection)>> {
         let context = self.admitted_in(&event);
-        match self.admission(&event, &context).await {
+        match self.require_entry(&event, &context).await {
             Ok(()) => Ok(Admitted { envelope: self.resolve_mentions(event).await, context }),
             Err(reason) => Err(Box::new((event, reason))),
         }
@@ -112,7 +111,7 @@ impl ChannelLoop {
 
     /// Nothing if `event`, sent in `context`, may enter the channel; why not otherwise - in the
     /// order `admit` names.
-    async fn admission(
+    async fn require_entry(
         &self,
         event: &Envelope,
         context: &SecurityContext,
@@ -439,7 +438,7 @@ fn action<'a>(
     })
 }
 
-/// What the tests do with the channel's admission past its own API: let an event in as admitted,
+/// What the tests do with the channel's door past its own API: let an event in as admitted,
 /// asking nothing, and ask whether one is admitted.
 #[cfg(test)]
 impl ChannelLoop {
@@ -451,7 +450,7 @@ impl ChannelLoop {
     }
 
     /// Whether `event` is admitted, as it is live (`admit`), or why not.
-    pub(super) async fn admission_of(&self, event: &Envelope) -> Result<(), Rejection> {
+    pub(super) async fn try_admit(&self, event: &Envelope) -> Result<(), Rejection> {
         self.admit(event.clone()).await.map(drop).map_err(|refused| refused.1)
     }
 }
@@ -542,12 +541,12 @@ mod tests {
         for event in of_a_turn {
             let kind = event.kind();
             assert_eq!(
-                channel.admission_of(&sent(agent, event.clone())).await,
+                channel.try_admit(&sent(agent, event.clone())).await,
                 Ok(()),
                 "{kind} of an agent's turn, in its own name"
             );
             assert_eq!(
-                channel.admission_of(&sent(her, event)).await,
+                channel.try_admit(&sent(her, event)).await,
                 Err(Rejection::Invalid),
                 "{kind}: no user's to say"
             );
@@ -560,7 +559,7 @@ mod tests {
             turn_id: None,
         };
         assert_eq!(
-            channel.admission_of(&sent(her, of_the_session)).await,
+            channel.try_admit(&sent(her, of_the_session)).await,
             Ok(()),
             "a command of the session is run by a user, in no turn"
         );
@@ -583,7 +582,7 @@ mod tests {
         };
         let fits = Classification::CHANNEL_DEFAULT;
         let back = given(delegate, line, his, hers, fits.clone());
-        assert_eq!(channel.admission_of(&back).await, Ok(()), "back where the thread was opened");
+        assert_eq!(channel.try_admit(&back).await, Ok(()), "back where the thread was opened");
         let refused = [
             (given(hers, line, his, hers, fits.clone()), "from one who is no delegate"),
             (
@@ -622,11 +621,11 @@ mod tests {
             ),
         ];
         for (envelope, why) in refused {
-            assert_eq!(channel.admission_of(&envelope).await, Err(Rejection::Invalid), "not {why}");
+            assert_eq!(channel.try_admit(&envelope).await, Err(Rejection::Invalid), "not {why}");
         }
         let above = Classification::general(Confidentiality::StrictlyConfidential);
         assert_eq!(
-            channel.admission_of(&given(delegate, line, his, hers, above)).await,
+            channel.try_admit(&given(delegate, line, his, hers, above)).await,
             Err(Rejection::ClassificationRefused),
             "nor what may not flow in"
         );
@@ -661,7 +660,7 @@ mod tests {
 
         let hers = upload().await.unwrap();
         assert_eq!(
-            main.admission_of(&said(bob, vec![hers.clone()])).await,
+            main.try_admit(&said(bob, vec![hers.clone()])).await,
             Err(Rejection::Invalid),
             "not his"
         );
@@ -676,7 +675,7 @@ mod tests {
             }),
         );
         assert_eq!(
-            main.admission_of(&in_her_name).await,
+            main.try_admit(&in_her_name).await,
             Err(Rejection::Invalid),
             "not his for a message naming her"
         );
@@ -718,12 +717,12 @@ mod tests {
             .unwrap()
             .remove(0);
         assert_eq!(
-            main.admission_of(&giving(drawn.clone())).await,
+            main.try_admit(&giving(drawn.clone())).await,
             Ok(()),
             "what a tool gave (issue 512): kept for the channel"
         );
         assert_eq!(
-            main.admission_of(&giving(drawn.clone())).await,
+            main.try_admit(&giving(drawn.clone())).await,
             Ok(()),
             "and waiting for no message, so claimed by none"
         );
@@ -732,7 +731,7 @@ mod tests {
             ..drawn.clone()
         };
         assert_eq!(
-            main.admission_of(&giving(drawn_elsewhere)).await,
+            main.try_admit(&giving(drawn_elsewhere)).await,
             Err(Rejection::Invalid),
             "not another channel's"
         );
@@ -741,7 +740,7 @@ mod tests {
             ..drawn
         };
         assert_eq!(
-            main.admission_of(&giving(drawn_above)).await,
+            main.try_admit(&giving(drawn_above)).await,
             Err(Rejection::ClassificationRefused),
             "nor what may not flow in"
         );
@@ -771,12 +770,12 @@ mod tests {
             )
         };
         assert_eq!(
-            main.admission_of(&showing(hers.clone())).await,
+            main.try_admit(&showing(hers.clone())).await,
             Ok(()),
             "what a result showed: one of the channel's"
         );
         assert_eq!(
-            main.admission_of(&showing(elsewhere.clone())).await,
+            main.try_admit(&showing(elsewhere.clone())).await,
             Err(Rejection::Invalid),
             "not another channel's"
         );
@@ -785,12 +784,12 @@ mod tests {
             ..hers.clone()
         };
         assert_eq!(
-            main.admission_of(&showing(above)).await,
+            main.try_admit(&showing(above)).await,
             Err(Rejection::ClassificationRefused),
             "nor what may not flow in"
         );
         assert_eq!(
-            main.admission_of(&said(alice, vec![elsewhere])).await,
+            main.try_admit(&said(alice, vec![elsewhere])).await,
             Err(Rejection::Invalid),
             "only as it was uploaded"
         );
@@ -799,17 +798,17 @@ mod tests {
             many.push(upload().await.unwrap());
         }
         assert_eq!(
-            main.admission_of(&said(alice, many.clone())).await,
+            main.try_admit(&said(alice, many.clone())).await,
             Err(Rejection::Invalid),
             "more than a message carries"
         );
         assert_eq!(
-            main.admission_of(&said(alice, many[..10].to_vec())).await,
+            main.try_admit(&said(alice, many[..10].to_vec())).await,
             Ok(()),
             "and claimed so"
         );
         assert_eq!(
-            main.admission_of(&said(alice, many[..1].to_vec())).await,
+            main.try_admit(&said(alice, many[..1].to_vec())).await,
             Err(Rejection::Invalid),
             "by one message only"
         );
@@ -827,7 +826,7 @@ mod tests {
         };
         assert_eq!(message.attachments, slice::from_ref(&hers));
         assert_eq!(
-            main.admission_of(&said(alice, vec![hers.clone()])).await,
+            main.try_admit(&said(alice, vec![hers.clone()])).await,
             Err(Rejection::Invalid),
             "claimed by the message said"
         );
@@ -837,7 +836,7 @@ mod tests {
         };
         let added = upload().await.unwrap();
         assert_eq!(
-            main.admission_of(&modified(vec![hers.clone(), added.clone()])).await,
+            main.try_admit(&modified(vec![hers.clone(), added.clone()])).await,
             Ok(()),
             "what it carries, and what she uploaded"
         );
@@ -846,7 +845,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            main.admission_of(&modified(vec![hers.clone(), his])).await,
+            main.try_admit(&modified(vec![hers.clone(), his])).await,
             Err(Rejection::Invalid),
             "never another's upload"
         );
@@ -901,7 +900,7 @@ mod tests {
         for word in words {
             let kind = word.kind();
             let sent = Envelope::new(context.clone(), word);
-            assert_eq!(channel.admission_of(&sent).await, Err(Rejection::Invalid), "{kind}");
+            assert_eq!(channel.try_admit(&sent).await, Err(Rejection::Invalid), "{kind}");
         }
     }
 }

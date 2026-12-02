@@ -214,3 +214,12 @@ state changes leaves the running objects.**
   After the review: the documents say "an agent", not "the agent the command was asked of", which
   nothing checks - the channel keeps no record of whom a command was asked of -, and no longer that
   the history records every kind an agent alone sends of its turn.
+- **2026-12-01** — Step 8 committed. Step 9 implemented, not committed yet: the channel's door is
+  named so, apart from a policy's `Admission`, which narrows a list - the module `channel::door`,
+  its check `require_entry`, the tests' `try_admit`, and "the door" where the documents and the
+  comments spoke of the channel's admission. To admit, and what is admitted (`ChannelLoop::admit`,
+  `Admitted`), keep their names: the verb of the door. The founders' admission of a channel created,
+  which is their being taken in, keeps its word.
+  After the review: the check is `require_entry` and the tests' helper `try_admit`, as the
+  channel's other checks that answer why not are named; a stale "the admission" in `Answering`'s doc
+  went.
