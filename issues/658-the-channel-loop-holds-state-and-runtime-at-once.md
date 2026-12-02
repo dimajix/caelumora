@@ -1,6 +1,6 @@
 # 658 — The running channel holds its stored state and its runtime at once, written from two sides
 
-**Status:** in progress
+**Status:** done
 **Type:** refactoring
 **Priority:** high
 **Area:** Sessions and channels
@@ -223,3 +223,11 @@ state changes leaves the running objects.**
   After the review: the check is `require_entry` and the tests' helper `try_admit`, as the
   channel's other checks that answer why not are named; a stale "the admission" in `Answering`'s doc
   went.
+- **2026-12-02** — Step 9 committed; done. A channel's state has one writer, reachable without its
+  loop (`ChannelStateController`), and the read marks one of their own
+  (`UserChannelStateController`); the channel's own word is recorded with the change it announces
+  and reaches no moderator; who may send what into a channel is data (`SentBy`), checked at the door
+  (`channel::door`, `Admitted`); the documents describe the cut. The rest of *Done when* went on
+  with its reasons: the loop orchestrating and reconciling, the actors, the threads and the mentions
+  to 659, the moderator given the members with each call to 660, one membership value for sessions
+  and channels to 662.
