@@ -32,7 +32,7 @@ use crate::workspace::reaper::ProcessReaper;
 use crate::workspace::storage::WorkspaceStorage;
 use crate::workspace::{UsableWorkspace, WorkspaceManager, WorkspaceUse};
 use anyhow::{bail, Context, Result};
-use caelumora_api::actor::AgentFactory;
+use caelumora_api::actor::{AgentFactory, Threads};
 use caelumora_api::component::Face;
 use caelumora_api::component::{ComponentResult, Services};
 use caelumora_api::directories::StoreDirectoriesReader;
@@ -571,9 +571,10 @@ impl KernelBuilder {
         &mut self,
         kind: PersonalityKind,
         facets: &'static [TypeKey],
+        threads: Threads,
         factory: AgentFactory,
     ) -> Result<(), RegisteredTwice> {
-        self.agent_kinds.register(kind, facets, factory, self.origin)
+        self.agent_kinds.register(kind, facets, threads, factory, self.origin)
     }
 
     /// The texts given to models (issue 57), to add a plugin's with - under its namespace, from the

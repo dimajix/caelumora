@@ -1,8 +1,10 @@
 //! `ResolvedParticipant`: a participant as a document names it, resolved to what it is in this
 //! instance - what its actor is built from, and what its context and clearances follow from.
 
+use crate::actor::AgentKinds;
 use crate::controller::{AgentController, ControllerManager, LivePersonality, UserController};
 use anyhow::Result;
+use caelumora_api::actor::Threads;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::approval::Approver;
 use caelumora_domain::channel::{Channel, ChannelId, InternalActor, Participant, ThreadId};
@@ -121,6 +123,17 @@ impl ResolvedParticipant {
     }
 
     /// What its actor is built from.
+    /// Whether it takes part in several threads of its channel (issue 602): an agent as its kind is
+    /// registered with `kinds` - none of a kind the program runs no agent of -, anyone else.
+    pub(crate) fn takes_part_in_several_threads(&self, kinds: &AgentKinds) -> bool {
+        match &self.kind {
+            ResolvedKind::Agent(_, personality) => {
+                kinds.threads(personality.load().kind) == Some(Threads::Several)
+            }
+            ResolvedKind::User(_) | ResolvedKind::Approver(_) | ResolvedKind::Delegate(_) => true,
+        }
+    }
+
     pub(crate) fn kind(&self) -> &ResolvedKind {
         &self.kind
     }

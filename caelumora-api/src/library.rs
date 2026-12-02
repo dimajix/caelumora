@@ -7,7 +7,7 @@
 //! facet the kernel builds in its own name or uses a service of the kernel but the texts. Which
 //! libraries are in is the program's choice, as which plugins are.
 
-use crate::actor::AgentFactory;
+use crate::actor::{AgentFactory, Threads};
 use crate::component::LibraryComponents;
 use anyhow::{Context, Result};
 use caelumora_domain::agent::PersonalityKind;
@@ -38,7 +38,8 @@ pub trait LibraryBuilder {
     fn components(&mut self) -> LibraryComponents<'_>;
 
     /// Registers the agents of personalities of `kind` (issue 370): their actor is built by
-    /// `factory` from the agent's runtime, their components are asked for `facets` (issue 337).
+    /// `factory` from the agent's runtime, their components are asked for `facets` (issue 337),
+    /// and they take part in as many threads of a channel as `threads` says (issue 602).
     ///
     /// # Errors
     /// If `kind` is registered already, by this library or another: none replaces it (issue 521).
@@ -46,6 +47,7 @@ pub trait LibraryBuilder {
         &mut self,
         kind: PersonalityKind,
         facets: &'static [TypeKey],
+        threads: Threads,
         factory: AgentFactory,
     ) -> Result<()>;
 

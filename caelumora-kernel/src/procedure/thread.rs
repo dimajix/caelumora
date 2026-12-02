@@ -290,7 +290,7 @@ mod tests {
     use crate::session::{SessionError, SessionLoop};
     use crate::testing::{Script, ScriptedAgent, ScriptedAgents, World};
     use anyhow::Error;
-    use caelumora_api::actor::{agent_factory, Actor};
+    use caelumora_api::actor::{agent_factory, Actor, Threads};
     use caelumora_api::library::{Library, LibraryBuilder};
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::actor::ActorState;
@@ -1276,7 +1276,7 @@ mod tests {
                 let answers = Script::Answers("ok".to_string());
                 Ok(Box::new(ScriptedAgent::new(runtime, answers)) as Box<dyn Actor>)
             });
-            library.register_agent_kind(PersonalityKind::Internal, &[], factory)
+            library.register_agent_kind(PersonalityKind::Internal, &[], Threads::Several, factory)
         }
     }
 

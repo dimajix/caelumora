@@ -302,3 +302,14 @@ With the maintainer on 2026-11-30, as issue
   as it is built (`reconcile`), since asking again finds them gone from the document. With a
   channel named, a channel of a running session whose components cannot be read still refuses
   (`ChannelUnavailable`), as before.
+- **2026-12-02** — Step 4c committed. Step 4d begins with a step of its own, 4d-1, without a
+  change of behaviour: in how many threads of a channel an agent takes part is a property of its
+  kind, given as it is registered (`Threads`, `LibraryBuilder::register_agent_kind`,
+  `AgentKinds::threads`), no longer asked of its actor (`Actor::takes_part_in_several_threads` is
+  gone), so that it is known of a participant whose actor does not run
+  (`ResolvedParticipant::takes_part_in_several_threads`). Decided with the maintainer for the rest
+  of 4d: an agent whose channel is built opens its inbox no earlier than where its open attendance
+  begins, as it does when it joins a running channel (`HistoryStore::attending` answers that
+  start as well), so that one taken in while its channel did not run sees no more of the history
+  than it was granted; and an agent whose inbox opens after what it kept was away and drops the
+  work it had under way - done by the agent side, not by the kernel writing its state.

@@ -423,10 +423,10 @@ impl ChannelLoop {
 
     /// Takes into `thread` whoever of `drawn` it draws in (issue 602), on behalf of `by`: where its
     /// circle is open, each whose actor runs in the channel - started and not leaving -, takes no
-    /// part there yet, may take part in several threads (`Actor::takes_part_in_several_threads`)
-    /// and takes part in a thread whose circle is open, its join announced in the name of `by`'s
-    /// caller (`change_thread`). Asks nothing: what draws them in - something said there, its
-    /// opening - was asked already.
+    /// part there yet, may take part in several threads
+    /// (`ResolvedParticipant::takes_part_in_several_threads`) and takes part in a thread whose
+    /// circle is open, its join announced in the name of `by`'s caller (`change_thread`). Asks
+    /// nothing: what draws them in - something said there, its opening - was asked already.
     async fn draw_in(
         &self,
         thread: ThreadId,
@@ -447,7 +447,7 @@ impl ChannelLoop {
             let closed = |thread: &ThreadId| {
                 self.thread(*thread).is_some_and(|there| there.circle() == Circle::Closed)
             };
-            if !drawn.actor.takes_part_in_several_threads()
+            if !drawn.participant.takes_part_in_several_threads(&self.agent_kinds)
                 || drawn.threads.load().iter().all(closed)
             {
                 continue;

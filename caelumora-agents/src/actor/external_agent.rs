@@ -1136,7 +1136,7 @@ impl Answer {
 }
 
 /// The one thread an external agent takes part in (issue 602): it keeps to one, as its remote
-/// agent keeps one conversation (`Actor::takes_part_in_several_threads`); its channel's line if,
+/// agent keeps one conversation, as its kind is registered (`Threads::One`); its channel's line if,
 /// gone, it takes part in none.
 fn one_thread(runtime: &dyn ActorRuntime) -> ThreadId {
     runtime.threads().first().copied().unwrap_or_else(|| ThreadId::line(runtime.channel_id()))
@@ -1387,11 +1387,6 @@ impl Actor for ExternalAgentActor {
     fn cancel(&self, thread: Option<ThreadId>) -> bool {
         info!("Cancelling external agent {} {}", self.id(), self.name());
         self.body.control.cancel(thread)
-    }
-
-    // It keeps one remote state in its channel (issue 602).
-    fn takes_part_in_several_threads(&self) -> bool {
-        false
     }
 
     fn stop(&self) {

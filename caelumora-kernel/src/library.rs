@@ -3,7 +3,7 @@
 
 use crate::kernel::KernelBuilder;
 use anyhow::Result;
-use caelumora_api::actor::AgentFactory;
+use caelumora_api::actor::{AgentFactory, Threads};
 use caelumora_api::component::LibraryComponents;
 use caelumora_api::library::LibraryBuilder;
 use caelumora_domain::agent::PersonalityKind;
@@ -23,9 +23,10 @@ impl LibraryBuilder for ForLibrary<'_> {
         &mut self,
         kind: PersonalityKind,
         facets: &'static [TypeKey],
+        threads: Threads,
         factory: AgentFactory,
     ) -> Result<()> {
-        Ok(self.0.register_agent_kind(kind, facets, factory)?)
+        Ok(self.0.register_agent_kind(kind, facets, threads, factory)?)
     }
 
     fn add_prompts(&mut self, namespace: &str, yaml: &str) -> Result<(), PromptError> {

@@ -7,7 +7,7 @@ use crate::actor::agent::AgentActor;
 use crate::actor::external_agent::ExternalAgentActor;
 use crate::{components, external, prompt, tool};
 use anyhow::Result;
-use caelumora_api::actor::{agent_factory, Actor};
+use caelumora_api::actor::{agent_factory, Actor, Threads};
 use caelumora_api::component::LibraryComponents;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::library::{Library, LibraryBuilder};
@@ -43,6 +43,7 @@ impl Library for AgentsLibrary {
         library.register_agent_kind(
             PersonalityKind::Internal,
             AgentActor::COMPONENT_FACETS,
+            Threads::Several,
             agent_factory(|runtime| async move {
                 Ok(Box::new(AgentActor::new(runtime).await?) as Box<dyn Actor>)
             }),
@@ -50,6 +51,8 @@ impl Library for AgentsLibrary {
         library.register_agent_kind(
             PersonalityKind::External,
             ExternalAgentActor::COMPONENT_FACETS,
+            // It keeps one remote state in its channel (issue 602).
+            Threads::One,
             agent_factory(|runtime| async move {
                 Ok(Box::new(ExternalAgentActor::new(runtime).await?) as Box<dyn Actor>)
             }),

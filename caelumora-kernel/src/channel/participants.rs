@@ -206,7 +206,7 @@ impl ChannelLoop {
     /// `ChannelError::ThreadNotOpen`; `ClosedCircle` for a thread whose circle is closed;
     /// `NotAParticipant` if no actor of theirs runs in the channel; `AlreadyInThread`;
     /// `InOneThreadAlone` for an actor that takes part in one thread alone
-    /// (`Actor::takes_part_in_several_threads`).
+    /// (`ResolvedParticipant::takes_part_in_several_threads`).
     pub(crate) async fn take_into_thread(
         &self,
         participant: ActorId,
@@ -223,7 +223,7 @@ impl ChannelLoop {
         if running.takes_part_in(thread) {
             return Err(ChannelError::AlreadyInThread { participant, thread, channel }.into());
         }
-        if !running.actor.takes_part_in_several_threads() {
+        if !running.participant.takes_part_in_several_threads(&self.agent_kinds) {
             return Err(ChannelError::InOneThreadAlone { participant, channel }.into());
         }
         let name = running.actor.name().to_string();
@@ -535,7 +535,7 @@ mod tests {
     use crate::testing::{attributes, Script, ScriptedAgent, ScriptedAgents, World};
     use crate::view::Viewer;
     use anyhow::Error;
-    use caelumora_api::actor::{agent_factory, Actor};
+    use caelumora_api::actor::{agent_factory, Actor, Threads};
     use caelumora_api::library::{Library, LibraryBuilder};
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::actor::Envelope;
@@ -1510,7 +1510,7 @@ mod tests {
                     Ok(Box::new(ScriptedAgent::new(runtime, answers)) as Box<dyn Actor>)
                 }
             });
-            library.register_agent_kind(PersonalityKind::Internal, &[], factory)
+            library.register_agent_kind(PersonalityKind::Internal, &[], Threads::Several, factory)
         }
     }
 

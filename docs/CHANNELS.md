@@ -302,7 +302,8 @@ as the agent takes its own join or leave in (`AgentBody::follow`, see
 [AGENT-TURN.md](AGENT-TURN.md)). Refused are a thread it takes part in already (`AlreadyInThread`),
 the last thread it takes part in, which it leaves by leaving the channel (`LastThread`), a thread
 whose circle is closed (`ClosedCircle`), and a further thread for an external agent, which keeps
-one remote state in its channel (`InOneThreadAlone`, `Actor::takes_part_in_several_threads`).
+one remote state in its channel (`InOneThreadAlone`) - as its kind of agent is registered
+(`Threads::One`), so that it is known also where its actor does not run.
 Letting someone go from the channel lets them go from every thread, and their leave is announced in
 each; a thread one was drawn into while being let go is among them, as `run` reads where the actor
 takes part as it takes the leave in.

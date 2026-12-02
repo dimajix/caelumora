@@ -174,8 +174,9 @@ and nothing of the kernel - no store, no policy, no secret, no controller:
 
 *   its component kinds (`components()`, a `LibraryComponents`), marked as a library's;
 *   its kinds of agent (`register_agent_kind`): for a kind of personality, what builds its agents'
-    actors - an `AgentFactory`, from the agent's `ActorRuntime` alone (`agent_factory`) - and which
-    facets their components are asked for. Kinds of agent are the agent side's: a plugin registers
+    actors - an `AgentFactory`, from the agent's `ActorRuntime` alone (`agent_factory`) -, which
+    facets their components are asked for, and in how many threads of a channel they take part
+    (`Threads`). Kinds of agent are the agent side's: a plugin registers
     none. The agents' library registers both kinds there are; a program without it runs no agent.
     A kind registered again is refused, not replaced;
 *   its texts (`add_prompts`), under a namespace of its own, as a plugin adds its - and nothing else
