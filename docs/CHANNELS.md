@@ -488,14 +488,15 @@ message of another that comes earlier in the history and was not shown yet. The 
 reach a user in the order of the history, since the channel appends and routes in one step; so
 their positions in the history order them as the user sees them.
 
-*   **Kept by the user's controller.** The marks are the user's state in the channel
+*   **Kept by the controller of the user's state.** The marks are the user's state in the channel
     (`UserChannelState`, see [STORAGE.md](STORAGE.md#the-state-store)): for each thread the position
     of the message in the history and the message - of a thread other than the line, one said in
-    it. The `UserController` is its one writer
-    (`UserController::mark_read`), so that it is kept whether the channel runs or not, and for a
-    reader who takes no part. It reaches the channel as the user reads it - the store asks - and
-    takes only a message from where the user's view of the history begins. The mark only moves
-    forward, so that two frontends of the user cannot move it back, and nobody else reads it.
+    it. The `UserChannelStateController` is its one writer
+    (`UserChannelStateController::mark_read`), so that it is kept whether the channel runs or not,
+    and for a reader who takes no part. It reaches the channel as the user reads it - the store
+    asks - and takes only a message from where the user's view of the history begins. The mark
+    only moves forward, so that two frontends of the user cannot move it back, and nobody else
+    reads it.
 *   **Counted by the views.** What is new in a thread (`ChannelView::unread_in`) is what others
     said that a participant hears in its view (`Message::is_heard`: no steps of a plan, no notices
     of the kernel, nothing taken back; `Filter::shown_in`: of the line `Filter::shown_in_line`, of
@@ -597,12 +598,17 @@ it as later. Not recorded: what streams, a beginning whose end is recorded, wher
 approvals and questions.
 
 **The channel decides what enters it.** Every event an actor sends is admitted or rejected by the
-channel's loop, one after another, as it takes it in (`ChannelLoop::admission`) - against the
-channel as it is at that moment, so that nothing changes between a check and the entry. An actor
-asks nothing of the policy for what it sends; it reads of the channel only what it needs to build
-what it sends, or to address it. It rejects first whatever names a thread it does not have (issue
-557, `Rejection::Invalid`), or one closed (`Rejection::ThreadClosed`). The channel asks, in the
-sender's name, then whether the sender may act so, then whether what it carries may flow in:
+channel's loop, one after another, as it takes it in (`ChannelLoop::admit`, in the module
+`door`), against the channel as it is at that moment, so that nothing changes between a check
+and the entry. An actor asks nothing of the policy for what it sends; it reads of the channel only
+what it needs to build what it sends, or to address it. It rejects first whatever names a thread it
+does not have (issue 557, `Rejection::Invalid`), or one closed (`Rejection::ThreadClosed`), then
+what comes from a sender the event is not for: who may send an event is the event's
+(`ActorEvent::sent_by`, issue 658) - anyone, a person, an agent, the approver, a thread's delegate,
+or no actor, for the channel's own word. The channel asks, in the sender's name, then whether the
+sender may act so - the action an event asks of the access policy is one table (`action`), but for a
+command asked of an agent, which asks the actions of the command it names (`admit_command`) -, then
+whether what it carries may flow in:
 
 | What enters | What the channel asks |
 |---|---|
@@ -616,7 +622,8 @@ sender's name, then whether the sender may act so, then whether what it carries 
 | `ApprovalAnswered` | sent by a user, saying their own part alone - which agent asked, and whether they may approve its calls (`ApproveToolCall`), is the approver's to tell, which holds the request (issues 312, 567) |
 | `ApprovalGranted`, `ApprovalDenied`, `ApprovalTimedOut` | sent by an approver: its decision |
 | `EventRefused` | sent by an actor in its own name, to someone else in the channel (issue 567) |
-| `PlanStepStarted`, `CommandExecuted` of a turn, `ActivityStarted`, `ActivityFinished`, `TurnFinished`, `TurnGivenUp` | sent by an agent in its own name: nobody else has turns, and the history records them (issue 284) |
+| `PlanStepStarted`, `PlanStepFinished`, `CommandExecuted` of a turn, `ActivityStarted`, `ActivityFinished`, `TurnFinished`, `TurnGivenUp` | sent by an agent in its own name: nobody else has turns; the history records what it keeps of them (issue 284) |
+| `CommandStarted`, `CommandFailed` | sent by an agent in its own name, in a turn or before one (issue 658) |
 
 A message is admitted as it arrives, so one said after the channel was lowered below its turn is
 rejected. What is rejected is written nowhere and delivered to nobody. The channel tells its sender
@@ -1026,9 +1033,9 @@ A join or a leave is announced on the event bus like every change of who takes p
 (`channel::JOINED`, `channel::LEFT`): where it changed who is listed - one added while listed
 already, an agent whose actor did not run, is not announced again -, and as an agent rests or is
 restored, which changes no listing (see above). In the channel itself, it is the channel's own word
-(issue 408): `ParticipantJoined` and `ParticipantLeft`, which no actor may send (`admission`
-rejects them), told as an actor comes or goes by someone's act - for one added while listed
-already, too, whose actor starts now -, in the name of whoever made the change - who added or
+(issue 408): `ParticipantJoined` and `ParticipantLeft`, which no actor may send (`SentBy::Channel`,
+the door rejects them), told as an actor comes or goes by someone's act - for one added while
+listed already, too, whose actor starts now -, in the name of whoever made the change - who added or
 removed the participant, the participant itself if it joined by itself, `System` if the kernel did,
 as for an agent deleted or restored. The event is named for what happened to the participant; who
 made it happen is its sender. Each carries the participant's name as it was, so that it reads the
@@ -1047,8 +1054,9 @@ same after a renaming.
     starts under the same id. Until then the channel takes what the actor still sends; after it,
     nothing of the actor enters the channel. That is how a frontend ends what an actor aborted
     without a word left under way.
-*   **Told to everybody**: every moderator forwards it to the users and the agents, also to whoever
-    it is told in the name of - nothing of theirs is echoed back to them; it is no word of theirs.
+*   **Told to everybody**: the channel delivers it to the users and the agents by the rule, without
+    a moderator (see [Moderators](#moderators)), also to whoever it is told in the name of - nothing
+    of theirs is echoed back to them; it is no word of theirs.
     An agent takes note of it without responding (see [AGENT-TURN.md](AGENT-TURN.md)).
 
 A participant removed without an actor - a resting agent, one left out as the channel started -
@@ -1174,8 +1182,8 @@ thread delegated into takes no other giver nor recipient (`DelegatedOtherwise`).
 delegated to is announced in the line once, in the giver's name, as its first brief is recorded
 and before its delegate gives it (`ThreadDelegated`, issue 621): of the whole channel and told to
 its users, as the opening of a thread is, so that a frontend that keeps the threads from the
-stream need not guess it. The channel alone writes the delegation, one change after the other in
-`run`: a brief recorded as it is delegated - dropped,
+stream need not guess it. The channel alone writes the delegation, by the controller of its state,
+one change after the other in `run`: a brief recorded as it is delegated - dropped,
 logged, and refused to the giver, if the thread is no longer open by then, or its delegation was
 let go meanwhile -, given as the channel records it, answered as the channel records what came of
 it (`Delegation::follow`), dropped with what came of it if that cannot reach the giver, gone from
@@ -1539,6 +1547,17 @@ every envelope from it: the event as it entered, a request to respond in the eve
 notice in the system's name. So a moderator cannot change what anyone is told, nor speak in
 anybody's name.
 
+A moderator routes what an actor sends into the channel and the channel admitted, and nothing else
+(issue 658). What the channel says itself, which no actor may send (`SentBy::Channel`), is delivered
+without a moderator: its announcements of a change of who takes part or of a thread, which the
+channel's state records with the change they announce (`ChannelStateController`), and its
+rejections, to the sender alone, go where the rule sends them; what a routing gave rise to, the
+requests to respond and the notices, goes to whom it named, recorded so, and no moderator is asked
+of it again. So what is delivered without a moderator is delivered as a reader of the history is
+given it, and what a moderator decided is recorded as what it gave rise to. The channel's door
+alone makes what a moderator is asked of (`Admitted`, in a module of its own), so that nothing else
+reaches one.
+
 The built-in moderator, `policy_moderator` (the default), lets every event go where the rule sends
 it, and decides:
 
@@ -1658,14 +1677,15 @@ A user's message starts a new chain. What an external agent says unasked when a 
 continues the context of its answer to the request that began the task, so it is as many hops away
 as that answer was.
 
-Routing is bounded by the moderator alone; the channel asks it about every event (issue 422). Only
-an ask makes anyone respond to what was delivered - a turn speaks on in the context of the request
-it answers, an approval or a question is answered once -, so a moderator that bounds its asks
-bounds every chain. Beneath the hops, the `policy_moderator` asks nobody to respond to an event as
-deep in its span as `max_span_depth` (`EventContext::span_depth`, default 100): a net against
-routing that goes on without end, not a rule for users. What was said is delivered all the same,
-and nothing is told but whom it mentioned by name and its thread did not draw in. A moderator of a
-plugin bounds its asks itself.
+Routing is bounded by the moderator alone; the channel asks it about every event an actor sends and
+the channel admits (issue 422), and what the channel says itself asks nobody. Only an ask makes
+anyone respond to what was delivered - a turn speaks on in the context of the request it answers, an
+approval or a question is answered once -, so a moderator that bounds its asks bounds every chain.
+Beneath the hops, the `policy_moderator` asks nobody to respond to an event as deep in its span as
+`max_span_depth` (`EventContext::span_depth`, default 100): a net against routing that goes on
+without end, not a rule for users. What was said is delivered all the same, and nothing is told but
+whom it mentioned by name and its thread did not draw in. A moderator of a plugin bounds its asks
+itself.
 
 The REST API returns each channel's `moderator` and `responder_policy`, and the web UI explains the
 policy to the user (see [WEB-UI.md](WEB-UI.md)).

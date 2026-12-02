@@ -312,8 +312,8 @@ async fn held_workspace(
 impl SessionLoop {
     /// What `channel` runs with: the one place a `ChannelRuntime` is made, so that a channel is
     /// given everything of its session, and its own controller, as it is built (issues 361, 374).
-    fn channel_runtime(self: &Arc<Self>, channel: Channel) -> ChannelRuntime {
-        let channel = self.controllers.new_channel_controller(channel);
+    async fn channel_runtime(self: &Arc<Self>, channel: Channel) -> ChannelRuntime {
+        let channel = self.controllers.channel_controller(channel).await;
         ChannelRuntime::new(
             Arc::clone(&self.kernel),
             Arc::clone(&self.commands),
@@ -345,7 +345,7 @@ impl SessionLoop {
         let topics = session.participants.iter().map(SubscriptionTopic::of_participant).collect();
         let subscription = kernel.event_bus().subscribe(SecurityContext::system(), topics);
         let following = subscription.following();
-        let session_controller = kernel.controller_manager().new_session_controller(session);
+        let session_controller = kernel.controller_manager().session_controller(session).await;
         let (start_tx, start_rx) = mpsc::unbounded_channel();
 
         let session_loop = Arc::new(Self {

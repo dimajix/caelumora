@@ -460,9 +460,10 @@ yet: frontends and other instances rely on it, and a writer that leaves it out i
 one of them does. For an entity, that is its manager or its controller, by what is changed (below),
 and it writes on the revision it read: a write made on an outdated one is refused, and the writer
 reads again and makes its change once more, so that no two writers overwrite each other, in one
-process or several (issue 492). For state, the writer is the channel loop or the agent's actor in
-its channel, each changing it under a lock of its own. Agents and users have one controller per
-process, however many sessions they take part in.
+process or several (issue 492). For state, the writer is a controller of its own - a channel's
+`ChannelStateController`, a user's `UserChannelStateController` in a channel, one per process - or
+the agent's actor in its channel, each changing it under a lock of its own. Agents and users have
+one controller per process, however many sessions they take part in.
 
 The server runs in one process today, but is cut so that it can run in several: a session runs in
 exactly one instance, while agents and users may be active in several, kept in step through the
@@ -603,9 +604,10 @@ The design repeats a few decisions; new code follows them.
     announced afterwards, and events only announce - nothing changes because an event arrived.
 *   **Stage, then commit.** A turn stages its changes and applies them when it completes, so a
     failed turn leaves nothing behind.
-*   **Reconciled as it starts.** A running object - a session, a channel - is the one writer of
-    what it derives from its document as it runs: its history, its actors. What changes while it
-    does not run is stored in its document alone, by a controller of its own in the kernel's name -
+*   **Reconciled as it starts.** A running object - a session, a channel - decides what it
+    derives from its document as it runs: its actors, and what its history records, which a
+    channel's state controller writes. What changes while it
+    does not run is stored in its document alone, by its controller in the kernel's name -
     the groups of its participants follow as it is stored -, and as the object is put into service
     again, it first brings what it derives in line with its document, as though the change had
     happened while it ran (reconciling, issue [590](../issues/590-a-session-lets-nobody-go.md)).

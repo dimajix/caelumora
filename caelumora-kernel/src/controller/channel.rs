@@ -1,4 +1,4 @@
-//! `ChannelController`: the one writer of a running channel's document.
+//! `ChannelController`: the one writer of a channel's document in this instance.
 
 use super::check_restricting;
 use super::document::LiveDocument;
@@ -49,6 +49,12 @@ impl ChannelController {
             ),
             groups: Lifecycle::new(&stores.groups, event_publisher),
         }
+    }
+
+    /// Takes `channel` over as it now stands (`LiveDocument::take_over`): as the channel starts
+    /// here, or is changed while it does not run (issue 658).
+    pub(super) async fn take_over(&self, channel: Channel) {
+        self.channel.take_over(channel).await;
     }
 
     pub(crate) fn load(&self) -> Guard<Arc<Channel>> {
@@ -341,14 +347,14 @@ mod tests {
     /// listed agent whose actor did not run, or two takings-in of one participant racing. The
     /// channel's document is stored alone, without a session: the test is about what its
     /// controller stores and announces. The controller is made as the kernel makes it
-    /// (`ControllerManager::new_channel_controller`), and what it announces read from the bus.
+    /// (`ControllerManager::channel_controller`), and what it announces read from the bus.
     #[tokio::test]
     async fn one_added_again_is_not_announced_again() {
         let kernel = test_kernel();
         let system = SecurityContext::system();
         let mut channel = make_channel(SessionId::new(), "main");
         kernel.entity_stores().channels.create(&system, &mut channel).await.unwrap();
-        let controller = kernel.controller_manager().new_channel_controller(channel);
+        let controller = kernel.controller_manager().channel_controller(channel).await;
         let bob = UserId::new();
         let mut events = kernel.event_bus().subscribe_all();
 

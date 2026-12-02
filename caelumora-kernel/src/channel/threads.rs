@@ -44,22 +44,25 @@ impl ChannelLoop {
     /// none for the line, a thread closed - with them, since the closing deletes them first -, or
     /// one the channel never opened.
     pub(crate) async fn owned_by(&self, thread: ThreadId) -> Vec<AgentId> {
-        let state = self.state.lock().await;
-        let open = state.threads.get(&thread).filter(|held| !held.closed);
-        let opening = open.and_then(|held| held.opening.as_ref());
-        opening.map(|opening| opening.owned.clone()).unwrap_or_default()
+        self.state
+            .read(|state| {
+                let open = state.threads.get(&thread).filter(|held| !held.closed);
+                let opening = open.and_then(|held| held.opening.as_ref());
+                opening.map(|opening| opening.owned.clone()).unwrap_or_default()
+            })
+            .await
     }
 
     /// How many open threads that own an agent lie above `actor` (issue 597,
     /// `ChannelState::ownership_depth`): how deep a sub-agent it is.
     pub async fn ownership_depth(&self, actor: ActorId) -> usize {
-        self.state.lock().await.ownership_depth(actor)
+        self.state.read(|state| state.ownership_depth(actor)).await
     }
 
     /// How many agents are owned by open threads, not let go, in the tree `actor` belongs to (issue
     /// 597, `ChannelState::owned_in_tree`): the sub-agents open in it.
     pub async fn owned_in_tree(&self, actor: ActorId) -> usize {
-        self.state.lock().await.owned_in_tree(actor)
+        self.state.read(|state| state.owned_in_tree(actor)).await
     }
 
     /// That the message a person opens a thread at was said where it is to hang, as far as their

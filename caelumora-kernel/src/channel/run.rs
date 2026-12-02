@@ -1,6 +1,7 @@
 //! The run loop of a channel: starting and stopping its actors, admitting, routing, recording and
 //! appending to the history what they send.
 
+use super::door::Admitted;
 use super::inbox::{Behind, Inbox, InboxReceiver, CAPACITY};
 use super::{
     joined_in, stopped, ChannelActor, ChannelLoop, ChannelLoopChange, Request, ThreadChange,
@@ -12,16 +13,12 @@ use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use caelumora_api::actor::Answering;
 use caelumora_api::logging::envelope_span;
-use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, Rejection, RetryTarget};
+use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, Rejection, RetryTarget, SentBy};
 use caelumora_domain::agent::AgentId;
 use caelumora_domain::chain::Position;
-use caelumora_domain::channel::{ChannelState, Circle, Said, ThreadId, ThreadState};
-use caelumora_domain::confidentiality::Classification;
+use caelumora_domain::channel::{Circle, ThreadId};
 use caelumora_domain::history::{Audience, Heard, Reader, Recorded};
-use caelumora_domain::message::Message;
-use caelumora_domain::store::StoreResult;
-use caelumora_security::confidentiality::ConfidentialityQuestions;
-use caelumora_security::{AccessQuestions, ActionType, Enforcement, Reclassified, SecurityContext};
+use caelumora_security::{AccessQuestions, SecurityContext};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::convert::Infallible;
 use std::iter;
@@ -239,7 +236,7 @@ impl ChannelLoop {
                 // join in the thread it joined in, the part of the history it was given, to it
                 // alone and in the system's name, if it was given anything before its join (issue
                 // 417). An actor that starts again with its channel joins nothing.
-                let end = self.state.lock().await.history.end();
+                let end = self.state.read(|state| state.history.end()).await;
                 if let Some(adder) = joined.clone() {
                     let threads = BTreeSet::clone(&started.threads.load());
                     let joined_in = joined_in(self.id, &threads);
@@ -279,7 +276,7 @@ impl ChannelLoop {
             ChannelLoopChange::Leave(id, name, remover, threads) => {
                 // Nothing is delivered to it from here on (issue 417), in every thread its actor
                 // takes part in now: one may have drawn it in while it was let go (issue 602).
-                let until = self.state.lock().await.history.end();
+                let until = self.state.read(|state| state.history.end()).await;
                 let threads = BTreeSet::clone(&threads.load());
                 let carried_out = vec![carried_out];
                 let leaving = Leaving { remover, name, until, threads, carried_out };
@@ -295,14 +292,13 @@ impl ChannelLoop {
                 let _ = carried_out.send(());
             }
             ChannelLoopChange::End => self.wait_for_end(carried_out, running),
-            // A thread opened or closed (issue 557) is of the whole channel: announced in its
-            // line, and recorded among the threads open with its entry, which stores them.
+            // A thread opened or closed (issue 557) is of the whole channel: recorded among its
+            // threads by its state, and announced in its line.
             ChannelLoopChange::Open(thread, opening, by) => {
-                let origin = opening.origin;
-                let state = ThreadState { opening: Some(opening), closed: false, delegation: None };
-                self.state.lock().await.threads.insert(thread, state);
-                let opened = ActorEvent::ThreadOpened { thread, origin };
-                self.announce(opened, by, ThreadId::line(self.id), running).await;
+                let announcing = self.answering(&by, ThreadId::line(self.id)).await;
+                if let Some(opened) = self.state.open(thread, opening, &announcing).await {
+                    self.deliver_announcement(opened, running).await;
+                }
                 let _ = carried_out.send(());
             }
             // Its delegate goes as it is closed (issue 557): it has nothing more to give, and what
@@ -310,7 +306,7 @@ impl ChannelLoop {
             // it drew in since closing it was asked (issue 602).
             ChannelLoopChange::Close(thread, by) => {
                 if !self.runs_anyone_in(thread, &[]) {
-                    self.let_delegate_go(thread, running).await;
+                    self.let_delegate_go(thread, running);
                     self.close(thread, by, running).await;
                 }
                 let _ = carried_out.send(());
@@ -374,7 +370,7 @@ impl ChannelLoop {
         by: SecurityContext,
         running: &HashMap<ActorId, RunningActor>,
     ) -> bool {
-        let until = self.state.lock().await.history.end();
+        let until = self.state.read(|state| state.history.end()).await;
         let Some(changed) = self.take_part(id, thread, change) else { return false };
         if changed {
             let changed = match change {
@@ -467,7 +463,7 @@ impl ChannelLoop {
     }
 
     /// Closes `thread` on behalf of `by` (issue 557): recorded closed among the channel's threads
-    /// with its entry, which stores them, no longer held, and announced in the line in its name.
+    /// by its state, no longer held, and announced in the line in its name.
     /// Whoever closes it holds it (`procedure::thread::Close`), as letting someone go from it does
     /// until they have left (issue 593): what they still sent until their task ended entered it,
     /// and their leave is recorded there.
@@ -477,16 +473,16 @@ impl ChannelLoop {
         by: SecurityContext,
         running: &HashMap<ActorId, RunningActor>,
     ) {
-        if let Some(state) = self.state.lock().await.threads.get_mut(&thread) {
-            state.closed = true;
-        }
+        let announcing = self.answering(&by, ThreadId::line(self.id)).await;
+        let closed = self.state.close(thread, &announcing).await;
         self.threads.rcu(|threads| {
             let mut threads = HashMap::clone(threads);
             threads.remove(&thread);
             threads
         });
-        let closed = ActorEvent::ThreadClosed { thread };
-        self.announce(closed, by, ThreadId::line(self.id), running).await;
+        if let Some(closed) = closed {
+            self.deliver_announcement(closed, running).await;
+        }
     }
 
     /// Announces that `participant` left as `leaving` says - called its name, in the name of its
@@ -529,22 +525,48 @@ impl ChannelLoop {
 
     /// Announces `event` in the channel in the name of `by`'s caller, in the thread `thread`: a
     /// change of who takes part (issue 408) in a thread the participant takes part in (issues 557,
-    /// 602) - which makes its attendance there -, a thread opened, closed or delegated (issue 621)
-    /// in the line. The channel's own word, which enters it without `admission` - that lets no
-    /// actor say it -, is recorded in its history and told to whom it goes.
-    pub(super) async fn announce(
+    /// 602) - which makes its attendance there -, or what a newcomer was given (issue 417). The
+    /// channel's own word, which enters it without being admitted (`SentBy::Channel`) - no actor
+    /// may say it -, is recorded in its history by its state, to whom its recipients name, and
+    /// delivered so (`deliver_announcement`); dropped, unrecorded, in a thread the channel does not
+    /// hold. A thread opened, closed or delegated is announced by the state with its change
+    /// (`ChannelStateController::open`, `close`, `delegate`).
+    async fn announce(
         &self,
         event: ActorEvent,
         by: SecurityContext,
         thread: ThreadId,
         running: &HashMap<ActorId, RunningActor>,
     ) {
-        let name = self.name_of(by.caller_id).await;
-        let envelope = Answering::in_channel(self.session_id, self.id, name, &by)
-            .in_thread(thread)
-            .envelope(event);
+        let mut envelope = self.answering(&by, thread).await.envelope(event);
+        if self.thread(thread).is_none() {
+            warn!("Dropped {}: the channel has no thread {}", envelope.describe(), thread);
+            return;
+        }
         debug!("Announcing {}", envelope.describe());
-        self.record_and_route(envelope, &by, running).await;
+        envelope.context.position = self.append_history(&envelope, Audience::Everybody).await;
+        self.deliver_announcement(envelope, running).await;
+    }
+
+    /// How the channel speaks in the name of `by`'s caller, in the thread `thread`: its
+    /// announcements' context (`ChannelAnswering::in_channel`).
+    pub(super) async fn answering(&self, by: &SecurityContext, thread: ThreadId) -> Answering {
+        let name = self.name_of(by.caller_id).await;
+        Answering::in_channel(self.session_id, self.id, name, by).in_thread(thread)
+    }
+
+    /// Delivers `announcement`, the channel's own word, recorded at the position it carries, to
+    /// whom its recipients name (`Envelope::recipients`), without its thread's moderator: a
+    /// moderator routes what an actor sends into the channel, and what the channel says itself
+    /// goes as it is recorded, as a reader of the history is given it (issue 658).
+    pub(super) async fn deliver_announcement(
+        &self,
+        announcement: Envelope,
+        running: &HashMap<ActorId, RunningActor>,
+    ) {
+        let position = announcement.context.position;
+        let decided = announcement.published().map(|shown| (shown, Routing::default()));
+        self.route_event(running, announcement, decided, None, position).await;
     }
 
     async fn handle_actor_event(&self, event: Envelope, running: &HashMap<ActorId, RunningActor>) {
@@ -571,26 +593,22 @@ impl ChannelLoop {
         }
         // The full envelope carries message content: trace level only.
         trace!("Envelope: {:?}", event);
-        let context = self.admitted_in(&event);
-        if let Err(reason) = self.admission(&event, &context).await {
-            self.follow_refused(&event).await;
-            self.reject(&event, reason, running).await;
-            return;
+        match self.admit(event).await {
+            Ok(admitted) => self.enter(admitted, running).await,
+            Err(refused) => {
+                let (event, reason) = *refused;
+                self.follow_refused(&event).await;
+                self.reject(&event, reason, running).await;
+            }
         }
-        self.enter(event, &context, running).await;
     }
 
-    /// Lets `event`, admitted, enter the channel in `context`, its sender's as the channel built it
-    /// to admit the event: its mentions resolved, whoever it draws into its thread taken in there
-    /// (issue 602) - of a message heard, whoever says it if of no turn, and whom it mentions by
-    /// name (`draw_in`) -, then recorded and routed (`record_and_route`).
-    async fn enter(
-        &self,
-        event: Envelope,
-        context: &SecurityContext,
-        running: &HashMap<ActorId, RunningActor>,
-    ) {
-        let event = self.resolve_mentions(event).await;
+    /// Lets `admitted` enter the channel, in the context of its sender as the channel built it to
+    /// admit the event: whoever it draws into its thread taken in there (issue 602) - of a message
+    /// heard, whoever says it if of no turn, and whom it mentions by name (`draw_in`) -, then
+    /// recorded and routed (`record_and_route`).
+    async fn enter(&self, admitted: Admitted, running: &HashMap<ActorId, RunningActor>) {
+        let (event, context) = (admitted.envelope(), admitted.context());
         // Their joins come before what draws them in, which they hear so - a message heard. A
         // message of a turn draws in no speaker: the turn runs where its agent takes part, or is
         // what remains of a turn cancelled as it was let go from the thread, which would draw it
@@ -604,35 +622,29 @@ impl ChannelLoop {
                 self.draw_in(event.context.thread_id, drawn, context, running).await;
             }
         }
-        self.record_and_route(event, context, running).await;
+        self.record_and_route(admitted, running).await;
     }
 
-    /// Records `event`, admitted or the channel's own, in `context` - its sender's, as the channel
-    /// built it to admit the event, or the one the channel speaks in (issue 516), which the
-    /// moderator routes it by -, and routes it by the thread it happens in (issue 557), which
-    /// admission made sure the channel has - dropped, unrecorded, if it has not. What its sender's
-    /// owner alone sees is recorded with it, and given to nobody else (issue 417): the moderator
-    /// decides on what everybody may see of it, and that is what is delivered; of an event with
-    /// nothing left to show, nothing is, and its entry went to nobody - but where it carries
-    /// reasoning that is the owner's, which whoever may read the sender's context is given
+    /// Records `admitted` and routes it by the thread it happens in (issue 557), which the door
+    /// made sure the channel has - dropped, unrecorded, if it has not -, its moderator asked in the
+    /// context of its sender, as the channel built it to admit the event (issue 516). What the
+    /// channel says itself is never admitted, and goes without a moderator (`announce`). What its
+    /// sender's owner alone sees is recorded with it, and given to nobody else (issue 417): the
+    /// moderator decides on what everybody may see of it, and that is what is delivered; of an
+    /// event with nothing left to show, nothing is, and its entry went to nobody - but where it
+    /// carries reasoning that is the owner's, which whoever may read the sender's context is given
     /// (`route_event`, issues 628, 630): then it went where the rule sends it, no moderator asked,
     /// so that a read of the history gives them what was delivered live (`Recorded::seen_by`).
     ///
-    /// An answer under way asked for again (issue 235) has its turn ended
-    /// first, so that the agent finds it given up as it takes the request
-    /// in, and only if it is still the turn under way. A turn given up
-    /// already is asked for as it is, if it is the agent's last (issue 259).
-    /// Otherwise there is nothing to answer again - the turn ended since its
-    /// admission, which asked whether it could be (issue 567) -, and the
-    /// request is dropped, unrecorded: its users see the answer end, and
-    /// what is not delivered is not recorded, so that the history never
-    /// delivers it either (issue 223).
-    async fn record_and_route(
-        &self,
-        event: Envelope,
-        context: &SecurityContext,
-        running: &HashMap<ActorId, RunningActor>,
-    ) {
+    /// An answer under way asked for again (issue 235) has its turn ended first, so that the agent
+    /// finds it given up as it takes the request in, and only if it is still the turn under way. A
+    /// turn given up already is asked for as it is, if it is the agent's last (issue 259).
+    /// Otherwise there is nothing to answer again - the turn ended since the door admitted the
+    /// request, having asked whether it could be answered again (issue 567) -, and the request is
+    /// dropped, unrecorded: its users see the answer end, and what is not delivered is not
+    /// recorded, so that the history never delivers it either (issue 223).
+    async fn record_and_route(&self, admitted: Admitted, running: &HashMap<ActorId, RunningActor>) {
+        let event = admitted.envelope();
         let Some(thread) = self.thread(event.context.thread_id) else {
             warn!(
                 "Dropped {}: the channel has no thread {}",
@@ -650,13 +662,8 @@ impl ChannelLoop {
                 return;
             }
         }
-        let decided = match event.published() {
-            Some(shown) => {
-                let routing = thread.route(&shown, context).await;
-                Some((shown, routing))
-            }
-            None => None,
-        };
+        let decided = thread.route(&admitted).await;
+        let event = admitted.into_envelope();
         let piece = event.for_context_readers();
         let audience = match (&decided, &piece) {
             (Some((_, routing)), _) => routing.audience.clone(),
@@ -755,7 +762,7 @@ impl ChannelLoop {
     ) -> RunningActor {
         let ChannelActor { actor, task, .. } = channel_actor.clone();
         let id = actor.id();
-        let end = self.state.lock().await.history.end();
+        let end = self.state.read(|state| state.history.end()).await;
         let behind: Weak<dyn Behind> = match self.runtime.channel_loop() {
             Some(channel) => {
                 let channel: Arc<dyn Behind> = channel;
@@ -805,7 +812,11 @@ impl ChannelLoop {
     /// personality (`ResolvedParticipant::context_in`); the approver's its own, answered for by the
     /// owner of its channel (issue 341); one without rights if the sender takes no part, or is
     /// none - the channel, the system. The initiator is the one the event names.
-    fn security_context_of(&self, sender: ActorId, initiator: ActorId) -> SecurityContext {
+    pub(super) fn security_context_of(
+        &self,
+        sender: ActorId,
+        initiator: ActorId,
+    ) -> SecurityContext {
         match self.actors.load().get(&sender) {
             Some(actor) => actor.participant.context_in(&self.channel.load(), initiator),
             None => SecurityContext {
@@ -820,359 +831,6 @@ impl ChannelLoop {
     /// as the channel admits what they send.
     pub(crate) fn context_of(&self, participant: ActorId) -> SecurityContext {
         self.security_context_of(participant, participant)
-    }
-
-    /// The context `event` is admitted in: its sender's, as the channel knows it now, for the
-    /// initiator the event names (`security_context_of`).
-    fn admitted_in(&self, event: &Envelope) -> SecurityContext {
-        self.security_context_of(event.context.sender_id, event.context.initiator_id)
-    }
-
-    /// Nothing if `issuer` may ask the agent `agent` of this channel for its command `command`
-    /// (issue 516); why not otherwise. The agent takes part and carries the command out, and the
-    /// issuer may see it (`ShowAgentCommand`) and ask for it (`ExecuteAgentCommand`) - asked here,
-    /// at the door, with the attributes of the agent and of the channel, never by the agent. A
-    /// command the issuer may not see does not fit the channel as they see it; one they may see
-    /// but not ask for is forbidden.
-    async fn admit_command(
-        &self,
-        issuer: &SecurityContext,
-        agent: ActorId,
-        command: &str,
-    ) -> Result<(), Rejection> {
-        let (commands, agent) = self.commands_held(agent).await.ok_or(Rejection::Invalid)?;
-        let command =
-            commands.iter().find(|c| c.name.as_str() == command).ok_or(Rejection::Invalid)?;
-        let channel = self.security_attributes();
-        let policy = self.policies.access_policy();
-        policy
-            .require(
-                issuer,
-                ActionType::ShowAgentCommand { command, agent: &agent, channel: &channel },
-                |_| Rejection::Invalid,
-            )
-            .await?;
-        policy
-            .require(
-                issuer,
-                ActionType::ExecuteAgentCommand { command, agent: &agent, channel: &channel },
-                |_| Rejection::Forbidden,
-            )
-            .await
-    }
-
-    /// Nothing if `event` may enter the channel; why not otherwise (issue 304) - the channel's one
-    /// decision of what enters it, made here, in order, against the channel as it is when the event
-    /// is taken in, so that nothing changed between a check and the entry. Actors ask nothing for
-    /// what they send; who sent what is not let in is told (`EventRejected`). Whether whoever
-    /// sends it may act so is asked before the flow of what it carries. Decided:
-    ///
-    /// - first, it happens in a thread the channel has (issue 557), else it does not fit the
-    ///   channel as it is (`Rejection::Invalid`);
-    /// - a message, in a thread whose circle is closed by one taking part there alone (issue 602,
-    ///   `Rejection::ClosedCircle`); by the actor that is acting - only who acts puts something
-    ///   into the channel -, each part of it, the message, its attachments, its tool results and
-    ///   what they gave and showed, as it is classified (`ConfidentialityPolicy::may_publish`,
-    ///   issue 133): its sender misclassified what does not flow in; what a result gave or showed
-    ///   lies in the channel's key space (issues 282, 512);
-    /// - a change of a message (issue 234): the message is in its history, its author - the sender
-    ///   the history names - may change it, and it can be changed so as it stands
-    ///   (`Message::modify`, `Message::revoke`); a reclassification (issue 239) by its author or
-    ///   the channel's owner (`Reclassify`), never above the channel;
-    /// - a request to answer again (`RetryMessage`): of a message, not taken back, or of a turn, of
-    ///   an agent taking part in the thread it is made in (issues 362, 602), that can be answered
-    ///   again - under way, or its last turn given up with nothing after it, in that thread
-    ///   (`retryable_turn`, issue 567);
-    /// - an answer to an agent's questions (`AnswerQuestion`, issue 165) - whether its sender was
-    ///   asked is the agent's to check;
-    /// - a user's answer to an approval request (`ApprovalAnswered`), from that user, with their
-    ///   part alone - which agent asked, and whether they may approve its calls (`ApproveToolCall`,
-    ///   issues 14, 312), the approver asks, which holds the request (issue 567); a decision comes
-    ///   from an approver alone;
-    /// - what an actor did not take (`EventRefused`, issue 567), from that actor in its own name,
-    ///   to someone else in the channel;
-    /// - a command for an agent (issue 269) comes from a user, names an agent taking part in the
-    ///   thread it is sent in (issue 602) that carries it out, and is one the issuer may see and
-    ///   ask for (`admit_command`, issue 516); a nudge (issue 278) comes from a user and names
-    ///   someone else taking part in the thread it is sent in;
-    /// - something given to read (issue 557) comes from the delegate of a thread opened and gives
-    ///   what its delegation says - the open brief into the thread, what came of it back where the
-    ///   thread was opened -, in the delegating chain's name, to whom runs there; a text alone, as
-    ///   it is classified (`admit_given`);
-    /// - what the channel records of a turn besides its messages - where a step of its plan began,
-    ///   a command or an activity it carried out, how it ended - and the start of an activity come
-    ///   from an agent in its own name (issue 284): nobody else has turns; so does what an agent
-    ///   was given to read and a compaction of its context (issue 417), what it was given
-    ///   classified so that it may flow in;
-    /// - who joined or left is the channel's own word (`announce`, issue 408), never an actor's;
-    /// - last, once everything else is admitted, a message said or changed claims its attachments
-    ///   (`AttachmentManager::claim`, issue 282): it carries what it carried before or what the
-    ///   actor acting uploaded for the channel, never what lies elsewhere nor another's upload. A
-    ///   message streamed, or repeated as its turn ends, claims nothing - it is not what the
-    ///   history keeps.
-    #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
-    async fn admission(
-        &self,
-        event: &Envelope,
-        context: &SecurityContext,
-    ) -> Result<(), Rejection> {
-        // In a thread of the channel, and one still open (issue 557).
-        let thread = event.context.thread_id;
-        let Some(there) = self.thread(thread) else {
-            let state = self.state.lock().await;
-            let closed = state.threads.get(&thread).is_some_and(|thread| thread.closed);
-            return Err(if closed { Rejection::ThreadClosed } else { Rejection::Invalid });
-        };
-        let messages = event.event.messages();
-        let classification = self.classification();
-        let channel = self.security_attributes();
-        let forbidden = |_| Rejection::Forbidden;
-        // The message said or changed, with what it carried before: what claims attachments.
-        let mut said = None;
-        match &event.event {
-            ActorEvent::CompleteMessageGenerated(message)
-            | ActorEvent::IntermediateMessageGenerated(message) => {
-                said = Some((message, Vec::new()));
-                // One outside it runs and takes no part there; one leaving still says what it
-                // says until its task has ended (issue 262).
-                let actors = self.actors.load();
-                let sender = actors.get(&event.context.sender_id);
-                let outside = sender.is_some_and(|actor| !actor.takes_part_in(thread));
-                (there.circle() == Circle::Open || !outside)
-                    .then_some(())
-                    .ok_or(Rejection::ClosedCircle)
-            }
-            ActorEvent::MessageModified(modified) => {
-                let mut message =
-                    self.message(modified.id).await.ok_or(Rejection::MessageNotFound)?;
-                self.policies
-                    .access_policy()
-                    .require(
-                        context,
-                        ActionType::ModifyMessage { author: message.sender_id, channel: &channel },
-                        forbidden,
-                    )
-                    .await?;
-                let kept = message.attachments.clone();
-                message.modify(modified).then_some(()).ok_or(Rejection::MessageUnchangeable)?;
-                said = Some((modified, kept));
-                Ok(())
-            }
-            ActorEvent::MessageRevoked { message, at } => {
-                let mut message = self.message(*message).await.ok_or(Rejection::MessageNotFound)?;
-                self.policies
-                    .access_policy()
-                    .require(
-                        context,
-                        ActionType::RevokeMessage { author: message.sender_id, channel: &channel },
-                        forbidden,
-                    )
-                    .await?;
-                message.revoke(*at).then_some(()).ok_or(Rejection::MessageUnchangeable)
-            }
-            ActorEvent::MessageReclassified { message, classification: new } => {
-                let mut said = self.message(*message).await.ok_or(Rejection::MessageNotFound)?;
-                let target = Reclassified::Message { author: said.sender_id, attributes: &channel };
-                self.policies
-                    .access_policy()
-                    .require(context, ActionType::Reclassify(target), forbidden)
-                    .await?;
-                self.policies.confidentiality().require_publish(
-                    context,
-                    new,
-                    &classification,
-                    || Rejection::ClassificationRefused,
-                )?;
-                said.reclassify(new).then_some(()).ok_or(Rejection::MessageUnchangeable)
-            }
-            ActorEvent::RetryRequested { target: RetryTarget::Message(message), author } => {
-                let message = self.message(*message).await.ok_or(Rejection::MessageNotFound)?;
-                self.policies
-                    .access_policy()
-                    .require(context, ActionType::RetryMessage(&channel), forbidden)
-                    .await?;
-                if message.revoked.is_some() {
-                    return Err(Rejection::MessageUnchangeable);
-                }
-                let there = self.runs_in(*author, event.context.thread_id);
-                (message.sender_id == *author && self.agent_actor(*author).is_some() && there)
-                    .then_some(())
-                    .ok_or(Rejection::Invalid)
-            }
-            // Whether the turn can be answered again is asked here (issue 567); whether it is still
-            // under way as the request is delivered, where the turn is ended (`enter`).
-            ActorEvent::RetryRequested { target: RetryTarget::Turn(turn), author } => {
-                self.policies
-                    .access_policy()
-                    .require(context, ActionType::RetryMessage(&channel), forbidden)
-                    .await?;
-                // Where the turn runs or ran, which the request names (issue 602).
-                let there = self.retryable_turn(*author, *turn).await;
-                let thread = event.context.thread_id;
-                let in_its_thread = there == Some(thread) && self.runs_in(*author, thread);
-                (self.agent_actor(*author).is_some() && in_its_thread)
-                    .then_some(())
-                    .ok_or(Rejection::Invalid)
-            }
-            ActorEvent::QuestionAnswered { .. } | ActorEvent::QuestionDeclined { .. } => {
-                self.policies
-                    .access_policy()
-                    .require(context, ActionType::AnswerQuestion(&channel), forbidden)
-                    .await
-            }
-            // A person's answer says their part alone (issue 419): who decided is the approver's to
-            // say, from their answers - and which agent asked, and whether they may approve its
-            // calls, which the approver asks, holding the request (issue 567).
-            ActorEvent::ApprovalAnswered { decision, .. } => {
-                let sender = event.context.sender_id;
-                (sender.as_user_id().is_some() && decision.by == sender)
-                    .then_some(())
-                    .ok_or(Rejection::Invalid)
-            }
-            ActorEvent::ApprovalGranted(_)
-            | ActorEvent::ApprovalDenied(_)
-            | ActorEvent::ApprovalTimedOut(_) => {
-                matches!(event.context.sender_id, ActorId::Approver(_))
-                    .then_some(())
-                    .ok_or(Rejection::Invalid)
-            }
-            // What an actor did not take it tells whom it was of, someone else in the channel.
-            ActorEvent::EventRefused { to, .. } => (*to != event.context.sender_id
-                && self.runs(*to))
-            .then_some(())
-            .ok_or(Rejection::Invalid),
-            // Of an agent that takes part in the thread it is issued in (issue 602).
-            ActorEvent::CommandRequested { agent, command, .. } => {
-                event.context.sender_id.as_user_id().ok_or(Rejection::Invalid)?;
-                self.admit_command(context, *agent, command).await?;
-                self.runs_in(*agent, event.context.thread_id)
-                    .then_some(())
-                    .ok_or(Rejection::Invalid)
-            }
-            // It asks nothing of the policy beyond what a message does - an
-            // `@`-mention asks the same -, of someone who takes part in the thread it names (issue
-            // 602), whose moderator routes it.
-            ActorEvent::NudgeRequested { participant } => {
-                (event.context.sender_id.as_user_id().is_some()
-                    && *participant != event.context.sender_id
-                    && self.runs_in(*participant, event.context.thread_id))
-                .then_some(())
-                .ok_or(Rejection::Invalid)
-            }
-            ActorEvent::GivenToRead { recipient, message } => {
-                self.admit_given(event, *recipient, message, context, &classification).await
-            }
-            ActorEvent::MessageGiven { message } => {
-                event.context.sender_id.as_agent_id().ok_or(Rejection::Invalid)?;
-                self.policies.confidentiality().require_publish(
-                    context,
-                    &message.classification,
-                    &classification,
-                    || Rejection::ClassificationRefused,
-                )
-            }
-            ActorEvent::PlanStepStarted { .. }
-            | ActorEvent::MessageWithdrawn { .. }
-            | ActorEvent::ContextCompacted { .. }
-            | ActorEvent::CommandExecuted { turn_id: Some(_), .. }
-            | ActorEvent::ActivityStarted { .. }
-            | ActorEvent::ActivityFinished { .. }
-            | ActorEvent::TurnFinished { .. }
-            | ActorEvent::TurnGivenUp { .. } => {
-                event.context.sender_id.as_agent_id().map(drop).ok_or(Rejection::Invalid)
-            }
-            event if event.is_announcement() => Err(Rejection::Invalid),
-            _ => Ok(()),
-        }?;
-        for message in messages {
-            self.require_parts(context, message, &classification)?;
-        }
-        match said {
-            Some((message, kept)) => self
-                .attachments
-                .claim(context.caller_id, self.id, &message.attachments, &kept)
-                .then_some(())
-                .ok_or(Rejection::Invalid),
-            None => Ok(()),
-        }
-    }
-
-    /// Nothing if `event`, sent in `context`, may give `recipient` `message` to read (issue 557);
-    /// why not otherwise. It comes from the delegate of a thread opened - no thread delegates into
-    /// the line - and gives what that thread's delegation says (`Delegation`): into the thread, the
-    /// open brief to the recipient, unless the thread is quiet; back into the thread it was opened
-    /// at, what came of the open brief - answered, refused, its recipient gone -, of the recipient
-    /// to the giver; in the name of the chain that delegated (its initiator), to whom runs there;
-    /// and the message is a text - no attachment, which only a message said claims, no tool call or
-    /// result -, classified so that it may enter the channel (`require_parts`).
-    async fn admit_given(
-        &self,
-        event: &Envelope,
-        recipient: ActorId,
-        message: &Message,
-        context: &SecurityContext,
-        classification: &Classification,
-    ) -> Result<(), Rejection> {
-        let thread = event.context.thread_id;
-        let ActorId::Delegate(delegated) = event.context.sender_id else {
-            return Err(Rejection::Invalid);
-        };
-        let Some(origin) = self.origin_of(delegated) else {
-            return Err(Rejection::Invalid);
-        };
-        let as_delegated = {
-            let state = self.state.lock().await;
-            let held = state.threads.get(&delegated).and_then(|held| held.delegation.as_ref());
-            held.is_some_and(|delegation| {
-                // A brief into a quiet thread would ask nobody, not even once it is woken: refused,
-                // its delegate gives back that the recipient could not be asked (issue 557).
-                let gives = if event.is_brief() {
-                    delegation.gives_brief(recipient, message) && !self.is_quiet(thread)
-                } else {
-                    thread == origin.thread && delegation.gives_back(recipient, message)
-                };
-                gives && event.context.initiator_id == delegation.initiator
-            })
-        };
-        let running_there = self.runs_in(recipient, thread);
-        let text = message.attachments.is_empty()
-            && message.tool_calls.is_empty()
-            && message.tool_results.is_empty();
-        if !(as_delegated && running_there && text) {
-            return Err(Rejection::Invalid);
-        }
-        self.require_parts(context, message, classification)
-    }
-
-    /// Nothing if every part of `message` - the message, its attachments, its tool results and what
-    /// they gave and showed - may enter the channel, classified `classification`, in `context`
-    /// (issue 133); why not otherwise. What a result showed its model is one of the channel's
-    /// attachments (issue 282), what it gave was kept for the channel (issue 512): both lie in its
-    /// key space.
-    fn require_parts(
-        &self,
-        context: &SecurityContext,
-        message: &Message,
-        classification: &Classification,
-    ) -> Result<(), Rejection> {
-        let mut seen =
-            message.tool_results.iter().flat_map(|result| result.files.iter().chain(&result.shown));
-        if !seen.all(|content| self.attachments.lies_in(self.id, content)) {
-            return Err(Rejection::Invalid);
-        }
-        let carried = message.carried().map(|content| &content.classification);
-        let parts = iter::once(&message.classification)
-            .chain(carried)
-            .chain(message.tool_results.iter().map(|r| &r.classification));
-        for part in parts {
-            self.policies.confidentiality().require_publish(
-                context,
-                part,
-                classification,
-                || Rejection::ClassificationRefused,
-            )?;
-        }
-        Ok(())
     }
 
     /// Tells the sender of `event`, which the channel did not let in, why (`EventRejected`, issue
@@ -1205,37 +863,9 @@ impl ChannelLoop {
         inbox.deliver(envelope);
     }
 
-    /// Resolves the `@`-mentions in every complete message carried by `event` and stores them
-    /// with it (`Message::resolve_mentions`): whom it mentions by name, and whom it addresses - a
-    /// group handle those taking part in the thread it is said in (`taking_part_in`, issue 594):
-    /// the event's, and of a modification, which happens in the whole channel, the thread the
-    /// message was said in. Done here, once, as the message enters the channel, so that every
-    /// frontend, the history, the moderator and the thread it draws into all see the same
-    /// resolution (issues 29, 602).
-    async fn resolve_mentions(&self, mut event: Envelope) -> Envelope {
-        let directory = self.mentions();
-        let thread = event.context.thread_id;
-        match &mut event.event {
-            ActorEvent::CompleteMessageGenerated(m)
-            | ActorEvent::IntermediateMessageGenerated(m) => {
-                m.resolve_mentions(&directory, &self.taking_part_in(thread));
-            }
-            ActorEvent::MessageModified(m) => {
-                let said_in = self.said_in(m.id).await.map(|(_, thread)| thread);
-                let present = said_in.map(|thread| self.taking_part_in(thread));
-                m.resolve_mentions(&directory, &present.unwrap_or_default());
-            }
-            ActorEvent::TurnFinished { messages, .. } => {
-                let present = self.taking_part_in(thread);
-                messages.iter_mut().for_each(|m| m.resolve_mentions(&directory, &present));
-            }
-            _ => {}
-        }
-        event
-    }
-
-    /// Delivers `event`, recorded at `position`, as `decided`: the event as published and the
-    /// moderator's routing of it, `None` where nothing of it is published (`route_event_impl`).
+    /// Delivers `event`, recorded at `position`, as `decided`: the event as published and its
+    /// routing - the moderator's of what an actor sent, the rule's of what the channel says itself
+    /// (`deliver_announcement`) -, `None` where nothing of it is published (`route_event_impl`).
     /// Everybody is given the event as published, but whoever may read its sender's context, who
     /// is given `piece`, a message with its reasoning that is the owner's
     /// (`Envelope::for_context_readers`, issues 628, 630) - also where nothing else of it is
@@ -1344,7 +974,7 @@ impl ChannelLoop {
         let to_others = |(target_id, route): &(ActorId, Envelope)| {
             *target_id != sender
                 || route.context.sender_id != sender
-                || event.event.is_announcement()
+                || event.event.sent_by() == SentBy::Channel
         };
         deliver(running, decision.into_iter().filter(to_others));
     }
@@ -1436,7 +1066,7 @@ impl ChannelLoop {
     /// them, a command an agent carried out (issue 269) and what came of
     /// what it did of its own accord (issue 284) before its turn's end, who
     /// joined or left where it happened (issue 408), and a change of a
-    /// message, admitted, so that it applies (`admission`, issues 234, 304).
+    /// message, admitted, so that it applies (`admit`, issues 234, 304).
     /// Stored at once; what others hear of a message in the line, or of one
     /// mentioning a user in another thread, as everybody may see it, is
     /// announced as news once it is stored (issues 404, 557): what a frontend
@@ -1447,79 +1077,26 @@ impl ChannelLoop {
         self.record(Recorded::of(envelope, envelope.context.sender_id, audience)?).await
     }
 
-    /// Records `recorded` in the channel's history and stores it (`append_history`); returns its
-    /// position, or `None` if it was not recorded - a change of a message that changes nothing.
-    /// What a delegate gave is followed in its delegation (`Delegation::follow`), stored with it,
-    /// and so is its recipient's turn ending with its answer deferred (issue 591), and what its
-    /// giver did with what came back (issue 598): its reading, then its turn's end or its leave,
-    /// which let the delegation go - announced once stored (`channel::DELEGATION_LET_GO`).
+    /// Records `recorded` in the channel's history by its state (`ChannelStateController::record`,
+    /// `append_history`), and has the delegates of the delegations it moved on follow them (issues
+    /// 557, 591, 598). Returns its position, or `None` if it was not recorded - a change of a
+    /// message that changes nothing.
     async fn record(&self, recorded: Recorded) -> Option<Position> {
-        let (thread, sender) = (recorded.context.thread_id, recorded.sender);
-        let in_line = recorded.thread().is_none_or(|of| of == ThreadId::line(self.id));
-        let said = recorded
-            .entry
-            .published()
-            .and_then(|entry| entry.said().cloned())
-            .filter(|message| (in_line || message.addresses_a_user()) && message.is_heard())
-            .map(|message| Said { message, thread });
-        let entry = recorded.entry.clone();
-        let mut state = self.state.lock().await;
-        if !state.history.enter(recorded) {
-            return None;
+        let (position, moved) = self.state.record(recorded).await?;
+        for (thread, delegation) in &moved {
+            self.sync_delegate(*thread, delegation);
         }
-        let position = state.history.end().previous();
-        // What a delegate gave, its recipient's answer deferred, and what its giver did with what
-        // came back, followed in the delegation with its entry, stored together, and its delegate
-        // in step with it (issues 557, 591, 598).
-        let delegated = position.and_then(|at| state.follow_given(&entry, at));
-        let deferred = state.follow_deferred(&entry, thread);
-        let read = state.follow_read(sender, &entry);
-        let let_go = state.follow_giver(&entry, thread);
-        let followed = delegated.into_iter().chain(deferred).chain(read);
-        for followed in followed.chain(let_go.iter().copied()) {
-            if let Some(delegation) = state.delegation(followed) {
-                self.sync_delegate(followed, delegation);
-            }
-        }
-        match self.store_state(&mut state).await {
-            Ok(()) => {
-                if let Some(message) = said {
-                    self.channel.announce_said(&message);
-                }
-                for thread in let_go {
-                    self.channel.announce_delegation_let_go(thread);
-                }
-            }
-            Err(e) => warn!("Cannot store state of channel {}: {}", self.id, e),
-        }
-        position
+        Some(position)
     }
 
     /// Follows the channel refusing `event`, if a delegate gave something with it (issue 557,
-    /// `ChannelState::follow_refused`): stored, and its delegate in step with it - ahead of the
-    /// rejection it is told.
+    /// `ChannelStateController::follow_refused`): stored, and its delegate in step with it - ahead
+    /// of the rejection it is told.
     async fn follow_refused(&self, event: &Envelope) {
         let Some(entry) = event.entry() else { return };
-        let mut state = self.state.lock().await;
-        let Some(thread) = state.follow_refused(&entry) else { return };
-        if let Err(e) = self.store_state(&mut state).await {
-            warn!("Cannot store the delegation into thread {}: {}", thread, e);
+        if let Some((thread, delegation)) = self.state.follow_refused(&entry).await {
+            self.sync_delegate(thread, &delegation);
         }
-        if let Some(delegation) = state.delegation(thread) {
-            self.sync_delegate(thread, delegation);
-        }
-    }
-
-    /// Stores `state`, the channel's, and then lets go of what its history
-    /// holds before its window (`ChannelState::keep_window`, issue 379): the
-    /// store has it.
-    ///
-    /// # Errors
-    /// Whatever the `StateStore` reports; nothing is let go then.
-    pub(super) async fn store_state(&self, state: &mut ChannelState) -> StoreResult<()> {
-        self.state_store.put(self.id, state).await?;
-        state.keep_window();
-        Ok(())
     }
 }
 
@@ -1538,7 +1115,7 @@ impl Behind for ChannelLoop {
         actor: ActorId,
         from: Position,
     ) -> Result<(Vec<Envelope>, Position)> {
-        let end = self.state.lock().await.history.end();
+        let end = self.state.read(|state| state.history.end()).await;
         let to = from.after(CAPACITY as u64).min(end);
         if from >= to {
             return Ok((Vec::new(), from));
@@ -1558,7 +1135,7 @@ impl Behind for ChannelLoop {
         let mut delivered = Vec::new();
         for node in self.history_store.entries(self.id, &reader, from..to).await? {
             let Some(mut envelope) = node.entry.envelope(node.seq) else { continue };
-            if envelope.context.sender_id == actor && !envelope.event.is_announcement() {
+            if envelope.context.sender_id == actor && envelope.event.sent_by() != SentBy::Channel {
                 continue;
             }
             // A command asked of this agent is admitted again, with the
@@ -1594,13 +1171,10 @@ mod tests {
     use crate::moderator::{Moderator, Notice, ResponderPolicy, Routing};
     use crate::testing::Script;
     use crate::testing::StandIn;
-    use crate::testing::{file, shown, World};
     use anyhow::Result;
     use arc_swap::ArcSwap;
-    use bytes::Bytes;
     use caelumora_api::actor::Actor;
     use caelumora_api::component::ComponentImpl;
-    use caelumora_api::error::AttachmentError;
     use caelumora_api::transport::{EventReceiver, EventSender};
     use caelumora_domain::actor::{
         ActorEvent, ActorId, ActorState, Envelope, EventContext, Rejection, RequestReason,
@@ -1608,40 +1182,32 @@ mod tests {
     };
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::{
-        Brief, BriefStage, ChannelId, Delegation, Opening, ThreadId, ThreadOrigin, Word,
+        ChannelId, ChannelState, Delegation, Opening, ThreadId, ThreadOrigin, Word,
     };
     use caelumora_domain::confidentiality::{Classification, Confidentiality};
-    use caelumora_domain::content::ContentRef;
     use caelumora_domain::history::{HistoryEntry, Recipients};
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::{Message, MessageId, MessageRole};
     use caelumora_domain::tool::testing::make_tool_call;
-    use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolContent};
+    use caelumora_domain::tool::{ToolCall, ToolCallResult};
     use caelumora_domain::turn::GivenUpReason;
     use caelumora_domain::user::testing::make_user;
-    use caelumora_domain::user::{User, UserId};
+    use caelumora_domain::user::UserId;
     use caelumora_domain::value::name::Name;
     use caelumora_domain::work::TurnId;
     use caelumora_security::SecurityContext;
     use caelumora_security::{AccessPolicy, AllowAllPolicy};
     use chrono::Utc;
     use std::collections::VecDeque;
-    use std::slice;
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
     use tokio::task::JoinSet;
     use tokio::time;
 
     impl ChannelLoop {
-        /// `event` admitted in the context the channel builds for its sender, as it is live.
-        async fn admit(&self, event: &Envelope) -> Result<(), Rejection> {
-            self.admission(event, &self.admitted_in(event)).await
-        }
-
-        /// `event` let in, in the context the channel builds for its sender, as it is live.
+        /// `event` let in as the channel admits it, asking nothing (`admitted_unchecked`).
         async fn let_in(&self, event: Envelope, running: &HashMap<ActorId, RunningActor>) {
-            let context = self.admitted_in(&event);
-            self.enter(event, &context, running).await;
+            self.enter(self.admitted_unchecked(event).await, running).await;
         }
     }
 
@@ -1666,13 +1232,9 @@ mod tests {
         event: Envelope,
     ) {
         let thread = channel.thread(event.context.thread_id).expect("its thread");
-        let decided = match event.published() {
-            Some(shown) => {
-                let routing = thread.route(&shown, &channel.admitted_in(&event)).await;
-                Some((shown, routing))
-            }
-            None => None,
-        };
+        let admitted = channel.admitted_unchecked(event).await;
+        let decided = thread.route(&admitted).await;
+        let event = admitted.into_envelope();
         let piece = event.for_context_readers();
         channel.route_event(running, event, decided, piece, None).await;
     }
@@ -2304,65 +1866,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn what_is_recorded_of_a_turn_comes_from_an_agent_in_its_own_name() {
-        let alice = make_user("alice");
-        let channel = channel_with(&[&alice], Arc::new(AllowAllPolicy::new())).await;
-        let agent = ActorId::Agent(AgentId::new());
-        let her = ActorId::User(alice.id);
-        let sent = |sender: ActorId, event: ActorEvent| {
-            Envelope::new(EventContext { sender_id: sender, ..channel.event_context() }, event)
-        };
-        let turn_id = TurnId::new();
-        let activity = "compacting its context".to_string();
-        let of_a_turn = [
-            ActorEvent::PlanStepStarted {
-                turn_id,
-                step_index: 0,
-                total_steps: 1,
-                description: "first".to_string(),
-            },
-            ActorEvent::CommandExecuted {
-                command: "compact".to_string(),
-                args: String::new(),
-                output: "done".to_string(),
-                to: None,
-                turn_id: Some(turn_id),
-            },
-            ActorEvent::ActivityStarted { turn_id, activity: activity.clone() },
-            ActorEvent::ActivityFinished { turn_id, activity, output: "done".to_string() },
-            ActorEvent::TurnFinished { turn_id, messages: Vec::new(), deferred: false },
-            ActorEvent::TurnGivenUp { turn_id, reason: GivenUpReason::Left },
-            // A prompt part its turn no longer gives (issue 537).
-            ActorEvent::MessageWithdrawn { message: MessageId::new(), at: Utc::now() },
-        ];
-        for event in of_a_turn {
-            let kind = event.kind();
-            assert_eq!(
-                channel.admit(&sent(agent, event.clone())).await,
-                Ok(()),
-                "{kind} of an agent's turn, in its own name"
-            );
-            assert_eq!(
-                channel.admit(&sent(her, event)).await,
-                Err(Rejection::Invalid),
-                "{kind}: a user has no turns"
-            );
-        }
-        let of_the_session = ActorEvent::CommandExecuted {
-            command: "agent wakeup".to_string(),
-            args: String::new(),
-            output: "Woke.".to_string(),
-            to: None,
-            turn_id: None,
-        };
-        assert_eq!(
-            channel.admit(&sent(her, of_the_session)).await,
-            Ok(()),
-            "a command of the session is run by a user, in no turn"
-        );
-    }
-
-    #[tokio::test]
     async fn the_channel_wakes_only_whom_the_moderator_asks_to_respond() {
         let alice = make_user("alice");
         let context =
@@ -2685,7 +2188,8 @@ mod tests {
             Some("changed")
         );
 
-        let loaded = channel.state_store.get::<ChannelState>(channel.id).await.unwrap().unwrap();
+        let states = channel.runtime.kernel().state_store();
+        let loaded = states.get::<ChannelState>(channel.id).await.unwrap().unwrap();
         assert!(loaded.history.base() > Position::START, "loaded from where its window began");
         assert_ne!(loaded.history.digest(), digest, "with the change after it");
         assert_eq!(loaded.history.end(), Position::new(252));
@@ -3711,7 +3215,7 @@ mod tests {
                 }),
             )
         };
-        assert_eq!(channel.admit(&said("while open")).await, Ok(()), "let in while it is open");
+        assert_eq!(channel.try_admit(&said("while open")).await, Ok(()), "let in while it is open");
         let agent =
             SecurityContext::new(ActorId::Agent(AgentId::new()), Default::default(), channel.id);
         let deeper = ThreadOrigin { thread, message: MessageId::new() };
@@ -3737,128 +3241,18 @@ mod tests {
         });
         time::sleep(Duration::from_millis(20)).await;
         assert!(!closing.is_finished(), "it waits until `run` closed it");
-        assert_eq!(channel.admit(&said("being closed")).await, Ok(()), "until `run` closes it");
+        assert_eq!(channel.try_admit(&said("being closed")).await, Ok(()), "until `run` closes it");
         applied().await;
         assert!(closing.await.unwrap().expect("closed"), "by its opener");
         assert!(!channel.close_thread_by_procedure(&system, thread).await.unwrap(), "closed once");
         assert_eq!(
-            channel.admit(&said("once closed")).await,
+            channel.try_admit(&said("once closed")).await,
             Err(Rejection::ThreadClosed),
             "nothing more once it is closed"
         );
         assert!(
             !channel.close_thread_by_procedure(&system, line).await.unwrap(),
             "and the line never"
-        );
-    }
-
-    /// A channel of alice and bob with a thread at its line delegated into by bob, to alice, in
-    /// her chain, its brief given, whose delegate is forged (`ChannelLoop::forge_delegate`): what
-    /// the delegate gives back is admitted as the delegation says (issue 557).
-    async fn with_a_delegate(alice: &User, bob: &User) -> (Arc<ChannelLoop>, ThreadId) {
-        let channel = channel_with(&[alice, bob], Arc::new(AllowAllPolicy::new())).await;
-        let (hers, his) = (ActorId::User(alice.id), ActorId::User(bob.id));
-        let message = Message {
-            sender_id: his,
-            content: Some("look this up".to_string()),
-            ..make_message(MessageId::new())
-        };
-        let brief = Brief { message, stage: BriefStage::Given { at: Position::START } };
-        let briefs = VecDeque::from([brief]);
-        let delegation =
-            Delegation { giver: his, recipient: hers, initiator: hers, briefs, word: Word::NotDue };
-        let thread = channel.forge_delegate(delegation, |_| Vec::new()).await;
-        (channel, thread)
-    }
-
-    /// `sender` gives `recipient` in `thread_id` a message of `giver`, classified
-    /// `classification`, to read, in the chain of `giver` (issue 557).
-    fn given(
-        channel: &ChannelLoop,
-        sender: ActorId,
-        thread_id: ThreadId,
-        recipient: ActorId,
-        giver: ActorId,
-        classification: Classification,
-    ) -> Envelope {
-        let context = EventContext {
-            sender_id: sender,
-            initiator_id: giver,
-            thread_id,
-            ..channel.event_context()
-        };
-        let message = Message {
-            sender_id: giver,
-            content: Some("found it".to_string()),
-            classification,
-            ..make_message(MessageId::new())
-        };
-        Envelope::new(context, ActorEvent::GivenToRead { recipient, message })
-    }
-
-    /// Issue 557: what a delegate gives is admitted as its thread's delegation says - what came of
-    /// a brief given, back where the thread was opened, of its recipient to its giver, in the
-    /// delegating chain's name -, from the delegate of a thread opened alone, to whom runs there,
-    /// as a text of a classification the channel may hold.
-    #[tokio::test]
-    async fn a_delegate_gives_what_its_delegation_says_alone() {
-        let (alice, bob) = (make_user("alice"), make_user("bob"));
-        let (channel, thread) = with_a_delegate(&alice, &bob).await;
-        let hers = ActorId::User(alice.id);
-        let his = ActorId::User(bob.id);
-        let line = ThreadId::line(channel.id);
-        let delegate = ActorId::Delegate(thread);
-        let given = |sender, thread_id, recipient, giver, classification| {
-            given(&channel, sender, thread_id, recipient, giver, classification)
-        };
-        let fits = Classification::CHANNEL_DEFAULT;
-        let back = given(delegate, line, his, hers, fits.clone());
-        assert_eq!(channel.admit(&back).await, Ok(()), "back where the thread was opened");
-        let refused = [
-            (given(hers, line, his, hers, fits.clone()), "from one who is no delegate"),
-            (
-                given(ActorId::Delegate(ThreadId::new()), line, his, hers, fits.clone()),
-                "from the delegate of a thread not opened at it",
-            ),
-            (given(ActorId::Delegate(line), line, his, hers, fits.clone()), "from the line's"),
-            (given(delegate, thread, his, hers, fits.clone()), "into its thread but the brief"),
-            (given(delegate, thread, delegate, hers, fits.clone()), "to itself"),
-            (given(delegate, line, hers, hers, fits.clone()), "back to another than its giver"),
-            (
-                given(delegate, line, his, ActorId::Agent(AgentId::new()), fits.clone()),
-                "of another than its recipient",
-            ),
-            (
-                Envelope {
-                    context: EventContext { initiator_id: his, ..back.context.clone() },
-                    ..back.clone()
-                },
-                "in another chain than the one that delegated",
-            ),
-            (
-                Envelope {
-                    event: ActorEvent::GivenToRead {
-                        recipient: his,
-                        message: Message {
-                            sender_id: hers,
-                            tool_calls: vec![make_tool_call("calculator")],
-                            classification: fits.clone(),
-                            ..make_message(MessageId::new())
-                        },
-                    },
-                    ..back.clone()
-                },
-                "but a text",
-            ),
-        ];
-        for (envelope, why) in refused {
-            assert_eq!(channel.admit(&envelope).await, Err(Rejection::Invalid), "not {why}");
-        }
-        let above = Classification::general(Confidentiality::StrictlyConfidential);
-        assert_eq!(
-            channel.admit(&given(delegate, line, his, hers, above)).await,
-            Err(Rejection::ClassificationRefused),
-            "nor what may not flow in"
         );
     }
 
@@ -4070,6 +3464,88 @@ mod tests {
         fn remove_actor(&self, _: ActorId) {}
     }
 
+    /// Issue 658: a moderator routes what an actor sends into the channel and is admitted, never
+    /// what the channel says itself - a thread opened and closed, someone taken into it and let go
+    /// from it -, which goes to whom its recipients name, as it is recorded.
+    #[tokio::test]
+    async fn a_moderator_routes_what_an_actor_sends_and_never_what_the_channel_announces() {
+        use tokio::sync::broadcast;
+        let alice = make_user("alice");
+        let told = Arc::new(Told::default());
+        let channel = channel_moderated_by(&[&alice], Arc::<Told>::clone(&told)).await;
+        let mut events = channel.observe();
+        let running = tokio::spawn({
+            let channel = Arc::clone(&channel);
+            async move { channel.run().await }
+        });
+        let hers = ActorId::User(alice.id);
+        let context = channel.context_of(hers);
+        let line = ThreadId::line(channel.id());
+        let origin = ThreadOrigin { thread: line, message: MessageId::new() };
+        let spec = ThreadSpec::new(origin);
+        let thread = channel.open_thread_by_procedure(&context, spec).await.expect("opened");
+        channel.take_into_thread_by_procedure(&context, thread, hers).await.expect("taken in");
+        let actor = channel.user_actor(alice.id).expect("hers");
+        let said = Some("hello".to_string());
+        actor.send_message(Some(thread), said, None, Vec::new()).await.expect("sent");
+
+        /// Takes the kinds of what is delivered into `delivered`, up to the first of kind `last`.
+        async fn until(
+            events: &mut broadcast::Receiver<Envelope>,
+            last: &str,
+            delivered: &mut Vec<String>,
+        ) {
+            let taking = async {
+                loop {
+                    let kind = events.recv().await.expect("open").event.kind().to_string();
+                    let done = kind == last;
+                    delivered.push(kind);
+                    if done {
+                        break;
+                    }
+                }
+            };
+            time::timeout(Duration::from_secs(5), taking).await.expect("delivered");
+        }
+        let mut delivered = Vec::new();
+        let said = ActorEvent::CompleteMessageGenerated(make_message(MessageId::new())).kind();
+        until(&mut events, said, &mut delivered).await;
+        let left = channel.let_go_from_thread(hers, thread, &context).expect("let go");
+        assert!(left.carried_out().await, "she left the thread");
+        assert!(channel.close_thread_by_procedure(&context, thread).await.expect("closed"));
+        let closed = ActorEvent::ThreadClosed { thread }.kind();
+        until(&mut events, closed, &mut delivered).await;
+
+        let routed: Vec<ActorEvent> =
+            told.0.lock().unwrap().iter().map(|envelope| envelope.event.clone()).collect();
+        assert!(
+            routed.iter().any(|event| matches!(event, ActorEvent::CompleteMessageGenerated(_))),
+            "what she said is routed"
+        );
+        assert!(
+            routed.iter().all(|event| event.sent_by() != SentBy::Channel),
+            "no announcement is: {:?}",
+            routed.iter().map(ActorEvent::kind).collect::<Vec<_>>()
+        );
+        let joined = ActorEvent::ParticipantJoined {
+            participant: hers,
+            name: String::new(),
+            into_channel: false,
+        };
+        let left = ActorEvent::ParticipantLeft {
+            participant: hers,
+            name: String::new(),
+            until: Position::START,
+            out_of_channel: false,
+        };
+        let opened = ActorEvent::ThreadOpened { thread, origin };
+        for announced in [opened.kind(), joined.kind(), left.kind(), closed] {
+            let delivered_it = delivered.iter().any(|kind| kind == announced);
+            assert!(delivered_it, "{announced} is delivered: {delivered:?}");
+        }
+        running.abort();
+    }
+
     /// Issue 417: what only its sender's owner sees enters the channel and is
     /// recorded with it, and reaches nobody else - neither the moderator,
     /// which decides on what everybody may see, nor a participant; a message
@@ -4233,244 +3709,6 @@ mod tests {
              thread"
         );
         assert_eq!(channel.history().await.len(), 6, "though every one is kept");
-    }
-
-    #[tokio::test]
-    #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
-    async fn a_message_carries_only_what_its_sender_uploaded_for_the_channel() {
-        let world = World::new().await;
-        let session = world.shared_session(&[], &[]).await;
-        let main = Arc::clone(&session.channels()[0]);
-        let channel = main.channel();
-        let hers = World::as_user(world.alice);
-        let attachments = world.kernel.attachment_manager();
-        let upload = || attachments.create(&hers, &channel, "a.txt", None, (1, file("a")));
-        let (alice, bob) = (ActorId::User(world.alice), ActorId::User(world.bob));
-        let sent = |sender: ActorId, event: ActorEvent| {
-            Envelope::new(EventContext { sender_id: sender, ..main.event_context() }, event)
-        };
-        let said = |sender: ActorId, attachments: Vec<ContentRef>| {
-            sent(
-                sender,
-                ActorEvent::CompleteMessageGenerated(Message {
-                    sender_id: sender,
-                    attachments,
-                    content: None,
-                    classification: main.classification(),
-                    ..make_message(MessageId::new())
-                }),
-            )
-        };
-
-        let hers = upload().await.unwrap();
-        assert_eq!(
-            main.admit(&said(bob, vec![hers.clone()])).await,
-            Err(Rejection::Invalid),
-            "not his"
-        );
-        let in_her_name = sent(
-            bob,
-            ActorEvent::CompleteMessageGenerated(Message {
-                sender_id: alice,
-                attachments: vec![hers.clone()],
-                content: None,
-                classification: main.classification(),
-                ..make_message(MessageId::new())
-            }),
-        );
-        assert_eq!(
-            main.admit(&in_her_name).await,
-            Err(Rejection::Invalid),
-            "not his for a message naming her"
-        );
-        let call = ToolCall { id: None, arguments: serde_json::json!({}), ..make_tool_call("f") };
-        let giving = |file: ContentRef| {
-            let result = ToolCallResult {
-                files: vec![file],
-                ..ToolCallResult::of(
-                    &call,
-                    Default::default(),
-                    "done".to_string(),
-                    main.classification(),
-                )
-            };
-            sent(
-                alice,
-                ActorEvent::CompleteMessageGenerated(Message {
-                    sender_id: alice,
-                    role: MessageRole::Tool,
-                    tool_results: vec![result],
-                    content: None,
-                    classification: main.classification(),
-                    ..make_message(MessageId::new())
-                }),
-            )
-        };
-        let png = ToolContent {
-            name: "d.png".to_string(),
-            bytes: Bytes::from_static(b"\x89PNG\r\n\x1a\ndrawn"),
-        };
-        let drawn = attachments
-            .create_content(
-                &World::as_user(world.alice),
-                &channel,
-                main.classification(),
-                vec![png],
-            )
-            .await
-            .unwrap()
-            .remove(0);
-        assert_eq!(
-            main.admit(&giving(drawn.clone())).await,
-            Ok(()),
-            "what a tool gave (issue 512): kept for the channel"
-        );
-        assert_eq!(
-            main.admit(&giving(drawn.clone())).await,
-            Ok(()),
-            "and waiting for no message, so claimed by none"
-        );
-        let drawn_elsewhere = ContentRef {
-            key: format!("attachments/{}/{}", ChannelId::new(), drawn.id),
-            ..drawn.clone()
-        };
-        assert_eq!(
-            main.admit(&giving(drawn_elsewhere)).await,
-            Err(Rejection::Invalid),
-            "not another channel's"
-        );
-        let drawn_above = ContentRef {
-            classification: Classification::general(Confidentiality::StrictlyConfidential),
-            ..drawn
-        };
-        assert_eq!(
-            main.admit(&giving(drawn_above)).await,
-            Err(Rejection::ClassificationRefused),
-            "nor what may not flow in"
-        );
-        let elsewhere = ContentRef {
-            key: format!("attachments/{}/{}", ChannelId::new(), hers.id),
-            ..hers.clone()
-        };
-        let showing = |shown: ContentRef| {
-            sent(
-                alice,
-                ActorEvent::CompleteMessageGenerated(Message {
-                    sender_id: alice,
-                    role: MessageRole::Tool,
-                    tool_results: vec![ToolCallResult {
-                        shown: vec![shown],
-                        ..ToolCallResult::of(
-                            &call,
-                            Default::default(),
-                            "shown".to_string(),
-                            main.classification(),
-                        )
-                    }],
-                    content: None,
-                    classification: main.classification(),
-                    ..make_message(MessageId::new())
-                }),
-            )
-        };
-        assert_eq!(
-            main.admit(&showing(hers.clone())).await,
-            Ok(()),
-            "what a result showed: one of the channel's"
-        );
-        assert_eq!(
-            main.admit(&showing(elsewhere.clone())).await,
-            Err(Rejection::Invalid),
-            "not another channel's"
-        );
-        let above = ContentRef {
-            classification: Classification::general(Confidentiality::StrictlyConfidential),
-            ..hers.clone()
-        };
-        assert_eq!(
-            main.admit(&showing(above)).await,
-            Err(Rejection::ClassificationRefused),
-            "nor what may not flow in"
-        );
-        assert_eq!(
-            main.admit(&said(alice, vec![elsewhere])).await,
-            Err(Rejection::Invalid),
-            "only as it was uploaded"
-        );
-        let mut many = Vec::new();
-        for _ in 0..11 {
-            many.push(upload().await.unwrap());
-        }
-        assert_eq!(
-            main.admit(&said(alice, many.clone())).await,
-            Err(Rejection::Invalid),
-            "more than a message carries"
-        );
-        assert_eq!(main.admit(&said(alice, many[..10].to_vec())).await, Ok(()), "and claimed so");
-        assert_eq!(
-            main.admit(&said(alice, many[..1].to_vec())).await,
-            Err(Rejection::Invalid),
-            "by one message only"
-        );
-
-        let actor = main.user_actor(world.alice).unwrap();
-        let mut watch = actor.watch();
-        actor
-            .send_message(None, None, None, vec![hers.id])
-            .await
-            .expect("an attachment alone is a message");
-        let ActorEvent::CompleteMessageGenerated(message) =
-            shown(&mut watch, "CompleteMessageGenerated").await
-        else {
-            unreachable!()
-        };
-        assert_eq!(message.attachments, slice::from_ref(&hers));
-        assert_eq!(
-            main.admit(&said(alice, vec![hers.clone()])).await,
-            Err(Rejection::Invalid),
-            "claimed by the message said"
-        );
-
-        let modified = |attachments: Vec<ContentRef>| {
-            sent(alice, ActorEvent::MessageModified(Message { attachments, ..message.clone() }))
-        };
-        let added = upload().await.unwrap();
-        assert_eq!(
-            main.admit(&modified(vec![hers.clone(), added.clone()])).await,
-            Ok(()),
-            "what it carries, and what she uploaded"
-        );
-        let his = attachments
-            .create(&World::as_user(world.bob), &channel, "b.txt", None, (1, file("b")))
-            .await
-            .unwrap();
-        assert_eq!(
-            main.admit(&modified(vec![hers.clone(), his])).await,
-            Err(Rejection::Invalid),
-            "never another's upload"
-        );
-
-        // Taken back, it carries nothing any more: of what it carried her actor finds none to make
-        // a modification of, and refuses at once; one naming none the channel rejects (issue 567).
-        actor.revoke_message(message.id).await.expect("hers to take back");
-        time::timeout(Duration::from_secs(5), async {
-            while main.message(message.id).await.is_none_or(|m| m.revoked.is_none()) {
-                time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .expect("taken back");
-        let refused = actor
-            .modify_message(message.id, None, None, vec![hers.id])
-            .await
-            .expect_err("nothing it carried is found")
-            .downcast::<AttachmentError>()
-            .expect("an attachment's error");
-        assert!(matches!(refused, AttachmentError::NotFound(id) if id == hers.id));
-        actor
-            .modify_message(message.id, Some("again".to_string()), None, Vec::new())
-            .await
-            .expect("for the channel to reject");
     }
 
     /// Issue 626: what was queued as the channel took an envelope is taken with it, the pieces of

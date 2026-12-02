@@ -1,15 +1,16 @@
 //! Delegating into the threads of a running channel (issue 557): a brief given by a thread's
 //! delegate to its recipient, and what came of it brought back to its giver where the thread was
-//! opened - each thread's delegation kept in the channel's state, which the channel alone writes.
+//! opened - each thread's delegation kept in the channel's state, which its
+//! `ChannelStateController` writes.
 
 use super::run::RunningActor;
 use super::ResolvedParticipant;
 use super::{ChannelActor, ChannelError, ChannelLoop, ChannelLoopChange};
 use crate::actor::delegate::DelegateActor;
 use anyhow::{anyhow, Result};
-use caelumora_domain::actor::{ActorEvent, ActorId};
+use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::{
-    Brief, BriefStage, Channel, Circle, Delegated, Delegation, ThreadId, Word,
+    Brief, BriefStage, Channel, ChannelState, Circle, Delegation, ThreadId, Word,
 };
 use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::store::Stored;
@@ -107,8 +108,11 @@ impl ChannelLoop {
     /// its giver, its recipient and its briefs, answered or not, as the channel's state holds them
     /// now - what the work on a sub-agent asks whose it is.
     pub async fn delegation(&self, thread: ThreadId) -> Option<Delegation> {
-        let state = self.state.lock().await;
-        state.threads.get(&thread).filter(|held| !held.closed)?.delegation.clone()
+        let delegation = |state: &ChannelState| {
+            let open = state.threads.get(&thread).filter(|held| !held.closed);
+            open?.delegation.clone()
+        };
+        self.state.read(delegation).await
     }
 
     /// Why `run` did not take a brief into `thread` (`hand_to_delegate`), asked as it answered: its
@@ -128,24 +132,27 @@ impl ChannelLoop {
     /// The threads not closed whose delegation was let go (issue 598,
     /// `ChannelState::delegations_let_go`): what is still to be closed with the agent it owns.
     pub(crate) async fn delegations_let_go(&self) -> Vec<ThreadId> {
-        self.state.lock().await.delegations_let_go()
+        self.state.read(ChannelState::delegations_let_go).await
     }
 
     /// Whether `giver` may delegate into `thread` to `recipient` (`ThreadState::delegates_alike`):
     /// a thread opened that `run` has not recorded yet is delegated into by nobody.
     async fn delegated_alike(&self, thread: ThreadId, giver: ActorId, recipient: ActorId) -> bool {
-        let state = self.state.lock().await;
-        state.threads.get(&thread).is_none_or(|held| held.delegates_alike(giver, recipient))
+        let alike = |state: &ChannelState| {
+            state.threads.get(&thread).map(|held| held.delegates_alike(giver, recipient))
+        };
+        self.state.read(alike).await.is_none_or(|alike| alike)
     }
 
-    /// Records `delegation`'s briefs behind those of the delegation of `thread`, or as its
-    /// delegation if it has none (`ThreadState::delegate`), and stores them; a delegation begun so
-    /// (`Delegated::Begun`) is announced in the line in the name of `by`'s caller, the giver
-    /// (`ThreadDelegated`, issue 621). Then has its delegate follow - starting it if it does not
-    /// run, built from what was just stored -, so that the brief it gives comes after the
-    /// announcement. For `run` alone, which carries out what `delegate` asked, one change after
-    /// the other. Whether it was taken: a thread no longer open, delegated otherwise since, or
-    /// whose delegation was let go since (issue 598), takes nothing - the brief is dropped, logged.
+    /// Has the channel's state record `delegation`'s briefs behind those of the delegation of
+    /// `thread`, or as its delegation if it has none, where the thread is open - a delegation begun
+    /// so announced with it in the line in the name of `by`'s caller, the giver (`ThreadDelegated`,
+    /// issue 621; `ChannelStateController::delegate`), and delivered. Then has its delegate
+    /// follow - starting it if it does not run, built from what was just stored -, so that the
+    /// brief it gives comes after the announcement. For `run` alone, which carries out what
+    /// `delegate` asked, one change after the other. Whether it was taken: a thread no longer open,
+    /// delegated otherwise since, or whose delegation was let go since (issue 598), takes nothing -
+    /// the brief is dropped, logged.
     pub(super) async fn hand_to_delegate(
         &self,
         thread: ThreadId,
@@ -153,30 +160,20 @@ impl ChannelLoop {
         by: SecurityContext,
         running: &HashMap<ActorId, RunningActor>,
     ) -> bool {
-        let (held, delegated) = {
-            let mut state = self.state.lock().await;
-            let open = self.is_open(thread);
-            let mut taken = None;
-            if let Some(held) = state.threads.get_mut(&thread).filter(|_| open) {
-                let delegated = held.delegate(delegation);
-                if delegated != Delegated::Refused {
-                    taken = held.delegation.clone().map(|delegation| (delegation, delegated));
-                }
+        let taken = match self.is_open(thread) {
+            true => {
+                let recipient_name = self.name_of(delegation.recipient).await;
+                let announcing = self.answering(&by, ThreadId::line(self.id)).await;
+                self.state.delegate(thread, delegation, &announcing, recipient_name).await
             }
-            let Some(taken) = taken else {
-                warn!("A brief into thread {} of channel {} is dropped", thread, self.id);
-                return false;
-            };
-            if let Err(e) = self.store_state(&mut state).await {
-                warn!("Cannot store the delegation into thread {}: {}", thread, e);
-            }
-            taken
+            false => None,
         };
-        if delegated == Delegated::Begun {
-            let recipient = held.recipient;
-            let recipient_name = self.name_of(recipient).await;
-            let delegated = ActorEvent::ThreadDelegated { thread, recipient, recipient_name };
-            self.announce(delegated, by, ThreadId::line(self.id), running).await;
+        let Some((held, begun)) = taken else {
+            warn!("A brief into thread {} of channel {} is dropped", thread, self.id);
+            return false;
+        };
+        if let Some(begun) = begun {
+            self.deliver_announcement(begun, running).await;
         }
         match self.delegate_of(thread) {
             Some(delegate) => delegate.sync(held),
@@ -198,16 +195,20 @@ impl ChannelLoop {
     /// its participants: each reads on from where its open brief was given (`DelegateActor`). A
     /// delegation let go and not ended yet is announced again (issue 598).
     pub(super) async fn start_delegates(&self) {
-        let delegated: Vec<ThreadId> = {
-            let state = self.state.lock().await;
-            state
-                .threads
-                .iter()
-                .filter(|(_, held)| !held.closed)
-                .filter(|(_, held)| held.delegation.as_ref().is_some_and(|d| !d.briefs.is_empty()))
-                .map(|(thread, _)| *thread)
-                .collect()
-        };
+        let delegated: Vec<ThreadId> = self
+            .state
+            .read(|state| {
+                state
+                    .threads
+                    .iter()
+                    .filter(|(_, held)| !held.closed)
+                    .filter(|(_, held)| {
+                        held.delegation.as_ref().is_some_and(|d| !d.briefs.is_empty())
+                    })
+                    .map(|(thread, _)| *thread)
+                    .collect()
+            })
+            .await;
         for thread in delegated {
             self.start_delegate(thread).await;
         }
@@ -230,12 +231,12 @@ impl ChannelLoop {
     /// # Errors
     /// If the state holds no delegation of `thread`, or `thread` is the line.
     pub(super) async fn build_delegate(&self, thread: ThreadId) -> Result<DelegateActor> {
-        let state = self.state.lock().await;
-        let held = state.threads.get(&thread);
-        let origin =
-            held.and_then(|held| held.opening.as_ref()).map(|opening| opening.origin.thread);
-        let delegation = held.and_then(|held| held.delegation.clone());
-        drop(state);
+        let held = self.state.read(|state| state.threads.get(&thread).cloned()).await;
+        let origin = held
+            .as_ref()
+            .and_then(|held| held.opening.as_ref())
+            .map(|opening| opening.origin.thread);
+        let delegation = held.and_then(|held| held.delegation);
         let (Some(origin), Some(delegation)) = (origin, delegation) else {
             return Err(anyhow!("Thread {} of channel {} has no delegation", thread, self.id));
         };
@@ -253,10 +254,10 @@ impl ChannelLoop {
     }
 
     /// Lets the delegate of `thread` go, as its thread is closed: out of the channel as an actor
-    /// is let go (`drop_actor`), its task out of `running` - which closes its inbox - and its
-    /// delegation out of the channel's state, what was open dropped. An internal actor of the
-    /// channel: nothing announced.
-    pub(super) async fn let_delegate_go(
+    /// is let go (`drop_actor`), and its task out of `running` - which closes its inbox; closing
+    /// the thread drops its delegation from the channel's state (`ChannelStateController::close`).
+    /// An internal actor of the channel: nothing announced.
+    pub(super) fn let_delegate_go(
         &self,
         thread: ThreadId,
         running: &mut HashMap<ActorId, RunningActor>,
@@ -267,8 +268,5 @@ impl ChannelLoop {
             self.drop_actor(delegate, &actor, &threads.load());
         }
         running.remove(&delegate);
-        if let Some(held) = self.state.lock().await.threads.get_mut(&thread) {
-            held.delegation = None;
-        }
     }
 }

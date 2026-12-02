@@ -148,8 +148,6 @@ mod tests {
             UserProfile::new(alice.id, None),
             Arc::new(()),
             &stores,
-            store.state_store(),
-            store.history_store(),
         ));
         let personality = Personality { roles: Some(vec![staff]), ..make_personality("plain") };
         let agent = Agent::new(

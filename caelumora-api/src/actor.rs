@@ -178,10 +178,9 @@ pub trait Actor: Any + Debug + Send + Sync {
 /// request it answers or of the task it speaks of, for the approver that of the call it decides.
 /// Every envelope the kernel sends is built here (issue 352), of the event context alone: whose
 /// name it carries and what it continues is what the channel checks at the door
-/// (`OriginEventSender`, the admission), in a context the channel builds for the sender itself
-/// (issue 516). Public with what the actors of a kind of agent build their envelopes with (`to`,
-/// `continuing`, `own`, `send`, `send_all`), so that they build them here too, wherever they are
-/// built (issue 370).
+/// (`OriginEventSender`), in a context the channel builds for the sender itself (issue 516). Public
+/// with what the actors of a kind of agent build their envelopes with (`to`, `continuing`, `own`,
+/// `send`, `send_all`), so that they build them here too, wherever they are built (issue 370).
 #[derive(Debug, Clone)]
 pub struct Answering {
     pub event_context: EventContext,

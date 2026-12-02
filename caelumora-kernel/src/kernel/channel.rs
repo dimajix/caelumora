@@ -9,6 +9,8 @@ use crate::channel::{ChannelLoop, Participation, ResolvedParticipant};
 use crate::command::CommandExecutor;
 use crate::component::ComponentBuilder;
 use crate::controller::{ChannelController, ControllerManager, SessionController};
+#[cfg(any(test, feature = "test-support"))]
+use crate::event::EventBus;
 use crate::session::SessionLoop;
 use arc_swap::ArcSwap;
 use caelumora_api::component::Services;
@@ -23,7 +25,6 @@ use caelumora_security::Policies;
 use caelumora_store::history::HistoryStore;
 #[cfg(any(test, feature = "test-support"))]
 use caelumora_store::transcript::TranscriptStore;
-use caelumora_store::StateStore;
 use std::collections::BTreeSet;
 use std::sync::{Arc, OnceLock, Weak};
 
@@ -179,9 +180,6 @@ impl ChannelRuntime {
         self.kernel.agent_kinds()
     }
 
-    pub(crate) fn state_store(&self) -> &Arc<dyn StateStore> {
-        self.kernel.state_store()
-    }
     pub(crate) fn history_store(&self) -> &Arc<dyn HistoryStore> {
         self.kernel.history_store()
     }
@@ -210,15 +208,20 @@ impl ChannelRuntime {
 /// of a test read.
 #[cfg(any(test, feature = "test-support"))]
 impl ChannelRuntime {
-    /// A runtime for `channel` of `session`, which is not running - in
-    /// tests: it has no loop and no user commands (the domain's
-    /// `session::testing::bare_session` and `channel::testing::bare_channel`
-    /// for ones that hold nothing but their ids).
+    /// A runtime for `channel` of `session`, which is not running - in tests: it has no loop and
+    /// no user commands (the domain's `session::testing::bare_session` and
+    /// `channel::testing::bare_channel` for ones that hold nothing but their ids). Its controllers
+    /// are its own, not the instance's (`ControllerManager::channel_controller`), which are had
+    /// asynchronously: so it stays synchronous, as the many helpers of the agents' tests that make
+    /// one are (issue 658). Nobody else writes a channel outside a session; started again, it
+    /// keeps its controller (`restarted`).
     pub fn outside_a_session(kernel: Arc<Kernel>, session: Session, channel: Channel) -> Self {
         let command_executor = Arc::new(CommandExecutor::empty(Arc::clone(kernel.access_policy())));
-        let session = kernel.controller_manager().new_session_controller(session);
-        let channel = kernel.controller_manager().new_channel_controller(channel);
-        Self::new(kernel, command_executor, session, channel, Weak::new())
+        let stores = kernel.entity_stores();
+        let event_bus = kernel.event_bus();
+        let session = SessionController::new(session, Arc::<EventBus>::clone(event_bus), stores);
+        let channel = ChannelController::new(channel, Arc::<EventBus>::clone(event_bus), stores);
+        Self::new(kernel, command_executor, Arc::new(session), Arc::new(channel), Weak::new())
     }
 
     /// The controller of the channel's session, as its actors read it (`session_controller`): what
@@ -228,19 +231,15 @@ impl ChannelRuntime {
         Arc::clone(&self.session)
     }
 
-    /// The runtime of the same channel built again, as after a restart -
-    /// in tests: the same services, commands and session, the channel as it
-    /// is stored now in a controller of its own, and no loop attached yet.
+    /// The runtime of the same channel built again, as after a restart - in tests: the same
+    /// services, commands, session and channel's controller, as the instance keeps one per
+    /// channel, and no loop attached yet.
     pub fn restarted(&self) -> Self {
-        let channel = self
-            .kernel
-            .controller_manager()
-            .new_channel_controller(Channel::clone(&self.channel.load()));
         Self::new(
             Arc::clone(&self.kernel),
             Arc::clone(&self.command_executor),
             Arc::clone(&self.session),
-            channel,
+            Arc::clone(&self.channel),
             Weak::clone(&self.session_loop),
         )
     }

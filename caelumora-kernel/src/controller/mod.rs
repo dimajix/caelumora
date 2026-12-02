@@ -1,13 +1,13 @@
-//! The live documents of a running session and their one writer each (issue 86): a controller holds
+//! The live documents and states and their one writer each (issues 86, 658): a controller holds
 //! the current `Session`, `Channel`, `Agent`, `User` or `Workspace`, stores a change first - which
 //! is where the permission is checked - and only then takes it over and announces it on the event
-//! bus. The documents themselves are the domain's; keeping them live, writing them and announcing
-//! is the kernel's.
+//! bus; or it holds the state of a channel or of a user in one, as below. The documents and states
+//! themselves are the domain's; keeping them live, writing them and announcing is the kernel's.
 //!
 //! Every controller holds its document as a `LiveDocument` (issue 358), which keeps it live, holds
-//! a lock while it is changed, stores it - the store noting when it was changed -,
-//! announces it, and notes each change in the log. The controllers the `ControllerManager` keeps
-//! read their document anew on every change made elsewhere (`SharedController`); a session's and a
+//! a lock while it is changed, stores it - the store noting when it was changed -, announces it,
+//! and notes each change in the log. The controllers of agents, users, workspaces and projects read
+//! their document anew on every change made elsewhere (`SharedController`); a session's and a
 //! channel's are the one writer of their document where the session runs, and follow none (issue
 //! 590). What a controller does besides, it does between the steps of a `Writing`. The user's
 //! writes the user's profile; the user record itself belongs to the system and is not changed
@@ -17,9 +17,18 @@
 //! do not belong to a session: one of them takes part in several, perhaps in several instances. Nor
 //! do workspaces: one may be attached to several sessions, and is used directly too (issue 344),
 //! nor projects, which several sessions lie in (issue 467). The `ControllerManager` keeps one
-//! controller per agent, per user, per workspace and per project of its instance, shared by all
-//! that use it (`LiveRegistry`), and takes the changes announced about them into those controllers
-//! (issue 121).
+//! controller per session, per channel, per agent, per user, per workspace and per project of its
+//! instance, shared by all that use it (`LiveRegistry`), and takes the changes announced about
+//! agents, users, workspaces and projects into their controllers (issue 121); a session's and a
+//! channel's take their document over as it is given them, as the session or the channel starts
+//! (issue 658).
+//!
+//! A channel's state and a user's in a channel have controllers of their own (issue 658), which
+//! hold it as a `LiveState` - what a `LiveDocument` is for a document, but for the order: loaded
+//! once, changed in memory under its lock, then stored with what changed of it, which the store
+//! asks no permission for. The `ControllerManager` keeps them in a `LiveRegistry` too, by the
+//! channel, or the user and the channel; written by nobody else in the instance, they follow no
+//! change announced.
 //!
 //! A personality is kept the same way, though it has no controller, since it has no writer:
 //! personalities are changed in the store, and its `LivePersonality` holds the one copy what runs
@@ -27,6 +36,7 @@
 
 mod agent;
 mod channel;
+mod channel_state;
 mod document;
 mod follower;
 mod manager;
@@ -34,16 +44,20 @@ mod personality;
 mod project;
 mod registry;
 mod session;
+mod state;
 mod user;
+mod user_channel_state;
 mod workspace;
 
 pub use agent::AgentController;
 pub use channel::ChannelController;
+pub(crate) use channel_state::ChannelStateController;
 pub use manager::ControllerManager;
 pub use personality::LivePersonality;
 pub use project::ProjectController;
 pub use session::SessionController;
 pub use user::UserController;
+pub use user_channel_state::UserChannelStateController;
 pub use workspace::WorkspaceController;
 
 use caelumora_domain::approval::ApprovalRule;

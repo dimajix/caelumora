@@ -199,7 +199,7 @@ impl SessionLoop {
         self: &Arc<Self>,
         channel: &Channel,
     ) -> Result<Arc<ChannelLoop>> {
-        let channel_loop = ChannelLoop::new(self.channel_runtime(channel.clone())).await?;
+        let channel_loop = ChannelLoop::new(self.channel_runtime(channel.clone()).await).await?;
         self.channels.insert(
             channel.id,
             ChannelEntry::Running { channel: Arc::clone(&channel_loop), task: None },

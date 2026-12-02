@@ -681,16 +681,10 @@ async fn up_to_where_a_channel_was_read_is_marked_by_its_reader_alone() {
         let (session, channel) = (session.id(), side.id());
         async move {
             controllers
-                .user_controller(user)
+                .user_channel_state_controller(user, channel)
                 .await
                 .unwrap()
-                .mark_read(
-                    &World::as_user(user),
-                    session,
-                    channel,
-                    ThreadId::line(channel),
-                    message,
-                )
+                .mark_read(&World::as_user(user), session, ThreadId::line(channel), message)
                 .await
         }
     };
@@ -757,8 +751,8 @@ async fn up_to_where_a_thread_was_read_is_marked_by_its_reader_alone() {
         let controllers = world.kernel.controller_manager();
         let (session, channel) = (session.id(), main.id());
         async move {
-            let controller = controllers.user_controller(user).await.unwrap();
-            controller.mark_read(&World::as_user(user), session, channel, thread, message).await
+            let controller = controllers.user_channel_state_controller(user, channel).await;
+            controller.unwrap().mark_read(&World::as_user(user), session, thread, message).await
         }
     };
     let unread = |user: UserId| {

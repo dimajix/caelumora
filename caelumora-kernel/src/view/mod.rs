@@ -1751,7 +1751,7 @@ mod tests {
             let (kernel, user) = (&kernel, user.id);
             async move {
                 Arc::clone(kernel.views(as_user(user)).controller_manager())
-                    .user_controller(user)
+                    .user_channel_state_controller(user, channel.id)
                     .await
                     .unwrap()
             }
@@ -1760,10 +1760,7 @@ mod tests {
         let mark = |user: &User, message: MessageId| {
             let (controller, user) = (controller(user), user.id);
             async move {
-                controller
-                    .await
-                    .mark_read(as_user(user).context(), session.id, channel.id, line, message)
-                    .await
+                controller.await.mark_read(as_user(user).context(), session.id, line, message).await
             }
         };
         mark(&alice, hello.id).await.expect("hers to mark");
@@ -1807,12 +1804,12 @@ mod tests {
         );
         let elsewhere = controller(&alice)
             .await
-            .mark_read(as_user(alice.id).context(), SessionId::new(), channel.id, line, hers.id)
+            .mark_read(as_user(alice.id).context(), SessionId::new(), line, hers.id)
             .await;
         assert!(not_found(elsewhere, "channel"), "nor in another session");
         let forged = controller(&alice)
             .await
-            .mark_read(as_user(bob.id).context(), session.id, channel.id, line, hers.id)
+            .mark_read(as_user(bob.id).context(), session.id, line, hers.id)
             .await;
         assert!(
             matches!(forged, Err(StoreError::Validation(_))),

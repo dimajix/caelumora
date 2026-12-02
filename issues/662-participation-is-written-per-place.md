@@ -48,3 +48,7 @@ A new place, or a new way in, multiplies types instead of adding a variant.
 - **2026-11-29** — Opened from the architecture review of the core
   ([work/2026-11-29-architecture-review.md](../work/2026-11-29-architecture-review.md), T7.3 and
   the channel reviewer's finding 7).
+- **2026-12-01** — From 658 (its step 6): the membership value for sessions and channels is this
+  issue's, as *Considerations* says, together with whether a session keeps former participants; 658
+  leaves it here, since its fields are read in some 300 places and the procedures over every place
+  build on it.

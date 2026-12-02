@@ -166,8 +166,8 @@ mod tests {
         let channel = ChannelRuntime::new(
             Arc::clone(&kernel),
             Arc::new(commands(Arc::clone(kernel.access_policy()))),
-            controllers.new_session_controller(session),
-            controllers.new_channel_controller(channel),
+            controllers.session_controller(session).await,
+            controllers.channel_controller(channel).await,
             Weak::new(),
         );
         let participant = channel.new_participant_runtime(ActorId::Agent(agent.id));
