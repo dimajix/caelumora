@@ -1,5 +1,6 @@
 //! The table of what each procedure holds and which waits where, and `Locks`, through which a
-//! procedure enumerating its objects locks them.
+//! procedure enumerating its objects locks them - and holds the sessions they lie in against the
+//! other processes that share the stores (`SessionHolds`, issue 659).
 //!
 //! A key is held shared by any number of procedures or exclusively by one. A lock is never waited
 //! for while anything is held: a conflict defers the procedure (`Deferred`), which lets go of
@@ -8,12 +9,15 @@
 //! its place while it enumerates again, until it locks the key, defers elsewhere or is done. A key
 //! is in the table only while it is held or waited for.
 
-use super::Key;
+use super::{Key, ProcedureError};
 use crate::channel::LEAVE_GRACE;
+use crate::session::SessionHolds;
+use caelumora_domain::session::SessionId;
+use caelumora_store::sessions::SessionHold;
 use std::collections::hash_map::Entry as MapEntry;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::pin::pin;
-use std::sync;
+use std::sync::{self, Arc};
 use tokio::sync::Notify;
 use tokio::time;
 use tracing::warn;
@@ -176,75 +180,135 @@ impl Table {
     }
 }
 
-/// That a procedure found an object locked and is deferred: returned by `Locks`, and passed on by
-/// `Procedure::enumerate`, whose executor then lets go of everything it holds, waits for the object
-/// and has it enumerate again.
+/// Why a procedure does not hold what it enumerates: returned by `Locks`, and passed on by
+/// `Procedure::enumerate`. Deferred - another procedure of this process holds an object -, after
+/// which the executor lets go of everything the procedure holds, waits for the object and has it
+/// enumerate again; or refused - another process holds the session the object lies in, or that
+/// cannot be asked -, which the executor answers its caller (`ProcedureError::RunsElsewhere`).
+/// Which it is, and why, the `Locks` that made it keep.
 #[derive(Debug)]
-pub struct Deferred {
+pub struct Conflict(());
+
+/// That a procedure found an object locked and is deferred: it waits for `key` as `mode` asks.
+#[derive(Debug)]
+pub(super) struct Deferred {
     key: Key,
     mode: Mode,
 }
 
-/// The locks of one procedure: through them it locks the objects it enumerates, and the executor
-/// lets go of them all once the procedure is done, deferred or given up.
+/// What a procedure enumerating found, for its executor: deferred, to wait and enumerate again, or
+/// refused, with why.
+#[derive(Debug)]
+pub(super) enum Unlocked {
+    Deferred(Deferred),
+    Refused(ProcedureError),
+}
+
+/// The locks of one procedure: through them it locks the objects it enumerates, and holds the
+/// sessions they lie in against the other processes; the executor lets go of them all once the
+/// procedure is done, deferred or given up.
 #[derive(Debug)]
 pub struct Locks<'t> {
     table: &'t Table,
+    holds: &'t SessionHolds,
     holder: Holder,
     held: HashSet<Key>,
+    /// The holds of the sessions it locked a key under; `None` where none is needed.
+    sessions: HashMap<SessionId, Option<Arc<SessionHold>>>,
     /// The key at which it waited, where it keeps its place until it locks it.
     queued: Option<Key>,
     /// What deferred it, once a lock conflicted: it locks nothing more until it enumerates again.
-    deferred: Option<(Key, Mode)>,
+    deferred: Option<Deferred>,
+    /// Why a session could not be held, once it could not: it locks nothing more.
+    refusal: Option<ProcedureError>,
 }
 
 impl<'t> Locks<'t> {
-    /// The locks of `holder` in `table`, none held yet.
-    pub(super) fn new(table: &'t Table, holder: Holder) -> Self {
-        Self { table, holder, held: HashSet::new(), queued: None, deferred: None }
+    /// The locks of `holder` in `table`, holding the sessions they lock by `holds`, none held yet.
+    pub(super) fn new(table: &'t Table, holds: &'t SessionHolds, holder: Holder) -> Self {
+        Self {
+            table,
+            holds,
+            holder,
+            held: HashSet::new(),
+            sessions: HashMap::new(),
+            queued: None,
+            deferred: None,
+            refusal: None,
+        }
     }
 
-    /// Locks `key` shared - it stays as it is while the procedure holds it -, and its parents.
+    /// Locks `key` shared - it stays as it is while the procedure holds it -, and its parents; and
+    /// holds the session it lies in against the other processes.
     ///
     /// # Errors
-    /// `Deferred` if it or one of its parents is held exclusively by another, or waited for.
-    pub fn shared(&mut self, key: Key) -> Result<(), Deferred> {
+    /// A `Conflict` that defers the procedure if it or one of its parents is held exclusively by
+    /// another, or waited for; one that refuses it if another process holds its session.
+    pub fn shared(&mut self, key: Key) -> Result<(), Conflict> {
         self.lock(key, Mode::Shared)
     }
 
     /// Locks `key` exclusively - the procedure alone changes it while it holds it -, and its
-    /// parents shared.
+    /// parents shared; and holds the session it lies in against the other processes.
     ///
     /// # Errors
-    /// `Deferred` if another holds it, or one of its parents exclusively, or waits for one.
-    pub fn exclusive(&mut self, key: Key) -> Result<(), Deferred> {
+    /// A `Conflict` that defers the procedure if another holds it, or one of its parents
+    /// exclusively, or waits for one; one that refuses it if another process holds its session.
+    pub fn exclusive(&mut self, key: Key) -> Result<(), Conflict> {
         self.lock(key, Mode::Exclusive)
     }
 
-    fn lock(&mut self, key: Key, mode: Mode) -> Result<(), Deferred> {
-        if let Some((key, mode)) = self.deferred {
-            return Err(Deferred { key, mode });
+    fn lock(&mut self, key: Key, mode: Mode) -> Result<(), Conflict> {
+        if self.refusal.is_some() || self.deferred.is_some() {
+            return Err(Conflict(()));
         }
         let path = key.path();
         let last = path.len() - 1;
         for (at, step) in path.into_iter().enumerate() {
             let mode = if at == last { mode } else { Mode::Shared };
             if !self.table.try_lock(self.holder, step, mode) {
-                self.deferred = Some((step, mode));
-                return Err(Deferred { key: step, mode });
+                self.deferred = Some(Deferred { key: step, mode });
+                return Err(Conflict(()));
             }
             self.held.insert(step);
+            if let Key::Session(id) = step {
+                self.hold(id)?;
+            }
         }
         Ok(())
     }
 
-    /// What the procedure `enumerated`, unless a lock conflicted as it did - also where it did not
-    /// pass the conflict on: then what deferred it.
-    pub(super) fn checked<T>(&mut self, enumerated: Result<T, Deferred>) -> Result<T, Deferred> {
-        match self.deferred.take() {
-            Some((key, mode)) => Err(Deferred { key, mode }),
-            None => enumerated,
+    /// Holds session `id` against the other processes, unless it does already.
+    fn hold(&mut self, id: SessionId) -> Result<(), Conflict> {
+        if self.sessions.contains_key(&id) {
+            return Ok(());
         }
+        match self.holds.hold(id) {
+            Ok(hold) => {
+                self.sessions.insert(id, hold);
+                Ok(())
+            }
+            Err(refusal) => {
+                self.refusal = Some(refusal);
+                Err(Conflict(()))
+            }
+        }
+    }
+
+    /// What the procedure `enumerated`, unless a lock conflicted as it did - also where it did not
+    /// pass the conflict on: then what refused or deferred it.
+    pub(super) fn checked<T>(&mut self, enumerated: Result<T, Conflict>) -> Result<T, Unlocked> {
+        if let Some(refusal) = self.refusal.take() {
+            return Err(Unlocked::Refused(refusal));
+        }
+        if let Some(deferred) = self.deferred.take() {
+            return Err(Unlocked::Deferred(deferred));
+        }
+        // Every conflict is recorded as it is made, so none is left here.
+        enumerated.map_err(|_| {
+            warn!("{} passed on a conflict its locks did not record", self.holder.name);
+            Unlocked::Refused(ProcedureError::Ended)
+        })
     }
 
     /// Lets go of everything, and waits at the key `deferred` names until it is its turn there. Its
@@ -266,8 +330,10 @@ impl<'t> Locks<'t> {
         }
     }
 
-    /// Lets go of every key it holds.
+    /// Lets go of every key it holds, and of the holds of their sessions first: whoever the keys
+    /// admit next finds the sessions let go, and holds them again.
     fn release(&mut self) {
+        self.holds.let_go(self.sessions.drain().filter_map(|(_, hold)| hold));
         self.table.release(self.holder.id, self.held.drain());
     }
 }
@@ -281,8 +347,9 @@ impl Drop for Locks<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Holder, Locks, Table};
+    use super::{Holder, Locks, Table, Unlocked};
     use crate::procedure::Key;
+    use crate::session::SessionHolds;
     use caelumora_domain::session::SessionId;
     use std::time::Duration;
     use tokio::time;
@@ -292,17 +359,21 @@ mod tests {
     #[tokio::test]
     async fn a_wait_given_up_leaves_the_queue() {
         let table = Table::default();
+        let holds = SessionHolds::new(None);
         let key = Key::Session(SessionId::new());
-        let mut holding = Locks::new(&table, Holder { id: 1, name: "holding" });
+        let mut holding = Locks::new(&table, &holds, Holder { id: 1, name: "holding" });
         holding.exclusive(key).expect("free");
-        let mut waiting = Locks::new(&table, Holder { id: 2, name: "waiting" });
-        let deferred = waiting.exclusive(key).expect_err("held by the other");
+        let mut waiting = Locks::new(&table, &holds, Holder { id: 2, name: "waiting" });
+        let conflict = waiting.exclusive(key).expect_err("held by the other");
+        let Err(Unlocked::Deferred(deferred)) = waiting.checked::<()>(Err(conflict)) else {
+            panic!("deferred");
+        };
         let given_up = time::timeout(Duration::from_millis(20), waiting.wait_for(deferred)).await;
         assert!(given_up.is_err(), "it waited until it gave up");
         drop(waiting);
         drop(holding);
         assert!(!table.knows(key), "nobody holds or waits for it");
-        let mut next = Locks::new(&table, Holder { id: 3, name: "next" });
+        let mut next = Locks::new(&table, &holds, Holder { id: 3, name: "next" });
         next.exclusive(key).expect("admitted");
     }
 }

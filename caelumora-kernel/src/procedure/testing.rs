@@ -1,7 +1,7 @@
 //! What the tests of procedures share: a procedure that holds a key until it is let go, against
 //! which a test sees which keys another procedure locks, and how.
 
-use super::{Compensation, Deferred, Key, Locks, Procedure, ProcedureExecutor};
+use super::{Compensation, Conflict, Key, Locks, Procedure, ProcedureExecutor};
 use crate::kernel::Kernel;
 use async_trait::async_trait;
 use std::sync::Arc;
@@ -70,7 +70,7 @@ impl Procedure for Holding {
     type Output = ();
     type Error = anyhow::Error;
 
-    async fn enumerate(&self, _: &Kernel, locks: &mut Locks<'_>) -> Result<(), Deferred> {
+    async fn enumerate(&self, _: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
         match self.exclusive {
             true => locks.exclusive(self.key),
             false => locks.shared(self.key),

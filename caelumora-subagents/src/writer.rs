@@ -24,7 +24,7 @@ use caelumora_kernel::error::{refusal, user_message};
 use caelumora_kernel::kernel::Kernel;
 use caelumora_kernel::procedure::thread;
 use caelumora_kernel::procedure::{
-    Compensation, Deferred, Key, Locks, Procedure, ProcedureError, ProcedureExecutor,
+    Compensation, Conflict, Key, Locks, Procedure, ProcedureError, ProcedureExecutor,
 };
 use caelumora_kernel::session::{SessionError, SessionLoop};
 use caelumora_kernel::view::SessionView;
@@ -244,7 +244,7 @@ impl Procedure for Starting {
     type Output = ThreadId;
     type Error = SubAgentError;
 
-    async fn enumerate(&self, _: &Kernel, locks: &mut Locks<'_>) -> Result<(), Deferred> {
+    async fn enumerate(&self, _: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
         locks.exclusive(Key::Thread(self.session, self.channel, self.thread))?;
         locks.shared(Key::Thread(self.session, self.channel, self.origin.thread))
     }

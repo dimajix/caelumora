@@ -549,22 +549,24 @@ own, of the kernel's building blocks, as the sub-agents' start is (issue 558), a
 kernel's, as their end closes the thread that owns the sub-agent (`procedure::thread::Close`, issue
 598).
 
-Beside the procedures, guards stay where no procedure reaches. The executor locks within one
-process: where several share the stores, a session is held against the others as well
-(`SessionManager::hold`, issue 554) - by a procedure that deletes, restores or purges it, or lifts
-its own project, until it is done, and by one that starts it for as long as it runs here. The
-managers of a kind put what they make or restore into a scope without a procedure, though that
-conflicts with deleting the holder of the scope - a guarded structural change that stays beside the
-procedures, to be folded into `Lifecycle` (issue
-[639](../issues/639-a-kinds-lifecycle-is-assembled-from-five-pieces.md)): they ask the holder of
-the scope before they make something and once it is written, and once they restored it
-(`ScopeHolders`, issue 458), so that nothing is left in the scope of a holder deleted meanwhile. A
-writer writes on the revision it read (issue 492), which
-keeps apart two changes of one document that no procedure orders - an attribute its controller
-changes. And what holds nothing against such changes is no procedure: the ordinary flow of a
-channel's `run` - what is said, cancelling, waking, delegating into an open thread, an actor that
-ends by itself -, and the handles of a channel's participants, built under a lock of their own
-(`ChannelLoop::building_mentions`).
+Where several processes share the stores, what a procedure locks under a session holds the session
+against the others as well, until the procedure is done, and the session's run for as long as it
+runs here - one hold of the process, shared by both (`SessionHolds`, issues 554 and 659). A
+procedure on a session another process holds is refused as it locks it
+(`ProcedureError::RunsElsewhere`), which names the session only to a caller who may read it;
+whoever may not is answered as for what is not there (`Procedure::refused`).
+
+Beside the procedures, guards stay where no procedure reaches. The managers of a kind put what they
+make or restore into a scope without a procedure, though that conflicts with deleting the holder of
+the scope - a guarded structural change that stays beside the procedures, to be folded into
+`Lifecycle` (issue [639](../issues/639-a-kinds-lifecycle-is-assembled-from-five-pieces.md)): they
+ask the holder of the scope before they make something and once it is written, and once they
+restored it (`ScopeHolders`, issue 458), so that nothing is left in the scope of a holder deleted
+meanwhile. A writer writes on the revision it read (issue 492), which keeps apart two changes of one
+document that no procedure orders - an attribute its controller changes. And what holds nothing
+against such changes is no procedure: the ordinary flow of a channel's `run` - what is said,
+cancelling, waking, delegating into an open thread, an actor that ends by itself -, and the handles
+of a channel's participants, built under a lock of their own (`ChannelLoop::building_mentions`).
 
 An attachment is no entity: it is part of its message, read and taken back with it. The lifecycle
 of its content is the `AttachmentManager`'s: kept as it is uploaded for a message - or copied, as an

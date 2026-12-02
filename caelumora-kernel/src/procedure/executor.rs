@@ -2,7 +2,7 @@
 //! objects it changes.
 
 use super::compensation::{all_or_nothing, Compensation};
-use super::locks::{Holder, Locks, ProcedureId, Table};
+use super::locks::{Holder, Locks, ProcedureId, Table, Unlocked};
 use super::{Procedure, ProcedureError};
 use crate::kernel::Kernel;
 use std::any;
@@ -116,7 +116,8 @@ impl ProcedureExecutor {
 }
 
 /// Carries `procedure`, of `id`, out in `kernel`: enumerates it until it holds what it found
-/// without a conflict, waiting at each conflict holding nothing; then carries it out, undoing what
+/// without a conflict, waiting at each conflict that defers it holding nothing - and answers one
+/// that refuses it at once, as the procedure answers a refusal -; then carries it out, undoing what
 /// it recorded if it fails, and lets go of everything.
 async fn carry_out<P: Procedure>(
     table: &Table,
@@ -125,12 +126,16 @@ async fn carry_out<P: Procedure>(
     procedure: P,
 ) -> Result<P::Output, P::Error> {
     let name = any::type_name::<P>();
-    let mut locks = Locks::new(table, Holder { id, name });
+    let mut locks = Locks::new(table, kernel.session_manager().holds(), Holder { id, name });
     let plan = loop {
         let enumerated = procedure.enumerate(kernel, &mut locks).await;
         match locks.checked(enumerated) {
             Ok(plan) => break plan,
-            Err(deferred) => locks.wait_for(deferred).await,
+            Err(Unlocked::Deferred(deferred)) => locks.wait_for(deferred).await,
+            Err(Unlocked::Refused(refusal)) => {
+                drop(locks);
+                return procedure.refused(kernel, refusal).await;
+            }
         }
     };
     locks.settle();
@@ -147,9 +152,9 @@ mod tests {
     use super::ProcedureExecutor;
     use crate::kernel::Kernel;
     use crate::procedure::{
-        all_or_nothing, Compensation, Deferred, Key, Locks, Procedure, ProcedureError,
+        all_or_nothing, Compensation, Conflict, Key, Locks, Procedure, ProcedureError,
     };
-    use crate::session::testing::test_kernel;
+    use crate::session::testing::{shared_kernel, test_kernel};
     use anyhow::anyhow;
     use async_trait::async_trait;
     use caelumora_domain::channel::ChannelId;
@@ -207,7 +212,7 @@ mod tests {
         type Output = &'static str;
         type Error = anyhow::Error;
 
-        async fn enumerate(&self, _: &Kernel, locks: &mut Locks<'_>) -> Result<(), Deferred> {
+        async fn enumerate(&self, _: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
             self.enumerated.fetch_add(1, Ordering::SeqCst);
             for (key, exclusive) in &self.keys {
                 match exclusive {
@@ -440,7 +445,7 @@ mod tests {
             type Output = ();
             type Error = anyhow::Error;
 
-            async fn enumerate(&self, _: &Kernel, locks: &mut Locks<'_>) -> Result<(), Deferred> {
+            async fn enumerate(&self, _: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
                 locks.exclusive(self.1)
             }
 
@@ -498,59 +503,49 @@ mod tests {
         assert!(!executor.table.knows(key), "let go");
     }
 
-    /// What a procedure keeps is let go once it is done: after every step it recorded is undone if
-    /// it fails, with what it recorded if it does not.
+    /// Issue 659: what a procedure locks under a session holds the session against the other
+    /// processes that share the stores while it is carried out, and lets go of it once it is done -
+    /// after the steps of one that failed are undone.
     #[tokio::test]
-    async fn what_a_procedure_keeps_is_let_go_after_its_steps_are_undone() {
-        /// What a procedure keeps: tells `log` as it is let go.
-        struct Kept(Arc<Mutex<Vec<String>>>);
+    async fn a_session_is_held_against_the_other_processes_while_a_procedure_locks_it() {
+        let (kernel, shared) = shared_kernel();
+        let executor = Arc::clone(kernel.procedures());
+        let id = SessionId::new();
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let release = Arc::new(Semaphore::new(0));
+        let channel = channel_of(Key::Session(id));
+        let probe = Probe { fail: true, ..Probe::new("holding", &log) };
+        let holding = probe.shared(channel).held_until(&release);
+        let running = tokio::spawn({
+            let executor = Arc::clone(&executor);
+            async move { executor.run(holding).await }
+        });
+        until_logged(&log, "holding begins").await;
+        assert!(shared.holds(id), "held while it is carried out");
+        release.add_permits(1);
+        running.await.unwrap().expect_err("it fails");
+        assert!(log.lock().unwrap().iter().any(|entry| entry == "first undone"), "undone");
+        assert!(!shared.holds(id), "let go once it is done");
+    }
 
-        impl Drop for Kept {
-            fn drop(&mut self) {
-                self.0.lock().unwrap().push("let go".to_string());
-            }
-        }
-
-        /// Keeps a `Kept`, then records a step, then fails if told to.
-        struct Keeping(Arc<Mutex<Vec<String>>>, bool);
-
-        #[async_trait]
-        impl Procedure for Keeping {
-            type Plan = ();
-            type Output = ();
-            type Error = anyhow::Error;
-
-            async fn enumerate(&self, _: &Kernel, _: &mut Locks<'_>) -> Result<(), Deferred> {
-                Ok(())
-            }
-
-            async fn carry_out(
-                self,
-                _: (),
-                _: &Kernel,
-                log: &mut Compensation,
-            ) -> anyhow::Result<()> {
-                log.keep(Kept(Arc::clone(&self.0)));
-                let undone = Arc::clone(&self.0);
-                log.record("the step", async move {
-                    undone.lock().unwrap().push("undone".to_string());
-                    Ok(())
-                });
-                self.0.lock().unwrap().push("done".to_string());
-                match self.1 {
-                    true => Err(anyhow!("it fails")),
-                    false => Ok(()),
-                }
-            }
-        }
-
-        let (_kernel, executor) = executor();
-        let failed = Arc::new(Mutex::new(Vec::new()));
-        executor.run(Keeping(Arc::clone(&failed), true)).await.expect_err("it fails");
-        assert_eq!(*failed.lock().unwrap(), vec!["done", "undone", "let go"]);
-        let done = Arc::new(Mutex::new(Vec::new()));
-        executor.run(Keeping(Arc::clone(&done), false)).await.unwrap();
-        assert_eq!(*done.lock().unwrap(), vec!["done", "let go"]);
+    /// Issue 659: a procedure that locks a key under a session another process holds is refused as
+    /// it locks it - not carried out, and without waiting -, and holds nothing then.
+    #[tokio::test]
+    async fn a_procedure_on_a_session_another_process_holds_is_refused_at_once() {
+        let (kernel, shared) = shared_kernel();
+        let executor = Arc::clone(kernel.procedures());
+        let id = SessionId::new();
+        shared.elsewhere.lock().unwrap().insert(id);
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let channel = channel_of(Key::Session(id));
+        let refused = executor.run(Probe::new("refused", &log).exclusive(channel)).await;
+        let error = refused.expect_err("refused");
+        assert!(
+            matches!(error.downcast_ref(), Some(ProcedureError::RunsElsewhere(it)) if *it == id),
+            "{error}"
+        );
+        assert!(log.lock().unwrap().is_empty(), "not carried out");
+        assert!(!executor.table.knows(channel), "holding nothing");
     }
 
     /// A part carried out all or nothing is undone at once if it fails, and only it; one that is
@@ -577,7 +572,7 @@ mod tests {
             type Output = ();
             type Error = anyhow::Error;
 
-            async fn enumerate(&self, _: &Kernel, _: &mut Locks<'_>) -> Result<(), Deferred> {
+            async fn enumerate(&self, _: &Kernel, _: &mut Locks<'_>) -> Result<(), Conflict> {
                 Ok(())
             }
 

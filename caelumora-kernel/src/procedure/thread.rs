@@ -15,7 +15,7 @@ use super::participant::{
     take_into_session, take_into_thread, Entry, Exit, ThreadEntry,
 };
 use super::session::{self, lock_to_open};
-use super::{Compensation, Deferred, Key, Locks, Procedure};
+use super::{Compensation, Conflict, Key, Locks, Procedure, ProcedureError};
 use crate::channel::{require_opening, ThreadSpec};
 use crate::kernel::Kernel;
 use crate::session::{SessionError, SessionLoop};
@@ -59,7 +59,7 @@ impl Procedure for Open {
     type Output = ThreadId;
     type Error = SessionError;
 
-    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<(), Deferred> {
+    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
         lock_to_open(kernel, locks, self.session)?;
         locks.exclusive(Key::Thread(self.session, self.channel, self.thread))?;
         locks.shared(Key::Thread(self.session, self.channel, self.spec.origin.thread))?;
@@ -81,6 +81,14 @@ impl Procedure for Open {
         let session = session::open(kernel, &context, session).await?;
         open(log, kernel, &session, &context, channel, thread, &spec).await?;
         Ok(thread)
+    }
+
+    async fn refused(
+        self,
+        kernel: &Kernel,
+        refusal: ProcedureError,
+    ) -> Result<ThreadId, SessionError> {
+        Err(session::refused(kernel, &self.context, self.session, refusal).await)
     }
 }
 
@@ -209,7 +217,7 @@ impl Procedure for Close {
     /// The thread exclusively; in a session that runs, what letting each agent it owns go needs
     /// (`participant::lock_letting_go`) - one it starts is locked exclusively, its channels with
     /// it.
-    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<(), Deferred> {
+    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
         lock_to_open(kernel, locks, self.session)?;
         let running = kernel.session_manager().running(self.session);
         let owned = match running.as_ref().and_then(|running| running.channel(self.channel)) {
@@ -255,6 +263,10 @@ impl Procedure for Close {
         }
         let closed = channel.close_thread(&context, thread).await?;
         Ok(closed)
+    }
+
+    async fn refused(self, kernel: &Kernel, refusal: ProcedureError) -> Result<bool, SessionError> {
+        Err(session::refused(kernel, &self.context, self.session, refusal).await)
     }
 }
 

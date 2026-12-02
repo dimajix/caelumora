@@ -1,6 +1,6 @@
 # 659 — Procedures start a stopped session in order to change it, and its hold stands beside their locks
 
-**Status:** open
+**Status:** in progress
 **Type:** feature
 **Priority:** medium
 **Area:** Sessions and channels
@@ -138,3 +138,51 @@ With the maintainer on 2026-11-30, as issue
   channel's state holds, which its `ChannelStateController` then keeps live, so that who takes part
   in a thread is kept once - with the reconcile that takes actors in and out in `run`, which
   records their joins and leaves as it does.
+- **2026-12-02** — Planned with the maintainer in steps: (1) the procedure-lifetime hold in the
+  lock table - `Locks` holds a session against the other processes as it locks a key under it,
+  sharing the one hold of this process with the session's run (`SessionHolds`), and
+  `Procedure::enumerate` fails with a `Conflict`, deferred or refused; (2) `session::Move` without
+  starting the session; (3) the running channel takes its actors in and out in `run` alone, by one
+  reconcile (a), builds its threads there (b), and derives an actor's threads from the attendance
+  its state holds (c), without a change of behaviour; (4) taking in and letting go in a stopped
+  channel, recorded at once by its `ChannelStateController`, and in a running one reconciled and
+  waited for; (5) threads opened and closed in a stopped channel; (6) channels created, deleted,
+  restored and reclassified in a stopped session, which the running session reconciles; (7)
+  attaching and detaching the session's workspace as procedures; (8) what a session reconciles as
+  it starts; (9) what is left of the branching on running, and the documents. Decided with it:
+  whether another process holds a session is told only to whoever may read it - a procedure reads
+  the session as its caller in enumerating, and locks nothing of one it does not see; an agent
+  whose components cannot be built is taken into a stopped session without an error and left out
+  as the session starts, as today as it starts again; nobody records anything of the work under
+  way of an agent let go while the session stood - its turn ended with the stop -, and its state
+  from before is discarded as it joins again; reclassifying a stopped channel asks the clearance of
+  the participants its document lists; `AttachWorkspace` and `DetachWorkspace`, sharing a
+  function; a stopped session locked shared, by the path of the keys under it, its participants,
+  channels and threads enumerated from its stored documents and state. *Considerations*, "the
+  door admits only who takes part by the state", is not so: it asks the actors the channel runs
+  (`takes_part_in`), which is safe as the procedure waits for the reconciling.
+- **2026-12-02** — Step 1 implemented, not committed yet: the hold of a session against the other
+  processes is the lock table's for as long as a procedure holds it. `SessionHolds` keeps the one
+  hold of the process per session, shared by the session's run (`SessionManager::start`, which
+  takes it itself) and by the `Locks` of every procedure that locks a key under the session, let go
+  once nobody keeps it - deferred, done or undone. `Procedure::enumerate` fails with a `Conflict`,
+  which the `Locks` that made it know as deferred or refused; a refused one is answered at once
+  (`ProcedureError::RunsElsewhere`, `ProcedureError::Unheld` where it cannot be asked), in place of
+  `SessionError::RunsElsewhere`. `SessionManager::hold`, `Compensation::keep` and the six places
+  that held by hand go. Whether another process holds a session is told only to whoever may read
+  it, otherwise than planned: not by reading the session as the caller in enumerating - which asked
+  `GetSession` twice in every procedure, once there and once as it opened the session -, but once
+  refused (`Procedure::refused`, by default the refusal): a procedure of a session answers as for
+  one that is not there to a caller who may not read it, live or deleted (`session::refused`,
+  `refused_to_take_in`); a procedure of a project names the session only to whoever may read it,
+  tells whoever may read the project only that one of its sessions is held elsewhere
+  (`ProjectError::SessionElsewhere`), and anyone else as for a project that is not there. Stopping
+  a session another process holds, which answered `false`, is refused so.
+  After the review: starting the interrupted sessions again ends only as the executor shuts down,
+  not at a session another process holds; a hold is let go before the keys that held it, under the
+  lock `SessionHolds` finds holds by (`SessionHolds::let_go`), so that whoever the keys admit next
+  does not find it half let go; the lock a refused creation took of its session is removed with
+  it, as a purge removes it. What stays: a procedure on an id no session has holds it while it
+  runs, and the lock file of the backend `home` stays behind - a step of its own, `InSession<P>`,
+  reads the session as the caller once before anything locks it, in place of
+  `Procedure::refused`.

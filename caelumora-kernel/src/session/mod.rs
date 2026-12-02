@@ -1,12 +1,14 @@
 //! A running session: `SessionLoop`, how it is built, runs its channels and holds its workspace.
 
 mod channels;
+mod holds;
 mod manager;
 mod spec;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 
 pub(crate) use channels::unavailable_components;
+pub(crate) use holds::SessionHolds;
 pub(crate) use manager::Found;
 pub(crate) use manager::SessionManager;
 pub use spec::{ChannelSpec, SessionSpec};
@@ -127,10 +129,6 @@ pub enum SessionError {
     /// a channel -, judged further along its chain.
     #[error("{0}")]
     Failed(#[source] anyhow::Error),
-    /// The session runs in another process that shares the stores (issue 554): it is not started,
-    /// deleted, restored or purged here meanwhile.
-    #[error("The session {0} runs in another process")]
-    RunsElsewhere(SessionId),
 }
 
 /// What the store reports, as the session's error: that it is not there - or not the caller's to

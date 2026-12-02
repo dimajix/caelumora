@@ -4,13 +4,19 @@
 
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::StoreResult;
-use std::fmt::Debug;
+use std::fmt::{self, Debug};
 
 /// That a session is held for this process (issue 554), for as long as it is kept: dropping it lets
 /// the session go.
 pub struct SessionHold {
     /// What its backend keeps while it holds the session, let go as it is dropped.
     _held: Box<dyn Send + Sync>,
+}
+
+impl Debug for SessionHold {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SessionHold").finish_non_exhaustive()
+    }
 }
 
 impl SessionHold {

@@ -15,7 +15,7 @@
 //! announced -, so that nobody takes the same participant in or lets them go meanwhile.
 
 use super::session::{self, lock_to_open};
-use super::{Compensation, Deferred, Key, Locks, Procedure};
+use super::{Compensation, Conflict, Key, Locks, Procedure, ProcedureError};
 use crate::channel::{ChannelError, ChannelLoop, ResolvedParticipant};
 use crate::kernel::Kernel;
 use crate::session::{ChannelRun, SessionError, SessionLoop};
@@ -82,7 +82,7 @@ impl Procedure for TakeIn {
     type Output = Arc<SessionLoop>;
     type Error = SessionError;
 
-    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<(), Deferred> {
+    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
         lock_to_open(kernel, locks, self.session)?;
         locks.exclusive(Key::Participant(self.session, self.participant))?;
         let channel = match self.coming_in {
@@ -146,6 +146,20 @@ impl Procedure for TakeIn {
         let line = into.as_ref().map(|(c, history)| (c, *history, ThreadId::line(c.id())));
         take_in(log, kernel, &session, &context, participant, entry, line).await?;
         Ok(session)
+    }
+
+    async fn refused(
+        self,
+        kernel: &Kernel,
+        refusal: ProcedureError,
+    ) -> Result<Arc<SessionLoop>, SessionError> {
+        let Self { context, session, coming_in, .. } = self;
+        Err(match coming_in {
+            ComingIn::Added(_) => session::refused(kernel, &context, session, refusal).await,
+            ComingIn::Joining(_) => {
+                session::refused_to_take_in(kernel, &context, session, refusal).await
+            }
+        })
     }
 }
 
@@ -229,7 +243,7 @@ impl Procedure for LetGo {
 
     /// A session it starts is locked exclusively, its channels with it; one that runs as letting
     /// go needs it (`lock_letting_go`).
-    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<(), Deferred> {
+    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
         lock_to_open(kernel, locks, self.session)?;
         let running = kernel.session_manager().running(self.session);
         lock_letting_go(locks, running.as_deref(), self.session, self.participant, self.from).await
@@ -253,6 +267,10 @@ impl Procedure for LetGo {
             }
             None => let_go_from_session(kernel, &session, &context, participant, exit).await,
         }
+    }
+
+    async fn refused(self, kernel: &Kernel, refusal: ProcedureError) -> Result<(), SessionError> {
+        Err(session::refused(kernel, &self.context, self.session, refusal).await)
     }
 }
 
@@ -302,7 +320,7 @@ impl Procedure for TakeIntoThread {
     type Output = ();
     type Error = SessionError;
 
-    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<(), Deferred> {
+    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
         lock_to_open(kernel, locks, self.session)?;
         lock_thread_change(locks, self.session, self.channel, self.thread, self.participant)
     }
@@ -320,6 +338,10 @@ impl Procedure for TakeIntoThread {
         let channel = session.channel_for(&context, channel).await?;
         require_thread_entry(kernel, &channel, &context, participant, entry).await?;
         take_into_thread(log, &channel, &context, participant, thread).await
+    }
+
+    async fn refused(self, kernel: &Kernel, refusal: ProcedureError) -> Result<(), SessionError> {
+        Err(session::refused(kernel, &self.context, self.session, refusal).await)
     }
 }
 
@@ -369,7 +391,7 @@ impl Procedure for LetGoFromThread {
     type Output = ();
     type Error = SessionError;
 
-    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<(), Deferred> {
+    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
         lock_to_open(kernel, locks, self.session)?;
         lock_thread_change(locks, self.session, self.channel, self.thread, self.participant)
     }
@@ -387,6 +409,10 @@ impl Procedure for LetGoFromThread {
         let channel = session.channel_for(&context, channel).await?;
         let_go_from_thread(kernel, &channel, &context, participant, thread, exit).await
     }
+
+    async fn refused(self, kernel: &Kernel, refusal: ProcedureError) -> Result<(), SessionError> {
+        Err(session::refused(kernel, &self.context, self.session, refusal).await)
+    }
 }
 
 /// Locks what taking `participant` into `thread` of `channel` of `session`, or letting them go from
@@ -395,14 +421,14 @@ impl Procedure for LetGoFromThread {
 /// joined or left it.
 ///
 /// # Errors
-/// `Deferred` if anything of it is held otherwise.
+/// A `Conflict` if anything of it is held otherwise.
 fn lock_thread_change(
     locks: &mut Locks<'_>,
     session: SessionId,
     channel: ChannelId,
     thread: ThreadId,
     participant: ActorId,
-) -> Result<(), Deferred> {
+) -> Result<(), Conflict> {
     locks.exclusive(Key::Participant(session, participant))?;
     locks.shared(Key::Channel(session, channel))?;
     locks.shared(Key::Thread(session, channel, thread))
@@ -1064,14 +1090,14 @@ pub(crate) async fn let_go_where_not_running(
 /// Asks nothing; of a session that does not run, the participant and the channel named alone.
 ///
 /// # Errors
-/// `Deferred` if anything of it is held otherwise.
+/// A `Conflict` if anything of it is held otherwise.
 pub(crate) async fn lock_letting_go(
     locks: &mut Locks<'_>,
     running: Option<&SessionLoop>,
     session: SessionId,
     participant: ActorId,
     from: Option<ChannelId>,
-) -> Result<(), Deferred> {
+) -> Result<(), Conflict> {
     locks.exclusive(Key::Participant(session, participant))?;
     let channels = match (from, running) {
         (Some(channel), _) => vec![channel],
@@ -1129,7 +1155,7 @@ impl Procedure for Follow {
         &self,
         kernel: &Kernel,
         locks: &mut Locks<'_>,
-    ) -> Result<Self::Plan, Deferred> {
+    ) -> Result<Self::Plan, Conflict> {
         let sessions = kernel.session_manager();
         let ids = match self.followed {
             Followed::Session(session) => vec![session],

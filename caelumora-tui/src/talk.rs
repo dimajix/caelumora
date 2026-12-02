@@ -1040,6 +1040,7 @@ mod tests {
     use caelumora_kernel::actor::Shown;
     use caelumora_kernel::channel::ChannelLoop;
     use caelumora_kernel::kernel::Kernel;
+    use caelumora_kernel::procedure::ProcedureError;
     use caelumora_kernel::session::testing::spec;
     use caelumora_kernel::session::{SessionError, SessionLoop};
     use caelumora_kernel::testing::Script;
@@ -1623,14 +1624,14 @@ mod tests {
         let id = SessionId::new();
         // As `Sessions` keeps a cause (`SessionsError::failed`): an error of the kernel, become
         // anyhow's by `?`.
-        let cause = anyhow::Error::from(SessionError::RunsElsewhere(id));
+        let cause = anyhow::Error::from(SessionError::from(ProcedureError::RunsElsewhere(id)));
         let elsewhere = SessionsError::Failed {
             what: format!("The session {id} cannot be deleted"),
             cause: cause.reallocate_into_boxed_dyn_error_without_backtrace(),
         };
         let shown = format!(
             "Error: The session {id} cannot be deleted: {}",
-            SessionError::RunsElsewhere(id)
+            ProcedureError::RunsElsewhere(id)
         );
         assert_eq!(told(elsewhere), [shown], "the kernel's cause, meant for users");
         let hidden = SessionsError::Failed {

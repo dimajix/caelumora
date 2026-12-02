@@ -3,7 +3,7 @@
 //! of sessions and their channels, by which the procedures of a session make, delete, restore and
 //! purge them (`procedure::session`, issue 593).
 
-use super::{SessionError, SessionLoop};
+use super::{SessionError, SessionHolds, SessionLoop};
 use crate::behind::KeptBehind;
 use crate::channel::Ending;
 use crate::event::EventBus;
@@ -39,10 +39,11 @@ pub(crate) struct SessionManager {
     /// leaves: it is removed by `stop_running`, with its handle and its hold.
     sessions: DashMap<SessionId, Weak<SessionLoop>>,
     handles: DashMap<SessionId, JoinHandle<()>>,
-    /// What holds a session for this process against the others that share the stores (issue
-    /// 554), if any do; and the holds of the sessions that run here, let go as they stop.
-    locks: Option<Arc<dyn SessionLocks>>,
-    holds: DashMap<SessionId, SessionHold>,
+    /// The holds of this process on sessions against the others that share the stores (issue
+    /// 554), if any do - shared with the procedures that lock them (issue 659) -; and those the
+    /// sessions that run here keep, let go as they stop.
+    holds: SessionHolds,
+    running_holds: DashMap<SessionId, Arc<SessionHold>>,
     /// The kernel it starts its sessions in, which holds it - known weakly, made with it, as the
     /// kernel's `ProcedureExecutor` knows it (issue 601).
     kernel: Weak<Kernel>,
@@ -112,8 +113,8 @@ impl SessionManager {
         Self {
             sessions: DashMap::new(),
             handles: DashMap::new(),
-            locks,
-            holds: DashMap::new(),
+            holds: SessionHolds::new(locks),
+            running_holds: DashMap::new(),
             policies: policies.clone(),
             events,
             groups,
@@ -126,27 +127,28 @@ impl SessionManager {
 
     /// Starts `session`, stored already, with `channels` here, for a procedure that holds it
     /// exclusively: its loop built, registered and run in a task of its own, and announced as
-    /// `session::STARTED`; held by `hold` - the session held for this process where others share
-    /// the stores (`hold`, issue 554) - as long as it runs.
+    /// `session::STARTED`; held for this process where others share the stores (issue 554) as long
+    /// as it runs - by the hold the procedure's locks keep (`SessionHolds`, issue 659).
     ///
     /// The task owns the loop, the register only finds it (issue 601): it holds it until it is
     /// stopped, also once its `run` failed or panicked - the session stays registered as running
     /// then, as `SessionLoop::run` says -, or until the runtime it runs in ends.
     ///
     /// # Errors
-    /// `ProcedureError::Gone` once its kernel is gone, as the process ends; whatever building the
-    /// loop fails with (`SessionLoop::new`).
+    /// `ProcedureError::Gone` once its kernel is gone, as the process ends;
+    /// `ProcedureError::RunsElsewhere` if another process holds it, which a procedure that locked
+    /// it rules out; whatever building the loop fails with (`SessionLoop::new`).
     pub(crate) async fn start(
         &self,
         session: Session,
         channels: Vec<Channel>,
-        hold: Option<SessionHold>,
     ) -> Result<Arc<SessionLoop>> {
         let id = session.id;
+        let hold = self.holds.hold(id)?;
         let session_loop = SessionLoop::new(session, channels, self.kernel()?).await?;
         self.sessions.insert(id, Arc::downgrade(&session_loop));
         if let Some(hold) = hold {
-            self.holds.insert(id, hold);
+            self.running_holds.insert(id, hold);
         }
 
         let loop_for_task = Arc::clone(&session_loop);
@@ -168,30 +170,10 @@ impl SessionManager {
         Ok(session_loop)
     }
 
-    /// Session `id` held for this process against the others that share the stores (issue 554),
-    /// for what a procedure that holds it does with it: `None` where it needs no hold of its own -
-    /// it runs here, held as long as it runs, or no other process shares the stores.
-    ///
-    /// # Errors
-    /// `SessionError::RunsElsewhere` if another process holds it; whatever asking reports.
-    pub(crate) fn hold(&self, id: SessionId) -> Result<Option<SessionHold>> {
-        let Some(locks) = &self.locks else { return Ok(None) };
-        if self.holds.contains_key(&id) {
-            return Ok(None);
-        }
-        match locks.try_hold(id)? {
-            Some(hold) => Ok(Some(hold)),
-            None => Err(SessionError::RunsElsewhere(id).into()),
-        }
-    }
-
-    /// Removes what holding session `id` keeps against the other processes, once it is purged,
-    /// while the caller holds it; nothing where no other process shares the stores (issue 554).
-    ///
-    /// # Errors
-    /// As `SessionLocks::forget`.
-    pub(crate) fn forget(&self, id: SessionId) -> StoreResult<()> {
-        self.locks.as_ref().map_or(Ok(()), |locks| locks.forget(id))
+    /// The holds of this process on sessions against the others that share the stores (issue 554),
+    /// which the procedures' locks share with the sessions that run here (issue 659).
+    pub(crate) fn holds(&self) -> &SessionHolds {
+        &self.holds
     }
 
     /// Session `id` as `context` may read it: its loop if it runs, its
@@ -253,7 +235,9 @@ impl SessionManager {
             // Ended, so that no channel starts after it is announced stopped.
             let _ = handle.await;
         }
-        self.holds.remove(&id);
+        if let Some((_, hold)) = self.running_holds.remove(&id) {
+            self.holds.let_go([hold]);
+        }
         if let Some(session_loop) = &removed {
             session_loop.announce_channels_stopped();
             let session = session_loop.session();

@@ -29,6 +29,14 @@
 //! anew, at the end. One that locks many keys under steady traffic on them can so be held back
 //! long - fair for each key, not across keys.
 //!
+//! What a procedure locks under a session holds that session against the other processes that
+//! share the stores, until the procedure is done (`SessionHolds`, issue 659): one that another
+//! process holds refuses the procedure as it locks it (`ProcedureError::RunsElsewhere`), which ends
+//! without waiting - that process may hold it as long as the session runs there. Whether it does is
+//! told only to whoever may read the session: a procedure of a session asks, once refused, whether
+//! its caller may read it, and answers as for one that is not there otherwise
+//! (`Procedure::refused`).
+//!
 //! No procedure is carried out within another: it would wait for the keys the other holds, and so
 //! for itself; the executor refuses it (`ProcedureError::Nested`). Code procedures share is shared
 //! as functions. What holds the objects lies around them, in the executor: the objects know
@@ -49,7 +57,7 @@ pub mod thread;
 pub(crate) use compensation::all_or_nothing;
 pub use compensation::Compensation;
 pub use executor::ProcedureExecutor;
-pub use locks::{Deferred, Locks};
+pub use locks::{Conflict, Locks};
 
 use crate::kernel::Kernel;
 use async_trait::async_trait;
@@ -57,6 +65,7 @@ use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::{ChannelId, ThreadId};
 use caelumora_domain::project::ProjectId;
 use caelumora_domain::session::SessionId;
+use caelumora_domain::store::StoreError;
 use std::fmt;
 
 /// An object of the logical graph a procedure locks, named by its path from the top: locking it
@@ -123,12 +132,13 @@ pub trait Procedure: Send + Sync + 'static {
     type Error: From<ProcedureError> + Send + 'static;
 
     /// Finds from the top down in `kernel` what it would change and locks it as it finds it; reads
-    /// and locks, nothing else. Called again after every conflict, which defers it.
+    /// and locks, nothing else. Called again after every conflict that defers it; one that refuses
+    /// it - a session another process holds - ends it.
     async fn enumerate(
         &self,
         kernel: &Kernel,
         locks: &mut Locks<'_>,
-    ) -> Result<Self::Plan, Deferred>;
+    ) -> Result<Self::Plan, Conflict>;
 
     /// Holding its objects, checks the state it finds - permissions too - and carries the change
     /// out by the services of `kernel` or refuses it, recording in `log` how to undo each step.
@@ -140,6 +150,20 @@ pub trait Procedure: Send + Sync + 'static {
         kernel: &Kernel,
         log: &mut Compensation,
     ) -> Result<Self::Output, Self::Error>;
+
+    /// What it answers, refused as it enumerated - `refusal`, that another process holds a session
+    /// it would lock -: the refusal, but where its caller is to learn nothing of a session they may
+    /// not read, as of the procedures of a session (`procedure::session::refused`, issue 659).
+    async fn refused(
+        self,
+        _kernel: &Kernel,
+        refusal: ProcedureError,
+    ) -> Result<Self::Output, Self::Error>
+    where
+        Self: Sized,
+    {
+        Err(refusal.into())
+    }
 }
 
 /// What the executor fails with instead of carrying a procedure out.
@@ -157,4 +181,11 @@ pub enum ProcedureError {
     /// Its task ended without an answer; the log tells why.
     #[error("The procedure ended without an answer")]
     Ended,
+    /// A session it would lock runs in another process that shares the stores, or is held there
+    /// (issue 554): nothing of it is changed here meanwhile.
+    #[error("The session {0} runs in another process")]
+    RunsElsewhere(SessionId),
+    /// Whether another process holds a session it would lock cannot be asked (issue 554).
+    #[error("The session {0} cannot be held against the other processes")]
+    Unheld(SessionId, #[source] StoreError),
 }

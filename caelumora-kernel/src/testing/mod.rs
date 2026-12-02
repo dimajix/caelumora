@@ -42,7 +42,7 @@ use crate::procedure::session::{
     establish, record_creation, resume_interrupted, shut_down, Create, Delete, Move, Open, Purge,
     Restore, Stop,
 };
-use crate::procedure::{channel, project, Compensation, Deferred, Key, Locks, Procedure};
+use crate::procedure::{channel, project, Compensation, Conflict, Key, Locks, Procedure};
 use crate::project::{ProjectError, ProjectResult};
 use crate::registration::Origin;
 use crate::session::testing::{SharedLocks, SharedStore};
@@ -1113,7 +1113,7 @@ impl Procedure for Built {
     type Output = Arc<SessionLoop>;
     type Error = SessionError;
 
-    async fn enumerate(&self, _: &Kernel, locks: &mut Locks<'_>) -> Result<(), Deferred> {
+    async fn enumerate(&self, _: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
         locks.exclusive(Key::Session(self.session.id))
     }
 

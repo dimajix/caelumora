@@ -151,7 +151,7 @@ As Caelumora ends - SIGINT or SIGTERM to the server, a signal, `/exit` or an err
 the sessions are shut down in order (`procedure::session::shut_down`, issue 297). From then on the
 kernel's `ProcedureExecutor` admits no procedure: a request that reaches a session - opening one
 that runs too - is refused (`ProcedureError::ShuttingDown`, issue 593), as one that would start a
-session another process runs is (`SessionError::RunsElsewhere`, issue 554). Once the procedures
+session another process runs is (`ProcedureError::RunsElsewhere`, issue 554). Once the procedures
 under way are done, every running session is stopped as `procedure::session::Stop` stops it, all at
 once, so that each actor keeps what it is in the middle of. Of the processes, only what does not
 outlive Caelumora ends: each storage decides (`WorkspaceStorage::shutdown`) - the `local` shell

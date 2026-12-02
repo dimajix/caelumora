@@ -18,7 +18,7 @@ use crate::kernel::{ChannelRuntime, Kernel, ParticipantRuntime};
 use crate::procedure::channel::Reclassify;
 use crate::procedure::participant::{let_go_from_channel, Exit, LetGo, TakeIn, TakeIntoThread};
 use crate::procedure::thread;
-use crate::procedure::{Compensation, Deferred, Key, Locks, Procedure, ProcedureExecutor};
+use crate::procedure::{Compensation, Conflict, Key, Locks, Procedure, ProcedureExecutor};
 use crate::session::SessionError;
 use crate::testing::shown;
 use crate::view::AgentContextView;
@@ -812,7 +812,7 @@ impl Procedure for Holding {
     type Output = ();
     type Error = Error;
 
-    async fn enumerate(&self, _: &Kernel, locks: &mut Locks<'_>) -> Result<(), Deferred> {
+    async fn enumerate(&self, _: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
         locks.exclusive(self.key)
     }
 

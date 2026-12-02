@@ -221,7 +221,7 @@ and states as the JSON store does (`FileDocuments`, `JsonStates`), in places of 
     keeps their writes apart (`locks/<kind>`), and what one wrote the other finds when it next
     reads, though it hears of nothing. A session runs in one of them, held by the lock of its file
     `locks/sessions/<id>` (`SessionLocks`, see [Several instances](#several-instances)), which stays
-    until the session is purged.
+    until the session is purged, or its creation is rolled back.
 *   **It tells where it keeps what lies in a scope** (`StoreDirectories`, the backend `home` of its
     own beside the store's, made with the entity store's configuration): the data directory, and
     the directory of a session or a channel. The kernel tells an agent's work its session's and its
@@ -954,9 +954,10 @@ The kernel is cut so that this stays possible:
     share one store - the terminal program, started in two terminals (issue
     [554](../issues/554-the-terminal-program-keeps-its-data-like-a-server.md)) -, the store holds a
     session for the process that runs it (`SessionLocks`, a backend made beside the entity store's
-    with its configuration, where its type has one): the `SessionManager` holds it as it starts
-    the session and lets go as it stops, and neither starts, deletes, restores nor purges one
-    another process holds (`SessionError::RunsElsewhere`). The
+    with its configuration, where its type has one): a procedure holds it as it locks something
+    of the session, and the session's run as long as it runs here, sharing the one hold of the
+    process (`SessionHolds`, issue 659); a procedure on a session another process holds is
+    refused (`ProcedureError::RunsElsewhere`). The
     backend `home` holds a session by the lock of a file of the file system, which the end of a
     process lets go of; `json` and `postgres` hold none, though `json` keeps its writes apart
     between processes: a session of theirs is held within its process alone.

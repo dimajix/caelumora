@@ -410,6 +410,7 @@ impl From<ProjectError> for ApiError {
             ProjectError::Store(e) => e.into(),
             ProjectError::Session(e) => e.into(),
             ProjectError::Procedure(e) => e.into(),
+            ProjectError::SessionElsewhere => Self::conflict("session_runs_elsewhere", detail),
             // A caller that is no user: not the client's request.
             ProjectError::OwnerNotAUser => {
                 Self::internal("internal_error", "the request", &error.into())
@@ -420,15 +421,17 @@ impl From<ProjectError> for ApiError {
 
 impl From<ProcedureError> for ApiError {
     /// What the executor of procedures failed with (issue 593): shutting down - its kernel gone
-    /// among it - is the server's state, to be tried again; a procedure within another or one
-    /// ended without an answer is the server's fault.
+    /// among it - is the server's state, to be tried again; a session another process holds is a
+    /// conflict (issue 554); a procedure within another, one ended without an answer, or a session
+    /// that could not be held, is the server's fault.
     fn from(error: ProcedureError) -> Self {
         let detail = error.to_string();
         match error {
             ProcedureError::ShuttingDown | ProcedureError::Gone => {
                 Self::unavailable("shutting_down", detail)
             }
-            ProcedureError::Nested | ProcedureError::Ended => {
+            ProcedureError::RunsElsewhere(_) => Self::conflict("session_runs_elsewhere", detail),
+            ProcedureError::Nested | ProcedureError::Ended | ProcedureError::Unheld(..) => {
                 Self::internal("internal_error", "the request", &error.into())
             }
         }
@@ -496,7 +499,6 @@ impl From<SessionError> for ApiError {
             SessionError::Procedure(e) => e.into(),
             SessionError::Store(e) => e.into(),
             SessionError::Failed(e) => e.into(),
-            SessionError::RunsElsewhere(_) => Self::conflict("session_runs_elsewhere", detail),
             SessionError::AlreadyParticipant { .. } => {
                 Self::conflict("already_participant", detail)
             }
@@ -1022,7 +1024,7 @@ mod tests {
             (400, "invalid_channel".to_string())
         );
         assert_eq!(
-            answer(SessionError::RunsElsewhere(SessionId::new())),
+            answer(SessionError::Procedure(ProcedureError::RunsElsewhere(SessionId::new()))),
             (409, "session_runs_elsewhere".to_string())
         );
         assert_eq!(
@@ -1094,6 +1096,11 @@ mod tests {
             left: vec![(Agent::KIND, 1)],
         };
         assert_eq!(answer(ProjectError::ScopeNotEmpty(left)), (409, "scope_not_empty".to_string()));
+        assert_eq!(
+            answer(ProjectError::SessionElsewhere),
+            (409, "session_runs_elsewhere".to_string()),
+            "a session of it another process holds, unnamed"
+        );
         assert_eq!(
             answer(ProjectError::Session(Error::new(SessionError::from(
                 ProcedureError::ShuttingDown

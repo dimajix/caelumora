@@ -14,7 +14,7 @@
 
 use super::participant::{let_go_where_not_running, take_in, Entry};
 use super::session::{self, lock_to_open, record_discarding_group};
-use super::{Compensation, Deferred, Key, Locks, Procedure};
+use super::{Compensation, Conflict, Key, Locks, Procedure, ProcedureError};
 use crate::channel::{ChannelLoop, ResolvedParticipant};
 use crate::kernel::Kernel;
 use crate::scoped::ScopeNotEmpty;
@@ -69,7 +69,7 @@ impl Procedure for Create {
     type Error = SessionError;
 
     /// The founders it may take in: the creator and those `spec` names.
-    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<(), Deferred> {
+    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
         lock_to_open(kernel, locks, self.session)?;
         locks.exclusive(Key::Channel(self.session, self.id))?;
         let founders =
@@ -138,6 +138,14 @@ impl Procedure for Create {
         }
         info!("Channel {}/{} created in session {}", document.name, id, session.id());
         Ok(channel)
+    }
+
+    async fn refused(
+        self,
+        kernel: &Kernel,
+        refusal: ProcedureError,
+    ) -> Result<Arc<ChannelLoop>, SessionError> {
+        Err(session::refused(kernel, &self.context, self.session, refusal).await)
     }
 }
 
@@ -247,7 +255,7 @@ impl Procedure for Delete {
     type Output = bool;
     type Error = SessionError;
 
-    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<(), Deferred> {
+    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
         lock_to_open(kernel, locks, self.session)?;
         locks.exclusive(Key::Channel(self.session, self.channel))
     }
@@ -316,6 +324,10 @@ impl Procedure for Delete {
         );
         Ok(true)
     }
+
+    async fn refused(self, kernel: &Kernel, refusal: ProcedureError) -> Result<bool, SessionError> {
+        Err(session::refused(kernel, &self.context, self.session, refusal).await)
+    }
 }
 
 /// Marks `channel` deleted on behalf of `context` (issue 164), kept as removed as `removal` says,
@@ -372,7 +384,7 @@ impl Procedure for Restore {
         &self,
         kernel: &Kernel,
         locks: &mut Locks<'_>,
-    ) -> Result<Self::Plan, Deferred> {
+    ) -> Result<Self::Plan, Conflict> {
         lock_to_open(kernel, locks, self.session)?;
         locks.exclusive(Key::Channel(self.session, self.channel))?;
         let running = kernel.session_manager().running(self.session);
@@ -465,6 +477,14 @@ impl Procedure for Restore {
         );
         Ok(channel)
     }
+
+    async fn refused(
+        self,
+        kernel: &Kernel,
+        refusal: ProcedureError,
+    ) -> Result<Arc<ChannelLoop>, SessionError> {
+        Err(session::refused(kernel, &self.context, self.session, refusal).await)
+    }
 }
 
 /// The deleted channel `id` of `session` as `context` may restore it, with whom the session let go
@@ -531,7 +551,7 @@ impl Procedure for Start {
     type Output = ();
     type Error = SessionError;
 
-    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<bool, Deferred> {
+    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<bool, Conflict> {
         let Some(running) = kernel.session_manager().running(self.session) else {
             return Ok(false);
         };
@@ -610,7 +630,7 @@ impl Procedure for Reclassify {
     type Output = ();
     type Error = SessionError;
 
-    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<(), Deferred> {
+    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
         lock_to_open(kernel, locks, self.session)?;
         locks.exclusive(Key::Channel(self.session, self.channel))
     }
@@ -628,6 +648,10 @@ impl Procedure for Reclassify {
         let session = session::open(kernel, &context, session).await?;
         let channel = session.channel_for(&context, channel).await?;
         Ok(channel.reclassify(&context, classification).await?)
+    }
+
+    async fn refused(self, kernel: &Kernel, refusal: ProcedureError) -> Result<(), SessionError> {
+        Err(session::refused(kernel, &self.context, self.session, refusal).await)
     }
 }
 

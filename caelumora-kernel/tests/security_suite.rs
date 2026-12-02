@@ -54,6 +54,7 @@ use caelumora_kernel::command::SHELL_KIND;
 use caelumora_kernel::component::BUNDLE_REF_KIND;
 use caelumora_kernel::event::{EventSubscription, SubscriptionTopic};
 use caelumora_kernel::group::{GroupError, GroupSpec};
+use caelumora_kernel::procedure::{channel, ProcedureError};
 use caelumora_kernel::project::{ProjectError, ProjectSpec};
 use caelumora_kernel::scoped::ScopeNotEmpty;
 use caelumora_kernel::session::testing::{create, ended};
@@ -3759,7 +3760,9 @@ async fn purging_a_session_is_not_its_owners() {
 }
 
 /// A session another process holds (issue 554) is told of only to whoever sees it: whoever may not
-/// learns nothing of it as they delete or purge it; its owner is refused deleting it.
+/// learns nothing of it as they delete, purge, open, stop or join it or create a channel in it -
+/// refused as the procedure locks it, which asks whether they may read it only then (issue 659);
+/// its owner is refused each of it.
 #[tokio::test]
 async fn a_session_another_process_holds_is_told_of_only_to_who_sees_it() {
     let world = World::new().await;
@@ -3768,17 +3771,40 @@ async fn a_session_another_process_holds_is_told_of_only_to_who_sees_it() {
     assert!(world.kernel.stop_session(&World::system(), id).await.unwrap());
     world.locks.elsewhere.lock().unwrap().insert(id);
     let carol = World::as_user(world.carol);
+    let runs_elsewhere = |refused: &Result<(), anyhow::Error>| {
+        matches!(
+            refused.as_ref().map_err(|e| e.downcast_ref::<SessionError>()),
+            Err(Some(SessionError::Procedure(ProcedureError::RunsElsewhere(it)))) if *it == id
+        )
+    };
+    let not_found = |refused: &Result<(), anyhow::Error>| {
+        matches!(
+            refused.as_ref().map_err(|e| e.downcast_ref::<SessionError>()),
+            Err(Some(SessionError::NotFound(it))) if *it == id
+        )
+    };
 
     assert!(!world.kernel.delete_session(&carol, id).await.unwrap(), "nothing she could see");
     assert!(!world.kernel.purge_session(&carol, id).await.unwrap(), "nor to purge");
-    let refused = world.kernel.delete_session(&World::as_user(world.alice), id).await;
-    assert!(
-        matches!(
-            refused.as_ref().map_err(|e| e.downcast_ref::<SessionError>()),
-            Err(Some(SessionError::RunsElsewhere(it))) if *it == id
-        ),
-        "hers, running elsewhere: {refused:?}"
-    );
+    let opened = world.kernel.open_session(&carol, id).await.map(drop);
+    assert!(not_found(&opened), "nor to open: {opened:?}");
+    let joined = world.kernel.join_session(&carol, id, ActorId::User(world.carol), None).await;
+    assert!(not_found(&joined.map(drop)), "nor to join");
+    let stopped = world.kernel.stop_session(&carol, id).await.map(drop);
+    assert!(not_found(&stopped), "nor to stop");
+    let creating =
+        |context: &SecurityContext| channel::Create::new(context, id, ChannelSpec::new("x"));
+    let created = world.kernel.procedures().run(creating(&carol)).await;
+    assert!(not_found(&created.map(drop).map_err(SessionError::untyped)), "nor to add to");
+    let alice = World::as_user(world.alice);
+    let refused = world.kernel.delete_session(&alice, id).await.map(drop);
+    assert!(runs_elsewhere(&refused), "hers, running elsewhere: {refused:?}");
+    let refused = world.kernel.open_session(&alice, id).await.map(drop);
+    assert!(runs_elsewhere(&refused), "not started here: {refused:?}");
+    let refused = world.kernel.stop_session(&alice, id).await.map(drop);
+    assert!(runs_elsewhere(&refused), "nor stopped here: {refused:?}");
+    let refused = world.kernel.procedures().run(creating(&alice)).await;
+    assert!(runs_elsewhere(&refused.map(drop).map_err(SessionError::untyped)), "nor added to");
 }
 
 /// Purging a deleted project, as a session: the system's alone - its owner may read it as deleted,
