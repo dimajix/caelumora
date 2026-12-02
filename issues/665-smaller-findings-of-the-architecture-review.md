@@ -32,6 +32,12 @@ From Appendix A of the review:
 - `ContentRef` carries three per-copy transient fields (`caelumora-domain/src/content.rs:41-53`).
 - Groups share their holder's UUID (`GroupId::of_session`), so that a bare UUID names no kind.
 
+From the reviews of the work since:
+
+- `Admitted` names two things: what the door of a running channel lets in
+  (`caelumora-kernel/src/channel/door.rs`), and a policy's `Admission` as a condition of SQL
+  (`caelumora-store-postgres/src/access.rs:66`); the second would be `AdmissionCondition`.
+
 ## Why it matters
 
 None is large; each is a second way of doing one thing, which AGENTS.md asks to move to one place.
@@ -54,3 +60,5 @@ None is large; each is a second way of doing one thing, which AGENTS.md asks to 
 - **2026-11-29** — Opened from the architecture review of the core
   ([work/2026-11-29-architecture-review.md](../work/2026-11-29-architecture-review.md),
   Appendix A).
+- **2026-12-02** — The name `Admitted`, which two types bear, added from the review of issue 658,
+  step 9.
