@@ -25,6 +25,7 @@ use caelumora_store::history::HistoryStore;
 use caelumora_store::{EntityStores, StateStore};
 use std::convert::Infallible;
 use std::sync::{Arc, OnceLock};
+use tracing::warn;
 
 /// Where the kernel gets its controllers, one per document or state in the instance, in two ways
 /// that differ on purpose - and, beside them, whether an agent exists (`agent_exists`), which the
@@ -335,6 +336,15 @@ impl ControllerManager {
             ActorId::Agent(id) => Ok(self.agent_controller(id).await?.name()),
             other => Ok(other.fixed_name().unwrap_or_default().to_string()),
         }
+    }
+
+    /// What `actor` is called, as the kernel names whoever it announces something in the name of
+    /// (`actor_name`); its id if it cannot be named, which is logged.
+    pub(crate) async fn named(&self, actor: ActorId) -> String {
+        self.actor_name(actor).await.unwrap_or_else(|e| {
+            warn!("Cannot name {}: {}", actor, e);
+            actor.to_string()
+        })
     }
 
     /// The attributes of agent `id` as stored, from the controller this

@@ -3,21 +3,24 @@
 //! for its caller, locks it and finds it for the procedure, running or stored (`SessionAt`).
 
 use super::{Compensation, Conflict, Key, Locks, Procedure};
-use crate::controller::SessionController;
+use crate::channel::ChannelLoop;
+use crate::controller::{ChannelController, SessionController};
 use crate::kernel::Kernel;
-use crate::session::{Found, SessionError, SessionLoop};
+use crate::session::{reaches, Found, SessionError, SessionLoop};
 use async_trait::async_trait;
+use caelumora_domain::channel::{Channel, ChannelId};
 use caelumora_domain::session::{Session, SessionId};
-use caelumora_domain::store::Stored;
+use caelumora_domain::store::{StoreResultExt, Stored};
 use caelumora_security::{AccessQuestions, ActionType, SecurityContext, JOIN};
 use std::sync::Arc;
 
-/// Locks session `id` to open it, as every procedure within a session does (`InSession`): shared
-/// where it runs - which keeps it running -, exclusively where it is to be started.
+/// Locks session `id` for a procedure within it (`InSession`): shared where it runs - which keeps
+/// it running -, exclusively where it does not - a procedure that starts it, or changes it without
+/// starting it, holds it alone.
 ///
 /// # Errors
 /// `Conflict` if it is held otherwise.
-fn lock_to_open(kernel: &Kernel, locks: &mut Locks<'_>, id: SessionId) -> Result<(), Conflict> {
+fn lock_session(kernel: &Kernel, locks: &mut Locks<'_>, id: SessionId) -> Result<(), Conflict> {
     let key = Key::Session(id);
     let runs = || kernel.session_manager().running(id).is_some();
     if runs() {
@@ -29,13 +32,13 @@ fn lock_to_open(kernel: &Kernel, locks: &mut Locks<'_>, id: SessionId) -> Result
     locks.exclusive(key)
 }
 
-/// A procedure within a session (issues 636, 659): one that opens the session its caller reaches
-/// or changes what lies in it - a channel, a thread, someone taking part -, carried out as a
+/// A procedure within a session (issues 636, 659): one that opens the session its caller reaches or
+/// changes what lies in it - a channel, a thread, someone taking part -, carried out as a
 /// procedure. The session is read as the caller once, before anything is locked: one they do not
 /// reach is neither locked nor held against the other processes, and answered as one that is not
-/// there (`SessionError::NotFound`); one they reach is locked to be opened (`lock_to_open`), and
-/// found for the procedure as it is carried out, in the kernel's name, running here or stored
-/// (`SessionAt`): a procedure that needs it to run starts it itself (`SessionAt::started`).
+/// there (`SessionError::NotFound`); one they reach is locked (`lock_session`), and found for the
+/// procedure as it is carried out, in the kernel's name, running here or stored (`SessionAt`): a
+/// procedure that needs it to run starts it itself (`SessionAt::started`).
 #[async_trait]
 pub trait InSession: Send + Sync + 'static {
     /// As `Procedure::Plan`.
@@ -75,6 +78,71 @@ pub enum SessionAt {
 }
 
 impl SessionAt {
+    /// The controller of its document in this instance, running or not.
+    pub(crate) fn controller(&self) -> &Arc<SessionController> {
+        match self {
+            SessionAt::Running(running) => running.controller(),
+            SessionAt::Stopped(controller) => controller,
+        }
+    }
+
+    /// Its channel `id` as `context` reaches it, as `SessionLoop::channel_for` reaches one: the
+    /// running one, or - the session not running - the controller of its document in this
+    /// instance, read in the kernel's name and reached as the running one is (`reaches`).
+    ///
+    /// # Errors
+    /// `SessionError::ChannelNotFound` if the session lists no such channel, and equally if
+    /// `context` may not read it; `ChannelUnavailable` for one that does not run in a session that
+    /// runs (issue 463); whatever reading it reports.
+    pub(crate) async fn channel_for(
+        &self,
+        kernel: &Kernel,
+        context: &SecurityContext,
+        id: ChannelId,
+    ) -> Result<ChannelAt, SessionError> {
+        let controller = match self {
+            SessionAt::Running(running) => {
+                return Ok(ChannelAt::Running(running.channel_for(context, id).await?));
+            }
+            SessionAt::Stopped(controller) => controller,
+        };
+        let session = controller.load();
+        let not_found = || SessionError::ChannelNotFound { session: session.id, channel: id };
+        if !session.channels.contains(&id) {
+            return Err(not_found());
+        }
+        let channel = kernel.entity_stores().channels.get(&SecurityContext::system(), id).await?;
+        if !reaches(kernel.policies(), context, &session, &channel).await {
+            return Err(not_found());
+        }
+        Ok(ChannelAt::Stopped(kernel.controller_manager().channel_controller(channel).await))
+    }
+
+    /// The documents of the channels it lists: as the running session holds them, or read in the
+    /// kernel's name - one gone is passed over.
+    ///
+    /// # Errors
+    /// Whatever reading a channel reports but that it is gone.
+    pub(crate) async fn channels(
+        &self,
+        kernel: &Kernel,
+    ) -> Result<Vec<Arc<Channel>>, SessionError> {
+        let controller = match self {
+            SessionAt::Running(running) => {
+                let listed = running.listed_channels().into_iter();
+                return Ok(listed.map(|(channel, _)| channel).collect());
+            }
+            SessionAt::Stopped(controller) => controller,
+        };
+        let system = SecurityContext::system();
+        let mut documents = Vec::new();
+        for channel in controller.load().channels.clone() {
+            let read = kernel.entity_stores().channels.get(&system, channel).await.optional()?;
+            documents.extend(read.map(Arc::new));
+        }
+        Ok(documents)
+    }
+
     /// The running session, started where it does not run (`SessionManager::start`) - which
     /// announces it as `session::STARTED`, not as created, as the session exists already -, its
     /// channels loaded in the kernel's name: starting a session the caller reached follows from an
@@ -92,11 +160,8 @@ impl SessionAt {
             SessionAt::Stopped(controller) => controller,
         };
         let session = Session::clone(&controller.load());
-        let system = SecurityContext::system();
-        let mut channels = Vec::with_capacity(session.channels.len());
-        for channel in &session.channels {
-            channels.push(kernel.entity_stores().channels.get(&system, *channel).await?);
-        }
+        let channels = SessionAt::Stopped(controller).channels(kernel).await?;
+        let channels = channels.into_iter().map(|channel| Channel::clone(&channel)).collect();
         let started = kernel.session_manager().start(session, channels).await?;
         started.follow_agents(None).await;
         Ok(started)
@@ -136,7 +201,7 @@ impl<P: InSession> Procedure for P {
         if let Err(error) = reached(kernel, context, session, by).await {
             return Ok(Err(error));
         }
-        lock_to_open(kernel, locks, session)?;
+        lock_session(kernel, locks, session)?;
         let running = kernel.session_manager().running(session);
         Ok(Ok(InSession::enumerate(self, kernel, running.as_deref(), locks).await?))
     }
@@ -187,7 +252,26 @@ async fn reached(
     }
 }
 
-/// Session `id`, for a procedure that reached it for its caller and holds it as `lock_to_open`
+/// A channel a procedure within a session acts on, as it reached it (`SessionAt::channel_for`,
+/// issue 659): running here, or not.
+pub(crate) enum ChannelAt {
+    /// It runs here: its loop.
+    Running(Arc<ChannelLoop>),
+    /// It does not run here: the controller of its document in this instance.
+    Stopped(Arc<ChannelController>),
+}
+
+impl ChannelAt {
+    /// The controller of its document in this instance, running or not.
+    pub(crate) fn controller(&self) -> &Arc<ChannelController> {
+        match self {
+            ChannelAt::Running(running) => running.controller(),
+            ChannelAt::Stopped(controller) => controller,
+        }
+    }
+}
+
+/// Session `id`, for a procedure that reached it for its caller and holds it as `lock_session`
 /// locks it - exclusively where it does not run -, read in the kernel's name: running here, or as
 /// the controller of its document in this instance holds it, the store's document taken over
 /// (`ControllerManager::session_controller`).

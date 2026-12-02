@@ -11,8 +11,10 @@ use caelumora_domain::agent::AgentId;
 use caelumora_domain::channel::{self, Channel, ChannelId};
 use caelumora_domain::confidentiality::Place;
 use caelumora_domain::event::{Announcing, GlobalEvent};
+use caelumora_domain::privacy::SessionPrivacy;
+use caelumora_domain::session::Session;
 use caelumora_domain::value::name::Name;
-use caelumora_security::SecurityContext;
+use caelumora_security::{Policies, SecurityContext};
 use futures::future;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -27,6 +29,20 @@ pub(crate) fn unavailable_components(error: Error) -> Result<ComponentError, Err
         Ok(other) => Err(other.into()),
         Err(error) => Err(error),
     }
+}
+
+/// Whether `context` reaches `channel`, of `session`, as a channel of a session is reached
+/// (`SessionLoop::channel_for`): it may read it there (`channel_reading`) - reached for a user
+/// alone, who reads by their clearance -, whether the session runs or not.
+pub(crate) async fn reaches(
+    policies: &Policies,
+    context: &SecurityContext,
+    session: &Session,
+    channel: &Channel,
+) -> bool {
+    let at = Place::of(channel, SessionPrivacy::of(session));
+    let attributes = &channel.security_attributes;
+    channel_reading(policies, context, attributes, &at, ReadingBasis::of(None)).await.is_some()
 }
 
 impl SessionLoop {
@@ -142,17 +158,7 @@ impl SessionLoop {
         channel_id: ChannelId,
     ) -> Option<Listed> {
         let (channel, run) = self.listed_channel(channel_id)?;
-        let at = Place::of(&channel, self.privacy());
-        channel_reading(
-            &self.policies,
-            context,
-            &channel.security_attributes,
-            &at,
-            // Reached for a user alone, who reads by their clearance.
-            ReadingBasis::of(None),
-        )
-        .await?;
-        Some((channel, run))
+        reaches(&self.policies, context, &self.session(), &channel).await.then_some((channel, run))
     }
 
     /// The running channel named `name`.

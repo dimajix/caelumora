@@ -145,13 +145,13 @@ impl ChannelLoop {
 
     /// Brings the channel's history in line with its document as it is built (reconciling, issue
     /// 590): whoever the document keeps as a former participant with a range of attendance still
-    /// open in its history - let go while the channel did not run, in its stored document - is
-    /// handed to `run` as leaving (`ChannelLoopChange::Leave`), in the kernel's name, in the
-    /// threads of those ranges, ahead of every actor it starts: `run` announces it before anything
-    /// else, as though it had happened while the channel ran. Who let them go and when, the
-    /// document keeps (`FormerParticipant::left`). Where the history was recorded on after they
-    /// were let go - an actor removed whose task had not ended as its session stopped - their
-    /// attendance ends only here.
+    /// open in its history is handed to `run` as leaving (`ChannelLoopChange::Leave`), in the
+    /// kernel's name, in the threads of those ranges, ahead of every actor it starts: `run`
+    /// announces it before anything else. Who let them go and when, the document keeps
+    /// (`FormerParticipant::left`). One let go while the channel did not run has their leave
+    /// recorded at once (issue 659); here it is one whose leave the history recorded nowhere: whose
+    /// actor was removed and whose task had not ended as its session stopped, or - rarely - one let
+    /// go from a channel that did not run whose history could not be stored then.
     pub(super) async fn reconcile(&self, attending: &HashMap<ActorId, BTreeSet<ThreadId>>) {
         for former in &self.channel().former {
             let participant = former.participant.actor_id();

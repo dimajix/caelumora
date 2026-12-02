@@ -7,7 +7,7 @@ use super::{
     stopped, ChannelActor, ChannelLoop, ChannelLoopChange, Request, TakenIn, ThreadChange,
 };
 use crate::actor::ChannelAnswering;
-use crate::controller::Announced;
+use crate::controller::Announcements;
 use crate::moderator::Routing;
 use crate::transport::{InMemoryEventSender, OriginEventSender};
 use anyhow::{anyhow, Result};
@@ -539,13 +539,10 @@ impl ChannelLoop {
         }
     }
 
-    /// What `actor` is called, as the channel names whoever it announces
-    /// something in the name of; its id if it cannot be named.
+    /// What `actor` is called, as the channel names whoever it announces something in the name of
+    /// (`ControllerManager::named`).
     pub(super) async fn name_of(&self, actor: ActorId) -> String {
-        self.controllers.actor_name(actor).await.unwrap_or_else(|e| {
-            warn!("Cannot name {} for channel {}: {}", actor, self.id, e);
-            actor.to_string()
-        })
+        self.controllers.named(actor).await
     }
 
     /// Delivers what a change of who takes part recorded (`ChannelStateController::join`, `leave`,
@@ -554,13 +551,16 @@ impl ChannelLoop {
     /// (`SentBy::Channel`) - goes as it was recorded (`deliver_announcement`).
     async fn deliver_announced(
         &self,
-        (announcements, moved): Announced,
+        Announcements { announced, moved, stored }: Announcements,
         running: &HashMap<ActorId, RunningActor>,
     ) {
+        if let Err(e) = stored {
+            warn!("Cannot store the state of channel {}: {}", self.id, e);
+        }
         for (thread, delegation) in &moved {
             self.sync_delegate(*thread, delegation);
         }
-        for announcement in announcements {
+        for announcement in announced {
             debug!("Announcing {}", announcement.describe());
             self.deliver_announcement(announcement, running).await;
         }

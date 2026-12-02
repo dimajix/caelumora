@@ -788,7 +788,8 @@ also for one in the session already. Letting go is one function as well,
 `procedure::participant::let_go_from_session` - or `let_go_from_channel` from one channel alone -:
 it asks whether they take part and may leave, then takes them off the session's list and out of
 every channel of it - a running one until their actor ended (`ChannelLoop::remove_actor`), one that
-does not run in its stored document and the copy the session holds; creating a channel holds the
+does not run in its stored document, the copy a running session holds, and its history, their
+leave recorded at once (issue 659); creating a channel holds the
 channel and its founders (`procedure::channel::Create`). Like renaming, the change is made by the
 channel's one writer, the `ChannelController`, by the rules of the channel's document: who comes in
 is no longer a former participant and has their invitation used up (`Channel::take_in`), who is
@@ -939,18 +940,21 @@ session, so they go out of every channel of it as well:
     first, since taking in and letting go of one participant are made one at a time.
 *   **Then every channel of it, in the kernel's name**: letting them go from the session was what
     was asked. Each keeps them as a former participant, removed by whoever let them go, and ends
-    their actor as a removal does. A channel that does not run (issue 463) is changed in its stored
-    document and in the copy the session holds of it, never while it is built again; a deleted
-    one, whose document cannot be changed, lets go whoever is not in the session as it is
-    restored, removed by the kernel and without asking their clearance - one taken into the
-    session again meanwhile comes back with it.
-*   **Recorded where it did not run as the channel is built.** A channel that does not run records
-    nothing in its history; as it is built, it hands the leave of each former participant whose
-    attendance is still open there to its run, in the kernel's name, ahead of everyone it starts
-    (`reconcile`, see [ARCHITECTURE.md](ARCHITECTURE.md#principles)). Nothing was recorded
-    meanwhile, so the leave stands where it would have stood, and whom one takes in again sees only
-    what they are granted - but for one whose actor had not ended as its session stopped, whose
-    attendance ends only there.
+    their actor as a removal does. A channel that does not run - its components cannot be read
+    (issue 463), or its session does not run (issue 659), which letting someone go starts no
+    longer - is changed in its stored document, and in the copy a running session holds of it,
+    never while it is built again; a deleted one, whose document cannot be changed, lets go
+    whoever is not in the session as it is restored, removed by the kernel and without asking
+    their clearance - one taken into the session again meanwhile comes back with it.
+*   **Recorded at once where it does not run.** A channel that does not run has the leave recorded
+    in its history as it is let go, in the name of whoever let them go - by its state
+    (`ChannelStateController::leave`), at the end of its history, nothing being said there
+    meanwhile -, so that their attendance ends there, and whom one takes in again sees only what
+    they are granted. Only one whose leave the history did not record has it recorded as the
+    channel is built, in the kernel's name (`reconcile`, see
+    [ARCHITECTURE.md](ARCHITECTURE.md#principles)): one whose actor had not ended as its session
+    stopped, and - rarely - one let go from a channel that does not run whose history could not
+    be stored then, though its document was: asking again finds them gone from the document.
 *   **Not rolled back.** Taking them out of a channel ended their turn, so a channel that fails
     leaves its error to the caller, and asking again - for one out of the session and still in a
     channel of it - finishes it: by whoever may change the session, as who left by their own act

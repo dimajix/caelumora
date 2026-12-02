@@ -13,6 +13,7 @@ use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::AgentId;
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::Channel;
+use caelumora_domain::channel::ChannelId;
 use caelumora_domain::channel::Circle;
 use caelumora_domain::channel::Participant;
 use caelumora_domain::channel::ThreadId;
@@ -26,6 +27,26 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use tokio::time;
 use tracing::{info, warn};
+
+/// Nothing if `participant`, taking part in `threads` of `channel`, may leave `thread` alone (issue
+/// 602): they take part there, and in another - the last thread they leave by leaving the channel.
+///
+/// # Errors
+/// `ChannelError::NotInThread`, `LastThread`.
+pub(crate) fn require_leaving(
+    threads: &BTreeSet<ThreadId>,
+    participant: ActorId,
+    thread: ThreadId,
+    channel: ChannelId,
+) -> Result<(), ChannelError> {
+    if !threads.contains(&thread) {
+        return Err(ChannelError::NotInThread { participant, thread, channel });
+    }
+    if threads.len() == 1 {
+        return Err(ChannelError::LastThread { participant, thread, channel });
+    }
+    Ok(())
+}
 
 impl ChannelLoop {
     /// Ends what `participant` takes part in of what runs in the channel, on behalf of `by`, for a
@@ -234,13 +255,7 @@ impl ChannelLoop {
         let running = self.actors.load().get(&participant).cloned();
         let running = running.ok_or(ChannelError::NotAParticipant { participant, channel })?;
         // One reading of where it takes part, for whether it does there and whether only there.
-        let threads = running.threads.load();
-        if !threads.contains(&thread) {
-            return Err(ChannelError::NotInThread { participant, thread, channel }.into());
-        }
-        if threads.len() == 1 {
-            return Err(ChannelError::LastThread { participant, thread, channel }.into());
-        }
+        require_leaving(&running.threads.load(), participant, thread, channel)?;
         let name = running.actor.name().to_string();
         let leaves =
             ChannelLoopChange::Thread(participant, name, thread, ThreadChange::Leaves, by.clone());

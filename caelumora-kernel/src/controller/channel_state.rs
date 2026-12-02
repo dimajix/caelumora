@@ -21,10 +21,27 @@ use std::sync::Arc;
 use tracing::warn;
 
 /// What a change of who takes part recorded (`ChannelStateController::join`, `leave`,
-/// `join_thread`, `leave_thread`): its
-/// announcements, each carrying its position, for a running channel to deliver, and the
-/// delegations they moved on, as they now stand, whose delegates are to follow them.
-pub(crate) type Announced = (Vec<Envelope>, Vec<(ThreadId, Delegation)>);
+/// `join_thread`, `leave_thread`), all of it stored in one.
+#[derive(Debug)]
+pub(crate) struct Announcements {
+    /// Its announcements, each carrying its position, for a running channel to deliver.
+    pub(crate) announced: Vec<Envelope>,
+    /// The delegations they moved on, as they now stand, whose delegates are to follow them.
+    pub(crate) moved: Vec<(ThreadId, Delegation)>,
+    /// Whether they were stored: what was not stays recorded, and is stored with the next change -
+    /// or goes, as the state of a channel that does not run is taken over anew (`take_stored`).
+    pub(crate) stored: StoreResult<()>,
+}
+
+/// What entering one entry into the history did (`ChannelStateController::enter`): where it was
+/// recorded, what others hear of it as news, and the delegations it let go and moved on, as they
+/// now stand.
+struct Entered {
+    position: Position,
+    said: Option<Said>,
+    let_go: Vec<ThreadId>,
+    moved: Vec<(ThreadId, Delegation)>,
+}
 
 /// The one writer of a channel's state in this instance (issue 658): its history, its threads and
 /// their delegations, held live per process (`ControllerManager::channel_state_controller`) and
@@ -96,6 +113,22 @@ impl ChannelStateController {
         &self,
         recorded: Recorded,
     ) -> Option<(Position, Vec<(ThreadId, Delegation)>)> {
+        let mut state = self.state.write().await;
+        let entered = self.enter(&mut state, recorded)?;
+        match Self::store(&mut state).await {
+            Ok(()) => self.announce_entered(&entered),
+            Err(e) => warn!("Cannot store the state of channel {}: {}", self.channel.id(), e),
+        }
+        Some((entered.position, entered.moved))
+    }
+
+    /// Enters `recorded` at the end of the history `state` holds and follows the delegations it
+    /// moves on, as `record` says, storing nothing: what it did, `None` if nothing was entered.
+    fn enter(
+        &self,
+        state: &mut StateWriting<'_, ChannelState>,
+        recorded: Recorded,
+    ) -> Option<Entered> {
         let (thread, sender) = (recorded.context.thread_id, recorded.sender);
         let in_line = recorded.thread().is_none_or(|of| of == ThreadId::line(self.channel.id()));
         let said = recorded
@@ -105,7 +138,6 @@ impl ChannelStateController {
             .filter(|message| (in_line || message.addresses_a_user()) && message.is_heard())
             .map(|message| Said { message, thread });
         let entry = recorded.entry.clone();
-        let mut state = self.state.write().await;
         if !state.history.enter(recorded) {
             return None;
         }
@@ -119,18 +151,18 @@ impl ChannelStateController {
             .chain(let_go.iter().copied())
             .filter_map(|thread| state.delegation(thread).map(|held| (thread, held.clone())))
             .collect();
-        match Self::store(&mut state).await {
-            Ok(()) => {
-                if let Some(message) = said {
-                    self.channel.announce_said(&message);
-                }
-                for thread in let_go {
-                    self.channel.announce_delegation_let_go(thread);
-                }
-            }
-            Err(e) => warn!("Cannot store the state of channel {}: {}", self.channel.id(), e),
+        Some(Entered { position, said, let_go, moved })
+    }
+
+    /// Announces on the event bus what `entered` said that others hear as news, and the
+    /// delegations it let go - once it is stored.
+    fn announce_entered(&self, entered: &Entered) {
+        if let Some(message) = &entered.said {
+            self.channel.announce_said(message);
         }
-        Some((position, moved))
+        for thread in &entered.let_go {
+            self.channel.announce_delegation_let_go(*thread);
+        }
     }
 
     /// Follows the channel refusing what `entry` records, if a delegate gave something with it
@@ -223,7 +255,7 @@ impl ChannelStateController {
         threads: &BTreeSet<ThreadId>,
         from: Option<Position>,
         announcing: &Answering,
-    ) -> Announced {
+    ) -> Announcements {
         let joined_in = ThreadId::joined_in(self.channel.id(), threads);
         let end = self.state.read(|state| state.history.end()).await;
         let mut announcements = Vec::new();
@@ -258,7 +290,7 @@ impl ChannelStateController {
         threads: &BTreeSet<ThreadId>,
         until: Position,
         announcing: &Answering,
-    ) -> Announced {
+    ) -> Announcements {
         let left_in = ThreadId::joined_in(self.channel.id(), threads);
         let announcements = threads.iter().map(|thread| {
             let out_of_channel = *thread == left_in;
@@ -281,7 +313,7 @@ impl ChannelStateController {
         name: String,
         thread: ThreadId,
         announcing: &Answering,
-    ) -> Announced {
+    ) -> Announcements {
         let joined = ActorEvent::ParticipantJoined { participant, name, into_channel: false };
         self.enter_announcements(vec![announcing.clone().in_thread(thread).envelope(joined)]).await
     }
@@ -295,36 +327,47 @@ impl ChannelStateController {
         name: String,
         thread: ThreadId,
         announcing: &Answering,
-    ) -> Announced {
+    ) -> Announcements {
         let until = self.state.read(|state| state.history.end()).await;
         let left = ActorEvent::ParticipantLeft { participant, name, until, out_of_channel: false };
         self.enter_announcements(vec![announcing.clone().in_thread(thread).envelope(left)]).await
     }
 
     /// Records each of `announcements` - the channel's own word of a change of who takes part,
-    /// which goes to whom its recipients name (`Audience::Everybody`) - as `record` records it,
-    /// in order; one in a thread the channel does not hold open is dropped, unrecorded, as it
-    /// cannot be delivered there.
-    async fn enter_announcements(&self, announcements: Vec<Envelope>) -> Announced {
+    /// which goes to whom its recipients name (`Audience::Everybody`) - as `record` records an
+    /// entry, in order, and stores them in one, under one lock; one in a thread the channel does
+    /// not hold open is dropped, unrecorded, as it cannot be delivered there. What was let go is
+    /// announced once stored.
+    async fn enter_announcements(&self, announcements: Vec<Envelope>) -> Announcements {
         let mut announced = Vec::with_capacity(announcements.len());
         let mut moved = Vec::new();
+        let mut entered_all = Vec::new();
+        let mut state = self.state.write().await;
         for mut announcement in announcements {
             let thread = announcement.context.thread_id;
-            if !self.state.read(|state| state.is_open(thread)).await {
+            if !state.is_open(thread) {
                 warn!("Dropped {}: the channel has no thread {}", announcement.describe(), thread);
                 continue;
             }
             let sender = announcement.context.sender_id;
             let recorded = Recorded::of(&announcement, sender, Audience::Everybody);
-            let entered = match recorded {
-                Some(recorded) => self.record(recorded).await,
-                None => None,
-            };
-            announcement.context.position = entered.as_ref().map(|(position, _)| *position);
-            moved.extend(entered.into_iter().flat_map(|(_, followed)| followed));
+            let entered = recorded.and_then(|recorded| self.enter(&mut state, recorded));
+            announcement.context.position = entered.as_ref().map(|entered| entered.position);
+            if let Some(entered) = entered {
+                moved.extend(entered.moved.iter().cloned());
+                entered_all.push(entered);
+            }
             announced.push(announcement);
         }
-        (announced, moved)
+        // Nothing to store where nothing was entered, as a change that changed nothing.
+        let stored = match entered_all.is_empty() {
+            true => Ok(()),
+            false => Self::store(&mut state).await,
+        };
+        if stored.is_ok() {
+            entered_all.iter().for_each(|entered| self.announce_entered(entered));
+        }
+        Announcements { announced, moved, stored }
     }
 
     /// How the channel speaks in the system's name, in its line.
@@ -480,7 +523,7 @@ mod tests {
         let attending = async || kernel.history_store().attending(id).await.unwrap();
 
         let from = Some(Position::START);
-        let (joined, _) =
+        let Announcements { announced: joined, stored, .. } =
             state.join(participant, "alice".into(), &threads, from, &announcing).await;
         let what: Vec<_> = joined
             .iter()
@@ -495,13 +538,15 @@ mod tests {
                 }
             })
             .collect();
+        assert!(stored.is_ok(), "stored");
         let expected = [(line, "given"), (line, "channel"), (thread, "thread")];
         assert_eq!(what, expected, "what it was given first, then the channel's join in its line");
         assert_eq!(joined[0].context.sender_id, ActorId::System, "given in the system's name");
         assert_eq!(attending().await.get(&participant), Some(&threads), "attending both");
 
         let end = state.read(|state| state.history.end()).await;
-        let (left, _) = state.leave(participant, "alice".into(), &threads, end, &announcing).await;
+        let Announcements { announced: left, .. } =
+            state.leave(participant, "alice".into(), &threads, end, &announcing).await;
         let of_channel: Vec<_> = left
             .iter()
             .filter(|announced| announced.context.position.is_some())
@@ -514,7 +559,7 @@ mod tests {
         assert!(!attending().await.contains_key(&participant), "attending no longer");
 
         state.close(thread, &announcing).await.expect("closed");
-        let (dropped, _) =
+        let Announcements { announced: dropped, .. } =
             state.leave_thread(participant, "alice".into(), thread, &announcing).await;
         assert!(dropped.is_empty(), "nothing recorded in a thread closed");
     }

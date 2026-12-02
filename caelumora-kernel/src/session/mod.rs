@@ -7,7 +7,7 @@ mod spec;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 
-pub(crate) use channels::unavailable_components;
+pub(crate) use channels::{reaches, unavailable_components};
 pub(crate) use holds::SessionHolds;
 pub(crate) use manager::Found;
 pub(crate) use manager::SessionManager;

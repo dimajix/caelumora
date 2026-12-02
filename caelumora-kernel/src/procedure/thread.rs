@@ -263,7 +263,8 @@ impl InSession for Close {
         channel.require_closing(&context, thread, &leaving).await?;
         for agent in &owned {
             let leaving = ActorId::Agent(*agent);
-            match let_go_from_session(kernel, &session, &context, leaving, Exit::Leaving).await {
+            let at = SessionAt::Running(Arc::clone(&session));
+            match let_go_from_session(kernel, &at, &context, leaving, Exit::Leaving).await {
                 Ok(()) | Err(SessionError::NotAParticipant { .. }) => {}
                 Err(error) => return Err(error),
             }
@@ -283,7 +284,7 @@ mod tests {
     use crate::channel::{require_opening, ChannelError, ChannelLoop, ThreadSpec};
     use crate::event::EventSubscription;
     use crate::procedure::follower::SessionFollower;
-    use crate::procedure::participant::LetGo;
+    use crate::procedure::participant::{LetGo, LetGoFromThread};
     use crate::procedure::testing::{waits_for, Held};
     use crate::procedure::Key;
     use crate::session::{SessionError, SessionLoop};
@@ -1163,7 +1164,17 @@ mod tests {
             matches!(channel_error(&refused), Some(ChannelError::ClosedCircle { .. })),
             "{refused}"
         );
+
+        // Let go from it while the session does not run (issue 659): recorded at once, nothing
+        // started for it.
+        session.take_into_thread(&alice, id, thread, bob).await.expect("bob taken in again");
         world.kernel.stop_session(&alice, session.id()).await.unwrap();
+        let leaving = LetGoFromThread::removed(&alice, session.id(), id, thread, bob);
+        world.kernel.procedures().run(leaving).await.expect("let go, not started");
+        let not_started = !world.kernel.stop_session(&alice, session.id()).await.unwrap();
+        assert!(not_started, "the session not started for it");
+        let attending = world.kernel.history_store().attending(id).await.unwrap();
+        assert_eq!(attending.get(&bob), Some(&BTreeSet::from([line])), "attending the line alone");
     }
 
     /// Issue 602: a thread opened at a message takes the message's author in, one who takes part in

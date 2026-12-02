@@ -54,6 +54,7 @@ use caelumora_kernel::command::SHELL_KIND;
 use caelumora_kernel::component::BUNDLE_REF_KIND;
 use caelumora_kernel::event::{EventSubscription, SubscriptionTopic};
 use caelumora_kernel::group::{GroupError, GroupSpec};
+use caelumora_kernel::procedure::participant::LetGo;
 use caelumora_kernel::procedure::{channel, ProcedureError};
 use caelumora_kernel::project::{ProjectError, ProjectSpec};
 use caelumora_kernel::scoped::ScopeNotEmpty;
@@ -5714,7 +5715,22 @@ async fn letting_someone_go_from_a_session_asks_update_session_and_nothing_of_it
     let views = world.kernel.views(Viewer::new(his.clone()));
     assert!(views.session(session.id()).await.is_err(), "he reads the session no more");
     assert!(session.channel_for(&his, main.id()).await.is_err(), "nor its channel");
-    world.kernel.stop_session(&alice, session.id()).await.unwrap();
+
+    // One that does not run is asked the same, and not started (issue 659).
+    let id = session.id();
+    assert!(world.kernel.stop_session(&alice, id).await.unwrap());
+    let removing = LetGo::removed(&alice, id, ActorId::User(world.carol), None);
+    let (let_go, asked) = world.asked(world.kernel.procedures().run(removing)).await;
+    let asked = asked.lines();
+    let_go.expect("hers to change, running or not");
+    let questions = [
+        "alice: GetSession(alice's) yes",
+        "alice: UpdateSession(alice's) yes",
+        "alice: GetSession(alice's) yes",
+        "alice: UpdateSession(alice's) yes",
+    ];
+    assert_eq!(asked, lines(&questions), "{asked:#?}");
+    assert!(!world.kernel.stop_session(&alice, id).await.unwrap(), "not started to let her go");
 }
 
 /// Leaving a session (issue 590) asks `LeaveSession` in the context of the one who leaves - an

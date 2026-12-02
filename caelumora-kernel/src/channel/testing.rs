@@ -16,6 +16,7 @@ use crate::command::{agent, participant, ChannelCommand, CommandExecutor};
 use crate::controller::SessionController;
 use crate::kernel::{ChannelRuntime, Kernel, ParticipantRuntime};
 use crate::procedure::channel::Reclassify;
+use crate::procedure::in_session::ChannelAt;
 use crate::procedure::participant::{let_go_from_channel, Exit, LetGo, TakeIn, TakeIntoThread};
 use crate::procedure::thread;
 use crate::procedure::{Compensation, Conflict, Key, Locks, Procedure, ProcedureExecutor};
@@ -656,6 +657,7 @@ impl ChannelLoop {
         let (channel, context) = (Arc::clone(self), context.clone());
         let kernel = Arc::clone(self.runtime.kernel());
         self.holding(async move {
+            let channel = ChannelAt::Running(channel);
             let letting_go = let_go_from_channel(&kernel, &channel, &context, participant, exit);
             letting_go.await.map_err(SessionError::untyped)
         })

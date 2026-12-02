@@ -20,6 +20,7 @@ mod tests;
 mod thread;
 mod threads;
 
+pub(crate) use participants::require_leaving;
 pub(crate) use participation::Participation;
 pub(crate) use resolved::{ResolvedKind, ResolvedParticipant};
 pub use spec::ThreadSpec;
@@ -323,7 +324,7 @@ enum ChannelLoopChange {
     /// (`ParticipantLeft`, issue 408) -, and the threads it took part in, in each of which it is
     /// announced (issues 557, 602): its actor's own, which `run` reads as it takes the leave in,
     /// since a thread may have drawn it in while it was let go. As the channel is built, for one
-    /// let go while it did not run (`reconcile`, issue 590).
+    /// whose leave the history did not record (`reconcile`, issue 590).
     Leave(ActorId, String, SecurityContext, Arc<ArcSwap<BTreeSet<ThreadId>>>),
     /// The handles of the participants to build anew from the names of the actors, of one renamed
     /// with the name announced (`ChannelLoop::participant_renamed`, `rebuild_mentions`, issue

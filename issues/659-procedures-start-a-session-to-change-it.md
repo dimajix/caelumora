@@ -273,3 +273,32 @@ With the maintainer on 2026-11-30, as issue
   document holds it (`SessionAt`), and starts nothing; whatever still needs the session to run -
   opening it, the procedures of channels, threads and participants until steps 4c, 4d, 5 and 6 -
   starts it itself (`SessionAt::started`), as opening it did before. No change of behaviour.
+- **2026-12-02** — Step 4b committed. Step 4c implemented, not committed yet. First, with the
+  maintainer: what `record` does under its lock, storing nothing, is a function of its own
+  (`ChannelStateController::enter`), so that the joins and leaves of a change are recorded under
+  one lock and stored in one put, and answer whether it was stored (`Announcements::stored`) - a
+  running channel logs a failure, as `record` does; a procedure fails with it. Then letting go
+  starts no session: `LetGo` and `LetGoFromThread` reach a channel running or not
+  (`SessionAt::channel_for`, `ChannelAt`), and in one that does not run - its session stopped, or
+  its components not to be read - the participant goes out of its document by its controller and
+  their leave is recorded at once in its history, in the name of whoever let them go, by its state
+  taken over as stored (`record_leave`, `record_thread_leave`); a thread they take part in alone
+  is refused as in a running channel (`LastThread`). `let_go_where_not_running` records the leave
+  as well, for a channel restored before it is built. A leave recorded so ends the attendance, so
+  that building the channel finds none open: `reconcile` stays for one whose actor had not ended
+  as its session stopped. `lock_to_open` is `lock_session`: a procedure within a session that does
+  not run holds it alone, whether it starts it or not. Behaviour that changes: a stopped session
+  stays stopped as someone is let go from it; the leave in a channel that did not run is recorded
+  as it happens, in the name of whoever let them go, no longer in the kernel's as the channel is
+  built.
+  After the review: who reaches a channel of a session is asked once, for a session running or not
+  (`session::reaches`); how the kernel names whoever it announces something of, its id if it
+  cannot be named (`ControllerManager::named`); whether someone may leave a thread alone, of the
+  threads they take part in (`channel::require_leaving`); the channels a session lists, running or
+  stored (`SessionAt::channels`), which starting it reads too; a change that entered nothing
+  stores nothing. The security suite holds that letting go from a stopped session asks what it
+  asks of a running one. A rare case the documents name: a channel that does not run whose
+  document was stored but whose history was not, as someone was let go, has their leave recorded
+  as it is built (`reconcile`), since asking again finds them gone from the document. With a
+  channel named, a channel of a running session whose components cannot be read still refuses
+  (`ChannelUnavailable`), as before.

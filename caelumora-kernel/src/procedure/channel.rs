@@ -457,7 +457,8 @@ impl InSession for Restore {
                 Ok(mark_deleted(&sessions, &system, &restored, &removal).await?)
             });
         }
-        let document = let_go_where_not_running(kernel, document, &gone, ActorId::System).await?;
+        let system = SecurityContext::system();
+        let document = let_go_where_not_running(kernel, document, &gone, &system).await?;
         session.controller().add_channel(&context, id).await?;
         {
             let session = Arc::clone(&session);
