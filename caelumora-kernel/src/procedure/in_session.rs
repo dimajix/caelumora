@@ -1,8 +1,9 @@
 //! `InSession`: the step type of every procedure within a session (issues 636, 659) - one that
 //! opens the session its caller reaches or changes what lies in it -, which reaches the session
-//! for its caller, locks it and opens it for the procedure.
+//! for its caller, locks it and finds it for the procedure, running or stored (`SessionAt`).
 
 use super::{Compensation, Conflict, Key, Locks, Procedure};
+use crate::controller::SessionController;
 use crate::kernel::Kernel;
 use crate::session::{Found, SessionError, SessionLoop};
 use async_trait::async_trait;
@@ -33,8 +34,8 @@ fn lock_to_open(kernel: &Kernel, locks: &mut Locks<'_>, id: SessionId) -> Result
 /// procedure. The session is read as the caller once, before anything is locked: one they do not
 /// reach is neither locked nor held against the other processes, and answered as one that is not
 /// there (`SessionError::NotFound`); one they reach is locked to be opened (`lock_to_open`), and
-/// opened for the procedure as it is carried out, in the kernel's name (`open`) - starting it
-/// follows from what was permitted.
+/// found for the procedure as it is carried out, in the kernel's name, running here or stored
+/// (`SessionAt`): a procedure that needs it to run starts it itself (`SessionAt::started`).
 #[async_trait]
 pub trait InSession: Send + Sync + 'static {
     /// As `Procedure::Plan`.
@@ -54,14 +55,52 @@ pub trait InSession: Send + Sync + 'static {
         locks: &mut Locks<'_>,
     ) -> Result<Self::Plan, Conflict>;
 
-    /// As `Procedure::carry_out`, in `session`, opened for it.
+    /// As `Procedure::carry_out`, in `session`, as it was found once locked.
     async fn carry_out(
         self,
         plan: Self::Plan,
         kernel: &Kernel,
-        session: Arc<SessionLoop>,
+        session: SessionAt,
         log: &mut Compensation,
     ) -> Result<Self::Output, SessionError>;
+}
+
+/// The session a procedure within it acts in, as it was found once locked (`InSession`, issue
+/// 659): running here, or stored.
+pub enum SessionAt {
+    /// It runs here: its loop.
+    Running(Arc<SessionLoop>),
+    /// It does not run here: the controller of its document in this instance.
+    Stopped(Arc<SessionController>),
+}
+
+impl SessionAt {
+    /// The running session, started where it does not run (`SessionManager::start`) - which
+    /// announces it as `session::STARTED`, not as created, as the session exists already -, its
+    /// channels loaded in the kernel's name: starting a session the caller reached follows from an
+    /// action already permitted, and it must not fail because the caller is not in one of its
+    /// channels. Whose channels left out as it started whoever opens it has built again
+    /// (`procedure::channel::Start`, issue 463). An agent deleted or restored while its channels
+    /// were built the follower missed, as the session ran nowhere yet: its channels follow their
+    /// agents as it starts (`SessionLoop::follow_agents`). For what still needs the session to run.
+    ///
+    /// # Errors
+    /// Whatever loading or starting it reports.
+    pub(crate) async fn started(self, kernel: &Kernel) -> Result<Arc<SessionLoop>, SessionError> {
+        let controller = match self {
+            SessionAt::Running(running) => return Ok(running),
+            SessionAt::Stopped(controller) => controller,
+        };
+        let session = Session::clone(&controller.load());
+        let system = SecurityContext::system();
+        let mut channels = Vec::with_capacity(session.channels.len());
+        for channel in &session.channels {
+            channels.push(kernel.entity_stores().channels.get(&system, *channel).await?);
+        }
+        let started = kernel.session_manager().start(session, channels).await?;
+        started.follow_agents(None).await;
+        Ok(started)
+    }
 }
 
 /// Who acts on which session in a procedure within it, and how they reach it (`InSession`).
@@ -104,7 +143,7 @@ impl<P: InSession> Procedure for P {
 
     /// # Errors
     /// `SessionError::NotFound` if there is no such session or its caller does not reach it; as
-    /// `open` and `P`.
+    /// `found` and `P`.
     async fn carry_out(
         self,
         plan: Result<P::Plan, SessionError>,
@@ -113,7 +152,7 @@ impl<P: InSession> Procedure for P {
     ) -> Result<P::Output, SessionError> {
         let plan = plan?;
         let id = self.reach().session;
-        let session = open(kernel, id).await?;
+        let session = found(kernel, id).await?;
         InSession::carry_out(self, plan, kernel, session, log).await
     }
 }
@@ -149,31 +188,19 @@ async fn reached(
 }
 
 /// Session `id`, for a procedure that reached it for its caller and holds it as `lock_to_open`
-/// locks it - exclusively where it does not run -, read in the kernel's name: the running one -
-/// whose channels left out as it started whoever opens it has built again
-/// (`procedure::channel::Start`, issue 463) -, or loaded from the store and started
-/// (`SessionManager::start`) - which announces it as `session::STARTED`, not as created, as the
-/// session exists already -, its channels loaded in the kernel's name: starting a session the
-/// caller may read follows from an action already permitted, and it must not fail because the
-/// caller is not in one of its channels. An agent deleted or restored while its channels were built
-/// the follower missed, as the session ran nowhere yet: its channels follow their agents as it
-/// starts (`SessionLoop::follow_agents`).
+/// locks it - exclusively where it does not run -, read in the kernel's name: running here, or as
+/// the controller of its document in this instance holds it, the store's document taken over
+/// (`ControllerManager::session_controller`).
 ///
 /// # Errors
-/// `SessionError::NotFound` if there is no such session any more; whatever loading or starting it
-/// reports otherwise.
-async fn open(kernel: &Kernel, id: SessionId) -> Result<Arc<SessionLoop>, SessionError> {
-    let sessions = kernel.session_manager();
+/// `SessionError::NotFound` if there is no such session any more; whatever reading it reports
+/// otherwise.
+async fn found(kernel: &Kernel, id: SessionId) -> Result<SessionAt, SessionError> {
     let system = SecurityContext::system();
-    let session = match sessions.find(&system, id).await? {
-        Found::Running(running) => return Ok(running),
-        Found::Stored(session) => session,
-    };
-    let mut channels = Vec::with_capacity(session.channels.len());
-    for channel in &session.channels {
-        channels.push(kernel.entity_stores().channels.get(&system, *channel).await?);
-    }
-    let started = sessions.start(session, channels).await?;
-    started.follow_agents(None).await;
-    Ok(started)
+    Ok(match kernel.session_manager().find(&system, id).await? {
+        Found::Running(running) => SessionAt::Running(running),
+        Found::Stored(stored) => {
+            SessionAt::Stopped(kernel.controller_manager().session_controller(stored).await)
+        }
+    })
 }

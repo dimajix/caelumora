@@ -268,3 +268,8 @@ With the maintainer on 2026-11-30, as issue
   `enter_announcement`. A participant's joins, or leaves, in several threads now share one span,
   where each announcement began one of its own: one action, as *Correlation* has it.
   With the maintainer: the speaking context is `announcing`, as in the controller's other methods.
+- **2026-12-02** — Step 4a committed. Step 4b implemented, not committed yet: `InSession` finds the
+  session for its procedure as it is carried out, running here or as the controller of its stored
+  document holds it (`SessionAt`), and starts nothing; whatever still needs the session to run -
+  opening it, the procedures of channels, threads and participants until steps 4c, 4d, 5 and 6 -
+  starts it itself (`SessionAt::started`), as opening it did before. No change of behaviour.

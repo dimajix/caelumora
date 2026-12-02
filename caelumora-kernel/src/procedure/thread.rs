@@ -6,11 +6,12 @@
 //! exclusively, and what letting each agent it owns go needs. Whoever lets someone go holds the
 //! threads they take part in shared, until they have left (`participant::LetGo`), so that a thread
 //! is closed only once whoever left it has left. Both are procedures within the session
-//! (`InSession`), which reaches and opens it for them; the `ChannelLoop` opens and closes the
-//! thread, enforcing who may (`ChannelLoop::open_thread`, `close_thread`) - as a plugin's procedure
-//! may have it opened within a change of its own (issue 558's sub-agents).
+//! (`InSession`), which reaches it for them, and start it to open or close the thread; the
+//! `ChannelLoop` opens and closes the thread, enforcing who may (`ChannelLoop::open_thread`,
+//! `close_thread`) - as a plugin's procedure may have it opened within a change of its own (issue
+//! 558's sub-agents).
 
-use super::in_session::{InSession, Reach, Reaching};
+use super::in_session::{InSession, Reach, Reaching, SessionAt};
 use super::participant::{
     let_go_from_session, lock_letting_go, require_thread_entry, take_into_channel,
     take_into_session, take_into_thread, Entry, Exit, ThreadEntry,
@@ -82,9 +83,10 @@ impl InSession for Open {
         self,
         (): (),
         kernel: &Kernel,
-        session: Arc<SessionLoop>,
+        session: SessionAt,
         log: &mut Compensation,
     ) -> Result<ThreadId, SessionError> {
+        let session = session.started(kernel).await?;
         let Self { context, channel, thread, spec, .. } = self;
         open(log, kernel, &session, &context, channel, thread, &spec).await?;
         Ok(thread)
@@ -249,9 +251,10 @@ impl InSession for Close {
         self,
         (): (),
         kernel: &Kernel,
-        session: Arc<SessionLoop>,
+        session: SessionAt,
         _: &mut Compensation,
     ) -> Result<bool, SessionError> {
+        let session = session.started(kernel).await?;
         let Self { context, channel, thread, .. } = self;
         let channel = session.channel_for(&context, channel).await?;
         let owned = channel.owned_by(thread).await;

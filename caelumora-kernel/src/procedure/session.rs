@@ -13,7 +13,7 @@
 //! session's loop and controller, and by the services of the kernel: the groups of the
 //! participants, what lies in a scope, the processes, the state of the channels.
 
-use super::in_session::{InSession, Reach, Reaching};
+use super::in_session::{InSession, Reach, Reaching, SessionAt};
 use super::{
     all_or_nothing, Compensation, Conflict, Key, Locks, Procedure, ProcedureError,
     ProcedureExecutor,
@@ -425,11 +425,11 @@ impl InSession for Open {
     async fn carry_out(
         self,
         (): (),
-        _: &Kernel,
-        session: Arc<SessionLoop>,
+        kernel: &Kernel,
+        session: SessionAt,
         _: &mut Compensation,
     ) -> Result<Arc<SessionLoop>, SessionError> {
-        Ok(session)
+        session.started(kernel).await
     }
 }
 

@@ -39,7 +39,7 @@
 //!
 //! No procedure is carried out within another: it would wait for the keys the other holds, and so
 //! for itself; the executor refuses it (`ProcedureError::Nested`). Code procedures share is shared
-//! as functions, and what every procedure within a session does - reaching, locking and opening
+//! as functions, and what every procedure within a session does - reaching, locking and finding
 //! it - by the step type they are written as (`in_session::InSession`). What holds the objects lies
 //! around them, in the executor: the objects know nothing of locking, and nothing of it is in their
 //! signatures.

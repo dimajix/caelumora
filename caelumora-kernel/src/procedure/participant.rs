@@ -6,16 +6,16 @@
 //!
 //! Each locks the participant exclusively (`Key::Participant`) and the channels it changes shared.
 //! Taking in and letting go are procedures within the session (`InSession`), which reaches it for
-//! their caller and locks it, shared where it runs, exclusively where it starts it; following,
-//! which opens none, locks the running sessions shared with their participants. Each asks what the
-//! change asks - whoever acts across the session and its channels enforces it, as `Participation`
-//! and the access policy decide (SECURITY.md) -, stores it by the controllers of the session and
-//! the channels, which announce it, and has the loops start and end the actors
-//! (`ChannelLoop::add_actor`, `remove_actor`); it holds what it locked until `run` has carried the
-//! change out - an actor started and its join announced, an actor ended and its leave announced -,
-//! so that nobody takes the same participant in or lets them go meanwhile.
+//! their caller and locks it, shared where it runs, exclusively where it does not, and each starts
+//! it where it does not run; following, which opens none, locks the running sessions shared with
+//! their participants. Each asks what the change asks - whoever acts across the session and its
+//! channels enforces it, as `Participation` and the access policy decide (SECURITY.md) -, stores it
+//! by the controllers of the session and the channels, which announce it, and has the loops start
+//! and end the actors (`ChannelLoop::add_actor`, `remove_actor`); it holds what it locked until
+//! `run` has carried the change out - an actor started and its join announced, an actor ended and
+//! its leave announced -, so that nobody takes the same participant in or lets them go meanwhile.
 
-use super::in_session::{InSession, Reach, Reaching};
+use super::in_session::{InSession, Reach, Reaching, SessionAt};
 use super::{Compensation, Conflict, Key, Locks, Procedure};
 use crate::channel::{ChannelError, ChannelLoop, ResolvedParticipant};
 use crate::kernel::Kernel;
@@ -36,8 +36,8 @@ use tracing::{info, warn};
 
 /// Takes a participant into a session, and into a channel of it at once if one is named - added
 /// by whoever may change them, or joining by their own act -, starting the session where it does
-/// not run (`InSession`): reached by reading it for who adds, and for who joins by joining it or
-/// reading it (`Reaching::Joining`).
+/// not run (`SessionAt::started`): reached (`InSession`) by reading it for who adds, and for who
+/// joins by joining it or reading it (`Reaching::Joining`).
 pub struct TakeIn {
     context: SecurityContext,
     session: SessionId,
@@ -122,9 +122,10 @@ impl InSession for TakeIn {
         self,
         (): (),
         kernel: &Kernel,
-        session: Arc<SessionLoop>,
+        session: SessionAt,
         log: &mut Compensation,
     ) -> Result<Arc<SessionLoop>, SessionError> {
+        let session = session.started(kernel).await?;
         let Self { context, participant, coming_in, .. } = self;
         let access = kernel.access_policy();
         let (entry, into) = match coming_in {
@@ -259,9 +260,10 @@ impl InSession for LetGo {
         self,
         (): (),
         kernel: &Kernel,
-        session: Arc<SessionLoop>,
+        session: SessionAt,
         _: &mut Compensation,
     ) -> Result<(), SessionError> {
+        let session = session.started(kernel).await?;
         let Self { context, participant, from, exit, .. } = self;
         match from {
             Some(channel) => {
@@ -337,9 +339,10 @@ impl InSession for TakeIntoThread {
         self,
         (): (),
         kernel: &Kernel,
-        session: Arc<SessionLoop>,
+        session: SessionAt,
         log: &mut Compensation,
     ) -> Result<(), SessionError> {
+        let session = session.started(kernel).await?;
         let Self { context, channel, thread, participant, entry, .. } = self;
         let channel = session.channel_for(&context, channel).await?;
         require_thread_entry(kernel, &channel, &context, participant, entry).await?;
@@ -411,9 +414,10 @@ impl InSession for LetGoFromThread {
         self,
         (): (),
         kernel: &Kernel,
-        session: Arc<SessionLoop>,
+        session: SessionAt,
         _: &mut Compensation,
     ) -> Result<(), SessionError> {
+        let session = session.started(kernel).await?;
         let Self { context, channel, thread, participant, exit, .. } = self;
         let channel = session.channel_for(&context, channel).await?;
         let_go_from_thread(kernel, &channel, &context, participant, thread, exit).await

@@ -543,14 +543,14 @@ locking - what holds them lies around them, in the executor -; how to undo each 
 and the executor undoes it if a later step fails (`Compensation`). A procedure within a session -
 opening it, or changing what lies in it: a channel, a thread, someone taking part - is written as
 one (`procedure::in_session::InSession`), which has the session read as its caller once, before
-anything is locked, locked to be opened and opened for it (issue 659). No procedure is carried out
-within another - it would wait for itself -, and the executor refuses it. A
-procedure that a channel's `run` carries a step out for holds its objects until `run` answers. The
-REST server, as it opens a session for a request, has its channels left out as it started built
-again by a procedure of its own (`procedure::channel::Start`). A plugin writes procedures of its
-own, of the kernel's building blocks, as the sub-agents' start is (issue 558), and carries out the
-kernel's, as their end closes the thread that owns the sub-agent (`procedure::thread::Close`, issue
-598).
+anything is locked, locked, and found for it - running here or stored (`SessionAt`): one that needs
+it to run starts it itself (issue 659). No procedure is carried out within another - it would wait
+for itself -, and the executor refuses it. A procedure that a channel's `run` carries a step out for
+holds its objects until `run` answers. The REST server, as it opens a session for a request, has its
+channels left out as it started built again by a procedure of its own (`procedure::channel::Start`).
+A plugin writes procedures of its own, of the kernel's building blocks, as the sub-agents' start is
+(issue 558), and carries out the kernel's, as their end closes the thread that owns the sub-agent
+(`procedure::thread::Close`, issue 598).
 
 Where several processes share the stores, what a procedure locks under a session holds the session
 against the others as well, until the procedure is done, and the session's run for as long as it

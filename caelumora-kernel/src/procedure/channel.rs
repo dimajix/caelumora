@@ -5,14 +5,15 @@
 //! Each locks the channels it changes exclusively (`Key::Channel`) and the participants it takes in
 //! or lets go; each but building again, which opens no session, is a procedure within its session
 //! (`InSession`), which reaches it for its caller and locks it - shared where it runs, exclusively
-//! where it starts it. Each carries the change out by the services of the kernel, the session's
-//! controller and the session's loop, which runs the channels: asked first, in the order of issue
-//! 304, then one step after the other, each that can be set back undone by its compensation if a
-//! later one fails - not what deleting a channel deleted of its scope, nor whom restoring it let
-//! go. Whoever takes someone into a channel or lets them go holds it shared (`participant`), so
-//! that neither crosses a channel being made, deleted, restored, built again or reclassified.
+//! where it does not -, and each starts it where it does not run. Each carries the change out by
+//! the services of the kernel, the session's controller and the session's loop, which runs the
+//! channels: asked first, in the order of issue 304, then one step after the other, each that can
+//! be set back undone by its compensation if a later one fails - not what deleting a channel
+//! deleted of its scope, nor whom restoring it let go. Whoever takes someone into a channel or lets
+//! them go holds it shared (`participant`), so that neither crosses a channel being made, deleted,
+//! restored, built again or reclassified.
 
-use super::in_session::{InSession, Reach, Reaching};
+use super::in_session::{InSession, Reach, Reaching, SessionAt};
 use super::participant::{let_go_where_not_running, take_in, Entry};
 use super::session::record_discarding_group;
 use super::{Compensation, Conflict, Key, Locks, Procedure};
@@ -106,9 +107,10 @@ impl InSession for Create {
         self,
         (): (),
         kernel: &Kernel,
-        session: Arc<SessionLoop>,
+        session: SessionAt,
         log: &mut Compensation,
     ) -> Result<Arc<ChannelLoop>, SessionError> {
+        let session = session.started(kernel).await?;
         let Self { context, id, spec, .. } = self;
         let sessions = kernel.session_manager();
         let (mut document, founders) = asked_for(kernel, &session, &context, id, spec).await?;
@@ -288,9 +290,10 @@ impl InSession for Delete {
         self,
         (): (),
         kernel: &Kernel,
-        session: Arc<SessionLoop>,
+        session: SessionAt,
         log: &mut Compensation,
     ) -> Result<bool, SessionError> {
+        let session = session.started(kernel).await?;
         let Self { context, channel: id, .. } = self;
         let sessions = kernel.session_manager();
         let Some((channel, _)) = session.listed_channel_for(&context, id).await else {
@@ -426,9 +429,10 @@ impl InSession for Restore {
         self,
         read: Result<(), SessionError>,
         kernel: &Kernel,
-        session: Arc<SessionLoop>,
+        session: SessionAt,
         log: &mut Compensation,
     ) -> Result<Arc<ChannelLoop>, SessionError> {
+        let session = session.started(kernel).await?;
         read?;
         let Self { context, channel: id, .. } = self;
         let sessions = kernel.session_manager();
@@ -643,10 +647,11 @@ impl InSession for Reclassify {
     async fn carry_out(
         self,
         (): (),
-        _: &Kernel,
-        session: Arc<SessionLoop>,
+        kernel: &Kernel,
+        session: SessionAt,
         _: &mut Compensation,
     ) -> Result<(), SessionError> {
+        let session = session.started(kernel).await?;
         let Self { context, channel, classification, .. } = self;
         let channel = session.channel_for(&context, channel).await?;
         Ok(channel.reclassify(&context, classification).await?)
