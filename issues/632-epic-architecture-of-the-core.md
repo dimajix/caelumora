@@ -75,6 +75,9 @@ of entity kinds, since `ChannelLoop` is where most issues of the later phases wo
    [640](640-views-and-access-questions-are-written-per-kind.md),
    [642](642-kernel-acts-are-variants-instead-of-verbs.md).
 5. **Actors and operations.**
+   [667](667-an-agents-state-machine-is-implicit.md) (before 643, whose `Turns` facet depends on
+   how the agent's state is cut),
+   [668](668-the-work-of-a-turn-is-not-composed.md) (on 667),
    [643](643-the-actor-trait-is-an-agents-trait.md),
    [644](644-the-actor-runtime-takes-the-work-at-every-call.md),
    [645](645-tools-and-commands-are-described-twice.md),
@@ -128,3 +131,8 @@ and 71 (640), 520 step 1 (663), 557 T2 (664), T3 (661) and "a person branches on
   in their place. 641 depends on no other issue, and done before 639 takes the scattered ownership
   checks out of the managers before they are rebuilt.
 - **2026-11-30** — The recommended order rewritten as revised above, at the maintainer's request.
+- **2026-12-03** — [667](667-an-agents-state-machine-is-implicit.md) (the agent's state machine)
+  and [668](668-the-work-of-a-turn-is-not-composed.md) (the work of a turn composed) opened with
+  the maintainer and added to phase 5: the review cut the actor's interface (T2) but did not look
+  at the agent's inside. 667 comes before 643, since the `Turns` facet and its `TurnStep` follow
+  from how the agent's state is cut.
