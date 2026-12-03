@@ -58,6 +58,29 @@ async fn start_of(
     Ok(access.start_in(&newest, now))
 }
 
+/// The position from which on a participant granted `access` now sees the history of `channel`,
+/// whether it runs or not (`start_of`, issues 417, 659): fixed as it joins, so that what it is
+/// given does not move with what is said after. `None` - what is said from its start on, as a
+/// founder (`ChannelLoopChange::Start`) - where the view begins at the join (`HistoryStart::Join`),
+/// and where the message it begins at is gone meanwhile, so that nothing is seen rather than more
+/// than was granted.
+///
+/// # Errors
+/// If the store cannot be read.
+pub(crate) async fn history_start(
+    histories: &dyn HistoryStore,
+    channel: ChannelId,
+    access: HistoryAccess,
+) -> StoreResult<Option<Position>> {
+    Ok(match start_of(histories, channel, access, Utc::now()).await? {
+        HistoryStart::Beginning => Some(Position::START),
+        HistoryStart::From(message) => {
+            histories.said(channel, &Reader::Channel, message).await?.map(|(at, _)| at)
+        }
+        HistoryStart::Join => None,
+    })
+}
+
 impl ChannelLoop {
     /// The message `id` of the history as it stands, as it was recorded, or
     /// `None` if it was never said here - read from the store, where the
@@ -88,27 +111,6 @@ impl ChannelLoop {
                 None
             }
         }
-    }
-
-    /// The position from which on a participant granted `access` now sees the history (`start_of`,
-    /// issue 417): fixed as it joins, so that what it is given does not move with what is said
-    /// after. `None` - what is said from its start on, as a founder (`ChannelLoopChange::Start`) -
-    /// where the view begins at the join (`HistoryStart::Join`), and where the message it begins at
-    /// is gone meanwhile, so that nothing is seen rather than more than was granted.
-    ///
-    /// # Errors
-    /// If the store cannot be read.
-    pub(crate) async fn history_start(
-        &self,
-        access: HistoryAccess,
-    ) -> StoreResult<Option<Position>> {
-        Ok(match start_of(self.history_store.as_ref(), self.id, access, Utc::now()).await? {
-            HistoryStart::Beginning => Some(Position::START),
-            HistoryStart::From(message) => {
-                self.history_store.said(self.id, &Reader::Channel, message).await?.map(|(at, _)| at)
-            }
-            HistoryStart::Join => None,
-        })
     }
 
     /// Where `participant`, a participant before - an agent restored, which rested in the channel

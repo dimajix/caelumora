@@ -20,7 +20,8 @@ mod tests;
 mod thread;
 mod threads;
 
-pub(crate) use participants::require_leaving;
+pub(crate) use history::history_start;
+pub(crate) use participants::{require_entering, require_leaving};
 pub(crate) use participation::Participation;
 pub(crate) use resolved::{ResolvedKind, ResolvedParticipant};
 pub use spec::ThreadSpec;

@@ -330,3 +330,20 @@ With the maintainer on 2026-11-30, as issue
   568), or one restored - would have dropped work of an agent that never left, so the maintainer
   chose the leave. Stored histories must be folded anew (`HistoryStore::rebuild`) or deleted: an
   attendance folded before keeps no leaves and is not read.
+- **2026-12-02** — Step 4d-3 committed. Step 4d-4 implemented, not committed yet: taking in starts
+  no session. `TakeIn` and `TakeIntoThread` reach a channel running or not
+  (`SessionAt::channel_for`, which now takes how the caller reaches it, `Reaching`: who joins a
+  channel is not asked whether they may read it). In a channel that does not run nobody is built:
+  the participant goes into the documents by their controllers and their join is recorded at once in
+  its history, in the name of whoever took them in, with what they were given (`record_join`,
+  `history_start` without a running channel); the compensation takes the documents back and records
+  a leave. One let go before whose leave the history did not record has it recorded first, in the
+  kernel's name, as building the channel would (the case the review of 4d-3 found, once taking in no
+  longer builds the channel first). Into a further thread of a channel that does not run, what a
+  running channel refuses is refused by one check of both (`channel::require_entering`, beside
+  `require_leaving`), and the join recorded at once. A session that does not run follows nobody new:
+  its channels follow their agents as it starts. Behaviour that changes: a stopped session stays
+  stopped as someone is taken in or into a thread; an agent that cannot run is taken in without an
+  error and left out as its channel starts. Taking in and letting go in a channel that does not
+  run have one shape: `record_join` and `record_thread_join` beside `record_leave` and
+  `record_thread_leave`.

@@ -48,6 +48,36 @@ pub(crate) fn require_leaving(
     Ok(())
 }
 
+/// Nothing if `participant`, taking part in `threads` of `channel`, may come into `thread` as well
+/// (issue 602), as `require_leaving` asks whether they may leave one: it is open - of the circle
+/// `circle`, `None` if it is not -, its circle is not closed, they do not take part there yet, and
+/// they take part in several threads (`several`,
+/// `ResolvedParticipant::takes_part_in_several_threads`).
+///
+/// # Errors
+/// `ChannelError::ThreadNotOpen`, `ClosedCircle`, `AlreadyInThread`, `InOneThreadAlone`.
+pub(crate) fn require_entering(
+    threads: &BTreeSet<ThreadId>,
+    participant: ActorId,
+    thread: ThreadId,
+    channel: ChannelId,
+    circle: Option<Circle>,
+    several: bool,
+) -> Result<(), ChannelError> {
+    match circle {
+        None => return Err(ChannelError::ThreadNotOpen { thread, channel }),
+        Some(Circle::Closed) => return Err(ChannelError::ClosedCircle { thread, channel }),
+        Some(Circle::Open) => {}
+    }
+    if threads.contains(&thread) {
+        return Err(ChannelError::AlreadyInThread { participant, thread, channel });
+    }
+    if !several {
+        return Err(ChannelError::InOneThreadAlone { participant, channel });
+    }
+    Ok(())
+}
+
 impl ChannelLoop {
     /// Ends what `participant` takes part in of what runs in the channel, on behalf of `by`, for a
     /// procedure that lets them go (`procedure::participant::let_go_from_channel`, or
@@ -203,10 +233,9 @@ impl ChannelLoop {
     /// nothing of `by`: the procedure did.
     ///
     /// # Errors
-    /// `ChannelError::ThreadNotOpen`; `ClosedCircle` for a thread whose circle is closed;
-    /// `NotAParticipant` if no actor of theirs runs in the channel; `AlreadyInThread`;
-    /// `InOneThreadAlone` for an actor that takes part in one thread alone
-    /// (`ResolvedParticipant::takes_part_in_several_threads`).
+    /// `ChannelError::NotAParticipant` if no actor of theirs runs in the channel; then as
+    /// `require_entering`: `ThreadNotOpen`, `ClosedCircle` for a thread whose circle is closed,
+    /// `AlreadyInThread`, `InOneThreadAlone` for an actor that takes part in one thread alone.
     pub(crate) async fn take_into_thread(
         &self,
         participant: ActorId,
@@ -214,18 +243,13 @@ impl ChannelLoop {
         by: &SecurityContext,
     ) -> Result<Answer> {
         let channel = self.id;
-        let there = self.thread(thread).ok_or(ChannelError::ThreadNotOpen { thread, channel })?;
-        if there.circle() == Circle::Closed {
-            return Err(ChannelError::ClosedCircle { thread, channel }.into());
-        }
+        let circle = self.thread(thread).map(|there| there.circle());
         let running = self.actors.load().get(&participant).cloned();
         let running = running.ok_or(ChannelError::NotAParticipant { participant, channel })?;
-        if running.takes_part_in(thread) {
-            return Err(ChannelError::AlreadyInThread { participant, thread, channel }.into());
-        }
-        if !running.participant.takes_part_in_several_threads(&self.agent_kinds) {
-            return Err(ChannelError::InOneThreadAlone { participant, channel }.into());
-        }
+        let several = running.participant.takes_part_in_several_threads(&self.agent_kinds);
+        // One reading of where it takes part, as letting it go from a thread reads it.
+        let threads = running.threads.load();
+        require_entering(&threads, participant, thread, channel, circle, several)?;
         let name = running.actor.name().to_string();
         let joins =
             ChannelLoopChange::Thread(participant, name, thread, ThreadChange::Joins, by.clone());

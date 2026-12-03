@@ -11,7 +11,7 @@
 //! `close_thread`) - as a plugin's procedure may have it opened within a change of its own (issue
 //! 558's sub-agents).
 
-use super::in_session::{InSession, Reach, Reaching, SessionAt};
+use super::in_session::{ChannelAt, InSession, Reach, Reaching, SessionAt};
 use super::participant::{
     let_go_from_session, lock_letting_go, require_thread_entry, take_into_channel,
     take_into_session, take_into_thread, Entry, Exit, ThreadEntry,
@@ -152,15 +152,21 @@ pub async fn open(
     let listed = channel.channel();
     let (taking_part, newcomers): (Vec<ActorId>, Vec<ActorId>) =
         founders.partition(|founder| listed.lists(*founder));
-    for founder in &taking_part {
+    // Both run: a thread is opened in a running channel alone.
+    let in_session = SessionAt::Running(Arc::clone(session));
+    let in_channel = ChannelAt::Running(Arc::clone(&channel));
+    let mut joining = Vec::with_capacity(taking_part.len());
+    for founder in taking_part {
         let founding = ThreadEntry::Founding;
-        require_thread_entry(kernel, &channel, context, *founder, founding).await?;
+        let asking = require_thread_entry(kernel, &listed, context, founder, founding);
+        joining.push(asking.await?);
     }
     let founding = Entry::FoundingThread;
-    let into = Some(&channel);
+    let into = Some(&in_channel);
     let mut asked = Vec::with_capacity(newcomers.len());
     for founder in newcomers {
-        let taking_in = take_into_session(log, kernel, session, context, founder, founding, into);
+        let taking_in =
+            take_into_session(log, kernel, &in_session, context, founder, founding, into);
         asked.push(taking_in.await?);
     }
     // Opened before its founders are taken into it, as they take part in it; a channel that
@@ -173,12 +179,12 @@ pub async fn open(
             Ok(())
         });
     }
-    let line = (&channel, HistoryAccess::None, thread);
+    let line = (&in_channel, HistoryAccess::None, thread);
     for founder in asked {
-        take_into_channel(log, session, context, founder, founding, line).await?;
+        take_into_channel(log, kernel, &in_session, context, founder, founding, line).await?;
     }
-    for founder in taking_part {
-        take_into_thread(log, &channel, context, founder, thread).await?;
+    for founder in joining {
+        take_into_thread(log, kernel, &in_channel, context, founder, thread).await?;
     }
     channel.draw_in_author(context, thread).await.carried_out().await;
     Ok(())
@@ -281,7 +287,7 @@ impl InSession for Close {
 mod tests {
     use super::{Close, Open};
     use crate::channel::testing::settled;
-    use crate::channel::{require_opening, ChannelError, ChannelLoop, ThreadSpec};
+    use crate::channel::{require_opening, ChannelError, ThreadSpec};
     use crate::event::EventSubscription;
     use crate::procedure::follower::SessionFollower;
     use crate::procedure::participant::{LetGo, LetGoFromThread};
@@ -303,7 +309,6 @@ mod tests {
     use caelumora_domain::history::{Attended, HistoryEntry};
     use caelumora_domain::message::MessageId;
     use caelumora_domain::store::StoreError;
-    use caelumora_domain::user::UserId;
     use std::collections::BTreeSet;
     use std::sync::Arc;
     use std::time::Duration;
@@ -320,7 +325,7 @@ mod tests {
         let session = world.session_of(&[world.bob], &[], &[]).await;
         let (id, main) = (session.id(), session.channels()[0].id());
         let line = ThreadId::line(main);
-        let at_the_line = at_the_line(&session.channels()[0], world.alice).await;
+        let at_the_line = session.channels()[0].at_the_line(world.alice).await;
 
         let held = Held::key(&executor, Key::Thread(id, main, line), true).await;
         // Its circle closed, so that nobody is drawn in and it is closed as it was opened.
@@ -337,12 +342,6 @@ mod tests {
         let removing = LetGo::removed(&alice, id, bob, Some(main));
         waits_for(held, &executor, removing).await.expect("let go once its thread is let go");
         world.kernel.stop_session(&alice, id).await.unwrap();
-    }
-
-    /// At the line of `channel`, at a message `user` says there (issue 595).
-    async fn at_the_line(channel: &ChannelLoop, user: UserId) -> ThreadOrigin {
-        let message = channel.said_by(user, ThreadId::line(channel.id())).await;
-        ThreadOrigin { thread: ThreadId::line(channel.id()), message }
     }
 
     fn channel_error(error: &Error) -> Option<&ChannelError> {
@@ -365,7 +364,7 @@ mod tests {
         let spec = ThreadSpec {
             circle: Circle::Closed,
             founders: vec![helper, other],
-            ..ThreadSpec::new(at_the_line(&main, world.alice).await)
+            ..ThreadSpec::new(main.at_the_line(world.alice).await)
         };
         let thread = session.open_thread(&alice, main.id(), spec).await.expect("opened");
 
@@ -394,7 +393,7 @@ mod tests {
         let spec = ThreadSpec {
             circle: Circle::Closed,
             founders: vec![helper],
-            ..ThreadSpec::new(at_the_line(&main, world.alice).await)
+            ..ThreadSpec::new(main.at_the_line(world.alice).await)
         };
         let thread = session.open_thread(&alice, main.id(), spec).await.expect("opened");
 
@@ -448,7 +447,7 @@ mod tests {
                 circle: Circle::Closed,
                 founders: vec![ActorId::Agent(*agent)],
                 owns_founders: at < 3,
-                ..ThreadSpec::new(at_the_line(&main, world.alice).await)
+                ..ThreadSpec::new(main.at_the_line(world.alice).await)
             };
             threads.push(session.open_thread(&alice, main.id(), spec).await.expect("opened"));
         }
@@ -458,7 +457,7 @@ mod tests {
         let owning = ThreadSpec {
             founders: vec![elsewhere],
             owns_founders: true,
-            ..ThreadSpec::new(at_the_line(&main, world.alice).await)
+            ..ThreadSpec::new(main.at_the_line(world.alice).await)
         };
         let refused = session.open_thread(&alice, main.id(), owning).await.unwrap_err();
         assert!(
@@ -514,7 +513,7 @@ mod tests {
                 ThreadSpec {
                     circle: Circle::Closed,
                     founders: vec![helper],
-                    ..ThreadSpec::new(at_the_line(&main, world.alice).await)
+                    ..ThreadSpec::new(main.at_the_line(world.alice).await)
                 },
             )
             .await
@@ -561,7 +560,7 @@ mod tests {
                 ThreadSpec {
                     circle: Circle::Closed,
                     founders: vec![helper],
-                    ..ThreadSpec::new(at_the_line(&main, world.alice).await)
+                    ..ThreadSpec::new(main.at_the_line(world.alice).await)
                 },
             )
             .await
@@ -658,7 +657,7 @@ mod tests {
                 ThreadSpec {
                     circle: Circle::Closed,
                     founders: vec![helper],
-                    ..ThreadSpec::new(at_the_line(&main, world.alice).await)
+                    ..ThreadSpec::new(main.at_the_line(world.alice).await)
                 },
             )
             .await
@@ -709,7 +708,7 @@ mod tests {
                 ThreadSpec {
                     circle: Circle::Closed,
                     founders: vec![helper],
-                    ..ThreadSpec::new(at_the_line(&main, world.alice).await)
+                    ..ThreadSpec::new(main.at_the_line(world.alice).await)
                 },
             )
             .await
@@ -900,7 +899,7 @@ mod tests {
                 ThreadSpec {
                     circle: Circle::Closed,
                     founders: vec![helper],
-                    ..ThreadSpec::new(at_the_line(&main, world.alice).await)
+                    ..ThreadSpec::new(main.at_the_line(world.alice).await)
                 },
             )
             .await
@@ -951,7 +950,7 @@ mod tests {
                 ThreadSpec {
                     circle: Circle::Closed,
                     founders: vec![helper],
-                    ..ThreadSpec::new(at_the_line(&main, world.alice).await)
+                    ..ThreadSpec::new(main.at_the_line(world.alice).await)
                 },
             )
             .await
@@ -1037,7 +1036,7 @@ mod tests {
                 ThreadSpec {
                     circle: Circle::Closed,
                     founders: vec![helper, carol],
-                    ..ThreadSpec::new(at_the_line(&main, world.alice).await)
+                    ..ThreadSpec::new(main.at_the_line(world.alice).await)
                 },
             )
             .await
@@ -1075,7 +1074,7 @@ mod tests {
         // open threads at calls whose messages may still be on their way.
         let line = ThreadId::line(main.id());
         // She is drawn in as the author of the message it hangs at.
-        let at = at_the_line(&main, world.alice).await;
+        let at = main.at_the_line(world.alice).await;
         let aside =
             session.open_thread(&alice, main.id(), ThreadSpec::new(at)).await.expect("opened");
         let said_aside = main.said_by(world.alice, aside).await;
@@ -1112,7 +1111,7 @@ mod tests {
                 id,
                 ThreadSpec {
                     founders: vec![hers],
-                    ..ThreadSpec::new(at_the_line(&main, world.alice).await)
+                    ..ThreadSpec::new(main.at_the_line(world.alice).await)
                 },
             )
             .await
@@ -1152,7 +1151,7 @@ mod tests {
             ThreadSpec {
                 circle: Circle::Closed,
                 founders: vec![helper],
-                ..ThreadSpec::new(at_the_line(&main, world.alice).await)
+                ..ThreadSpec::new(main.at_the_line(world.alice).await)
             },
         );
         let delegated = closed.await.expect("alice opens a closed one");
@@ -1231,7 +1230,7 @@ mod tests {
         let alice = World::as_user(world.alice);
         let session = world.session_of(&[], &[], &[]).await;
         let main = Arc::clone(&session.channels()[0]);
-        let at_the_line = at_the_line(&main, world.alice).await;
+        let at_the_line = main.at_the_line(world.alice).await;
         let spec = ThreadSpec {
             circle: Circle::Closed,
             founders: vec![helper],
@@ -1301,7 +1300,7 @@ mod tests {
                 ThreadSpec {
                     circle: Circle::Closed,
                     founders: vec![helper, broken],
-                    ..ThreadSpec::new(at_the_line(&main, world.alice).await)
+                    ..ThreadSpec::new(main.at_the_line(world.alice).await)
                 },
             )
             .await

@@ -86,9 +86,10 @@ impl SessionAt {
         }
     }
 
-    /// Its channel `id` as `context` reaches it, as `SessionLoop::channel_for` reaches one: the
-    /// running one, or - the session not running - the controller of its document in this
-    /// instance, read in the kernel's name and reached as the running one is (`reaches`).
+    /// Its channel `id` as `context` reaches it `by` reading or joining it: the running one, or -
+    /// the session not running - the controller of its document in this instance, read in the
+    /// kernel's name. Who reads it is asked whether they may, as `SessionLoop::channel_for` asks
+    /// (`reaches`); who joins it is not - joining it decides (`participant::take_in`).
     ///
     /// # Errors
     /// `SessionError::ChannelNotFound` if the session lists no such channel, and equally if
@@ -99,12 +100,19 @@ impl SessionAt {
         kernel: &Kernel,
         context: &SecurityContext,
         id: ChannelId,
+        by: Reaching,
     ) -> Result<ChannelAt, SessionError> {
-        let controller = match self {
-            SessionAt::Running(running) => {
+        let controller = match (self, by) {
+            (SessionAt::Running(running), Reaching::Reading) => {
                 return Ok(ChannelAt::Running(running.channel_for(context, id).await?));
             }
-            SessionAt::Stopped(controller) => controller,
+            (SessionAt::Running(running), Reaching::Joining) => {
+                let not_found =
+                    SessionError::ChannelNotFound { session: running.id(), channel: id };
+                let (_, run) = running.listed_channel(id).ok_or(not_found)?;
+                return Ok(ChannelAt::Running(running.running(id, run)?));
+            }
+            (SessionAt::Stopped(controller), _) => controller,
         };
         let session = controller.load();
         let not_found = || SessionError::ChannelNotFound { session: session.id, channel: id };
@@ -112,7 +120,8 @@ impl SessionAt {
             return Err(not_found());
         }
         let channel = kernel.entity_stores().channels.get(&SecurityContext::system(), id).await?;
-        if !reaches(kernel.policies(), context, &session, &channel).await {
+        let reading = matches!(by, Reaching::Reading);
+        if reading && !reaches(kernel.policies(), context, &session, &channel).await {
             return Err(not_found());
         }
         Ok(ChannelAt::Stopped(kernel.controller_manager().channel_controller(channel).await))
@@ -175,13 +184,15 @@ pub struct Reach<'a> {
     pub by: Reaching,
 }
 
-/// How the caller of a procedure within a session reaches it (`InSession`).
+/// How the caller of a procedure within a session reaches it (`InSession`), and a channel of it
+/// (`SessionAt::channel_for`).
 #[derive(Debug, Clone, Copy)]
 pub enum Reaching {
     /// They may read it.
     Reading,
-    /// They may be taken into it: an entry of its access list lets them join it, or they may read
-    /// it - who may join reads nothing of it before they did.
+    /// They may be taken into it: of the session, an entry of its access list lets them join it,
+    /// or they may read it - who may join reads nothing of it before they did; of a channel, they
+    /// are not asked whether they may read it - joining it decides.
     Joining,
 }
 

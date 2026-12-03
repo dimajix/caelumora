@@ -54,7 +54,7 @@ use caelumora_kernel::command::SHELL_KIND;
 use caelumora_kernel::component::BUNDLE_REF_KIND;
 use caelumora_kernel::event::{EventSubscription, SubscriptionTopic};
 use caelumora_kernel::group::{GroupError, GroupSpec};
-use caelumora_kernel::procedure::participant::LetGo;
+use caelumora_kernel::procedure::participant::{LetGo, TakeIn, TakeIntoThread};
 use caelumora_kernel::procedure::{channel, ProcedureError};
 use caelumora_kernel::project::{ProjectError, ProjectSpec};
 use caelumora_kernel::scoped::ScopeNotEmpty;
@@ -852,7 +852,8 @@ async fn a_participant_follows_a_channel_through_their_own_actor_whether_it_runs
 /// Whoever may change the session takes a user into it and into a channel
 /// at once - asked before anything of the one taken in; who may not learns
 /// nothing of them. Who is in the session already is added to a channel by
-/// whoever may change the channel alone.
+/// whoever may change the channel alone. A session that does not run is
+/// asked the same, and not started (issue 659).
 #[tokio::test]
 async fn taking_someone_in_is_for_whoever_may_change_the_session_and_the_channel() {
     let world = World::new().await;
@@ -877,7 +878,7 @@ async fn taking_someone_in_is_for_whoever_may_change_the_session_and_the_channel
         .asked(session.add_participant(&alice, carol, Some((main.id(), HistoryAccess::All))))
         .await;
     added.expect("alice's to take her in");
-    assert_eq!(asked.lines(), lines(&[
+    let taking_in = lines(&[
         "alice: GetSession(alice's) yes",
         "alice: UpdateSession(alice's) yes",
         "alice: GetChannel(alice's) yes",
@@ -890,7 +891,12 @@ async fn taking_someone_in_is_for_whoever_may_change_the_session_and_the_channel
         "alice: GetChannel(alice's) yes",
         "alice: Cleared(alice) yes",
         "alice: UpdateChannel(alice's) yes",
-    ]), "changing the session and the channel, reading carol and whether she is cleared - then the stores ask again as they store");
+    ]);
+    assert_eq!(
+        asked.lines(),
+        taking_in,
+        "changing the session and the channel, reading carol and whether she is cleared - then the stores ask again as they store"
+    );
     assert!(
         world.kernel.open_session(&World::as_user(world.carol), session.id()).await.is_ok(),
         "carol reads the session now"
@@ -899,14 +905,24 @@ async fn taking_someone_in_is_for_whoever_may_change_the_session_and_the_channel
         world.participants(world.carol, session.id(), main.id()).await.contains(&carol),
         "and takes part in the channel"
     );
-    world.kernel.stop_session(&alice, session.id()).await.unwrap();
+
+    let id = session.id();
+    assert!(world.kernel.stop_session(&alice, id).await.unwrap());
+    let procedures = world.kernel.procedures();
+    procedures.run(LetGo::removed(&alice, id, carol, None)).await.expect("let go again");
+    let adding = TakeIn::added(&alice, id, carol, Some((main.id(), HistoryAccess::All)));
+    let (added, asked) = world.asked(procedures.run(adding)).await;
+    added.expect("alice's, running or not");
+    assert_eq!(asked.lines(), taking_in, "asked the same");
+    assert!(!world.kernel.stop_session(&alice, id).await.unwrap(), "not started to take her in");
 }
 
 /// Issue 602: whoever may change a channel takes a participant into a further thread of it and
 /// lets them go from one (`UpdateChannel`); a participant joins a thread by their own act where
 /// they may read the channel (`GetChannel` in their own context) and leaves one where they may
 /// leave the channel (`LeaveChannel`), never for another; and a founder who takes part in the
-/// channel already is the opener's own, asked before the thread is there.
+/// channel already is the opener's own, asked before the thread is there. A session that does not
+/// run is asked the same, and not started (issue 659).
 #[tokio::test]
 async fn a_participant_is_taken_into_a_thread_and_let_go_from_it_as_the_channel_lets_them() {
     use caelumora_domain::history::HistoryEntry;
@@ -955,7 +971,24 @@ async fn a_participant_is_taken_into_a_thread_and_let_go_from_it_as_the_channel_
     let opened = |e: &HistoryEntry| matches!(e, HistoryEntry::ThreadOpened { .. });
     let threads_opened = main.history_entries().await.iter().filter(|e| opened(e)).count();
     assert_eq!(threads_opened, 1, "asked before the thread is there");
-    world.kernel.stop_session(&alice, session.id()).await.unwrap();
+
+    let session_id = session.id();
+    assert!(world.kernel.stop_session(&alice, session_id).await.unwrap());
+    let procedures = world.kernel.procedures();
+    let taking =
+        |context: &SecurityContext| TakeIntoThread::added(context, session_id, id, thread, his);
+    let (refused, asked) = world.asked(procedures.run(taking(&bob))).await;
+    assert!(denied(
+        &refused.expect_err("bob may not change the channel, running or not").untyped()
+    ));
+    assert_eq!(asked.permissions(), permissions(&["bob: UpdateChannel(alice's) no"]));
+    let joining = TakeIntoThread::joining(&bob, session_id, id, thread, his);
+    let (joined, asked) = world.asked(procedures.run(joining)).await;
+    joined.expect("bob joins it by his own act, running or not");
+    assert_eq!(asked.permissions(), permissions(&[]), "{asked:#?}");
+    let taken = procedures.run(taking(&alice)).await.expect_err("there already").untyped();
+    assert!(matches!(taken.downcast_ref(), Some(ChannelError::AlreadyInThread { .. })), "{taken}");
+    assert!(!world.kernel.stop_session(&alice, session_id).await.unwrap(), "not started");
 }
 
 /// Issue 602: a thread whose circle is open draws in whoever writes in it and whom they mention,
@@ -3805,7 +3838,7 @@ async fn a_session_another_process_holds_is_told_of_only_to_who_sees_it() {
     let opened = world.kernel.open_session(&carol, id).await.map(drop);
     assert!(not_found(&opened), "nor to open: {opened:?}");
     let joined = world.kernel.join_session(&carol, id, ActorId::User(world.carol), None).await;
-    assert!(not_found(&joined.map(drop)), "nor to join");
+    assert!(not_found(&joined), "nor to join");
     let stopped = world.kernel.stop_session(&carol, id).await.map(drop);
     assert!(not_found(&stopped), "nor to stop");
     let creating =
@@ -5809,7 +5842,7 @@ async fn joining_asks_whose_participant_it_is_before_anything_in_its_name() {
     assert!(denied(&refused.expect_err("not his own")));
     assert_eq!(
         asked,
-        // The session opened for one who may read it, as joining does (issue 593).
+        // The session reached by one who may read it, as joining reaches it (issue 593).
         lines(&[
             "bob: JoinSession(alice's) no",
             "bob: GetSession(alice's) yes",
@@ -6225,6 +6258,36 @@ async fn joining_a_channel_by_command_asks_what_joining_one_asks() {
     let reply = bob.execute_command(None, "channel join main").await.expect("he is in it");
     assert_eq!(reply.output.as_deref(), Some("You take part in main already."));
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+}
+
+/// Issue 659: joining a channel of a session that does not run asks what joining one of a running
+/// session asks, and starts nothing: bob joins the channel an entry lets him join, though he reads
+/// nothing of it before; one he may not join he is refused.
+#[tokio::test]
+async fn joining_a_channel_of_a_session_that_does_not_run_asks_what_joining_one_asks() {
+    let (world, session, main) = with_a_channel_to_join().await;
+    let open = session.channel_named("open").expect("running").id();
+    let private = session.channel_named("private").expect("running").id();
+    let id = session.id();
+    drop((session, main));
+    let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
+    assert!(world.kernel.stop_session(&alice, id).await.unwrap());
+    let bob_id = ActorId::User(world.bob);
+
+    let refused = world.kernel.join_session(&bob, id, bob_id, Some(private)).await;
+    assert!(denied(&refused.expect_err("not his to join")));
+    let (joined, asked) =
+        world.asked(world.kernel.join_session(&bob, id, bob_id, Some(open))).await;
+    joined.expect("his to join, running or not");
+    assert_eq!(
+        asked.permissions(),
+        // Not by his own right: by the entry that lets him join (issue 593).
+        permissions(&["bob: JoinSession(alice's) no", "bob: JoinChannel(alice's) yes"]),
+        "{asked:#?}"
+    );
+    let channels = &world.kernel.entity_stores().channels;
+    assert!(channels.get(&alice, open).await.unwrap().lists(bob_id), "he is in it");
+    assert!(!world.kernel.stop_session(&alice, id).await.unwrap(), "not started to join it");
 }
 
 /// An invitation to a channel is used up as it is taken (issue 563), as the session's is: bob,

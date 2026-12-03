@@ -3121,7 +3121,7 @@ mod tests {
         assert!(not_found(kernel.restore_session(&ctx, id).await.map(drop)), "nor restored");
         assert!(!kernel.purge_session(&ctx, id).await.unwrap(), "nor purged");
         let joined = kernel.join_session(&ctx, id, ActorId::User(UserId::new()), None).await;
-        assert!(not_found(joined.map(drop)), "nor joined");
+        assert!(not_found(joined), "nor joined");
         assert!(!locks.tried.lock().unwrap().contains(&id), "never held");
     }
 

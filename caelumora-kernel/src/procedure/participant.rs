@@ -6,20 +6,22 @@
 //!
 //! Each locks the participant exclusively (`Key::Participant`) and the channels it changes shared.
 //! Taking in and letting go are procedures within the session (`InSession`), which reaches it for
-//! their caller and locks it, shared where it runs, exclusively where it does not; taking in starts
-//! it where it does not run, letting go changes its documents and its channels' histories without
-//! starting it (issue 659); following, which opens none, locks the running sessions shared with
-//! their participants. Each asks what the change asks - whoever acts across the session and its
-//! channels enforces it, as `Participation` and the access policy decide (SECURITY.md) -, stores it
-//! by the controllers of the session and the channels, which announce it, and has the loops start
-//! and end the actors (`ChannelLoop::add_actor`, `remove_actor`); it holds what it locked until
-//! `run` has carried the change out - an actor started and its join announced, an actor ended and
-//! its leave announced -, so that nobody takes the same participant in or lets them go meanwhile.
+//! their caller and locks it, shared where it runs, exclusively where it does not; both change its
+//! documents and its channels' histories where it does not run, without starting it (issue 659);
+//! following, which opens none, locks the running sessions shared with their participants. Each
+//! asks what the change asks - whoever acts across the session and its channels enforces it, as
+//! `Participation` and the access policy decide (SECURITY.md) -, stores it by the controllers of
+//! the session and the channels, which announce it, and has the loops start and end the actors
+//! (`ChannelLoop::add_actor`, `remove_actor`); it holds what it locked until `run` has carried the
+//! change out - an actor started and its join announced, an actor ended and its leave announced -,
+//! so that nobody takes the same participant in or lets them go meanwhile.
 
 use super::in_session::{ChannelAt, InSession, Reach, Reaching, SessionAt};
 use super::{Compensation, Conflict, Key, Locks, Procedure};
 use crate::actor::ChannelAnswering;
-use crate::channel::{require_leaving, ChannelError, ChannelLoop, ResolvedParticipant};
+use crate::channel::{
+    history_start, require_entering, require_leaving, ChannelError, ResolvedParticipant,
+};
 use crate::controller::{ChannelController, ChannelStateController};
 use crate::kernel::Kernel;
 use crate::session::{ChannelRun, SessionError, SessionLoop};
@@ -28,20 +30,22 @@ use async_trait::async_trait;
 use caelumora_api::actor::Answering;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::AgentId;
+use caelumora_domain::chain::Position;
 use caelumora_domain::channel::{Channel, ChannelId, HistoryAccess, Participant, ThreadId};
 use caelumora_domain::session::{Session, SessionId};
-use caelumora_domain::store::{StoreError, Stored};
+use caelumora_domain::store::{StoreError, StoreResult, Stored};
 use caelumora_security::{ActionType, Enforcement, SecurityContext, JOIN};
 use futures::future;
 use std::collections::{BTreeSet, HashSet};
+use std::future::Future;
 use std::slice;
 use std::sync::Arc;
 use tracing::{info, warn};
 
 /// Takes a participant into a session, and into a channel of it at once if one is named - added
-/// by whoever may change them, or joining by their own act -, starting the session where it does
-/// not run (`SessionAt::started`): reached (`InSession`) by reading it for who adds, and for who
-/// joins by joining it or reading it (`Reaching::Joining`).
+/// by whoever may change them, or joining by their own act -, the session running or not: one that
+/// does not run is not started (issue 659). Reached (`InSession`) by reading it for who adds, and
+/// for who joins by joining it or reading it (`Reaching::Joining`).
 pub struct TakeIn {
     context: SecurityContext,
     session: SessionId,
@@ -84,14 +88,10 @@ impl TakeIn {
 #[async_trait]
 impl InSession for TakeIn {
     type Plan = ();
-    type Output = Arc<SessionLoop>;
+    type Output = ();
 
     fn reach(&self) -> Reach<'_> {
-        let by = match self.coming_in {
-            ComingIn::Added(_) => Reaching::Reading,
-            ComingIn::Joining(_) => Reaching::Joining,
-        };
-        Reach { context: &self.context, session: self.session, by }
+        Reach { context: &self.context, session: self.session, by: self.coming_in.reaching() }
     }
 
     async fn enumerate(
@@ -115,34 +115,33 @@ impl InSession for TakeIn {
     /// one taken in is in it already and a channel is named - and then the channel
     /// (`UpdateChannel`, issues 46, 198, 221), before anything of the one taken in is looked at;
     /// who joins is asked by `take_in`, as their own act, the channel reached as joining reaches
-    /// it: running, not asked whether they may read it - joining it decides.
+    /// it: not asked whether they may read it - joining it decides. The session running or not:
+    /// one that does not run is not started (issue 659).
     ///
     /// # Errors
     /// `StoreError::PermissionDenied` if whoever adds may not change the session or the channel;
-    /// as `SessionLoop::channel_for`; `SessionError::ChannelNotFound` or `ChannelUnavailable` for a
-    /// channel to join that the session does not list or that does not run (issue 463); as
-    /// `take_in`.
+    /// as `SessionAt::channel_for`; as `take_in`.
     async fn carry_out(
         self,
         (): (),
         kernel: &Kernel,
         session: SessionAt,
         log: &mut Compensation,
-    ) -> Result<Arc<SessionLoop>, SessionError> {
-        let session = session.started(kernel).await?;
+    ) -> Result<(), SessionError> {
         let Self { context, participant, coming_in, .. } = self;
         let access = kernel.access_policy();
+        let reaching = coming_in.reaching();
         let (entry, into) = match coming_in {
             ComingIn::Added(into) => {
-                let document = session.session();
+                let document = Arc::clone(&session.controller().load());
                 if into.is_none() || !document.takes_part(participant) {
                     let changing = ActionType::update(Session::KIND, &document.security_attributes);
                     access.require(&context, changing, StoreError::PermissionDenied).await?;
                 }
                 let channel = match into {
                     Some((id, history)) => {
-                        let channel = session.channel_for(&context, id).await?;
-                        let attributes = channel.security_attributes();
+                        let channel = session.channel_for(kernel, &context, id, reaching).await?;
+                        let attributes = channel.controller().load().security_attributes.clone();
                         let changing = ActionType::update(Channel::KIND, &attributes);
                         access.require(&context, changing, StoreError::PermissionDenied).await?;
                         Some((channel, history))
@@ -153,29 +152,31 @@ impl InSession for TakeIn {
             }
             ComingIn::Joining(into) => {
                 let channel = match into {
-                    Some(id) => Some((channel_to_join(&session, id)?, HistoryAccess::All)),
+                    Some(id) => {
+                        let channel = session.channel_for(kernel, &context, id, reaching).await?;
+                        Some((channel, HistoryAccess::All))
+                    }
                     None => None,
                 };
                 (Entry::Joining, channel)
             }
         };
-        let line = into.as_ref().map(|(c, history)| (c, *history, ThreadId::line(c.id())));
-        take_in(log, kernel, &session, &context, participant, entry, line).await?;
-        Ok(session)
+        let line = into.as_ref().map(|(channel, history)| {
+            (channel, *history, ThreadId::line(channel.controller().id()))
+        });
+        take_in(log, kernel, &session, &context, participant, entry, line).await
     }
 }
 
-/// The channel `id` of `session` if it runs, for whoever joins it: not asked whether they may read
-/// it - joining it decides (`require_entry`).
-///
-/// # Errors
-/// `SessionError::ChannelNotFound` if the session lists no such channel,
-/// `SessionError::ChannelUnavailable` if it does not run (issue 463).
-fn channel_to_join(session: &SessionLoop, id: ChannelId) -> Result<Arc<ChannelLoop>, SessionError> {
-    let (_, run) = session
-        .listed_channel(id)
-        .ok_or(SessionError::ChannelNotFound { session: session.id(), channel: id })?;
-    Ok(session.running(id, run)?)
+impl ComingIn {
+    /// How whoever takes them in reaches the session and the channel: who adds by reading them,
+    /// who joins as joining reaches them.
+    fn reaching(&self) -> Reaching {
+        match self {
+            ComingIn::Added(_) => Reaching::Reading,
+            ComingIn::Joining(_) => Reaching::Joining,
+        }
+    }
 }
 
 /// Lets a participant go from a session with every channel of it, or from one channel - removed by
@@ -270,7 +271,8 @@ impl InSession for LetGo {
         let Self { context, participant, from, exit, .. } = self;
         match from {
             Some(channel) => {
-                let channel = session.channel_for(kernel, &context, channel).await?;
+                let channel =
+                    session.channel_for(kernel, &context, channel, Reaching::Reading).await?;
                 let_go_from_channel(kernel, &channel, &context, participant, exit).await
             }
             None => let_go_from_session(kernel, &session, &context, participant, exit).await,
@@ -279,8 +281,8 @@ impl InSession for LetGo {
 }
 
 /// Takes a participant of a channel into a further thread of it (issue 602) - added by whoever may
-/// change the channel, or joining by their own act -, starting the session where it does not run,
-/// as opening it does.
+/// change the channel, or joining by their own act -, the session running or not: one that does
+/// not run is not started (issue 659).
 pub struct TakeIntoThread {
     context: SecurityContext,
     session: SessionId,
@@ -336,8 +338,10 @@ impl InSession for TakeIntoThread {
         lock_thread_change(locks, self.session, self.channel, self.thread, self.participant)
     }
 
+    /// The session running or not: one that does not run is not started (issue 659).
+    ///
     /// # Errors
-    /// As `SessionLoop::channel_for` and `take_into_thread`.
+    /// As `SessionAt::channel_for`, `require_thread_entry` and `take_into_thread`.
     async fn carry_out(
         self,
         (): (),
@@ -345,11 +349,12 @@ impl InSession for TakeIntoThread {
         session: SessionAt,
         log: &mut Compensation,
     ) -> Result<(), SessionError> {
-        let session = session.started(kernel).await?;
         let Self { context, channel, thread, participant, entry, .. } = self;
-        let channel = session.channel_for(&context, channel).await?;
-        require_thread_entry(kernel, &channel, &context, participant, entry).await?;
-        take_into_thread(log, &channel, &context, participant, thread).await
+        let channel = session.channel_for(kernel, &context, channel, Reaching::Reading).await?;
+        let document = Arc::clone(&channel.controller().load());
+        let resolved =
+            require_thread_entry(kernel, &document, &context, participant, entry).await?;
+        take_into_thread(log, kernel, &channel, &context, resolved, thread).await
     }
 }
 
@@ -421,7 +426,7 @@ impl InSession for LetGoFromThread {
         _: &mut Compensation,
     ) -> Result<(), SessionError> {
         let Self { context, channel, thread, participant, exit, .. } = self;
-        let channel = session.channel_for(kernel, &context, channel).await?;
+        let channel = session.channel_for(kernel, &context, channel, Reaching::Reading).await?;
         let_go_from_thread(kernel, &channel, &context, participant, thread, exit).await
     }
 }
@@ -488,17 +493,17 @@ impl Entry {
 pub(crate) async fn take_in(
     log: &mut Compensation,
     kernel: &Kernel,
-    session: &Arc<SessionLoop>,
+    session: &SessionAt,
     context: &SecurityContext,
     participant: ActorId,
     entry: Entry,
-    into: Option<(&Arc<ChannelLoop>, HistoryAccess, ThreadId)>,
+    into: Option<(&ChannelAt, HistoryAccess, ThreadId)>,
 ) -> Result<(), SessionError> {
     let channel = into.map(|(channel, ..)| channel);
     let resolved =
         take_into_session(log, kernel, session, context, participant, entry, channel).await?;
     let Some(line) = into else { return Ok(()) };
-    take_into_channel(log, session, context, resolved, entry, line).await
+    take_into_channel(log, kernel, session, context, resolved, entry, line).await
 }
 
 /// The first part of taking `participant` in (`take_in`): everything is asked of them once, in
@@ -518,14 +523,17 @@ pub(crate) async fn take_in(
 pub(crate) async fn take_into_session(
     log: &mut Compensation,
     kernel: &Kernel,
-    session: &Arc<SessionLoop>,
+    session: &SessionAt,
     context: &SecurityContext,
     participant: ActorId,
     entry: Entry,
-    channel: Option<&Arc<ChannelLoop>>,
+    channel: Option<&ChannelAt>,
 ) -> Result<ResolvedParticipant, SessionError> {
-    let resolved = newcomer(kernel, session, context, participant, channel, entry).await?;
-    match channel {
+    let document = Arc::clone(&session.controller().load());
+    let classified = channel.map(|channel| Arc::clone(&channel.controller().load()));
+    let classified = classified.as_deref();
+    let resolved = newcomer(kernel, session, context, participant, classified, entry).await?;
+    match classified {
         Some(channel) => require_entry(kernel, channel, context, &resolved, entry).await?,
         // Without a channel there is no thread, and nobody is taken in as its founder.
         None if entry == Entry::FoundingThread => {
@@ -533,21 +541,20 @@ pub(crate) async fn take_into_session(
         }
         None => {}
     }
-    let classified = channel.map(|channel| channel.channel());
     let admitting = slice::from_ref(&resolved);
-    kernel.participation().require_admitted(context, classified.as_deref(), admitting).await?;
-    if !session.session().takes_part(participant) {
+    kernel.participation().require_admitted(context, classified, admitting).await?;
+    if !document.takes_part(participant) {
         let listed = Participant::of(participant).ok_or(SessionError::CannotTakeIn(participant))?;
-        let before = session.controller().add_participant(&entry.storing(context), listed).await?;
+        let controller = Arc::clone(session.controller());
+        let before = controller.add_participant(&entry.storing(context), listed).await?;
         info!(
-            session = %session.id(),
+            session = %document.id,
             participant = %participant,
             by = %context.caller_id,
             "Taken into the session"
         );
-        let session = Arc::clone(session);
         log.record("taking someone into a session", async move {
-            Ok(session.controller().roll_back_participant_addition(participant, &before).await?)
+            Ok(controller.roll_back_participant_addition(participant, &before).await?)
         });
     }
     Ok(resolved)
@@ -559,8 +566,9 @@ pub(crate) async fn take_into_session(
 /// joining, whether its access list lets them join (`JOIN`), unless they are in it. Asked before
 /// the channel (`require_entry`) and anything in their name: whose participant it is first (issue
 /// 562). Whoever takes them in reads them first, a user to find out that they exist (issue 120) -
-/// but a founder of a channel just created, whom the session lists -, and the session follows one
-/// not in it from then on (`SessionLoop::follow`). Stores nothing.
+/// but a founder of a channel just created, whom the session lists -, and a running session
+/// follows one not in it from then on (`SessionLoop::follow`); one that does not run follows its
+/// participants as it starts. Stores nothing.
 ///
 /// # Errors
 /// `SessionError::AlreadyParticipant`, `CannotTakeIn` - also for a user or agent that no longer
@@ -568,16 +576,16 @@ pub(crate) async fn take_into_session(
 /// `StoreError::PermissionDenied` if they may not join; whatever reading them reports.
 async fn newcomer(
     kernel: &Kernel,
-    session: &SessionLoop,
+    session: &SessionAt,
     context: &SecurityContext,
     actor: ActorId,
-    channel: Option<&Arc<ChannelLoop>>,
+    channel: Option<&Channel>,
     entry: Entry,
 ) -> Result<ResolvedParticipant> {
-    let document = session.session();
+    let document = Arc::clone(&session.controller().load());
     let listed = document.participants.iter().find(|p| p.actor_id() == actor).cloned();
     if listed.is_some() && channel.is_none() {
-        let id = session.id();
+        let id = document.id;
         return Err(SessionError::AlreadyParticipant { session: id, participant: actor }.into());
     }
     let in_session = listed.is_some();
@@ -587,7 +595,7 @@ async fn newcomer(
         (Entry::Founding, Some(listed)) => listed,
         (Entry::Founding, None) => {
             let channel = channel.ok_or_else(|| anyhow::anyhow!("{actor} founds no channel"))?;
-            let outside = ChannelError::NotInSession { participant: actor, channel: channel.id() };
+            let outside = ChannelError::NotInSession { participant: actor, channel: channel.id };
             return Err(outside.into());
         }
         _ => {
@@ -600,17 +608,18 @@ async fn newcomer(
             participant
         }
     };
-    if !in_session {
-        // Followed before it is resolved, so that nothing of it is missed until it is listed - its
-        // deletion above all, which its actor follows once it is taken in (`Follow`). One refused,
-        // or taken out of the session again by the compensation of taking it in, is followed for
-        // nothing, which is harmless: its channels look only at whom they list.
-        session.follow(&participant);
+    // Followed before it is resolved, so that nothing of it is missed until it is listed - its
+    // deletion above all, which its actor follows once it is taken in (`Follow`). One refused, or
+    // taken out of the session again by the compensation of taking it in, is followed for nothing,
+    // which is harmless: its channels look only at whom they list. A session that does not run
+    // follows nobody: its channels follow their agents as it starts (issue 659).
+    if let (false, SessionAt::Running(running)) = (in_session, session) {
+        running.follow(&participant);
     }
-    let channel_id = channel.map(|channel| channel.id());
+    let channel_id = channel.map(|channel| channel.id);
     let controllers = kernel.controller_manager();
     let resolving =
-        ResolvedParticipant::resolve(controllers, &participant, session.id(), channel_id);
+        ResolvedParticipant::resolve(controllers, &participant, document.id, channel_id);
     let resolved = resolving.await?.ok_or(SessionError::CannotTakeIn(actor))?;
     if !in_session && entry == Entry::Joining {
         let joining = ActionType::custom(Session::KIND, &JOIN, &document.security_attributes);
@@ -633,21 +642,21 @@ async fn newcomer(
 /// `StoreError::PermissionDenied` if they may not.
 async fn require_entry(
     kernel: &Kernel,
-    channel: &ChannelLoop,
+    channel: &Channel,
     context: &SecurityContext,
     resolved: &ResolvedParticipant,
     entry: Entry,
 ) -> Result<()> {
-    let attributes = channel.security_attributes();
+    let attributes = &channel.security_attributes;
     let participation = kernel.participation();
     let refusal = StoreError::PermissionDenied;
     match entry {
         Entry::Joining => {
-            let joining = ActionType::custom(Channel::KIND, &JOIN, &attributes);
+            let joining = ActionType::custom(Channel::KIND, &JOIN, attributes);
             participation.require_own_act(resolved, context, joining, refusal).await?;
         }
         Entry::FoundingThread => {
-            let founding = ActionType::OpenThread(&attributes);
+            let founding = ActionType::OpenThread(attributes);
             participation.require_own(resolved, context, founding, refusal)?;
         }
         Entry::Added | Entry::Founding => {}
@@ -656,77 +665,148 @@ async fn require_entry(
 }
 
 /// The second part of taking someone in (`take_in`), once they were asked and are in `session`, as
-/// `resolved`: listed in the channel of `line`, seeing as much of its history as granted - refused
-/// for one whose actor runs in it, or one the session does not list; one listed whose actor does
-/// not run, left out as the channel started, is taken in again (issue 568) -, stored in the name
-/// the way `entry` says and announced by the channel's controller; then their actor is started to
-/// take part in its thread (`ChannelLoop::add_actor`), and waited for - a founder's too, so that
-/// the channel holds it once taken in, as `run` takes it in (issue 659). Taken back by `log` if a
-/// later step fails: the channel is again as it was, their invitation given back, and then the
-/// actor leaves, waited for - stored first, as letting someone go stores first (`let_go_out_of`),
-/// so that whoever follows the participants by the leave the channel tells, the approver among
-/// them, reads them gone (issue 603). An actor that cannot be started takes the channel back at
-/// once.
+/// `resolved`: listed in the channel of `line`, seeing as much of its history as granted
+/// (`history_start`) - refused for one who takes part in it, or one the session does not list -,
+/// stored in the name the way `entry` says and announced by the channel's controller. In a running
+/// channel, one listed whose actor does not run, left out as the channel started, is taken in again
+/// (issue 568); their actor is started to take part in its thread (`ChannelLoop::add_actor`), and
+/// waited for - a founder's too, so that the channel holds it once taken in, as `run` takes it in
+/// (issue 659). In a channel that does not run, nobody is built: their join is recorded at once in
+/// its history, as `run` records it (`record_join`, issue 659), and their actor starts with the
+/// channel - left out then if it cannot run. Taken back by `log` if a later step fails: the channel
+/// is again as it was, their invitation given back, and then the actor leaves, waited for, or their
+/// leave is recorded - stored first, as letting someone go stores first (`let_go_out_of`), so that
+/// whoever follows the participants by the leave the channel tells, the approver among them, reads
+/// them gone (issue 603). An actor that cannot be started, or a join that cannot be recorded, takes
+/// the channel back at once.
 ///
 /// # Errors
-/// As `ChannelLoop::history_start` and `add_actor`; `ChannelError::AlreadyParticipant` or
-/// `NotInSession`; what storing the channel reports - a `StoreError` if whoever stores it may not
-/// change it; `ChannelError::Stopped` if the channel stopped before it started the actor.
+/// As `history_start`, `ChannelLoop::add_actor` and `record_join`;
+/// `ChannelError::AlreadyParticipant` or `NotInSession`; what storing the channel reports - a
+/// `StoreError` if whoever stores it may not change it; `ChannelError::Stopped` if the channel
+/// stopped before it started the actor.
 pub(crate) async fn take_into_channel(
     log: &mut Compensation,
-    session: &SessionLoop,
+    kernel: &Kernel,
+    session: &SessionAt,
     context: &SecurityContext,
     resolved: ResolvedParticipant,
     entry: Entry,
-    (channel, history, thread): (&Arc<ChannelLoop>, HistoryAccess, ThreadId),
+    (channel, history, thread): (&ChannelAt, HistoryAccess, ThreadId),
 ) -> Result<(), SessionError> {
     let participant = resolved.actor_id();
-    let from = if entry.founds() { None } else { channel.history_start(history).await? };
+    let document = Arc::clone(&channel.controller().load());
+    let id = document.id;
+    let from = match entry.founds() {
+        true => None,
+        false => history_start(kernel.history_store().as_ref(), id, history).await?,
+    };
     let refusal = |error: ChannelError| SessionError::from(Error::from(error));
-    if channel.runs(participant) {
-        return Err(refusal(ChannelError::AlreadyParticipant {
-            participant,
-            channel: channel.id(),
-        }));
+    let taking_part = match channel {
+        ChannelAt::Running(running) => running.runs(participant),
+        // Nobody runs in a channel that does not run: one it lists takes part in it.
+        ChannelAt::Stopped(_) => document.lists(participant),
+    };
+    if taking_part {
+        return Err(refusal(ChannelError::AlreadyParticipant { participant, channel: id }));
     }
-    let listed =
-        session.session().participants.iter().find(|p| p.actor_id() == participant).cloned();
+    let in_session = session.controller().load();
+    let listed = in_session.participants.iter().find(|p| p.actor_id() == participant).cloned();
     let Some(listed) = listed else {
-        return Err(refusal(ChannelError::NotInSession { participant, channel: channel.id() }));
+        return Err(refusal(ChannelError::NotInSession { participant, channel: id }));
     };
-    let before = channel.controller().add_participant(&entry.storing(context), listed).await?;
+    let controller = Arc::clone(channel.controller());
+    let before = controller.add_participant(&entry.storing(context), listed).await?;
     let taken_back = {
-        let channel = Arc::clone(channel);
-        async move { channel.controller().roll_back_participant_addition(participant, &before).await }
+        let controller = Arc::clone(&controller);
+        async move { controller.roll_back_participant_addition(participant, &before).await }
     };
-    let threads = BTreeSet::from([thread]);
-    let started = match channel.add_actor(resolved, threads, from, Some(context)).await {
-        Ok(started) => started,
-        Err(e) => {
-            if let Err(undone) = taken_back.await {
-                warn!(
-                    "Taking {} into channel {} cannot be undone: {}",
-                    participant,
-                    channel.id(),
-                    undone
-                );
+    match channel {
+        ChannelAt::Running(running) => {
+            let threads = BTreeSet::from([thread]);
+            let started = match running.add_actor(resolved, threads, from, Some(context)).await {
+                Ok(started) => started,
+                Err(e) => return Err(roll_back_at_once(taken_back, participant, id, e).await),
+            };
+            let running = Arc::clone(running);
+            log.record("taking someone into a channel", async move {
+                let undone = taken_back.await;
+                running.remove_actor(participant, &SecurityContext::system()).await;
+                Ok(undone?)
+            });
+            if !started.carried_out().await {
+                return Err(refusal(ChannelError::Stopped { participant, channel: id }));
             }
-            return Err(e.into());
         }
-    };
-    {
-        let channel = Arc::clone(channel);
-        log.record("taking someone into a channel", async move {
-            let undone = taken_back.await;
-            channel.remove_actor(participant, &SecurityContext::system()).await;
-            Ok(undone?)
-        });
+        ChannelAt::Stopped(_) => {
+            let recorded = record_join(kernel, &controller, context, participant, thread, from);
+            let (state, name) = match recorded.await {
+                Ok(recorded) => recorded,
+                Err(e) => return Err(roll_back_at_once(taken_back, participant, id, e).await),
+            };
+            let system = announcing_in(kernel, &document, &SecurityContext::system()).await;
+            log.record("taking someone into a channel", async move {
+                let undone = taken_back.await;
+                let end = state.read(|state| state.history.end()).await;
+                let threads = BTreeSet::from([thread]);
+                let left = state.leave(participant, name, &threads, end, &system).await.stored;
+                // Both failing, the leave's error is answered; the document's is logged.
+                if let (Err(undone), Err(_)) = (&undone, &left) {
+                    warn!(
+                        "Taking {} into channel {} cannot be undone: {}",
+                        participant, id, undone
+                    );
+                }
+                left?;
+                Ok(undone?)
+            });
+        }
     }
-    if !started.carried_out().await {
-        return Err(refusal(ChannelError::Stopped { participant, channel: channel.id() }));
-    }
-    info!("{} joined channel {}", participant, channel.id());
+    info!("{} joined channel {}", participant, id);
     Ok(())
+}
+
+/// Takes the addition of `participant` to channel `channel` back at once, as `taken_back` does,
+/// where starting them there failed with `error`, which it answers: what cannot be taken back is
+/// logged.
+async fn roll_back_at_once(
+    taken_back: impl Future<Output = StoreResult<()>>,
+    participant: ActorId,
+    channel: ChannelId,
+    error: impl Into<SessionError>,
+) -> SessionError {
+    if let Err(undone) = taken_back.await {
+        warn!("Taking {} into channel {} cannot be undone: {}", participant, channel, undone);
+    }
+    error.into()
+}
+
+/// Records in the history of the channel `controller` holds the document of, which does not run,
+/// that `participant` joined it in `thread` on behalf of `context` (issue 659) - given its history
+/// from `from` on (`HistoryShared`) -, as a running channel records it as it starts their actor:
+/// first, in the kernel's name, the leave of one let go before whose leave the history did not
+/// record (`record_leave`), as the channel would record it as it is built (`reconcile`), so that
+/// their join opens their attendance anew. Answers its state, taken over as stored, and the name
+/// `participant` was recorded with.
+///
+/// # Errors
+/// What reading or storing its state reports.
+async fn record_join(
+    kernel: &Kernel,
+    controller: &Arc<ChannelController>,
+    context: &SecurityContext,
+    participant: ActorId,
+    thread: ThreadId,
+    from: Option<Position>,
+) -> Result<(Arc<ChannelStateController>, String), SessionError> {
+    record_leave(kernel, controller, &SecurityContext::system(), participant).await?;
+    let state = stopped_state(kernel, controller).await?;
+    let channel = controller.load();
+    let name = kernel.controller_manager().named(participant).await;
+    let announcing = announcing_in(kernel, &channel, context).await;
+    let threads = BTreeSet::from([thread]);
+    state.join(participant, name.clone(), &threads, from, &announcing).await.stored?;
+    Ok((state, name))
 }
 
 /// Lets `participant` go from `session` and every channel of it on behalf of `context`, by the way
@@ -996,81 +1076,132 @@ pub(crate) enum ThreadEntry {
 }
 
 /// Takes `participant`, who takes part in `channel`, into its thread `thread` as well on behalf of
-/// `context` (issue 602), once taking them in was asked (`require_thread_entry`), for a procedure
-/// that holds them and the thread (`lock_thread_change`) - `TakeIntoThread`, or `thread::open` for
-/// a founder who takes part in the channel already: their actor taken into the thread
-/// (`ChannelLoop::take_into_thread`) and waited for until its join is announced; taken back by
-/// `log` if a later step fails - let go from the thread again, in the kernel's name. The channel's
-/// document is not changed: it lists who takes part in the channel, not where.
+/// `context` (issue 602), once taking them in was asked (`require_thread_entry`), as `resolved`,
+/// for a procedure that holds them and the thread (`lock_thread_change`) - `TakeIntoThread`, or
+/// `thread::open` for a founder who takes part in the channel already. In a running channel their
+/// actor is taken into the thread (`ChannelLoop::take_into_thread`) and waited for until its join
+/// is announced; in one that does not run, what the running one would refuse is refused by where
+/// they attend (`require_entering`), and their join is recorded at once in its history (issue
+/// 659). Taken back by `log` if a later step fails - let go from the thread again, or their leave
+/// recorded, in the kernel's name. The channel's document is not changed: it lists who takes part
+/// in the channel, not where.
 ///
 /// # Errors
-/// As `ChannelLoop::take_into_thread`; `ChannelError::Stopped` if the channel stopped, or their
-/// actor ended, before it announced the join.
+/// As `ChannelLoop::take_into_thread` and `require_entering`; `ChannelError::Stopped` if the
+/// channel stopped, or their actor ended, before it announced the join; what reading or storing
+/// the history of a channel that does not run reports.
 pub(crate) async fn take_into_thread(
     log: &mut Compensation,
-    channel: &Arc<ChannelLoop>,
+    kernel: &Kernel,
+    channel: &ChannelAt,
     context: &SecurityContext,
-    participant: ActorId,
+    resolved: ResolvedParticipant,
     thread: ThreadId,
 ) -> Result<(), SessionError> {
-    let joined = channel.take_into_thread(participant, thread, context).await?;
-    {
-        let channel = Arc::clone(channel);
-        log.record("taking someone into a thread", async move {
-            let system = SecurityContext::system();
-            channel.let_go_from_thread(participant, thread, &system)?.carried_out().await;
-            Ok(())
-        });
-    }
-    if !joined.carried_out().await {
-        let stopped = ChannelError::Stopped { participant, channel: channel.id() };
-        return Err(Error::from(stopped).into());
-    }
-    info!("{} joined thread {} of channel {}", participant, thread, channel.id());
+    let participant = resolved.actor_id();
+    let controller = match channel {
+        ChannelAt::Running(running) => {
+            let joined = running.take_into_thread(participant, thread, context).await?;
+            {
+                let running = Arc::clone(running);
+                log.record("taking someone into a thread", async move {
+                    let system = SecurityContext::system();
+                    running.let_go_from_thread(participant, thread, &system)?.carried_out().await;
+                    Ok(())
+                });
+            }
+            if !joined.carried_out().await {
+                let stopped = ChannelError::Stopped { participant, channel: running.id() };
+                return Err(Error::from(stopped).into());
+            }
+            info!("{} joined thread {} of channel {}", participant, thread, running.id());
+            return Ok(());
+        }
+        ChannelAt::Stopped(controller) => controller,
+    };
+    let (state, name) = record_thread_join(kernel, controller, context, &resolved, thread).await?;
+    let channel = controller.load();
+    let system = announcing_in(kernel, &channel, &SecurityContext::system()).await;
+    log.record("taking someone into a thread", async move {
+        Ok(state.leave_thread(participant, name, thread, &system).await.stored?)
+    });
+    info!("{} joined thread {} of channel {}", participant, thread, channel.id);
     Ok(())
 }
 
-/// Nothing if `participant`, whom `channel` lists, may be taken into a thread of it on behalf of
-/// `context` by the way `entry` says (`take_into_thread`), asked before anything is stored: added,
-/// whether `context` may change the channel (`UpdateChannel`), before anything of the participant
-/// is looked at; by their own act, whether they may
-/// read the channel (`GetChannel`) in the participant's own context, an agent's by its owner, as
-/// joining is asked (`require_entry`); founding a thread, whether they are whom `context` acts for
-/// or an agent of their own, opening the thread being permitted (`OpenThread`).
+/// Records in the history of the channel `controller` holds the document of, which does not run,
+/// that `resolved`, whom it lists, joined its thread `thread` as well on behalf of `context` (issue
+/// 659), as `ChannelLoop::take_into_thread` has a running one record it - refused as it refuses
+/// them, by where they attend (`require_entering`); one who attends nowhere, as one whose actor
+/// does not run there. Answers its state, taken over as stored, and the name the participant was
+/// recorded with.
+///
+/// # Errors
+/// `ChannelError::NotAParticipant` for one who attends nowhere; as `require_entering`; what reading
+/// or storing its state reports.
+async fn record_thread_join(
+    kernel: &Kernel,
+    controller: &Arc<ChannelController>,
+    context: &SecurityContext,
+    resolved: &ResolvedParticipant,
+    thread: ThreadId,
+) -> Result<(Arc<ChannelStateController>, String), SessionError> {
+    let participant = resolved.actor_id();
+    let state = stopped_state(kernel, controller).await?;
+    let channel = controller.load();
+    let attending = kernel.history_store().attending(channel.id).await?;
+    let not_taking_part = ChannelError::NotAParticipant { participant, channel: channel.id };
+    let threads = attending.get(&participant).ok_or(Error::from(not_taking_part))?;
+    let circle = state.read(|state| state.circle(thread)).await;
+    let several = resolved.takes_part_in_several_threads(kernel.agent_kinds());
+    require_entering(threads, participant, thread, channel.id, circle, several)
+        .map_err(Error::from)?;
+    let name = kernel.controller_manager().named(participant).await;
+    let announcing = announcing_in(kernel, &channel, context).await;
+    state.join_thread(participant, name.clone(), thread, &announcing).await.stored?;
+    Ok((state, name))
+}
+
+/// `participant`, whom `channel` lists, resolved, if they may be taken into a thread of it on
+/// behalf of `context` by the way `entry` says (`take_into_thread`), asked before anything is
+/// stored: added, whether `context` may change the channel (`UpdateChannel`), before anything of
+/// the participant is looked at; by their own act, whether they may read the channel (`GetChannel`)
+/// in the participant's own context, an agent's by its owner, as joining is asked
+/// (`require_entry`); founding a thread, whether they are whom `context` acts for or an agent of
+/// their own, opening the thread being permitted (`OpenThread`).
 ///
 /// # Errors
 /// `ChannelError::NotAParticipant` for one the channel does not list, or that cannot be resolved -
 /// a deleted agent resting in it; `StoreError::PermissionDenied` if they may not.
 pub(crate) async fn require_thread_entry(
     kernel: &Kernel,
-    channel: &ChannelLoop,
+    channel: &Channel,
     context: &SecurityContext,
     participant: ActorId,
     entry: ThreadEntry,
-) -> Result<()> {
-    let attributes = channel.security_attributes();
+) -> Result<ResolvedParticipant> {
+    let attributes = &channel.security_attributes;
     let refusal = StoreError::PermissionDenied;
     if entry == ThreadEntry::Added {
-        let changing = ActionType::update(Channel::KIND, &attributes);
+        let changing = ActionType::update(Channel::KIND, attributes);
         kernel.access_policy().require(context, changing, refusal).await?;
     }
-    let not_taking_part = || ChannelError::NotAParticipant { participant, channel: channel.id() };
-    let document = channel.channel();
-    let resolved = resolve_in(kernel, &document, &listed_in(&document, participant)?).await?;
+    let not_taking_part = || ChannelError::NotAParticipant { participant, channel: channel.id };
+    let resolved = resolve_in(kernel, channel, &listed_in(channel, participant)?).await?;
     let resolved = resolved.ok_or_else(not_taking_part)?;
     let participation = kernel.participation();
     match entry {
         ThreadEntry::Added => {}
         ThreadEntry::Joining => {
-            let reading = ActionType::get(Channel::KIND, &attributes);
+            let reading = ActionType::get(Channel::KIND, attributes);
             participation.require_own_act(&resolved, context, reading, refusal).await?;
         }
         ThreadEntry::Founding => {
-            let founding = ActionType::OpenThread(&attributes);
+            let founding = ActionType::OpenThread(attributes);
             participation.require_own(&resolved, context, founding, refusal)?;
         }
     }
-    Ok(())
+    Ok(resolved)
 }
 
 /// `participant` as `channel` lists them: who is asked whether they may come into a thread of it,
@@ -1320,7 +1451,8 @@ impl Procedure for Follow {
 
 #[cfg(test)]
 mod tests {
-    use super::{Follow, LetGo, LetGoFromThread, TakeIn};
+    use super::{Follow, LetGo, LetGoFromThread, TakeIn, TakeIntoThread};
+    use crate::channel::ThreadSpec;
     use crate::channel::{ChannelError, ChannelLoop};
     use crate::component::BUNDLE_REF_KIND;
     use crate::event::SubscriptionTopic;
@@ -1357,6 +1489,7 @@ mod tests {
     use caelumora_store::testing::record_users;
     use caelumora_store::testing::stored_agent;
     use serde_json::json;
+    use std::collections::BTreeSet;
     use std::sync::Arc;
     use std::time::Duration;
     use tokio::time;
@@ -1392,10 +1525,10 @@ mod tests {
         world.kernel.stop_session(&alice, id).await.unwrap();
     }
 
-    /// Taking someone into a running session holds it shared, as opening it does; one it starts
-    /// it holds exclusively.
+    /// Taking someone into a running session holds it shared, as opening it does; one that does
+    /// not run it holds exclusively, and does not start it (issue 659).
     #[tokio::test]
-    async fn taking_in_holds_a_running_session_shared_and_one_it_starts_exclusively() {
+    async fn taking_in_holds_a_running_session_shared_and_one_that_does_not_run_exclusively() {
         let world = World::new().await;
         let executor = Arc::clone(world.kernel.procedures());
         let alice = World::as_user(world.alice);
@@ -1409,8 +1542,8 @@ mod tests {
         world.kernel.stop_session(&alice, id).await.unwrap();
         let held = Held::key(&executor, Key::Session(id), false).await;
         let adding = TakeIn::added(&alice, id, ActorId::User(world.carol), None);
-        waits_for(held, &executor, adding).await.expect("started and taken in once it is let go");
-        world.kernel.stop_session(&alice, id).await.unwrap();
+        waits_for(held, &executor, adding).await.expect("taken in once it is let go");
+        assert!(!world.kernel.stop_session(&alice, id).await.unwrap(), "and not started");
     }
 
     /// Following an agent holds its part in every running session - also one that does not list
@@ -1711,6 +1844,134 @@ mod tests {
         assert!(!attending.contains_key(&bob) && !attending.contains_key(&carol), "nobody attends");
     }
 
+    /// Issue 659: someone is taken into a session that does not run, and into its channel, without
+    /// starting it - into the documents, their join recorded at once in the history, in the name of
+    /// whoever took them in, with what they were given -, into a further thread of it the same way,
+    /// and refused twice, as a running channel refuses them; as the session runs again, they take
+    /// part where their joins were recorded.
+    #[tokio::test]
+    async fn someone_is_taken_into_a_session_that_does_not_run_without_starting_it() {
+        let world = World::new().await;
+        let alice = World::as_user(world.alice);
+        let session = world.session_of(&[world.bob], &[], &[]).await;
+        let main = Arc::clone(&session.channels()[0]);
+        let (id, channel) = (session.id(), main.id());
+        let founders = vec![ActorId::User(world.alice)];
+        let spec = ThreadSpec { founders, ..ThreadSpec::new(main.at_the_line(world.alice).await) };
+        let thread = session.open_thread(&alice, channel, spec).await.expect("opened");
+        drop((session, main));
+        assert!(world.kernel.stop_session(&alice, id).await.unwrap());
+        let procedures = world.kernel.procedures();
+        let not_started = async || !world.kernel.stop_session(&alice, id).await.unwrap();
+        let history = world.kernel.history_store();
+        let carol = ActorId::User(world.carol);
+        let line = ThreadId::line(channel);
+
+        let into = Some((channel, HistoryAccess::All));
+        procedures.run(TakeIn::added(&alice, id, carol, into)).await.expect("taken in");
+        assert!(not_started().await, "not started to take her in");
+        let sessions = &world.kernel.entity_stores().sessions;
+        assert!(sessions.get(&alice, id).await.unwrap().takes_part(carol), "into the session");
+        let channels = &world.kernel.entity_stores().channels;
+        assert!(channels.get(&alice, channel).await.unwrap().lists(carol), "and its channel");
+        let page = history.page(channel, &Reader::Channel, Position::START, None, 1000, None);
+        let recorded: Vec<_> = page
+            .await
+            .unwrap()
+            .entries()
+            .filter_map(|entry| match entry {
+                HistoryEntry::HistoryShared { participant, from, by, .. }
+                    if *participant == carol =>
+                {
+                    Some(("given", *from, *by))
+                }
+                HistoryEntry::ParticipantJoined { participant, by, .. }
+                    if *participant == carol =>
+                {
+                    Some(("joined", Position::START, *by))
+                }
+                _ => None,
+            })
+            .collect();
+        let hers = ActorId::User(world.alice);
+        let expected = [("given", Position::START, hers), ("joined", Position::START, hers)];
+        assert_eq!(recorded, expected, "given the history and joined at once, as alice's");
+        let attending = history.attending(channel).await.unwrap();
+        assert_eq!(attending.get(&carol), Some(&BTreeSet::from([line])), "attending the line");
+        let again = procedures.run(TakeIn::added(&alice, id, carol, into)).await;
+        let refused = again.expect_err("in it already").untyped();
+        assert!(
+            matches!(refused.downcast_ref(), Some(ChannelError::AlreadyParticipant { .. })),
+            "{refused}"
+        );
+
+        let taking = TakeIntoThread::added(&alice, id, channel, thread, carol);
+        procedures.run(taking).await.expect("into the thread");
+        assert!(not_started().await, "nor to take her into a thread");
+        let both = BTreeSet::from([line, thread]);
+        let attending = history.attending(channel).await.unwrap();
+        assert_eq!(attending.get(&carol), Some(&both), "attending both");
+        let taking = TakeIntoThread::added(&alice, id, channel, thread, carol);
+        let refused = procedures.run(taking).await.expect_err("there already").untyped();
+        assert!(
+            matches!(refused.downcast_ref(), Some(ChannelError::AlreadyInThread { .. })),
+            "{refused}"
+        );
+
+        let session = world.kernel.open_session(&alice, id).await.unwrap();
+        let main = session.channel(channel).expect("runs");
+        assert_eq!(
+            main.threads_taken_part_in(carol).await,
+            both,
+            "she takes part where she joined"
+        );
+        world.kernel.stop_session(&alice, id).await.unwrap();
+    }
+
+    /// Issue 659: one let go from a channel that did not run whose leave its history did not
+    /// record, taken in again before it runs, has that leave recorded first, in the kernel's name,
+    /// as building the channel would record it (`reconcile`), so that the join opens their
+    /// attendance anew.
+    #[tokio::test]
+    async fn one_taken_in_again_whose_leave_was_not_recorded_has_it_recorded_first() {
+        let world = World::new().await;
+        let alice = World::as_user(world.alice);
+        let session = world.session_of(&[world.bob], &[], &[]).await;
+        let (id, channel) = (session.id(), session.channels()[0].id());
+        drop(session);
+        assert!(world.kernel.stop_session(&alice, id).await.unwrap());
+        let bob = ActorId::User(world.bob);
+        // Out of the document alone - its history not stored, as a failed store would leave it.
+        let document = world.kernel.entity_stores().channels.get(&alice, channel).await.unwrap();
+        let controller = world.kernel.controller_manager().channel_controller(document).await;
+        let system = SecurityContext::system();
+        controller.remove_participant(&system, bob, ActorId::User(world.alice)).await.unwrap();
+        let history = world.kernel.history_store();
+        assert!(history.attending(channel).await.unwrap().contains_key(&bob), "still attending");
+
+        let into = Some((channel, HistoryAccess::None));
+        let adding = TakeIn::added(&alice, id, bob, into);
+        world.kernel.procedures().run(adding).await.expect("taken in again");
+        let page = history.page(channel, &Reader::Channel, Position::START, None, 1000, None);
+        let recorded: Vec<_> = page
+            .await
+            .unwrap()
+            .entries()
+            .filter_map(|entry| match entry {
+                HistoryEntry::ParticipantLeft { participant, by, .. } if *participant == bob => {
+                    Some(("left", *by))
+                }
+                HistoryEntry::ParticipantJoined { participant, by, .. } if *participant == bob => {
+                    Some(("joined", *by))
+                }
+                _ => None,
+            })
+            .collect();
+        let hers = ActorId::User(world.alice);
+        let expected = [("joined", hers), ("left", ActorId::System), ("joined", hers)];
+        assert_eq!(recorded, expected, "his leave recorded before he joins again");
+    }
+
     /// Issues 590, 659: a channel that did not run as someone was let go from its session records
     /// their leave once, so that their attendance ends there - one whose components could not be
     /// read, at once in the name of who let them go, as a running one records it; one deleted, as
@@ -1859,7 +2120,7 @@ mod tests {
             .join(&as_user(&carol), carol_id, Some(main.id()))
             .await
             .expect_err("carol is not let in");
-        // Neither invited nor reading it, she does not find it, as joining opens it (issue 593).
+        // Neither invited nor reading it, she does not find it, as joining reaches it (issue 593).
         assert!(matches!(uninvited.downcast_ref(), Some(SessionError::NotFound(_))), "{uninvited}");
         let for_another = session
             .join(&as_user(&bob), carol_id, None)

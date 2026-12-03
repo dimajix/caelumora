@@ -751,8 +751,8 @@ impl InASession {
 }
 
 /// `InASession`, after alice said "hello" and the agent came to stand at `standing`: the session
-/// stopped, the agent let go from the channel while it did not run, and taken in again - which
-/// starts the session again, so that the agent is built before its join is recorded (issue 659).
+/// stopped, the agent let go from the channel and taken in again while it did not run, and the
+/// session opened again (issue 659).
 struct AwayWhileStopped {
     kernel: Arc<Kernel>,
     context: SecurityContext,
@@ -779,6 +779,7 @@ impl AwayWhileStopped {
         };
         assert!(away.stored().await.turns().next().is_some(), "stored under way, to be resumed");
         running.let_go_and_take_in().await;
+        away.kernel.open_session(&away.context, away.session).await.unwrap();
         away
     }
 

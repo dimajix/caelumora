@@ -13,7 +13,7 @@
 //! them go holds it shared (`participant`), so that neither crosses a channel being made, deleted,
 //! restored, built again or reclassified.
 
-use super::in_session::{InSession, Reach, Reaching, SessionAt};
+use super::in_session::{ChannelAt, InSession, Reach, Reaching, SessionAt};
 use super::participant::{let_go_where_not_running, take_in, Entry};
 use super::session::record_discarding_group;
 use super::{Compensation, Conflict, Key, Locks, Procedure};
@@ -142,9 +142,12 @@ impl InSession for Create {
                 Ok(())
             });
         }
-        let into = Some((&channel, HistoryAccess::None, ThreadId::line(channel.id())));
+        // Both run: the session was started, and the channel with it.
+        let in_session = SessionAt::Running(Arc::clone(&session));
+        let in_channel = ChannelAt::Running(Arc::clone(&channel));
+        let into = Some((&in_channel, HistoryAccess::None, ThreadId::line(id)));
         for founder in founders {
-            take_in(log, kernel, &session, &context, founder, Entry::Founding, into).await?;
+            take_in(log, kernel, &in_session, &context, founder, Entry::Founding, into).await?;
         }
         info!("Channel {}/{} created in session {}", document.name, id, session.id());
         Ok(channel)

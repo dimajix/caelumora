@@ -531,6 +531,13 @@ impl ChannelLoop {
         .expect("in the history")
     }
 
+    /// The channel's line, at a message `user`, taking part there, says in it (`said_by`): where
+    /// a test opens a thread (issue 595).
+    pub async fn at_the_line(&self, user: UserId) -> ThreadOrigin {
+        let line = ThreadId::line(self.id);
+        ThreadOrigin { thread: line, message: self.said_by(user, line).await }
+    }
+
     /// The controller of the channel's session, as its actors read it
     /// (`ChannelRuntime::session_controller`): what a test changes of the
     /// session where the channel runs without its session's loop.
@@ -698,7 +705,7 @@ impl ChannelLoop {
             .ok_or_else(|| Error::msg("a channel of no session takes nobody in"))?;
         let into = Some((self.id, history));
         let adding = TakeIn::added(context, session.id(), participant, into);
-        session.procedures().run(adding).await.map(drop).map_err(SessionError::untyped)
+        session.procedures().run(adding).await.map_err(SessionError::untyped)
     }
 
     /// Opens a thread of the channel as `spec` says on behalf of `context`, by the procedure that

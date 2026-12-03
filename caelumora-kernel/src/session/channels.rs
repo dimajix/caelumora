@@ -128,7 +128,7 @@ impl SessionLoop {
     }
 
     /// The loop of the channel `channel_id` if `run` says it runs: for whoever reaches a channel of
-    /// the session - who reads it (`channel_for`), who joins it (`procedure::participant`), who
+    /// the session - who reads it (`channel_for`), who joins it (`procedure::in_session`), who
     /// makes it and checks that every channel runs (`procedure::session`).
     ///
     /// # Errors

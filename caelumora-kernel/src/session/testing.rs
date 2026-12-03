@@ -399,7 +399,7 @@ impl SessionLoop {
         into: Option<(ChannelId, HistoryAccess)>,
     ) -> Result<()> {
         let adding = TakeIn::added(context, self.id(), participant, into);
-        self.procedures().run(adding).await.map(drop).map_err(SessionError::untyped)
+        self.procedures().run(adding).await.map_err(SessionError::untyped)
     }
 
     /// Takes `participant` in by their own act, as `TakeIn::joining` does.
@@ -413,7 +413,7 @@ impl SessionLoop {
         into: Option<ChannelId>,
     ) -> Result<()> {
         let joining = TakeIn::joining(context, self.id(), participant, into);
-        self.procedures().run(joining).await.map(drop).map_err(SessionError::untyped)
+        self.procedures().run(joining).await.map_err(SessionError::untyped)
     }
 
     /// Lets `participant` go from the session on behalf of `context`, as `LetGo::removed` does.

@@ -1,7 +1,7 @@
 //! What a channel holds while it runs (`ChannelState`): its history and from where it holds it, its
 //! threads, and what of it changed since it was stored (`ChannelStateChange`, issue 193).
 
-use super::{ChannelId, Delegation, Opening, ThreadId, ThreadState};
+use super::{ChannelId, Circle, Delegation, Opening, ThreadId, ThreadState};
 use crate::actor::ActorId;
 use crate::chain::{HeldFrom, Position};
 use crate::history::{History, HistoryEntry, HistoryFold, WINDOW};
@@ -46,7 +46,14 @@ impl ChannelState {
 
     /// Whether the channel holds `thread` open: its line, or a thread opened and not closed.
     pub fn is_open(&self, thread: ThreadId) -> bool {
-        self.threads.get(&thread).is_some_and(|held| !held.closed)
+        self.circle(thread).is_some()
+    }
+
+    /// Whether who takes part in `thread` may grow (issue 602), as it was opened - the line's is
+    /// open -, if the channel holds it open; `None` if it does not.
+    pub fn circle(&self, thread: ThreadId) -> Option<Circle> {
+        let held = self.threads.get(&thread).filter(|held| !held.closed)?;
+        Some(held.opening.as_ref().map_or(Circle::Open, |opening| opening.circle))
     }
 
     /// Follows what a thread's delegate gave, as `entry` records it at `at` (issue 557,

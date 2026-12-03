@@ -1518,8 +1518,8 @@ async fn an_external_agent_stopped_while_it_answers_says_the_answer_when_its_cha
     running.abort();
 }
 
-/// Issue 659: an external agent let go from its channel while its session did not run, and taken
-/// in again, was away since its task began: as it starts again it gives the task up as it leaves,
+/// Issue 659: an external agent let go from its channel and taken in again while its session did
+/// not run was away since its task began: as it starts again it gives the task up as it leaves,
 /// the remote agent asked to cancel it and the turn given up, rather than follow it again.
 #[tokio::test]
 async fn an_external_agent_away_since_its_task_began_gives_it_up_as_it_starts_again() {
@@ -1578,6 +1578,7 @@ async fn an_external_agent_away_since_its_task_began_gives_it_up_as_it_starts_ag
         .run(TakeIn::added(&context, id, agent, Some((talk, HistoryAccess::All))))
         .await
         .unwrap();
+    kernel.open_session(&context, id).await.unwrap();
 
     time::timeout(Duration::from_secs(5), async {
         while remote.cancelled.lock().unwrap().is_empty() {
