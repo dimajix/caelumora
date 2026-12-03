@@ -991,6 +991,50 @@ async fn a_participant_is_taken_into_a_thread_and_let_go_from_it_as_the_channel_
     assert!(!world.kernel.stop_session(&alice, session_id).await.unwrap(), "not started");
 }
 
+/// Issue 659: one listed in a running session whose actor does not run - left out as it started,
+/// its personality withdrawn - is taken into a thread and let go from one under what doing so asks
+/// of one whose actor runs (`UpdateChannel`), and refused as such.
+#[tokio::test]
+async fn one_whose_actor_does_not_run_is_taken_into_a_thread_as_one_whose_actor_runs() {
+    let answering = ScriptedAgents(Script::Answers("ok".to_string()));
+    let world = World::with(&[], &[&answering], |_| Ok(())).await;
+    let shared = world.personality("shared", Some(world.bob), &[world.alice]).await;
+    let helper = world.agent("helper", world.alice, &shared).await;
+    let session = world.shared_session(&[helper], &[]).await;
+    let (session_id, helper) = (session.id(), ActorId::Agent(helper));
+    let main = Arc::clone(&session.channels()[0]);
+    let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
+    let at_the_line = ThreadOrigin {
+        thread: ThreadId::line(main.id()),
+        message: main.said_by(world.alice, ThreadId::line(main.id())).await,
+    };
+    let id = main.id();
+    let thread =
+        session.open_thread(&alice, id, ThreadSpec::new(at_the_line)).await.expect("opened");
+    let mut withdrawn =
+        Personality { security_attributes: attributes(Some(world.bob), &[]), ..shared };
+    let personalities = &world.kernel.entity_stores().personalities;
+    personalities.update(&bob, &mut withdrawn).await.unwrap();
+    world.kernel.stop_session(&alice, session_id).await.unwrap();
+    let session = world.kernel.open_session(&alice, session_id).await.unwrap();
+    let running = session.channels()[0].participant_ids();
+    assert!(!running.contains(&helper), "left out as it started");
+
+    let (refused, asked) = world.asked(session.take_into_thread(&bob, id, thread, helper)).await;
+    assert!(denied(&refused.expect_err("bob may not change the channel")));
+    assert_eq!(asked.permissions(), permissions(&["bob: UpdateChannel(alice's) no"]));
+    let (taken, asked) = world.asked(session.take_into_thread(&alice, id, thread, helper)).await;
+    taken.expect("alice may change it, its actor running or not");
+    assert_eq!(asked.permissions(), permissions(&["alice: UpdateChannel(alice's) yes"]));
+    let (left, asked) = world.asked(session.let_go_from_thread(&bob, id, thread, helper)).await;
+    assert!(denied(&left.expect_err("bob may not change the channel")));
+    assert_eq!(asked.permissions(), permissions(&["bob: UpdateChannel(alice's) no"]));
+    let (left, asked) = world.asked(session.let_go_from_thread(&alice, id, thread, helper)).await;
+    left.expect("alice may change it");
+    assert_eq!(asked.permissions(), permissions(&["alice: UpdateChannel(alice's) yes"]));
+    world.kernel.stop_session(&alice, session_id).await.unwrap();
+}
+
 /// Issue 602: a thread whose circle is open draws in whoever writes in it and whom they mention,
 /// and, as it is opened, the author of the message it hangs at - asking nothing of its own, not
 /// even of one who may not change the channel, since whom it draws in takes part in the channel

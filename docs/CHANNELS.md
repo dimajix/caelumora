@@ -277,13 +277,14 @@ is never closed.
 A thread is opened and closed in a session that does not run as well, without starting it (issue
 659): the channel's state records its opening, its founders' joins and its closing at once, in the
 name of whoever opened or closed it (`ChannelStateController::open`, `close`); the author of the
-message it hangs at is drawn in by the same rule as in a running channel (`channel::draws_in`), and
-whether it may be closed is asked of the channel's state and attendance (`channel::require_closing`)
-as a running channel asks it, which in addition counts its running actors; one the channel let go
-of with a range still open there, whose leave its history recorded nowhere, leaves first, in the
-kernel's name, as a running channel has them leave as it is built. A founder that cannot be taken
-into the thread there - one that takes part in one thread alone - rolls the opening back as in a
-running channel, its closing recorded at once.
+message it hangs at is drawn in by the rule a running channel draws in by
+(`ChannelStateController::draws_in`), whether or not their actor would run, and whether it may be
+closed is asked of the channel's state and attendance (`channel::require_closing`) as a running
+channel asks it, which in addition counts its running actors; one the channel let go of with a range
+still open there, whose leave its history recorded nowhere, leaves first, in the kernel's name, as a
+running channel has them leave as it is built. A founder that cannot be taken into the thread
+there - one that takes part in one thread alone - rolls the opening back as in a running channel,
+its closing recorded at once.
 
 A thread may **own the agents it is founded with**, made for it alone, as its `ThreadSpec` asks
 (`owns_founders`, issue 598; a sub-agent's thread) - what its opener promises; the kernel refuses an
@@ -305,24 +306,25 @@ by whoever may change the channel, or joining by their own act where they may re
 participant, the channel and the thread; the channel's document is not changed, which lists who
 takes part in the channel, not where. Whether someone may come into a thread or leave one, the
 channel's state asks of their memberships as it records the join or the leave
-(`ChannelStateController::join_thread`, `leave_thread`, by `channel::require_entering`,
-`require_leaving`, issue 659), whether the channel runs or not: where it does not, the join or the
-leave is recorded at once; a running channel asks the same ahead, and its `run` records it and takes
-the actor into the thread's moderator and its threads, or out of them, right where the join or the
-leave is announced in that thread, which its range of attendance there follows (`Attendance`: a
-range per participant and thread); a leave reaches whoever left as well. It hears the thread from
-its join on; what was said there before, it is not given. An agent's branch of the thread forks as
-its branch of the thread's origin stood at the message the thread hangs at (`ThreadOrigin`,
-`Transcript::fork`) - stable, however far that branch went on since -, or begins at the root without
-a branch there; let go, its turn running there ends (`Actor::cancel` of the thread), and what it
-kept of the thread goes - both as the agent takes its own join or leave in (`AgentBody::follow`, see
-[AGENT-TURN.md](AGENT-TURN.md)). Refused are a thread it takes part in already (`AlreadyInThread`),
-the last thread it takes part in, which it leaves by leaving the channel (`LastThread`), a thread
-whose circle is closed (`ClosedCircle`), and a further thread for an external agent, which keeps one
-remote state in its channel (`InOneThreadAlone`) - as its kind of agent is registered
-(`Threads::One`), so that it is known also where its actor does not run. Letting someone go from the
-channel lets them go from every thread, and their leave is announced in each they have a
-membership in as the leave is recorded (`ChannelStateController::leave`).
+(`ChannelStateController::join_thread`, `leave_thread`, by `require_entering`, `require_leaving`,
+issue 659), whether the channel runs or not: where it does not, the join or the leave is recorded at
+once; a running channel asks the same ahead, and its `run` records it and takes the actor, if one
+runs, into the thread's moderator and its threads, or out of them - one whose actor does not run
+joins and leaves all the same -, right where the join or the leave is announced in that thread,
+which its range of attendance there follows (`Attendance`: a range per participant and thread); a
+leave reaches whoever left as well. It hears the thread from its join on; what was said there
+before, it is not given. An agent's branch of the thread forks as its branch of the thread's origin
+stood at the message the thread hangs at (`ThreadOrigin`, `Transcript::fork`) - stable, however far
+that branch went on since -, or begins at the root without a branch there; let go, its turn running
+there ends (`Actor::cancel` of the thread), and what it kept of the thread goes - both as the agent
+takes its own join or leave in (`AgentBody::follow`, see [AGENT-TURN.md](AGENT-TURN.md)). Refused
+are a thread it takes part in already (`AlreadyInThread`), the last thread it takes part in, which
+it leaves by leaving the channel (`LastThread`), a thread whose circle is closed (`ClosedCircle`),
+and a further thread for an external agent, which keeps one remote state in its channel
+(`InOneThreadAlone`) - as its kind of agent is registered (`Threads::One`), so that it is known also
+where its actor does not run. Letting someone go from the channel lets them go from every thread,
+and their leave is announced in each they have a membership in as the leave is recorded
+(`ChannelStateController::leave`).
 
 Whether who takes part in a thread may grow is its **circle** (`Circle`, issues 557, 602), fixed as
 it is opened. A thread whose circle is **open** - one a person opens, and the line - **draws in** of
@@ -341,15 +343,16 @@ a thread asks (see [PERMISSION-CHECKS.md](PERMISSION-CHECKS.md)). The channel's 
 as it takes in what draws them in, before it records and routes it, each join announced there in the
 name of who said it or opened the thread: an agent mentioned hears the message that mentioned it,
 and the thread's moderator asks it as anyone taking part there. One whose actor does not run - not
-started yet, or leaving -, who takes part there already, an external agent with its one thread, or
-one who takes part in threads whose circle is closed alone - a sub-agent - is passed over; whom a
-message mentions by name but its thread did not draw in, the thread's moderator tells whoever said
-it, in the system's name, alone (`NotDrawnIn`). A join asked for someone drawn in meanwhile is
-carried out without a second announcement, and closing a thread asked before someone was drawn in is
-refused (`ThreadNotEmpty`), which `run` asks again as it would close it. Whom a thread drew in hears
-it from their join on, as anyone taken in: an agent drawn in by a later mention knows its branch of
-the origin up to the thread's message and what is said from its join on, not what was said in the
-thread before.
+started yet, leaving, or none, as one left out as the channel started, whom a procedure takes into a
+thread all the same (issue 659): a thread draws in whom it asks -, who takes part there already, an
+external agent with its one thread, or one who takes part in threads whose circle is closed alone -
+a sub-agent - is passed over; whom a message mentions by name but its thread did not draw in, the
+thread's moderator tells whoever said it, in the system's name, alone (`NotDrawnIn`). A join asked
+for someone drawn in meanwhile is carried out without a second announcement, and closing a thread
+asked before someone was drawn in is refused (`ThreadNotEmpty`), which `run` asks again as it would
+close it. Whom a thread drew in hears it from their join on, as anyone taken in: an agent drawn in
+by a later mention knows its branch of the origin up to the thread's message and what is said from
+its join on, not what was said in the thread before.
 
 ### Building a channel
 

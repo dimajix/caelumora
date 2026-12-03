@@ -378,14 +378,14 @@ impl ChannelLoop {
         info!("Actor {} is stopping: it left channel {}", id, self.id);
     }
 
-    /// Has the running actor `id`, called `name`, take part in `thread`, or no longer, as `change`
-    /// says, on behalf of `by` (issue 602): its join or its leave recorded there by the channel's
-    /// state, as its memberships allow it (`ChannelStateController::join_thread`, `leave_thread`),
-    /// in the name of `by`'s caller, and the actor following it (`take_part`) - between the events
+    /// Has `id`, called `name`, take part in `thread`, or no longer, as `change` says, on behalf of
+    /// `by` (issue 602): its join or its leave recorded there by the channel's state, as its
+    /// memberships allow it (`ChannelStateController::join_thread`, `leave_thread`), in the name of
+    /// `by`'s caller, and its actor, if one runs, following it (`take_part`) - between the events
     /// `run` routes, so that what is delivered to it of the thread and its attendance there begin
     /// and end at one point. Whether it takes part there so now - nothing is recorded for one that
-    /// did already, drawn in or let go meanwhile, which the actor follows all the same; `false` for
-    /// an actor that ended meanwhile, or a change the state refuses: a join into a thread closed.
+    /// did already, drawn in or let go meanwhile, which its actor follows all the same; `false` for
+    /// a change the state refuses: a join into a thread closed.
     async fn change_thread(
         &self,
         id: ActorId,
@@ -395,11 +395,11 @@ impl ChannelLoop {
         by: SecurityContext,
         running: &HashMap<ActorId, RunningActor>,
     ) -> bool {
-        let Some(changing) = self.actors.load().get(&id).cloned() else { return false };
-        let several = changing.participant.takes_part_in_several_threads(&self.agent_kinds);
         let by = self.answering(&by, thread).await;
         let recorded = match change {
-            ThreadChange::Joins => self.state.join_thread(id, name, thread, several, &by).await,
+            ThreadChange::Joins { several } => {
+                self.state.join_thread(id, name, thread, several, &by).await
+            }
             ThreadChange::Leaves => self.state.leave_thread(id, name, thread, &by).await,
         };
         match recorded {
@@ -443,7 +443,8 @@ impl ChannelLoop {
                 continue;
             }
             let name = drawn.actor.name().to_string();
-            self.change_thread(id, name, thread, ThreadChange::Joins, by.clone(), running).await;
+            let joins = ThreadChange::Joins { several };
+            self.change_thread(id, name, thread, joins, by.clone(), running).await;
         }
     }
 

@@ -310,10 +310,10 @@ enum ChannelLoopChange {
     /// The participants to take into the thread as far as it draws them in, and on whose behalf
     /// (issue 602): `run` takes them in as `ChannelLoop::draw_in` says.
     DrawIn(ThreadId, Vec<ActorId>, SecurityContext),
-    /// The running actor taken into a further thread or let go from one, as `ThreadChange` says,
-    /// what it is called, and on whose behalf (issue 602): `run` has it take part there or no
-    /// longer as it announces its join or its leave there in the name of their caller
-    /// (`ChannelLoop::change_thread`), the actor going on in its other threads.
+    /// The participant taken into a further thread or let go from one, as `ThreadChange` says, what
+    /// it is called, and on whose behalf (issue 602): `run` records its join or its leave there in
+    /// the name of their caller, and its actor, if one runs, takes part there or no longer
+    /// (`ChannelLoop::change_thread`), going on in its other threads.
     Thread(ActorId, String, ThreadId, ThreadChange, SecurityContext),
     /// The participant to let go, and on whose behalf (`ChannelLoop::remove_actor`): `run` ends
     /// its actor and takes it out of the channel, if one runs, and announces its leave once its
@@ -364,11 +364,12 @@ enum TakenIn {
     ByRun,
 }
 
-/// What changes of where a running actor takes part (issue 602): it joins a further thread, or
-/// leaves one.
+/// What changes of where a participant takes part (issue 602): it joins a further thread - one
+/// that may take part in several threads (`several`,
+/// `ResolvedParticipant::takes_part_in_several_threads`) -, or leaves one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ThreadChange {
-    Joins,
+    Joins { several: bool },
     Leaves,
 }
 

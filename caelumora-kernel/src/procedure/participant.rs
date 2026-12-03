@@ -1108,17 +1108,17 @@ pub(crate) enum ThreadEntry {
 /// Takes `participant`, who takes part in `channel`, into its thread `thread` as well on behalf of
 /// `context` (issue 602), once taking them in was asked (`require_thread_entry`), as `resolved`,
 /// for a procedure that holds them and the thread (`lock_thread_change`) - `TakeIntoThread`, or
-/// `thread::open` for a founder who takes part in the channel already. In a running channel their
-/// actor is taken into the thread (`ChannelLoop::take_into_thread`) and waited for until its join
-/// is announced; in one that does not run, their join is recorded at once in its history (issue
-/// 659). Either way the channel's state refuses what their memberships do not allow
-/// (`ChannelStateController::join_thread`). Taken back by `log` if a later step fails - let go from
-/// the thread again, or their leave recorded, in the kernel's name. The channel's document is not
-/// changed: it lists who takes part in the channel, not where.
+/// `thread::open` for a founder who takes part in the channel already. In a running channel `run`
+/// records their join and their actor, if one runs, follows (`ChannelLoop::take_into_thread`),
+/// waited for until the join is announced; in one that does not run, their join is recorded at once
+/// in its history (issue 659). Either way the channel's state refuses what their memberships do not
+/// allow (`ChannelStateController::join_thread`). Taken back by `log` if a later step fails - let
+/// go from the thread again, or their leave recorded, in the kernel's name. The channel's document
+/// is not changed: it lists who takes part in the channel, not where.
 ///
 /// # Errors
 /// As `ChannelLoop::take_into_thread` and `ChannelStateController::join_thread`;
-/// `ChannelError::Stopped` if the channel stopped, or their actor ended, before it announced the
+/// `ChannelError::Stopped` if the channel stopped before it announced the
 /// join; what reading or storing the history of a channel that does not run reports.
 pub(crate) async fn take_into_thread(
     log: &mut Compensation,
@@ -1131,7 +1131,7 @@ pub(crate) async fn take_into_thread(
     let participant = resolved.actor_id();
     let controller = match channel {
         ChannelAt::Running(running) => {
-            let joined = running.take_into_thread(participant, thread, context).await?;
+            let joined = running.take_into_thread(&resolved, thread, context).await?;
             {
                 let running = Arc::clone(running);
                 log.record("taking someone into a thread", async move {
@@ -1256,15 +1256,15 @@ async fn resolve_in(
 /// Lets `participant` go from `thread` of `channel` alone on behalf of `context`, by the way `exit`
 /// says (issue 602), for a procedure that holds them and the thread (`lock_thread_change`): asked
 /// as leaving the channel is asked (`require_exit_from_channel`) - whoever removes them, whether
-/// they may change the channel (`UpdateChannel`) -, then, in a channel that runs, their actor let
-/// go from the thread (`ChannelLoop::let_go_from_thread`), its turn there ended, and waited for
-/// until its leave is announced; in one that does not, their leave recorded at once
-/// (`record_thread_leave`). Nothing is rolled back.
+/// they may change the channel (`UpdateChannel`) -, then, in a channel that runs, their leave
+/// recorded by `run` and their actor, if one runs, following - its turn there ended
+/// (`ChannelLoop::let_go_from_thread`) -, waited for until the leave is announced; in one that does
+/// not, their leave recorded at once (`record_thread_leave`). Nothing is rolled back.
 ///
 /// # Errors
 /// As `require_exit_from_channel`, `ChannelLoop::let_go_from_thread` and `record_thread_leave`;
 /// `StoreError::PermissionDenied` if whoever removes them may not change the channel;
-/// `ChannelError::Stopped` if the channel stopped, or their actor ended, before it announced the
+/// `ChannelError::Stopped` if the channel stopped before it announced the
 /// leave.
 pub(crate) async fn let_go_from_thread(
     kernel: &Kernel,

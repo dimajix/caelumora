@@ -506,6 +506,14 @@ impl ChannelLoop {
         self.message(id).await
     }
 
+    /// `participant`, whom the channel lists, resolved, as a procedure resolves whom it takes in.
+    pub(crate) async fn resolved(&self, participant: ActorId) -> ResolvedParticipant {
+        let listed =
+            self.channel().participants.iter().find(|p| p.actor_id() == participant).cloned();
+        let listed = listed.expect("listed");
+        self.resolve(&listed).await.expect("read").expect("resolved")
+    }
+
     /// A thread at a message of the line that is not in its history, opened on behalf of `context`
     /// as `run` opens one - recorded by the channel's state, taken in by the channel -, also before
     /// `run` runs: nobody is drawn into it as it is opened, and whom the state lets in may be taken
@@ -775,7 +783,8 @@ impl ChannelLoop {
         }
         let (channel, context) = (Arc::clone(self), context.clone());
         self.holding(async move {
-            channel.take_into_thread(participant, thread, &context).await?.carried_out().await;
+            let resolved = channel.resolved(participant).await;
+            channel.take_into_thread(&resolved, thread, &context).await?.carried_out().await;
             Ok(())
         })
         .await

@@ -508,3 +508,14 @@ With the maintainer on 2026-12-03, as step 5d was planned:
   that let actors take part, or leave, without a membership recorded, or took someone into a
   thread opened before `run` recorded it - which no procedure does, as opening waits for `run` -
   record first what the channel would (`ChannelLoop::opened_as_run_opens`).
+- **2026-12-03** — Step 5d-2a committed. Step 5d-2b implemented, not committed yet: in a running
+  channel, a participant whose actor does not run is taken into a thread and let go from one as
+  one whose actor runs, as decided - `run` records the join or the leave by the channel's state,
+  and the actor follows where one runs; started later, it starts in the threads it was taken
+  into. `ChannelLoop::take_into_thread` takes the participant as the procedure resolved it, as the
+  stopped path does, and whether they may take part in several threads goes with the join
+  (`ThreadChange::Joins`). Drawing in stays with running actors, as a thread draws in whom it
+  asks, while a channel that does not run draws in the author of the message a thread hangs at
+  whether or not their actor would run: named in CHANNELS.md; with the maintainer, a running
+  channel draws in one without an actor as well, in a step of its own (5d-2b′). The security suite
+  holds that one without a running actor is asked what one with an actor is.
