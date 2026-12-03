@@ -259,6 +259,7 @@ impl ChannelLoop {
                 let id = started.actor.id();
                 let starts = match taken_in {
                     TakenIn::ByRun => {
+                        self.follow_memberships(&started, joined.is_some()).await;
                         self.take_in_actor(&started);
                         true
                     }
@@ -419,12 +420,41 @@ impl ChannelLoop {
         }
     }
 
-    /// Takes into `thread` whoever of `drawn` it draws in (issue 602), on behalf of `by`: where its
-    /// circle is open, each whose actor runs in the channel - started and not leaving -, takes no
-    /// part there yet, may take part in several threads
+    /// Has `started`, an actor of a participant taken in to start again, not joining (`joining`),
+    /// take part where its memberships go on as `run` starts it, as the channel's state holds them
+    /// (issue 659): a thread may have drawn it in since its start was handed to `run`, while it had
+    /// no actor yet. Nothing for one without a membership, a thread's delegate or an internal
+    /// actor, whose threads were fixed as it was taken in.
+    async fn follow_memberships(&self, started: &ChannelActor, joining: bool) {
+        if joining {
+            return;
+        }
+        let id = started.actor.id();
+        let memberships = self.state.read(|state| state.attendance().memberships(id)).await;
+        if !memberships.is_empty() {
+            let threads = self.taking_part(&memberships.into_keys().collect());
+            started.threads.store(Arc::new(threads));
+        }
+    }
+
+    /// What `participant` is called as the channel announces where it takes part: as its actor is
+    /// named, where one is taken in, else as the channel names whoever it speaks of (`name_of`).
+    pub(super) async fn participant_name(&self, participant: ActorId) -> String {
+        match self.actors.load().get(&participant) {
+            Some(taken_in) => taken_in.actor.name().to_string(),
+            None => self.name_of(participant).await,
+        }
+    }
+
+    /// Takes into `thread` whoever of `drawn` it draws in (issue 602), on behalf of `by`, as the
+    /// channel's state says (`ChannelStateController::draws_in`): where its circle is open, each
+    /// whom the channel lists, who takes part there not yet, may take part in several threads
     /// (`ResolvedParticipant::takes_part_in_several_threads`) and takes part in a thread whose
-    /// circle is open, its join announced in the name of `by`'s caller (`change_thread`). Asks
-    /// nothing: what draws them in - something said there, its opening - was asked already.
+    /// circle is open, its join announced in the name of `by`'s caller (`change_thread`) - also,
+    /// drawn in as the author of the message a thread is opened at, one whose actor does not run,
+    /// as a channel that does not run draws them in (issue 659); not one whose actor is leaving,
+    /// nor one that no longer exists, resting in the channel. Asks nothing: what draws them in -
+    /// something said there, its opening - was asked already.
     async fn draw_in(
         &self,
         thread: ThreadId,
@@ -433,16 +463,38 @@ impl ChannelLoop {
         running: &HashMap<ActorId, RunningActor>,
     ) {
         for id in drawn {
-            // One taken in whose start `run` has not taken in yet would be asked without an inbox.
-            if running.get(&id).is_none_or(|handle| handle.leaving.is_some()) {
+            // One leaving would leave again at once.
+            if running.get(&id).is_some_and(|handle| handle.leaving.is_some()) {
                 continue;
             }
-            let Some(drawn) = self.actors.load().get(&id).cloned() else { continue };
-            let several = drawn.participant.takes_part_in_several_threads(&self.agent_kinds);
+            let taken_in = self.actors.load().get(&id).cloned();
+            let resolved = match &taken_in {
+                Some(drawn) => drawn.participant.clone(),
+                None => {
+                    let channel = self.channel();
+                    let Some(listed) = channel.participants.iter().find(|p| p.actor_id() == id)
+                    else {
+                        continue;
+                    };
+                    match self.resolve(listed).await {
+                        Ok(Some(resolved)) => resolved,
+                        Ok(None) => continue,
+                        Err(e) => {
+                            let channel = self.id;
+                            warn!(
+                                "Cannot draw {} into thread {} of channel {}: {:#}",
+                                id, thread, channel, e
+                            );
+                            continue;
+                        }
+                    }
+                }
+            };
+            let several = resolved.takes_part_in_several_threads(&self.agent_kinds);
             if !self.state.draws_in(id, thread, several).await {
                 continue;
             }
-            let name = drawn.actor.name().to_string();
+            let name = self.participant_name(id).await;
             let joins = ThreadChange::Joins { several };
             self.change_thread(id, name, thread, joins, by.clone(), running).await;
         }

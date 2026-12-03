@@ -278,13 +278,12 @@ A thread is opened and closed in a session that does not run as well, without st
 659): the channel's state records its opening, its founders' joins and its closing at once, in the
 name of whoever opened or closed it (`ChannelStateController::open`, `close`); the author of the
 message it hangs at is drawn in by the rule a running channel draws in by
-(`ChannelStateController::draws_in`), whether or not their actor would run, and whether it may be
-closed is asked of the channel's state and attendance (`channel::require_closing`) as a running
-channel asks it, which in addition counts its running actors; one the channel let go of with a range
-still open there, whose leave its history recorded nowhere, leaves first, in the kernel's name, as a
-running channel has them leave as it is built. A founder that cannot be taken into the thread
-there - one that takes part in one thread alone - rolls the opening back as in a running channel,
-its closing recorded at once.
+(`ChannelStateController::draws_in`), and whether it may be closed is asked of the channel's state
+and attendance (`channel::require_closing`) as a running channel asks it, which in addition counts
+its running actors; one the channel let go of with a range still open there, whose leave its history
+recorded nowhere, leaves first, in the kernel's name, as a running channel has them leave as it is
+built. A founder that cannot be taken into the thread there - one that takes part in one thread
+alone - rolls the opening back as in a running channel, its closing recorded at once.
 
 A thread may **own the agents it is founded with**, made for it alone, as its `ThreadSpec` asks
 (`owns_founders`, issue 598; a sub-agent's thread) - what its opener promises; the kernel refuses an
@@ -342,9 +341,11 @@ write in the channel, or the opening -, and whom it draws in takes part in the c
 a thread asks (see [PERMISSION-CHECKS.md](PERMISSION-CHECKS.md)). The channel's `run` draws them in
 as it takes in what draws them in, before it records and routes it, each join announced there in the
 name of who said it or opened the thread: an agent mentioned hears the message that mentioned it,
-and the thread's moderator asks it as anyone taking part there. One whose actor does not run - not
-started yet, leaving, or none, as one left out as the channel started, whom a procedure takes into a
-thread all the same (issue 659): a thread draws in whom it asks -, who takes part there already, an
+and the thread's moderator asks it as anyone taking part there. The author of the message a thread
+is opened at whose actor does not run - left out as the channel started - is drawn in all the same,
+its join recorded, as a channel that does not run draws them in (issue 659); a message draws in only
+whom it can - its speaker runs, and only those whose actor runs can be mentioned. One whose actor is
+leaving, one that no longer exists and rests in the channel, who takes part there already, an
 external agent with its one thread, or one who takes part in threads whose circle is closed alone -
 a sub-agent - is passed over; whom a message mentions by name but its thread did not draw in, the
 thread's moderator tells whoever said it, in the system's name, alone (`NotDrawnIn`). A join asked
@@ -1761,22 +1762,22 @@ message (`Message::resolve_mentions`) in two lists (issue 602): whom it mentions
 addressed, who takes part in the message's thread at that moment for `@all`
 (`ChannelLoop::taking_part_in`): of a modification, which happens in the whole channel, who takes
 part in the thread the message was said in as it is modified - nobody in a thread closed since,
-whoever came in since included -, as its names are resolved anew then. A mention by name reaches
-its participant wherever they take part, and draws them into the thread (see
-[Its threads](#its-threads)); whom a message addresses is whom the moderator asks and whom it
-mentions as the frontends show it. Nothing downstream parses the text again, so a later rename, or
-a participant who joins later, cannot change whom a past message addressed.
-It resolves them by the handles of its participants as they are named now (`ChannelLoop::mentions`),
-built anew as one joins or leaves, and as one is renamed: the session follows the announcements of
-its participants' renames and tells its channels the new name - and after it lost events, has them
-build the handles anew from their actors. A channel takes the new name from the announcement, not
-from the actor: a rename made elsewhere reaches the controller the actor reads in a task of its own,
-perhaps later (issue 585).
-Only to show a message do the frontends parse its text again: they highlight the handles in it that
-address someone it mentions, by the participants taking part as it is shown - the terminal by the
-channel's own directory (`ChannelLoop::mentions`, `MentionDirectory::mentioned_spans`), the web UI
-by its participant list ([WEB-UI.md](WEB-UI.md)). The handle of a participant who left, or the old
-one of a participant renamed, is no longer highlighted, though the message still addresses them.
+whoever came in since included -, as its names are resolved anew then. A mention by name reaches its
+participant wherever they take part, and draws them into the thread (see [Its
+threads](#its-threads)); whom a message addresses is whom the moderator asks and whom it mentions as
+the frontends show it. Nothing downstream parses the text again, so a later rename, or a participant
+who joins later, cannot change whom a past message addressed. It resolves them by the handles of its
+participants whose actors run, as they are named now (`ChannelLoop::mentions`), built anew as one
+joins or leaves, and as one is renamed: the session follows the announcements of its participants'
+renames and tells its channels the new name - and after it lost events, has them build the handles
+anew from their actors. A channel takes the new name from the announcement, not from the actor: a
+rename made elsewhere reaches the controller the actor reads in a task of its own, perhaps later
+(issue 585). Only to show a message do the frontends parse its text again: they highlight the
+handles in it that address someone it mentions, by the participants taking part as it is shown - the
+terminal by the channel's own directory (`ChannelLoop::mentions`,
+`MentionDirectory::mentioned_spans`), the web UI by its participant list ([WEB-UI.md](WEB-UI.md)).
+The handle of a participant who left, or the old one of a participant renamed, is no longer
+highlighted, though the message still addresses them.
 
 A mention changes who is asked to respond, not who receives the message: every participant still
 gets it, but every moderator asks exactly the mentioned agents instead of applying its own policy -

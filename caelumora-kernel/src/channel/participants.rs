@@ -207,11 +207,7 @@ impl ChannelLoop {
         by: &SecurityContext,
     ) -> Result<Answer> {
         let participant = resolved.actor_id();
-        let running = self.actors.load().get(&participant).cloned();
-        let name = match running {
-            Some(running) => running.actor.name().to_string(),
-            None => self.name_of(participant).await,
-        };
+        let name = self.participant_name(participant).await;
         let several = resolved.takes_part_in_several_threads(&self.agent_kinds);
         self.state.require_entering(participant, thread, several).await?;
         let joins = ThreadChange::Joins { several };
@@ -244,11 +240,7 @@ impl ChannelLoop {
             return Err(ChannelError::NotAParticipant { participant, channel }.into());
         }
         self.state.require_leaving(participant, thread).await?;
-        let running = self.actors.load().get(&participant).cloned();
-        let name = match running {
-            Some(running) => running.actor.name().to_string(),
-            None => self.name_of(participant).await,
-        };
+        let name = self.participant_name(participant).await;
         let leaves =
             ChannelLoopChange::Thread(participant, name, thread, ThreadChange::Leaves, by.clone());
         Ok(self.request(leaves))
@@ -529,9 +521,12 @@ mod tests {
     use caelumora_domain::actor::Envelope;
     use caelumora_domain::agent::{Personality, PersonalityKind};
     use caelumora_domain::chain::Position;
-    use caelumora_domain::channel::{Channel, ChannelId, HistoryAccess, ThreadId, JOINED, LEFT};
+    use caelumora_domain::channel::{
+        Channel, ChannelId, HistoryAccess, ThreadId, ThreadOrigin, JOINED, LEFT,
+    };
     use caelumora_domain::confidentiality::Classification;
     use caelumora_domain::history::{HistoryEntry, Reader};
+    use caelumora_domain::message::MessageId;
     use caelumora_domain::security::{Grant, Subject};
     use caelumora_domain::session::testing::make_session;
     use caelumora_domain::store::StoreError;
@@ -1626,20 +1621,42 @@ mod tests {
         world.kernel.stop_session(&alice, session.id()).await.unwrap();
     }
 
+    /// What `helper`, a participant of `main`, answers as it is asked there by mention: a message
+    /// of its own in the line.
+    async fn answered_by(main: &ChannelLoop, alice: UserId, helper: ActorId) -> MessageId {
+        let hers = main.user_actor(alice).expect("her actor");
+        let asked = Some("@helper, look".to_string());
+        hers.send_message(None, asked, None, Vec::new()).await.expect("said");
+        let answered = time::timeout(Duration::from_secs(5), async {
+            loop {
+                let history = main.history().await;
+                if let Some(said) = history.iter().find(|said| said.sender_id == helper) {
+                    break said.id;
+                }
+                time::sleep(Duration::from_millis(10)).await;
+            }
+        });
+        answered.await.expect("the helper answers")
+    }
+
     /// Issue 659: one listed in a running session whose actor does not run - left out as it
-    /// started, its personality withdrawn - is taken into a thread and let go from one, by the
-    /// procedures that do it, as one whose actor runs: its join and its leave recorded, nothing for
-    /// the channel to follow; given back, its actor starts in the threads it was taken into.
+    /// started, its personality withdrawn - is drawn into a thread opened at a message of its own,
+    /// and taken into a thread and let go from one by the procedures that do it, as one whose actor
+    /// runs: its joins and its leave recorded, nothing for the channel to follow; given back, its
+    /// actor starts in the threads it takes part in.
     #[tokio::test]
-    async fn one_whose_actor_does_not_run_is_taken_into_a_thread_and_let_go_from_it() {
+    async fn one_whose_actor_does_not_run_takes_part_as_one_whose_actor_runs() {
         let answering = ScriptedAgents(Script::Answers("ok".to_string()));
         let world = World::with(&[], &[&answering], |_| Ok(())).await;
         let shared = world.personality("shared", Some(world.bob), &[world.alice]).await;
         let helper = world.agent("helper", world.alice, &shared).await;
         let session = world.shared_session(&[helper], &[]).await;
-        let (id, helper) = (session.id(), ActorId::Agent(helper));
+        let id = session.id();
+        let helper = ActorId::Agent(helper);
         let alice = World::as_user(world.alice);
         let main = Arc::clone(&session.channels()[0]);
+        let line = ThreadId::line(main.id());
+        let its = answered_by(&main, world.alice, helper).await;
         let origin = main.at_the_line(world.alice).await;
         let first = main.open_thread_by_procedure(&alice, ThreadSpec::new(origin)).await.unwrap();
         let second = main.open_thread_by_procedure(&alice, ThreadSpec::new(origin)).await.unwrap();
@@ -1654,15 +1671,18 @@ mod tests {
         assert!(main.actor(helper).is_none(), "left out as it started");
         let history = world.kernel.history_store();
         let attending = async || history.attending(main.id()).await.unwrap().remove(&helper);
-        let line = ThreadId::line(main.id());
 
+        let at_its = ThreadOrigin { thread: line, message: its };
+        let drawn = main.open_thread_by_procedure(&alice, ThreadSpec::new(at_its)).await.unwrap();
+        assert_eq!(attending().await, Some(BTreeSet::from([line, drawn])), "drawn in, its author");
         main.take_into_thread_by_procedure(&alice, first, helper).await.expect("taken in");
         main.take_into_thread_by_procedure(&alice, second, helper).await.expect("taken in");
-        let all = BTreeSet::from([line, first, second]);
+        let all = BTreeSet::from([line, drawn, first, second]);
         assert_eq!(attending().await, Some(all), "its joins recorded");
         assert!(main.actor(helper).is_none(), "and still no actor");
         session.let_go_from_thread(&alice, main.id(), second, helper).await.expect("let go");
-        assert_eq!(attending().await, Some(BTreeSet::from([line, first])), "its leave recorded");
+        let left = BTreeSet::from([line, drawn, first]);
+        assert_eq!(attending().await, Some(left), "its leave recorded");
 
         let mut given_back = withdrawn;
         given_back.security_attributes = shared.security_attributes;
@@ -1670,8 +1690,39 @@ mod tests {
         world.kernel.stop_session(&alice, id).await.unwrap();
         let session = world.kernel.open_session(&alice, id).await.unwrap();
         let main = Arc::clone(&session.channels()[0]);
-        assert!(main.runs_in(helper, first), "its actor in the thread it was taken into");
+        assert!(main.runs_in(helper, drawn) && main.runs_in(helper, first), "where it takes part");
         assert!(!main.runs_in(helper, second), "not in the one it was let go from");
+        world.kernel.stop_session(&alice, id).await.unwrap();
+    }
+
+    /// Issue 659: a thread opened at a message of an agent that no longer exists - deleted while
+    /// its session did not run, resting in the channel, its membership going on - does not draw
+    /// it in.
+    #[tokio::test]
+    async fn a_thread_draws_in_no_author_that_no_longer_exists() {
+        let answering = ScriptedAgents(Script::Answers("ok".to_string()));
+        let world = World::with(&[], &[&answering], |_| Ok(())).await;
+        let shared = world.personality("shared", Some(world.bob), &[world.alice]).await;
+        let agent = world.agent("helper", world.alice, &shared).await;
+        let session = world.shared_session(&[agent], &[]).await;
+        let id = session.id();
+        let helper = ActorId::Agent(agent);
+        let alice = World::as_user(world.alice);
+        let main = Arc::clone(&session.channels()[0]);
+        let line = ThreadId::line(main.id());
+        let its = answered_by(&main, world.alice, helper).await;
+        world.kernel.stop_session(&alice, id).await.unwrap();
+        assert!(world.kernel.agent_manager().delete(&alice, agent).await.unwrap(), "deleted");
+        let session = world.kernel.open_session(&alice, id).await.unwrap();
+        let main = Arc::clone(&session.channels()[0]);
+        assert!(main.actor(helper).is_none(), "resting");
+        let history = world.kernel.history_store();
+        let attending = async || history.attending(main.id()).await.unwrap().remove(&helper);
+        assert_eq!(attending().await, Some(BTreeSet::from([line])), "its membership going on");
+
+        let at_its = ThreadOrigin { thread: line, message: its };
+        main.open_thread_by_procedure(&alice, ThreadSpec::new(at_its)).await.unwrap();
+        assert_eq!(attending().await, Some(BTreeSet::from([line])), "not drawn in");
         world.kernel.stop_session(&alice, id).await.unwrap();
     }
 }

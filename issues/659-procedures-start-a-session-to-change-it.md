@@ -519,3 +519,12 @@ With the maintainer on 2026-12-03, as step 5d was planned:
   whether or not their actor would run: named in CHANNELS.md; with the maintainer, a running
   channel draws in one without an actor as well, in a step of its own (5d-2b′). The security suite
   holds that one without a running actor is asked what one with an actor is.
+- **2026-12-03** — Step 5d-2b committed. Step 5d-2b′ implemented, not committed yet: a running
+  channel draws in the author of the message a thread is opened at whose actor does not run as
+  well - resolved as a procedure takes them in, their join recorded by the channel's state - as a
+  channel that does not run draws them in; passed over stay one whose actor is leaving, and one
+  that no longer exists, resting in the channel. A message draws in only whom it can: its speaker
+  runs, and only those whose actor runs can be mentioned. An actor whose start was handed to `run`
+  while a thread drew its participant in takes part where its memberships go on as `run` starts it
+  (`ChannelLoop::follow_memberships`), so that no actor starts beside what the state holds; what a
+  participant is called as the channel announces it is one method (`participant_name`).
