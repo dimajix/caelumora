@@ -174,8 +174,8 @@ pub struct ChannelSnapshot {
     /// What is new in it to the viewer - with `Detail::UNREAD`, for a user;
     /// `None` without it, for an agent, or if it cannot be read.
     pub unread: Option<Unread>,
-    /// Its threads that are open, its line not among them (issue 595), read from the running
-    /// channel - with `Detail::THREADS`; none in a channel that does not run.
+    /// Its threads that are open, its line not among them (issue 595), read from the channel's
+    /// state whether it runs or not - with `Detail::THREADS`.
     pub threads: Vec<ThreadSnapshot>,
     /// What waits in it for the viewer (issue 594) - with `Detail::WAITING`, for a user taking
     /// part in a running channel; `None` without it, for any other viewer, or where the channel
@@ -260,9 +260,9 @@ pub struct ChannelParticipantSnapshot {
     /// (`CancelChannel`, issues 235, 243) - only ever for agents taking
     /// part, of either kind.
     pub can_cancel: bool,
-    /// The threads of the channel the participant takes part in (issue 602), read from the
-    /// running channel - also for one resting there; none for a former participant - with
-    /// `Detail::THREADS`, as are its turns and where it answers.
+    /// The threads of the channel the participant takes part in (issue 602): where its history
+    /// records a membership of theirs, whether the channel runs or not; none for a former
+    /// participant - with `Detail::THREADS`, as are its turns and where it answers.
     pub threads: Vec<ThreadId>,
     /// The turn under way in each thread (issues 240, 595) - the one the participant works on, or
     /// one set aside there waiting for a person (issue 602) -, read from the running channel: only

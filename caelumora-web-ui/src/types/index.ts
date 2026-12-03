@@ -149,7 +149,7 @@ export interface ChannelParticipant {
    * not run.
    */
   commands?: CommandDescription[];
-  /** The threads of the channel it takes part in (issue 602); absent where the channel stopped. */
+  /** The threads of the channel it takes part in (issue 602); absent for a former participant. */
   threads?: string[];
   /**
    * The turn under way in each thread, by the thread's id (issues 240, 595), as `ResponseStarted`
@@ -268,7 +268,7 @@ export interface ChannelResponse {
   unread?: Unread;
   /**
    * Its threads that are open, its line not among them (issue 595) - where it is fetched alone
-   * and in the snapshot of its stream; absent where it does not run.
+   * and in the snapshot of its stream, whether it runs or not.
    */
   threads?: ChannelThread[];
   /**

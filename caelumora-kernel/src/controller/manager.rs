@@ -1,6 +1,6 @@
 //! `ControllerManager`: where the kernel gets its controllers, one per document or state in this
-//! instance (issues 121, 406, 467, 658), and whether an agent exists, which its controller cannot
-//! tell.
+//! instance (issues 121, 406, 467, 658), and what is read past them: whether an agent exists, which
+//! its controller cannot tell, and a channel's state where none is kept.
 
 use super::follower::{self, Follows};
 use super::registry::LiveRegistry;
@@ -13,7 +13,7 @@ use crate::event::EventBus;
 use crate::workspace::storage::WorkspaceStorage;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{AgentId, PersonalityId};
-use caelumora_domain::channel::{Channel, ChannelId};
+use caelumora_domain::channel::{Channel, ChannelId, ChannelState};
 use caelumora_domain::project::ProjectId;
 use caelumora_domain::security::{Secured, SecurityAttributes};
 use caelumora_domain::session::{Session, SessionId};
@@ -42,6 +42,9 @@ use tracing::warn;
 ///   whether to load is the manager's to decide - and `async` and fallible. So are the controllers
 ///   of a user's state in a channel and of a channel's state (issue 658) - the latter by the
 ///   controller of the channel's document, which it announces through.
+///
+/// A channel's state is also read without keeping a controller (`read_channel_state`): of the one
+/// that lives, else as stored - what the views read, whether the channel runs or not.
 #[derive(Debug)]
 pub struct ControllerManager {
     stores: EntityStores,
@@ -150,6 +153,26 @@ impl ControllerManager {
         let states = Arc::clone(&self.states);
         let channel = Arc::clone(channel);
         self.channel_states.get_or_load(id, || ChannelStateController::load(states, channel)).await
+    }
+
+    /// What `read` reads of the state of channel `id`: of its controller where one lives in this
+    /// instance - held by the running channel, or by a procedure changing it -, else of the state
+    /// as its document is stored, its history not loaded (`StateStore::get_document`), a channel's
+    /// new state if none is (issue 659). Keeps no controller and writes nothing: what a view reads,
+    /// whether the channel runs or not, starting nothing.
+    ///
+    /// # Errors
+    /// Whatever the store reports.
+    pub(crate) async fn read_channel_state<R>(
+        &self,
+        id: ChannelId,
+        read: impl FnOnce(&ChannelState) -> R,
+    ) -> StoreResult<R> {
+        if let Some(live) = self.channel_states.live(&id).await {
+            return Ok(live.read(read).await);
+        }
+        let stored = self.states.get_document::<ChannelState>(id).await?;
+        Ok(read(&stored.unwrap_or_else(|| ChannelState::new(id))))
     }
 
     /// Whether agent `id` exists - neither deleted nor purged -, asked of the agents' store rather

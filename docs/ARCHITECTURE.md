@@ -421,8 +421,10 @@ to what it saw - its transcript, the context of each of its messages, the turns 
 plugin extends the views with what it keeps - a channel's notes, an agent's private notes. Each step
 asks its own access question, in the name of whoever reads; a node is data that was allowed to be
 reached and decides nothing, so an operation still checks its own permission. The views read what is
-stored - through the running loop where there is one - so running and stopped sessions are read
-alike and reading starts nothing.
+stored - through the running loop where there is one, a channel's state through its controller
+where one lives in the instance (`ControllerManager::read_channel_state`), else from the store - so
+running and stopped sessions are read alike and reading starts nothing. What exists only while a
+channel runs, where an actor stands, its tools, its turn under way, they read from the running loop.
 
 Two kinds of viewer walk the same steps: a user, who reads what they may read and are cleared for,
 and an agent, which reads from its channel by the confidentiality rules, through the `Turn` its

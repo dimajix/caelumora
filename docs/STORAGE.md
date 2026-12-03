@@ -898,7 +898,11 @@ controllers of documents.
     and where a put fails, the controller decides: the channel's keeps the change, stored with the
     next, the user's sets the mark back. The `ControllerManager` keeps one per channel and one per
     user and channel, in a `LiveRegistry` (below); a channel's is reached by the controller of its
-    document, which it announces through - the running channel's, which records by it.
+    document, which it announces through - the running channel's, which records by it. A view
+    reads a channel's state without keeping a controller (`ControllerManager::read_channel_state`):
+    of the one that lives, else as its document is stored, nothing loaded of its history and
+    nothing folded anew (`StateStore::get_document`), so that it writes nothing beside the
+    state's one writer.
 
 ### Controllers per instance
 

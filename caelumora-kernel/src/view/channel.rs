@@ -15,7 +15,7 @@ use caelumora_domain::actor::{ActorDescription, ActorId, ActorState};
 use caelumora_domain::agent::{AgentId, PersonalityKind};
 use caelumora_domain::approval::ApprovalRequest;
 use caelumora_domain::chain::Position;
-use caelumora_domain::channel::{Channel, ChannelId, Participant, ThreadId};
+use caelumora_domain::channel::{Channel, ChannelId, ChannelState, Participant, ThreadId};
 use caelumora_domain::command::CommandDescription;
 use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::confidentiality::Classification;
@@ -609,14 +609,29 @@ impl ChannelView {
         }
     }
 
-    /// The threads open in the channel but its line (issue 595), from the running channel: none in
-    /// one that does not run. Whoever reads the channel reads them (issue 557); what is new in each
-    /// to a viewing user with `Detail::UNREAD` in `detail`.
+    /// The threads open in the channel but its line (issue 595), in the order of their ids, as its
+    /// state holds them, whether it runs or not (`ControllerManager::read_channel_state`, issue
+    /// 659): none if it cannot be read, which is logged. Whoever reads the channel reads them
+    /// (issue 557); what is new in each to a viewing user with `Detail::UNREAD` in `detail`.
     async fn threads(&self, detail: Detail) -> Vec<ThreadSnapshot> {
-        let Some(running) = self.running() else { return Vec::new() };
+        let opened = |state: &ChannelState| {
+            let opened = state.threads.keys().filter_map(|&id| {
+                let held = state.held(id)?;
+                let recipient = held.delegation.as_ref().map(|delegation| delegation.recipient);
+                Some((id, held.opening.clone()?, recipient))
+            });
+            opened.collect::<Vec<_>>()
+        };
+        let controllers = self.views().controller_manager();
+        let opened = match controllers.read_channel_state(self.channel.id, opened).await {
+            Ok(opened) => opened,
+            Err(e) => {
+                warn!("Cannot read the threads of channel {}: {}", self.channel.id, e);
+                Vec::new()
+            }
+        };
         let mut threads = Vec::new();
-        for (id, opening) in running.openings() {
-            let recipient = running.delegation(id).await.map(|delegation| delegation.recipient);
+        for (id, opening, recipient) in opened {
             let unread = match detail.contains(Detail::UNREAD) {
                 true => self.unread_in(id).await.ok().flatten(),
                 false => None,
@@ -1111,10 +1126,21 @@ impl ParticipantView {
         self.channel.running().filter(|_| !self.former)
     }
 
-    /// The threads the participant takes part in (issue 602), from the running channel.
+    /// The threads the participant takes part in (issue 602), as the channel's history records
+    /// its memberships (`HistoryStore::memberships`), whether the channel runs or not (issue 659):
+    /// none for a former one, or if they cannot be read, which is logged.
     async fn threads(&self) -> Vec<ThreadId> {
-        let Some(running) = self.running_for_it() else { return Vec::new() };
-        running.threads_taken_part_in(self.id()).await.into_iter().collect()
+        if self.former {
+            return Vec::new();
+        }
+        let channel = self.channel.channel.id;
+        match self.views().histories().memberships(channel, self.id()).await {
+            Ok(memberships) => memberships.into_keys().collect(),
+            Err(e) => {
+                warn!("Cannot read where {} takes part in channel {}: {}", self.id(), channel, e);
+                Vec::new()
+            }
+        }
     }
 
     /// Its turn under way in each of `threads` (issues 240, 595), from the running channel.
@@ -1190,7 +1216,7 @@ impl ParticipantView {
                     .collect();
             }
         }
-        // Where it takes part reads the history for one that does not run: shown where asked.
+        // Where it takes part reads the history: shown where asked.
         let threads = match detail.contains(Detail::THREADS) {
             true => self.threads().await,
             false => Vec::new(),

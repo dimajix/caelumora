@@ -1067,7 +1067,7 @@ mod tests {
     use caelumora_store::testing::stored_agent;
     use caelumora_store::Persistence;
     use chrono::Utc;
-    use std::collections::HashSet;
+    use std::collections::{BTreeSet, HashSet};
     use std::slice;
     use std::time::Duration;
     use tokio::time;
@@ -1485,6 +1485,53 @@ mod tests {
             view.participants.iter().all(|m| !m.can_read_context),
             "no participant is an agent"
         );
+    }
+
+    /// Issue 659: a channel's open threads - to whom each was delegated - and where each
+    /// participant takes part are read from its state and its history whether it runs or not: a
+    /// session stopped shows them as it did running, and is not started to show them.
+    #[tokio::test]
+    async fn a_channel_shows_its_threads_and_who_takes_part_where_whether_it_runs_or_not() {
+        use crate::channel::ThreadSpec;
+        use caelumora_domain::channel::Circle;
+        let answering = ScriptedAgents(Script::Answers("ok".to_string()));
+        let world = World::with(&[], &[&answering], |_| Ok(())).await;
+        let alice = World::as_user(world.alice);
+        let personality = world.personality("helper", Some(world.alice), &[]).await;
+        let helper = ActorId::Agent(world.agent("helper", world.alice, &personality).await);
+        let session = world.session_of(&[world.bob], &[], &[]).await;
+        let main = Arc::clone(&session.channels()[0]);
+        let (id, channel) = (session.id(), main.id());
+        let origin = main.at_the_line(world.bob).await;
+        let thread = session.open_thread(&alice, channel, ThreadSpec::new(origin)).await.unwrap();
+        let founded = ThreadSpec {
+            circle: Circle::Closed,
+            founders: vec![helper],
+            ..ThreadSpec::new(origin)
+        };
+        let delegated = session.open_thread(&alice, channel, founded).await.unwrap();
+        main.delegate(&alice, delegated, helper, "look it up".to_string()).await.unwrap();
+        let shown = || async {
+            let views = world.kernel.views(Viewer::new(alice.clone()));
+            let view = views.channel(id, channel).await.unwrap();
+            let snapshot = view.snapshot(Detail::PARTICIPANTS | Detail::THREADS).await;
+            let threads: Vec<(ThreadId, Option<ActorId>)> =
+                snapshot.threads.iter().map(|thread| (thread.id, thread.recipient)).collect();
+            let his = snapshot.participants.iter().find(|p| p.id == ActorId::User(world.bob));
+            let his = his.map(|his| his.threads.iter().copied().collect::<BTreeSet<_>>());
+            (threads, his)
+        };
+
+        let running = shown().await;
+        let mut both = vec![(thread, None), (delegated, Some(helper))];
+        both.sort_by_key(|(id, _)| *id);
+        assert_eq!(running.0, both, "in the order of their ids, one delegated to the helper");
+        let his = BTreeSet::from([ThreadId::line(channel), thread]);
+        assert_eq!(running.1, Some(his), "bob drawn in, its author, not into a closed circle");
+        drop((session, main));
+        assert!(world.kernel.stop_session(&alice, id).await.unwrap());
+        assert_eq!(shown().await, running, "the same once it stopped");
+        assert!(!world.kernel.stop_session(&alice, id).await.unwrap(), "not started to read it");
     }
 
     /// Issue 590: a session's snapshot says whom the viewer may take out of it by their own act -

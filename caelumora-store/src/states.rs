@@ -1,8 +1,8 @@
 //! How a state is put and read by what it declares (issue 657), the same for every backend, over
 //! the core of the `StateStore`: a put gathers what each part added and what the chains fold of
 //! their new nodes, writes it with the document in one `write`, and marks the state and its parts
-//! stored once that returned; a get replays the journal onto the snapshot and loads every part as
-//! far as the state holds it.
+//! stored once that returned; a get replays the journal onto the snapshot (`get_document`) and
+//! loads every part as far as the state holds it.
 
 use crate::{FoldedDocument, FoldedWrite, StateStore, StateWrite};
 use caelumora_domain::chain::{Node, Order, Position};
@@ -22,18 +22,7 @@ use tracing::warn;
 /// What reading it fails with; `Backend` if what is kept is not such a state.
 pub(crate) async fn get<S: State>(store: &dyn StateStore, key: S::Key) -> StoreResult<Option<S>> {
     let key = key.into();
-    let Some(stored) = store.document(S::KIND, key).await? else { return Ok(None) };
-    let mut state: S = serde_json::from_value(stored.snapshot)
-        .map_err(|e| failed(S::KIND, key, &format!("its document: {e}")))?;
-    for (at, line) in stored.journal.into_iter().enumerate() {
-        let changes: Vec<S::Change> = serde_json::from_value(line)
-            .map_err(|e| failed(S::KIND, key, &format!("line {} of its journal: {e}", at + 1)))?;
-        for change in changes {
-            state.apply(change).map_err(|e| {
-                failed(S::KIND, key, &format!("line {} of its journal does not fit: {e}", at + 1))
-            })?;
-        }
-    }
+    let Some(mut state) = get_document::<S>(store, key).await? else { return Ok(None) };
     for part in state.parts() {
         match part {
             Part::Chain { name, mut chain } => {
@@ -49,6 +38,30 @@ pub(crate) async fn get<S: State>(store: &dyn StateStore, key: S::Key) -> StoreR
                 let values = store.kept(part, &load).await?;
                 kept.load(values).map_err(|e| StoreError::Backend(format!("{part}: {e}")))?;
             }
+        }
+    }
+    Ok(Some(state))
+}
+
+/// The state of kind `S` stored under `key` as its document holds it, its journal replayed onto
+/// its snapshot - no part loaded, nothing folded anew; `None` if none is.
+///
+/// # Errors
+/// What reading it fails with; `Backend` if what is kept is not such a state.
+pub(crate) async fn get_document<S: State>(
+    store: &dyn StateStore,
+    key: StateKey,
+) -> StoreResult<Option<S>> {
+    let Some(stored) = store.document(S::KIND, key).await? else { return Ok(None) };
+    let mut state: S = serde_json::from_value(stored.snapshot)
+        .map_err(|e| failed(S::KIND, key, &format!("its document: {e}")))?;
+    for (at, line) in stored.journal.into_iter().enumerate() {
+        let changes: Vec<S::Change> = serde_json::from_value(line)
+            .map_err(|e| failed(S::KIND, key, &format!("line {} of its journal: {e}", at + 1)))?;
+        for change in changes {
+            state.apply(change).map_err(|e| {
+                failed(S::KIND, key, &format!("line {} of its journal does not fit: {e}", at + 1))
+            })?;
         }
     }
     Ok(Some(state))
@@ -353,5 +366,19 @@ mod tests {
         });
         let refused = get::<UserChannelState>(&torn, (user, channel)).await;
         assert!(matches!(refused, Err(StoreError::Backend(_))), "{refused:?}");
+    }
+
+    /// A state's document is read alone, its journal replayed: a channel's state without its
+    /// history, of which nothing is read - the core has no chain to give.
+    #[tokio::test]
+    async fn a_states_document_is_read_without_its_parts() {
+        use caelumora_domain::channel::ChannelState;
+        let channel = ChannelId::new();
+        let snapshot = serde_json::to_value(ChannelState::new(channel)).unwrap();
+        let store = Journaling(StoredDocument { snapshot, journal: Vec::new() });
+        let read = get_document::<ChannelState>(&store, channel.into()).await.unwrap();
+        let read = read.expect("stored");
+        assert!(read.is_open(ThreadId::line(channel)), "its document read");
+        assert_eq!(read.history.end(), Position::START, "nothing of its history");
     }
 }

@@ -420,10 +420,12 @@ state they start from:
     before a restart is shown - a sensitive question only to whom it was asked -, each with the
     thread of the turn that waits (`thread_id`). The channel carries its open threads (`threads`:
     where each hangs, who opened it, its circle, to whom it was delegated; issue 595), as it does
-    where it is fetched alone. A participant carries the threads it takes part in (`threads`), its
-    turn under way in each (`turns_under_way`, by the thread's id), running or set aside, and the
-    thread it answers in (`answering_in`), an agent participant where it stands (`state`), all read
-    from the running channel - none of a channel that does not run - and kept up by the stream; a
+    where it is fetched alone, read from its state whether it runs or not. A
+    participant carries the threads it takes part in (`threads`), read from the history whether
+    the channel runs or not, its turn under way in each (`turns_under_way`, by the thread's id),
+    running or set aside, and the thread it answers in (`answering_in`), an agent participant where
+    it stands (`state`), these read from the running channel - none of a channel that does not
+    run -, all kept up by the stream; a
     client that connects during an answer shows it as under way. Only here, not
     where channels are listed, do participants carry what their model calls used, since that reads
     every agent's state;

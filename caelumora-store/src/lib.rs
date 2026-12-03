@@ -623,6 +623,16 @@ impl dyn StateStore + '_ {
         states::get(self, key).await
     }
 
+    /// The state of kind `S` stored under `key` as its document and journal hold it - no part
+    /// loaded, nothing folded anew: what reads a state beside its one writer, which loads it by
+    /// `get`. `None` if none is.
+    ///
+    /// # Errors
+    /// What reading it fails with.
+    pub async fn get_document<S: State>(&self, key: S::Key) -> StoreResult<Option<S>> {
+        states::get_document(self, key.into()).await
+    }
+
     /// Stores `state` under `key` and, once all of it is written, marks it stored.
     ///
     /// # Errors

@@ -431,3 +431,17 @@ With the maintainer on 2026-11-30, as issue
   in two more steps: 5b, the view lists the open threads of a channel that does not run from its
   stored state, which the REST server answers an opening with; 5c, threads opened and closed
   without starting the session.
+- **2026-12-03** — Step 5a committed. Step 5b: the views read a channel's open threads from its
+  state whether it runs or not (`ControllerManager::read_channel_state`): of the controller that
+  lives in this instance, held by the running channel or a procedure, else as its document is
+  stored, nothing of its history loaded and nothing folded anew (`StateStore::get_document`), so
+  that a reader writes nothing beside the state's one writer. Where a participant takes part they
+  read from the memberships its history records; what exists only while a channel runs, from the
+  running loop still. `ChannelLoop::openings`, which only the view used, goes. The REST server
+  answers an opening with the thread as the view lists it, which a session that does not run now
+  does. With the maintainer, two more steps are planned: 5d, a channel that does not run is taken
+  over once, as a procedure reaches it, its missed leaves recorded then (`ChannelAt::state`); and
+  in step 9, the views read documents and a user's state in a channel through their controllers,
+  and the findings left open - a join recorded only where a membership begins, checked in
+  `ChannelStateController::join`; `ChannelLoop::moderator` holding a guard across an await; the
+  copies of `at_the_line` in the security suite.

@@ -182,8 +182,8 @@ pub struct ChannelResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unread: Option<UnreadResponse>,
     /// Its threads that are open, its line not among them (issue 595): given by the snapshot of
-    /// the channel's stream and where it is asked for alone, not where channels are listed, and
-    /// none in a channel that does not run. Kept up on the stream by `ThreadOpened`,
+    /// the channel's stream and where it is asked for alone, not where channels are listed, whether
+    /// the channel runs or not. Kept up on the stream by `ThreadOpened`,
     /// `ThreadDelegated` (issue 621) and `ThreadClosed`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub threads: Vec<ThreadResponse>,
@@ -350,8 +350,8 @@ pub struct ChannelParticipantResponse {
     /// (`POST …/participants/{aid}/leave`, issue 562) - themselves, or an agent of theirs, taking
     /// part.
     pub can_leave: bool,
-    /// The threads of the channel the participant takes part in (issue 602); absent in a channel
-    /// that does not run, and for a former participant.
+    /// The threads of the channel the participant takes part in (issue 602), whether the channel
+    /// runs or not; absent for a former participant.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub threads: Vec<ThreadId>,
     /// The turn under way in each thread, by the thread's id (issues 240, 595): what a client that
