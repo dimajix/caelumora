@@ -117,20 +117,21 @@ impl ChannelLoop {
     /// (issue 314) -, takes part again: in the threads of its last ranges of attendance - those
     /// that ended where its last one ended, as its leave ended them in every thread at once (issues
     /// 557, 602) -, given the history from where the oldest of them began, as when it joined (issue
-    /// 417); all of the history, in the line, if it never took part.
+    /// 417); in the line, given nothing before its join (`None`), if it never took part - what it
+    /// was granted then is not known (issue 659).
     ///
     /// # Errors
     /// If the store cannot be read.
     pub(crate) async fn rejoining(
         &self,
         participant: ActorId,
-    ) -> StoreResult<(Position, BTreeSet<ThreadId>)> {
+    ) -> StoreResult<(Option<Position>, BTreeSet<ThreadId>)> {
         let attended = self.history_store.attendance(self.id, participant).await?;
         let Some(last) = attended.iter().map(|at| at.range.end).max() else {
-            return Ok((Position::START, BTreeSet::from([ThreadId::line(self.id)])));
+            return Ok((None, BTreeSet::from([ThreadId::line(self.id)])));
         };
         let ended_last: Vec<_> = attended.iter().filter(|at| at.range.end == last).collect();
-        let from = ended_last.iter().map(|at| at.range.start).min().unwrap_or(Position::START);
+        let from = ended_last.iter().map(|at| at.range.start).min();
         Ok((from, ended_last.iter().map(|at| at.thread).collect()))
     }
 
@@ -154,7 +155,10 @@ impl ChannelLoop {
     /// recorded at once (issue 659); here it is one whose leave the history recorded nowhere: whose
     /// actor was removed and whose task had not ended as its session stopped, or - rarely - one let
     /// go from a channel that did not run whose history could not be stored then.
-    pub(super) async fn reconcile(&self, attending: &HashMap<ActorId, BTreeSet<ThreadId>>) {
+    pub(super) async fn record_missed_leaves(
+        &self,
+        attending: &HashMap<ActorId, BTreeSet<ThreadId>>,
+    ) {
         for former in &self.channel().former {
             let participant = former.participant.actor_id();
             let Some(threads) = attending.get(&participant) else { continue };

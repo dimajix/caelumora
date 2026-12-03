@@ -241,9 +241,9 @@ tells the user of what they did themselves: an answer of theirs to an approval, 
 A thread is **opened** at a message of another thread of its channel (`ThreadOrigin`), its
 **circle** open or closed (see below), with its **founders**, as its `ThreadSpec` asks
 (`procedure::thread::Open`, issue 593, which holds the new thread, the one it is opened at and its
-founders until they are taken in): a founder new to the channel takes part in the thread alone,
-one who takes part in the channel already takes part in it as well (issue 602).
-Opening goes through the session, as every way into a channel does (see [Taking someone into the
+founders until they are taken in): a founder new to the channel takes part in the thread alone, one
+who takes part in the channel already takes part in it as well (issue 602). Opening goes through the
+session, as every way into a channel does (see [Taking someone into the
 session](#taking-someone-into-the-session)): a founder is mostly new to the session. Whoever reads
 the channel may open a thread (`OpenThread`), founded with whom they act for or agents of their
 own - taken into the session and the channel in the kernel's name, without the right to change
@@ -252,15 +252,17 @@ person opens a thread only at the line, at a message said there (`MessageNotFoun
 as their view of the history reaches, issue 595); deeper threads come from agents. Of an agent,
 whether the origin's message is in its thread is not asked: a tool opens a thread while the message
 with its call may still be on its way into the channel, which takes what was sent first and so
-records it before the opening; and `/subagent` hangs one at the message it gives the agent, which
-is never said in the channel (issue 596). The opening and the closing of a thread are announced in
-the line (`ThreadOpened`, `ThreadClosed`), of the whole channel and told to its users; every thread
-is kept in the channel's state (`ChannelState::threads`), the closed ones as closed, from which the
+records it before the opening; and `/subagent` hangs one at the message it gives the agent, which is
+never said in the channel (issue 596). The opening and the closing of a thread are announced in the
+line (`ThreadOpened`, `ThreadClosed`), of the whole channel and told to its users; every thread is
+kept in the channel's state (`ChannelState::threads`), the closed ones as closed, from which the
 channel builds the open ones again as it starts; every actor starts again in the threads its ranges
-of attendance hold open, in the line if each of them was closed. Every founder new to the channel is
-asked before the thread is there; one that cannot be taken in after all - whose actor cannot start -
-rolls the opening back: whoever was taken in is taken out again as if never taken in, the thread
-closed in the opener's name as a thread is closed, refused while anyone still takes part in it.
+of attendance hold open, in the line if each of them was closed - and one without such a range joins
+where it last took part (`ChannelLoop::start_member`, issue 659). Every founder new to the channel
+is asked before the thread is there; one that cannot be taken in after all - whose actor cannot
+start - rolls the opening back: whoever was taken in is taken out again as if never taken in, the
+thread closed in the opener's name as a thread is closed, refused while anyone still takes part in
+it.
 
 A thread is **closed** by whoever opened it, or whoever may change the channel
 (`procedure::thread::Close`, which holds it until the channel closed it), once nobody takes part in
@@ -959,11 +961,15 @@ session, so they go out of every channel of it as well:
     (`ChannelStateController::leave`), at the end of its history, nothing being said there
     meanwhile -, so that their attendance ends there, and whom one takes in again sees only what
     they are granted. Only one whose leave the history did not record has it recorded as the
-    channel is built, in the kernel's name (`reconcile`, see
+    channel is built, in the kernel's name (`record_missed_leaves`, see
     [ARCHITECTURE.md](ARCHITECTURE.md#principles)): one whose actor had not ended as its session
     stopped, and - rarely - one let go from a channel that does not run whose history could not
     be stored then, though its document was: asking again finds them gone from the document.
-    Taking them in again before the channel is built records that leave first (issue 659).
+    Taking them in again before the channel is built records that leave first (issue 659). The
+    other way round, one listed whose join the history did not record - a store having failed in
+    between - joins the line as the channel starts its actor, in the kernel's name
+    (`ChannelLoop::start_member`); where who takes part cannot be read, nothing is recorded either
+    way, and every participant starts in the line.
     What an agent let go so had under way stays in its state, nothing being told then; taken in
     again, it gives it up as it starts, its membership since changed - and let go from a thread
     alone, it leaves that thread as it starts, its membership there ended (see
@@ -1006,7 +1012,8 @@ then - from the position shared with them, or else from their join, up to where 
 to it while it took part, and nothing after. Each range is a membership (issue 659), identified by
 the position of the join that began it: a join begins it, a leave ends it, and neither is recorded
 otherwise - an agent left out as its channel started, without a leave, whose actor starts again as
-it is added, followed or restored, joins nothing, and its range goes on until its next leave. In
+it is added, followed or restored, joins nothing, and its range goes on until its next leave; one
+listed without a range joins as its actor starts. In
 several threads a participant has a range in each (issue 602).
 
 *   A **joining actor** reads what it was given through its inbox (issue 223, see
@@ -1061,10 +1068,10 @@ restored, which changes no listing (see above). In the channel itself, it is the
 the door rejects them), told where a membership begins or ends - not for one added while listed
 already, or one restored, whose membership goes on and whose actor only starts again (issue 659) -,
 in the name of whoever made the change - who added or removed the participant, the participant
-itself if it joined by itself, `System` if the kernel did, as for an agent deleted while its
-channel ran, or restored after. The event is named for what happened to the participant; who
-made it happen is its sender. Each carries the participant's name as it was, so that it reads the
-same after a renaming.
+itself if it joined by itself, `System` if the kernel did, as for an agent deleted while its channel
+ran, or restored after, and for one listed without a membership as its channel starts. The event is
+named for what happened to the participant; who made it happen is its sender. Each carries the
+participant's name as it was, so that it reads the same after a renaming.
 
 *   **Recorded where it happened.** The channel keeps it in its history
     (`HistoryEntry::ParticipantJoined`, `ParticipantLeft`, with who made it and when), among what

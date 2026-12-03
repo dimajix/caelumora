@@ -622,8 +622,12 @@ The design repeats a few decisions; new code follows them.
     What the document does not keep - the order of such changes among each other, their exact
     time - is lost; the acts themselves are not queued. What its history records of such a change
     the channel's state records at once (`ChannelStateController`, issue 659: whoever is let go,
-    see [CHANNELS.md](CHANNELS.md#letting-someone-go-from-the-session)); a session has its channels
-    follow the agents deleted or restored meanwhile as it starts
+    see [CHANNELS.md](CHANNELS.md#letting-someone-go-from-the-session)). A channel reconciles in one
+    function as it is built (`ChannelLoop::reconcile`): a former participant's leave its history
+    missed is recorded then, and each participant's actor starts in the threads of its memberships,
+    which go on - one listed without a membership joining as it starts, one that cannot run left
+    out, nothing recorded -; where who takes part cannot be read, nothing is recorded; a session
+    has its channels follow the agents deleted or restored meanwhile as it starts
     (`SessionLoop::follow_agents`). An agent brings its own state in line as it starts: where the
     membership its stored work belongs to ended or changed, as its channel's history records its
     memberships (`ActorRuntime::memberships`), it gives that work up (`AgentActor::reconcile`, see

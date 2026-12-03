@@ -406,3 +406,18 @@ With the maintainer on 2026-11-30, as issue
   up; agent states stored before have their turns given up once (D3). Stored data: the folded
   attendance of the channel histories changes again, so stored histories are to be deleted, as
   since 4d-3.
+- **2026-12-03** — Step 8b committed. Step 8c implemented, not committed yet: a channel reconciles
+  in one function as it is built (`ChannelLoop::reconcile`, taken out of `ChannelLoop::new`): its
+  threads, the leaves its history missed (`record_missed_leaves`, which `history::reconcile` was),
+  its machinery - internal actors and delegates, which hold no membership -, then each
+  participant's actor in the threads of its open memberships. A participant listed without one
+  joins as its actor starts, in the kernel's name - where it last took part, given the history
+  from where its last range began, or the line from its join on if it never took part -, so that
+  the invariant holds both ways: listed with a membership, former without. One that no longer
+  exists or may not run is left out, nothing recorded. Starting a listed participant's actor is
+  one method now (`ChannelLoop::start_member`, which `restart_actor` of 8a became), used as the
+  channel starts, as an agent is given back (`follow_agents`) and as one listed is taken in again
+  (`start_again`). Where who takes part cannot be read, nothing is recorded either way and every
+  participant starts in the line, as the agent side changes nothing then; `rejoining` gives
+  nothing before the join to one that never took part, no longer the whole history - what it was
+  granted is not known.

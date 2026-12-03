@@ -305,7 +305,7 @@ enum ChannelLoopChange {
     /// whose behalf it joined, in whose name `run` announces it as it starts it
     /// (`ParticipantJoined`, issue 408) in each thread it takes part in (issue 602), with what it
     /// was given (`HistoryShared`, issue 417) before the join in the thread it joined in - `None`
-    /// for an actor that starts again with its channel or as a member (`restart_actor`, issue
+    /// for an actor that starts again with its channel or as a member (`start_member`, issue
     /// 659), or an internal one, which join nothing.
     Start(ChannelActor, TakenIn, Option<Position>, Option<SecurityContext>),
     /// The participants to take into the thread as far as it draws them in, and on whose behalf
@@ -326,7 +326,7 @@ enum ChannelLoopChange {
     /// (`ParticipantLeft`, issue 408) -, and the threads it took part in, in each of which it is
     /// announced (issues 557, 602): its actor's own, which `run` reads as it takes the leave in,
     /// since a thread may have drawn it in while it was let go. As the channel is built, for one
-    /// whose leave the history did not record (`reconcile`, issue 590).
+    /// whose leave the history did not record (`record_missed_leaves`, issue 590).
     Leave(ActorId, String, SecurityContext, Arc<ArcSwap<BTreeSet<ThreadId>>>),
     /// The handles of the participants to build anew from the names of the actors, of one renamed
     /// with the name announced (`ChannelLoop::participant_renamed`, `rebuild_mentions`, issue
@@ -457,7 +457,6 @@ impl ChannelLoop {
         let controllers = runtime.controller_manager();
         let state = controllers.channel_state_controller(&channel_controller).await?;
         state.take_stored().await?;
-        let threads = state.read(|state| state.threads.clone()).await;
 
         let (requests_tx, requests_rx) = mpsc::unbounded_channel();
         let channel_loop = Arc::new(Self {
@@ -482,43 +481,68 @@ impl ChannelLoop {
             observed: broadcast::channel(128).0,
         });
         channel_loop.runtime.attach(&channel_loop);
-        // Its threads first, which everything after takes part in (issue 557); then what changed
-        // while it did not run, brought in line before anyone starts (issue 590).
-        let attending = channel_loop.attending().await;
-        channel_loop.build_threads(&threads).await?;
-        channel_loop.reconcile(&attending).await;
-        let line = ThreadId::line(id);
-        // Its internal actors (issue 420), which are its own: nothing to
-        // resolve, nothing to leave out. `run` starts them with the
-        // participants', in its line.
-        let internal_actors = channel_loop.channel.load().internal_actors.clone();
-        for internal in &internal_actors {
-            let resolved = ResolvedParticipant::internal(internal, session_id, id);
-            channel_loop.add_actor(resolved, BTreeSet::from([line]), None, None).await?;
+        channel_loop.reconcile().await?;
+        Ok(channel_loop)
+    }
+
+    /// Brings what runs in line with what should be as the channel is built (reconciling, issues
+    /// 590, 659), in this order: its threads (`build_threads`), which everything after takes part
+    /// in (issue 557); the leaves its history missed (`record_missed_leaves`), before anyone
+    /// starts; its own machinery, which holds no membership - its internal actors (issue 420), in
+    /// its line, and the delegates of what is still delegated (`start_delegates`, issue 557); then
+    /// each participant's actor in the threads of its open memberships (issues 557, 602), which go
+    /// on, nothing recorded. A participant without one - listed while its join was not recorded, a
+    /// store having failed in between - joins the line as its actor starts, in the kernel's name,
+    /// so that whom the channel lists has a membership. One that no longer exists or may not run -
+    /// a user or agent deleted, an agent whose personality, or what it includes, was withdrawn
+    /// (issue 270) - is left out, nothing recorded, and given back later (`follow_agents`): the
+    /// channel runs without it rather than not at all (issues 120, 198), and neither its owner's
+    /// loss nor a third party - the personality's owner, the components' - keeps everyone else
+    /// out.
+    ///
+    /// # Errors
+    /// As `build_threads`; what building an actor reports, but for one that cannot run.
+    async fn reconcile(&self) -> Result<()> {
+        let threads = self.state.read(|state| state.threads.clone()).await;
+        let attending = match self.history_store.attending(self.id).await {
+            Ok(attending) => Some(attending),
+            Err(e) => {
+                warn!(
+                    "Who takes part in channel {} cannot be read: nothing is recorded: {}",
+                    self.id, e
+                );
+                None
+            }
+        };
+        self.build_threads(&threads).await?;
+        if let Some(attending) = &attending {
+            self.record_missed_leaves(attending).await;
         }
-        // The delegates of what is still delegated (issue 557), each reading on from where its
-        // open brief was given, before the participants they give to.
-        channel_loop.start_delegates().await;
-        // The participants the channel has, which start again with it:
-        // nothing to take in, no join to announce.
-        let participants = channel_loop.channel.load().participants.clone();
+        let line = ThreadId::line(self.id);
+        let internal_actors = self.channel().internal_actors.clone();
+        for internal in &internal_actors {
+            let resolved = ResolvedParticipant::internal(internal, self.session_id, self.id);
+            self.add_actor(resolved, BTreeSet::from([line]), None, None).await?;
+        }
+        self.start_delegates().await;
+        let participants = self.channel().participants.clone();
         for participant in &participants {
-            // A user or agent deleted since it joined - an agent rests in
-            // the channel until it is restored (issue 314) -, or an agent
-            // that may not run - its personality, or what it includes (issue
-            // 270), withdrawn or gone: the channel runs without it rather
-            // than not at all (issues 120, 198). Its owner's loss must not
-            // keep everyone else out, nor can a third party - the
-            // personality's owner, or the components' - stop someone's
-            // channel so.
-            // In the threads its attendance holds open (issues 557, 602).
-            let threads = channel_loop.taking_part(attending.get(&participant.actor_id()));
             let started = async {
-                let Some(resolved) = channel_loop.resolve(participant).await? else {
+                let Some(resolved) = self.resolve(participant).await? else {
                     return Ok(false);
                 };
-                channel_loop.participation.require_runnable(&resolved).await?;
-                channel_loop.add_actor(resolved, threads, None, None).await?;
+                self.participation.require_runnable(&resolved).await?;
+                match &attending {
+                    Some(attending) => {
+                        let open = attending.get(&participant.actor_id());
+                        self.start_member(resolved, open).await?
+                    }
+                    // Where it takes part is not known: in the line, recording nothing.
+                    None => {
+                        let threads = self.taking_part(&BTreeSet::new());
+                        self.add_actor(resolved, threads, None, None).await?
+                    }
+                };
                 Ok(true)
             }
             .await;
@@ -527,18 +551,18 @@ impl ChannelLoop {
                 Ok(false) => info!(
                     "{} of channel {} no longer exists and is left out",
                     participant.actor_id(),
-                    channel_loop.id
+                    self.id
                 ),
                 Err(e) if cannot_run(&e) => warn!(
                     "{} of channel {} cannot be run and is left out: {:#}",
                     participant.actor_id(),
-                    channel_loop.id,
+                    self.id,
                     e
                 ),
                 Err(e) => return Err(e),
             }
         }
-        Ok(channel_loop)
+        Ok(())
     }
 
     /// A moderator for a thread of the channel, built from its components (issue 174) in its
@@ -573,10 +597,11 @@ impl ChannelLoop {
         self.threads.load().get(&thread).map(Arc::clone)
     }
 
-    /// The threads a participant takes part in as its actor starts again, of those `attending`
-    /// its ranges of attendance hold open (issue 602): those still open, or else the line.
-    fn taking_part(&self, attending: Option<&BTreeSet<ThreadId>>) -> BTreeSet<ThreadId> {
-        let open = attending.into_iter().flatten().copied().filter(|thread| self.is_open(*thread));
+    /// The threads a participant takes part in as its actor starts, of those `attending` its
+    /// ranges of attendance hold open (issue 602): those still open, or else the line - where
+    /// where it takes part cannot be read, and nothing is recorded (`reconcile`).
+    fn taking_part(&self, attending: &BTreeSet<ThreadId>) -> BTreeSet<ThreadId> {
+        let open = attending.iter().copied().filter(|thread| self.is_open(*thread));
         let threads: BTreeSet<ThreadId> = open.collect();
         match threads.is_empty() {
             true => BTreeSet::from([ThreadId::line(self.id)]),

@@ -289,7 +289,8 @@ impl ChannelLoop {
                 // begins - is recorded before it reads (issue 223); also if it was removed again
                 // before it got to run: it was added, and its removal follows. With what it was
                 // given of the history (`ChannelStateController::join`). An actor that starts
-                // again with its channel joins nothing.
+                // again with its channel joins nothing, but one listed without a membership
+                // (`ChannelLoop::start_member`, issue 659).
                 let end = self.state.read(|state| state.history.end()).await;
                 if let Some(adder) = &joined {
                     let threads = BTreeSet::clone(&started.threads.load());

@@ -122,7 +122,11 @@ membership rule because they hold none. (Whether delegates go, review T6 step 5,
 
 ### 6.1 The channel, as it starts
 
-One function, `ChannelLoop::reconcile`, in this order:
+One function, `ChannelLoop::reconcile`, in this order (step 8c; as implemented, the join of a
+listed participant without a membership is recorded as its actor starts, by `start_member`, and
+only for one that exists and may run; where who takes part cannot be read, nothing is recorded
+either way, and every participant starts in the line, which is why `taking_part` keeps its
+fallback to the line):
 
 1. its threads, from its state;
 2. what should be, made consistent: the leave of a former participant with an open membership

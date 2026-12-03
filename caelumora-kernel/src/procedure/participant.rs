@@ -777,12 +777,12 @@ pub(crate) async fn take_into_channel(
 /// Starts again the actor of `resolved`, a member of the running channel `channel` whose actor does
 /// not run - left out as the channel started (issue 568) -, in `attending`, the threads of its
 /// memberships, which go on: nothing is recorded, and what it sees of the history is what it was
-/// granted as it joined - a grant asked now is not taken (`ChannelLoop::restart_actor`, issue
+/// granted as it joined - a grant asked now is not taken (`ChannelLoop::start_member`, issue
 /// 659). Waited for until `run` started it. Nothing to take back if a later step fails: neither
 /// document nor history changed, and the actor of a member runs as it should.
 ///
 /// # Errors
-/// As `ChannelLoop::restart_actor`; `ChannelError::Stopped` if the channel stopped before it
+/// As `ChannelLoop::start_member`; `ChannelError::Stopped` if the channel stopped before it
 /// started the actor.
 async fn start_again(
     channel: &ChannelLoop,
@@ -790,7 +790,7 @@ async fn start_again(
     attending: &BTreeSet<ThreadId>,
 ) -> Result<(), SessionError> {
     let participant = resolved.actor_id();
-    let started = channel.restart_actor(resolved, attending).await?;
+    let started = channel.start_member(resolved, Some(attending)).await?;
     if !started.carried_out().await {
         let stopped = ChannelError::Stopped { participant, channel: channel.id() };
         return Err(Error::from(stopped).into());
@@ -818,9 +818,9 @@ async fn roll_back_at_once(
 /// that `participant` joined it in `thread` on behalf of `context` (issue 659) - given its history
 /// from `from` on (`HistoryShared`) -, as a running channel records it as it starts their actor:
 /// first, in the kernel's name, the leave of one let go before whose leave the history did not
-/// record (`record_leave`), as the channel would record it as it is built (`reconcile`), so that
-/// their join opens their attendance anew. Answers its state, taken over as stored, and the name
-/// `participant` was recorded with.
+/// record (`record_leave`), as the channel would record it as it is built (`record_missed_leaves`),
+/// so that their join opens their attendance anew. Answers its state, taken over as stored, and the
+/// name `participant` was recorded with.
 ///
 /// # Errors
 /// What reading or storing its state reports.
@@ -1484,7 +1484,7 @@ impl Procedure for Follow {
 
 #[cfg(test)]
 mod tests {
-    use super::{Follow, LetGo, LetGoFromThread, TakeIn, TakeIntoThread};
+    use super::{announcing_in, Follow, LetGo, LetGoFromThread, TakeIn, TakeIntoThread};
     use crate::channel::ThreadSpec;
     use crate::channel::{ChannelError, ChannelLoop};
     use crate::component::BUNDLE_REF_KIND;
@@ -1963,8 +1963,8 @@ mod tests {
 
     /// Issue 659: one let go from a channel that did not run whose leave its history did not
     /// record, taken in again before it runs, has that leave recorded first, in the kernel's name,
-    /// as building the channel would record it (`reconcile`), so that the join opens their
-    /// attendance anew.
+    /// as building the channel would record it (`record_missed_leaves`), so that the join opens
+    /// their attendance anew.
     #[tokio::test]
     async fn one_taken_in_again_whose_leave_was_not_recorded_has_it_recorded_first() {
         let world = World::new().await;
@@ -2003,6 +2003,60 @@ mod tests {
         let hers = ActorId::User(world.alice);
         let expected = [("joined", hers), ("left", ActorId::System), ("joined", hers)];
         assert_eq!(recorded, expected, "his leave recorded before he joins again");
+    }
+
+    /// Issue 659: one the channel lists without a membership - their leave recorded but the
+    /// document not changed, a store having failed in between - joins the line as the channel is
+    /// built, in the kernel's name, so that whom it lists takes part.
+    #[tokio::test]
+    async fn one_listed_without_a_membership_joins_the_line_as_the_channel_starts() {
+        let world = World::new().await;
+        let alice = World::as_user(world.alice);
+        let session = world.session_of(&[world.bob], &[], &[]).await;
+        let (id, channel) = (session.id(), session.channels()[0].id());
+        drop(session);
+        assert!(world.kernel.stop_session(&alice, id).await.unwrap());
+        let bob = ActorId::User(world.bob);
+        let line = ThreadId::line(channel);
+        let controllers = world.kernel.controller_manager();
+        let document = world.kernel.entity_stores().channels.get(&alice, channel).await.unwrap();
+        let controller = controllers.channel_controller(document).await;
+        let state = controllers.channel_state_controller(&controller).await.unwrap();
+        state.take_stored().await.unwrap();
+        let system = SecurityContext::system();
+        let announcing = announcing_in(&world.kernel, &controller.load(), &system).await;
+        let end = state.read(|state| state.history.end()).await;
+        let threads = BTreeSet::from([line]);
+        let left = state.leave(bob, "bob".to_string(), &threads, end, &announcing).await;
+        left.stored.unwrap();
+        let history = world.kernel.history_store();
+        assert!(!history.attending(channel).await.unwrap().contains_key(&bob), "no membership");
+
+        let session = world.kernel.open_session(&alice, id).await.unwrap();
+        let main = session.channel(channel).expect("runs");
+        assert!(main.participant_ids().contains(&bob), "he takes part");
+        // Recorded by the channel's `run` as it starts him.
+        time::timeout(Duration::from_secs(5), async {
+            while history.attending(channel).await.unwrap().get(&bob) != Some(&threads) {
+                time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("attending the line");
+        let page = history.page(channel, &Reader::Channel, Position::START, None, 1000, None);
+        let page = page.await.unwrap();
+        let mut joined_by = page.entries().filter_map(|entry| match entry {
+            HistoryEntry::ParticipantJoined { participant, by, .. } if *participant == bob => {
+                Some(*by)
+            }
+            _ => None,
+        });
+        assert_eq!(
+            joined_by.next_back(),
+            Some(ActorId::System),
+            "joined again, in the kernel's name"
+        );
+        world.kernel.stop_session(&alice, id).await.unwrap();
     }
 
     /// Issues 590, 659: a channel that did not run as someone was let go from its session records

@@ -113,9 +113,10 @@ impl ChannelLoop {
     }
 
     /// The threads `participant`, as the channel lists it, takes part in: where its actor runs, or
-    /// else where its ranges of attendance are open, or else - one resting, a deleted agent - where
-    /// it would take part again as it is restored (`rejoining`); none for one the channel does not
-    /// list, or whose history cannot be read. For whoever lets them go or has them follow their
+    /// else where its ranges of attendance are open, or else - one without a membership: a deleted
+    /// agent resting, its leave recorded (issue 669), or one left out as the channel started -
+    /// where it would take part again as it is started (`rejoining`); none for one the channel does
+    /// not list, or whose history cannot be read. For whoever lets them go or has them follow their
     /// agent, to hold those threads meanwhile, so that nobody closes them (issues 593, 602).
     pub(crate) async fn threads_taken_part_in(&self, participant: ActorId) -> BTreeSet<ThreadId> {
         if !self.channel().lists(participant) {
