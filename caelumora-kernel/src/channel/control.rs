@@ -325,7 +325,7 @@ mod tests {
 
         channel.cancel(&context, Some(thread)).await.expect("cancelled");
         let system = SecurityContext::system();
-        let left = channel.let_go_from_thread(helper, thread, &system).expect("let go");
+        let left = channel.let_go_from_thread(helper, thread, &system).await.expect("let go");
         assert!(left.carried_out().await, "its leave announced");
         assert!(channel.turn_of(helper).is_some(), "its turn in the line goes on");
 

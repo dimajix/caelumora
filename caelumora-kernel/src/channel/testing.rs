@@ -506,6 +506,22 @@ impl ChannelLoop {
         self.message(id).await
     }
 
+    /// A thread at a message of the line that is not in its history, opened on behalf of `context`
+    /// as `run` opens one - recorded by the channel's state, taken in by the channel -, also before
+    /// `run` runs: nobody is drawn into it as it is opened, and whom the state lets in may be taken
+    /// into it before `run` takes them in (issue 659).
+    #[cfg(test)]
+    pub(crate) async fn opened_as_run_opens(&self, context: &SecurityContext) -> ThreadId {
+        let thread = ThreadId::new();
+        let origin = ThreadOrigin { thread: ThreadId::line(self.id), message: MessageId::new() };
+        let opening = ThreadSpec::new(origin).opening(context.caller_id);
+        let moderator = self.moderator().await.expect("a moderator");
+        self.take_in_thread(thread, &Arc::new(Thread::new(moderator, Some(opening.clone()))));
+        let announcing = self.answering(context, ThreadId::line(self.id)).await;
+        assert!(self.state.open(thread, opening, &announcing).await.stored.is_ok(), "opened");
+        thread
+    }
+
     /// What `user`, taking part there, says in `thread`, once the history holds it: a message a
     /// person opens a thread at (issue 595, `channel::require_origin`).
     pub async fn said_by(&self, user: UserId, thread: ThreadId) -> MessageId {

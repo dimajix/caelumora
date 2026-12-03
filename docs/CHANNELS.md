@@ -303,25 +303,26 @@ thread** alone, staying in its others (issue 602): `procedure::participant::Take
 by whoever may change the channel, or joining by their own act where they may read it - and
 `LetGoFromThread` - removed, or leaving as leaving the channel is asked -, each holding the
 participant, the channel and the thread; the channel's document is not changed, which lists who
-takes part in the channel, not where. Where the channel does not run, its history records the join
-or the leave at once, what a running channel refuses refused by where they attend
-(`channel::require_entering`, `require_leaving`, issue 659). The channel's `run` takes the actor
-into the thread's moderator and its threads, or out of them, right where it announces its join or
-its leave in that thread, which its range of attendance there follows (`Attendance`: a range per
-participant and thread); a leave reaches whoever left as well. It hears the thread from its join on;
-what was said there before, it is not given. An agent's branch of the thread forks as its branch of
-the thread's origin stood at the message the thread hangs at (`ThreadOrigin`, `Transcript::fork`) -
-stable, however far that branch went on since -, or begins at the root without a branch there; let
-go, its turn running there ends (`Actor::cancel` of the thread), and what it kept of the thread
-goes - both as the agent takes its own join or leave in (`AgentBody::follow`, see
+takes part in the channel, not where. Whether someone may come into a thread or leave one, the
+channel's state asks of their memberships as it records the join or the leave
+(`ChannelStateController::join_thread`, `leave_thread`, by `channel::require_entering`,
+`require_leaving`, issue 659), whether the channel runs or not: where it does not, the join or the
+leave is recorded at once; a running channel asks the same ahead, and its `run` records it and takes
+the actor into the thread's moderator and its threads, or out of them, right where the join or the
+leave is announced in that thread, which its range of attendance there follows (`Attendance`: a
+range per participant and thread); a leave reaches whoever left as well. It hears the thread from
+its join on; what was said there before, it is not given. An agent's branch of the thread forks as
+its branch of the thread's origin stood at the message the thread hangs at (`ThreadOrigin`,
+`Transcript::fork`) - stable, however far that branch went on since -, or begins at the root without
+a branch there; let go, its turn running there ends (`Actor::cancel` of the thread), and what it
+kept of the thread goes - both as the agent takes its own join or leave in (`AgentBody::follow`, see
 [AGENT-TURN.md](AGENT-TURN.md)). Refused are a thread it takes part in already (`AlreadyInThread`),
 the last thread it takes part in, which it leaves by leaving the channel (`LastThread`), a thread
 whose circle is closed (`ClosedCircle`), and a further thread for an external agent, which keeps one
 remote state in its channel (`InOneThreadAlone`) - as its kind of agent is registered
 (`Threads::One`), so that it is known also where its actor does not run. Letting someone go from the
-channel lets them go from every thread, and their leave is announced in each; a thread one was drawn
-into while being let go is among them, as `run` reads where the actor takes part as it takes the
-leave in.
+channel lets them go from every thread, and their leave is announced in each they have a
+membership in as the leave is recorded (`ChannelStateController::leave`).
 
 Whether who takes part in a thread may grow is its **circle** (`Circle`, issues 557, 602), fixed as
 it is opened. A thread whose circle is **open** - one a person opens, and the line - **draws in** of
@@ -785,8 +786,8 @@ is permitted and can succeed.
 
 ## Participants
 
-Participants of the session can be added to and removed from a channel, and leave it. Taking
-someone in and letting them go are procedures (issue 593, see [ARCHITECTURE.md](ARCHITECTURE.md)):
+Participants of the session can be added to and removed from a channel, and leave it. Taking someone
+in and letting them go are procedures (issue 593, see [ARCHITECTURE.md](ARCHITECTURE.md)):
 `procedure::participant::TakeIn` (added, or joining by their own act), into the session and with a
 channel named into that channel at once, and `procedure::participant::LetGo` (removed, or leaving),
 from the session with every channel of it, or from one channel. Each holds the participant
@@ -800,29 +801,29 @@ channel, then whether they can run and may take part (`Participation::require_ad
 them in the session unless they are in it, then in the channel, by the controllers of the two, and
 has a running channel start their actor (`ChannelLoop::add_actor`); one that does not run has their
 join recorded at once in its history, as its `run` records it, and starts their actor as it is
-built - one that cannot run left out then, without an error now (issue 659). One let go from it
-before whose leave its history did not record has that leave recorded first, in the kernel's name,
-as building the channel would record it. The procedure's compensation takes each step back if a
-later one fails. Whoever takes someone into a channel goes through the session's part, also for one
-in the session already. Letting go is one function as well,
-`procedure::participant::let_go_from_session` - or `let_go_from_channel` from one channel alone -:
-it asks whether they take part and may leave, then takes them off the session's list and out of
-every channel of it - a running one until their actor ended (`ChannelLoop::remove_actor`), one that
-does not run in its stored document, the copy a running session holds, and its history, their leave
-recorded at once (issue 659); creating a channel holds the channel and its founders
-(`procedure::channel::Create`). Like renaming, the change is made by the channel's one writer, the
-`ChannelController`, by the rules of the channel's document: who comes in is no longer a former
-participant and has their invitation used up (`Channel::take_in`), who is removed is kept as a
-former participant (`Channel::let_go`, issue 164). It stores the channel - asked as `UpdateChannel`
-of whoever changes it, by default its owner, and in the kernel's name for one who joined, founded or
-left it -, lets the group of its participants follow and announces who joined or left. One whose
-actor then cannot start has the addition rolled back as the channel had them before
-(`Channel::undo_take_in`), announced as a leave. The changes of one participant - taken in, let go,
-its actor following its agent's deletion and restoring - are made one at a time, by procedures that
-hold the participant (`Key::Participant`), or the session as it starts, or - for an agent just made,
-whom nobody knows yet - the thread it founds; so that two who add the same participant at once take
-them in once, and a rollback never takes out one whose actor another started. Events only announce;
-nothing changes a channel because an event arrived.
+built - one that cannot run left out then, without an error now (issue 659). Whether it runs or not,
+one let go from it before whose leave its history did not record has that leave recorded first, in
+the kernel's name, as the channel's state records the join (`ChannelStateController::join`). The
+procedure's compensation takes each step back if a later one fails. Whoever takes someone into a
+channel goes through the session's part, also for one in the session already. Letting go is one
+function as well, `procedure::participant::let_go_from_session` - or `let_go_from_channel` from one
+channel alone -: it asks whether they take part and may leave, then takes them off the session's
+list and out of every channel of it - a running one until their actor ended
+(`ChannelLoop::remove_actor`), one that does not run in its stored document, the copy a running
+session holds, and its history, their leave recorded at once (issue 659); creating a channel holds
+the channel and its founders (`procedure::channel::Create`). Like renaming, the change is made by
+the channel's one writer, the `ChannelController`, by the rules of the channel's document: who comes
+in is no longer a former participant and has their invitation used up (`Channel::take_in`), who is
+removed is kept as a former participant (`Channel::let_go`, issue 164). It stores the channel -
+asked as `UpdateChannel` of whoever changes it, by default its owner, and in the kernel's name for
+one who joined, founded or left it -, lets the group of its participants follow and announces who
+joined or left. One whose actor then cannot start has the addition rolled back as the channel had
+them before (`Channel::undo_take_in`), announced as a leave. The changes of one participant - taken
+in, let go, its actor following its agent's deletion and restoring - are made one at a time, by
+procedures that hold the participant (`Key::Participant`), or the session as it starts, or - for an
+agent just made, whom nobody knows yet - the thread it founds; so that two who add the same
+participant at once take them in once, and a rollback never takes out one whose actor another
+started. Events only announce; nothing changes a channel because an event arrived.
 
 Adding is asked first as `UpdateChannel`, before anything of the newcomer is looked at, and then as
 `cleared` with the channel's classification, where a policy can hold the channel's level against the

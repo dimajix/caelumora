@@ -110,7 +110,7 @@ async fn a_closed_circle_draws_nobody_in_and_refuses_whoever_is_outside() {
 async fn a_join_of_someone_in_the_thread_meanwhile_is_carried_out_and_announced_once() {
     let (channel, context, agent, _) = scripted_channel(Script::Answers("ok".to_string())).await;
     let helper_id = ActorId::Agent(agent);
-    let thread = aside(&channel, &context).await;
+    let thread = channel.opened_as_run_opens(&context).await;
     let first = channel.take_into_thread(helper_id, thread, &context).await.expect("asked");
     let again = channel.take_into_thread(helper_id, thread, &context).await.expect("not in yet");
     let mut events = channel.observe();
@@ -142,7 +142,7 @@ async fn a_join_of_someone_in_the_thread_meanwhile_is_carried_out_and_announced_
 async fn a_thread_someone_came_into_since_closing_it_was_asked_stays_open() {
     let (channel, context, agent, _) = scripted_channel(Script::Answers("ok".to_string())).await;
     let helper_id = ActorId::Agent(agent);
-    let thread = aside(&channel, &context).await;
+    let thread = channel.opened_as_run_opens(&context).await;
     let joins = channel.take_into_thread(helper_id, thread, &context).await.expect("asked");
     let waiting = || channel.requests_rx.lock().unwrap().as_ref().map_or(0, |rx| rx.len());
     let before = waiting();

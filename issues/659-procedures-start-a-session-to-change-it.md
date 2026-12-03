@@ -492,3 +492,19 @@ With the maintainer on 2026-12-03, as step 5d was planned:
   cannot be read fails loading the channel's state, and so starting its session, as before;
   reconciling no longer has a way for an attendance it could not read. Holding such a channel as
   one whose components cannot be read, as decided, is 5d-2's.
+- **2026-12-03** — Step 5d-1 committed. Step 5d-2a implemented, not committed yet: the rules of who
+  takes part where are the `ChannelStateController`'s, asked of the memberships its state holds as
+  it records a change - the free functions `require_entering`, `require_leaving` and `draws_in`
+  go into it. `join_thread` and `leave_thread` refuse as the rules say and answer the refusal;
+  `require_entering`, `require_leaving` and `draws_in` of the controller ask the same ahead;
+  `leave` leaves every thread the attendance holds - neither it nor a leave handed to `run`
+  (`ChannelLoopChange::Leave`, `Leaving`) carries threads any more -; `join` of one whose
+  membership is still open records that leave first, in the kernel's name, which `record_join`
+  did. The running channel asks ahead of the controller instead of its actors' threads; its `run`
+  records by the controller first and the actor follows (`take_part`), also where the join or
+  leave was done meanwhile. The stopped paths call the same methods: the `record_*` functions ask
+  nothing themselves and read no attendance of the store - what is left of them, the name and the
+  announcing, goes with 5d-3, as do the procedures' own readings of the store's attendance. Tests
+  that let actors take part, or leave, without a membership recorded, or took someone into a
+  thread opened before `run` recorded it - which no procedure does, as opening waits for `run` -
+  record first what the channel would (`ChannelLoop::opened_as_run_opens`).

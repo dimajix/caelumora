@@ -4,7 +4,6 @@
 //! reconciles as it is built.
 
 use super::{ChannelLoop, ChannelLoopChange};
-use arc_swap::ArcSwap;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::{ChannelId, HistoryAccess, HistoryStart, ThreadId};
@@ -16,7 +15,6 @@ use caelumora_security::SecurityContext;
 use caelumora_store::history::HistoryStore;
 use chrono::{DateTime, Utc};
 use std::collections::{BTreeSet, HashMap};
-use std::sync::Arc;
 use tracing::{info, warn};
 
 /// How many items a page holds that is read to find something in a history
@@ -155,12 +153,12 @@ impl ChannelLoop {
     ) {
         for former in &self.channel().former {
             let participant = former.participant.actor_id();
-            let Some(threads) = attending.get(&participant) else { continue };
+            if !attending.contains_key(&participant) {
+                continue;
+            }
             let name = self.name_of(participant).await;
             info!("{} left channel {} while it did not run: recorded now", participant, self.id);
-            let system = SecurityContext::system();
-            let threads = Arc::new(ArcSwap::from_pointee(threads.clone()));
-            let leave = ChannelLoopChange::Leave(participant, name, system, threads);
+            let leave = ChannelLoopChange::Leave(participant, name, SecurityContext::system());
             let _ = self.request(leave);
         }
     }

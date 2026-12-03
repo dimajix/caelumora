@@ -4,11 +4,12 @@
 use super::state::{LiveState, StateWriting};
 use super::ChannelController;
 use crate::actor::ChannelAnswering;
+use crate::channel::ChannelError;
 use caelumora_api::actor::Answering;
 use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, EventContext};
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::{
-    ChannelState, Delegated, Delegation, Opening, Said, ThreadId, ThreadState,
+    ChannelState, Circle, Delegated, Delegation, Opening, Said, ThreadId, ThreadState,
 };
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::history::{Audience, HistoryEntry, Recorded};
@@ -253,8 +254,10 @@ impl ChannelStateController {
     /// `from` on, if anything before the end, to it alone and in the system's name, naming whom
     /// `announcing` speaks for (`HistoryShared`, issue 417) -, its join announced in each as
     /// `announcing` speaks (`ParticipantJoined`, issues 408, 602), that thread's first
-    /// (`enter_announcements`). The announcements, each carrying its position, and the delegations
-    /// they moved on.
+    /// (`enter_announcements`). One whose membership is still open somewhere - let go while its
+    /// leave was not recorded - has that leave recorded first, in the kernel's name, so that a join
+    /// begins a membership (issue 659). The announcements, each carrying its position, and the
+    /// delegations they moved on.
     pub(crate) async fn join(
         &self,
         participant: ActorId,
@@ -263,9 +266,11 @@ impl ChannelStateController {
         from: Option<Position>,
         announcing: &Answering,
     ) -> Announcements {
+        let mut state = self.state.write().await;
+        let end = state.history().end();
+        let open = taking_part_in(&state, participant);
+        let mut announcements = self.left(participant, &name, &open, end, &self.in_systems_name());
         let joined_in = ThreadId::joined_in(self.channel.id(), threads);
-        let end = self.state.read(|state| state.history().end()).await;
-        let mut announcements = Vec::new();
         if let Some(from) = from.filter(|from| *from < end) {
             let shared = ActorEvent::HistoryShared {
                 participant,
@@ -282,74 +287,199 @@ impl ChannelStateController {
                 ActorEvent::ParticipantJoined { participant, name: name.clone(), into_channel };
             announcements.push(announcing.clone().in_thread(thread).envelope(joined));
         }
-        self.enter_announcements(announcements).await
+        self.enter_announcements(&mut state, announcements).await
     }
 
-    /// Records `participant`, called `name`, leaving the channel from `threads` - nothing delivered
-    /// to it from `until` on -, its leave announced in each as `announcing` speaks
-    /// (`ParticipantLeft`, issues 408, 602), that of the thread it counts as joined in as its leave
-    /// of the channel (`enter_announcements`). The announcements, each carrying its position, and
+    /// Records `participant`, called `name`, leaving the channel from every thread it has a
+    /// membership in, as the attendance holds them - nothing delivered to it from `until` on -, its
+    /// leave announced in each as `announcing` speaks (`ParticipantLeft`, issues 408, 602), that of
+    /// the thread it counts as joined in as its leave of the channel (`enter_announcements`);
+    /// nothing for one without a membership. The announcements, each carrying its position, and
     /// the delegations they moved on - a giver's leave lets a delegation go.
     pub(crate) async fn leave(
         &self,
         participant: ActorId,
         name: String,
-        threads: &BTreeSet<ThreadId>,
         until: Position,
         announcing: &Answering,
     ) -> Announcements {
-        let left_in = ThreadId::joined_in(self.channel.id(), threads);
-        let announcements = threads.iter().map(|thread| {
-            let out_of_channel = *thread == left_in;
-            let left = ActorEvent::ParticipantLeft {
-                participant,
-                name: name.clone(),
-                until,
-                out_of_channel,
-            };
-            announcing.clone().in_thread(*thread).envelope(left)
-        });
-        self.enter_announcements(announcements.collect()).await
+        let mut state = self.state.write().await;
+        let threads = taking_part_in(&state, participant);
+        let announcements = self.left(participant, &name, &threads, until, announcing);
+        self.enter_announcements(&mut state, announcements).await
     }
 
     /// Records `participant`, called `name`, joining `thread` alone as `announcing` speaks
-    /// (issue 602), as `join` records it in a further thread; answered as `join` answers.
+    /// (issue 602), as `join` records it in a further thread, as its memberships allow it
+    /// (`require_entering`); answered as `join` answers.
+    ///
+    /// # Errors
+    /// As `require_entering`.
     pub(crate) async fn join_thread(
         &self,
         participant: ActorId,
         name: String,
         thread: ThreadId,
+        several: bool,
         announcing: &Answering,
-    ) -> Announcements {
+    ) -> Result<Announcements, ChannelError> {
+        let mut state = self.state.write().await;
+        self.entering(&state, participant, thread, several)?;
         let joined = ActorEvent::ParticipantJoined { participant, name, into_channel: false };
-        self.enter_announcements(vec![announcing.clone().in_thread(thread).envelope(joined)]).await
+        let announcements = vec![announcing.clone().in_thread(thread).envelope(joined)];
+        Ok(self.enter_announcements(&mut state, announcements).await)
     }
 
     /// Records `participant`, called `name`, leaving `thread` alone as `announcing` speaks
-    /// (issue 602), nothing delivered to it there from the end of the history on; answered as
-    /// `leave` answers.
+    /// (issue 602), nothing delivered to it there from the end of the history on, as its
+    /// memberships allow it (`require_leaving`); answered as `leave` answers.
+    ///
+    /// # Errors
+    /// As `require_leaving`.
     pub(crate) async fn leave_thread(
         &self,
         participant: ActorId,
         name: String,
         thread: ThreadId,
         announcing: &Answering,
-    ) -> Announcements {
-        let until = self.state.read(|state| state.history().end()).await;
+    ) -> Result<Announcements, ChannelError> {
+        let mut state = self.state.write().await;
+        self.leaving(&state, participant, thread)?;
+        let until = state.history().end();
         let left = ActorEvent::ParticipantLeft { participant, name, until, out_of_channel: false };
-        self.enter_announcements(vec![announcing.clone().in_thread(thread).envelope(left)]).await
+        let announcements = vec![announcing.clone().in_thread(thread).envelope(left)];
+        Ok(self.enter_announcements(&mut state, announcements).await)
+    }
+
+    /// Nothing if `participant` may come into `thread` as well, as `join_thread` asks it of its
+    /// memberships (issue 602): it has one, the thread is open and its circle not closed, it takes
+    /// part there not yet, and it takes part in several threads (`several`,
+    /// `ResolvedParticipant::takes_part_in_several_threads`) - for whoever asks ahead, before the
+    /// change is handed on (`ChannelLoop::take_into_thread`).
+    ///
+    /// # Errors
+    /// `ChannelError::NotAParticipant` for one without a membership, `ThreadNotOpen`,
+    /// `ClosedCircle`, `AlreadyInThread`, `InOneThreadAlone`.
+    pub(crate) async fn require_entering(
+        &self,
+        participant: ActorId,
+        thread: ThreadId,
+        several: bool,
+    ) -> Result<(), ChannelError> {
+        self.state.read(|state| self.entering(state, participant, thread, several)).await
+    }
+
+    /// Nothing if `participant` may leave `thread` alone, as `leave_thread` asks it of its
+    /// memberships (issue 602): it takes part there, and in another - the last thread it leaves by
+    /// leaving the channel -, for whoever asks ahead.
+    ///
+    /// # Errors
+    /// `ChannelError::NotInThread`, `LastThread`.
+    pub(crate) async fn require_leaving(
+        &self,
+        participant: ActorId,
+        thread: ThreadId,
+    ) -> Result<(), ChannelError> {
+        self.state.read(|state| self.leaving(state, participant, thread)).await
+    }
+
+    /// Whether `thread` draws `participant` in (issue 602): as it may come into it
+    /// (`require_entering`), and it takes part in a thread whose circle is open - who takes part in
+    /// closed circles alone, a sub-agent, stays in them. Whether the channel runs or not.
+    pub(crate) async fn draws_in(
+        &self,
+        participant: ActorId,
+        thread: ThreadId,
+        several: bool,
+    ) -> bool {
+        let draws = |state: &ChannelState| {
+            let open = |there: &ThreadId| state.circle(*there) == Some(Circle::Open);
+            self.entering(state, participant, thread, several).is_ok()
+                && taking_part_in(state, participant).iter().any(open)
+        };
+        self.state.read(draws).await
+    }
+
+    /// `require_entering` of `state`.
+    fn entering(
+        &self,
+        state: &ChannelState,
+        participant: ActorId,
+        thread: ThreadId,
+        several: bool,
+    ) -> Result<(), ChannelError> {
+        let channel = self.channel.id();
+        let threads = taking_part_in(state, participant);
+        if threads.is_empty() {
+            return Err(ChannelError::NotAParticipant { participant, channel });
+        }
+        match state.circle(thread) {
+            None => return Err(ChannelError::ThreadNotOpen { thread, channel }),
+            Some(Circle::Closed) => return Err(ChannelError::ClosedCircle { thread, channel }),
+            Some(Circle::Open) => {}
+        }
+        if threads.contains(&thread) {
+            return Err(ChannelError::AlreadyInThread { participant, thread, channel });
+        }
+        if !several {
+            return Err(ChannelError::InOneThreadAlone { participant, channel });
+        }
+        Ok(())
+    }
+
+    /// `require_leaving` of `state`.
+    fn leaving(
+        &self,
+        state: &ChannelState,
+        participant: ActorId,
+        thread: ThreadId,
+    ) -> Result<(), ChannelError> {
+        let channel = self.channel.id();
+        let threads = taking_part_in(state, participant);
+        if !threads.contains(&thread) {
+            return Err(ChannelError::NotInThread { participant, thread, channel });
+        }
+        if threads.len() == 1 {
+            return Err(ChannelError::LastThread { participant, thread, channel });
+        }
+        Ok(())
+    }
+
+    /// The leave of `participant`, called `name`, from `threads` - nothing delivered to it from
+    /// `until` on -, announced in each as `announcing` speaks, that of the thread it counts as
+    /// joined in as its leave of the channel: what `leave` records, and `join` of one whose
+    /// membership is still open.
+    fn left(
+        &self,
+        participant: ActorId,
+        name: &str,
+        threads: &BTreeSet<ThreadId>,
+        until: Position,
+        announcing: &Answering,
+    ) -> Vec<Envelope> {
+        let left_in = ThreadId::joined_in(self.channel.id(), threads);
+        let left = threads.iter().map(|thread| {
+            let out_of_channel = *thread == left_in;
+            let name = name.to_string();
+            let left = ActorEvent::ParticipantLeft { participant, name, until, out_of_channel };
+            announcing.clone().in_thread(*thread).envelope(left)
+        });
+        left.collect()
     }
 
     /// Records each of `announcements` - the channel's own word of a change of who takes part,
     /// which goes to whom its recipients name (`Audience::Everybody`) - as `record` records an
-    /// entry, in order, and stores them in one, under one lock; one in a thread the channel does
-    /// not hold open is dropped, unrecorded, as it cannot be delivered there. What was let go is
-    /// announced once stored.
-    async fn enter_announcements(&self, announcements: Vec<Envelope>) -> Announcements {
+    /// entry, in order, and stores them in one, under the lock `state` holds; one in a thread the
+    /// channel does not hold open is dropped, unrecorded, as it cannot be delivered there. What was
+    /// let go is announced once stored.
+    async fn enter_announcements(
+        &self,
+        state: &mut StateWriting<'_, ChannelState>,
+        announcements: Vec<Envelope>,
+    ) -> Announcements {
         let mut announced = Vec::with_capacity(announcements.len());
         let mut moved = Vec::new();
         let mut entered_all = Vec::new();
-        let mut state = self.state.write().await;
         for mut announcement in announcements {
             let thread = announcement.context.thread_id;
             if !state.is_open(thread) {
@@ -358,7 +488,7 @@ impl ChannelStateController {
             }
             let sender = announcement.context.sender_id;
             let recorded = Recorded::of(&announcement, sender, Audience::Everybody);
-            let entered = recorded.and_then(|recorded| self.enter(&mut state, recorded));
+            let entered = recorded.and_then(|recorded| self.enter(state, recorded));
             announcement.context.position = entered.as_ref().map(|entered| entered.position);
             if let Some(entered) = entered {
                 moved.extend(entered.moved.iter().cloned());
@@ -369,7 +499,7 @@ impl ChannelStateController {
         // Nothing to store where nothing was entered, as a change that changed nothing.
         let stored = match entered_all.is_empty() {
             true => Ok(()),
-            false => Self::store(&mut state).await,
+            false => Self::store(state).await,
         };
         if stored.is_ok() {
             entered_all.iter().for_each(|entered| self.announce_entered(entered));
@@ -442,6 +572,11 @@ impl ChannelStateController {
         state.threads.insert(thread, held);
         Self::store(&mut state).await.expect("the thread is stored");
     }
+}
+
+/// The threads `participant` has a membership in, as `state`'s attendance holds them.
+fn taking_part_in(state: &ChannelState, participant: ActorId) -> BTreeSet<ThreadId> {
+    state.attendance().memberships(participant).into_keys().collect()
 }
 
 #[cfg(test)]
@@ -655,7 +790,7 @@ mod tests {
 
         store.failing.store(true, Ordering::SeqCst);
         let end = state.read(|state| state.history().end()).await;
-        let left = state.leave(bob, "bob".into(), &in_line, end, &announcing);
+        let left = state.leave(bob, "bob".into(), end, &announcing);
         assert!(left.await.stored.is_err(), "the put fails");
         assert!(!held(&state).await.0.contains_key(&bob), "left as the state holds it");
         store.failing.store(false, Ordering::SeqCst);
@@ -716,7 +851,7 @@ mod tests {
 
         let end = state.read(|state| state.history().end()).await;
         let Announcements { announced: left, .. } =
-            state.leave(participant, "alice".into(), &threads, end, &announcing).await;
+            state.leave(participant, "alice".into(), end, &announcing).await;
         let of_channel: Vec<_> = left
             .iter()
             .filter(|announced| announced.context.position.is_some())
@@ -729,8 +864,84 @@ mod tests {
         assert!(!attending().await.contains_key(&participant), "attending no longer");
 
         assert!(state.close(thread, &announcing).await.expect("closed").stored.is_ok());
-        let Announcements { announced: dropped, .. } =
-            state.leave_thread(participant, "alice".into(), thread, &announcing).await;
-        assert!(dropped.is_empty(), "nothing recorded in a thread closed");
+        let refused = state.leave_thread(participant, "alice".into(), thread, &announcing).await;
+        assert!(
+            matches!(refused, Err(ChannelError::NotInThread { .. })),
+            "nobody takes part there"
+        );
+    }
+
+    /// Issue 659: who comes into a thread and who leaves one is refused by the channel's state as
+    /// their memberships say (`require_entering`, `require_leaving`); a join of one whose
+    /// membership is still open records that leave first, in the kernel's name, so that the join
+    /// begins a membership.
+    #[tokio::test]
+    async fn who_takes_part_where_is_asked_of_the_channels_state() {
+        let kernel = test_kernel();
+        let mut channel = make_channel(SessionId::new(), "main");
+        let system = SecurityContext::system();
+        kernel.entity_stores().channels.create(&system, &mut channel).await.unwrap();
+        let (session, id) = (channel.session_id, channel.id);
+        let controllers = kernel.controller_manager();
+        let document = controllers.channel_controller(channel).await;
+        let state = controllers.channel_state_controller(&document).await.unwrap();
+        let line = ThreadId::line(id);
+        let hers = SecurityContext::new(ActorId::User(UserId::new()), session, id);
+        let announcing = Answering::in_channel(session, id, "alice", &hers).in_thread(line);
+        let open_with = async |circle| {
+            let thread = ThreadId::new();
+            let origin = ThreadOrigin { thread: line, message: MessageId::new() };
+            let opening = Opening { origin, by: ActorId::System, circle, owned: Vec::new() };
+            assert!(state.open(thread, opening, &announcing).await.stored.is_ok());
+            thread
+        };
+        let (open, closed) = (open_with(Circle::Open).await, open_with(Circle::Closed).await);
+        let (alice, bob) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
+        let in_line = BTreeSet::from([line]);
+        assert!(state
+            .join(alice, "alice".into(), &in_line, None, &announcing)
+            .await
+            .stored
+            .is_ok());
+
+        let joining = async |who, thread, several| {
+            state.join_thread(who, "who".into(), thread, several, &announcing).await.err()
+        };
+        let refused = joining(bob, open, true).await;
+        assert!(matches!(refused, Some(ChannelError::NotAParticipant { .. })), "{refused:?}");
+        let refused = joining(alice, closed, true).await;
+        assert!(matches!(refused, Some(ChannelError::ClosedCircle { .. })), "{refused:?}");
+        let refused = joining(alice, open, false).await;
+        assert!(matches!(refused, Some(ChannelError::InOneThreadAlone { .. })), "{refused:?}");
+        assert!(joining(alice, open, true).await.is_none(), "into the open thread as well");
+        let refused = joining(alice, open, true).await;
+        assert!(matches!(refused, Some(ChannelError::AlreadyInThread { .. })), "{refused:?}");
+
+        let leaving = async |thread| {
+            state.leave_thread(alice, "alice".into(), thread, &announcing).await.err()
+        };
+        assert!(leaving(line).await.is_none(), "out of the line, in the thread still");
+        let refused = leaving(line).await;
+        assert!(matches!(refused, Some(ChannelError::NotInThread { .. })), "{refused:?}");
+        let refused = leaving(open).await;
+        assert!(matches!(refused, Some(ChannelError::LastThread { .. })), "{refused:?}");
+
+        let joined = state.join(alice, "alice".into(), &in_line, None, &announcing).await;
+        let what: Vec<_> = joined
+            .announced
+            .iter()
+            .map(|announced| match &announced.event {
+                ActorEvent::ParticipantLeft { .. } => (announced.context.sender_id, "left"),
+                ActorEvent::ParticipantJoined { .. } => (announced.context.sender_id, "joined"),
+                other => panic!("a leave or a join, not {other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            what,
+            [(ActorId::System, "left"), (hers.caller_id, "joined")],
+            "who joins again"
+        );
+        let memberships = state.read(|state| state.attendance().memberships(alice)).await;
+        assert_eq!(memberships.into_keys().collect::<Vec<_>>(), [line], "a membership begun anew");
     }
 }

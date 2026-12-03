@@ -13,8 +13,6 @@ use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::AgentId;
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::Channel;
-use caelumora_domain::channel::ChannelId;
-use caelumora_domain::channel::Circle;
 use caelumora_domain::channel::Participant;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::command::CommandDescription;
@@ -27,56 +25,6 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use tokio::time;
 use tracing::{info, warn};
-
-/// Nothing if `participant`, taking part in `threads` of `channel`, may leave `thread` alone (issue
-/// 602): they take part there, and in another - the last thread they leave by leaving the channel.
-///
-/// # Errors
-/// `ChannelError::NotInThread`, `LastThread`.
-pub(crate) fn require_leaving(
-    threads: &BTreeSet<ThreadId>,
-    participant: ActorId,
-    thread: ThreadId,
-    channel: ChannelId,
-) -> Result<(), ChannelError> {
-    if !threads.contains(&thread) {
-        return Err(ChannelError::NotInThread { participant, thread, channel });
-    }
-    if threads.len() == 1 {
-        return Err(ChannelError::LastThread { participant, thread, channel });
-    }
-    Ok(())
-}
-
-/// Nothing if `participant`, taking part in `threads` of `channel`, may come into `thread` as well
-/// (issue 602), as `require_leaving` asks whether they may leave one: it is open - of the circle
-/// `circle`, `None` if it is not -, its circle is not closed, they do not take part there yet, and
-/// they take part in several threads (`several`,
-/// `ResolvedParticipant::takes_part_in_several_threads`).
-///
-/// # Errors
-/// `ChannelError::ThreadNotOpen`, `ClosedCircle`, `AlreadyInThread`, `InOneThreadAlone`.
-pub(crate) fn require_entering(
-    threads: &BTreeSet<ThreadId>,
-    participant: ActorId,
-    thread: ThreadId,
-    channel: ChannelId,
-    circle: Option<Circle>,
-    several: bool,
-) -> Result<(), ChannelError> {
-    match circle {
-        None => return Err(ChannelError::ThreadNotOpen { thread, channel }),
-        Some(Circle::Closed) => return Err(ChannelError::ClosedCircle { thread, channel }),
-        Some(Circle::Open) => {}
-    }
-    if threads.contains(&thread) {
-        return Err(ChannelError::AlreadyInThread { participant, thread, channel });
-    }
-    if !several {
-        return Err(ChannelError::InOneThreadAlone { participant, channel });
-    }
-    Ok(())
-}
 
 impl ChannelLoop {
     /// Ends what `participant` takes part in of what runs in the channel, on behalf of `by`, for a
@@ -103,17 +51,14 @@ impl ChannelLoop {
     }
 
     /// Ends the actor of `participant`, if one runs, and takes it out of the channel
-    /// (`drop_actor`) - nothing is delivered to it from then on (issue 417) -: what letting it go
-    /// leaves to announce, what it is called and the threads it takes part in, as its runtime holds
-    /// them, which `run` reads as it takes the leave in. By `run`, or before it ran (`before_run`).
-    pub(super) fn drop_running(
-        &self,
-        participant: ActorId,
-    ) -> Option<(String, Arc<ArcSwap<BTreeSet<ThreadId>>>)> {
+    /// (`drop_actor`) - nothing is delivered to it from then on (issue 417), no moderator asks it
+    /// any more -: what letting it go leaves to announce, what it is called. By `run`, or before it
+    /// ran (`before_run`).
+    pub(super) fn drop_running(&self, participant: ActorId) -> Option<String> {
         let running = self.actors.load().get(&participant).cloned();
         let ChannelActor { actor, threads, .. } = running?;
         self.drop_actor(participant, &actor, &threads.load());
-        Some((actor.name().to_string(), threads))
+        Some(actor.name().to_string())
     }
 
     /// Starts the actor of `resolved`, whom the channel lists and whose actor does not run - left
@@ -250,9 +195,10 @@ impl ChannelLoop {
     /// nothing of `by`: the procedure did.
     ///
     /// # Errors
-    /// `ChannelError::NotAParticipant` if no actor of theirs runs in the channel; then as
-    /// `require_entering`: `ThreadNotOpen`, `ClosedCircle` for a thread whose circle is closed,
-    /// `AlreadyInThread`, `InOneThreadAlone` for an actor that takes part in one thread alone.
+    /// `ChannelError::NotAParticipant` if no actor of theirs runs in the channel; then as the
+    /// channel's state asks it of their memberships (`ChannelStateController::require_entering`):
+    /// `ThreadNotOpen`, `ClosedCircle` for a thread whose circle is closed, `AlreadyInThread`,
+    /// `InOneThreadAlone` for an actor that takes part in one thread alone.
     pub(crate) async fn take_into_thread(
         &self,
         participant: ActorId,
@@ -260,13 +206,10 @@ impl ChannelLoop {
         by: &SecurityContext,
     ) -> Result<Answer> {
         let channel = self.id;
-        let circle = self.thread(thread).map(|there| there.circle());
         let running = self.actors.load().get(&participant).cloned();
         let running = running.ok_or(ChannelError::NotAParticipant { participant, channel })?;
         let several = running.participant.takes_part_in_several_threads(&self.agent_kinds);
-        // One reading of where it takes part, as letting it go from a thread reads it.
-        let threads = running.threads.load();
-        require_entering(&threads, participant, thread, channel, circle, several)?;
+        self.state.require_entering(participant, thread, several).await?;
         let name = running.actor.name().to_string();
         let joins =
             ChannelLoopChange::Thread(participant, name, thread, ThreadChange::Joins, by.clone());
@@ -284,9 +227,11 @@ impl ChannelLoop {
     /// the procedure did.
     ///
     /// # Errors
-    /// `ChannelError::NotAParticipant` if no actor of theirs runs in the channel; `NotInThread`;
-    /// `LastThread` for the one thread it takes part in, which it leaves by leaving the channel.
-    pub(crate) fn let_go_from_thread(
+    /// `ChannelError::NotAParticipant` if no actor of theirs runs in the channel; then as the
+    /// channel's state asks it of their memberships (`ChannelStateController::require_leaving`):
+    /// `NotInThread`; `LastThread` for the one thread it takes part in, which it leaves by leaving
+    /// the channel.
+    pub(crate) async fn let_go_from_thread(
         &self,
         participant: ActorId,
         thread: ThreadId,
@@ -295,8 +240,7 @@ impl ChannelLoop {
         let channel = self.id;
         let running = self.actors.load().get(&participant).cloned();
         let running = running.ok_or(ChannelError::NotAParticipant { participant, channel })?;
-        // One reading of where it takes part, for whether it does there and whether only there.
-        require_leaving(&running.threads.load(), participant, thread, channel)?;
+        self.state.require_leaving(participant, thread).await?;
         let name = running.actor.name().to_string();
         let leaves =
             ChannelLoopChange::Thread(participant, name, thread, ThreadChange::Leaves, by.clone());
@@ -304,20 +248,15 @@ impl ChannelLoop {
     }
 
     /// Has the running actor of `participant` take part in `thread`, or no longer, as `change`
-    /// says (issue 602): in its threads, which its runtime shares, and with the thread's moderator;
-    /// leaving, its turn running there ends (`Actor::cancel`). For `run`, which announces it right
-    /// after; whether it changed anything - not for an actor that took part so already -, `None`
-    /// for an actor no longer running or a thread no longer open.
-    pub(super) fn take_part(
-        &self,
-        participant: ActorId,
-        thread: ThreadId,
-        change: ThreadChange,
-    ) -> Option<bool> {
-        let there = self.thread(thread)?;
-        let running = self.actors.load().get(&participant).cloned()?;
+    /// says (issue 602), following its membership as the channel's state recorded it: in its
+    /// threads, which its runtime shares, and with the thread's moderator; leaving, its turn
+    /// running there ends (`Actor::cancel`). For `run`, right after the state recorded it; nothing
+    /// for an actor that takes part so already, no longer runs, or a thread no longer open.
+    pub(super) fn take_part(&self, participant: ActorId, thread: ThreadId, change: ThreadChange) {
+        let Some(there) = self.thread(thread) else { return };
+        let Some(running) = self.actors.load().get(&participant).cloned() else { return };
         if running.takes_part_in(thread) == (change == ThreadChange::Joins) {
-            return Some(false);
+            return;
         }
         if change == ThreadChange::Leaves {
             running.actor.cancel(Some(thread));
@@ -341,7 +280,6 @@ impl ChannelLoop {
             }
         };
         info!("{} {} thread {} of channel {}", participant, taking, thread, self.id);
-        Some(true)
     }
 
     /// Takes `actor`, of `id`, out of the channel's actors, of the `threads` it takes part in and

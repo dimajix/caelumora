@@ -4,12 +4,12 @@
 //! channel's state, whether the channel runs or not (issue 659).
 
 use super::thread::Thread;
-use super::{require_entering, Answer, ChannelError, ChannelLoop, ChannelLoopChange, ThreadSpec};
+use super::{Answer, ChannelError, ChannelLoop, ChannelLoopChange, ThreadSpec};
 use anyhow::Result;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::AgentId;
 use caelumora_domain::channel::{
-    Channel, ChannelId, ChannelState, Circle, Opening, ThreadId, ThreadOrigin, ThreadState,
+    Channel, ChannelId, ChannelState, Opening, ThreadId, ThreadOrigin, ThreadState,
 };
 use caelumora_domain::history::Reader;
 use caelumora_domain::store::Stored;
@@ -322,22 +322,4 @@ pub(crate) async fn require_closing(
         return Err(ChannelError::ThreadNotEmpty { thread, channel: channel.id }.into());
     }
     Ok(true)
-}
-
-/// Whether `thread` of `channel` draws in `participant`, who takes part in `threads` - the circles
-/// of the channel's threads as `circle_of` gives them - and may take part in several threads
-/// (`several`) (issue 602): as they may come into it (`require_entering`), and take part in a
-/// thread whose circle is open - who takes part in closed circles alone, a sub-agent, stays in
-/// them. Whether the channel runs or not.
-pub(crate) fn draws_in(
-    participant: ActorId,
-    thread: ThreadId,
-    channel: ChannelId,
-    threads: &BTreeSet<ThreadId>,
-    circle_of: impl Fn(ThreadId) -> Option<Circle>,
-    several: bool,
-) -> bool {
-    let entering =
-        require_entering(threads, participant, thread, channel, circle_of(thread), several);
-    entering.is_ok() && threads.iter().any(|there| circle_of(*there) == Some(Circle::Open))
 }

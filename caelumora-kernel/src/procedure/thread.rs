@@ -18,9 +18,7 @@ use super::participant::{
     Entry, Exit, ThreadEntry,
 };
 use super::{Compensation, Conflict, Key, Locks};
-use crate::channel::{
-    self, draws_in, require_opening, require_origin, ResolvedParticipant, ThreadSpec,
-};
+use crate::channel::{self, require_opening, require_origin, ResolvedParticipant, ThreadSpec};
 use crate::controller::ChannelController;
 use crate::kernel::Kernel;
 use crate::session::{SessionError, SessionLoop};
@@ -241,18 +239,13 @@ async fn draw_in_author(
         let author = said.and_then(|(_, item)| item.entry.said().map(|said| said.sender_id));
         let listed = channel.participants.iter().find(|p| Some(p.actor_id()) == author);
         let Some(listed) = listed else { return Ok(None) };
-        let attending = histories.attending(channel.id).await?;
-        let Some(threads) = attending.get(&listed.actor_id()) else { return Ok(None) };
         let controllers = kernel.controller_manager();
         let resolving =
             ResolvedParticipant::resolve(controllers, listed, channel.session_id, Some(channel.id));
         let Some(resolved) = resolving.await? else { return Ok(None) };
         let several = resolved.takes_part_in_several_threads(kernel.agent_kinds());
-        let (author, id) = (resolved.actor_id(), channel.id);
-        let draws = |state: &ChannelState| {
-            draws_in(author, thread, id, threads, |there| state.circle(there), several)
-        };
-        Ok::<_, SessionError>(state.read(draws).await.then_some(resolved))
+        let draws = state.draws_in(resolved.actor_id(), thread, several).await;
+        Ok::<_, SessionError>(draws.then_some(resolved))
     };
     let resolved = match drawn.await {
         Ok(drawn) => drawn,

@@ -21,11 +21,10 @@ mod thread;
 mod threads;
 
 pub(crate) use history::history_start;
-pub(crate) use participants::{require_entering, require_leaving};
 pub(crate) use participation::Participation;
 pub(crate) use resolved::{ResolvedKind, ResolvedParticipant};
 pub use spec::ThreadSpec;
-pub(crate) use threads::{draws_in, require_closing, require_opening, require_origin};
+pub(crate) use threads::{require_closing, require_opening, require_origin};
 
 use crate::actor::approval::ApproverActor;
 use crate::actor::user::UserActor;
@@ -321,13 +320,12 @@ enum ChannelLoopChange {
     /// task has ended; announces it at once for one that has no actor but takes part in the
     /// history - left out as the channel started (issue 590) -; and does nothing otherwise.
     Remove(ActorId, SecurityContext),
-    /// The one let go before `run` ran, what it was called, on whose behalf it was let go - in
+    /// The one let go before `run` ran, what it was called, and on whose behalf it was let go - in
     /// whose name `run` announces it once its task has ended, at once without an actor
-    /// (`ParticipantLeft`, issue 408) -, and the threads it took part in, in each of which it is
-    /// announced (issues 557, 602): its actor's own, which `run` reads as it takes the leave in,
-    /// since a thread may have drawn it in while it was let go. As the channel is built, for one
-    /// whose leave the history did not record (`record_missed_leaves`, issue 590).
-    Leave(ActorId, String, SecurityContext, Arc<ArcSwap<BTreeSet<ThreadId>>>),
+    /// (`ParticipantLeft`, issue 408), in each thread it has a membership in (issues 557, 602). As
+    /// the channel is built, for one whose leave the history did not record
+    /// (`record_missed_leaves`, issue 590).
+    Leave(ActorId, String, SecurityContext),
     /// The handles of the participants to build anew from the names of the actors, of one renamed
     /// with the name announced (`ChannelLoop::participant_renamed`, `rebuild_mentions`, issue
     /// 585).
@@ -656,7 +654,7 @@ impl ChannelLoop {
                 None
             }
             ChannelLoopChange::Remove(id, by) => match self.drop_running(id) {
-                Some((name, threads)) => Some(ChannelLoopChange::Leave(id, name, by, threads)),
+                Some(name) => Some(ChannelLoopChange::Leave(id, name, by)),
                 None => Some(ChannelLoopChange::Remove(id, by)),
             },
             change => Some(change),
