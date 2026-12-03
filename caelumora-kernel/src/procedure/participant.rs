@@ -22,7 +22,7 @@ use crate::actor::ChannelAnswering;
 use crate::channel::{history_start, ChannelError, ChannelLoop, ResolvedParticipant};
 use crate::controller::{ChannelController, ChannelStateController};
 use crate::kernel::Kernel;
-use crate::session::{ChannelRun, SessionError, SessionLoop};
+use crate::session::{ChannelRun, SessionError, SessionLoop, Unavailable};
 use anyhow::{Error, Result};
 use async_trait::async_trait;
 use caelumora_api::actor::Answering;
@@ -1016,9 +1016,10 @@ async fn require_exit_from_channel(
 /// and announced by the channel's controller on the event bus (issue 73); then, in a channel that
 /// runs, what they take part in of what runs ended, until their actor ended
 /// (`ChannelLoop::remove_actor`), and in one that does not, their leave recorded in its history at
-/// once (`record_leave`, issue 659). A participant without an actor - a deleted agent resting in
-/// the channel, one that cannot run - is removed from the document (issue 314), and restored it
-/// does not come back here.
+/// once (`record_leave`, issue 659) - but in one whose history cannot be read, which records it as
+/// it is built again once it can be read (`ChannelLoop::record_missed_leaves`). A participant
+/// without an actor - a deleted agent resting in the channel, one that cannot run - is removed from
+/// the document (issue 314), and restored it does not come back here.
 ///
 /// # Errors
 /// What storing the channel or its history reports - a `StoreError` if `storing` may not change
@@ -1038,7 +1039,18 @@ async fn let_go_out_of(
     match channel {
         ChannelAt::Running(running) => running.remove_actor(participant, context).await,
         ChannelAt::Stopped(controller) => {
-            record_leave(kernel, controller, context, participant).await?
+            match record_leave(kernel, controller, context, participant).await {
+                Err(SessionError::ChannelUnavailable { cause, .. })
+                    if matches!(*cause, Unavailable::History(_)) =>
+                {
+                    warn!(
+                        "The leave of {} from channel {} is recorded once its history can be read",
+                        participant,
+                        controller.id()
+                    );
+                }
+                recorded => recorded?,
+            }
         }
     }
     Ok(())
@@ -1070,13 +1082,23 @@ pub(super) async fn record_leave(
 /// stored now (`ChannelStateController::take_stored`): another process may have run it since.
 ///
 /// # Errors
-/// What reading its state reports.
+/// `SessionError::ChannelUnavailable` for one whose state cannot be read (`Unavailable::History`,
+/// issue 659), as a running session answers for it; what else reading its state reports.
 pub(super) async fn stopped_state(
     kernel: &Kernel,
     controller: &Arc<ChannelController>,
 ) -> Result<Arc<ChannelStateController>, SessionError> {
-    let state = kernel.controller_manager().channel_state_controller(controller).await?;
-    state.take_stored().await?;
+    let unavailable = |cause: StoreError| match cause {
+        StoreError::Unreadable { .. } => SessionError::ChannelUnavailable {
+            session: controller.load().session_id,
+            channel: controller.id(),
+            cause: Arc::new(Unavailable::History(cause)),
+        },
+        cause => cause.into(),
+    };
+    let controllers = kernel.controller_manager();
+    let state = controllers.channel_state_controller(controller).await.map_err(unavailable)?;
+    state.take_stored().await.map_err(unavailable)?;
     Ok(state)
 }
 

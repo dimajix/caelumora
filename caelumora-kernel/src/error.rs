@@ -39,7 +39,7 @@ fn judged(e: &(dyn Error + 'static)) -> Option<String> {
                 component_message(cause).map(|_| e.to_string())
             }
             SessionError::ChannelUnavailable { cause, .. } => {
-                component_message(cause).map(|_| e.to_string())
+                cause.message().map(|_| e.to_string())
             }
             // As a workspace's; what anything else failed with is judged further along the chain.
             SessionError::Store(e) => store_message(e),

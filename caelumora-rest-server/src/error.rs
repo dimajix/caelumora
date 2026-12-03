@@ -206,7 +206,7 @@ impl From<StoreError> for ApiError {
             StoreError::Outdated { .. } => Self::conflict("changed_meanwhile", detail),
             StoreError::Validation(_) => Self::bad_request("validation_failed", detail),
             StoreError::Invalid(e) => e.into(),
-            StoreError::Backend(_) => {
+            StoreError::Backend(_) | StoreError::Unreadable { .. } => {
                 Self::internal("internal_error", "the request", &error.into())
             }
         }
@@ -469,7 +469,7 @@ impl From<SessionError> for ApiError {
             SessionError::TemplateNotFound(_) => Self::not_found("template_not_found", detail),
             SessionError::ChannelNotFound { .. } => Self::not_found("channel_not_found", detail),
             // Its components cannot be read until their owner shares them again, or the channel is
-            // deleted (issue 463).
+            // deleted (issue 463); its history until what is kept of it is mended (issue 659).
             SessionError::ChannelUnavailable { .. } => {
                 Self::conflict("channel_unavailable", detail)
             }
@@ -566,6 +566,9 @@ impl From<ChannelError> for ApiError {
             ChannelError::LastThread { .. } => Self::conflict("last_thread", detail),
             ChannelError::ClosedCircle { .. } => Self::conflict("closed_circle", detail),
             ChannelError::OpenCircle { .. } => Self::conflict("open_circle", detail),
+            // A channel whose history cannot be read is unavailable, as its session holds it
+            // (issue 659); what the store reported is withheld.
+            ChannelError::HistoryUnreadable { .. } => Self::conflict("channel_unavailable", detail),
         }
     }
 }
@@ -736,6 +739,7 @@ mod tests {
     use caelumora_domain::value::secret_ref::SecretRef;
     use caelumora_domain::work::TurnId;
     use caelumora_domain::workspace::WorkspaceId;
+    use caelumora_kernel::session::Unavailable;
     use serde::Deserialize;
     use serde_json::Value;
     use std::error;
@@ -935,8 +939,27 @@ mod tests {
             cause: StoreError::NotFound { entity: "component_bundle", id: "shared".to_string() },
         };
         assert_eq!(
-            answer(SessionError::ChannelUnavailable { session, channel, cause: Arc::new(gone) }),
+            answer(SessionError::ChannelUnavailable {
+                session,
+                channel,
+                cause: Arc::new(Unavailable::Components(gone)),
+            }),
             (409, "channel_unavailable".to_string())
+        );
+        let broken = || StoreError::Unreadable { what: "a node of its history".to_string() };
+        assert_eq!(
+            answer(SessionError::ChannelUnavailable {
+                session,
+                channel,
+                cause: Arc::new(Unavailable::History(broken())),
+            }),
+            (409, "channel_unavailable".to_string()),
+            "its history cannot be read"
+        );
+        assert_eq!(
+            answer(ChannelError::HistoryUnreadable { channel, cause: broken() }),
+            (409, "channel_unavailable".to_string()),
+            "as it is restored"
         );
         assert_eq!(
             answer(Error::new(StoreError::NameTaken { entity: "agent" }).context("renaming")),

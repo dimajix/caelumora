@@ -8,7 +8,6 @@ use crate::moderator::Moderator;
 use crate::moderator::ResponderPolicy;
 use crate::session::ChannelRun;
 use caelumora_api::content::ByteStream;
-use caelumora_api::error::component_message;
 use caelumora_api::error::AttachmentError;
 use caelumora_api::reader::{ViewError, ViewResult};
 use caelumora_domain::actor::{ActorDescription, ActorId, ActorState};
@@ -188,12 +187,12 @@ impl ChannelView {
         }
     }
 
-    /// Why the channel does not run though its session does (issue 463), as
-    /// it may be shown: its components cannot be read. `None` if it runs, or
-    /// its session does not.
+    /// Why the channel does not run though its session does (issues 463, 659), as it may be shown
+    /// (`Unavailable::message`): its components or its history cannot be read. `None` if it runs,
+    /// or its session does not.
     fn unavailable(&self) -> Option<String> {
         match &self.run {
-            Some(ChannelRun::Unavailable(cause)) => component_message(cause),
+            Some(ChannelRun::Unavailable(cause)) => cause.message(),
             Some(ChannelRun::Running(_)) | None => None,
         }
     }

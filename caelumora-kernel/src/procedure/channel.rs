@@ -21,11 +21,12 @@ use crate::channel::{ChannelLoop, ResolvedParticipant};
 use crate::kernel::Kernel;
 use crate::scoped::ScopeNotEmpty;
 use crate::session::{
-    require_classification, unavailable_components, ChannelRun, ChannelSpec, SessionError,
-    SessionLoop, SessionManager,
+    require_classification, unavailable, ChannelRun, ChannelSpec, SessionError, SessionLoop,
+    SessionManager,
 };
 use anyhow::Result;
 use async_trait::async_trait;
+use caelumora_api::error::describe_chain;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::{Channel, ChannelId, HistoryAccess, Participant, ThreadId};
 use caelumora_domain::confidentiality::Classification;
@@ -533,10 +534,10 @@ async fn to_restore(
     Ok((deleted, gone))
 }
 
-/// Builds again the channels of a running session left out as it started, their components not
-/// to be read (issue 463); nothing for a session that does not run. Asked by whoever opens a
-/// session, after opening it - the REST server, as every request reaches the session
-/// (`ensure_session`).
+/// Builds again the channels of a running session left out as it started, their components or
+/// their history not to be read (issues 463, 659); nothing for a session that does not run. Asked
+/// by whoever opens a session, after opening it - the REST server, as every request reaches the
+/// session (`ensure_session`).
 pub struct Start {
     session: SessionId,
 }
@@ -572,7 +573,7 @@ impl Procedure for Start {
     }
 
     /// Holding them - so that nobody lets someone go from one of them meanwhile (issue 590) -,
-    /// those whose components can be read again run from now on (`SessionLoop::add_channel`), the
+    /// those that can be read again run from now on (`SessionLoop::add_channel`), the
     /// others stay left out, with why they still cannot run - also one whose store failed, for the
     /// session runs already. Asked as the running session is opened, so logged at `debug!`.
     async fn carry_out(
@@ -586,12 +587,13 @@ impl Procedure for Start {
         let session = running.id();
         for (channel, run) in running.listed_channels() {
             let ChannelRun::Unavailable(_) = run else { continue };
-            match running.add_channel(&channel).await.map_err(unavailable_components) {
+            match running.add_channel(&channel).await.map_err(unavailable) {
                 Ok(_) => info!("Channel {} of session {} can be run again", channel.id, session),
                 Err(Ok(now)) => {
+                    let why = describe_chain(&now);
                     debug!(
                         "Channel {} of session {} still cannot be run: {}",
-                        channel.id, session, now
+                        channel.id, session, why
                     );
                     running.hold_unavailable(Channel::clone(&channel), Arc::new(now));
                 }

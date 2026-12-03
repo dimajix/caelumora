@@ -868,7 +868,7 @@ impl ChainPart for Transcript {
             branches.insert(thread, nodes_as(path_to(stored, at).await?)?);
         }
         *self = Transcript::loaded(stored.end().await?, branches)
-            .map_err(|e| StoreError::Backend(format!("cannot be read: {e}")))?;
+            .map_err(|what| StoreError::Unreadable { what })?;
         Ok(())
     }
 }

@@ -442,7 +442,7 @@ may use it. How a session comes to its workspace and who reaches the files is in
 ### Running channels
 
 `SessionLoop::run` runs every channel, those the session had and those created later - but for one
-whose components cannot be read (see below).
+whose components or history cannot be read (see below).
 
 Every actor of a channel is started the one way (`ChannelLoop::add_actor`): built and handed to
 `run` (`adopt`, `ChannelLoopChange::Start`), which takes it in and starts its task - as the channel
@@ -487,10 +487,17 @@ it.
     request (`procedure::channel::Start`, after the opening, issue 593). Requests at the same time
     build it again one after the other, and one that has just started the session tries it again
     at once: a channel that stays unavailable costs a try each, which is rare and cheap, and who
-    asks after its bundle was shared again finds it built. A store
-    that fails keeps the session from opening, as it does for a participant. Creating or restoring
-    a channel, or a session from a template, is its owner's own request, and is refused instead
-    (`SessionError::ChannelUnavailable`); a session from a template is rolled back.
+    asks after its bundle was shared again finds it built. A channel whose history cannot be read -
+    what is kept of its state broken (`StoreError::Unreadable`), a fold of its history mended as it
+    is loaded but its history itself not - is left out by the same rule (issue 659,
+    `Unavailable::History`), shown as one whose history cannot be read, without what the store
+    reported; it runs again once what is kept of it is mended, as the session is opened again. A
+    store that fails (`StoreError::Backend`) keeps the session from opening, as it does for a
+    participant. Creating or restoring a channel, or a session from a template, is its owner's own
+    request, and is refused instead - one whose components cannot be read as invalid
+    (`SessionError::InvalidComponents`), one whose history cannot be read as unavailable
+    (`ChannelError::HistoryUnreadable`, `409 channel_unavailable`); a session from a template is
+    rolled back.
 
 ### Who may see a channel
 
@@ -966,12 +973,13 @@ session, so they go out of every channel of it as well:
     first, since taking in and letting go of one participant are made one at a time.
 *   **Then every channel of it, in the kernel's name**: letting them go from the session was what
     was asked. Each keeps them as a former participant, removed by whoever let them go, and ends
-    their actor as a removal does. A channel that does not run - its components cannot be read
-    (issue 463), or its session does not run (issue 659), which letting someone go starts no
-    longer - is changed in its stored document, and in the copy a running session holds of it,
-    never while it is built again; a deleted one, whose document cannot be changed, lets go
-    whoever is not in the session as it is restored, removed by the kernel and without asking
-    their clearance - one taken into the session again meanwhile comes back with it.
+    their actor as a removal does. A channel that does not run - its components or its history
+    cannot be read (issues 463, 659), or its session does not run (issue 659), which letting
+    someone go starts no longer - is changed in its stored document, and in the copy a running
+    session holds of it, never while it is built again; one whose history cannot be read records
+    the leave as it is built again, once it can be read; a deleted one, whose document cannot be
+    changed, lets go whoever is not in the session as it is restored, removed by the kernel and
+    without asking their clearance - one taken into the session again meanwhile comes back with it.
 *   **Recorded at once where it does not run.** A channel that does not run has the leave recorded
     in its history as it is let go, in the name of whoever let them go - by its state
     (`ChannelStateController::leave`), at the end of its history, nothing being said there

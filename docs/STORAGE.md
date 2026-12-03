@@ -930,7 +930,11 @@ The manager also answers what an actor is called - an entity's current name, or 
 actor that is none.
 
 A missing record is `StoreError::NotFound`, which a lookup that expects it may be gone turns into
-`None`; a channel then leaves that participant out (see [CHANNELS.md](CHANNELS.md)).
+`None`; a channel then leaves that participant out (see [CHANNELS.md](CHANNELS.md)). What a store
+keeps but cannot read as what it is to be - a state's document or journal, a chain's node or head,
+a JSON file - is `StoreError::Unreadable`: the store answered, and asking again does not mend it, so
+that a channel whose history is broken is left out as its session opens (issue 659), where a store
+that failed (`StoreError::Backend`) keeps the session from opening.
 
 ### Following changes
 

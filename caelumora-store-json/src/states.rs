@@ -254,10 +254,9 @@ async fn read_document(path: &Path) -> StoreResult<Option<StoredDocument>> {
                 );
             }
             Err(err) => {
-                return Err(StoreError::Backend(format!(
-                    "line {} of the journal of a stored state is corrupt: {err}",
-                    at + 1
-                )))
+                return Err(StoreError::Unreadable {
+                    what: format!("line {} of the journal of a stored state: {err}", at + 1),
+                })
             }
         }
     }
@@ -731,7 +730,8 @@ mod tests {
         assert!(
             matches!(
                 corrupt,
-                StoreError::Backend(ref m) if m.contains("line 1") && !m.contains("not json")
+                StoreError::Unreadable { what: ref m }
+                    if m.contains("line 1") && !m.contains("not json")
             ),
             "{corrupt}"
         );
@@ -866,12 +866,37 @@ mod tests {
         std_fs::write(&folded, torn.to_string()).unwrap();
 
         let beside = store.get_document::<ChannelState>(channel).await;
-        assert!(matches!(beside, Err(StoreError::Backend(_))), "refused beside the writer");
+        assert!(matches!(beside, Err(StoreError::Unreadable { .. })), "refused beside the writer");
         let loaded = store.get::<ChannelState>(channel).await.unwrap().expect("stored");
         let memberships = loaded.attendance().memberships(alice);
         assert_eq!(memberships.into_keys().collect::<Vec<_>>(), [ThreadId::line(channel)]);
         let read = store.get_document::<ChannelState>(channel).await.unwrap().expect("stored");
         assert!(!read.attendance().memberships(alice).is_empty(), "and kept so");
+    }
+
+    /// Issue 659: a chain whose node cannot be read as an entry of its kind is reported as what the
+    /// store keeps but cannot read (`Unreadable`), not as a store that failed.
+    #[tokio::test]
+    async fn a_node_that_cannot_be_read_is_unreadable() {
+        let dir = tempdir().unwrap();
+        let states = states(dir.path());
+        let store: &dyn StateStore = &*states;
+        let channel = ChannelId::new();
+        let mut state = ChannelState::new(channel);
+        state.extend(&context_in(channel), vec![make_message(id(1))]);
+        store.put(channel, &mut state).await.unwrap();
+        let history = states
+            .part(PartKey::new(ChannelState::KIND, channel.into(), ChannelState::HISTORY))
+            .await
+            .unwrap();
+        let file = history.join("chain-0.json");
+        let mut chain: Value =
+            serde_json::from_str(&std_fs::read_to_string(&file).unwrap()).unwrap();
+        chain[0]["entry"] = serde_json::json!("no entry");
+        std_fs::write(&file, chain.to_string()).unwrap();
+
+        let refused = store.get::<ChannelState>(channel).await;
+        assert!(matches!(refused, Err(StoreError::Unreadable { .. })), "{refused:?}");
     }
 
     /// `participant` joining, recorded where `context` says.

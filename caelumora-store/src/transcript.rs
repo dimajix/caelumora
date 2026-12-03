@@ -93,9 +93,8 @@ impl dyn TranscriptStore + '_ {
         let values = self.kept_values(agent, channel, kind.name(), digests).await?;
         let part = PartKey::new(AgentChannelState::KIND, (agent, channel).into(), kind.name());
         let typed = values.into_iter().map(|(digest, value)| {
-            let value = serde_json::from_value(value).map_err(|e| {
-                StoreError::Backend(format!("{digest} of {part} cannot be read: {e}"))
-            })?;
+            let value = serde_json::from_value(value)
+                .map_err(|e| StoreError::Unreadable { what: format!("{digest} of {part}: {e}") })?;
             Ok((digest, value))
         });
         typed.collect()
@@ -193,7 +192,7 @@ fn typed(
 
 /// That what is kept of the transcript of `agent` in `channel` cannot be read, as `why` tells.
 fn unread(agent: AgentId, channel: ChannelId, why: &str) -> StoreError {
-    StoreError::Backend(format!("{} cannot be read: {why}", transcript_of(agent, channel)))
+    StoreError::Unreadable { what: format!("{}: {why}", transcript_of(agent, channel)) }
 }
 
 #[async_trait]

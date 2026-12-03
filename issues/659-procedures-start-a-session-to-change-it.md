@@ -528,3 +528,19 @@ With the maintainer on 2026-12-03, as step 5d was planned:
   while a thread drew its participant in takes part where its memberships go on as `run` starts it
   (`ChannelLoop::follow_memberships`), so that no actor starts beside what the state holds; what a
   participant is called as the channel announces it is one method (`participant_name`).
+- **2026-12-03** — Step 5d-2b′ committed; issue
+  [670](670-a-participant-whose-actor-cannot-be-built-looks-available.md) opened for what it
+  showed. Step 5d-2c implemented, not committed yet: a channel whose history cannot be read is
+  left out as its session opens and held as one that cannot run, as decided. What a store keeps
+  but cannot read is told apart from a store that failed (`StoreError::Unreadable`, reported for a
+  state's document and journal, a chain's nodes and head, and the JSON store's files); building a
+  channel whose state is so marks it (`ChannelError::HistoryUnreadable`), and the cause of an
+  unavailable channel is one of two (`session::Unavailable`: its components, its history), shown
+  without what the store reported, and logged with it. A store that failed keeps the session from
+  opening, as before. Every place that reads what a store keeps reports what it cannot read so -
+  states, histories, transcripts, kept values, folds, entity documents -, and a part named on the
+  way keeps it (`of_part`); a state that cannot be written stays `Backend`. Restoring a channel
+  whose history cannot be read answers `409 channel_unavailable`. A procedure that reaches such a
+  channel while its session does not run is answered as a running session answers
+  (`stopped_state`: `SessionError::ChannelUnavailable`); whoever leaves the session leaves it in
+  its document, the leave recorded once its history can be read (`record_missed_leaves`).

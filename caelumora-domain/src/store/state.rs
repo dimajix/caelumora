@@ -236,7 +236,7 @@ pub trait ChainPart: Send {
     /// Loads it from what a store keeps of it, `stored`, as far as its holder holds it.
     ///
     /// # Errors
-    /// Whatever reading `stored` fails with, or `Backend` if what is kept is not such a chain.
+    /// Whatever reading `stored` fails with, or `Unreadable` if what is kept is not such a chain.
     async fn load(&mut self, stored: &dyn ChainReader) -> StoreResult<()>;
 }
 
@@ -378,14 +378,15 @@ pub(crate) fn written<E: Serialize>(entry: &E) -> Result<Value, String> {
     serde_json::to_value(entry).map_err(|e| e.to_string())
 }
 
-/// What `stored` names, as `T`; `Backend` if it is none.
+/// What `stored` names, as `T`; `Unreadable` if it is none.
 pub(crate) fn read_as<T: DeserializeOwned>(stored: Value) -> StoreResult<T> {
-    serde_json::from_value(stored).map_err(|e| StoreError::Backend(format!("cannot be read: {e}")))
+    serde_json::from_value(stored).map_err(|e| StoreError::Unreadable { what: e.to_string() })
 }
 
-/// The nodes `stored`, each with its entry as `E`; `Backend` if one is none.
+/// The nodes `stored`, each with its entry as `E`; `Unreadable` if one is none.
 pub(crate) fn nodes_as<E: DeserializeOwned>(stored: Vec<Node<Value>>) -> StoreResult<Vec<Node<E>>> {
-    let read = stored.into_iter().map(|node| node.read().map_err(StoreError::Backend));
+    let read =
+        stored.into_iter().map(|node| node.read().map_err(|what| StoreError::Unreadable { what }));
     read.collect()
 }
 

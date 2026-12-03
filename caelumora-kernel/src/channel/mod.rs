@@ -164,6 +164,14 @@ pub enum ChannelError {
     /// One taken into a thread of the channel it takes part in already (issue 602).
     #[error("{participant} already takes part in thread {thread} of channel {channel}")]
     AlreadyInThread { participant: ActorId, thread: ThreadId, channel: ChannelId },
+    /// What is kept of the channel's state - its history, who takes part - cannot be read (issue
+    /// 659): the channel is not built, and its session holds it as one that cannot run.
+    #[error("the history of channel {channel} cannot be read")]
+    HistoryUnreadable {
+        channel: ChannelId,
+        #[source]
+        cause: StoreError,
+    },
     /// One taken into a further thread that takes part in one thread alone (issue 602): an
     /// external agent, which keeps one remote state in its channel.
     #[error("{participant} takes part in one thread of channel {channel} alone")]
@@ -454,8 +462,18 @@ impl ChannelLoop {
         let session_id = channel.session_id;
         let history_store = Arc::clone(runtime.history_store());
         let controllers = runtime.controller_manager();
-        let state = controllers.channel_state_controller(&channel_controller).await?;
-        state.take_stored().await?;
+        // What of its state cannot be read keeps it from being built, as what it is.
+        let unreadable = |cause: StoreError| -> Error {
+            match cause {
+                StoreError::Unreadable { .. } => {
+                    Error::new(ChannelError::HistoryUnreadable { channel: id, cause })
+                }
+                cause => Error::new(cause),
+            }
+        };
+        let state = controllers.channel_state_controller(&channel_controller).await;
+        let state = state.map_err(unreadable)?;
+        state.take_stored().await.map_err(unreadable)?;
 
         let (requests_tx, requests_rx) = mpsc::unbounded_channel();
         let channel_loop = Arc::new(Self {
@@ -577,8 +595,7 @@ impl ChannelLoop {
     }
 
     /// The threads a participant takes part in as its actor starts, of those `attending` its
-    /// ranges of attendance hold open (issue 602): those still open, or else the line - where
-    /// where it takes part cannot be read, and nothing is recorded (`reconcile`).
+    /// ranges of attendance hold open (issue 602): those still open, or else the line.
     fn taking_part(&self, attending: &BTreeSet<ThreadId>) -> BTreeSet<ThreadId> {
         let open = attending.iter().copied().filter(|thread| self.is_open(*thread));
         let threads: BTreeSet<ThreadId> = open.collect();

@@ -452,11 +452,11 @@ const BATCH: usize = 256;
 /// branch of a transcript, its head kept by its position.
 ///
 /// # Errors
-/// `Backend` if no node is kept at `at`, or the path does not lead back to a root; or if what is
+/// `Unreadable` if no node is kept at `at`, or the path does not lead back to a root, or what is
 /// kept cannot be read.
 pub async fn path_to(chain: &dyn ChainReader, at: Position) -> StoreResult<Vec<Node<Value>>> {
     let Some(head) = chain.nodes(at..at.next(), Order::OldestFirst, None).await?.pop() else {
-        return Err(StoreError::Backend(format!("no node is kept at {at}")));
+        return Err(StoreError::Unreadable { what: format!("no node is kept at {at}") });
     };
     let want = head.parent;
     Ok(followed_back(chain, at, want, vec![head]).await?.unwrap_or_default())
@@ -488,8 +488,9 @@ async fn followed_back(
         before = oldest.seq;
         follow_back(&mut want, &mut path, older.iter());
     }
-    followed(want, path)
-        .map_err(|e| StoreError::Backend(format!("the path does not lead back to its root: {e}")))
+    followed(want, path).map_err(|e| StoreError::Unreadable {
+        what: format!("the path does not lead back to its root: {e}"),
+    })
 }
 
 /// A chain of a state held from a position on - a channel's history, from where its window begins
@@ -536,7 +537,7 @@ where
         let entries = nodes_as(held)?;
         let head = read_as(stored.head().await?)?;
         *self.chain = Chain::suffix(self.from, StoredChain { entries, head })
-            .map_err(|e| StoreError::Backend(format!("cannot be read: {e}")))?;
+            .map_err(|what| StoreError::Unreadable { what })?;
         Ok(())
     }
 }

@@ -20,7 +20,7 @@ use tracing::warn;
 /// its holder cannot take in is folded anew too, from the chain it is folded of.
 ///
 /// # Errors
-/// What reading it fails with; `Backend` if what is kept is not such a state.
+/// What reading it fails with; `Unreadable` if what is kept is not such a state.
 pub(crate) async fn get<S: State>(store: &dyn StateStore, key: S::Key) -> StoreResult<Option<S>> {
     let key = key.into();
     let Some(mut state) = replayed::<S>(store, key).await? else { return Ok(None) };
@@ -38,16 +38,18 @@ pub(crate) async fn get<S: State>(store: &dyn StateStore, key: S::Key) -> StoreR
                         }
                         let folded = store.folded(part).await?.map(|folded| folded.document);
                         let taken = chain.take_folded(folded);
-                        taken.map_err(|e| StoreError::Backend(format!("{part}: {e}")))?;
+                        taken
+                            .map_err(|e| StoreError::Unreadable { what: format!("{part}: {e}") })?;
                     }
                 }
                 let loaded = chain.load(&*store.chain(part)).await;
-                loaded.map_err(|e| StoreError::Backend(format!("{part}: {e}")))?;
+                loaded.map_err(|e| of_part(part, e))?;
             }
             Part::Kept { name, kept, load } => {
                 let part = PartKey::new(S::KIND, key, name);
                 let values = store.kept(part, &load).await?;
-                kept.load(values).map_err(|e| StoreError::Backend(format!("{part}: {e}")))?;
+                kept.load(values)
+                    .map_err(|e| StoreError::Unreadable { what: format!("{part}: {e}") })?;
             }
         }
     }
@@ -59,7 +61,7 @@ pub(crate) async fn get<S: State>(store: &dyn StateStore, key: S::Key) -> StoreR
 /// folded (`ChainPart::take_folded`) - no node loaded, nothing folded anew; `None` if none is.
 ///
 /// # Errors
-/// What reading it fails with; `Backend` if what is kept is not such a state.
+/// What reading it fails with; `Unreadable` if what is kept is not such a state.
 pub(crate) async fn get_document<S: State>(
     store: &dyn StateStore,
     key: StateKey,
@@ -72,7 +74,8 @@ pub(crate) async fn get_document<S: State>(
         }
         let part = PartKey::new(S::KIND, key, name);
         let folded = store.folded(part).await?.map(|folded| folded.document);
-        chain.take_folded(folded).map_err(|e| StoreError::Backend(format!("{part}: {e}")))?;
+        let taken = chain.take_folded(folded);
+        taken.map_err(|e| StoreError::Unreadable { what: format!("{part}: {e}") })?;
     }
     Ok(Some(state))
 }
@@ -81,7 +84,7 @@ pub(crate) async fn get_document<S: State>(
 /// its snapshot; `None` if none is.
 ///
 /// # Errors
-/// What reading it fails with; `Backend` if what is kept is not such a state.
+/// What reading it fails with; `Unreadable` if what is kept is not such a state.
 async fn replayed<S: State>(store: &dyn StateStore, key: StateKey) -> StoreResult<Option<S>> {
     let Some(stored) = store.document(S::KIND, key).await? else { return Ok(None) };
     let mut state: S = serde_json::from_value(stored.snapshot)
@@ -200,12 +203,10 @@ async fn fold_new(
     if new.is_empty() {
         return Ok(None);
     }
-    let about = fold.changes(&new).map_err(|e| StoreError::Backend(format!("{chain}: {e}")))?;
+    let about = fold.changes(&new).map_err(|e| unreadable(chain, &e))?;
     let items = store.items(chain, about.as_deref()).await?;
     let document = document.map(|kept| kept.document);
-    let folded = fold
-        .take(items, document, &new)
-        .map_err(|e| StoreError::Backend(format!("{chain}: {e}")))?;
+    let folded = fold.take(items, document, &new).map_err(|e| unreadable(chain, &e))?;
     let end = new.last().map_or(from, |node| node.seq.next());
     let document = FoldedDocument { document: folded.document, end };
     Ok(Some(FoldedWrite { items: folded.items, document }))
@@ -246,26 +247,46 @@ pub fn new_nodes(
 /// in its transaction.
 ///
 /// # Errors
-/// `Backend` if a node is not of the chain's kind.
+/// `Unreadable` if a node is not of the chain's kind.
 pub fn fold_anew(
     chain: PartKey,
     fold: &dyn Fold,
     nodes: &[Node<Value>],
 ) -> StoreResult<FoldedWrite> {
-    let anew = fold.of(nodes).map_err(|e| StoreError::Backend(format!("{chain}: {e}")))?;
+    let anew = fold.of(nodes).map_err(|e| unreadable(chain, &e))?;
     let end = nodes.last().map_or(Position::START, |node| node.seq.next());
     let document = FoldedDocument { document: anew.document, end };
     Ok(FoldedWrite { items: anew.items, document })
 }
 
-/// `value` as it is written of the state `key` of `kind`.
+/// `value` as it is written of the state `key` of `kind`; `Backend` if it cannot be, as a write
+/// that fails.
 fn written<T: Serialize + ?Sized>(kind: StateKind, key: StateKey, value: &T) -> StoreResult<Value> {
-    serde_json::to_value(value).map_err(|e| failed(kind, key, &e.to_string()))
+    let failed = |e: serde_json::Error| StoreError::Backend(format!("the {kind} of {key}: {e}"));
+    serde_json::to_value(value).map_err(failed)
 }
 
-/// The failure of the state `key` of `kind` that `what` tells.
+/// That what is kept of the chain `chain` cannot be read, as `why` tells: a node not of its kind,
+/// or what is folded of it.
+fn unreadable(chain: PartKey, why: &str) -> StoreError {
+    StoreError::Unreadable { what: format!("{chain}: {why}") }
+}
+
+/// `error` of reading the part `part`, naming it: what cannot be read stays `Unreadable`, a store
+/// that failed `Backend`.
+fn of_part(part: PartKey, error: StoreError) -> StoreError {
+    match error {
+        StoreError::Unreadable { what } => {
+            StoreError::Unreadable { what: format!("{part}: {what}") }
+        }
+        StoreError::Backend(what) => StoreError::Backend(format!("{part}: {what}")),
+        error => error,
+    }
+}
+
+/// What is kept of the state `key` of `kind` that cannot be read, as `what` tells.
 fn failed(kind: StateKind, key: StateKey, what: &str) -> StoreError {
-    StoreError::Backend(format!("the {kind} of {key}: {what}"))
+    StoreError::Unreadable { what: format!("the {kind} of {key}: {what}") }
 }
 
 #[cfg(test)]
@@ -402,7 +423,7 @@ mod tests {
             journal: vec![serde_json::json!({ "no": "changes" })],
         });
         let refused = get::<UserChannelState>(&torn, (user, channel)).await;
-        assert!(matches!(refused, Err(StoreError::Backend(_))), "{refused:?}");
+        assert!(matches!(refused, Err(StoreError::Unreadable { .. })), "{refused:?}");
     }
 
     /// A state's document is read alone, its journal replayed: a channel's state without its

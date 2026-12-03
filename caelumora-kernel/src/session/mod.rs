@@ -7,7 +7,7 @@ mod spec;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 
-pub(crate) use channels::{reaches, unavailable_components};
+pub(crate) use channels::{reaches, unavailable};
 pub(crate) use holds::SessionHolds;
 pub(crate) use manager::Found;
 pub(crate) use manager::SessionManager;
@@ -25,6 +25,7 @@ use crate::workspace::WorkspaceManager;
 use anyhow::{anyhow, Result};
 use arc_swap::ArcSwapOption;
 use caelumora_api::component::ComponentError;
+use caelumora_api::error::component_message;
 use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{Agent, AgentUpdateEvent};
@@ -85,14 +86,14 @@ pub enum SessionError {
     TemplateNotFound(SessionTemplateId),
     #[error("Session {session} has no channel {channel}")]
     ChannelNotFound { session: SessionId, channel: ChannelId },
-    /// The session lists the channel, but it does not run (issue 463): its components cannot be
-    /// read - a bundle it names is gone, or no longer its owner's to read.
+    /// The session lists the channel, but it does not run (issues 463, 659): what of it cannot be
+    /// read (`Unavailable`).
     #[error("Channel {channel} of session {session} does not run: {cause}")]
     ChannelUnavailable {
         session: SessionId,
         channel: ChannelId,
         #[source]
-        cause: Arc<ComponentError>,
+        cause: Arc<Unavailable>,
     },
     /// No classification that can be given (`require_classifiable`, issue
     /// 304): it names a compartment that is not configured.
@@ -191,11 +192,11 @@ pub(crate) fn require_classification(
 enum ChannelEntry {
     /// Built, and once `run` started it, with its task.
     Running { channel: Arc<ChannelLoop>, task: Option<AbortHandle> },
-    /// Left out as the session opened (issue 463): its components cannot be read. Held with its
+    /// Left out as the session opened (issues 463, 659), for why it cannot run. Held with its
     /// document as it was then; a channel that does not run is changed only as someone is let go
     /// from the session (issue 590), and its copy renewed with it
     /// (`procedure::participant::let_go_from_session`).
-    Unavailable { channel: Arc<Channel>, cause: Arc<ComponentError> },
+    Unavailable { channel: Arc<Channel>, cause: Arc<Unavailable> },
 }
 
 /// Whether a channel the running session lists runs (issue 463).
@@ -203,8 +204,33 @@ enum ChannelEntry {
 pub(crate) enum ChannelRun {
     /// It runs: its loop is where an operation goes.
     Running(Arc<ChannelLoop>),
-    /// It was left out as the session opened: its components cannot be read.
-    Unavailable(Arc<ComponentError>),
+    /// It was left out as the session opened, for why it cannot run.
+    Unavailable(Arc<Unavailable>),
+}
+
+/// Why a channel the running session lists does not run (issues 463, 659): what of it cannot be
+/// read - unlike a store that failed, which keeps the session from opening -, so that one channel
+/// that cannot be read does not keep its session closed. It runs again once it can be read, as the
+/// session is opened again (`procedure::channel::Start`).
+#[derive(Debug, thiserror::Error)]
+pub enum Unavailable {
+    /// Its components cannot be read: a bundle it names is gone, or no longer its owner's to read.
+    #[error(transparent)]
+    Components(ComponentError),
+    /// Its history cannot be read: what is kept of it is broken.
+    #[error("its history cannot be read")]
+    History(#[source] StoreError),
+}
+
+impl Unavailable {
+    /// Why the channel does not run, as it may be shown: what its components say of themselves
+    /// (`component_message`), or that its history cannot be read - never what the store reported.
+    pub(crate) fn message(&self) -> Option<String> {
+        match self {
+            Self::Components(cause) => component_message(cause),
+            Self::History(_) => Some(self.to_string()),
+        }
+    }
 }
 
 /// A channel the running session lists: its document, and whether it runs.

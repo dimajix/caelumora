@@ -2306,7 +2306,7 @@ async fn given_store_behaves(states: &dyn StateStore, transcripts: &dyn Transcri
     );
     let misread = KeptKind::<Vec<ToolSet>>::new(AgentChannelState::PROMPTS.name());
     let read = transcripts.kept(agent, channel, misread, &[system.text]).await;
-    assert!(matches!(read, Err(StoreError::Backend(_))), "not read as what it is not");
+    assert!(matches!(read, Err(StoreError::Unreadable { .. })), "not read as what it is not");
     assert_eq!(
         transcripts.kept(agent, channel, AgentChannelState::FRAMES, &[frame]).await.unwrap(),
         BTreeMap::from([(frame, context.frame.clone())])
