@@ -52,8 +52,20 @@ impl ChannelState {
     /// Whether who takes part in `thread` may grow (issue 602), as it was opened - the line's is
     /// open -, if the channel holds it open; `None` if it does not.
     pub fn circle(&self, thread: ThreadId) -> Option<Circle> {
-        let held = self.threads.get(&thread).filter(|held| !held.closed)?;
+        let held = self.held(thread)?;
         Some(held.opening.as_ref().map_or(Circle::Open, |opening| opening.circle))
+    }
+
+    /// What the channel keeps of `thread`, if it holds it open: its line, or a thread opened and
+    /// not closed.
+    pub fn held(&self, thread: ThreadId) -> Option<&ThreadState> {
+        self.threads.get(&thread).filter(|held| !held.closed)
+    }
+
+    /// How `thread` was opened (issue 557), if the channel holds it open; `None` for the line,
+    /// which nobody opened, and for a thread not open.
+    pub fn opening(&self, thread: ThreadId) -> Option<&Opening> {
+        self.held(thread)?.opening.as_ref()
     }
 
     /// Follows what a thread's delegate gave, as `entry` records it at `at` (issue 557,

@@ -110,10 +110,7 @@ impl ChannelLoop {
     /// its giver, its recipient and its briefs, answered or not, as the channel's state holds them
     /// now - what the work on a sub-agent asks whose it is.
     pub async fn delegation(&self, thread: ThreadId) -> Option<Delegation> {
-        let delegation = |state: &ChannelState| {
-            let open = state.threads.get(&thread).filter(|held| !held.closed);
-            open?.delegation.clone()
-        };
+        let delegation = |state: &ChannelState| state.held(thread)?.delegation.clone();
         self.state.read(delegation).await
     }
 

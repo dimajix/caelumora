@@ -1,16 +1,20 @@
 //! Opening and closing the threads of a running channel (issue 557): a thread is opened at a
 //! message of another, with its founders, closed once nobody takes part in it any more, and built
-//! again from the channel's state as the channel starts.
+//! again from the channel's state as the channel starts - with the checks that ask it, of the
+//! channel's state, whether the channel runs or not (issue 659).
 
 use super::thread::Thread;
-use super::{Answer, ChannelError, ChannelLoop, ChannelLoopChange, ThreadSpec};
+use super::{require_entering, Answer, ChannelError, ChannelLoop, ChannelLoopChange, ThreadSpec};
 use anyhow::Result;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::AgentId;
-use caelumora_domain::channel::{Channel, Opening, ThreadId, ThreadOrigin, ThreadState};
+use caelumora_domain::channel::{
+    Channel, ChannelId, ChannelState, Circle, Opening, ThreadId, ThreadOrigin, ThreadState,
+};
 use caelumora_domain::history::Reader;
 use caelumora_domain::store::Stored;
 use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext};
+use caelumora_store::history::HistoryStore;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use tracing::{info, warn};
@@ -44,13 +48,9 @@ impl ChannelLoop {
     /// none for the line, a thread closed - with them, since the closing deletes them first -, or
     /// one the channel never opened.
     pub(crate) async fn owned_by(&self, thread: ThreadId) -> Vec<AgentId> {
-        self.state
-            .read(|state| {
-                let open = state.threads.get(&thread).filter(|held| !held.closed);
-                let opening = open.and_then(|held| held.opening.as_ref());
-                opening.map(|opening| opening.owned.clone()).unwrap_or_default()
-            })
-            .await
+        let owned =
+            |state: &ChannelState| state.opening(thread).map(|opening| opening.owned.clone());
+        self.state.read(owned).await.unwrap_or_default()
     }
 
     /// How many open threads that own an agent lie above `actor` (issue 597,
@@ -63,38 +63,6 @@ impl ChannelLoop {
     /// 597, `ChannelState::owned_in_tree`): the sub-agents open in it.
     pub async fn owned_in_tree(&self, actor: ActorId) -> usize {
         self.state.read(|state| state.owned_in_tree(actor)).await
-    }
-
-    /// That the message a person opens a thread at was said where it is to hang, as far as their
-    /// view of the history reaches (issue 595) - but for the reasoning that is an agent's owner's,
-    /// which a message of nothing else does not hang a thread at (issue 630); asked by
-    /// `procedure::thread::open` beside `require_opening`. Not of an agent: a tool opens a thread
-    /// while the message with its call may still be on its way. A store that cannot be read is
-    /// logged, and the message not found.
-    ///
-    /// # Errors
-    /// `ChannelError::MessageNotFound`.
-    pub(crate) async fn require_origin(
-        &self,
-        context: &SecurityContext,
-        origin: ThreadOrigin,
-    ) -> Result<()> {
-        let person @ ActorId::User(_) = context.caller_id else { return Ok(()) };
-        let reader = Reader::participant(person);
-        let said = match self.history_store.said(self.id, &reader, origin.message).await {
-            Ok(said) => said,
-            Err(e) => {
-                warn!("Cannot read message {} of channel {}: {}", origin.message, self.id, e);
-                None
-            }
-        };
-        let there = said.is_some_and(|(_, item)| item.thread() == Some(origin.thread));
-        if !there {
-            let not_found =
-                ChannelError::MessageNotFound { message: origin.message, channel: self.id };
-            return Err(not_found.into());
-        }
-        Ok(())
     }
 
     /// The threads open in the channel but its line, each with how it was opened (issue 595), in
@@ -149,11 +117,11 @@ impl ChannelLoop {
         thread: ThreadId,
         spec: &ThreadSpec,
     ) -> Result<Answer> {
-        let ThreadSpec { origin, circle, .. } = *spec;
+        let origin = spec.origin;
         let open = self.is_open(origin.thread);
         let access = self.policies.access_policy();
         require_opening(access.as_ref(), context, &self.channel(), origin, open).await?;
-        let opening = Opening { origin, by: context.caller_id, circle, owned: spec.owned() };
+        let opening = spec.opening(context.caller_id);
         let opened = Arc::new(Thread::new(self.moderator().await?, Some(opening.clone())));
         let answer =
             self.change_runs(ChannelLoopChange::Open(thread, opening, opened, context.clone()));
@@ -220,39 +188,29 @@ impl ChannelLoop {
     }
 
     /// Whether `thread` is open, and may be closed on behalf of `context` once those `leaving` have
-    /// left it - asked ahead by a closing that lets them go first (`procedure::thread::Close`,
-    /// issue 598), and by `close_thread` itself: of whoever opened it - the same caller - or else
-    /// whoever may change the channel (`UpdateChannel`); refused while anyone else takes part in
-    /// it - an actor running in it, or a participant listed without one whose range of attendance
-    /// is open there -, so that nobody is left in a thread closed. `false`, asking nothing, if it
-    /// is not open.
+    /// left it, as `require_closing` asks it of the channel's state - and refused, beside, while an
+    /// actor runs in it and takes part (`runs_anyone_in`): asked ahead by a closing that lets them
+    /// go first (`procedure::thread::Close`, issue 598), and by `close_thread` itself.
     ///
     /// # Errors
-    /// `ChannelError::Forbidden` if `context` may not close it, `ThreadNotEmpty` if anyone else
-    /// takes part in it.
+    /// As `require_closing`; `ChannelError::ThreadNotEmpty` if an actor runs in it.
     pub(crate) async fn require_closing(
         &self,
         context: &SecurityContext,
         thread: ThreadId,
         leaving: &[ActorId],
     ) -> Result<bool> {
-        let Some(open) = self.thread(thread) else { return Ok(false) };
-        let Some(opening) = open.opening() else { return Ok(false) };
-        if opening.by != context.caller_id {
-            self.require(
-                context,
-                |attributes| ActionType::update(Channel::KIND, attributes),
-                "closing a thread of",
-            )
-            .await?;
-        }
+        let opening = self.thread(thread).and_then(|open| open.opening().cloned());
+        let access = self.policies.access_policy();
         let attending = self.attending().await;
-        let listed = self.channel();
-        let resting = listed.participants.iter().map(|listed| listed.actor_id()).any(|listed| {
-            !leaving.contains(&listed)
-                && attending.get(&listed).is_some_and(|there| there.contains(&thread))
-        });
-        if self.runs_anyone_in(thread, leaving) || resting {
+        let channel = self.channel();
+        let opening = opening.as_ref();
+        let access = access.as_ref();
+        if !require_closing(access, context, &channel, thread, opening, leaving, &attending).await?
+        {
+            return Ok(false);
+        }
+        if self.runs_anyone_in(thread, leaving) {
             return Err(ChannelError::ThreadNotEmpty { thread, channel: self.id }.into());
         }
         Ok(true)
@@ -279,7 +237,7 @@ impl ChannelLoop {
 /// the thread `origin` names is open. Whether its message is in that thread is not asked here: a
 /// tool opens a thread while the message with its call may still be on its way into the channel,
 /// which records it before the thread's opening all the same; of a person, the procedure asks it
-/// (`ChannelLoop::require_origin`, issue 595).
+/// (`require_origin`, issue 595).
 ///
 /// # Errors
 /// `ChannelError::Forbidden`, `NotAtTheLine` or `ThreadNotOpen`.
@@ -303,4 +261,92 @@ pub(crate) async fn require_opening(
         return Err(ChannelError::ThreadNotOpen { thread: origin.thread, channel: id }.into());
     }
     Ok(())
+}
+
+/// That the message a person opens a thread at was said where it is to hang, in the history of
+/// `channel` as `histories` keep it, as far as their view of it reaches (issue 595) - but for the
+/// reasoning that is an agent's owner's, which a message of nothing else does not hang a thread at
+/// (issue 630); asked by `procedure::thread::open` beside `require_opening`, whether the channel
+/// runs or not. Not of an agent: a tool opens a thread while the message with its call may still be
+/// on its way. A store that cannot be read is logged, and the message not found.
+///
+/// # Errors
+/// `ChannelError::MessageNotFound`.
+pub(crate) async fn require_origin(
+    histories: &dyn HistoryStore,
+    channel: ChannelId,
+    context: &SecurityContext,
+    origin: ThreadOrigin,
+) -> Result<()> {
+    let person @ ActorId::User(_) = context.caller_id else { return Ok(()) };
+    let reader = Reader::participant(person);
+    let said = match histories.said(channel, &reader, origin.message).await {
+        Ok(said) => said,
+        Err(e) => {
+            warn!("Cannot read message {} of channel {}: {}", origin.message, channel, e);
+            None
+        }
+    };
+    if !said.is_some_and(|(_, item)| item.thread() == Some(origin.thread)) {
+        return Err(ChannelError::MessageNotFound { message: origin.message, channel }.into());
+    }
+    Ok(())
+}
+
+/// Whether `thread` of `channel`, opened as `opening` says - `None` for the line, or a thread not
+/// open -, may be closed on behalf of `context` once those `leaving` have left it (issues 557,
+/// 598), by who takes part as `attending` says, whether the channel runs or not: of whoever opened
+/// it - the same caller - or else whoever may change the channel (`UpdateChannel`, asked of
+/// `access`); refused while anyone else the channel lists has a membership there, so that nobody is
+/// left in a thread closed. `false`, asking nothing, if it is not open.
+///
+/// # Errors
+/// `ChannelError::Forbidden` if `context` may not close it, `ThreadNotEmpty` if anyone else takes
+/// part in it.
+pub(crate) async fn require_closing(
+    access: &dyn AccessPolicy,
+    context: &SecurityContext,
+    channel: &Channel,
+    thread: ThreadId,
+    opening: Option<&Opening>,
+    leaving: &[ActorId],
+    attending: &HashMap<ActorId, BTreeSet<ThreadId>>,
+) -> Result<bool> {
+    let Some(opening) = opening else { return Ok(false) };
+    if opening.by != context.caller_id {
+        let changing = ActionType::update(Channel::KIND, &channel.security_attributes);
+        access
+            .require(context, changing, |refused| ChannelError::Forbidden {
+                action: "closing a thread of",
+                channel: channel.id,
+                refused,
+            })
+            .await?;
+    }
+    let listed = channel.participants.iter().map(|listed| listed.actor_id());
+    let taking_part = listed
+        .filter(|listed| !leaving.contains(listed))
+        .any(|listed| attending.get(&listed).is_some_and(|there| there.contains(&thread)));
+    if taking_part {
+        return Err(ChannelError::ThreadNotEmpty { thread, channel: channel.id }.into());
+    }
+    Ok(true)
+}
+
+/// Whether `thread` of `channel` draws in `participant`, who takes part in `threads` - the circles
+/// of the channel's threads as `circle_of` gives them - and may take part in several threads
+/// (`several`) (issue 602): as they may come into it (`require_entering`), and take part in a
+/// thread whose circle is open - who takes part in closed circles alone, a sub-agent, stays in
+/// them. Whether the channel runs or not.
+pub(crate) fn draws_in(
+    participant: ActorId,
+    thread: ThreadId,
+    channel: ChannelId,
+    threads: &BTreeSet<ThreadId>,
+    circle_of: impl Fn(ThreadId) -> Option<Circle>,
+    several: bool,
+) -> bool {
+    let entering =
+        require_entering(threads, participant, thread, channel, circle_of(thread), several);
+    entering.is_ok() && threads.iter().any(|there| circle_of(*there) == Some(Circle::Open))
 }

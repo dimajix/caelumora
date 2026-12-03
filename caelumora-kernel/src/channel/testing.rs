@@ -507,7 +507,7 @@ impl ChannelLoop {
     }
 
     /// What `user`, taking part there, says in `thread`, once the history holds it: a message a
-    /// person opens a thread at (issue 595, `ChannelLoop::require_origin`).
+    /// person opens a thread at (issue 595, `channel::require_origin`).
     pub async fn said_by(&self, user: UserId, thread: ThreadId) -> MessageId {
         let actor = self.user_actor(user).expect("takes part");
         let text = format!("said by {user} in {thread}");

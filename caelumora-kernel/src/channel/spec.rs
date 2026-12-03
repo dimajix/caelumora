@@ -4,7 +4,7 @@
 
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::AgentId;
-use caelumora_domain::channel::{Circle, ThreadOrigin};
+use caelumora_domain::channel::{Circle, Opening, ThreadOrigin};
 
 /// What a new thread should be (issues 557, 602, 598), as it was asked: where it hangs, whether who
 /// takes part in it may grow, whom it is founded with, and whether it owns them.
@@ -39,6 +39,12 @@ impl ThreadSpec {
             }
         }
         owned
+    }
+
+    /// How the thread is opened by `by`: at its origin, of its circle, owning what it owns
+    /// (`owned`).
+    pub(crate) fn opening(&self, by: ActorId) -> Opening {
+        Opening { origin: self.origin, by, circle: self.circle, owned: self.owned() }
     }
 }
 

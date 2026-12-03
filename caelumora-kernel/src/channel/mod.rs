@@ -25,7 +25,7 @@ pub(crate) use participants::{require_entering, require_leaving};
 pub(crate) use participation::Participation;
 pub(crate) use resolved::{ResolvedKind, ResolvedParticipant};
 pub use spec::ThreadSpec;
-pub(crate) use threads::require_opening;
+pub(crate) use threads::{draws_in, require_opening, require_origin};
 
 use crate::actor::approval::ApproverActor;
 use crate::actor::user::UserActor;

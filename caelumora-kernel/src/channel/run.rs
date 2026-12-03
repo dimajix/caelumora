@@ -4,7 +4,7 @@
 use super::door::Admitted;
 use super::inbox::{Behind, Inbox, InboxReceiver, CAPACITY};
 use super::{
-    stopped, ChannelActor, ChannelLoop, ChannelLoopChange, Request, TakenIn, ThreadChange,
+    draws_in, stopped, ChannelActor, ChannelLoop, ChannelLoopChange, Request, TakenIn, ThreadChange,
 };
 use crate::actor::ChannelAnswering;
 use crate::controller::Announcements;
@@ -18,7 +18,7 @@ use caelumora_api::logging::envelope_span;
 use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, Rejection, RetryTarget, SentBy};
 use caelumora_domain::agent::AgentId;
 use caelumora_domain::chain::Position;
-use caelumora_domain::channel::{Circle, ThreadId};
+use caelumora_domain::channel::ThreadId;
 use caelumora_domain::history::{Audience, Heard, Reader, Recorded};
 use caelumora_security::{AccessQuestions, SecurityContext};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -336,9 +336,8 @@ impl ChannelLoop {
             ChannelLoopChange::Open(thread, opening, opened, by) => {
                 self.take_in_thread(thread, &opened);
                 let announcing = self.answering(&by, ThreadId::line(self.id)).await;
-                if let Some(opened) = self.state.open(thread, opening, &announcing).await {
-                    self.deliver_announcement(opened, running).await;
-                }
+                let opened = self.state.open(thread, opening, &announcing).await;
+                self.deliver_announced(opened, running).await;
                 let _ = carried_out.send(());
             }
             // Its delegate goes as it is closed (issue 557): it has nothing more to give, and what
@@ -435,22 +434,15 @@ impl ChannelLoop {
         by: &SecurityContext,
         running: &HashMap<ActorId, RunningActor>,
     ) {
-        if self.thread(thread).is_none_or(|there| there.circle() == Circle::Closed) {
-            return;
-        }
+        let circle_of = |there: ThreadId| self.thread(there).map(|there| there.circle());
         for id in drawn {
             // One taken in whose start `run` has not taken in yet would be asked without an inbox.
             if running.get(&id).is_none_or(|handle| handle.leaving.is_some()) {
                 continue;
             }
             let Some(drawn) = self.actors.load().get(&id).cloned() else { continue };
-            // Who takes part in closed circles alone - a sub-agent - stays in them.
-            let closed = |thread: &ThreadId| {
-                self.thread(*thread).is_some_and(|there| there.circle() == Circle::Closed)
-            };
-            if !drawn.participant.takes_part_in_several_threads(&self.agent_kinds)
-                || drawn.threads.load().iter().all(closed)
-            {
+            let several = drawn.participant.takes_part_in_several_threads(&self.agent_kinds);
+            if !draws_in(id, thread, self.id, &drawn.threads.load(), circle_of, several) {
                 continue;
             }
             let name = drawn.actor.name().to_string();
@@ -514,7 +506,7 @@ impl ChannelLoop {
             threads
         });
         if let Some(closed) = closed {
-            self.deliver_announcement(closed, running).await;
+            self.deliver_announced(closed, running).await;
         }
     }
 
@@ -1202,8 +1194,8 @@ mod tests {
     };
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::{
-        Brief, BriefStage, ChannelId, ChannelState, Delegation, Opening, ThreadId, ThreadOrigin,
-        Word,
+        Brief, BriefStage, ChannelId, ChannelState, Circle, Delegation, Opening, ThreadId,
+        ThreadOrigin, Word,
     };
     use caelumora_domain::confidentiality::{Classification, Confidentiality};
     use caelumora_domain::history::{HistoryEntry, Recipients};

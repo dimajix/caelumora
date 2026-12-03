@@ -421,3 +421,13 @@ With the maintainer on 2026-11-30, as issue
   participant starts in the line, as the agent side changes nothing then; `rejoining` gives
   nothing before the join to one that never took part, no longer the whole history - what it was
   granted is not known.
+- **2026-12-03** — Step 8c committed; step 8 is done. Step 5a, without a change of behaviour:
+  what a thread's opening and closing ask of the channel's state is shared between a channel that
+  runs and one that does not - `channel::require_origin`, `channel::require_closing` (the running
+  channel adding its running actors) and `channel::draws_in`, the rule whom a thread draws in,
+  built on `require_entering` -, so is what a thread's opening is (`ThreadSpec::opening`,
+  `ChannelState::opening`, `held`), and `ChannelStateController::open` and `close` answer whether
+  they were stored (`Announcements`), as `join` and `leave` do. With the maintainer, step 5 goes on
+  in two more steps: 5b, the view lists the open threads of a channel that does not run from its
+  stored state, which the REST server answers an opening with; 5c, threads opened and closed
+  without starting the session.

@@ -17,7 +17,7 @@ use super::participant::{
     take_into_session, take_into_thread, Entry, Exit, ThreadEntry,
 };
 use super::{Compensation, Conflict, Key, Locks};
-use crate::channel::{require_opening, ThreadSpec};
+use crate::channel::{require_opening, require_origin, ThreadSpec};
 use crate::kernel::Kernel;
 use crate::session::{SessionError, SessionLoop};
 use anyhow::Error;
@@ -103,7 +103,7 @@ impl InSession for Open {
 /// takes part in it as well (issue 602). Everything is asked before anything is stored: whether
 /// `context` may open it there (`require_opening`, asked ahead of the channel, which asks it again
 /// as it opens it), that a person opens it at a message said where it is to hang
-/// (`ChannelLoop::require_origin`, issue 595), that each agent it is to own takes part in the
+/// (`require_origin`, issue 595), that each agent it is to own takes part in the
 /// session not yet, what taking each founder who takes part already into the thread asks
 /// (`participant::require_thread_entry`), and what taking each newcomer in asks, as each is taken
 /// into the session (`participant::take_into_session`); then the thread is opened
@@ -118,7 +118,7 @@ impl InSession for Open {
 /// # Errors
 /// `SessionError::ChannelNotFound` for a channel `context` may not read; `AlreadyParticipant` for
 /// an agent it is to own that takes part in the session already; as `require_opening`,
-/// `ChannelLoop::require_origin`, `participant::require_thread_entry`,
+/// `require_origin`, `participant::require_thread_entry`,
 /// `participant::take_into_session`, `ChannelLoop::open_thread`, `participant::take_into_channel`
 /// and `participant::take_into_thread`.
 pub async fn open(
@@ -134,7 +134,7 @@ pub async fn open(
     let open = channel.is_open(spec.origin.thread);
     let access = kernel.access_policy();
     require_opening(access.as_ref(), context, &channel.channel(), spec.origin, open).await?;
-    channel.require_origin(context, spec.origin).await?;
+    require_origin(kernel.history_store().as_ref(), channel.id(), context, spec.origin).await?;
     // What a thread owns, it lets go and deletes as it is closed (issue 598): no agent that takes
     // part in the session already.
     if let Some(there) = spec
