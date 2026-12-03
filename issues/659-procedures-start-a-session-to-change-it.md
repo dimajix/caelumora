@@ -80,6 +80,22 @@ With the maintainer on 2026-11-30, as issue
   needs: without it, a controller made to be thrown away would be a second writer, which the
   `StateStore` forbids.
 
+With the maintainer on 2026-12-03, as step 5d was planned:
+
+- **Changes of state go through its controller, and running objects follow it**, as 658 decided:
+  what a change is and its rules are the controller's, its one writer, whether the object runs
+  or not; a running loop decides when it calls it - a leave once the actor's task ended - and
+  follows what it answers. Permissions stay with whoever asks for the change. No type of its own
+  for a channel that does not run, beside the running one: both write through the
+  `ChannelStateController`.
+- **A channel's state holds its attendance** (`ChannelState::attendance`), loaded with it as the
+  fold of its history (`ChainPart::take_folded`) and folded on as entries are entered, by
+  `ChannelState::enter` alone; the running channel, its agents and the views read it there.
+- **An attendance that cannot be read** keeps the channel from starting; it is held as one whose
+  components cannot be read.
+- **A participant without a running actor** is recorded as one with an actor is, the running
+  loop following as far as it can - as the stopped paths record them.
+
 ## Considerations
 
 - The effects of a procedure on running actors become asynchronous - a participant let go is ended
@@ -457,3 +473,22 @@ With the maintainer on 2026-11-30, as issue
   The sub-agents, which start in a running channel, hand theirs (`SessionAt::Running`). The REST
   server answers an opening in a session that does not run with `201`, as the view lists the
   thread since 5b.
+- **2026-12-03** — Step 5c committed. With the maintainer, step 5d follows 658's decision (above)
+  instead of a type for a channel that does not run: 5d-1, the channel's state holds its
+  attendance; 5d-2, the rules of who takes part move into the `ChannelStateController`, which the
+  running loop follows and the stopped paths call; 5d-3, a channel that does not run is taken over
+  once as a procedure reaches it, its missed leaves recorded then. Step 5d-1 implemented, not
+  committed yet: `ChannelState` holds its attendance, loaded with it - a chain's holder takes in
+  its fold's document as the store loads the chain, after a fold a crash left short was folded
+  anew (`ChainPart::take_folded`), and one it cannot take in is folded anew from the chain too;
+  `get_document` reads it as far as it is folded - and folded on as an entry is entered: the
+  history is private, entered by `ChannelState::enter` and `fit_into` alone. The running channel
+  reads who takes part, and where it rejoins, of its state; the agents' runtime and the views by
+  `ControllerManager::read_channel_state`; `HistoryStore::memberships` goes. So they now see what
+  was recorded and not yet stored, as the state holds it. The procedures read the store until
+  5d-3, so that until then, after a put that failed, they may see less than the running channel.
+  A test holds the attendance held equal to the one the store folds, after a fitting and after a
+  put that failed; the store suite compares it with the history's on every backend. A history that
+  cannot be read fails loading the channel's state, and so starting its session, as before;
+  reconciling no longer has a way for an attendance it could not read. Holding such a channel as
+  one whose components cannot be read, as decided, is 5d-2's.

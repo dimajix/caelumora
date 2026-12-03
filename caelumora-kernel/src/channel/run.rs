@@ -245,7 +245,7 @@ impl ChannelLoop {
         // In every thread its actor takes part in now: one may have drawn it in while it was let
         // go (issue 602).
         let threads = BTreeSet::clone(&threads.load());
-        let until = self.state.read(|state| state.history.end()).await;
+        let until = self.state.read(|state| state.history().end()).await;
         let carried_out = vec![carried_out];
         let leaving = Leaving { remover, name, until, threads, carried_out };
         self.take_leave(id, leaving, running).await;
@@ -291,7 +291,7 @@ impl ChannelLoop {
                 // given of the history (`ChannelStateController::join`). An actor that starts
                 // again with its channel joins nothing, but one listed without a membership
                 // (`ChannelLoop::start_member`, issue 659).
-                let end = self.state.read(|state| state.history.end()).await;
+                let end = self.state.read(|state| state.history().end()).await;
                 if let Some(adder) = &joined {
                     let threads = BTreeSet::clone(&started.threads.load());
                     let by = self.answering(adder, ThreadId::line(self.id)).await;
@@ -774,7 +774,7 @@ impl ChannelLoop {
     ) -> RunningActor {
         let ChannelActor { actor, task, .. } = channel_actor.clone();
         let id = actor.id();
-        let end = self.state.read(|state| state.history.end()).await;
+        let end = self.state.read(|state| state.history().end()).await;
         let behind: Weak<dyn Behind> = match self.runtime.channel_loop() {
             Some(channel) => {
                 let channel: Arc<dyn Behind> = channel;
@@ -1126,7 +1126,7 @@ impl Behind for ChannelLoop {
         actor: ActorId,
         from: Position,
     ) -> Result<(Vec<Envelope>, Position)> {
-        let end = self.state.read(|state| state.history.end()).await;
+        let end = self.state.read(|state| state.history().end()).await;
         let to = from.after(CAPACITY as u64).min(end);
         if from >= to {
             return Ok((Vec::new(), from));
@@ -2204,9 +2204,9 @@ mod tests {
 
         let states = channel.runtime.kernel().state_store();
         let loaded = states.get::<ChannelState>(channel.id).await.unwrap().unwrap();
-        assert!(loaded.history.base() > Position::START, "loaded from where its window began");
-        assert_ne!(loaded.history.digest(), digest, "with the change after it");
-        assert_eq!(loaded.history.end(), Position::new(252));
+        assert!(loaded.history().base() > Position::START, "loaded from where its window began");
+        assert_ne!(loaded.history().digest(), digest, "with the change after it");
+        assert_eq!(loaded.history().end(), Position::new(252));
     }
 
     #[tokio::test]

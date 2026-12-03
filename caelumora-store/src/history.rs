@@ -26,7 +26,7 @@ use caelumora_domain::store::state::{ChainReader, PartKey, State};
 use caelumora_domain::store::{StoreError, StoreResult};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 use std::fmt::Debug;
 use std::ops::Range;
 use std::sync::Arc;
@@ -98,14 +98,6 @@ pub trait HistoryStore: Debug + Send + Sync {
     /// its ranges of positions, each in the thread it took part in (issue 557), oldest first;
     /// none if it never was one, the last open - to `Position::MAX` - while it is.
     async fn attendance(&self, channel: ChannelId, actor: ActorId) -> StoreResult<Vec<Attended>>;
-
-    /// Where `actor` takes part in the channel now, each thread with the identity of its
-    /// membership there, as its attendance records it (`Attendance::memberships`, issue 659).
-    async fn memberships(
-        &self,
-        channel: ChannelId,
-        actor: ActorId,
-    ) -> StoreResult<BTreeMap<ThreadId, Position>>;
 
     /// Who takes part in the channel's history now, and where: each actor with a range of
     /// attendance still open, with the threads of those ranges (issues 590, 602).
@@ -380,14 +372,6 @@ impl HistoryStore for Histories {
 
     async fn attendance(&self, channel: ChannelId, actor: ActorId) -> StoreResult<Vec<Attended>> {
         Ok(self.attendance_of(channel).await?.of_participant(actor))
-    }
-
-    async fn memberships(
-        &self,
-        channel: ChannelId,
-        actor: ActorId,
-    ) -> StoreResult<BTreeMap<ThreadId, Position>> {
-        Ok(self.attendance_of(channel).await?.memberships(actor))
     }
 
     async fn attending(

@@ -118,32 +118,26 @@ impl ChannelLoop {
     /// that ended where its last one ended, as its leave ended them in every thread at once (issues
     /// 557, 602) -, given the history from where the oldest of them began, as when it joined (issue
     /// 417); in the line, given nothing before its join (`None`), if it never took part - what it
-    /// was granted then is not known (issue 659).
-    ///
-    /// # Errors
-    /// If the store cannot be read.
+    /// was granted then is not known (issue 659). As the channel's state holds its attendance.
     pub(crate) async fn rejoining(
         &self,
         participant: ActorId,
-    ) -> StoreResult<(Option<Position>, BTreeSet<ThreadId>)> {
-        let attended = self.history_store.attendance(self.id, participant).await?;
+    ) -> (Option<Position>, BTreeSet<ThreadId>) {
+        let attended =
+            self.state.read(|state| state.attendance().of_participant(participant)).await;
         let Some(last) = attended.iter().map(|at| at.range.end).max() else {
-            return Ok((None, BTreeSet::from([ThreadId::line(self.id)])));
+            return (None, BTreeSet::from([ThreadId::line(self.id)]));
         };
         let ended_last: Vec<_> = attended.iter().filter(|at| at.range.end == last).collect();
         let from = ended_last.iter().map(|at| at.range.start).min();
-        Ok((from, ended_last.iter().map(|at| at.thread).collect()))
+        (from, ended_last.iter().map(|at| at.thread).collect())
     }
 
     /// Who takes part in the channel's history now, and in which threads: whoever has a range of
-    /// attendance still open (`HistoryStore::attending`) - what the channel builds its threads and
-    /// starts its actors by, and reconciles, as it is built; nobody if it cannot be read, which is
-    /// logged.
+    /// attendance still open, as the channel's state holds its attendance (issue 659) - what the
+    /// channel builds its threads and starts its actors by, and reconciles, as it is built.
     pub(super) async fn attending(&self) -> HashMap<ActorId, BTreeSet<ThreadId>> {
-        self.history_store.attending(self.id).await.unwrap_or_else(|e| {
-            warn!("Cannot read who takes part in channel {}: {}", self.id, e);
-            HashMap::new()
-        })
+        self.state.read(|state| state.attendance().attending()).await
     }
 
     /// Brings the channel's history in line with its document as it is built (reconciling, issue

@@ -504,20 +504,9 @@ impl ChannelLoop {
     /// As `build_threads`; what building an actor reports, but for one that cannot run.
     async fn reconcile(&self) -> Result<()> {
         let threads = self.state.read(|state| state.threads.clone()).await;
-        let attending = match self.history_store.attending(self.id).await {
-            Ok(attending) => Some(attending),
-            Err(e) => {
-                warn!(
-                    "Who takes part in channel {} cannot be read: nothing is recorded: {}",
-                    self.id, e
-                );
-                None
-            }
-        };
+        let attending = self.attending().await;
         self.build_threads(&threads).await?;
-        if let Some(attending) = &attending {
-            self.record_missed_leaves(attending).await;
-        }
+        self.record_missed_leaves(&attending).await;
         let line = ThreadId::line(self.id);
         let internal_actors = self.channel().internal_actors.clone();
         for internal in &internal_actors {
@@ -532,17 +521,8 @@ impl ChannelLoop {
                     return Ok(false);
                 };
                 self.participation.require_runnable(&resolved).await?;
-                match &attending {
-                    Some(attending) => {
-                        let open = attending.get(&participant.actor_id());
-                        self.start_member(resolved, open).await?
-                    }
-                    // Where it takes part is not known: in the line, recording nothing.
-                    None => {
-                        let threads = self.taking_part(&BTreeSet::new());
-                        self.add_actor(resolved, threads, None, None).await?
-                    }
-                };
+                let open = attending.get(&participant.actor_id());
+                self.start_member(resolved, open).await?;
                 Ok(true)
             }
             .await;
@@ -866,7 +846,7 @@ impl ChannelLoop {
     /// Whether `turn` is `author`'s last turn given up in `thread` and may be answered anew after
     /// (issues 259, 602).
     async fn given_up_last(&self, author: ActorId, turn: TurnId, thread: ThreadId) -> bool {
-        let given_up = self.state.read(|state| state.history.turn_given_up_last(author, thread));
+        let given_up = self.state.read(|state| state.history().turn_given_up_last(author, thread));
         given_up.await.is_some_and(|(last, reason)| last == turn && reason.may_be_answered_again())
     }
 

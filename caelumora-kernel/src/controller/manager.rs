@@ -44,7 +44,8 @@ use tracing::warn;
 ///   controller of the channel's document, which it announces through.
 ///
 /// A channel's state is also read without keeping a controller (`read_channel_state`): of the one
-/// that lives, else as stored - what the views read, whether the channel runs or not.
+/// that lives, else as stored - what a view or an agent's runtime reads, whether the channel runs
+/// or not.
 #[derive(Debug)]
 pub struct ControllerManager {
     stores: EntityStores,
@@ -157,9 +158,10 @@ impl ControllerManager {
 
     /// What `read` reads of the state of channel `id`: of its controller where one lives in this
     /// instance - held by the running channel, or by a procedure changing it -, else of the state
-    /// as its document is stored, its history not loaded (`StateStore::get_document`), a channel's
-    /// new state if none is (issue 659). Keeps no controller and writes nothing: what a view reads,
-    /// whether the channel runs or not, starting nothing.
+    /// as its document is stored with what its history's fold keeps, its history not loaded
+    /// (`StateStore::get_document`), a channel's new state if none is (issue 659). Keeps no
+    /// controller and writes nothing: what a view or an agent's runtime reads, whether the channel
+    /// runs or not, starting nothing.
     ///
     /// # Errors
     /// Whatever the store reports.

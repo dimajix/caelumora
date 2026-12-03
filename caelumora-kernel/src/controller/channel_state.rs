@@ -138,10 +138,10 @@ impl ChannelStateController {
             .filter(|message| (in_line || message.addresses_a_user()) && message.is_heard())
             .map(|message| Said { message, thread });
         let entry = recorded.entry.clone();
-        if !state.history.enter(recorded) {
+        if !state.enter(recorded) {
             return None;
         }
-        let position = state.history.end().previous()?;
+        let position = state.history().end().previous()?;
         let delegated = state.follow_given(&entry, position);
         let deferred = state.follow_deferred(&entry, thread);
         let read = state.follow_read(sender, &entry);
@@ -264,7 +264,7 @@ impl ChannelStateController {
         announcing: &Answering,
     ) -> Announcements {
         let joined_in = ThreadId::joined_in(self.channel.id(), threads);
-        let end = self.state.read(|state| state.history.end()).await;
+        let end = self.state.read(|state| state.history().end()).await;
         let mut announcements = Vec::new();
         if let Some(from) = from.filter(|from| *from < end) {
             let shared = ActorEvent::HistoryShared {
@@ -335,7 +335,7 @@ impl ChannelStateController {
         thread: ThreadId,
         announcing: &Answering,
     ) -> Announcements {
-        let until = self.state.read(|state| state.history.end()).await;
+        let until = self.state.read(|state| state.history().end()).await;
         let left = ActorEvent::ParticipantLeft { participant, name, until, out_of_channel: false };
         self.enter_announcements(vec![announcing.clone().in_thread(thread).envelope(left)]).await
     }
@@ -394,7 +394,7 @@ impl ChannelStateController {
         let channel = Arc::clone(&self.channel.load());
         let own = EventContext::new(channel.session_id, channel.id, ActorId::None, String::new());
         let mut state = self.state.write().await;
-        state.history.fit_into(&own, classification);
+        state.fit_into(&own, classification);
         Self::store(&mut state).await
     }
 
@@ -409,8 +409,8 @@ impl ChannelStateController {
     ) -> Announcements {
         let sender = announcement.context.sender_id;
         let recorded = Recorded::of(&announcement, sender, Audience::Everybody);
-        let entered = recorded.is_some_and(|recorded| state.history.enter(recorded));
-        announcement.context.position = state.history.end().previous().filter(|_| entered);
+        let entered = recorded.is_some_and(|recorded| state.enter(recorded));
+        announcement.context.position = state.history().end().previous().filter(|_| entered);
         let stored = Self::store(state).await;
         let announced = entered.then_some(announcement).into_iter().collect();
         Announcements { announced, moved: Vec::new(), stored }
@@ -448,12 +448,28 @@ impl ChannelStateController {
 mod tests {
     use super::*;
     use crate::session::testing::test_kernel;
+    use async_trait::async_trait;
+    use caelumora_domain::chain::Position;
     use caelumora_domain::channel::testing::make_channel;
+    use caelumora_domain::channel::ChannelId;
     use caelumora_domain::channel::{Circle, ThreadOrigin, Word};
+    use caelumora_domain::confidentiality::{Classification, Confidentiality};
+    use caelumora_domain::digest::Digest;
+    use caelumora_domain::history::Attended;
     use caelumora_domain::message::MessageId;
+    use caelumora_domain::query::{FieldPath, Filter};
     use caelumora_domain::session::SessionId;
+    use caelumora_domain::store::state::{ChainReader, Fold, PartKey, StateKey, StateKind};
+    use caelumora_domain::store::StoreError;
     use caelumora_domain::user::UserId;
+    use caelumora_store::history::{Histories, HistoryStore};
+    use caelumora_store::memory::MemoryStore;
+    use caelumora_store::{FoldedDocument, StateWrite, StoredDocument};
+    use serde_json::Value;
+    use std::collections::BTreeMap;
     use std::collections::VecDeque;
+    use std::ops::Range;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     /// Issue 658: the state of a channel has one writer in the instance - whoever asks for it while
     /// one lives is given that one -, and a thread opened, delegated into or closed is stored with
@@ -480,7 +496,7 @@ mod tests {
             Answering::in_channel(session, id, "system", &system).in_thread(ThreadId::line(id));
         let recorded_last = |announced: Option<Envelope>| async {
             let at = announced.and_then(|announced| announced.context.position).expect("recorded");
-            assert_eq!(stored().await.history.end(), at.next(), "stored with it");
+            assert_eq!(stored().await.history().end(), at.next(), "stored with it");
         };
 
         let thread = ThreadId::new();
@@ -502,6 +518,154 @@ mod tests {
         recorded_last(closed.announced.into_iter().next()).await;
         let closed = stored().await.threads.get(&thread).cloned().expect("still kept");
         assert!(closed.closed && closed.delegation.is_none(), "closed, its delegation dropped");
+    }
+
+    /// A state store over `store` whose writes fail while `failing` is set.
+    #[derive(Debug)]
+    struct FailingWrites {
+        store: Arc<MemoryStore>,
+        failing: AtomicBool,
+    }
+
+    #[async_trait]
+    impl StateStore for FailingWrites {
+        async fn document(
+            &self,
+            kind: StateKind,
+            key: StateKey,
+        ) -> StoreResult<Option<StoredDocument>> {
+            self.store.document(kind, key).await
+        }
+
+        async fn write(
+            &self,
+            kind: StateKind,
+            key: StateKey,
+            write: StateWrite,
+        ) -> StoreResult<()> {
+            if self.failing.load(Ordering::SeqCst) {
+                return Err(StoreError::Backend("the store fails".to_string()));
+            }
+            self.store.write(kind, key, write).await
+        }
+
+        fn chain(&self, chain: PartKey) -> Box<dyn ChainReader + '_> {
+            self.store.chain(chain)
+        }
+
+        async fn kept(
+            &self,
+            part: PartKey,
+            digests: &[Digest],
+        ) -> StoreResult<BTreeMap<Digest, Value>> {
+            self.store.kept(part, digests).await
+        }
+
+        async fn items(
+            &self,
+            chain: PartKey,
+            about: Option<&[MessageId]>,
+        ) -> StoreResult<Vec<(Position, Value)>> {
+            self.store.items(chain, about).await
+        }
+
+        async fn items_before(
+            &self,
+            chain: PartKey,
+            range: Range<Position>,
+            filter: Option<&Filter<FieldPath>>,
+            limit: usize,
+        ) -> StoreResult<Vec<(Position, Value)>> {
+            self.store.items_before(chain, range, filter, limit).await
+        }
+
+        async fn folded(&self, chain: PartKey) -> StoreResult<Option<FoldedDocument>> {
+            self.store.folded(chain).await
+        }
+
+        async fn refold(&self, chain: PartKey, fold: &dyn Fold) -> StoreResult<()> {
+            self.store.refold(chain, fold).await
+        }
+
+        async fn under_way(&self, kind: StateKind) -> StoreResult<Vec<ChannelId>> {
+            self.store.under_way(kind).await
+        }
+
+        async fn delete_channel(&self, channel: ChannelId) -> StoreResult<()> {
+            self.store.delete_channel(channel).await
+        }
+
+        async fn delete_held_by(&self, holder: ActorId) -> StoreResult<()> {
+            self.store.delete_held_by(holder).await
+        }
+    }
+
+    /// Issue 659: the attendance a channel's state holds is the one its history's fold keeps once
+    /// stored - also after a fitting, a node the attendance takes in without a change, and after a
+    /// put that failed and the next that did not -, and it comes with the state as it is loaded.
+    #[tokio::test]
+    async fn the_attendance_a_channels_state_holds_is_the_one_its_store_folds() {
+        let kernel = test_kernel();
+        let mut channel = make_channel(SessionId::new(), "main");
+        let system = SecurityContext::system();
+        kernel.entity_stores().channels.create(&system, &mut channel).await.unwrap();
+        let (session, id) = (channel.session_id, channel.id);
+        let document = kernel.controller_manager().channel_controller(channel).await;
+        let memory = Arc::new(MemoryStore::new());
+        let failing = AtomicBool::new(false);
+        let store = Arc::new(FailingWrites { store: Arc::clone(&memory), failing });
+        let states: Arc<dyn StateStore> = Arc::<FailingWrites>::clone(&store);
+        let state = ChannelStateController::load(states, Arc::clone(&document)).await.unwrap();
+        let histories = Histories::over(Arc::<MemoryStore>::clone(&memory));
+        let line = ThreadId::line(id);
+        let announcing = Answering::in_channel(session, id, "system", &system).in_thread(line);
+        let thread = ThreadId::new();
+        let origin = ThreadOrigin { thread: line, message: MessageId::new() };
+        let opening =
+            Opening { origin, by: ActorId::System, circle: Circle::Open, owned: Vec::new() };
+        assert!(state.open(thread, opening, &announcing).await.stored.is_ok(), "opened");
+        let everyone = [(); 3].map(|()| ActorId::User(UserId::new()));
+        let [alice, bob, carol] = everyone;
+        let held = async |state: &ChannelStateController| {
+            let attendance = |state: &ChannelState| {
+                let of = everyone.map(|actor| state.attendance().of_participant(actor));
+                (state.attendance().attending(), of)
+            };
+            state.read(attendance).await
+        };
+        let stored = async || {
+            let mut of = Vec::new();
+            for actor in everyone {
+                of.push(histories.attendance(id, actor).await.unwrap());
+            }
+            let of: [Vec<Attended>; 3] = of.try_into().unwrap();
+            (histories.attending(id).await.unwrap(), of)
+        };
+        let (both, in_line) = (BTreeSet::from([line, thread]), BTreeSet::from([line]));
+        let joined = state.join(alice, "alice".into(), &both, None, &announcing).await;
+        assert!(joined.stored.is_ok());
+        let joined = state.join(bob, "bob".into(), &in_line, None, &announcing);
+        assert!(joined.await.stored.is_ok());
+        assert_eq!(held(&state).await, stored().await, "as joined");
+        assert!(held(&state).await.0.contains_key(&bob), "who joined attends");
+
+        let lowered = Classification::general(Confidentiality::Public);
+        state.reclassify(&lowered).await.unwrap();
+        assert_eq!(held(&state).await, stored().await, "after a fitting, folded anew whole");
+
+        store.failing.store(true, Ordering::SeqCst);
+        let end = state.read(|state| state.history().end()).await;
+        let left = state.leave(bob, "bob".into(), &in_line, end, &announcing);
+        assert!(left.await.stored.is_err(), "the put fails");
+        assert!(!held(&state).await.0.contains_key(&bob), "left as the state holds it");
+        store.failing.store(false, Ordering::SeqCst);
+        let joined = state.join(carol, "carol".into(), &in_line, None, &announcing);
+        assert!(joined.await.stored.is_ok(), "stored with what failed before");
+        assert_eq!(held(&state).await, stored().await, "after a put that failed and the next");
+
+        let states: Arc<dyn StateStore> = memory;
+        let loaded = ChannelStateController::load(states, document).await.unwrap();
+        assert_eq!(held(&loaded).await, held(&state).await, "loaded with the state");
     }
 
     /// Issue 659: who joins or leaves is recorded by the channel's state, in each thread it takes
@@ -550,7 +714,7 @@ mod tests {
         assert_eq!(joined[0].context.sender_id, ActorId::System, "given in the system's name");
         assert_eq!(attending().await.get(&participant), Some(&threads), "attending both");
 
-        let end = state.read(|state| state.history.end()).await;
+        let end = state.read(|state| state.history().end()).await;
         let Announcements { announced: left, .. } =
             state.leave(participant, "alice".into(), &threads, end, &announcing).await;
         let of_channel: Vec<_> = left

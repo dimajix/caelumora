@@ -18,7 +18,7 @@ use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{Agent, AgentChannelState, Personality};
 use caelumora_domain::approval::{ApprovalRule, ApprovalRuleId, RuleDecision};
 use caelumora_domain::chain::Position;
-use caelumora_domain::channel::{ChannelId, ThreadId, ThreadOrigin};
+use caelumora_domain::channel::{ChannelId, ChannelState, ThreadId, ThreadOrigin};
 use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::confidentiality::{Classification, Place};
 use caelumora_domain::content::{ContentId, ContentRef};
@@ -244,7 +244,8 @@ impl ActorRuntime for AgentRuntime {
 
     async fn memberships(&self) -> StoreResult<BTreeMap<ThreadId, Position>> {
         let (channel, actor) = (self.participant.channel_id, self.participant.actor);
-        self.kernel.history_store().memberships(channel, actor).await
+        let memberships = |state: &ChannelState| state.attendance().memberships(actor);
+        self.kernel.controller_manager().read_channel_state(channel, memberships).await
     }
 
     async fn transcript_message(&self, id: MessageId) -> StoreResult<Option<Message>> {

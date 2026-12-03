@@ -125,7 +125,7 @@ impl ChannelLoop {
     /// kernel's name. What `run` answers once it started it.
     ///
     /// # Errors
-    /// As `add_actor`; what reading its attendance reports.
+    /// As `add_actor`.
     pub(crate) async fn start_member(
         &self,
         resolved: ResolvedParticipant,
@@ -134,7 +134,7 @@ impl ChannelLoop {
         if let Some(open) = open {
             return self.add_actor(resolved, self.taking_part(open), None, None).await;
         }
-        let (from, threads) = self.rejoining(resolved.actor_id()).await?;
+        let (from, threads) = self.rejoining(resolved.actor_id()).await;
         let joined = SecurityContext::system();
         self.add_actor(resolved, self.taking_part(&threads), from, Some(&joined)).await
     }
@@ -189,7 +189,7 @@ impl ChannelLoop {
                             return Ok(None);
                         };
                         self.participation.require_runnable(&resolved).await?;
-                        let open = self.history_store.attending(self.id).await?.remove(&actor);
+                        let open = self.attending().await.remove(&actor);
                         Ok::<_, Error>(Some(self.start_member(resolved, open.as_ref()).await?))
                     }
                     .await;

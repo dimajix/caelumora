@@ -1127,14 +1127,16 @@ impl ParticipantView {
     }
 
     /// The threads the participant takes part in (issue 602), as the channel's history records
-    /// its memberships (`HistoryStore::memberships`), whether the channel runs or not (issue 659):
-    /// none for a former one, or if they cannot be read, which is logged.
+    /// its memberships, read from the channel's state whether it runs or not
+    /// (`ControllerManager::read_channel_state`, issue 659): none for a former one, or if they
+    /// cannot be read, which is logged.
     async fn threads(&self) -> Vec<ThreadId> {
         if self.former {
             return Vec::new();
         }
-        let channel = self.channel.channel.id;
-        match self.views().histories().memberships(channel, self.id()).await {
+        let (channel, id) = (self.channel.channel.id, self.id());
+        let memberships = |state: &ChannelState| state.attendance().memberships(id);
+        match self.views().controller_manager().read_channel_state(channel, memberships).await {
             Ok(memberships) => memberships.into_keys().collect(),
             Err(e) => {
                 warn!("Cannot read where {} takes part in channel {}: {}", self.id(), channel, e);

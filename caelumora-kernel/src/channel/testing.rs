@@ -334,13 +334,13 @@ impl ChannelLoop {
     /// The messages of the history it holds in memory, as they stand: what
     /// a test of the channel looks at.
     pub(crate) async fn history(&self) -> Vec<Message> {
-        self.state.read(|state| messages_of(&state.history)).await
+        self.state.read(|state| messages_of(state.history())).await
     }
 
     /// What `read` makes of the history the channel holds in memory, as it was recorded: its
     /// entries with their senders and recipients, where it begins and ends.
     pub async fn reading_history<R>(&self, read: impl FnOnce(&History) -> R) -> R {
-        self.state.read(|state| read(&state.history)).await
+        self.state.read(|state| read(state.history())).await
     }
 
     /// The whole history, whoever may see it (`ChannelLoop::history`).
@@ -451,7 +451,7 @@ impl ChannelLoop {
 
     /// The entries of the whole history, its messages folded as they stand.
     pub async fn history_entries(&self) -> Vec<HistoryEntry> {
-        self.state.read(|state| items_of(&state.history)).await
+        self.state.read(|state| items_of(state.history())).await
     }
 
     /// The thread the message saying `text` was said in, once the history holds it (issue 595) - at
@@ -464,7 +464,7 @@ impl ChannelLoop {
                 let found = self
                     .state
                     .read(|state| {
-                        let mut nodes = state.history.from(Position::START);
+                        let mut nodes = state.history().from(Position::START);
                         nodes
                             .find(|node| saying(&node.entry.entry))
                             .and_then(|node| node.entry.thread())
@@ -498,7 +498,7 @@ impl ChannelLoop {
 
     /// The last entry of the history as it was recorded, unfolded.
     pub async fn last_history_entry(&self) -> Option<HistoryEntry> {
-        self.state.read(|state| state.history.last().map(|node| node.entry.entry.clone())).await
+        self.state.read(|state| state.history().last().map(|node| node.entry.entry.clone())).await
     }
 
     /// The message `id` of the history (`ChannelLoop::message`).

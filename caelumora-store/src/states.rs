@@ -2,7 +2,7 @@
 //! the core of the `StateStore`: a put gathers what each part added and what the chains fold of
 //! their new nodes, writes it with the document in one `write`, and marks the state and its parts
 //! stored once that returned; a get replays the journal onto the snapshot (`get_document`) and
-//! loads every part as far as the state holds it.
+//! loads every part as far as the state holds it, a chain with what its fold keeps of it.
 
 use crate::{FoldedDocument, FoldedWrite, StateStore, StateWrite};
 use caelumora_domain::chain::{Node, Order, Position};
@@ -14,21 +14,32 @@ use serde_json::Value;
 use tracing::warn;
 
 /// The state of kind `S` stored under `key`, with its parts as far as it holds them; `None` if none
-/// is. A chain a crash left folded short is folded anew first (`fold_on`), so that what reads its
-/// fold after the state was loaded - who takes part in a channel, as its loop starts - reads it
-/// whole.
+/// is. A chain a crash left folded short is folded anew first (`fold_on`), so that its holder takes
+/// in what its fold keeps of it whole (`ChainPart::take_folded`) - who takes part in a channel, as
+/// its loop starts -, and so does what reads the fold after the state was loaded; one whose fold
+/// its holder cannot take in is folded anew too, from the chain it is folded of.
 ///
 /// # Errors
 /// What reading it fails with; `Backend` if what is kept is not such a state.
 pub(crate) async fn get<S: State>(store: &dyn StateStore, key: S::Key) -> StoreResult<Option<S>> {
     let key = key.into();
-    let Some(mut state) = get_document::<S>(store, key).await? else { return Ok(None) };
+    let Some(mut state) = replayed::<S>(store, key).await? else { return Ok(None) };
     for part in state.parts() {
         match part {
             Part::Chain { name, mut chain } => {
                 let part = PartKey::new(S::KIND, key, name);
                 if let Some(fold) = chain.fold() {
-                    fold_on(store, part, fold).await?;
+                    let folded = fold_on(store, part, fold).await?;
+                    if let Err(e) = chain.take_folded(folded.map(|folded| folded.document)) {
+                        // What is folded is of the chain, which is folded anew.
+                        warn!("What {part} folds cannot be taken in; it is folded anew: {e}");
+                        if let Some(fold) = chain.fold() {
+                            store.refold(part, fold).await?;
+                        }
+                        let folded = store.folded(part).await?.map(|folded| folded.document);
+                        let taken = chain.take_folded(folded);
+                        taken.map_err(|e| StoreError::Backend(format!("{part}: {e}")))?;
+                    }
                 }
                 let loaded = chain.load(&*store.chain(part)).await;
                 loaded.map_err(|e| StoreError::Backend(format!("{part}: {e}")))?;
@@ -44,7 +55,8 @@ pub(crate) async fn get<S: State>(store: &dyn StateStore, key: S::Key) -> StoreR
 }
 
 /// The state of kind `S` stored under `key` as its document holds it, its journal replayed onto
-/// its snapshot - no part loaded, nothing folded anew; `None` if none is.
+/// its snapshot (`replayed`), and what the folds of its chains keep of them as far as they are
+/// folded (`ChainPart::take_folded`) - no node loaded, nothing folded anew; `None` if none is.
 ///
 /// # Errors
 /// What reading it fails with; `Backend` if what is kept is not such a state.
@@ -52,6 +64,25 @@ pub(crate) async fn get_document<S: State>(
     store: &dyn StateStore,
     key: StateKey,
 ) -> StoreResult<Option<S>> {
+    let Some(mut state) = replayed::<S>(store, key).await? else { return Ok(None) };
+    for part in state.parts() {
+        let Part::Chain { name, mut chain } = part else { continue };
+        if chain.fold().is_none() {
+            continue;
+        }
+        let part = PartKey::new(S::KIND, key, name);
+        let folded = store.folded(part).await?.map(|folded| folded.document);
+        chain.take_folded(folded).map_err(|e| StoreError::Backend(format!("{part}: {e}")))?;
+    }
+    Ok(Some(state))
+}
+
+/// The state of kind `S` stored under `key` as its document holds it, its journal replayed onto
+/// its snapshot; `None` if none is.
+///
+/// # Errors
+/// What reading it fails with; `Backend` if what is kept is not such a state.
+async fn replayed<S: State>(store: &dyn StateStore, key: StateKey) -> StoreResult<Option<S>> {
     let Some(stored) = store.document(S::KIND, key).await? else { return Ok(None) };
     let mut state: S = serde_json::from_value(stored.snapshot)
         .map_err(|e| failed(S::KIND, key, &format!("its document: {e}")))?;
@@ -126,18 +157,24 @@ pub(crate) async fn put<S: State>(
 }
 
 /// Folds the chain `chain` anew by `fold` if a crash left it folded short - not up to its end -,
-/// which a store that writes no transaction may.
+/// which a store that writes no transaction may: what its fold keeps of it then, up to its end;
+/// `None` if nothing is folded of it.
 ///
 /// # Errors
 /// What reading or folding anew fails with.
-async fn fold_on(store: &dyn StateStore, chain: PartKey, fold: &dyn Fold) -> StoreResult<()> {
+async fn fold_on(
+    store: &dyn StateStore,
+    chain: PartKey,
+    fold: &dyn Fold,
+) -> StoreResult<Option<FoldedDocument>> {
     let end = store.chain(chain).end().await?;
     let folded = store.folded(chain).await?;
-    if folded.map_or(Position::START, |kept| kept.end) < end {
-        warn!("{chain} is folded short of its end, {end}; it is folded anew");
-        store.refold(chain, fold).await?;
+    if folded.as_ref().map_or(Position::START, |kept| kept.end) >= end {
+        return Ok(folded);
     }
-    Ok(())
+    warn!("{chain} is folded short of its end, {end}; it is folded anew");
+    store.refold(chain, fold).await?;
+    store.folded(chain).await
 }
 
 /// What `fold` folds of the chain `chain`, from where it is folded up to on: the nodes kept past
@@ -379,6 +416,6 @@ mod tests {
         let read = get_document::<ChannelState>(&store, channel.into()).await.unwrap();
         let read = read.expect("stored");
         assert!(read.is_open(ThreadId::line(channel)), "its document read");
-        assert_eq!(read.history.end(), Position::START, "nothing of its history");
+        assert_eq!(read.history().end(), Position::START, "nothing of its history");
     }
 }

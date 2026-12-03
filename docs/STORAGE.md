@@ -538,10 +538,12 @@ channel it is of, and whom of it, an agent or a user in it (`StateKey`) -, wheth
 way (see [Work under way](#work-under-way)), and its parts kept apart from its document, each by its
 name, in the order they are written - chains (`ChainPart`), loaded as far as the holder holds them,
 with what each folds as it is written (`Fold`: a history's items and attendance, see
-[Histories](#histories)), and values kept by digest (`KeptPart`), loaded those it names -, each left
-out of the document. That declaration is what a store writes and loads every state by; a kind of
-state declared outside the domain declares a chain held from a position, folded as it is written, as
-the history does (`HeldFrom`). A `StateKey` is bound to a channel: a state is what one actor writes
+[Histories](#histories)) - a holder that keeps the fold's document live takes it in as the chain is
+loaded, folded up to the chain's end (`ChainPart::take_folded`): a channel's state its attendance -,
+and values kept by digest (`KeptPart`), loaded those it names -, each left out of the document.
+That declaration is what a store writes and loads every state by; a kind of state declared outside
+the domain declares a chain held from a position, folded as it is written, as the history does
+(`HeldFrom`). A `StateKey` is bound to a channel: a state is what one actor writes
 in one place, alone (issue 215); what an agent knows across its channels is a document of the
 `EntityStore`, written by many (see [MEMORY.md](MEMORY.md)), and a state outside a channel comes
 with a locator of where things lie
@@ -640,7 +642,7 @@ participant (issue 417), and is kept apart from the channel state's document (is
     thread the context of its join names (`Attended`, issue 557); each range a membership, so that
     at most one is open in a thread, and several in several threads (issue 602), and a join
     recorded where one is open begins none (issue 659); beside them, each open membership with the
-    position of the join that began it, its identity (`HistoryStore::memberships`). Both are
+    position of the join that began it, its identity (`Attendance::memberships`). Both are
     folded entry by entry as the chain is written, as the history declares (`HistoryFold`, in the
     domain beside them), and folded anew from it at any time (`HistoryStore::rebuild`); the store
     suite checks that the items equal the chain folded, and what each reader is given.
@@ -898,11 +900,16 @@ controllers of documents.
     and where a put fails, the controller decides: the channel's keeps the change, stored with the
     next, the user's sets the mark back. The `ControllerManager` keeps one per channel and one per
     user and channel, in a `LiveRegistry` (below); a channel's is reached by the controller of its
-    document, which it announces through - the running channel's, which records by it. A view
-    reads a channel's state without keeping a controller (`ControllerManager::read_channel_state`):
-    of the one that lives, else as its document is stored, nothing loaded of its history and
-    nothing folded anew (`StateStore::get_document`), so that it writes nothing beside the
-    state's one writer.
+    document, which it announces through - the running channel's, which records by it. A
+    channel's state holds who takes part where, of its whole history (`ChannelState::attendance`):
+    loaded with it as its history's fold, and folded on as an entry is entered
+    (`ChannelState::enter`, by which alone the history is entered), so that the running channel and
+    its agents read it of the state, as stored once a put succeeds (issue 659). A view or an
+    agent's runtime reads a channel's state without keeping a controller
+    (`ControllerManager::read_channel_state`): of the one that lives, else as its document is
+    stored with what its history's fold keeps, as far as it is folded - nothing loaded of its
+    history and nothing folded anew (`StateStore::get_document`), so that it writes nothing beside
+    the state's one writer.
 
 ### Controllers per instance
 

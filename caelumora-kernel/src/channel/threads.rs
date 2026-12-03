@@ -87,7 +87,7 @@ impl ChannelLoop {
         if let Some(threads) = self.attending().await.remove(&participant) {
             return threads;
         }
-        self.rejoining(participant).await.map(|(_, threads)| threads).unwrap_or_default()
+        self.rejoining(participant).await.1
     }
 
     /// Opens thread `thread` of the channel at the origin and with the circle `spec` names, on

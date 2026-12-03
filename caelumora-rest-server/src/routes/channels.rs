@@ -1324,9 +1324,9 @@ mod tests {
         let mut channel_state = states.get::<ChannelState>(channel).await.unwrap().unwrap();
         let in_line = EventContext::new(session, channel, alice, "alice");
         let elsewhere = EventContext { thread_id: other, ..in_line.clone() };
-        channel_state.history.push(&in_line, said("in the line"));
-        channel_state.history.push(&elsewhere, said("in another thread"));
-        channel_state.history.push(&elsewhere, said("@alice, mentioned"));
+        channel_state.push(&in_line, said("in the line"));
+        channel_state.push(&elsewhere, said("in another thread"));
+        channel_state.push(&elsewhere, said("@alice, mentioned"));
         states.put(channel, &mut channel_state).await.unwrap();
 
         let history = format!("/sessions/{}/channels/{}/history", session.0, channel.0);
@@ -1379,11 +1379,10 @@ mod tests {
         let delegate = ActorId::Delegate(ThreadId::new());
         let states = state.kernel.state_store();
         let mut channel_state = states.get::<ChannelState>(channel).await.unwrap().unwrap();
-        let history = &mut channel_state.history;
-        history.enter(in_line(alice, ActorEvent::CompleteMessageGenerated(said)));
+        channel_state.enter(in_line(alice, ActorEvent::CompleteMessageGenerated(said)));
         let given_to_read = ActorEvent::GivenToRead { recipient, message: given.clone() };
-        history.enter(in_line(delegate, given_to_read));
-        history.enter(in_line(recipient, ActorEvent::MessageGiven { message: given }));
+        channel_state.enter(in_line(delegate, given_to_read));
+        channel_state.enter(in_line(recipient, ActorEvent::MessageGiven { message: given }));
         states.put(channel, &mut channel_state).await.unwrap();
 
         let actor = ActorPath(recipient);

@@ -623,9 +623,10 @@ impl dyn StateStore + '_ {
         states::get(self, key).await
     }
 
-    /// The state of kind `S` stored under `key` as its document and journal hold it - no part
-    /// loaded, nothing folded anew: what reads a state beside its one writer, which loads it by
-    /// `get`. `None` if none is.
+    /// The state of kind `S` stored under `key` as its document and journal hold it, with what the
+    /// folds of its chains keep of them as far as they are folded - no node loaded, nothing folded
+    /// anew: what reads a state beside its one writer, which loads it by `get`. `None` if none
+    /// is.
     ///
     /// # Errors
     /// What reading it fails with.

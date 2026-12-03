@@ -4,7 +4,8 @@
 use super::{moderation_components, Channel, ChannelId, ChannelState};
 use crate::actor::{ActorEvent, ActorId, Envelope, EventContext};
 use crate::confidentiality::Classification;
-use crate::history::{Audience, Recorded};
+use crate::history::{Audience, History, Recorded};
+use crate::message::Message;
 use crate::security::SecurityAttributes;
 use crate::session::{Session, SessionId};
 use crate::value::name::Name;
@@ -73,8 +74,30 @@ pub fn founded(channel: &Channel) -> ChannelState {
         };
         let envelope = Envelope::new(context.clone(), joined);
         if let Some(recorded) = Recorded::of(&envelope, owner, Audience::Everybody) {
-            state.history.enter(recorded);
+            state.enter(recorded);
         }
     }
     state
+}
+
+/// What a test records in a channel's state, as the history's own (`history::testing`) records it,
+/// entered by the state so that its attendance follows.
+impl ChannelState {
+    /// Records `msg`, said where `context` says.
+    pub fn push(&mut self, context: &EventContext, msg: Message) {
+        self.entering(|history| history.push(context, msg));
+    }
+
+    /// Records each of `msgs`, said where `context` says, in order.
+    pub fn extend(&mut self, context: &EventContext, msgs: Vec<Message>) {
+        for msg in msgs {
+            self.push(context, msg);
+        }
+    }
+
+    /// What `record` records in the history (`history::testing`) - a change of a message, an
+    /// item -, folded into the attendance as the state enters an entry.
+    pub fn with_history<R>(&mut self, record: impl FnOnce(&mut History) -> R) -> R {
+        self.entering(record)
+    }
 }

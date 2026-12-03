@@ -979,8 +979,9 @@ session, so they go out of every channel of it as well:
     Taking them in again before the channel is built records that leave first (issue 659). The
     other way round, one listed whose join the history did not record - a store having failed in
     between - joins the line as the channel starts its actor, in the kernel's name
-    (`ChannelLoop::start_member`); where who takes part cannot be read, nothing is recorded either
-    way, and every participant starts in the line.
+    (`ChannelLoop::start_member`). Who takes part is held by the channel's state, loaded with it as
+    its history's fold - folded anew from the history where it is short or cannot be read -, so
+    that a channel whose history cannot be read does not start.
     What an agent let go so had under way stays in its state, nothing being told then; taken in
     again, it gives it up as it starts, its membership since changed - and let go from a thread
     alone, it leaves that thread as it starts, its membership there ended (see

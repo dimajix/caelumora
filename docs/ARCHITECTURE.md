@@ -467,6 +467,16 @@ process or several (issue 492). For state, the writer is a controller of its own
 the agent's actor in its channel, each changing it under a lock of its own. Agents and users have
 one controller per process, however many sessions they take part in.
 
+**Changes of state go through its controller, and running objects follow it** (issue 658): what a
+change is, and the rules it obeys, are the controller's, which holds the state and is its one
+writer, whether its object runs or not. Where the object runs, its loop decides when it
+calls the controller - where the order with what runs matters, as a channel records a leave only
+once the actor's task ended - and follows what the controller answers: it delivers it and
+reconciles what runs with it, keeping no second account of the same fact. Permissions are asked
+by whoever asks for the change, not by the controller. A channel's state so holds who takes part
+where (`ChannelState::attendance`), which the running channel and its agents read of it (issue
+659).
+
 The server runs in one process today, but is cut so that it can run in several: a session runs in
 exactly one instance, while agents and users may be active in several, kept in step through the
 global events.
@@ -628,8 +638,8 @@ The design repeats a few decisions; new code follows them.
     function as it is built (`ChannelLoop::reconcile`): a former participant's leave its history
     missed is recorded then, and each participant's actor starts in the threads of its memberships,
     which go on - one listed without a membership joining as it starts, one that cannot run left
-    out, nothing recorded -; where who takes part cannot be read, nothing is recorded; a session
-    has its channels follow the agents deleted or restored meanwhile as it starts
+    out, nothing recorded -, as its state holds who takes part, loaded with it; a session has its
+    channels follow the agents deleted or restored meanwhile as it starts
     (`SessionLoop::follow_agents`). An agent brings its own state in line as it starts: where the
     membership its stored work belongs to ended or changed, as its channel's history records its
     memberships (`ActorRuntime::memberships`), it gives that work up (`AgentActor::reconcile`, see

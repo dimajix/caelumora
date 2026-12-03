@@ -1,26 +1,36 @@
-//! What a channel holds while it runs (`ChannelState`): its history and from where it holds it, its
-//! threads, and what of it changed since it was stored (`ChannelStateChange`, issue 193).
+//! What a channel holds while it runs (`ChannelState`): its history and from where it holds it, who
+//! took part in it when and where, its threads, and what of it changed since it was stored
+//! (`ChannelStateChange`, issue 193).
 
 use super::{ChannelId, Circle, Delegation, Opening, ThreadId, ThreadState};
-use crate::actor::ActorId;
+use crate::actor::{ActorId, EventContext};
 use crate::chain::{HeldFrom, Position};
-use crate::history::{History, HistoryEntry, HistoryFold, WINDOW};
-use crate::store::state::{Part, State, StateKind};
-use crate::store::Journaled;
+use crate::confidentiality::Classification;
+use crate::history::{Attendance, History, HistoryEntry, HistoryFold, Recorded, WINDOW};
+use crate::store::state::{AddedNodes, ChainPart, ChainReader, Fold, Part, State, StateKind};
+use crate::store::{Journaled, StoreResult};
+use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::collections::BTreeMap;
 use std::iter;
 
-/// What a channel holds while it runs: its history, from where it holds
-/// it, and its threads. Its document - what `Journaled` writes - is the small part alone; the
-/// history is a chain a store keeps apart (issue 379), written with the state
-/// and read on its own (`HistoryStore`).
+/// What a channel holds while it runs: its history, from where it holds it, who took part in it
+/// when and where, and its threads. Its document, what `Journaled` writes, is the small part alone;
+/// the history is a chain a store keeps apart (issue 379), written with the state and read on its
+/// own (`HistoryStore`), and its attendance is what the store folds of it, loaded with it and
+/// folded on in memory as entries are entered (`enter`, issue 659).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChannelState {
     pub channel_id: ChannelId,
-    /// The channel's history, from `history_from` on: as a store loads it.
+    /// The channel's history, from `history_from` on: as a store loads it; entered by `enter`
+    /// alone, so that its attendance follows it.
     #[serde(skip)]
-    pub history: History,
+    history: History,
+    /// Who took part in the channel when and where (`Attendance`), of the whole history: as a
+    /// store loads it - the fold of the history it keeps -, and folded on by `enter`.
+    #[serde(skip)]
+    attendance: Attendance,
     /// The position from which on the channel keeps its history in memory;
     /// a store loads the history from there.
     pub history_from: Position,
@@ -39,9 +49,43 @@ impl ChannelState {
         Self {
             channel_id,
             history: History::default(),
+            attendance: Attendance::default(),
             history_from: Position::START,
             threads: BTreeMap::from([(ThreadId::line(channel_id), ThreadState::LINE)]),
         }
+    }
+
+    /// The channel's history, from `history_from` on.
+    pub fn history(&self) -> &History {
+        &self.history
+    }
+
+    /// Who took part in the channel when and where, of its whole history.
+    pub fn attendance(&self) -> &Attendance {
+        &self.attendance
+    }
+
+    /// Enters `recorded` at the end of the history (`History::enter`) and folds what the history
+    /// took into the attendance (`entering`). Whether the history took it.
+    pub fn enter(&mut self, recorded: Recorded) -> bool {
+        self.entering(|history| history.enter(recorded))
+    }
+
+    /// Records where `context` says that the channel is classified `channel` now
+    /// (`History::fit_into`), folded into the attendance as `enter` folds an entry.
+    pub fn fit_into(&mut self, context: &EventContext, channel: &Classification) {
+        self.entering(|history| history.fit_into(context, channel));
+    }
+
+    /// What `enter` enters into the history by, its entries then folded into the attendance, so
+    /// that the two never part: the history is entered by nothing else.
+    pub(super) fn entering<R>(&mut self, enter: impl FnOnce(&mut History) -> R) -> R {
+        let end = self.history.end();
+        let entered = enter(&mut self.history);
+        for node in self.history.from(end) {
+            self.attendance.take(node);
+        }
+        entered
     }
 
     /// Whether the channel holds `thread` open: its line, or a thread opened and not closed.
@@ -245,7 +289,40 @@ impl State for ChannelState {
 
     fn parts(&mut self) -> Vec<Part<'_>> {
         let from = self.history_from;
-        vec![Part::chain(Self::HISTORY, HeldFrom::new(&mut self.history, from, &HistoryFold))]
+        let held = HeldFrom::new(&mut self.history, from, &HistoryFold);
+        vec![Part::chain(Self::HISTORY, HeldHistory { held, attendance: &mut self.attendance })]
+    }
+}
+
+/// A channel's history as a store writes and loads it (`HeldFrom`), with its attendance taken in
+/// from what the store folds of the history as it loads it (issue 659).
+struct HeldHistory<'a> {
+    held: HeldFrom<'a, Recorded>,
+    attendance: &'a mut Attendance,
+}
+
+#[async_trait]
+impl ChainPart for HeldHistory<'_> {
+    fn added(&self) -> Result<Option<AddedNodes>, String> {
+        self.held.added()
+    }
+
+    fn mark_stored(&mut self) {
+        self.held.mark_stored();
+    }
+
+    fn fold(&self) -> Option<&dyn Fold> {
+        self.held.fold()
+    }
+
+    async fn load(&mut self, stored: &dyn ChainReader) -> StoreResult<()> {
+        self.held.load(stored).await
+    }
+
+    fn take_folded(&mut self, document: Option<Value>) -> Result<(), String> {
+        let folded = document.map(serde_json::from_value).transpose();
+        *self.attendance = folded.map_err(|e| e.to_string())?.unwrap_or_default();
+        Ok(())
     }
 }
 
@@ -261,16 +338,17 @@ mod tests {
     fn a_channel_keeps_the_last_entries_of_its_history_once_they_are_stored() {
         let channel = ChannelId::new();
         let mut state = ChannelState::new(channel);
-        state
-            .history
-            .extend(&context_in(channel), (1..=250).map(|n| make_message(id(n))).collect());
+        state.extend(&context_in(channel), (1..=250).map(|n| make_message(id(n))).collect());
         state.keep_window();
         assert_eq!(
             (state.history.base().get(), state.history_from.get()),
             (0, 0),
             "nothing goes before it is stored"
         );
-        state.history.mark_stored();
+        for part in state.parts() {
+            let Part::Chain { mut chain, .. } = part else { continue };
+            chain.mark_stored();
+        }
         state.keep_window();
         assert_eq!(
             (state.history.base().get(), state.history.end().get(), state.history_from.get()),
@@ -484,11 +562,11 @@ mod tests {
     fn a_channels_state_journals_its_small_part_and_leaves_its_history_to_the_store() {
         let channel = ChannelId::new();
         let mut state = ChannelState::new(channel);
-        state.history.extend(&context_in(channel), vec![make_message(id(1))]);
+        state.extend(&context_in(channel), vec![make_message(id(1))]);
         let mut copy = stored(&mut state);
-        assert!(copy.history.is_empty(), "the history is not in the document");
+        assert!(copy.history().is_empty(), "the history is not in the document");
         assert!(
-            state.history.changes().is_some(),
+            state.history().changes().is_some(),
             "and is marked stored by the store that writes it"
         );
 

@@ -755,7 +755,7 @@ pub(crate) async fn take_into_channel(
             let system = announcing_in(kernel, &document, &SecurityContext::system()).await;
             log.record("taking someone into a channel", async move {
                 let undone = taken_back.await;
-                let end = state.read(|state| state.history.end()).await;
+                let end = state.read(|state| state.history().end()).await;
                 let threads = BTreeSet::from([thread]);
                 let left = state.leave(participant, name, &threads, end, &system).await.stored;
                 // Both failing, the leave's error is answered; the document's is logged.
@@ -1069,7 +1069,7 @@ pub(super) async fn record_leave(
     let Some(threads) = attending.get(&participant) else { return Ok(()) };
     let name = kernel.controller_manager().named(participant).await;
     let announcing = announcing_in(kernel, &channel, context).await;
-    let end = state.read(|state| state.history.end()).await;
+    let end = state.read(|state| state.history().end()).await;
     Ok(state.leave(participant, name, threads, end, &announcing).await.stored?)
 }
 
@@ -2029,7 +2029,7 @@ mod tests {
         state.take_stored().await.unwrap();
         let system = SecurityContext::system();
         let announcing = announcing_in(&world.kernel, &controller.load(), &system).await;
-        let end = state.read(|state| state.history.end()).await;
+        let end = state.read(|state| state.history().end()).await;
         let threads = BTreeSet::from([line]);
         let left = state.leave(bob, "bob".to_string(), &threads, end, &announcing).await;
         left.stored.unwrap();

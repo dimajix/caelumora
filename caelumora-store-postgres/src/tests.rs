@@ -304,7 +304,7 @@ async fn what_an_agent_waiting_for_an_approval_stored_survives_a_restart() {
         ..make_message(MessageId::new())
     };
     let mut channel_state = ChannelState::new(channel);
-    channel_state.history.push(&context_in(channel), said("look it up"));
+    channel_state.push(&context_in(channel), said("look it up"));
 
     let mut state = AgentChannelState::default();
     let context = EventContext {
@@ -368,8 +368,9 @@ async fn what_an_agent_waiting_for_an_approval_stored_survives_a_restart() {
         "what its turn names of what was given"
     );
     assert_eq!(loaded.offered_tools.get(&digest::tool_sets(&sets)), Some(&sets));
-    let history = states.get::<ChannelState>(channel).await.unwrap().unwrap().history;
-    assert_eq!(history.digest(), channel_state.history.digest(), "the channel's history");
+    let stored = states.get::<ChannelState>(channel).await.unwrap().unwrap();
+    let digest = stored.history().digest();
+    assert_eq!(digest, channel_state.history().digest(), "the channel's history");
     let page =
         histories.page(channel, &Reader::Channel, Position::START, None, 10, None).await.unwrap();
     assert_eq!(
@@ -466,14 +467,14 @@ async fn the_database_gives_a_reader_what_the_model_gives_them() {
         (said(bob, Some("after her")), bob, Audience::Everybody),
         (thought, agent, Audience::Everybody),
     ] {
-        state.history.enter(Recorded::new(entry, sender, audience, &context));
+        state.enter(Recorded::new(entry, sender, audience, &context));
     }
     store.put(channel, &mut state).await.unwrap();
     let asked_of_all = |state: &ChannelState| {
-        state.history.entries().filter(|node| node.entry.entry.is_item()).count()
+        state.history().entries().filter(|node| node.entry.entry.is_item()).count()
     };
     let pool = database.connection.pool().await.unwrap();
-    let attendance = Attendance::of(state.history.entries());
+    let attendance = Attendance::of(state.history().entries());
     for reader in [
         Reader::Channel,
         Reader::Outsider,
@@ -485,7 +486,7 @@ async fn the_database_gives_a_reader_what_the_model_gives_them() {
     ] {
         let ranges = attendance.of_reader(&reader);
         let given: Vec<i64> = state
-            .history
+            .history()
             .entries()
             .filter(|node| {
                 node.entry.entry.is_item() && node.entry.seen_by(node.seq, &reader, &ranges)
