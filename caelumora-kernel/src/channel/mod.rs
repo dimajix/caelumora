@@ -305,7 +305,8 @@ enum ChannelLoopChange {
     /// whose behalf it joined, in whose name `run` announces it as it starts it
     /// (`ParticipantJoined`, issue 408) in each thread it takes part in (issue 602), with what it
     /// was given (`HistoryShared`, issue 417) before the join in the thread it joined in - `None`
-    /// for an actor that starts again with its channel, or an internal one, which join nothing.
+    /// for an actor that starts again with its channel or as a member (`restart_actor`, issue
+    /// 659), or an internal one, which join nothing.
     Start(ChannelActor, TakenIn, Option<Position>, Option<SecurityContext>),
     /// The participants to take into the thread as far as it draws them in, and on whose behalf
     /// (issue 602): `run` takes them in as `ChannelLoop::draw_in` says.

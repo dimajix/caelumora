@@ -20,7 +20,8 @@ use super::in_session::{ChannelAt, InSession, Reach, Reaching, SessionAt};
 use super::{Compensation, Conflict, Key, Locks, Procedure};
 use crate::actor::ChannelAnswering;
 use crate::channel::{
-    history_start, require_entering, require_leaving, ChannelError, ResolvedParticipant,
+    history_start, require_entering, require_leaving, ChannelError, ChannelLoop,
+    ResolvedParticipant,
 };
 use crate::controller::{ChannelController, ChannelStateController};
 use crate::kernel::Kernel;
@@ -668,8 +669,9 @@ async fn require_entry(
 /// `resolved`: listed in the channel of `line`, seeing as much of its history as granted
 /// (`history_start`) - refused for one who takes part in it, or one the session does not list -,
 /// stored in the name the way `entry` says and announced by the channel's controller. In a running
-/// channel, one listed whose actor does not run, left out as the channel started, is taken in again
-/// (issue 568); their actor is started to take part in its thread (`ChannelLoop::add_actor`), and
+/// channel, one listed whose actor does not run and whose membership goes on, left out as the
+/// channel started, has it started again, recording nothing (`start_again`, issues 568, 659);
+/// anyone else has their actor started to take part in its thread (`ChannelLoop::add_actor`), and
 /// waited for - a founder's too, so that the channel holds it once taken in, as `run` takes it in
 /// (issue 659). In a channel that does not run, nobody is built: their join is recorded at once in
 /// its history, as `run` records it (`record_join`, issue 659), and their actor starts with the
@@ -697,10 +699,6 @@ pub(crate) async fn take_into_channel(
     let participant = resolved.actor_id();
     let document = Arc::clone(&channel.controller().load());
     let id = document.id;
-    let from = match entry.founds() {
-        true => None,
-        false => history_start(kernel.history_store().as_ref(), id, history).await?,
-    };
     let refusal = |error: ChannelError| SessionError::from(Error::from(error));
     let taking_part = match channel {
         ChannelAt::Running(running) => running.runs(participant),
@@ -714,6 +712,16 @@ pub(crate) async fn take_into_channel(
     let listed = in_session.participants.iter().find(|p| p.actor_id() == participant).cloned();
     let Some(listed) = listed else {
         return Err(refusal(ChannelError::NotInSession { participant, channel: id }));
+    };
+    if let (ChannelAt::Running(running), true) = (channel, document.lists(participant)) {
+        let attending = kernel.history_store().attending(id).await?;
+        if let Some(threads) = attending.get(&participant) {
+            return start_again(running, resolved, threads).await;
+        }
+    }
+    let from = match entry.founds() {
+        true => None,
+        false => history_start(kernel.history_store().as_ref(), id, history).await?,
     };
     let controller = Arc::clone(channel.controller());
     let before = controller.add_participant(&entry.storing(context), listed).await?;
@@ -763,6 +771,31 @@ pub(crate) async fn take_into_channel(
         }
     }
     info!("{} joined channel {}", participant, id);
+    Ok(())
+}
+
+/// Starts again the actor of `resolved`, a member of the running channel `channel` whose actor does
+/// not run - left out as the channel started (issue 568) -, in `attending`, the threads of its
+/// memberships, which go on: nothing is recorded, and what it sees of the history is what it was
+/// granted as it joined - a grant asked now is not taken (`ChannelLoop::restart_actor`, issue
+/// 659). Waited for until `run` started it. Nothing to take back if a later step fails: neither
+/// document nor history changed, and the actor of a member runs as it should.
+///
+/// # Errors
+/// As `ChannelLoop::restart_actor`; `ChannelError::Stopped` if the channel stopped before it
+/// started the actor.
+async fn start_again(
+    channel: &ChannelLoop,
+    resolved: ResolvedParticipant,
+    attending: &BTreeSet<ThreadId>,
+) -> Result<(), SessionError> {
+    let participant = resolved.actor_id();
+    let started = channel.restart_actor(resolved, attending).await?;
+    if !started.carried_out().await {
+        let stopped = ChannelError::Stopped { participant, channel: channel.id() };
+        return Err(Error::from(stopped).into());
+    }
+    info!("{} takes part in channel {} again", participant, channel.id());
     Ok(())
 }
 

@@ -347,3 +347,42 @@ With the maintainer on 2026-11-30, as issue
   error and left out as its channel starts. Taking in and letting go in a channel that does not
   run have one shape: `record_join` and `record_thread_join` beside `record_leave` and
   `record_thread_leave`.
+- **2026-12-03** — Step 4d-4 committed. Step 4e implemented and discarded with the maintainer, and
+  folded into step 8, which now comes before steps 5 and 6. 4e-1 - deriving an actor's threads
+  from the attendance - failed on an internal actor and a delegate joining nothing, a participant
+  listed without an open attendance, and a newcomer built before its join is recorded; 4e-2 - an
+  agent leaving, as it starts, the threads its state holds and its runtime no longer names - gave
+  up its work in every further thread where the attendance could not be read as the channel was
+  built, and missed one let go from a thread and taken into it again while the session did not run.
+  Every sign tried since 4d-2 - where the open attendance begins, the last join, the last leave
+  (`was_away`), the threads named - compares a position of the history with how far the agent has
+  read, which says nothing about when a membership began. Step 8 begins with a design of
+  membership with an identity and one reconciliation of what should be against what is
+  (`work/2026-12-03-membership-and-reconcile.md`), put before the maintainer before code;
+  `was_away` stays until it replaces it.
+- **2026-12-03** — The design of membership and reconciling put before the maintainer, who decided
+  D1 to D6 as recommended: the document says who takes part, the attendance where and since when,
+  written together; deleting and restoring an agent end no membership - a deleted agent rests,
+  nothing recorded; agent states stored without a membership count as belonging to none; work
+  begun before an agent took its own join in belongs to the membership before; what an agent keeps
+  of a thread as a membership ends follows today's rules; reconciling on every change by comparing
+  what should be with what is goes with T6 step 2, not 659. Step 8 in parts: 8a joins only where a
+  membership begins, 8b memberships with the agent reconciling as it starts, 8c the channel
+  reconciling as it starts in one function.
+- **2026-12-03** — Step 8a implemented, not committed yet: a join is recorded only where a
+  membership begins. A member whose actor does not run and whose membership goes on - left out as
+  its channel started, given back, deleted while the session did not run and restored, or taken in
+  again (568) - has it started again in the threads of its open memberships, recording nothing
+  (`ChannelLoop::restart_actor`, `participant::start_again`, which ignores a grant asked now: the
+  membership's was given as it joined). The attendance no longer continues an open range on a
+  join: one recorded where a range is open begins none. This reverses what issue 564 (step 2) and
+  issue 568 decided - recording the join of one added while listed, since its actor starts only
+  then -: 568 kept it because telling that case apart needed a special case in `take_in` and
+  `follow_agents`; with memberships the case is one rule, a membership open or not, read from the
+  attendance. The review of 8a showed that a deleted agent resting in its channels - decision D2
+  as first taken, which the first implementation of 8a carried out - would need a special case
+  wherever a leave has consequences: pending approvals, a brief given back, a thread to close, a
+  purge. With the maintainer, D2 decided again: deleting and restoring are events of an entity's
+  lifecycle, visible as such with all their consequences; issue
+  [669](669-a-deleted-agent-rests-in-its-channels.md) opened for it, and deleting stays in 8a as
+  it was. Behaviour that changes: no join in the history for one whose membership goes on.

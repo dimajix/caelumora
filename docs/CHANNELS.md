@@ -1002,11 +1002,10 @@ channel's document (issues 379, 417): what went to every participant is given to
 then - from the position shared with them, or else from their join, up to where delivery stopped
 (see [STORAGE.md](STORAGE.md#histories)) - over REST, in the snapshot, for `read_history` (see
 [MEMORY.md](MEMORY.md)) and for what a joining actor is given. A former participant reads what went
-to it while it took part, and nothing after. A join recorded while a participant's range is still
-open - an agent left out as its channel started, without a leave, whose actor starts again as it is
-added, followed or restored - is kept in the history, since the actor comes only then, but opens no
-second range in its thread: the open one goes on, from where the join's share begins if that lies
-before, and the next leave there ends it. In several threads a participant has a range in each
+to it while it took part, and nothing after. Each range is a membership (issue 659): a join begins
+it, a leave ends it, and neither is recorded otherwise - an agent left out as its channel started,
+without a leave, whose actor starts again as it is added, followed or restored, joins nothing, and
+its range goes on until its next leave. In several threads a participant has a range in each
 (issue 602).
 
 *   A **joining actor** reads what it was given through its inbox (issue 223, see
@@ -1058,10 +1057,11 @@ A join or a leave is announced on the event bus like every change of who takes p
 already, an agent whose actor did not run, is not announced again -, and as an agent rests or is
 restored, which changes no listing (see above). In the channel itself, it is the channel's own word
 (issue 408): `ParticipantJoined` and `ParticipantLeft`, which no actor may send (`SentBy::Channel`,
-the door rejects them), told as an actor comes or goes by someone's act - for one added while
-listed already, too, whose actor starts now -, in the name of whoever made the change - who added or
-removed the participant, the participant itself if it joined by itself, `System` if the kernel did,
-as for an agent deleted or restored. The event is named for what happened to the participant; who
+the door rejects them), told where a membership begins or ends - not for one added while listed
+already, or one restored, whose membership goes on and whose actor only starts again (issue 659) -,
+in the name of whoever made the change - who added or removed the participant, the participant
+itself if it joined by itself, `System` if the kernel did, as for an agent deleted while its
+channel ran, or restored after. The event is named for what happened to the participant; who
 made it happen is its sender. Each carries the participant's name as it was, so that it reads the
 same after a renaming.
 

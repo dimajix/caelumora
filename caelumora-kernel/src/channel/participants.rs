@@ -116,22 +116,34 @@ impl ChannelLoop {
         Some((actor.name().to_string(), threads))
     }
 
+    /// Starts again the actor of `resolved`, a member whose actor does not run - left out as the
+    /// channel started, or one whose start failed - and whose membership goes on, in `attending`,
+    /// the threads of its open memberships, recording nothing (issue 659): starting its actor again
+    /// begins no membership. What `run` answers once it started it.
+    ///
+    /// # Errors
+    /// As `add_actor`.
+    pub(crate) async fn restart_actor(
+        &self,
+        resolved: ResolvedParticipant,
+        attending: &BTreeSet<ThreadId>,
+    ) -> Result<Answer> {
+        let threads = self.taking_part(Some(attending));
+        self.add_actor(resolved, threads, None, None).await
+    }
+
     /// Has the actors of the channel's agents follow whether the agents exist (issue 314) - of
     /// `only`, or of every agent taking part if `None`: a deleted agent rests in the channel, its
     /// actor stopped in the kernel's name and the document unchanged; a restored one has its actor
     /// built and started again, given the part of the history it may see, as when it joined. Either
-    /// is announced as a leave or a join, in the kernel's name - also for an agent listed without
-    /// an actor that did not rest and for which no leave was announced: left out as the channel
-    /// started, since what it runs with - its personality, its components - was withdrawn, or one
-    /// whose start failed as it was added and whose rollback failed too. For it this join is one
-    /// too many on the bus; the history records it, since its actor starts only now, and keeps the
-    /// range of attendance it has open (`Attendance`, issue 568). Rare - it needs what it runs with
-    /// given back while the session runs, then one of the occasions that have the agents followed;
-    /// telling it apart would need the channel to keep why it left out whom (issue 564). One that
-    /// cannot be read or run is logged and left as it is. Of a running one only whether it exists
-    /// is asked, not again whether it may run. For a procedure that holds the agents
-    /// (`participant::Follow`), or a session it starts (`procedure::session::open`): nobody takes
-    /// them in or lets them go meanwhile (issue 593).
+    /// is announced as a leave or a join, in the kernel's name. An agent listed without an actor
+    /// whose membership goes on - left out as the channel started, since what it runs with was
+    /// withdrawn, or deleted while the channel did not run (issue 669) - has its actor started
+    /// again, recording nothing (`restart_actor`, issue 659): for it the join is announced on the
+    /// bus alone. One that cannot be read or run is logged and left as it is. Of a running one only
+    /// whether it exists is asked, not again whether it may run. For a procedure that holds the
+    /// agents (`participant::Follow`), or a session it starts (`procedure::session::open`): nobody
+    /// takes them in or lets them go meanwhile (issue 593).
     pub(crate) async fn follow_agents(&self, only: Option<&HashSet<AgentId>>) {
         let agents: Vec<Participant> = self
             .channel()
@@ -169,6 +181,10 @@ impl ChannelLoop {
                             return Ok(None);
                         };
                         self.participation.require_runnable(&resolved).await?;
+                        if let Some(threads) = self.attending().await.remove(&actor) {
+                            let started = self.restart_actor(resolved, &threads).await?;
+                            return Ok::<_, Error>(Some(started));
+                        }
                         let (from, threads) = self.rejoining(actor).await?;
                         let threads = self.taking_part(Some(&threads));
                         let joined = SecurityContext::system();
@@ -205,7 +221,8 @@ impl ChannelLoop {
     /// which gives it the part of the history it may see - from the position `from` on, nothing if
     /// `None`: what is said from its start on -, records what it was given and announces its join
     /// in the name of `joined`'s caller (issues 408, 417, 423) - nothing if `None`, for an actor
-    /// that starts again with its channel. The actor it had before has ended: letting it go waited
+    /// that starts again with its channel, or a member's started again (`restart_actor`), whose
+    /// membership goes on (issue 659). The actor it had before has ended: letting it go waited
     /// for that (`left`). What `run` answers once it started it (issue 593). Asks nothing: whoever
     /// takes them in decided that they may.
     ///
@@ -1347,9 +1364,9 @@ mod tests {
         .expect("the leave is recorded")
     }
 
-    /// Issue 568: an agent taken into a channel again while its range of attendance is still
-    /// open, in each way `Again` names, joins again in the history, since its actor starts only
-    /// now, but keeps the one range it has, which ends where it leaves.
+    /// Issues 568, 659: an agent taken into a channel again while its range of attendance is still
+    /// open, in each way `Again` names, has its actor started again and joins nothing - its
+    /// membership goes on -, and keeps the one range it has, which ends where it leaves.
     #[tokio::test]
     async fn one_taken_in_again_while_it_attends_attends_until_it_leaves() {
         for again in [Again::Added, Again::Followed, Again::Restored] {
@@ -1406,7 +1423,7 @@ mod tests {
             })
             .await
             .unwrap_or_else(|_| panic!("{again:?}: it runs again"));
-            assert_eq!(joins_recorded(&main, actor).await, 2, "{again:?}: its actor joined again");
+            assert_eq!(joins_recorded(&main, actor).await, 1, "{again:?}: no join recorded again");
 
             main.remove_participant(&alice, actor).await.unwrap();
             let until = left_until(&main, actor).await;
