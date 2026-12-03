@@ -28,7 +28,7 @@ use caelumora_domain::tool::{ToolCall, ToolContent};
 use caelumora_domain::turn::StagedChanges;
 use caelumora_domain::type_map::{ErasedArc, TypeKey};
 use caelumora_domain::value::time_zone::TimeZone;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Debug;
 use std::sync::Arc;
 
@@ -99,13 +99,14 @@ pub trait ActorRuntime: Send + Sync + Debug {
     /// If it cannot be stored; nothing is let go then.
     async fn store_channel_state(&self, state: &mut AgentChannelState) -> StoreResult<()>;
 
-    /// Where its participant last left its channel, as the history records it now (issue 659):
-    /// after what it kept (`Actor::heard`) if it was let go since, while it did not run; `None`
-    /// if it never left it.
+    /// Where its participant takes part in its channel now, as the history records it (issue 659):
+    /// each thread with the identity of its membership there - the position of the
+    /// `ParticipantJoined` that began it -, which what the agent stored of the thread belongs to
+    /// or not (`AgentThreadState::membership`).
     ///
     /// # Errors
     /// If the history cannot be read.
-    async fn left(&self) -> StoreResult<Option<Position>>;
+    async fn memberships(&self) -> StoreResult<BTreeMap<ThreadId, Position>>;
 
     /// The message `id` as the agent's transcript in its channel holds it, on whichever branch,
     /// with every change of it recorded since (issue 380); `None` if it holds it nowhere.

@@ -624,9 +624,9 @@ The design repeats a few decisions; new code follows them.
     the channel's state records at once (`ChannelStateController`, issue 659: whoever is let go,
     see [CHANNELS.md](CHANNELS.md#letting-someone-go-from-the-session)); a session has its channels
     follow the agents deleted or restored meanwhile as it starts
-    (`SessionLoop::follow_agents`). An agent brings its own state in line as it starts: let go
-    while it did not run, as its channel's history records it (`ActorRuntime::left`), it gives up
-    the work it had under way (`AgentBody::was_away`, see
+    (`SessionLoop::follow_agents`). An agent brings its own state in line as it starts: where the
+    membership its stored work belongs to ended or changed, as its channel's history records its
+    memberships (`ActorRuntime::memberships`), it gives that work up (`AgentActor::reconcile`, see
     [AGENT-TURN.md](AGENT-TURN.md#storing-and-resuming)).
 *   **Least authority.** Everything is handed only what it needs: a component gets a narrow context,
     not its actor's runtime; an actor gets its own channel, not the session.

@@ -386,3 +386,23 @@ With the maintainer on 2026-11-30, as issue
   lifecycle, visible as such with all their consequences; issue
   [669](669-a-deleted-agent-rests-in-its-channels.md) opened for it, and deleting stays in 8a as
   it was. Behaviour that changes: no join in the history for one whose membership goes on.
+- **2026-12-03** — Step 8a committed. Step 8b implemented, not committed yet: memberships have an
+  identity, the position of the `ParticipantJoined` that began them, kept beside the attendance
+  (`Attendance::memberships`, `HistoryStore::memberships`, `ActorRuntime::memberships`), which
+  replace the last leave of 4d-3 (`left`). Each part of an agent's state belongs to the membership
+  its own join began (`AgentThreadState::membership`, set by `AgentChannelState::join_thread` from
+  the position of the join it takes in). As it starts, an agent compares its parts with its
+  participant's memberships now (`AgentChannelState::stale_threads`, `AgentBody::stale_threads`)
+  and, where one ended or changed, or the part belongs to none it knows, gives the turn there up as
+  one it left (`give_up_left`, `RunControl::let_go_of`, also what leaving gives up now) and renews
+  the part as taking in the leave or join it missed would - gone where the membership ended, kept
+  for the new one where it changed (`AgentBody::renew`) - (`AgentActor::reconcile`); an external
+  agent gives up its open tasks. Each range of the attendance keeps the position of its join, the
+  open ones giving the memberships. Nothing is changed where
+  the memberships cannot be read, or are none - the history and the document disagreeing, which
+  step 8c repairs. `was_away` and the union of followed threads go: an agent follows the threads
+  its runtime names. Behaviour that changes: let go from a thread alone while the session did not
+  run, an agent leaves it as it starts; let go from it and taken in again, it gives its turn there
+  up; agent states stored before have their turns given up once (D3). Stored data: the folded
+  attendance of the channel histories changes again, so stored histories are to be deleted, as
+  since 4d-3.

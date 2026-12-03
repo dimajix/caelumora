@@ -252,6 +252,17 @@ impl RunControl {
         }
     }
 
+    /// The turn of `thread` - the one that runs, or one set aside there - no longer runs or waits
+    /// (issue 659): given up as the agent starts, its membership there ended or changed. No turn
+    /// runs then, if that one ran.
+    pub(crate) fn let_go_of(&self, thread: ThreadId) {
+        let mut running = self.lock_turn();
+        if running.0.is_some_and(|(there, _)| there == thread) {
+            *running = (None, self.ending.child_token());
+        }
+        self.lock_set_aside().retain(|_, aside| aside.thread != thread);
+    }
+
     /// The threads of the turns set aside waiting for a person (issue 602).
     pub(crate) fn waiting_threads(&self) -> BTreeSet<ThreadId> {
         let set_aside = self.lock_set_aside();
@@ -831,6 +842,25 @@ mod tests {
         assert!(control.retry(turn));
         control.begin_turn(ThreadId::default(), TurnId::new());
         assert_eq!(control.take_interrupt(), None);
+    }
+
+    /// Issue 659: the turn of a thread let go of - the one that runs, or one set aside there - no
+    /// longer runs or waits; another stays as it is.
+    #[test]
+    fn a_turn_let_go_of_no_longer_runs_or_waits() {
+        let (line, there) = (ThreadId::default(), ThreadId::new());
+        let (waiting, running) = (TurnId::new(), TurnId::new());
+        let control = RunControl::new(ActorState::WaitingForUser, Some((there, waiting)));
+        control.set_aside(Aside::WaitingForAPerson);
+        control.begin_turn(line, running);
+        control.go_to(ActorState::Planning);
+
+        control.let_go_of(there);
+        assert_eq!(control.turn_under_way(there), None, "set aside there no longer");
+        assert_eq!(control.thread(), Some(line), "the one that runs stays");
+        control.let_go_of(line);
+        assert_eq!(control.thread(), None, "and no longer runs once let go of");
+        assert!(control.waiting_threads().is_empty(), "nothing waits");
     }
 
     #[test]

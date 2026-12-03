@@ -4,6 +4,7 @@
 use super::{AgentId, AgentThreadState, AttachmentIndex};
 use crate::actor::{ActorEvent, ActorId};
 use crate::approval::ApprovalRequest;
+use crate::chain::Position;
 use crate::channel::{ChannelId, ThreadId, ThreadOrigin};
 use crate::confidentiality::Classification;
 use crate::content::ContentId;
@@ -137,17 +138,42 @@ impl AgentChannelState {
         self.threads.keys().copied().chain(self.transcript.threads()).collect()
     }
 
-    /// Takes in that it was taken into `thread` (issue 602): its branch there, new to it, begins
-    /// as its branch of the thread `thread` hangs at stood at `origin`'s message, forked
-    /// (`Transcript::fork`), or at the root without such a branch - or for the line, which hangs
-    /// nowhere. Nothing for a thread it holds already.
-    pub fn join_thread(&mut self, thread: ThreadId, origin: Option<ThreadOrigin>) {
-        if self.threads_held().contains(&thread) {
-            return;
+    /// Takes in that it was taken into `thread` (issue 602), in the membership `membership` (issue
+    /// 659): its branch there, new to it, begins as its branch of the thread `thread` hangs at
+    /// stood at `origin`'s message, forked (`Transcript::fork`), or at the root without such a
+    /// branch - or for the line, which hangs nowhere; a thread it holds already keeps its branch.
+    /// Its part there belongs to that membership from then on. `None` - a join it took in without
+    /// the position it was recorded at, which every join recorded carries - leaves the part's
+    /// membership as it was.
+    pub fn join_thread(
+        &mut self,
+        thread: ThreadId,
+        origin: Option<ThreadOrigin>,
+        membership: Option<Position>,
+    ) {
+        if !self.threads_held().contains(&thread) {
+            if let Some(origin) = origin {
+                self.transcript.fork(thread, origin);
+            }
         }
-        if let Some(origin) = origin {
-            self.transcript.fork(thread, origin);
+        if let Some(membership) = membership {
+            self.thread_mut(thread).membership = Some(membership);
         }
+    }
+
+    /// The threads it holds whose part belongs to another membership than its participant has
+    /// there now, `now` (`ActorRuntime::memberships`), or to none it took in (issue 659), each with
+    /// the membership there now - none where it takes part no longer: it was let go from them, or
+    /// let go and taken in again, since what it stored there began, and work under way there is not
+    /// to be resumed.
+    pub fn stale_threads(
+        &self,
+        now: &BTreeMap<ThreadId, Position>,
+    ) -> Vec<(ThreadId, Option<Position>)> {
+        let membership = |thread: ThreadId| self.thread(thread).and_then(|part| part.membership);
+        let held =
+            self.threads_held().into_iter().map(|thread| (thread, now.get(&thread).copied()));
+        held.filter(|(thread, now)| now.is_none() || membership(*thread) != *now).collect()
     }
 
     /// Takes in that it was let go from `thread` (issue 602): its part and its branch there go -
@@ -970,7 +996,6 @@ mod tests {
     use super::*;
     use crate::actor::{ActorState, EventContext};
     use crate::agent::AgentId;
-    use crate::chain::Position;
     use crate::confidentiality::Confidentiality;
     use crate::context::{ContextResolver, KnowledgeSource};
     use crate::digest;
@@ -984,6 +1009,31 @@ mod tests {
     use crate::user::UserId;
     use crate::workspace::{Workspace, WorkspaceId};
 
+    /// Issue 659: a part belongs to the membership the join it took in began; one of another, or
+    /// of none it knows, is stale, with the membership there now - none where it takes part no
+    /// longer.
+    #[test]
+    fn a_part_of_another_membership_is_stale() {
+        let (same, again) = (ThreadId::new(), ThreadId::new());
+        let (gone, unknown) = (ThreadId::new(), ThreadId::new());
+        let mut state = AgentChannelState::default();
+        for (thread, joined) in [(same, 1), (again, 2), (gone, 3)] {
+            state.join_thread(thread, None, Some(Position::new(joined)));
+        }
+        state.thread_mut(unknown);
+        let now = BTreeMap::from([
+            (same, Position::new(1)),
+            (again, Position::new(5)),
+            (unknown, Position::new(6)),
+        ]);
+        let mut stale = state.stale_threads(&now);
+        stale.sort();
+        let mut expected =
+            vec![(again, Some(Position::new(5))), (gone, None), (unknown, Some(Position::new(6)))];
+        expected.sort();
+        assert_eq!(stale, expected, "all but the part of the same membership");
+    }
+
     /// The turn under way in the thread the tests run in, `ThreadId::default()`, to change it.
     fn turn_slot(state: &mut AgentChannelState) -> &mut Option<TurnState> {
         &mut state.thread_mut(ThreadId::default()).turn
@@ -992,7 +1042,7 @@ mod tests {
     /// A state whose part of `thread` holds `turn`, standing at `step`.
     fn in_thread(thread: ThreadId, step: ActorState, turn: Option<TurnState>) -> AgentChannelState {
         let turn = turn.map(|turn| TurnState { step, ..turn });
-        let part = AgentThreadState { turn, used: None };
+        let part = AgentThreadState { turn, ..Default::default() };
         AgentChannelState {
             threads: BTreeMap::from([(thread, part)]),
             ..AgentChannelState::default()
@@ -1007,7 +1057,7 @@ mod tests {
         let mut state = AgentChannelState::default();
         let heard = Message { content: Some("heard".to_string()), ..make_message(id(1)) };
         state.perceive(line, vec![heard.clone()]);
-        state.join_thread(there, None);
+        state.join_thread(there, None, None);
         state.perceive(there, vec![heard]);
         let call = ToolCallState::approved(make_tool_call("write_note"));
         let step = ActorState::WaitingForUser;
@@ -1028,7 +1078,7 @@ mod tests {
             let call = ToolCallState::approved(make_tool_call("write_note"));
             let step = ActorState::ExecutingTools;
             let turn = TurnState { step, tool_calls: vec![call], ..TurnState::default() };
-            AgentThreadState { turn: Some(turn), used: None }
+            AgentThreadState { turn: Some(turn), ..Default::default() }
         };
         let mut state = AgentChannelState::default();
         let (one, other) = (ThreadId::default(), ThreadId::new());
@@ -1055,8 +1105,8 @@ mod tests {
         state.transcript.push(line, make_message(id(1)));
         state.transcript.push(left, make_message(id(2)));
         let at_the_line = Some(ThreadOrigin { thread: line, message: id(1) });
-        state.join_thread(side, at_the_line);
-        state.join_thread(fresh, None);
+        state.join_thread(side, at_the_line, None);
+        state.join_thread(fresh, None, None);
         assert_eq!(state.transcript.digest(side), state.transcript.digest(line), "forked");
         assert_eq!(state.transcript.digest(fresh), None, "begun empty");
         state.leave_thread(left);
@@ -1066,7 +1116,7 @@ mod tests {
 
         state.transcript.push(side, make_message(id(3)));
         let before = state.transcript.digest(side);
-        state.join_thread(side, at_the_line);
+        state.join_thread(side, at_the_line, None);
         assert_eq!(state.transcript.digest(side), before, "a thread it holds is not forked again");
     }
 
@@ -1079,7 +1129,7 @@ mod tests {
             ThreadId::new(),
             AgentThreadState {
                 turn: Some(TurnState { step: ActorState::Planning, ..TurnState::default() }),
-                used: None,
+                ..Default::default()
             },
         );
         assert!(state.has_work_under_way(), "a turn in another thread goes on");

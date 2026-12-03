@@ -1,7 +1,9 @@
 //! What an agent keeps of one thread of its channel (`AgentThreadState`, issue 602): its turn
-//! there, at the step it stands at, and what its model calls there used.
+//! there, at the step it stands at, what its model calls there used, and the membership it belongs
+//! to (issue 659).
 
 use crate::actor::ActorState;
+use crate::chain::Position;
 use crate::message::TokenUsage;
 use crate::tool::{ToolCallResult, ToolCallStatus, ToolResultStatus};
 use crate::turn::TurnState;
@@ -9,7 +11,8 @@ use serde::{Deserialize, Serialize};
 use tracing::warn;
 
 /// What an agent keeps of one thread of its channel (issue 602): its turn there, at the step it
-/// stands at, and what its model calls there used. Its branch of the conversation is the head of
+/// stands at, what its model calls there used, and the membership of its participant it belongs to
+/// (issue 659). Its branch of the conversation is the head of
 /// the thread in its transcript, which holds every thread's (`AgentChannelState::transcript`).
 /// Where the agent stands outside a turn is its own as a whole (`AgentChannelState::asleep`).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -28,6 +31,12 @@ pub struct AgentThreadState {
     /// then (`AgentChannelState::compact`, issue 390): never read anew, however often it is asked
     /// for.
     pub used: Option<TokenUsage>,
+    /// The membership of its participant in the thread that this part belongs to (issue 659): the
+    /// position of the `ParticipantJoined` that began it, as the agent took that join in. `None`
+    /// for a part begun before it took a join of the thread in, or stored before this was kept: it
+    /// belongs to no membership the agent knows, and what is under way there is given up as it
+    /// starts (`AgentChannelState::stale_threads`).
+    pub membership: Option<Position>,
 }
 
 impl AgentThreadState {
@@ -121,7 +130,7 @@ mod tests {
                 tool_calls: vec![ready.clone(), done.clone(), waiting.clone()],
                 ..Default::default()
             }),
-            used: None,
+            ..Default::default()
         };
         let calls = |state: &AgentThreadState| {
             state.turn.as_ref().map(|t| t.tool_calls.clone()).unwrap_or_default()
@@ -160,7 +169,7 @@ mod tests {
                 command: Some(a_command()),
                 ..Default::default()
             }),
-            used: None,
+            ..Default::default()
         };
         command.prepare_resume(|_| "not executed".to_string());
         assert!(command.turn.is_none());
@@ -170,7 +179,7 @@ mod tests {
     fn work_under_way_is_what_goes_on_by_itself_when_the_channel_runs_again() {
         let in_turn = |step: ActorState| AgentThreadState {
             turn: Some(TurnState { step, ..TurnState::default() }),
-            used: None,
+            ..Default::default()
         };
         for going_on in [
             ActorState::Planning,
@@ -189,7 +198,7 @@ mod tests {
                 command: Some(a_command()),
                 ..Default::default()
             }),
-            used: None,
+            ..Default::default()
         };
         assert!(!command.has_work_under_way(), "a command turn is dropped");
     }

@@ -1519,10 +1519,10 @@ async fn an_external_agent_stopped_while_it_answers_says_the_answer_when_its_cha
 }
 
 /// Issue 659: an external agent let go from its channel and taken in again while its session did
-/// not run was away since its task began: as it starts again it gives the task up as it leaves,
+/// not run takes part in a new membership: as it starts again it gives the task up as it leaves,
 /// the remote agent asked to cancel it and the turn given up, rather than follow it again.
 #[tokio::test]
-async fn an_external_agent_away_since_its_task_began_gives_it_up_as_it_starts_again() {
+async fn an_external_agent_taken_in_again_while_stopped_gives_its_task_up_as_it_starts() {
     use crate::external::ExternalEvent;
 
     let remote = Arc::new(ScriptedExternalAgent::answering(vec![vec![

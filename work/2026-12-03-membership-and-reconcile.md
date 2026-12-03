@@ -147,16 +147,24 @@ supervisor of T6 step 2 and is not 659's (D6).
 One function on the agent side, replacing `was_away` and `leave_threads_let_go`:
 
 - it reads the memberships its participant has now (`ActorRuntime::memberships`); if they cannot
-  be read, it changes nothing and logs it;
+  be read, or are none, it changes nothing and logs it;
 - for each part of a thread its state holds:
   - **same membership** - it resumes as today;
   - **no membership now** - it was let go from that thread: its turn there is given up
-    (`GivenUpReason::Left`), and the part goes as taking its leave in makes it go (602), but for
-    the line, whose part a channel's leave keeps (D5);
-  - **another membership** - it was let go and taken in again: its turn there is given up; the
-    part goes and begins again as taking the new join in begins it, the line kept as above;
-- the threads it follows are those it has a membership in;
-- an external agent gives up the open tasks of a thread whose membership ended or changed.
+    (`GivenUpReason::Left`), and the part goes as taking its leave in makes it go (602) - the line
+    too, as a live leave of the line alone makes its part go;
+  - **another membership, or none it knows** - it was let go and taken in again, or the part was
+    stored before memberships were kept (D3): its turn there is given up, and the part keeps its
+    branch and belongs to the new membership;
+- the threads it follows are those its runtime names;
+- an external agent, which keeps to one thread, gives up its open tasks if a membership ended or
+  changed.
+
+As implemented in step 8b (`AgentActor::reconcile`, `AgentBody::stale_threads`,
+`AgentBody::renew`). The line is not kept apart where its membership ended: an agent let go from
+the channel is not started, and one taken in again has a new membership, which keeps the part. A
+part of another membership keeps its branch rather than beginning again, which D3 needs for the
+states stored before and which keeps what an agent knew of a thread.
 
 Its inbox opens as today; what was delivered of an ended membership and not yet taken in is
 dropped as of a thread it does not follow, or, in the line, taken in as a live rejoin takes it in.
@@ -168,7 +176,7 @@ dropped as of a thread it does not follow, or, in the line, taken in as a live r
 /// Where `participant` takes part now: each thread with the identity of its open membership,
 /// the position of the `ParticipantJoined` that began it.
 pub fn memberships(&self, participant: ActorId) -> BTreeMap<ThreadId, Position>;
-// `Attended` keeps its range; the open one also the position of its join.
+// Each range is kept with the position of its join; the open ones give the memberships.
 // Gone: `Attendance::left`; a join while a membership is open is not folded (it is no longer
 // recorded).
 
@@ -183,8 +191,12 @@ async fn memberships(&self) -> StoreResult<BTreeMap<ThreadId, Position>>;  // re
 
 // caelumora-domain, agent/channel_state.rs
 pub struct AgentThreadState { /* ... */ pub membership: Option<Position> }
-/// Takes in that it was taken into `thread` in the membership `membership`.
-pub fn join_thread(&mut self, thread: ThreadId, origin: Option<ThreadOrigin>, membership: Position);
+/// Takes in that it was taken into `thread` in the membership `membership`; optional, as the
+/// position of a join it takes in is - every recorded join carries one.
+pub fn join_thread(&mut self, thread: ThreadId, origin: Option<ThreadOrigin>,
+    membership: Option<Position>);
+/// The threads whose part belongs to another membership than `now`, each with the one now.
+pub fn stale_threads(&self, now: &BTreeMap<ThreadId, Position>) -> Vec<(ThreadId, Option<Position>)>;
 
 // caelumora-kernel, channel
 /// Brings what runs in line with what should be as the channel is built (section 6.1).

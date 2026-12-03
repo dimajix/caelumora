@@ -554,28 +554,49 @@ impl AgentActor {
             .await;
     }
 
-    /// Gives up every turn as it starts, if it was away since they began (issue 659): let go from
-    /// its channel while it did not run (`AgentBody::was_away`). Asleep it stays so: being away
-    /// wakes nobody.
-    async fn give_up_if_away(&self, state: &mut AgentChannelState, output: &dyn EventSender) {
-        if state.turns().next().is_none() || !self.body.was_away(state).await {
+    /// Brings its stored state in line, as it starts, with where its participant takes part now
+    /// (issue 659): in each thread whose membership ended or changed since what it stored there
+    /// began (`AgentBody::stale_threads`), its turn - running or set aside - is given up as one it
+    /// left (`give_up_left`), and its part renewed (`AgentBody::renew`): gone where its membership
+    /// ended, kept for the new one where it changed. A turn that ran there leaves it idle; one
+    /// asleep resumed no turn, and stays asleep.
+    async fn reconcile(&self, state: &mut AgentChannelState, output: &dyn EventSender) {
+        let stale = self.body.stale_threads(state).await;
+        if stale.is_empty() {
             return;
         }
-        info!("AgentActor {} was away since its turns began: it gives them up", self.id());
-        let settled = if state.asleep { ActorState::Sleeping } else { ActorState::Idle };
-        self.give_up_every_turn(state, output).await;
-        self.settle(state, settled).await;
+        let ran = self.body.control.thread();
+        for (thread, _) in stale.iter().copied() {
+            self.give_up_left(state, thread, output).await;
+        }
+        self.body.renew(state, &stale);
+        match ran.filter(|ran| stale.iter().any(|(thread, _)| thread == ran)) {
+            Some(_) => self.settle(state, ActorState::Idle).await,
+            None => self.body.store(state).await,
+        }
     }
 
     /// Gives up the turn under way and every turn set aside (issue 602), as it leaves the channel
-    /// (`GivenUpReason::Left`): told to leave, or as it starts again, away since they began (issue
-    /// 659). Where it settles then is its caller's.
+    /// (`give_up_left`). Where it settles then is its caller's.
     async fn give_up_every_turn(&self, state: &mut AgentChannelState, output: &dyn EventSender) {
-        self.give_up(state, GivenUpReason::Left, output).await;
-        for thread in self.body.control.waiting_threads() {
-            self.body.control.resume(thread, ActorState::WaitingForUser);
-            self.give_up(state, GivenUpReason::Left, output).await;
+        let ran = self.body.control.thread();
+        let threads: Vec<ThreadId> =
+            ran.into_iter().chain(self.body.control.waiting_threads()).collect();
+        for thread in threads {
+            self.give_up_left(state, thread, output).await;
         }
+    }
+
+    /// Gives up the turn of `thread` - the one that runs, or one set aside there -, as one it
+    /// left (`GivenUpReason::Left`), and has it no longer run or wait (`RunControl::let_go_of`).
+    async fn give_up_left(
+        &self,
+        state: &mut AgentChannelState,
+        thread: ThreadId,
+        output: &dyn EventSender,
+    ) {
+        self.give_up_in(state, thread, GivenUpReason::Left, output).await;
+        self.body.control.let_go_of(thread);
     }
 
     /// Gives the turn under way in `state` up for `reason` (issue 145) -
@@ -595,9 +616,20 @@ impl AgentActor {
         reason: GivenUpReason,
         output: &dyn EventSender,
     ) {
-        let Some(under_way) = self.body.under_way(state) else {
-            return;
-        };
+        let Some(thread) = self.body.control.thread() else { return };
+        self.give_up_in(state, thread, reason, output).await;
+    }
+
+    /// Gives up the turn of `thread`, as `give_up` gives up the one that runs, for `reason`;
+    /// nothing if no turn is there.
+    async fn give_up_in(
+        &self,
+        state: &mut AgentChannelState,
+        thread: ThreadId,
+        reason: GivenUpReason,
+        output: &dyn EventSender,
+    ) {
+        let Some(under_way) = state.turn(thread) else { return };
         // A turn that no longer flows into its channel is recorded as
         // lowered, whatever ended it: its model is then given only which
         // tools it called (issue 258). What its users are told follows from
@@ -608,7 +640,7 @@ impl AgentActor {
         };
         let turn_id = under_way.work.turn_id;
         let agent_name = self.body.scoped_name();
-        let Some(turn) = self.turn(state) else { return };
+        let Some(turn) = self.body.turn(state, thread) else { return };
         let (answering, abandoned_calls) = turn.give_up(recorded.clone(), output).await;
         if let Err(e) = withdraw_requests(&answering, &abandoned_calls, output).await {
             warn!(
@@ -1096,7 +1128,7 @@ impl Actor for AgentActor {
         info!("AgentActor {} is starting", self.id());
         // Whoever watches already learns where it starts, as a whole (issue 602).
         self.body.announce(self.body.control.standing(), &*output).await;
-        self.give_up_if_away(&mut state, &*output).await;
+        self.reconcile(&mut state, &*output).await;
         if self.body.control.state().in_turn() {
             info!(
                 "AgentActor {} resumes a turn in state {:?}",

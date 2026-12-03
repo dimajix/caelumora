@@ -639,11 +639,11 @@ participant (issue 417), and is kept apart from the channel state's document (is
     `ParticipantLeft` in that thread - where the channel stopped delivering to it -, each in the
     thread the context of its join names (`Attended`, issue 557); each range a membership, so that
     at most one is open in a thread, and several in several threads (issue 602), and a join
-    recorded where one is open begins none (issue 659); beside them, where each participant last
-    left the channel (`HistoryStore::left`). Both are folded entry by entry as the chain is
-    written, as the history declares (`HistoryFold`, in the domain beside them), and folded anew
-    from it at any time (`HistoryStore::rebuild`); the store suite checks that the items equal the
-    chain folded, and what each reader is given.
+    recorded where one is open begins none (issue 659); beside them, each open membership with the
+    position of the join that began it, its identity (`HistoryStore::memberships`). Both are
+    folded entry by entry as the chain is written, as the history declares (`HistoryFold`, in the
+    domain beside them), and folded anew from it at any time (`HistoryStore::rebuild`); the store
+    suite checks that the items equal the chain folded, and what each reader is given.
 *   **The read side is the `HistoryStore`**, handed out by the `Persistence` beside the
     `StateStore` - over the core, `Histories` -: a page of items before a position, of those that
     meet a filter, with the digest it was read from; the item that said a message, with what it was

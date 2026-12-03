@@ -965,7 +965,8 @@ session, so they go out of every channel of it as well:
     be stored then, though its document was: asking again finds them gone from the document.
     Taking them in again before the channel is built records that leave first (issue 659).
     What an agent let go so had under way stays in its state, nothing being told then; taken in
-    again, it gives it up as it starts, away since it began (see
+    again, it gives it up as it starts, its membership since changed - and let go from a thread
+    alone, it leaves that thread as it starts, its membership there ended (see
     [AGENT-TURN.md](AGENT-TURN.md#storing-and-resuming)).
 *   **Not rolled back.** Taking them out of a channel ended their turn, or recorded their leave
     where it does not run, so a channel that fails leaves its error to the caller, and asking
@@ -1002,11 +1003,11 @@ channel's document (issues 379, 417): what went to every participant is given to
 then - from the position shared with them, or else from their join, up to where delivery stopped
 (see [STORAGE.md](STORAGE.md#histories)) - over REST, in the snapshot, for `read_history` (see
 [MEMORY.md](MEMORY.md)) and for what a joining actor is given. A former participant reads what went
-to it while it took part, and nothing after. Each range is a membership (issue 659): a join begins
-it, a leave ends it, and neither is recorded otherwise - an agent left out as its channel started,
-without a leave, whose actor starts again as it is added, followed or restored, joins nothing, and
-its range goes on until its next leave. In several threads a participant has a range in each
-(issue 602).
+to it while it took part, and nothing after. Each range is a membership (issue 659), identified by
+the position of the join that began it: a join begins it, a leave ends it, and neither is recorded
+otherwise - an agent left out as its channel started, without a leave, whose actor starts again as
+it is added, followed or restored, joins nothing, and its range goes on until its next leave. In
+several threads a participant has a range in each (issue 602).
 
 *   A **joining actor** reads what it was given through its inbox (issue 223, see
     [Actors and envelopes](#actors-and-envelopes)): the inbox opens behind, at where its view
@@ -1444,7 +1445,8 @@ task left working beside the channel's events. An open task is the external agen
 turn: it keeps the work of the request that began it, and is followed, cancelled and told of in it -
 as asked by whoever asked, with its owner's rights, and in the context of the answer to that
 request. One whose channel was lowered since it began is given up, and every one as the agent starts
-again away since they began - let go and taken in again while it did not run (issue 659). A cancel
+again in another membership than they began in - let go and taken in again while it did not run
+(issue 659). A cancel
 reaches it between requests too, as it reaches a request under way (issue 591): the remote task is
 cancelled, and what came of it so far is said as the end of the request's turn - or, from lowering
 the channel, given up. What a task says wakes nobody and does not end a thread's being quiet; only

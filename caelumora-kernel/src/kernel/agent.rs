@@ -35,7 +35,7 @@ use caelumora_domain::type_map::{ErasedArc, TypeKey};
 use caelumora_domain::value::time_zone::TimeZone;
 use caelumora_security::{ActionType, Enforcement, SecurityContext};
 use chrono::Utc;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Debug;
 use std::sync::Arc;
 use tracing::warn;
@@ -242,9 +242,9 @@ impl ActorRuntime for AgentRuntime {
         Ok(())
     }
 
-    async fn left(&self) -> StoreResult<Option<Position>> {
+    async fn memberships(&self) -> StoreResult<BTreeMap<ThreadId, Position>> {
         let (channel, actor) = (self.participant.channel_id, self.participant.actor);
-        self.kernel.history_store().left(channel, actor).await
+        self.kernel.history_store().memberships(channel, actor).await
     }
 
     async fn transcript_message(&self, id: MessageId) -> StoreResult<Option<Message>> {

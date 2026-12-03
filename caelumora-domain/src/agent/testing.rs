@@ -61,7 +61,7 @@ pub fn waiting_for_approval(
         })
         .collect();
     turn.step = ActorState::WaitingForUser;
-    let waiting = AgentThreadState { turn: Some(turn), used: None };
+    let waiting = AgentThreadState { turn: Some(turn), ..Default::default() };
     AgentChannelState {
         threads: BTreeMap::from([(ThreadId::line(channel_id), waiting)]),
         ..AgentChannelState::default()

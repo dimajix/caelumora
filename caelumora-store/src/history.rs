@@ -26,7 +26,7 @@ use caelumora_domain::store::state::{ChainReader, PartKey, State};
 use caelumora_domain::store::{StoreError, StoreResult};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Debug;
 use std::ops::Range;
 use std::sync::Arc;
@@ -99,9 +99,13 @@ pub trait HistoryStore: Debug + Send + Sync {
     /// none if it never was one, the last open - to `Position::MAX` - while it is.
     async fn attendance(&self, channel: ChannelId, actor: ActorId) -> StoreResult<Vec<Attended>>;
 
-    /// Where `actor` last left the channel, as its attendance records it (`Attendance::left`,
-    /// issue 659).
-    async fn left(&self, channel: ChannelId, actor: ActorId) -> StoreResult<Option<Position>>;
+    /// Where `actor` takes part in the channel now, each thread with the identity of its
+    /// membership there, as its attendance records it (`Attendance::memberships`, issue 659).
+    async fn memberships(
+        &self,
+        channel: ChannelId,
+        actor: ActorId,
+    ) -> StoreResult<BTreeMap<ThreadId, Position>>;
 
     /// Who takes part in the channel's history now, and where: each actor with a range of
     /// attendance still open, with the threads of those ranges (issues 590, 602).
@@ -378,8 +382,12 @@ impl HistoryStore for Histories {
         Ok(self.attendance_of(channel).await?.of_participant(actor))
     }
 
-    async fn left(&self, channel: ChannelId, actor: ActorId) -> StoreResult<Option<Position>> {
-        Ok(self.attendance_of(channel).await?.left(actor))
+    async fn memberships(
+        &self,
+        channel: ChannelId,
+        actor: ActorId,
+    ) -> StoreResult<BTreeMap<ThreadId, Position>> {
+        Ok(self.attendance_of(channel).await?.memberships(actor))
     }
 
     async fn attending(

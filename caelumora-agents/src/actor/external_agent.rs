@@ -660,10 +660,11 @@ impl ExternalAgentActor {
         true
     }
 
-    /// Gives up every open task as it leaves its channel, or as it starts again away since they
-    /// began (issue 659): nobody waits for them any more. A working one as `give_up_task` gives it
-    /// up (`GivenUpReason::Left`); one that asked back is cancelled alone, as its turn ended with
-    /// the question, which was its answer. Stored once all are.
+    /// Gives up every open task as it leaves its channel, or as it starts again where its
+    /// membership changed or ended since they began (issue 659): nobody waits for them any more. A
+    /// working one as `give_up_task` gives it up (`GivenUpReason::Left`); one that asked back is
+    /// cancelled alone, as its turn ended with the question, which was its answer. Stored once all
+    /// are.
     async fn give_up_open_tasks(&self, state: &mut AgentChannelState, output: &dyn EventSender) {
         let working: Vec<TaskId> = state.remote.working().cloned().collect();
         let open: Vec<TaskId> = state.remote.open_tasks.iter().map(|t| t.task.clone()).collect();
@@ -681,14 +682,20 @@ impl ExternalAgentActor {
         self.body.store(state).await;
     }
 
-    /// Gives up every open task as it starts, if it was away since they began (issue 659): let go
-    /// from its channel while it did not run (`AgentBody::was_away`).
-    async fn give_up_if_away(&self, state: &mut AgentChannelState, output: &dyn EventSender) {
-        if state.remote.open_tasks.is_empty() || !self.body.was_away(state).await {
+    /// Brings its stored state in line, as it starts, with where its participant takes part now
+    /// (issue 659), as an agent run here does (`AgentActor::reconcile`): where its membership ended
+    /// or changed since what it stored began (`AgentBody::stale_threads`) - in the one thread it
+    /// keeps to -, its parts are renewed (`AgentBody::renew`) and it gives up every open task.
+    async fn reconcile(&self, state: &mut AgentChannelState, output: &dyn EventSender) {
+        let stale = self.body.stale_threads(state).await;
+        if stale.is_empty() {
             return;
         }
-        info!("ExternalAgentActor {} was away since its tasks began: it gives them up", self.id());
-        self.give_up_open_tasks(state, output).await;
+        self.body.renew(state, &stale);
+        match state.remote.open_tasks.is_empty() {
+            true => self.body.store(state).await,
+            false => self.give_up_open_tasks(state, output).await,
+        }
     }
 
     /// Gives up the open `task`, which its remote agent does not know (issue 591): followed no
@@ -1348,7 +1355,7 @@ impl Actor for ExternalAgentActor {
         // The open tasks it follows between requests, and what came of them
         // so far. While it answers a request, what they send waits.
         let mut followed = FollowedTasks::default();
-        self.give_up_if_away(&mut state, &*output).await;
+        self.reconcile(&mut state, &*output).await;
         self.follow_open_tasks(&mut state, &mut followed, &*output).await;
         loop {
             self.keep_tasks_in_step(&state);

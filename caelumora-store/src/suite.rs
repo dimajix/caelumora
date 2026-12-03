@@ -2021,20 +2021,19 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
     let paged: Vec<_> = page.items.iter().map(|item| item.thread).collect();
     assert_eq!(paged, [Some(its), Some(its), Some(another), None], "each item's thread");
 
-    // Issue 659: where a participant last left the channel - out of it, not out of a thread alone.
-    assert_eq!(histories.left(key, listener).await.unwrap(), None, "never left");
-    let let_go_at = threads.history.end();
-    let left = |out_of_channel| ActorEvent::ParticipantLeft {
+    // Issue 659: a participant's membership, identified by the join that began it, until it leaves.
+    let memberships = histories.memberships(key, listener).await.unwrap();
+    assert_eq!(memberships, BTreeMap::from([(its, from)]), "begun by its join there");
+    let left = ActorEvent::ParticipantLeft {
         participant: listener,
         name: String::new(),
-        until: let_go_at,
-        out_of_channel,
+        until: threads.history.end(),
+        out_of_channel: true,
     };
-    threads.history.enter(in_thread(its, speaker, left(true)));
-    threads.history.enter(in_thread(its, speaker, left(false)));
+    threads.history.enter(in_thread(its, speaker, left));
     states.put(channel, &mut threads).await.expect("put");
-    let last_left = histories.left(key, listener).await.unwrap();
-    assert_eq!(last_left, Some(let_go_at), "where it was let go from the channel");
+    let memberships = histories.memberships(key, listener).await.unwrap();
+    assert!(memberships.is_empty(), "ended by its leave");
 
     states.delete_channel(channel).await.expect("delete");
     assert!(
