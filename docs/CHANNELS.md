@@ -274,6 +274,17 @@ thread only once whoever left it has left: what they still sent until their task
 thread, and their leave is recorded there; from then on what is sent into it is not let in. The line
 is never closed.
 
+A thread is opened and closed in a session that does not run as well, without starting it (issue
+659): the channel's state records its opening, its founders' joins and its closing at once, in the
+name of whoever opened or closed it (`ChannelStateController::open`, `close`); the author of the
+message it hangs at is drawn in by the same rule as in a running channel (`channel::draws_in`), and
+whether it may be closed is asked of the channel's state and attendance (`channel::require_closing`)
+as a running channel asks it, which in addition counts its running actors; one the channel let go
+of with a range still open there, whose leave its history recorded nowhere, leaves first, in the
+kernel's name, as a running channel has them leave as it is built. A founder that cannot be taken
+into the thread there - one that takes part in one thread alone - rolls the opening back as in a
+running channel, its closing recorded at once.
+
 A thread may **own the agents it is founded with**, made for it alone, as its `ThreadSpec` asks
 (`owns_founders`, issue 598; a sub-agent's thread) - what its opener promises; the kernel refuses an
 agent that takes part in the session already (`AlreadyParticipant`): the opening keeps them

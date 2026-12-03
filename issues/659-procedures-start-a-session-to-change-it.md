@@ -445,3 +445,15 @@ With the maintainer on 2026-11-30, as issue
   and the findings left open - a join recorded only where a membership begins, checked in
   `ChannelStateController::join`; `ChannelLoop::moderator` holding a guard across an await; the
   copies of `at_the_line` in the security suite.
+- **2026-12-03** — Step 5b committed. Step 5c: threads are opened and closed in a session that
+  does not run, without starting it. `thread::open` takes the session running or not
+  (`SessionAt`); in a channel that does not run, the opening is recorded at once in the name of
+  whoever opens it, the founders taken in by the stopped paths of 4d, the author of the message it
+  hangs at drawn in by the same rule (`channel::draws_in`) - what cannot be read or stored logged,
+  as a running channel logs it -; the compensation records the closing. `thread::Close` closes a
+  thread of a channel that does not run as its state and attendance allow
+  (`channel::require_closing`), its owned agents let go (4c) and deleted, a former participant
+  whose leave was missed there leaving first, in the kernel's name, its closing recorded at once.
+  The sub-agents, which start in a running channel, hand theirs (`SessionAt::Running`). The REST
+  server answers an opening in a session that does not run with `201`, as the view lists the
+  thread since 5b.

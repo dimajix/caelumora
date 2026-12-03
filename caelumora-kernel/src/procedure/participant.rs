@@ -1057,7 +1057,7 @@ async fn let_go_out_of(
 ///
 /// # Errors
 /// What reading or storing its state reports.
-async fn record_leave(
+pub(super) async fn record_leave(
     kernel: &Kernel,
     controller: &Arc<ChannelController>,
     context: &SecurityContext,
@@ -1078,7 +1078,7 @@ async fn record_leave(
 ///
 /// # Errors
 /// What reading its state reports.
-async fn stopped_state(
+pub(super) async fn stopped_state(
     kernel: &Kernel,
     controller: &Arc<ChannelController>,
 ) -> Result<Arc<ChannelStateController>, SessionError> {
@@ -1088,7 +1088,11 @@ async fn stopped_state(
 }
 
 /// How the channel `channel` speaks in the name of `context`'s caller, in its line.
-async fn announcing_in(kernel: &Kernel, channel: &Channel, context: &SecurityContext) -> Answering {
+pub(super) async fn announcing_in(
+    kernel: &Kernel,
+    channel: &Channel,
+    context: &SecurityContext,
+) -> Answering {
     let name = kernel.controller_manager().named(context.caller_id).await;
     Answering::in_channel(channel.session_id, channel.id, name, context)
         .in_thread(ThreadId::line(channel.id))
@@ -1172,7 +1176,7 @@ pub(crate) async fn take_into_thread(
 /// # Errors
 /// `ChannelError::NotAParticipant` for one who attends nowhere; as `require_entering`; what reading
 /// or storing its state reports.
-async fn record_thread_join(
+pub(super) async fn record_thread_join(
     kernel: &Kernel,
     controller: &Arc<ChannelController>,
     context: &SecurityContext,

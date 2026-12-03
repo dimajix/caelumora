@@ -1621,6 +1621,32 @@ mod tests {
         state.kernel.stop_session(&SecurityContext::system(), session_id).await.unwrap();
     }
 
+    /// Issue 659: a thread is opened in a session that does not run without starting it, answered
+    /// with the thread as the channel lists it, which it does stopped as well.
+    #[tokio::test]
+    async fn a_thread_is_opened_in_a_session_that_does_not_run() {
+        let state = state();
+        let api = api(Arc::clone(&state), &[]);
+        let cookie = login(&api, "alice").await;
+        let alice = ActorId::User(user_id(&api, &cookie).await);
+        let stores = state.kernel.entity_stores();
+        let helper = stored_agent(stores, "helper", make_personality("plain"), alice).await;
+        let (session_id, channel_id) = session_of(&state, alice.as_user_id().unwrap(), &[]).await;
+        let channel_uri = format!("/sessions/{}/channels/{}", session_id.0, channel_id.0);
+        let message = say(&api, &cookie, session_id, channel_id, "look at this").await;
+        let system = SecurityContext::system();
+        assert!(state.kernel.stop_session(&system, session_id).await.unwrap(), "it ran");
+
+        let threads = format!("{channel_uri}/threads");
+        let opening = Some(json!({ "message": message, "founders": [ActorId::Agent(helper.id)] }));
+        let (status, opened) = send(&api, &cookie, Method::POST, &threads, opening).await;
+        assert_eq!(status, StatusCode::CREATED, "{opened}");
+        let (_, channel) = send(&api, &cookie, Method::GET, &channel_uri, None).await;
+        assert_eq!(channel["threads"][0], opened, "answered as the channel lists it");
+        let stopped = !state.kernel.stop_session(&system, session_id).await.unwrap();
+        assert!(stopped, "not started to open it");
+    }
+
     /// Issue 594: what waits for a user in a channel - here questions put to them - is given where
     /// one is asked for alone and where the channels are listed, also with their session.
     #[tokio::test]

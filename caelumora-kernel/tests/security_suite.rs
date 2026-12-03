@@ -55,7 +55,7 @@ use caelumora_kernel::component::BUNDLE_REF_KIND;
 use caelumora_kernel::event::{EventSubscription, SubscriptionTopic};
 use caelumora_kernel::group::{GroupError, GroupSpec};
 use caelumora_kernel::procedure::participant::{LetGo, TakeIn, TakeIntoThread};
-use caelumora_kernel::procedure::{channel, ProcedureError};
+use caelumora_kernel::procedure::{channel, thread, ProcedureError};
 use caelumora_kernel::project::{ProjectError, ProjectSpec};
 use caelumora_kernel::scoped::ScopeNotEmpty;
 use caelumora_kernel::session::testing::{create, ended};
@@ -1319,6 +1319,55 @@ async fn a_thread_is_opened_by_a_reader_with_their_own_and_closed_by_its_opener_
     );
     assert!(!asked.iter().any(|line| line.contains("OpenThread")), "{asked:?}");
     world.kernel.stop_session(&alice, session.id()).await.unwrap();
+}
+
+/// Issue 659: a thread is opened and closed in a session that does not run under what opening and
+/// closing it ask in one that runs, and the session is not started.
+#[tokio::test]
+async fn a_thread_is_opened_and_closed_in_a_session_that_does_not_run_as_in_one_that_runs() {
+    let answering = ScriptedAgents(Script::Answers("ok".to_string()));
+    let world = World::with(&[], &[&answering], |_| Ok(())).await;
+    let shared = world.personality("shared", Some(world.bob), &[world.alice]).await;
+    let bobs_helper = ActorId::Agent(world.agent("bobs-helper", world.bob, &shared).await);
+    let session = world.shared_session(&[], &[]).await;
+    let main = Arc::clone(&session.channels()[0]);
+    let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
+    let line = ThreadOrigin {
+        thread: ThreadId::line(main.id()),
+        message: main.said_by(world.alice, ThreadId::line(main.id())).await,
+    };
+    let (id, channel) = (session.id(), main.id());
+    drop((session, main));
+    assert!(world.kernel.stop_session(&alice, id).await.unwrap());
+    let procedures = world.kernel.procedures();
+    let founded =
+        ThreadSpec { founders: vec![bobs_helper], circle: Circle::Closed, ..ThreadSpec::new(line) };
+    let opening = thread::Open::new(&bob, id, channel, founded);
+    let (opened, asked) = world.asked(procedures.run(opening)).await;
+    let stopped = opened.expect("his own to found it with, running or not");
+    assert_eq!(
+        asked.permissions(),
+        permissions(&[
+            "bob: OpenThread(alice's) yes",
+            "bob as bobs-helper: GetPersonality(bob's) yes",
+            "bob: Cleared(bobs-helper) yes",
+        ]),
+        "asked the same: {asked:#?}"
+    );
+    let closing = |context: &SecurityContext| thread::Close::new(context, id, channel, stopped);
+    let (closed, asked) = world.asked(procedures.run(closing(&alice))).await;
+    let refused = closed.expect_err("someone takes part in it, running or not").untyped();
+    assert!(
+        matches!(refused.downcast_ref::<ChannelError>(), Some(ChannelError::ThreadNotEmpty { .. })),
+        "{refused}"
+    );
+    assert_eq!(asked.permissions(), permissions(&["alice: UpdateChannel(alice's) yes"]));
+    let leaving = LetGo::leaving(&bob, id, bobs_helper, None);
+    procedures.run(leaving).await.expect("bob takes his agent out");
+    let (closed, asked) = world.asked(procedures.run(closing(&bob))).await;
+    assert!(closed.expect("his to close, running or not"), "closed");
+    assert_eq!(asked.permissions(), permissions(&[]), "asked nothing beyond reaching it");
+    assert!(!world.kernel.stop_session(&alice, id).await.unwrap(), "not started");
 }
 
 /// Issue 557: whoever reads a channel delegates into a thread of it, in their own name - its brief

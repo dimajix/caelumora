@@ -22,6 +22,7 @@ use caelumora_kernel::agent::{AgentError, AgentManager, AgentSpec};
 use caelumora_kernel::channel::{ChannelError, ChannelLoop, ThreadSpec};
 use caelumora_kernel::error::{refusal, user_message};
 use caelumora_kernel::kernel::Kernel;
+use caelumora_kernel::procedure::in_session::SessionAt;
 use caelumora_kernel::procedure::thread;
 use caelumora_kernel::procedure::{
     Compensation, Conflict, Key, Locks, Procedure, ProcedureError, ProcedureExecutor,
@@ -287,6 +288,8 @@ impl Procedure for Starting {
             owns_founders: true,
             ..ThreadSpec::new(origin)
         };
+        // It runs: an agent of it starts the sub-agent.
+        let session = SessionAt::Running(session);
         let opening = thread::open(log, kernel, &session, &context, channel, thread, &spec);
         opening.await.map_err(told)?;
         // Recorded by the channel once `open` returns, which waits for it to draw the author in.
