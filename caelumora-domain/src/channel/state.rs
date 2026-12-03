@@ -2,7 +2,7 @@
 //! took part in it when and where, its threads, and what of it changed since it was stored
 //! (`ChannelStateChange`, issue 193).
 
-use super::{ChannelId, Circle, Delegation, Opening, ThreadId, ThreadState};
+use super::{Channel, ChannelId, Circle, Delegation, Opening, ThreadId, ThreadState};
 use crate::actor::{ActorId, EventContext};
 use crate::chain::{HeldFrom, Position};
 use crate::confidentiality::Classification;
@@ -86,6 +86,14 @@ impl ChannelState {
             self.attendance.take(node);
         }
         entered
+    }
+
+    /// Who `channel`, its document, keeps as a former participant with a membership still open
+    /// here (issue 659): a leave its history missed - of one whose actor was removed and whose task
+    /// had not ended as its session stopped, or one let go while its history could not be stored.
+    pub fn missed_leaves(&self, channel: &Channel) -> Vec<ActorId> {
+        let former = channel.former.iter().map(|former| former.participant.actor_id());
+        former.filter(|actor| !self.attendance.memberships(*actor).is_empty()).collect()
     }
 
     /// Whether the channel holds `thread` open: its line, or a thread opened and not closed.

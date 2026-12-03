@@ -18,17 +18,14 @@
 
 use super::in_session::{ChannelAt, InSession, Reach, Reaching, SessionAt};
 use super::{Compensation, Conflict, Key, Locks, Procedure};
-use crate::actor::ChannelAnswering;
 use crate::channel::{history_start, ChannelError, ChannelLoop, ResolvedParticipant};
-use crate::controller::{ChannelController, ChannelStateController};
+use crate::controller::ChannelController;
 use crate::kernel::Kernel;
 use crate::session::{ChannelRun, SessionError, SessionLoop, Unavailable};
 use anyhow::{Error, Result};
 use async_trait::async_trait;
-use caelumora_api::actor::Answering;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::AgentId;
-use caelumora_domain::chain::Position;
 use caelumora_domain::channel::{Channel, ChannelId, HistoryAccess, Participant, ThreadId};
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::{StoreError, StoreResult, Stored};
@@ -671,7 +668,8 @@ async fn require_entry(
 /// anyone else has their actor started to take part in its thread (`ChannelLoop::add_actor`), and
 /// waited for - a founder's too, so that the channel holds it once taken in, as `run` takes it in
 /// (issue 659). In a channel that does not run, nobody is built: their join is recorded at once in
-/// its history, as `run` records it (`record_join`, issue 659), and their actor starts with the
+/// its history by its state, as `run` records it (`ChannelStateController::join`, issue 659), and
+/// their actor starts with the
 /// channel - left out then if it cannot run. Taken back by `log` if a later step fails: the channel
 /// is again as it was, their invitation given back, and then the actor leaves, waited for, or their
 /// leave is recorded - stored first, as letting someone go stores first (`let_go_out_of`), so that
@@ -680,7 +678,7 @@ async fn require_entry(
 /// the channel back at once.
 ///
 /// # Errors
-/// As `history_start`, `ChannelLoop::add_actor` and `record_join`;
+/// As `history_start`, `ChannelLoop::add_actor` and `ChannelStateController::join`;
 /// `ChannelError::AlreadyParticipant` or `NotInSession`; what storing the channel reports - a
 /// `StoreError` if whoever stores it may not change it; `ChannelError::Stopped` if the channel
 /// stopped before it started the actor.
@@ -700,7 +698,7 @@ pub(crate) async fn take_into_channel(
     let taking_part = match channel {
         ChannelAt::Running(running) => running.runs(participant),
         // Nobody runs in a channel that does not run: one it lists takes part in it.
-        ChannelAt::Stopped(_) => document.lists(participant),
+        ChannelAt::Stopped(..) => document.lists(participant),
     };
     if taking_part {
         return Err(refusal(ChannelError::AlreadyParticipant { participant, channel: id }));
@@ -711,9 +709,10 @@ pub(crate) async fn take_into_channel(
         return Err(refusal(ChannelError::NotInSession { participant, channel: id }));
     };
     if let (ChannelAt::Running(running), true) = (channel, document.lists(participant)) {
-        let attending = kernel.history_store().attending(id).await?;
-        if let Some(threads) = attending.get(&participant) {
-            return start_again(running, resolved, threads).await;
+        let memberships = channel.state().read(|s| s.attendance().memberships(participant)).await;
+        if !memberships.is_empty() {
+            let threads = memberships.into_keys().collect();
+            return start_again(running, resolved, &threads).await;
         }
     }
     let from = match entry.founds() {
@@ -743,13 +742,21 @@ pub(crate) async fn take_into_channel(
                 return Err(refusal(ChannelError::Stopped { participant, channel: id }));
             }
         }
-        ChannelAt::Stopped(_) => {
-            let recorded = record_join(kernel, &controller, context, participant, thread, from);
-            let (state, name) = match recorded.await {
-                Ok(recorded) => recorded,
-                Err(e) => return Err(roll_back_at_once(taken_back, participant, id, e).await),
-            };
-            let system = announcing_in(kernel, &document, &SecurityContext::system()).await;
+        ChannelAt::Stopped(_, state) => {
+            // Recorded at once, as `run` records it as it starts their actor (issue 659); one let
+            // go before whose leave was not recorded has it recorded first
+            // (`ChannelStateController::join`).
+            let controllers = kernel.controller_manager();
+            let name = controllers.named(participant).await;
+            let line = ThreadId::line(id);
+            let announcing = controllers.answering(&document, context, line).await;
+            let threads = BTreeSet::from([thread]);
+            let joined = state.join(participant, name.clone(), &threads, from, &announcing).await;
+            if let Err(e) = joined.stored {
+                return Err(roll_back_at_once(taken_back, participant, id, e).await);
+            }
+            let system = controllers.answering(&document, &SecurityContext::system(), line).await;
+            let state = Arc::clone(state);
             log.record("taking someone into a channel", async move {
                 let undone = taken_back.await;
                 let end = state.read(|state| state.history().end()).await;
@@ -810,32 +817,6 @@ async fn roll_back_at_once(
     error.into()
 }
 
-/// Records in the history of the channel `controller` holds the document of, which does not run,
-/// that `participant` joined it in `thread` on behalf of `context` (issue 659) - given its history
-/// from `from` on (`HistoryShared`) -, as a running channel records it as it starts their actor,
-/// by the channel's state (`ChannelStateController::join`: one let go before whose leave the
-/// history did not record has that leave recorded first). Answers its state, taken over as stored,
-/// and the name `participant` was recorded with.
-///
-/// # Errors
-/// What reading or storing its state reports.
-async fn record_join(
-    kernel: &Kernel,
-    controller: &Arc<ChannelController>,
-    context: &SecurityContext,
-    participant: ActorId,
-    thread: ThreadId,
-    from: Option<Position>,
-) -> Result<(Arc<ChannelStateController>, String), SessionError> {
-    let state = stopped_state(kernel, controller).await?;
-    let channel = controller.load();
-    let name = kernel.controller_manager().named(participant).await;
-    let announcing = announcing_in(kernel, &channel, context).await;
-    let threads = BTreeSet::from([thread]);
-    state.join(participant, name.clone(), &threads, from, &announcing).await.stored?;
-    Ok((state, name))
-}
-
 /// Lets `participant` go from `session` and every channel of it on behalf of `context`, by the way
 /// `exit` says (issue 590), for a procedure that holds what letting them go needs
 /// (`lock_letting_go`) - `LetGo`, or closing a thread with the agents it owns (`thread::Close`,
@@ -888,8 +869,8 @@ pub(crate) async fn let_go_from_session(
                     Some((held, ChannelRun::Unavailable(cause))) if held.lists(participant) => {
                         let held = Channel::clone(&held);
                         let controller = kernel.controller_manager().channel_controller(held).await;
-                        let stopped = ChannelAt::Stopped(Arc::clone(&controller));
-                        let_go_out_of(kernel, &stopped, context, &system, participant).await?;
+                        let_go_out_of_stopped(kernel, &controller, context, &system, participant)
+                            .await?;
                         running.hold_unavailable(Channel::clone(&controller.load()), cause);
                     }
                     Some(_) | None => {}
@@ -897,11 +878,16 @@ pub(crate) async fn let_go_from_session(
             }
         }
         SessionAt::Stopped(_) => {
+            // Each tried, as the channels of a running session are, whatever another answers.
+            let mut stopped = Vec::new();
             for channel in channels.into_iter().filter(|channel| channel.lists(participant)) {
                 let channel = Channel::clone(&channel);
-                let controller = kernel.controller_manager().channel_controller(channel).await;
-                letting_go.push(ChannelAt::Stopped(controller));
+                stopped.push(kernel.controller_manager().channel_controller(channel).await);
             }
+            let letting_go = stopped.iter().map(|controller| {
+                let_go_out_of_stopped(kernel, controller, context, &system, participant)
+            });
+            future::join_all(letting_go).await.into_iter().collect::<Result<Vec<()>, _>>()?;
         }
     }
     let letting_go =
@@ -1015,9 +1001,8 @@ async fn require_exit_from_channel(
 /// as a former participant removed by `context`'s caller - asked as `UpdateChannel` of `storing` -
 /// and announced by the channel's controller on the event bus (issue 73); then, in a channel that
 /// runs, what they take part in of what runs ended, until their actor ended
-/// (`ChannelLoop::remove_actor`), and in one that does not, their leave recorded in its history at
-/// once (`record_leave`, issue 659) - but in one whose history cannot be read, which records it as
-/// it is built again once it can be read (`ChannelLoop::record_missed_leaves`). A participant
+/// (`ChannelLoop::remove_actor`), and in one that does not, taken over, their leave recorded in its
+/// history at once by its state (`ChannelStateController::leave`, issue 659). A participant
 /// without an actor - a deleted agent resting in the channel, one that cannot run - is removed from
 /// the document (issue 314), and restored it does not come back here.
 ///
@@ -1031,86 +1016,73 @@ async fn let_go_out_of(
     storing: &SecurityContext,
     participant: ActorId,
 ) -> Result<(), SessionError> {
-    let controller = channel.controller();
-    if !controller.load().lists(participant) {
+    if !remove_listed(channel.controller(), context, storing, participant).await? {
         return Ok(());
     }
-    controller.remove_participant(storing, participant, context.caller_id).await?;
     match channel {
         ChannelAt::Running(running) => running.remove_actor(participant, context).await,
-        ChannelAt::Stopped(controller) => {
-            match record_leave(kernel, controller, context, participant).await {
-                Err(SessionError::ChannelUnavailable { cause, .. })
-                    if matches!(*cause, Unavailable::History(_)) =>
-                {
-                    warn!(
-                        "The leave of {} from channel {} is recorded once its history can be read",
-                        participant,
-                        controller.id()
-                    );
-                }
-                recorded => recorded?,
-            }
+        ChannelAt::Stopped(controller, state) => {
+            let channel = controller.load();
+            let controllers = kernel.controller_manager();
+            let name = controllers.named(participant).await;
+            let line = ThreadId::line(channel.id);
+            let announcing = controllers.answering(&channel, context, line).await;
+            let end = state.read(|state| state.history().end()).await;
+            state.leave(participant, name, end, &announcing).await.stored?;
         }
     }
     Ok(())
 }
 
-/// Records in the history of the channel `controller` holds the document of, which does not run,
-/// that `participant` left on behalf of `context` (issue 659), in every thread they have a
-/// membership in, where nothing more is delivered to them from its end on - as a running channel
-/// records it once their actor ended, by the channel's state (`ChannelStateController::leave`);
-/// nothing for one without a membership.
+/// Takes `participant` out of the channel `controller` holds the document of, which does not run,
+/// as `let_go_out_of` does, the channel taken over (`ChannelAt::stopped`) - but one whose history
+/// cannot be read, out of whose document alone they are taken: its leave is recorded as it is
+/// built again once it can be read (`ChannelLoop::record_missed_leaves`, issue 659).
 ///
 /// # Errors
-/// What reading or storing its state reports.
-pub(super) async fn record_leave(
+/// As `let_go_out_of`; what else taking the channel over reports.
+async fn let_go_out_of_stopped(
     kernel: &Kernel,
     controller: &Arc<ChannelController>,
     context: &SecurityContext,
+    storing: &SecurityContext,
     participant: ActorId,
 ) -> Result<(), SessionError> {
-    let state = stopped_state(kernel, controller).await?;
-    let channel = controller.load();
-    let name = kernel.controller_manager().named(participant).await;
-    let announcing = announcing_in(kernel, &channel, context).await;
-    let end = state.read(|state| state.history().end()).await;
-    Ok(state.leave(participant, name, end, &announcing).await.stored?)
+    match ChannelAt::stopped(kernel, Arc::clone(controller)).await {
+        Ok(stopped) => let_go_out_of(kernel, &stopped, context, storing, participant).await,
+        Err(SessionError::ChannelUnavailable { cause, .. })
+            if matches!(*cause, Unavailable::History(_)) =>
+        {
+            if remove_listed(controller, context, storing, participant).await? {
+                warn!(
+                    "The leave of {} from channel {} is recorded once its history can be read",
+                    participant,
+                    controller.id()
+                );
+            }
+            Ok(())
+        }
+        Err(error) => Err(error),
+    }
 }
 
-/// The state of the channel `controller` holds the document of, which does not run, taken over as
-/// stored now (`ChannelStateController::take_stored`): another process may have run it since.
+/// Takes `participant` out of the document `controller` holds, stored in the name of `storing`,
+/// kept as a former participant removed by `context`'s caller (issue 73): what letting them go
+/// stores first. Whether it listed them.
 ///
 /// # Errors
-/// `SessionError::ChannelUnavailable` for one whose state cannot be read (`Unavailable::History`,
-/// issue 659), as a running session answers for it; what else reading its state reports.
-pub(super) async fn stopped_state(
-    kernel: &Kernel,
+/// What storing the document reports - a `StoreError` if `storing` may not change it.
+async fn remove_listed(
     controller: &Arc<ChannelController>,
-) -> Result<Arc<ChannelStateController>, SessionError> {
-    let unavailable = |cause: StoreError| match cause {
-        StoreError::Unreadable { .. } => SessionError::ChannelUnavailable {
-            session: controller.load().session_id,
-            channel: controller.id(),
-            cause: Arc::new(Unavailable::History(cause)),
-        },
-        cause => cause.into(),
-    };
-    let controllers = kernel.controller_manager();
-    let state = controllers.channel_state_controller(controller).await.map_err(unavailable)?;
-    state.take_stored().await.map_err(unavailable)?;
-    Ok(state)
-}
-
-/// How the channel `channel` speaks in the name of `context`'s caller, in its line.
-pub(super) async fn announcing_in(
-    kernel: &Kernel,
-    channel: &Channel,
     context: &SecurityContext,
-) -> Answering {
-    let name = kernel.controller_manager().named(context.caller_id).await;
-    Answering::in_channel(channel.session_id, channel.id, name, context)
-        .in_thread(ThreadId::line(channel.id))
+    storing: &SecurityContext,
+    participant: ActorId,
+) -> Result<bool, SessionError> {
+    if !controller.load().lists(participant) {
+        return Ok(false);
+    }
+    controller.remove_participant(storing, participant, context.caller_id).await?;
+    Ok(true)
 }
 
 /// How a participant of a channel comes into a further thread of it (issue 602): the one way in,
@@ -1151,7 +1123,7 @@ pub(crate) async fn take_into_thread(
     thread: ThreadId,
 ) -> Result<(), SessionError> {
     let participant = resolved.actor_id();
-    let controller = match channel {
+    let (controller, state) = match channel {
         ChannelAt::Running(running) => {
             let joined = running.take_into_thread(&resolved, thread, context).await?;
             {
@@ -1170,43 +1142,23 @@ pub(crate) async fn take_into_thread(
             info!("{} joined thread {} of channel {}", participant, thread, running.id());
             return Ok(());
         }
-        ChannelAt::Stopped(controller) => controller,
+        ChannelAt::Stopped(controller, state) => (controller, Arc::clone(state)),
     };
-    let (state, name) = record_thread_join(kernel, controller, context, &resolved, thread).await?;
     let channel = controller.load();
-    let system = announcing_in(kernel, &channel, &SecurityContext::system()).await;
+    let controllers = kernel.controller_manager();
+    let several = resolved.takes_part_in_several_threads(kernel.agent_kinds());
+    let name = controllers.named(participant).await;
+    let line = ThreadId::line(channel.id);
+    let announcing = controllers.answering(&channel, context, line).await;
+    let joined = state.join_thread(participant, name.clone(), thread, several, &announcing).await;
+    joined.map_err(Error::from)?.stored?;
+    let system = controllers.answering(&channel, &SecurityContext::system(), line).await;
     log.record("taking someone into a thread", async move {
         let left = state.leave_thread(participant, name, thread, &system).await;
         Ok(left.map_err(Error::from)?.stored?)
     });
     info!("{} joined thread {} of channel {}", participant, thread, channel.id);
     Ok(())
-}
-
-/// Records in the history of the channel `controller` holds the document of, which does not run,
-/// that `resolved`, whom it lists, joined its thread `thread` as well on behalf of `context` (issue
-/// 659), as `ChannelLoop::take_into_thread` has a running one record it, by the channel's state,
-/// which refuses them by their memberships (`ChannelStateController::join_thread`). Answers its
-/// state, taken over as stored, and the name the participant was recorded with.
-///
-/// # Errors
-/// As `ChannelStateController::join_thread`; what reading or storing its state reports.
-pub(super) async fn record_thread_join(
-    kernel: &Kernel,
-    controller: &Arc<ChannelController>,
-    context: &SecurityContext,
-    resolved: &ResolvedParticipant,
-    thread: ThreadId,
-) -> Result<(Arc<ChannelStateController>, String), SessionError> {
-    let participant = resolved.actor_id();
-    let state = stopped_state(kernel, controller).await?;
-    let channel = controller.load();
-    let several = resolved.takes_part_in_several_threads(kernel.agent_kinds());
-    let name = kernel.controller_manager().named(participant).await;
-    let announcing = announcing_in(kernel, &channel, context).await;
-    let joined = state.join_thread(participant, name.clone(), thread, several, &announcing).await;
-    joined.map_err(Error::from)?.stored?;
-    Ok((state, name))
 }
 
 /// `participant`, whom `channel` lists, resolved, if they may be taken into a thread of it on
@@ -1281,10 +1233,12 @@ async fn resolve_in(
 /// they may change the channel (`UpdateChannel`) -, then, in a channel that runs, their leave
 /// recorded by `run` and their actor, if one runs, following - its turn there ended
 /// (`ChannelLoop::let_go_from_thread`) -, waited for until the leave is announced; in one that does
-/// not, their leave recorded at once (`record_thread_leave`). Nothing is rolled back.
+/// not, their leave recorded at once by its state (`ChannelStateController::leave_thread`). Nothing
+/// is rolled back.
 ///
 /// # Errors
-/// As `require_exit_from_channel`, `ChannelLoop::let_go_from_thread` and `record_thread_leave`;
+/// As `require_exit_from_channel`, `ChannelLoop::let_go_from_thread` and
+/// `ChannelStateController::leave_thread`;
 /// `StoreError::PermissionDenied` if whoever removes them may not change the channel;
 /// `ChannelError::Stopped` if the channel stopped before it announced the
 /// leave.
@@ -1310,35 +1264,17 @@ pub(crate) async fn let_go_from_thread(
                 return Err(Error::from(stopped).into());
             }
         }
-        ChannelAt::Stopped(controller) => {
-            record_thread_leave(kernel, controller, context, participant, thread).await?;
+        ChannelAt::Stopped(_, state) => {
+            let controllers = kernel.controller_manager();
+            let name = controllers.named(participant).await;
+            let line = ThreadId::line(document.id);
+            let announcing = controllers.answering(&document, context, line).await;
+            let left = state.leave_thread(participant, name, thread, &announcing).await;
+            left.map_err(Error::from)?.stored?;
         }
     }
     info!("{} left thread {} of channel {}", participant, thread, document.id);
     Ok(())
-}
-
-/// Records in the history of the channel `controller` holds the document of, which does not run,
-/// that `participant` left `thread` alone on behalf of `context` (issue 659), as a running channel
-/// records it.
-///
-/// # Errors
-/// `ChannelError::NotInThread` if they do not attend it, `LastThread` if they attend no other -
-/// they leave it by leaving the channel -, as a running channel answers; what reading or storing
-/// its state reports.
-async fn record_thread_leave(
-    kernel: &Kernel,
-    controller: &Arc<ChannelController>,
-    context: &SecurityContext,
-    participant: ActorId,
-    thread: ThreadId,
-) -> Result<(), SessionError> {
-    let state = stopped_state(kernel, controller).await?;
-    let channel = controller.load();
-    let name = kernel.controller_manager().named(participant).await;
-    let announcing = announcing_in(kernel, &channel, context).await;
-    let left = state.leave_thread(participant, name, thread, &announcing).await;
-    Ok(left.map_err(Error::from)?.stored?)
 }
 
 /// `channel`, which does not run, with `participants` let go on behalf of `context` - stored in the
@@ -1347,7 +1283,8 @@ async fn record_thread_leave(
 /// it is built, whose participants left the session meanwhile (`procedure::channel::Restore`).
 ///
 /// # Errors
-/// Whatever storing the channel or its history reports.
+/// As taking the channel over (`ChannelAt::stopped`): `SessionError::ChannelUnavailable` for one
+/// whose history cannot be read; whatever storing the channel or its history reports.
 pub(crate) async fn let_go_where_not_running(
     kernel: &Kernel,
     channel: Channel,
@@ -1355,7 +1292,7 @@ pub(crate) async fn let_go_where_not_running(
     context: &SecurityContext,
 ) -> Result<Channel, SessionError> {
     let controller = kernel.controller_manager().channel_controller(channel).await;
-    let stopped = ChannelAt::Stopped(Arc::clone(&controller));
+    let stopped = ChannelAt::stopped(kernel, Arc::clone(&controller)).await?;
     let system = SecurityContext::system();
     for participant in participants {
         let_go_out_of(kernel, &stopped, context, &system, *participant).await?;
@@ -1496,7 +1433,7 @@ impl Procedure for Follow {
 
 #[cfg(test)]
 mod tests {
-    use super::{announcing_in, Follow, LetGo, LetGoFromThread, TakeIn, TakeIntoThread};
+    use super::{Follow, LetGo, LetGoFromThread, TakeIn, TakeIntoThread};
     use crate::channel::ThreadSpec;
     use crate::channel::{ChannelError, ChannelLoop};
     use crate::component::BUNDLE_REF_KIND;
@@ -2017,6 +1954,46 @@ mod tests {
         assert_eq!(recorded, expected, "his leave recorded before he joins again");
     }
 
+    /// Issue 659: a leave its history missed - one let go from a channel that did not run whose
+    /// leave was not stored - is recorded, in the kernel's name, as soon as any procedure reaches
+    /// the channel while it does not run (`ChannelAt::stopped`), as building it would record it.
+    #[tokio::test]
+    async fn a_leave_the_history_missed_is_recorded_as_a_procedure_reaches_the_channel() {
+        use crate::procedure::thread;
+        use caelumora_domain::channel::ThreadOrigin;
+        use caelumora_domain::message::MessageId;
+        let world = World::new().await;
+        let alice = World::as_user(world.alice);
+        let session = world.session_of(&[world.bob], &[], &[]).await;
+        let (id, channel) = (session.id(), session.channels()[0].id());
+        drop(session);
+        assert!(world.kernel.stop_session(&alice, id).await.unwrap());
+        let bob = ActorId::User(world.bob);
+        // Out of the document alone - its history not stored, as a failed store would leave it.
+        let document = world.kernel.entity_stores().channels.get(&alice, channel).await.unwrap();
+        let controller = world.kernel.controller_manager().channel_controller(document).await;
+        let system = SecurityContext::system();
+        controller.remove_participant(&system, bob, ActorId::User(world.alice)).await.unwrap();
+        let history = world.kernel.history_store();
+        assert!(history.attending(channel).await.unwrap().contains_key(&bob), "still attending");
+
+        let origin = ThreadOrigin { thread: ThreadId::line(channel), message: MessageId::new() };
+        let opening = thread::Open::new(&alice, id, channel, ThreadSpec::new(origin));
+        world.kernel.procedures().run(opening).await.expect_err("at a message never said");
+        assert!(
+            !history.attending(channel).await.unwrap().contains_key(&bob),
+            "his leave recorded"
+        );
+        let page = history.page(channel, &Reader::Channel, Position::START, None, 1000, None);
+        let left = page.await.unwrap().entries().find_map(|entry| match entry {
+            HistoryEntry::ParticipantLeft { participant, by, .. } if *participant == bob => {
+                Some(*by)
+            }
+            _ => None,
+        });
+        assert_eq!(left, Some(ActorId::System), "in the kernel's name");
+    }
+
     /// Issue 659: one the channel lists without a membership - their leave recorded but the
     /// document not changed, a store having failed in between - joins the line as the channel is
     /// built, in the kernel's name, so that whom it lists takes part.
@@ -2036,7 +2013,7 @@ mod tests {
         let state = controllers.channel_state_controller(&controller).await.unwrap();
         state.take_stored().await.unwrap();
         let system = SecurityContext::system();
-        let announcing = announcing_in(&world.kernel, &controller.load(), &system).await;
+        let announcing = controllers.answering(&controller.load(), &system, line).await;
         let end = state.read(|state| state.history().end()).await;
         let threads = BTreeSet::from([line]);
         let left = state.leave(bob, "bob".to_string(), end, &announcing).await;

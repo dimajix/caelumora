@@ -1,6 +1,7 @@
 //! `ControllerManager`: where the kernel gets its controllers, one per document or state in this
-//! instance (issues 121, 406, 467, 658), and what is read past them: whether an agent exists, which
-//! its controller cannot tell, and a channel's state where none is kept.
+//! instance (issues 121, 406, 467, 658), and what is read of them or past them: whether an agent
+//! exists, which its controller cannot tell, a channel's state where none is kept, and what an
+//! actor is called - with it, how a channel speaks in someone's name.
 
 use super::follower::{self, Follows};
 use super::registry::LiveRegistry;
@@ -8,12 +9,14 @@ use super::{
     AgentController, ChannelController, ChannelStateController, LivePersonality, ProjectController,
     SessionController, UserChannelStateController, UserController, WorkspaceController,
 };
+use crate::actor::ChannelAnswering;
 use crate::backend::NamedBackends;
 use crate::event::EventBus;
 use crate::workspace::storage::WorkspaceStorage;
+use caelumora_api::actor::Answering;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{AgentId, PersonalityId};
-use caelumora_domain::channel::{Channel, ChannelId, ChannelState};
+use caelumora_domain::channel::{Channel, ChannelId, ChannelState, ThreadId};
 use caelumora_domain::project::ProjectId;
 use caelumora_domain::security::{Secured, SecurityAttributes};
 use caelumora_domain::session::{Session, SessionId};
@@ -361,6 +364,20 @@ impl ControllerManager {
             ActorId::Agent(id) => Ok(self.agent_controller(id).await?.name()),
             other => Ok(other.fixed_name().unwrap_or_default().to_string()),
         }
+    }
+
+    /// How the channel `channel` speaks in the name of `context`'s caller, in `thread`: its
+    /// announcements' context (`ChannelAnswering::in_channel`), the caller named as `named` names
+    /// them - for its running loop and for a procedure recording in it while it does not run
+    /// alike (issue 659).
+    pub(crate) async fn answering(
+        &self,
+        channel: &Channel,
+        context: &SecurityContext,
+        thread: ThreadId,
+    ) -> Answering {
+        let name = self.named(context.caller_id).await;
+        Answering::in_channel(channel.session_id, channel.id, name, context).in_thread(thread)
     }
 
     /// What `actor` is called, as the kernel names whoever it announces something in the name of

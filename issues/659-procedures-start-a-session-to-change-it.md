@@ -544,3 +544,19 @@ With the maintainer on 2026-12-03, as step 5d was planned:
   channel while its session does not run is answered as a running session answers
   (`stopped_state`: `SessionError::ChannelUnavailable`); whoever leaves the session leaves it in
   its document, the leave recorded once its history can be read (`record_missed_leaves`).
+- **2026-12-03** — Step 5d-2c committed. Step 5d-3 implemented, not committed yet: a channel that
+  does not run is taken over once, as a procedure reaches it (`ChannelAt::stopped`): its state as
+  stored now, and the leaves its history missed (`ChannelState::missed_leaves`, which the running
+  channel's `record_missed_leaves` asks too) recorded at once, in the kernel's name.
+  `ChannelAt::Stopped` carries the state so taken over, and `ChannelAt::state` gives the state of
+  a channel running or not; `stopped_state`, `announcing_in` and the `record_*` functions go, the
+  procedures calling the `ChannelStateController` directly, and they read who takes part of it,
+  no longer of the store. How a channel speaks in someone's name is one function
+  (`ControllerManager::answering`), for its running loop and the procedures alike. Letting
+  someone go from a session takes them out of the document alone of a channel whose history
+  cannot be read, the leave recorded as it is built again (`let_go_out_of_stopped`); letting them
+  go from such a channel alone is refused as a running session refuses it
+  (`ChannelUnavailable`). What reaching a stopped channel records stays recorded whether the
+  procedure goes on or is refused: it reconciles what the document says already. Taking a channel
+  over comes before its document is changed, so that a store that fails then leaves the
+  participant listed until asked again, where it was taken out of the document before.

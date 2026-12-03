@@ -523,7 +523,7 @@ impl ChannelLoop {
         let threads = self.state.read(|state| state.threads.clone()).await;
         let attending = self.attending().await;
         self.build_threads(&threads).await?;
-        self.record_missed_leaves(&attending).await;
+        self.record_missed_leaves().await;
         let line = ThreadId::line(self.id);
         let internal_actors = self.channel().internal_actors.clone();
         for internal in &internal_actors {
@@ -749,6 +749,13 @@ impl ChannelLoop {
     /// Who the channel belongs to and who contributes to it (issue 11).
     pub fn security_attributes(&self) -> SecurityAttributes {
         self.channel.load().security_attributes.clone()
+    }
+
+    /// The channel's state (`ChannelStateController`, issue 658), the one writer of what it
+    /// records, which its loop follows: what a procedure reads of a channel that runs - writing it
+    /// stays `run`'s, as `run` decides when what is recorded is recorded (issue 659).
+    pub(crate) fn state(&self) -> &Arc<ChannelStateController> {
+        &self.state
     }
 
     /// The channel's controller: its document live, through which it is changed and stored - its

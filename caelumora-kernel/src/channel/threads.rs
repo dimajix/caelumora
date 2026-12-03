@@ -7,10 +7,7 @@ use super::thread::Thread;
 use super::{Answer, ChannelError, ChannelLoop, ChannelLoopChange, ThreadSpec};
 use anyhow::Result;
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::agent::AgentId;
-use caelumora_domain::channel::{
-    Channel, ChannelId, ChannelState, Opening, ThreadId, ThreadOrigin, ThreadState,
-};
+use caelumora_domain::channel::{Channel, ChannelId, Opening, ThreadId, ThreadOrigin, ThreadState};
 use caelumora_domain::history::Reader;
 use caelumora_domain::store::Stored;
 use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext};
@@ -42,15 +39,6 @@ impl ChannelLoop {
     /// the line, or a thread the channel does not hold open.
     pub(crate) fn origin_of(&self, thread: ThreadId) -> Option<ThreadOrigin> {
         self.thread(thread)?.opening().map(|opening| opening.origin)
-    }
-
-    /// The agents `thread` owns (issue 598, `Opening::owned`), as the channel's state keeps them;
-    /// none for the line, a thread closed - with them, since the closing deletes them first -, or
-    /// one the channel never opened.
-    pub(crate) async fn owned_by(&self, thread: ThreadId) -> Vec<AgentId> {
-        let owned =
-            |state: &ChannelState| state.opening(thread).map(|opening| opening.owned.clone());
-        self.state.read(owned).await.unwrap_or_default()
     }
 
     /// How many open threads that own an agent lie above `actor` (issue 597,

@@ -280,10 +280,8 @@ name of whoever opened or closed it (`ChannelStateController::open`, `close`); t
 message it hangs at is drawn in by the rule a running channel draws in by
 (`ChannelStateController::draws_in`), and whether it may be closed is asked of the channel's state
 and attendance (`channel::require_closing`) as a running channel asks it, which in addition counts
-its running actors; one the channel let go of with a range still open there, whose leave its history
-recorded nowhere, leaves first, in the kernel's name, as a running channel has them leave as it is
-built. A founder that cannot be taken into the thread there - one that takes part in one thread
-alone - rolls the opening back as in a running channel, its closing recorded at once.
+its running actors. A founder that cannot be taken into the thread there - one that takes part in
+one thread alone - rolls the opening back as in a running channel, its closing recorded at once.
 
 A thread may **own the agents it is founded with**, made for it alone, as its `ThreadSpec` asks
 (`owns_founders`, issue 598; a sub-agent's thread) - what its opener promises; the kernel refuses an
@@ -496,8 +494,8 @@ it.
     participant. Creating or restoring a channel, or a session from a template, is its owner's own
     request, and is refused instead - one whose components cannot be read as invalid
     (`SessionError::InvalidComponents`), one whose history cannot be read as unavailable
-    (`ChannelError::HistoryUnreadable`, `409 channel_unavailable`); a session from a template is
-    rolled back.
+    (`SessionError::ChannelUnavailable` as it is taken over, `ChannelError::HistoryUnreadable` as
+    it is built; `409 channel_unavailable` either way); a session from a template is rolled back.
 
 ### Who may see a channel
 
@@ -989,7 +987,10 @@ session, so they go out of every channel of it as well:
     [ARCHITECTURE.md](ARCHITECTURE.md#principles)): one whose actor had not ended as its session
     stopped, and - rarely - one let go from a channel that does not run whose history could not
     be stored then, though its document was: asking again finds them gone from the document.
-    Taking them in again before the channel is built records that leave first (issue 659). The
+    Where the channel does not run, any procedure that reaches it records such a leave first, in
+    the kernel's name, as it takes the channel's state over (`ChannelAt::stopped`, issue 659),
+    and then works on what it took over; that stays recorded whether the procedure goes on or is
+    refused. The
     other way round, one listed whose join the history did not record - a store having failed in
     between - joins the line as the channel starts its actor, in the kernel's name
     (`ChannelLoop::start_member`). Who takes part is held by the channel's state, loaded with it as

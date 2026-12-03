@@ -332,6 +332,7 @@ mod tests {
     #[tokio::test]
     async fn a_channel_whose_history_cannot_be_read_is_left_out_as_its_session_opens() {
         use crate::channel::ThreadSpec;
+        use crate::procedure::participant::LetGo;
         use crate::procedure::thread;
         use crate::testing::World;
         use caelumora_domain::channel::{ThreadId, ThreadOrigin};
@@ -341,7 +342,7 @@ mod tests {
         use serde_json::Value;
         let world = World::new().await;
         let alice = World::as_user(world.alice);
-        let session = world.session_of(&[world.bob], &[], &[]).await;
+        let session = world.session_of(&[world.bob, world.carol], &[], &[]).await;
         let (id, main) = (session.id(), session.channels()[0].id());
         drop(session);
         assert!(world.kernel.stop_session(&alice, id).await.unwrap());
@@ -383,6 +384,19 @@ mod tests {
             ),
             "answered as a running session answers"
         );
+        let carol = World::as_user(world.carol);
+        let hers = ActorId::User(world.carol);
+        let from_main = LetGo::leaving(&carol, id, hers, Some(main));
+        let refused = world.kernel.procedures().run(from_main).await.expect_err("from it alone");
+        let refused = refused.untyped();
+        let unavailable =
+            matches!(refused.downcast_ref(), Some(SessionError::ChannelUnavailable { .. }));
+        assert!(unavailable, "not let go from it alone: {refused}");
+        let leaving = LetGo::leaving(&carol, id, hers, None);
+        world.kernel.procedures().run(leaving).await.expect("carol leaves the session");
+        let channels = &world.kernel.entity_stores().channels;
+        let stored = channels.get(&SecurityContext::system(), main).await.unwrap();
+        assert!(!stored.lists(hers), "and its channel's document");
     }
 
     #[tokio::test]

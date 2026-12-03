@@ -283,7 +283,10 @@ impl ChannelLoop {
                 let end = self.state.read(|state| state.history().end()).await;
                 if let Some(adder) = &joined {
                     let threads = BTreeSet::clone(&started.threads.load());
-                    let by = self.answering(adder, ThreadId::line(self.id)).await;
+                    let by = self
+                        .controllers
+                        .answering(&self.channel(), adder, ThreadId::line(self.id))
+                        .await;
                     let name = started.actor.name().to_string();
                     let announced = self.state.join(id, name, &threads, from, &by).await;
                     self.deliver_announced(announced, running).await;
@@ -324,7 +327,8 @@ impl ChannelLoop {
             // threads by its state, and announced in its line.
             ChannelLoopChange::Open(thread, opening, opened, by) => {
                 self.take_in_thread(thread, &opened);
-                let announcing = self.answering(&by, ThreadId::line(self.id)).await;
+                let announcing =
+                    self.controllers.answering(&self.channel(), &by, ThreadId::line(self.id)).await;
                 let opened = self.state.open(thread, opening, &announcing).await;
                 self.deliver_announced(opened, running).await;
                 let _ = carried_out.send(());
@@ -396,7 +400,7 @@ impl ChannelLoop {
         by: SecurityContext,
         running: &HashMap<ActorId, RunningActor>,
     ) -> bool {
-        let by = self.answering(&by, thread).await;
+        let by = self.controllers.answering(&self.channel(), &by, thread).await;
         let recorded = match change {
             ThreadChange::Joins { several } => {
                 self.state.join_thread(id, name, thread, several, &by).await
@@ -548,7 +552,8 @@ impl ChannelLoop {
         by: SecurityContext,
         running: &HashMap<ActorId, RunningActor>,
     ) {
-        let announcing = self.answering(&by, ThreadId::line(self.id)).await;
+        let announcing =
+            self.controllers.answering(&self.channel(), &by, ThreadId::line(self.id)).await;
         let closed = self.state.close(thread, &announcing).await;
         self.threads.rcu(|threads| {
             let mut threads = HashMap::clone(threads);
@@ -574,7 +579,8 @@ impl ChannelLoop {
         running: &HashMap<ActorId, RunningActor>,
     ) {
         let Leaving { remover, name, until, carried_out, .. } = leaving;
-        let by = self.answering(&remover, ThreadId::line(self.id)).await;
+        let by =
+            self.controllers.answering(&self.channel(), &remover, ThreadId::line(self.id)).await;
         let announced = self.state.leave(participant, name, until, &by).await;
         self.deliver_announced(announced, running).await;
         for asked in carried_out {
@@ -607,13 +613,6 @@ impl ChannelLoop {
             debug!("Announcing {}", announcement.describe());
             self.deliver_announcement(announcement, running).await;
         }
-    }
-
-    /// How the channel speaks in the name of `by`'s caller, in the thread `thread`: its
-    /// announcements' context (`ChannelAnswering::in_channel`).
-    pub(super) async fn answering(&self, by: &SecurityContext, thread: ThreadId) -> Answering {
-        let name = self.name_of(by.caller_id).await;
-        Answering::in_channel(self.session_id, self.id, name, by).in_thread(thread)
     }
 
     /// Delivers `announcement`, the channel's own word, recorded at the position it carries, to
@@ -1234,7 +1233,7 @@ mod tests {
     use crate::testing::Script;
     use crate::testing::StandIn;
     use anyhow::Result;
-    use caelumora_api::actor::Actor;
+    use caelumora_api::actor::{Actor, Answering};
     use caelumora_api::component::ComponentImpl;
     use caelumora_api::transport::{EventReceiver, EventSender};
     use caelumora_domain::actor::{
@@ -2783,7 +2782,8 @@ mod tests {
         channel.open_thread(&system, thread, &ThreadSpec::new(origin)).await.expect("opened");
         carry_out_requests(&channel, &mut HashMap::new(), &event_tx, &mut join_set).await;
         let gone = ActorId::Agent(AgentId::new());
-        let announcing = channel.answering(&system, line).await;
+        let announcing = Answering::in_channel(channel.session_id, channel.id, "system", &system)
+            .in_thread(line);
         let in_both = BTreeSet::from([line, thread]);
         let joined = channel.state.join(gone, "gone".to_string(), &in_both, None, &announcing);
         assert!(joined.await.stored.is_ok(), "who leaves took part");
@@ -2816,7 +2816,8 @@ mod tests {
         let mut events = channel.observe();
         channel.remove_actor(helper, &context).await;
         // Its membership of the thread recorded, as a procedure taking it in would record it.
-        let announcing = channel.answering(&context, thread).await;
+        let announcing = Answering::in_channel(channel.session_id, channel.id, "system", &context)
+            .in_thread(thread);
         let joined = channel.state.join_thread(helper, "helper".into(), thread, true, &announcing);
         assert!(joined.await.expect("drawn in").stored.is_ok());
         let running = tokio::spawn({
@@ -2880,7 +2881,8 @@ mod tests {
         let mut join_set = JoinSet::new();
         let helper = ActorId::Agent(AgentId::new());
         let in_line = BTreeSet::from([line]);
-        let announcing = channel.answering(&system, line).await;
+        let announcing = Answering::in_channel(channel.session_id, channel.id, "system", &system)
+            .in_thread(line);
         let joined = channel.state.join(helper, "helper".to_string(), &in_line, None, &announcing);
         assert!(joined.await.stored.is_ok(), "who leaves took part");
         let leaving = leaving_actor(helper, system.clone());

@@ -636,7 +636,8 @@ The design repeats a few decisions; new code follows them.
     the channel's state records at once (`ChannelStateController`, issue 659: whoever is let go,
     see [CHANNELS.md](CHANNELS.md#letting-someone-go-from-the-session)). A channel reconciles in one
     function as it is built (`ChannelLoop::reconcile`): a former participant's leave its history
-    missed is recorded then, and each participant's actor starts in the threads of its memberships,
+    missed is recorded then - and, where its session does not run, as a procedure reaches it
+    (`ChannelAt::stopped`) -, and each participant's actor starts in the threads of its memberships,
     which go on - one listed without a membership joining as it starts, one that cannot run left
     out, nothing recorded -, as its state holds who takes part, loaded with it; a session has its
     channels follow the agents deleted or restored meanwhile as it starts

@@ -4,15 +4,16 @@
 
 use super::{Compensation, Conflict, Key, Locks, Procedure};
 use crate::channel::ChannelLoop;
-use crate::controller::{ChannelController, SessionController};
+use crate::controller::{ChannelController, ChannelStateController, SessionController};
 use crate::kernel::Kernel;
-use crate::session::{reaches, Found, SessionError, SessionLoop};
+use crate::session::{reaches, Found, SessionError, SessionLoop, Unavailable};
 use async_trait::async_trait;
-use caelumora_domain::channel::{Channel, ChannelId};
+use caelumora_domain::channel::{Channel, ChannelId, ThreadId};
 use caelumora_domain::session::{Session, SessionId};
-use caelumora_domain::store::{StoreResultExt, Stored};
+use caelumora_domain::store::{StoreError, StoreResultExt, Stored};
 use caelumora_security::{AccessQuestions, ActionType, SecurityContext, JOIN};
 use std::sync::Arc;
+use tracing::info;
 
 /// Locks session `id` for a procedure within it (`InSession`): shared where it runs - which keeps
 /// it running -, exclusively where it does not - a procedure that starts it, or changes it without
@@ -87,14 +88,16 @@ impl SessionAt {
     }
 
     /// Its channel `id` as `context` reaches it `by` reading or joining it: the running one, or -
-    /// the session not running - the controller of its document in this instance, read in the
-    /// kernel's name. Who reads it is asked whether they may, as `SessionLoop::channel_for` asks
-    /// (`reaches`); who joins it is not - joining it decides (`participant::take_in`).
+    /// the session not running - the channel read in the kernel's name and taken over
+    /// (`ChannelAt::stopped`), the leaves its history missed recorded then (issue 659). Who reads
+    /// it is asked whether they may, as `SessionLoop::channel_for` asks (`reaches`), before it is
+    /// taken over; who joins it is not - joining it decides (`participant::take_in`).
     ///
     /// # Errors
     /// `SessionError::ChannelNotFound` if the session lists no such channel, and equally if
     /// `context` may not read it; `ChannelUnavailable` for one that does not run in a session that
-    /// runs (issue 463); whatever reading it reports.
+    /// runs (issue 463), and for one whose history cannot be read in one that does not (issue
+    /// 659); whatever reading or taking it over reports.
     pub(crate) async fn channel_for(
         &self,
         kernel: &Kernel,
@@ -124,7 +127,8 @@ impl SessionAt {
         if reading && !reaches(kernel.policies(), context, &session, &channel).await {
             return Err(not_found());
         }
-        Ok(ChannelAt::Stopped(kernel.controller_manager().channel_controller(channel).await))
+        let controller = kernel.controller_manager().channel_controller(channel).await;
+        ChannelAt::stopped(kernel, controller).await
     }
 
     /// The documents of the channels it lists: as the running session holds them, or read in the
@@ -268,16 +272,67 @@ async fn reached(
 pub(crate) enum ChannelAt {
     /// It runs here: its loop.
     Running(Arc<ChannelLoop>),
-    /// It does not run here: the controller of its document in this instance.
-    Stopped(Arc<ChannelController>),
+    /// It does not run here: the controller of its document in this instance, and its state, taken
+    /// over as stored as the procedure reached it (`stopped`).
+    Stopped(Arc<ChannelController>, Arc<ChannelStateController>),
 }
 
 impl ChannelAt {
+    /// The channel `controller` holds the document of, which does not run, taken over: its state as
+    /// stored now - another process may have run it since -, and the leaves its history missed
+    /// (`ChannelState::missed_leaves`) recorded at once, in the kernel's name, as a running channel
+    /// records them as it is built (`ChannelLoop::record_missed_leaves`).
+    ///
+    /// # Errors
+    /// `SessionError::ChannelUnavailable` for one whose state cannot be read
+    /// (`Unavailable::History`), as a running session answers for it; what else reading or storing
+    /// its state reports.
+    pub(crate) async fn stopped(
+        kernel: &Kernel,
+        controller: Arc<ChannelController>,
+    ) -> Result<Self, SessionError> {
+        let unavailable = |cause: StoreError| match cause {
+            StoreError::Unreadable { .. } => SessionError::ChannelUnavailable {
+                session: controller.load().session_id,
+                channel: controller.id(),
+                cause: Arc::new(Unavailable::History(cause)),
+            },
+            cause => cause.into(),
+        };
+        let controllers = kernel.controller_manager();
+        let state = controllers.channel_state_controller(&controller).await.map_err(unavailable)?;
+        state.take_stored().await.map_err(unavailable)?;
+        let channel = Arc::clone(&controller.load());
+        let missed = state.read(|state| state.missed_leaves(&channel)).await;
+        if !missed.is_empty() {
+            let line = ThreadId::line(channel.id);
+            let system = controllers.answering(&channel, &SecurityContext::system(), line).await;
+            for participant in missed {
+                let name = controllers.named(participant).await;
+                let end = state.read(|state| state.history().end()).await;
+                info!(
+                    "{} left channel {} while it did not run: recorded now",
+                    participant, channel.id
+                );
+                state.leave(participant, name, end, &system).await.stored?;
+            }
+        }
+        Ok(ChannelAt::Stopped(controller, state))
+    }
+
     /// The controller of its document in this instance, running or not.
     pub(crate) fn controller(&self) -> &Arc<ChannelController> {
         match self {
             ChannelAt::Running(running) => running.controller(),
-            ChannelAt::Stopped(controller) => controller,
+            ChannelAt::Stopped(controller, _) => controller,
+        }
+    }
+
+    /// Its state: the running channel's, which its loop follows, or the one taken over.
+    pub(crate) fn state(&self) -> &Arc<ChannelStateController> {
+        match self {
+            ChannelAt::Running(running) => running.state(),
+            ChannelAt::Stopped(_, state) => state,
         }
     }
 }

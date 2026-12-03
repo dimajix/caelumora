@@ -139,23 +139,15 @@ impl ChannelLoop {
     }
 
     /// Brings the channel's history in line with its document as it is built (reconciling, issue
-    /// 590): whoever the document keeps as a former participant with a range of attendance still
-    /// open in its history is handed to `run` as leaving (`ChannelLoopChange::Leave`), in the
-    /// kernel's name, in the threads of those ranges, ahead of every actor it starts: `run`
-    /// announces it before anything else. Who let them go and when, the document keeps
-    /// (`FormerParticipant::left`). One let go while the channel did not run has their leave
-    /// recorded at once (issue 659); here it is one whose leave the history recorded nowhere: whose
-    /// actor was removed and whose task had not ended as its session stopped, or - rarely - one let
-    /// go from a channel that did not run whose history could not be stored then.
-    pub(super) async fn record_missed_leaves(
-        &self,
-        attending: &HashMap<ActorId, BTreeSet<ThreadId>>,
-    ) {
-        for former in &self.channel().former {
-            let participant = former.participant.actor_id();
-            if !attending.contains_key(&participant) {
-                continue;
-            }
+    /// 590): whose leave its history missed (`ChannelState::missed_leaves`) is handed to `run` as
+    /// leaving (`ChannelLoopChange::Leave`), in the kernel's name, ahead of every actor it starts:
+    /// `run` announces it before anything else, in every thread of their memberships. Who let them
+    /// go and when, the document keeps (`FormerParticipant::left`). A channel that does not run
+    /// records them at once as a procedure reaches it (`ChannelAt::stopped`, issue 659).
+    pub(super) async fn record_missed_leaves(&self) {
+        let channel = self.channel();
+        let missed = self.state.read(|state| state.missed_leaves(&channel)).await;
+        for participant in missed {
             let name = self.name_of(participant).await;
             info!("{} left channel {} while it did not run: recorded now", participant, self.id);
             let leave = ChannelLoopChange::Leave(participant, name, SecurityContext::system());

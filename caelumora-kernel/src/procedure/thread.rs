@@ -13,13 +13,12 @@
 
 use super::in_session::{ChannelAt, InSession, Reach, Reaching, SessionAt};
 use super::participant::{
-    announcing_in, let_go_from_session, lock_letting_go, record_leave, record_thread_join,
-    require_thread_entry, stopped_state, take_into_channel, take_into_session, take_into_thread,
-    Entry, Exit, ThreadEntry,
+    let_go_from_session, lock_letting_go, require_thread_entry, take_into_channel,
+    take_into_session, take_into_thread, Entry, Exit, ThreadEntry,
 };
 use super::{Compensation, Conflict, Key, Locks};
 use crate::channel::{self, require_opening, require_origin, ResolvedParticipant, ThreadSpec};
-use crate::controller::ChannelController;
+use crate::controller::{ChannelController, ChannelStateController};
 use crate::kernel::Kernel;
 use crate::session::{SessionError, SessionLoop};
 use anyhow::Error;
@@ -105,7 +104,9 @@ impl InSession for Open {
 /// founded with (`ThreadSpec::owns_founders`, issue 598) is founded only with agents that take part
 /// in the session not yet - that they were made for it alone is its opener's to promise. A founder
 /// new to the channel takes part in the thread alone; one who takes part in the channel already
-/// takes part in it as well (issue 602). Everything is asked before anything is stored: whether
+/// takes part in it as well (issue 602). Everything is asked before anything is stored - but the
+/// leaves the history of a channel that does not run missed, which reaching it records as it takes
+/// it over (`ChannelAt::stopped`): whether
 /// `context` may open it there (`require_opening` - a running channel asks it again as it opens
 /// it), that a person opens it at a message said where it is to hang (`require_origin`, issue 595),
 /// that each agent it is to own takes part in the session not yet, what taking each founder who
@@ -139,13 +140,7 @@ pub async fn open(
 ) -> Result<(), SessionError> {
     let channel = session.channel_for(kernel, context, channel, Reaching::Reading).await?;
     let listed = Arc::clone(&channel.controller().load());
-    let open = match &channel {
-        ChannelAt::Running(running) => running.is_open(spec.origin.thread),
-        ChannelAt::Stopped(controller) => {
-            let state = stopped_state(kernel, controller).await?;
-            state.read(|state| state.is_open(spec.origin.thread)).await
-        }
-    };
+    let open = channel.state().read(|state| state.is_open(spec.origin.thread)).await;
     let access = kernel.access_policy();
     require_opening(access.as_ref(), context, &listed, spec.origin, open).await?;
     require_origin(kernel.history_store().as_ref(), listed.id, context, spec.origin).await?;
@@ -187,11 +182,12 @@ pub async fn open(
                 Ok(())
             });
         }
-        ChannelAt::Stopped(controller) => {
-            let state = stopped_state(kernel, controller).await?;
+        ChannelAt::Stopped(_, state) => {
             let opening = spec.opening(context.caller_id);
-            let announcing = announcing_in(kernel, &listed, context).await;
+            let line = ThreadId::line(listed.id);
+            let announcing = kernel.controller_manager().answering(&listed, context, line).await;
             state.open(thread, opening, &announcing).await.stored?;
+            let state = Arc::clone(state);
             let (id, by) = (listed.id, context.caller_id);
             info!("Thread {} opened in channel {}, which does not run, by {}", thread, id, by);
             log.record("opening a thread", async move {
@@ -212,26 +208,29 @@ pub async fn open(
         ChannelAt::Running(running) => {
             running.draw_in_author(context, thread).await.carried_out().await;
         }
-        ChannelAt::Stopped(controller) => draw_in_author(kernel, controller, context, thread).await,
+        ChannelAt::Stopped(controller, state) => {
+            draw_in_author(kernel, controller, state, context, thread).await;
+        }
     }
     Ok(())
 }
 
 /// Takes into `thread`, just opened in the channel `controller` holds the document of, which does
-/// not run, the author of the message it hangs at, as far as the thread draws them in (`draws_in`,
-/// issue 602), as a running channel draws them in (`ChannelLoop::draw_in_author`): one the channel
-/// lists, who takes part in it, recorded at once in the name of `context`'s caller, who opened it
-/// (`participant::record_thread_join`, issue 659). Nobody for a message not in the history; what
-/// cannot be read or stored is logged and draws in nobody, as a running channel logs it.
+/// not run, its state `state` taken over, the author of the message it hangs at, as far as the
+/// thread draws them in (`ChannelStateController::draws_in`, issue 602), as a running channel
+/// draws them in (`ChannelLoop::draw_in_author`): one the channel lists, who takes part in it,
+/// recorded at once in the name of `context`'s caller, who opened it
+/// (`ChannelStateController::join_thread`, issue 659). Nobody for a message not in the history;
+/// what cannot be read or stored is logged and draws in nobody, as a running channel logs it.
 async fn draw_in_author(
     kernel: &Kernel,
     controller: &Arc<ChannelController>,
+    state: &Arc<ChannelStateController>,
     context: &SecurityContext,
     thread: ThreadId,
 ) {
     let channel = Arc::clone(&controller.load());
     let drawn = async {
-        let state = stopped_state(kernel, controller).await?;
         let origin = state.read(|state| state.opening(thread).map(|opening| opening.origin)).await;
         let Some(origin) = origin else { return Ok(None) };
         let histories = kernel.history_store();
@@ -245,7 +244,7 @@ async fn draw_in_author(
         let Some(resolved) = resolving.await? else { return Ok(None) };
         let several = resolved.takes_part_in_several_threads(kernel.agent_kinds());
         let draws = state.draws_in(resolved.actor_id(), thread, several).await;
-        Ok::<_, SessionError>(draws.then_some(resolved))
+        Ok::<_, SessionError>(draws.then_some((resolved.actor_id(), several)))
     };
     let resolved = match drawn.await {
         Ok(drawn) => drawn,
@@ -254,8 +253,12 @@ async fn draw_in_author(
             None
         }
     };
-    let Some(resolved) = resolved else { return };
-    if let Err(e) = record_thread_join(kernel, controller, context, &resolved, thread).await {
+    let Some((author, several)) = resolved else { return };
+    let controllers = kernel.controller_manager();
+    let name = controllers.named(author).await;
+    let announcing = controllers.answering(&channel, context, ThreadId::line(channel.id)).await;
+    let joined = state.join_thread(author, name, thread, several, &announcing).await;
+    if let Err(e) = joined.map_err(Error::from).and_then(|joined| Ok(joined.stored?)) {
         warn!("Cannot draw the author into thread {} of channel {}: {}", thread, channel.id, e);
     }
 }
@@ -309,7 +312,7 @@ impl InSession for Close {
         locks: &mut Locks<'_>,
     ) -> Result<(), Conflict> {
         let owned = match running.and_then(|running| running.channel(self.channel)) {
-            Some(channel) => channel.owned_by(self.thread).await,
+            Some(channel) => owned_by(channel.state(), self.thread).await,
             None => Vec::new(),
         };
         for agent in owned {
@@ -335,7 +338,7 @@ impl InSession for Close {
     ) -> Result<bool, SessionError> {
         let Self { context, channel, thread, .. } = self;
         let channel = session.channel_for(kernel, &context, channel, Reaching::Reading).await?;
-        let owned = owned_by(kernel, &channel, thread).await?;
+        let owned = owned_by(channel.state(), thread).await;
         // Asked ahead, so that nobody is let go for a closing that is refused.
         let leaving: Vec<ActorId> = owned.iter().copied().map(ActorId::Agent).collect();
         require_closing(kernel, &channel, &context, thread, &leaving).await?;
@@ -353,32 +356,20 @@ impl InSession for Close {
     }
 }
 
-/// The agents `thread` of `channel` owns (issue 598): as the running channel's state keeps them
-/// (`ChannelLoop::owned_by`), or the stored state of one that does not run.
-///
-/// # Errors
-/// What reading a stopped channel's state reports.
-async fn owned_by(
-    kernel: &Kernel,
-    channel: &ChannelAt,
-    thread: ThreadId,
-) -> Result<Vec<AgentId>, SessionError> {
-    match channel {
-        ChannelAt::Running(running) => Ok(running.owned_by(thread).await),
-        ChannelAt::Stopped(controller) => {
-            let state = stopped_state(kernel, controller).await?;
-            let owned = |state: &ChannelState| state.opening(thread).map(|o| o.owned.clone());
-            Ok(state.read(owned).await.unwrap_or_default())
-        }
-    }
+/// The agents `thread` owns (issue 598, `Opening::owned`), as the channel's state `state` keeps
+/// them, whether it runs or not; none for the line, a thread closed - with them, since the closing
+/// deletes them first -, or one the channel never opened.
+async fn owned_by(state: &ChannelStateController, thread: ThreadId) -> Vec<AgentId> {
+    let owned = |state: &ChannelState| state.opening(thread).map(|o| o.owned.clone());
+    state.read(owned).await.unwrap_or_default()
 }
 
 /// Whether `thread` of `channel` is open, and may be closed on behalf of `context` once those
 /// `leaving` have left it: as the running channel asks it (`ChannelLoop::require_closing`), or as
-/// one that does not run asks it of its stored state and attendance (`channel::require_closing`).
+/// one that does not run asks it of its state and attendance (`channel::require_closing`).
 ///
 /// # Errors
-/// As `channel::require_closing`; what reading a stopped channel's state or history reports.
+/// As `channel::require_closing`.
 async fn require_closing(
     kernel: &Kernel,
     channel: &ChannelAt,
@@ -386,16 +377,15 @@ async fn require_closing(
     thread: ThreadId,
     leaving: &[ActorId],
 ) -> Result<bool, SessionError> {
-    let controller = match channel {
+    let (controller, state) = match channel {
         ChannelAt::Running(running) => {
             return Ok(running.require_closing(context, thread, leaving).await?);
         }
-        ChannelAt::Stopped(controller) => controller,
+        ChannelAt::Stopped(controller, state) => (controller, state),
     };
-    let state = stopped_state(kernel, controller).await?;
     let opening = state.read(|state| state.opening(thread).cloned()).await;
+    let attending = state.read(|state| state.attendance().attending()).await;
     let channel = Arc::clone(&controller.load());
-    let attending = kernel.history_store().attending(channel.id).await?;
     let access = kernel.access_policy();
     let asking = channel::require_closing(
         access.as_ref(),
@@ -411,39 +401,28 @@ async fn require_closing(
 
 /// Closes `thread` of `channel` on behalf of `context`, asked again with nobody leaving: in a
 /// running channel by `run` (`ChannelLoop::close_thread`), in one that does not run recorded at
-/// once by its state (`ChannelStateController::close`, issue 659) - whom it let go of with a range
-/// of attendance still open there, a leave its history recorded nowhere, leaving first, in the
-/// kernel's name, as a running channel has them leave as it is built
-/// (`ChannelLoop::record_missed_leaves`): else their leave would be handed over for a thread no
-/// longer open, and dropped. `false` if it is not open.
+/// once by its state (`ChannelStateController::close`, issue 659), taken over with the leaves its
+/// history missed recorded (`ChannelAt::stopped`). `false` if it is not open.
 ///
 /// # Errors
-/// As `require_closing` and `ChannelLoop::close_thread`; what reading or storing a stopped
-/// channel's state and history reports.
+/// As `require_closing` and `ChannelLoop::close_thread`; what storing a stopped channel's state
+/// reports.
 async fn close(
     kernel: &Kernel,
     channel: &ChannelAt,
     context: &SecurityContext,
     thread: ThreadId,
 ) -> Result<bool, SessionError> {
-    let controller = match channel {
+    let (controller, state) = match channel {
         ChannelAt::Running(running) => return Ok(running.close_thread(context, thread).await?),
-        ChannelAt::Stopped(controller) => controller,
+        ChannelAt::Stopped(controller, state) => (controller, state),
     };
     if !require_closing(kernel, channel, context, thread, &[]).await? {
         return Ok(false);
     }
     let listed = Arc::clone(&controller.load());
-    let attending = kernel.history_store().attending(listed.id).await?;
-    let system = SecurityContext::system();
-    for former in &listed.former {
-        let participant = former.participant.actor_id();
-        if attending.get(&participant).is_some_and(|there| there.contains(&thread)) {
-            record_leave(kernel, controller, &system, participant).await?;
-        }
-    }
-    let state = stopped_state(kernel, controller).await?;
-    let announcing = announcing_in(kernel, &listed, context).await;
+    let line = ThreadId::line(listed.id);
+    let announcing = kernel.controller_manager().answering(&listed, context, line).await;
     let closed = state.close(thread, &announcing).await;
     let Some(closed) = closed else { return Ok(false) };
     closed.stored?;

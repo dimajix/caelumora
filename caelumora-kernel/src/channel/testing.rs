@@ -525,7 +525,8 @@ impl ChannelLoop {
         let opening = ThreadSpec::new(origin).opening(context.caller_id);
         let moderator = self.moderator().await.expect("a moderator");
         self.take_in_thread(thread, &Arc::new(Thread::new(moderator, Some(opening.clone()))));
-        let announcing = self.answering(context, ThreadId::line(self.id)).await;
+        let announcing =
+            self.controllers.answering(&self.channel(), context, ThreadId::line(self.id)).await;
         assert!(self.state.open(thread, opening, &announcing).await.stored.is_ok(), "opened");
         thread
     }
