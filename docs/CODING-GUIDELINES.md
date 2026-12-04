@@ -80,10 +80,11 @@ against this list, rule by rule, before it is reported (the self-review of
     a thread opened or closed, a session put into another project, a workspace attached to a
     session or taken away - is a procedure, which an entry point makes and the kernel's
     `ProcedureExecutor` carries out; an attribute that conflicts only with another write of it is
-    kept apart by its revision. The objects keep building blocks that
-    know nothing of locking, neither undo nor announce across objects - but for the guards that stay
-    beside the procedures - and enforce what they do themselves; no procedure announces anything or
-    carries out another
+    kept apart by its revision - but a session's, whose controller lives in the process that holds
+    it, which a change of it holds by a procedure (`procedure::session::Update`). The objects keep
+    building blocks that know nothing of locking, neither undo nor announce across objects - but
+    for the guards that stay beside the procedures - and enforce what they do themselves; no
+    procedure announces anything or carries out another
     ([A module's manager](#a-modules-manager);
     [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers)).
 *   Rust code is laid out by rustfmt: `cargo fmt --all --check` passes. What it leaves as written -

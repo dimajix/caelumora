@@ -13,7 +13,7 @@ use caelumora_domain::session::SessionId;
 use caelumora_domain::snapshot::Detail;
 use caelumora_domain::value::name::NameMatch;
 use caelumora_kernel::procedure::participant::{LetGo, TakeIn};
-use caelumora_kernel::procedure::session::{Create, Delete, Purge, Restore};
+use caelumora_kernel::procedure::session::{Create, Delete, Purge, Restore, Update};
 use caelumora_kernel::session::SessionSpec;
 use caelumora_kernel::view::SessionView;
 use caelumora_rest_api::actor::ActorPath;
@@ -139,11 +139,11 @@ pub(super) async fn rename_session(
     user: AuthenticatedUser,
     Json(payload): Json<RenameSessionRequest>,
 ) -> Result<Json<SessionResponse>, ApiError> {
-    let session_loop = ensure_session(&state, &user, session_id).await?;
-
-    let context = user.security_context();
-    let renaming = session_loop.controller().update_name(&context, &payload.name);
-    renaming.await?;
+    let name = payload.name;
+    let renaming = Update::new(&user.security_context(), session_id, move |session, context| {
+        Box::pin(async move { session.update_name(&context, &name).await })
+    });
+    state.kernel.procedures().run(renaming).await?;
 
     Ok(Json(listed(&state, &user, session_id).await?))
 }
@@ -159,11 +159,10 @@ pub(super) async fn set_session_language(
     user: AuthenticatedUser,
     Json(language): Json<Option<String>>,
 ) -> Result<Json<SessionSnapshot>, ApiError> {
-    let session_loop = ensure_session(&state, &user, session_id).await?;
-
-    let context = user.security_context();
-    let changing = session_loop.controller().update_language(&context, language.as_deref());
-    changing.await?;
+    let changing = Update::new(&user.security_context(), session_id, move |session, context| {
+        Box::pin(async move { session.update_language(&context, language.as_deref()).await })
+    });
+    state.kernel.procedures().run(changing).await?;
 
     Ok(Json(session_response(&state, &user, session_id).await?))
 }
@@ -179,11 +178,10 @@ pub(super) async fn set_session_time_zone(
     user: AuthenticatedUser,
     Json(time_zone): Json<Option<String>>,
 ) -> Result<Json<SessionSnapshot>, ApiError> {
-    let session_loop = ensure_session(&state, &user, session_id).await?;
-
-    let context = user.security_context();
-    let changing = session_loop.controller().update_time_zone(&context, time_zone.as_deref());
-    changing.await?;
+    let changing = Update::new(&user.security_context(), session_id, move |session, context| {
+        Box::pin(async move { session.update_time_zone(&context, time_zone.as_deref()).await })
+    });
+    state.kernel.procedures().run(changing).await?;
 
     Ok(Json(session_response(&state, &user, session_id).await?))
 }
@@ -196,11 +194,11 @@ pub(super) async fn update_session_privacy(
     user: AuthenticatedUser,
     Json(payload): Json<SessionPrivacyRequest>,
 ) -> Result<Json<SessionSnapshot>, ApiError> {
-    let session_loop = ensure_session(&state, &user, session_id).await?;
-
-    let context = user.security_context();
-    let changing = session_loop.controller().update_privacy(&context, payload.privacy);
-    changing.await?;
+    let privacy = payload.privacy;
+    let changing = Update::new(&user.security_context(), session_id, move |session, context| {
+        Box::pin(async move { session.update_privacy(&context, privacy).await })
+    });
+    state.kernel.procedures().run(changing).await?;
 
     Ok(Json(session_response(&state, &user, session_id).await?))
 }
@@ -216,13 +214,11 @@ pub(super) async fn update_session_approval_rules(
     user: AuthenticatedUser,
     Json(rules): Json<Vec<ApprovalRule>>,
 ) -> Result<Json<SessionSnapshot>, ApiError> {
-    let session_loop = ensure_session(&state, &user, session_id).await?;
-
-    session_loop
-        .controller()
-        .update_approval_rules(&user.security_context(), rules)
-        .await
-        .map_err(|e| change_error(e.into(), "invalid_rule"))?;
+    let changing = Update::new(&user.security_context(), session_id, move |session, context| {
+        Box::pin(async move { session.update_approval_rules(&context, rules).await })
+    });
+    let changed = state.kernel.procedures().run(changing).await;
+    changed.map_err(|e| change_error(e.untyped(), "invalid_rule"))?;
 
     Ok(Json(session_response(&state, &user, session_id).await?))
 }
@@ -237,16 +233,13 @@ pub(super) async fn update_session_description(
     user: AuthenticatedUser,
     Json(payload): Json<DescriptionRequest>,
 ) -> Result<Json<SessionSnapshot>, ApiError> {
-    let session_loop = ensure_session(&state, &user, session_id).await?;
-
-    session_loop
-        .controller()
-        .update_description(
-            &user.security_context(),
-            payload.summary.as_deref(),
-            payload.briefing.as_deref(),
-        )
-        .await?;
+    let DescriptionRequest { summary, briefing } = payload;
+    let changing = Update::new(&user.security_context(), session_id, move |session, context| {
+        Box::pin(async move {
+            session.update_description(&context, summary.as_deref(), briefing.as_deref()).await
+        })
+    });
+    state.kernel.procedures().run(changing).await?;
 
     Ok(Json(session_response(&state, &user, session_id).await?))
 }

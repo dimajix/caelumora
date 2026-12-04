@@ -1,17 +1,17 @@
 //! The procedures of a session (issue 593): creating, opening, stopping, deleting,
-//! restoring and purging it, moving it into another project, attaching a workspace to it and
-//! taking it away, and stopping every session as the process ends.
+//! restoring and purging it, changing what it is, moving it into another project, attaching a
+//! workspace to it and taking it away, and stopping every session as the process ends.
 //!
-//! Each locks its session exclusively - opening one that runs locks it shared -, and the project
-//! where it changes whether the session is in it or deleted; but for creating one, it locks nothing
-//! of a session there is none of. Opening it, as every procedure within a session, reads it as its
-//! caller before it locks anything; the others, refused as they lock one another process holds,
-//! tell so only to a caller who may read the session (`refused`). Each asks what the change asks
-//! and carries it out by the `SessionManager` - which starts and stops the sessions that run here
-//! and holds the lifecycles of sessions and their channels (`Lifecycle`), each change announced as
-//! it is stored -, by the `ProjectManager`, which holds the lifecycle of their own projects, by the
-//! session's loop and controller, and by the services of the kernel: the groups of the
-//! participants, what lies in a scope, the processes, the state of the channels.
+//! Each locks its session exclusively - opening or changing one that runs locks it shared -, and
+//! the project where it changes whether the session is in it or deleted; but for creating one, it
+//! locks nothing of a session there is none of. Opening and changing it, as every procedure within
+//! a session, read it as its caller before they lock anything; the others, refused as they lock one
+//! another process holds, tell so only to a caller who may read the session (`refused`). Each asks
+//! what the change asks and carries it out by the `SessionManager` - which starts and stops the
+//! sessions that run here and holds the lifecycles of sessions and their channels (`Lifecycle`),
+//! each change announced as it is stored -, by the `ProjectManager`, which holds the lifecycle of
+//! their own projects, by the session's loop and controller, and by the services of the kernel: the
+//! groups of the participants, what lies in a scope, the processes, the state of the channels.
 
 use super::in_session::{found, InSession, Reach, Reaching, SessionAt};
 use super::{
@@ -43,7 +43,7 @@ use caelumora_domain::scope::{Scope, ScopeField};
 use caelumora_domain::security::{Grant, Subject};
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::state::State;
-use caelumora_domain::store::{StoreError, StoreResultExt, Stored};
+use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt, Stored};
 use caelumora_domain::template::{
     ScopeTemplate, SessionTemplate, SessionTemplateId, WorkspaceTemplate,
 };
@@ -53,7 +53,7 @@ use caelumora_domain::value::time_zone::TimeZone;
 use caelumora_domain::workspace::{WorkspaceChoice, WorkspaceId};
 use caelumora_security::{ActionType, Enforcement, SecurityContext};
 use caelumora_store::Deleted;
-use futures::future::join_all;
+use futures::future::{join_all, BoxFuture};
 use std::collections::HashSet;
 use std::iter;
 use std::sync::Arc;
@@ -422,7 +422,7 @@ impl InSession for Open {
         Ok(())
     }
 
-    /// The session, opened.
+    /// The session, opened (`started`).
     async fn carry_out(
         self,
         (): (),
@@ -430,7 +430,99 @@ impl InSession for Open {
         session: SessionAt,
         _: &mut Compensation,
     ) -> Result<Arc<SessionLoop>, SessionError> {
-        session.started(kernel).await
+        started(kernel, session).await
+    }
+}
+
+/// `session` running, started where it does not run (`SessionManager::start`), as `Open` opens it -
+/// the one procedure that starts a session that exists (issue 659) -, its channels loaded in the
+/// kernel's name: starting a session the caller reached follows from an action already permitted,
+/// and it must not fail because the caller is not in one of its channels. An agent deleted or
+/// restored while its channels were built the follower missed, as the session ran nowhere yet: its
+/// channels follow their agents as it starts (`SessionLoop::follow_agents`).
+///
+/// # Errors
+/// Whatever loading or starting it reports.
+async fn started(kernel: &Kernel, session: SessionAt) -> Result<Arc<SessionLoop>, SessionError> {
+    let controller = match session {
+        SessionAt::Running(running) => return Ok(running),
+        SessionAt::Stopped(controller) => controller,
+    };
+    let session = Session::clone(&controller.load());
+    let channels = SessionAt::Stopped(controller).channels(kernel).await?;
+    let channels = channels.into_iter().map(|channel| Channel::clone(&channel)).collect();
+    let started = kernel.session_manager().start(session, channels).await?;
+    started.follow_agents(None).await;
+    Ok(started)
+}
+
+/// What `Update` changes of a session: applied to its controller, in the name of whoever asks.
+type Change = Box<
+    dyn FnOnce(Arc<SessionController>, SecurityContext) -> BoxFuture<'static, StoreResult<()>>
+        + Send
+        + Sync,
+>;
+
+/// Changes an attribute of session `id` on behalf of `context`, running or not, by its controller
+/// (`SessionController::update_*`, each asking `UpdateSession` as it stores): held for it against
+/// the other processes, so that the session's one writer stays the process that holds it - one that
+/// another process holds refuses it (`ProcedureError::RunsElsewhere`) -, and one that does not run
+/// is not started (issue 659). Where it runs, its loop reads what it holds of it live. A procedure
+/// within the session (`InSession`), which holds a session that runs shared: an attribute conflicts
+/// with no structural change, only with another write of it, which its revision keeps apart -
+/// unlike `Move` and `AttachWorkspace`, which share a project or a workspace with the group of the
+/// session's participants and hold it exclusively.
+pub struct Update {
+    context: SecurityContext,
+    id: SessionId,
+    change: Change,
+}
+
+impl Update {
+    /// Changes session `id` on behalf of `context` as `change` changes its controller.
+    pub fn new(
+        context: &SecurityContext,
+        id: SessionId,
+        change: impl FnOnce(Arc<SessionController>, SecurityContext) -> BoxFuture<'static, StoreResult<()>>
+            + Send
+            + Sync
+            + 'static,
+    ) -> Self {
+        Self { context: context.clone(), id, change: Box::new(change) }
+    }
+}
+
+#[async_trait]
+impl InSession for Update {
+    type Plan = ();
+    type Output = ();
+
+    fn reach(&self) -> Reach<'_> {
+        Reach { context: &self.context, session: self.id, by: Reaching::Reading }
+    }
+
+    /// Nothing beside the session.
+    async fn enumerate(
+        &self,
+        _: &Kernel,
+        _: Option<&SessionLoop>,
+        _: &mut Locks<'_>,
+    ) -> Result<(), Conflict> {
+        Ok(())
+    }
+
+    /// # Errors
+    /// What the change reports - `StoreError::PermissionDenied` if `context` may not change the
+    /// session, `StoreError::Validation` for a value it does not take.
+    async fn carry_out(
+        self,
+        (): (),
+        _: &Kernel,
+        session: SessionAt,
+        _: &mut Compensation,
+    ) -> Result<(), SessionError> {
+        let Self { context, change, .. } = self;
+        Ok(change(Arc::clone(session.controller()), context).await?)
     }
 }
 
@@ -1485,7 +1577,7 @@ async fn interrupted(kernel: &Kernel) -> Vec<SessionId> {
 #[cfg(test)]
 mod tests {
     use super::{
-        AttachWorkspace, Create, Delete, DetachWorkspace, Move, Open, Purge, Restore,
+        AttachWorkspace, Create, Delete, DetachWorkspace, Move, Open, Purge, Restore, Update,
         SHUTDOWN_BOUND,
     };
     use crate::agent::AgentError;
@@ -2696,6 +2788,53 @@ mod tests {
         kernel.move_session(&ctx, id, None).await.unwrap();
         assert_ne!(stored().await.project, project.id, "taken out again");
         assert!(kernel.session_manager().running(id).is_none(), "still not started");
+    }
+
+    /// Issue 659: the attributes of a session that does not run are changed by its controller
+    /// without starting it, held against the other processes while it is changed - and refused
+    /// while another holds it.
+    #[tokio::test]
+    async fn a_session_that_does_not_run_is_changed_without_starting_it() {
+        let (kernel, locks) = shared_kernel();
+        let owner = UserId::new();
+        let ctx =
+            SecurityContext::new(ActorId::User(owner), Default::default(), Default::default());
+        let session = make_session("changing", owner);
+        let id = session.id;
+        persist(&kernel, &ctx, session.clone(), &mut [main_channel(&session)]).await;
+        let stored = async || kernel.entity_stores().sessions.get(&ctx, id).await.unwrap();
+        let not_started = || kernel.session_manager().running(id).is_none();
+        let renaming = |name: &'static str| {
+            Update::new(&ctx, id, move |session, context| {
+                Box::pin(async move { session.update_name(&context, name).await })
+            })
+        };
+
+        kernel.procedures().run(renaming("renamed")).await.expect("renamed");
+        let languages = Update::new(&ctx, id, |session, context| {
+            Box::pin(async move { session.update_language(&context, Some("de")).await })
+        });
+        kernel.procedures().run(languages).await.expect("held in German");
+        let zones = Update::new(&ctx, id, |session, context| {
+            Box::pin(async move { session.update_time_zone(&context, Some("Europe/Berlin")).await })
+        });
+        kernel.procedures().run(zones).await.expect("in Berlin's time");
+        let changed = stored().await;
+        assert_eq!(changed.name.as_str(), "renamed");
+        assert_eq!(changed.language, Some(Language::new("de").unwrap()));
+        assert_eq!(changed.time_zone, Some(TimeZone::new("Europe/Berlin").unwrap()));
+        assert!(not_started(), "not started to change it");
+        assert!(!locks.holds(id), "held only while it was changed");
+
+        locks.elsewhere.lock().unwrap().insert(id);
+        let refused = kernel.procedures().run(renaming("elsewhere")).await;
+        let refused = refused.expect_err("refused while another process holds it");
+        let elsewhere = matches!(
+            refused,
+            SessionError::Procedure(ProcedureError::RunsElsewhere(it)) if it == id
+        );
+        assert!(elsewhere, "as running elsewhere: {refused:?}");
+        assert_eq!(stored().await.name.as_str(), "renamed", "unchanged");
     }
 
     /// Issue 659: a workspace is attached to a session that does not run, shared with its

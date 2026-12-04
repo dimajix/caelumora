@@ -55,7 +55,7 @@ use caelumora_kernel::component::BUNDLE_REF_KIND;
 use caelumora_kernel::event::{EventSubscription, SubscriptionTopic};
 use caelumora_kernel::group::{GroupError, GroupSpec};
 use caelumora_kernel::procedure::participant::{LetGo, TakeIn, TakeIntoThread};
-use caelumora_kernel::procedure::session::{AttachWorkspace, DetachWorkspace};
+use caelumora_kernel::procedure::session::{self, AttachWorkspace, DetachWorkspace};
 use caelumora_kernel::procedure::{channel, thread, ProcedureError};
 use caelumora_kernel::project::{ProjectError, ProjectSpec};
 use caelumora_kernel::scoped::ScopeNotEmpty;
@@ -4539,6 +4539,59 @@ async fn a_storage_holds_no_workspace_above_its_destination() {
         .update_classification(&alice, Classification::general(Confidentiality::Confidential))
         .await;
     assert!(matches!(raised, Err(WorkspaceError::StorageNotCleared(_))), "{raised:?}");
+}
+
+/// Issue 659: changing what a session is - its name, language, time zone, privacy, rules of
+/// approval and description - asks in a session that does not run what it asks in one that runs,
+/// refused to whoever may not change it either way, and starts it not.
+#[tokio::test]
+async fn a_session_is_changed_while_it_does_not_run_asking_the_same() {
+    let world = World::new().await;
+    let session = world.shared_session(&[], &[]).await;
+    let id = session.id();
+    drop(session);
+    let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
+    let procedures = world.kernel.procedures();
+    let in_turn = async |name: &'static str| {
+        let mut each = Vec::new();
+        for context in [&bob, &alice] {
+            let changes: [session::Update; 6] = [
+                session::Update::new(context, id, move |session, context| {
+                    Box::pin(async move { session.update_name(&context, name).await })
+                }),
+                session::Update::new(context, id, |session, context| {
+                    Box::pin(async move { session.update_language(&context, Some("de")).await })
+                }),
+                session::Update::new(context, id, |session, context| {
+                    Box::pin(async move { session.update_time_zone(&context, None).await })
+                }),
+                session::Update::new(context, id, |session, context| {
+                    let privacy = session.load().privacy;
+                    Box::pin(async move { session.update_privacy(&context, privacy).await })
+                }),
+                session::Update::new(context, id, |session, context| {
+                    Box::pin(async move { session.update_approval_rules(&context, vec![]).await })
+                }),
+                session::Update::new(context, id, |session, context| {
+                    Box::pin(async move {
+                        session.update_description(&context, Some("what for"), None).await
+                    })
+                }),
+            ];
+            for change in changes {
+                let (changed, asked) = world.asked(procedures.run(change)).await;
+                assert_eq!(changed.is_ok(), context.caller_id == ActorId::User(world.alice));
+                each.push(asked.lines());
+            }
+        }
+        each
+    };
+    let running = in_turn("running").await;
+    assert!(running.iter().all(|asked| !asked.is_empty()), "each asks something: {running:#?}");
+    assert!(world.kernel.stop_session(&alice, id).await.unwrap());
+    let stopped = in_turn("stopped").await;
+    assert_eq!(stopped, running, "asked the same");
+    assert!(!world.kernel.stop_session(&alice, id).await.unwrap(), "not started");
 }
 
 /// Issue 659: attaching a workspace to a session, shared with its participants, and taking it

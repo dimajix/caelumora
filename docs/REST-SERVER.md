@@ -157,9 +157,10 @@ Some rules hold across the endpoints:
     `409 scope_not_empty` if something of its scope - of a project, its sessions among it - is left
     that the user may not delete; what they may is deleted. Purging is as the policy allows, by
     default the system's alone. A channel is purged only with its session. A session that runs in
-    another process sharing the store is neither opened, stopped, moved, deleted, restored nor
-    purged, and nothing in it changes: `409 session_runs_elsewhere` to whoever may read it, and to
-    whoever may not an answer as for one that is not there.
+    another process sharing the store is neither opened, stopped, changed, moved, deleted, restored
+    nor purged, no workspace is attached to it, and nothing in it changes:
+    `409 session_runs_elsewhere` to whoever may read it, and to whoever may not an answer as for one
+    that is not there.
 *   **A channel can be unavailable.** One whose components or history cannot be read does not
     run, though its session does (see [CHANNELS.md](CHANNELS.md#running-channels)): it is listed,
     read and deleted as any other, says why in `unavailable`, and whatever is to be done in it

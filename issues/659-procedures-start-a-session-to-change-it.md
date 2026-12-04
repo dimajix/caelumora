@@ -636,3 +636,24 @@ With the maintainer on 2026-12-03, as step 5d was planned:
   also has the REST routes that rename a session or change its language, time zone, privacy,
   rules of approval or description reach its controller without starting it, as `Move` does,
   where they open it today (`ensure_session`).
+- **2026-12-04** — Step 7 committed. With the maintainer, step 9 in parts: (9a) changing what a
+  session is starts it not; (9b) the views read through the controllers; (9c) the procedures
+  tidied; (9d) the moderator's guard across an await; (9e) the tests; (9f) the documents; and the
+  findings of steps 5d-3 to 7, in steps of their own: (9g) one refusal of a classification that
+  cannot be given; (9h) the leaves a channel's history missed recorded in one write; (9i) a
+  channel's state discarded with a channel taken back. Step 9a implemented, not committed yet: the
+  name, language, time zone, privacy, rules of approval and description of a session are changed
+  by a procedure within it (`procedure::session::Update`, the change applied to its controller as
+  a closure), decided with the maintainer over checking first or starting it as before: the
+  session is held against the other processes while it is changed - its controller lives in the
+  process that holds it, and nothing else follows it -, one another holds refused
+  (`RunsElsewhere`), one that does not run not started. The REST routes make it in place of
+  `ensure_session`. Starting a session that exists, `Open`'s alone since step 6c, is now
+  `procedure::session::started`, no longer `SessionAt::started`. A session's attributes are so the
+  one exception to "an attribute is kept apart by its revision", which ARCHITECTURE.md and
+  CODING-GUIDELINES.md now name with its reason. `Update` locks a running session shared, as every
+  procedure within a session does, where `Move` and `AttachWorkspace` hold it exclusively for what
+  they share with its participants. With the maintainer, 9e adds a test of these REST routes, at
+  least of the rules of approval, whose refusal now reaches `change_error` by
+  `SessionError::untyped`; 9b takes the search for candidates, which opens the session only to read
+  through the views afterwards.

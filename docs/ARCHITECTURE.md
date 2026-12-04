@@ -481,8 +481,8 @@ what it asks. What it acts on it finds - the session and a channel of it, runnin
 record nothing of their own: who reads a channel is asked only whether they reach it, as
 `SessionLoop::channel_for` asks, and a channel that does not run is found with its state taken
 over by the controller of its state (`ChannelStateController::reconcile_stored`), which records
-what that reconciles. Where a procedure still needs its session to run, `SessionAt::started` starts
-it.
+what that reconciles. No procedure starts the session to change it: opening it is the one that
+starts it (`procedure::session::Open`).
 
 The server runs in one process today, but is cut so that it can run in several: a session runs in
 exactly one instance, while agents and users may be active in several, kept in step through the
@@ -561,10 +561,10 @@ change out by the building blocks of the objects, which enforce what they do the
 enforces, see [SECURITY.md](SECURITY.md#where-permission-checks-go)) and know nothing of locking -
 what holds them lies around them, in the executor -; how to undo each step it records, and the
 executor undoes it if a later step fails (`Compensation`). A procedure within a session - opening
-it, or changing what lies in it: a channel, a thread, someone taking part - is written as one
+it, or changing it or what lies in it: a channel, a thread, someone taking part - is written as one
 (`procedure::in_session::InSession`), which has the session read as its caller once, before anything
-is locked, locked, and found for it - running here or stored (`SessionAt`): one that needs it to run
-starts it itself (issue 659). No procedure is carried out within another - it would wait for
+is locked, locked, and found for it - running here or stored (`SessionAt`): none starts it but
+opening it (issue 659). No procedure is carried out within another - it would wait for
 itself -, and the executor refuses it. A procedure that a channel's `run` carries a step out for
 holds its objects until `run` answers. The REST server, as it opens a session for a request, has its
 channels left out as it started built again by a procedure of its own (`procedure::channel::Start`).
@@ -588,7 +588,10 @@ the scope - a guarded structural change that stays beside the procedures, to be 
 ask the holder of the scope before they make something and once it is written, and once they
 restored it (`ScopeHolders`, issue 458), so that nothing is left in the scope of a holder deleted
 meanwhile. A writer writes on the revision it read (issue 492), which keeps apart two changes of one
-document that no procedure orders - an attribute its controller changes. And what holds nothing
+document that no procedure orders - an attribute its controller changes. A session's attributes are
+the exception: its controller lives in the process that holds it, and nothing in another follows
+it, so a change of them holds the session against the other processes as a procedure within it
+(`procedure::session::Update`, issue 659). And what holds nothing
 against such changes is no procedure: the ordinary flow of a channel's `run` - what is said,
 cancelling, waking, delegating into an open thread, an actor that ends by itself -; once it runs,
 `run` alone carries out the changes of who runs in the channel and by which handle (issue 659).

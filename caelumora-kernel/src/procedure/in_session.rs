@@ -1,9 +1,8 @@
 //! `InSession`: the step type of every procedure within a session (issues 636, 659) - one that
-//! opens the session its caller reaches or changes what lies in it -, which reaches the session
-//! for its caller, locks it and finds it for the procedure, running or stored (`SessionAt`), and
-//! a channel of it (`ChannelAt`). `SessionAt` and `ChannelAt` decide and record nothing of their
-//! own - what a change asks is the procedure's, what it records the controllers' -, but where a
-//! procedure still needs its session to run (`SessionAt::started`).
+//! opens the session its caller reaches, or changes it or what lies in it -, which reaches the
+//! session for its caller, locks it and finds it for the procedure, running or stored
+//! (`SessionAt`), and a channel of it (`ChannelAt`). `SessionAt` and `ChannelAt` decide and record
+//! nothing of their own: what a change asks is the procedure's, what it records the controllers'.
 
 use super::{Compensation, Conflict, Key, Locks, Procedure};
 use crate::channel::ChannelLoop;
@@ -35,13 +34,13 @@ fn lock_session(kernel: &Kernel, locks: &mut Locks<'_>, id: SessionId) -> Result
     locks.exclusive(key)
 }
 
-/// A procedure within a session (issues 636, 659): one that opens the session its caller reaches or
-/// changes what lies in it - a channel, a thread, someone taking part -, carried out as a
+/// A procedure within a session (issues 636, 659): one that opens the session its caller reaches,
+/// or changes it or what lies in it - a channel, a thread, someone taking part -, carried out as a
 /// procedure. The session is read as the caller once, before anything is locked: one they do not
 /// reach is neither locked nor held against the other processes, and answered as one that is not
 /// there (`SessionError::NotFound`); one they reach is locked (`lock_session`), and found for the
-/// procedure as it is carried out, in the kernel's name, running here or stored (`SessionAt`): a
-/// procedure that needs it to run starts it itself (`SessionAt::started`).
+/// procedure as it is carried out, in the kernel's name, running here or stored (`SessionAt`): none
+/// starts it but opening it (`procedure::session::Open`, issue 659).
 #[async_trait]
 pub trait InSession: Send + Sync + 'static {
     /// As `Procedure::Plan`.
@@ -181,30 +180,6 @@ impl SessionAt {
             documents.extend(read.map(Arc::new));
         }
         Ok(documents)
-    }
-
-    /// The running session, started where it does not run (`SessionManager::start`) - which
-    /// announces it as `session::STARTED`, not as created, as the session exists already -, its
-    /// channels loaded in the kernel's name: starting a session the caller reached follows from an
-    /// action already permitted, and it must not fail because the caller is not in one of its
-    /// channels. Whose channels left out as it started whoever opens it has built again
-    /// (`procedure::channel::Start`, issue 463). An agent deleted or restored while its channels
-    /// were built the follower missed, as the session ran nowhere yet: its channels follow their
-    /// agents as it starts (`SessionLoop::follow_agents`). For what still needs the session to run.
-    ///
-    /// # Errors
-    /// Whatever loading or starting it reports.
-    pub(crate) async fn started(self, kernel: &Kernel) -> Result<Arc<SessionLoop>, SessionError> {
-        let controller = match self {
-            SessionAt::Running(running) => return Ok(running),
-            SessionAt::Stopped(controller) => controller,
-        };
-        let session = Session::clone(&controller.load());
-        let channels = SessionAt::Stopped(controller).channels(kernel).await?;
-        let channels = channels.into_iter().map(|channel| Channel::clone(&channel)).collect();
-        let started = kernel.session_manager().start(session, channels).await?;
-        started.follow_agents(None).await;
-        Ok(started)
     }
 }
 
