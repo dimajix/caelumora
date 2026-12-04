@@ -114,8 +114,8 @@ pub enum Entry {
     Heard(String),
     /// What the agent said, internal if it is a step of a plan, with the calls it made.
     Said { text: String, internal: bool, calls: Vec<CallId> },
-    /// The results of the calls of a tool step, internal as the message that made them.
-    ToolResults { results: Vec<(CallId, CallResult)>, internal: bool },
+    /// The result of a call, written as the call ends, internal as the message that made it.
+    ToolResult { call: CallId, result: CallResult, internal: bool },
     /// An instruction placed for the model.
     Prompt(String),
     /// Something the agent is told rather than hears, or given to read.
@@ -156,6 +156,12 @@ impl AgentState {
     /// The entries of the branch of `thread`, in order.
     pub fn entries(&self, thread: ThreadId) -> impl Iterator<Item = &Entry> {
         self.transcript.iter().filter(move |(of, _)| *of == thread).map(|(_, entry)| entry)
+    }
+
+    /// Replaces the branch of `thread` by `replacement` (a compaction, issue 284).
+    pub fn compact(&mut self, thread: ThreadId, replacement: Vec<Entry>) {
+        self.transcript.retain(|(of, _)| *of != thread);
+        self.transcript.extend(replacement.into_iter().map(|entry| (thread, entry)));
     }
 
     /// Writes `entry`, which came from outside the turn, into the branch of `thread` - after the

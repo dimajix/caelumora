@@ -1,7 +1,7 @@
 //! The scenarios of the prototype: one or more for each rule of an agent's turns that issue 667
 //! asks to have exactly one place, and for the courses of issue 668.
 
-use agent_machine::course::{Course, LoopStep, Outcome};
+use agent_machine::course::{CallStatus, Course, LoopStep, Outcome};
 use agent_machine::machine::{
     Act, Activity, Announced, Config, Event, HEARD_WHILE_WORKING, Interruption, Signal, Standing,
 };
@@ -115,7 +115,7 @@ fn every_step_is_stored_at_the_step_before_it_runs() {
     for (at, act) in shell.acts().iter().enumerate() {
         let expected = match act {
             Act::RunModel { .. } => |step: &LoopStep| matches!(step, LoopStep::CallModel),
-            Act::RunTools { .. } => |step: &LoopStep| matches!(step, LoopStep::Tools(_)),
+            Act::RunCall { .. } => |step: &LoopStep| matches!(step, LoopStep::Tools(_)),
             _ => continue,
         };
         let stored = stored_before(&shell, at);
@@ -134,8 +134,9 @@ fn the_results_of_its_calls_reach_the_model_before_it_answers_and_what_they_stag
 
     let entries = entries(&shell, T1);
     assert!(matches!(&entries[0], Entry::Said { calls, .. } if calls.len() == 1));
-    assert!(matches!(&entries[1], Entry::ToolResults { results, .. }
-        if results[0].1.outcome == Outcome::Ok));
+    assert!(
+        matches!(&entries[1], Entry::ToolResult { result, .. } if result.outcome == Outcome::Ok)
+    );
     assert!(matches!(&entries[2], Entry::Said { text, .. } if text == "done"));
     assert!(matches!(&entries[3], Entry::TakenOver { cancelled: false, .. }));
     assert!(shell.acts().iter().any(|act| matches!(act,
@@ -204,7 +205,7 @@ fn a_turn_settled_while_another_runs_goes_on_before_a_new_request() {
 
     shell.finish_step();
     assert!(shell.runs_step(), "t1's tools run");
-    assert!(matches!(shell.acts().last(), Some(Act::RunTools { thread: T1 })));
+    assert!(matches!(shell.acts().last(), Some(Act::RunCall { thread: T1, .. })));
     assert_eq!(shell.queued(), 1, "the request waits");
     shell.run();
     let texts: Vec<String> = messages(&shell).into_iter().map(|(text, _)| text).collect();
@@ -255,7 +256,7 @@ fn a_stop_keeps_the_turn_where_it_stands_and_it_resumes_there() {
     let mut shell = start(vec![Answer::calling(&["note", "note"])]);
     shell.deliver(ask(T1, ALICE));
     shell.finish_step();
-    assert!(matches!(shell.acts().last(), Some(Act::RunTools { .. })));
+    assert!(matches!(shell.acts().last(), Some(Act::RunCall { .. })));
     shell.signal(Signal::Stop);
     assert!(shell.acts().contains(&Act::Abort(Interruption::Stopped)));
     shell.finish_step();
@@ -265,16 +266,7 @@ fn a_stop_keeps_the_turn_where_it_stands_and_it_resumes_there() {
     let stored = shell.stored().expect("stored as it ended").clone();
     let mut resumed = Shell::start(config(), stored, world(vec![Answer::text("after")]));
     resumed.run();
-    let entries = entries(&resumed, T1);
-    let outcomes: Vec<Outcome> = entries
-        .iter()
-        .find_map(|entry| match entry {
-            Entry::ToolResults { results, .. } => {
-                Some(results.iter().map(|(_, result)| result.outcome).collect())
-            }
-            _ => None,
-        })
-        .expect("the tool message");
+    let outcomes = outcomes(&resumed, T1);
     assert_eq!(outcomes, [Outcome::Interrupted, Outcome::NotExecuted], "issues 20, 377");
     assert_eq!(messages(&resumed), [("after".to_string(), false)]);
 }
@@ -354,7 +346,7 @@ fn a_turn_whose_channel_was_lowered_is_given_up_before_its_next_step() {
     shell.finish_step();
 
     assert_eq!(given_up(&shell), [(turn, GivenUp::Lowered)], "issue 141");
-    assert!(!shell.acts().iter().any(|act| matches!(act, Act::RunTools { .. })));
+    assert!(!shell.acts().iter().any(|act| matches!(act, Act::RunCall { .. })));
 }
 
 #[test]
@@ -449,7 +441,7 @@ fn a_plan_is_adopted_after_the_tool_message_of_its_call() {
     let entries = entries(&shell, T1);
     assert!(matches!(&entries[0], Entry::Said { internal: false, calls, .. } if calls.len() == 1));
     assert!(
-        matches!(&entries[1], Entry::ToolResults { internal: false, .. }),
+        matches!(&entries[1], Entry::ToolResult { internal: false, .. }),
         "the result of create_plan is classified as the message that made it"
     );
     assert!(matches!(&entries[2], Entry::Prompt(text) if text == "work on step 1 of 1: a"));
@@ -457,7 +449,7 @@ fn a_plan_is_adopted_after_the_tool_message_of_its_call() {
     assert!(matches!(&entries[4], Entry::Prompt(_)), "the instruction to finalize");
     assert!(matches!(&entries[5], Entry::Said { text, internal: false, .. } if text == "final"));
     let results =
-        position(&shell, |act| matches!(act, Act::Announced(Announced::ToolResults { .. })));
+        position(&shell, |act| matches!(act, Act::Announced(Announced::ToolResult { .. })));
     let started =
         position(&shell, |act| matches!(act, Act::Announced(Announced::PlanStepStarted { .. })));
     assert!(results < started);
@@ -491,19 +483,11 @@ fn plans_of_one_step_count_together_against_the_size_of_a_plan() {
     let mut shell = start(vec![Answer::planning(&[&fifteen, &ten])]);
     shell.deliver(ask(T1, ALICE));
     let turn = shell.turn_in(T1).expect("a turn began");
-    shell.finish_step();
-    shell.finish_step();
+    for _ in 0..3 {
+        shell.finish_step(); // the model, then each call
+    }
 
-    let outcomes: Vec<Outcome> = entries(&shell, T1)
-        .iter()
-        .find_map(|entry| match entry {
-            Entry::ToolResults { results, .. } => {
-                Some(results.iter().map(|(_, result)| result.outcome).collect())
-            }
-            _ => None,
-        })
-        .expect("the tool message");
-    assert_eq!(outcomes, [Outcome::Ok, Outcome::Failed]);
+    assert_eq!(outcomes(&shell, T1), [Outcome::Ok, Outcome::Failed]);
     let started = Announced::PlanStepStarted { turn, index: 0, total: 15 };
     assert!(shell.announced().contains(&&started));
 }
@@ -601,7 +585,7 @@ fn what_is_given_during_a_tool_step_is_written_after_its_tool_message() {
     shell.run();
 
     let entries = entries(&shell, T1);
-    assert!(matches!(&entries[1], Entry::ToolResults { .. }));
+    assert!(matches!(&entries[1], Entry::ToolResult { .. }));
     assert!(matches!(&entries[2], Entry::Noted(_)), "issue 389");
 }
 
@@ -633,27 +617,42 @@ fn resuming_asks_again_for_the_approvals_its_turns_wait_for() {
 }
 
 #[test]
-fn a_user_interrupts_one_call_and_the_step_goes_on() {
+fn a_user_interrupts_the_call_that_runs_and_the_step_goes_on_without_what_it_did() {
     let mut shell = start(vec![Answer::calling(&["note", "read"]), Answer::text("done")]);
     shell.deliver(ask(T1, ALICE));
     let turn = shell.turn_in(T1).expect("a turn began");
     shell.finish_step();
     let calls = shell.calls_in(T1);
     assert!(!shell.signal(Signal::InterruptCall(TurnId(99), calls[0].id)), "another turn's");
-    assert!(shell.signal(Signal::InterruptCall(turn, calls[0].id)));
     assert!(!shell.signal(Signal::InterruptCall(turn, CallId(99))), "no such call");
+    assert!(shell.signal(Signal::InterruptCall(turn, calls[0].id)));
+    assert!(shell.acts().contains(&Act::Abort(Interruption::ByUser)));
     shell.run();
 
-    let outcomes: Vec<Outcome> = entries(&shell, T1)
-        .iter()
-        .find_map(|entry| match entry {
-            Entry::ToolResults { results, .. } => {
-                Some(results.iter().map(|(_, result)| result.outcome).collect())
-            }
-            _ => None,
-        })
-        .expect("the tool message");
-    assert_eq!(outcomes, [Outcome::Interrupted, Outcome::Ok], "issue 276");
+    assert_eq!(outcomes(&shell, T1), [Outcome::Interrupted, Outcome::Ok], "issue 276");
+    assert_eq!(finished(&shell), [(turn, false)]);
+    assert!(
+        shell
+            .acts()
+            .iter()
+            .any(|act| matches!(act, Act::Committed { staged, .. } if staged.is_empty())),
+        "the note of the call broken off is not kept"
+    );
+}
+
+#[test]
+fn a_user_interrupts_a_call_still_to_run_and_it_is_skipped() {
+    let mut shell = start(vec![Answer::calling(&["note", "read"]), Answer::text("done")]);
+    shell.deliver(ask(T1, ALICE));
+    let turn = shell.turn_in(T1).expect("a turn began");
+    shell.finish_step();
+    let calls = shell.calls_in(T1);
+    assert!(shell.signal(Signal::InterruptCall(turn, calls[1].id)));
+    assert!(!shell.acts().iter().any(|act| matches!(act, Act::Abort(_))), "the note runs on");
+    shell.run();
+
+    assert_eq!(outcomes(&shell, T1), [Outcome::Ok, Outcome::NotExecuted]);
+    assert!(!entries(&shell, T1).iter().any(|entry| matches!(entry, Entry::Noted(_))));
     assert_eq!(finished(&shell), [(turn, false)]);
 }
 
@@ -703,8 +702,8 @@ fn a_cancel_of_a_waiting_turn_ends_it_from_where_it_waits_once_the_step_that_run
     assert!(shell.announced().contains(&&withdrawn));
     let entries = entries(&shell, T1);
     assert!(
-        entries.iter().any(|entry| matches!(entry, Entry::ToolResults { results, .. }
-            if results[0].1.outcome == Outcome::NotExecuted)),
+        entries.iter().any(|entry| matches!(entry, Entry::ToolResult { result, .. }
+            if result.outcome == Outcome::NotExecuted)),
         "no call stays without its answer"
     );
 }
@@ -726,16 +725,13 @@ fn racing(answers: Vec<Answer>) -> World {
     World { ends_despite_abort: true, ..world(answers) }
 }
 
+/// The outcomes of the calls of the turns in `thread`, in the order their results were written.
 fn outcomes(shell: &Shell, thread: ThreadId) -> Vec<Outcome> {
-    entries(shell, thread)
-        .iter()
-        .find_map(|entry| match entry {
-            Entry::ToolResults { results, .. } => {
-                Some(results.iter().map(|(_, result)| result.outcome).collect())
-            }
-            _ => None,
-        })
-        .expect("the tool message")
+    let results = shell.state().entries(thread).filter_map(|entry| match entry {
+        Entry::ToolResult { result, .. } => Some(result.outcome),
+        _ => None,
+    });
+    results.collect()
 }
 
 #[test]
@@ -799,7 +795,7 @@ fn a_cancel_as_calls_waiting_for_a_person_come_withdraws_what_they_asked() {
 }
 
 #[test]
-fn a_cancel_as_the_tool_step_ends_keeps_the_results_of_its_calls() {
+fn a_cancel_as_a_call_ends_keeps_what_it_did_and_runs_no_further_call() {
     let world = racing(vec![Answer::calling(&["note", "read"])]);
     let mut shell = Shell::start(config(), AgentState::default(), world);
     shell.deliver(ask(T1, ALICE));
@@ -809,7 +805,9 @@ fn a_cancel_as_the_tool_step_ends_keeps_the_results_of_its_calls() {
     shell.finish_step();
 
     assert_eq!(finished(&shell), [(turn, true)]);
-    assert_eq!(outcomes(&shell, T1), [Outcome::Ok, Outcome::Ok]);
+    assert_eq!(outcomes(&shell, T1), [Outcome::Ok, Outcome::NotExecuted]);
+    assert!(shell.acts().iter().any(|act| matches!(act,
+        Act::Committed { staged, .. } if staged == &["note".to_string()])));
 }
 
 #[test]
@@ -861,4 +859,64 @@ fn a_wakeup_is_stored() {
 
     assert!(shell.stored().is_some_and(|stored| !stored.asleep));
     assert_eq!(standing(&shell), Some(Standing::Idle));
+}
+
+#[test]
+fn each_result_is_written_and_stored_as_its_call_ends() {
+    let mut shell = start(vec![Answer::calling(&["note", "read"]), Answer::text("done")]);
+    shell.deliver(ask(T1, ALICE));
+    shell.finish_step();
+    shell.finish_step();
+    assert!(matches!(shell.acts().last(), Some(Act::RunCall { .. })), "the second call runs");
+
+    assert_eq!(outcomes(&shell, T1), [Outcome::Ok], "the first result is in the transcript");
+    let stored = shell.stored().expect("stored before the second call");
+    let course = stored.turn(T1).and_then(|turn| turn.course()).expect("an answer");
+    let LoopStep::Tools(step) = &course.active().step else { panic!("in its tool step") };
+    assert!(step.calls[0].succeeded());
+    assert_eq!(step.calls[1].status, CallStatus::Running, "stored as running before it starts");
+}
+
+#[test]
+fn a_call_cut_off_while_it_runs_may_have_had_its_effect_as_the_turn_resumes() {
+    let mut shell = start(vec![Answer::calling(&["note", "read"])]);
+    shell.deliver(ask(T1, ALICE));
+    shell.finish_step();
+    let cut_off = shell.stored().expect("stored before the first call").clone();
+
+    let mut resumed = Shell::start(config(), cut_off, world(vec![Answer::text("after")]));
+    resumed.run();
+    assert_eq!(outcomes(&resumed, T1), [Outcome::Unknown, Outcome::NotExecuted], "issue 20");
+    assert_eq!(messages(&resumed), [("after".to_string(), false)]);
+}
+
+#[test]
+fn a_later_call_sees_what_an_earlier_one_staged() {
+    let answers = vec![Answer::calling(&["note", "count_notes"]), Answer::text("done")];
+    let mut shell = start(answers);
+    shell.deliver(ask(T1, ALICE));
+    shell.run();
+
+    let texts: Vec<String> = entries(&shell, T1)
+        .into_iter()
+        .filter_map(|entry| match entry {
+            Entry::ToolResult { result, .. } => Some(result.text),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(texts, ["noted", "notes staged: 1"]);
+}
+
+#[test]
+fn what_a_call_broken_off_would_have_given_is_not_written() {
+    let mut shell = start(vec![Answer::calling(&["read"])]);
+    shell.deliver(ask(T1, ALICE));
+    let turn = shell.turn_in(T1).expect("a turn began");
+    shell.finish_step();
+    shell.signal(Signal::Cancel(None));
+    shell.finish_step();
+
+    assert_eq!(finished(&shell), [(turn, true)]);
+    assert_eq!(outcomes(&shell, T1), [Outcome::Interrupted]);
+    assert!(!entries(&shell, T1).iter().any(|entry| matches!(entry, Entry::Noted(_))));
 }

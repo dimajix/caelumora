@@ -12,6 +12,12 @@ use std::mem;
 /// The tool whose successful call makes a plan of the plain loop, or adds steps to a plan.
 pub const CREATE_PLAN: &str = "create_plan";
 
+/// What a call that never ran is answered with as its turn ends or resumes (issues 20, 148).
+const NOT_EXECUTED: &str = "it did not run";
+
+/// What a call that ran as the agent was cut off is answered with as its turn resumes (issue 20).
+const MAY_HAVE_RUN: &str = "it ran as the agent was cut off: it may have had its effect";
+
 /// How many steps a plan may have, those added included (issue 412).
 pub const MAX_PLAN_STEPS: usize = 20;
 
@@ -84,6 +90,9 @@ pub enum CallStatus {
     AwaitsPerson,
     /// It may run.
     Ready,
+    /// It runs: stored so before it starts, so that a cut-off leaves a call that may have had its
+    /// effect, not one told as never run (issue 20).
+    Running,
     Finished(CallResult),
 }
 
@@ -102,6 +111,8 @@ pub enum Outcome {
     Denied,
     Interrupted,
     NotExecuted,
+    /// It ran as the agent was cut off: it may have had its effect.
+    Unknown,
 }
 
 /// A plan worked through: its steps, where it stands, and the loop of the step under way.
@@ -280,6 +291,19 @@ impl ToolStep {
         self.calls.iter().any(|call| call.status == CallStatus::Ready)
     }
 
+    /// The calls that may run, in order.
+    pub fn ready(&self) -> Vec<CallId> {
+        let ready = self.calls.iter().filter(|call| call.status == CallStatus::Ready);
+        ready.map(|call| call.id).collect()
+    }
+
+    /// The call `call` begins to run.
+    pub fn start(&mut self, call: CallId) {
+        if let Some(of) = self.calls.iter_mut().find(|of| of.id == call) {
+            of.status = CallStatus::Running;
+        }
+    }
+
     /// Whether every call of it has its result.
     pub fn finished(&self) -> bool {
         self.calls.iter().all(Call::is_finished)
@@ -291,16 +315,6 @@ impl ToolStep {
             of.status = CallStatus::Finished(result);
         }
     }
-
-    /// Every call with its result - one without answered as not executed, `because` -, for the
-    /// tool message.
-    pub fn results(&self, because: &str) -> Vec<(CallId, CallResult)> {
-        let not_executed = CallResult::of(Outcome::NotExecuted, because);
-        self.calls
-            .iter()
-            .map(|call| (call.id, call.result().cloned().unwrap_or_else(|| not_executed.clone())))
-            .collect()
-    }
 }
 
 impl Call {
@@ -311,7 +325,19 @@ impl Call {
     pub fn result(&self) -> Option<&CallResult> {
         match &self.status {
             CallStatus::Finished(result) => Some(result),
-            CallStatus::AwaitsPerson | CallStatus::Ready => None,
+            CallStatus::AwaitsPerson | CallStatus::Ready | CallStatus::Running => None,
+        }
+    }
+
+    /// What it is answered with as its turn ends or resumes without its result: not executed if
+    /// it never ran, unknown if it ran as the agent was cut off; `None` if it has its result.
+    pub fn unanswered(&self) -> Option<CallResult> {
+        match self.status {
+            CallStatus::AwaitsPerson | CallStatus::Ready => {
+                Some(CallResult::of(Outcome::NotExecuted, NOT_EXECUTED))
+            }
+            CallStatus::Running => Some(CallResult::of(Outcome::Unknown, MAY_HAVE_RUN)),
+            CallStatus::Finished(_) => None,
         }
     }
 

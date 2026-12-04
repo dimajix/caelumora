@@ -10,7 +10,7 @@
 //! holds. What the machine wants done it writes, in order, as `Act`s; it stores nothing itself -
 //! its shell stores after every move (`Act::Stored`).
 
-use crate::course::{Call, CallResult, CallStatus, LoopStep, Outcome, Progress};
+use crate::course::{Call, CallResult, CallStatus, LoopStep, Outcome, Progress, ToolStep};
 use crate::state::{
     ActorId, AgentState, CallId, Ending, Entry, GivenUp, Landing, ThreadId, Turn, TurnId, TurnKind,
 };
@@ -19,9 +19,6 @@ use std::mem;
 
 /// What the model is told before a call after what was said while it worked (issue 431).
 pub const HEARD_WHILE_WORKING: &str = "you heard more while you worked: go on, and answer it too";
-
-/// What a call without a result is answered with as its turn ends or resumes (issues 20, 148).
-const NOT_EXECUTED: &str = "it did not run";
 
 /// How the agent is made: the limit of its model calls and its activities.
 #[derive(Debug, Clone)]
@@ -95,13 +92,24 @@ pub enum StepEnd {
         text: String,
         calls: Vec<Call>,
     },
+    /// An activity was carried out: what it says of it, and what replaces the branch of the turn's
+    /// thread (a compaction, issue 284).
     ActivityDone {
         activity: String,
         summary: String,
+        replacement: Vec<Entry>,
     },
-    /// The calls that ran, with their results; calls still to run are not among them.
-    ToolsDone(Vec<(CallId, CallResult)>),
-    CommandDone(Result<(), String>),
+    /// A call ran, with its result and what it asks to change: what it staged for system services,
+    /// committed with the turn (issue 518), and what it gives the agent to read (issue 389). Taken
+    /// as its result is; a call broken off brings no changes.
+    CallDone {
+        call: CallId,
+        result: CallResult,
+        staged: Vec<String>,
+        given: Vec<Entry>,
+    },
+    /// A command was carried out, with what it staged (issue 269), or failed.
+    CommandDone(Result<Vec<String>, String>),
     /// A model call or an activity broken off: nothing of it is kept.
     Interrupted,
     Failed(String),
@@ -112,6 +120,8 @@ pub enum StepEnd {
 pub enum Interruption {
     TurnEnded,
     Stopped,
+    /// A user interrupted the call that runs alone (issue 276): the turn goes on.
+    ByUser,
 }
 
 /// What the machine asks its shell to do, in order.
@@ -134,8 +144,10 @@ pub enum Act {
         thread: ThreadId,
         activity: String,
     },
-    RunTools {
+    /// Run the call `call` of the tool step of the turn in `thread`.
+    RunCall {
         thread: ThreadId,
+        call: CallId,
     },
     CarryOut {
         thread: ThreadId,
@@ -143,8 +155,6 @@ pub enum Act {
     },
     /// Break off the step that runs.
     Abort(Interruption),
-    /// Interrupt one call of the tool step that runs, if it runs or is still to run there.
-    InterruptCall(CallId),
     /// The run has ended.
     Exit,
 }
@@ -156,7 +166,7 @@ pub enum Announced {
     Message { turn: TurnId, text: String, internal: bool },
     ApprovalRequested { turn: TurnId, call: CallId },
     ApprovalWithdrawn { turn: TurnId, call: CallId },
-    ToolResults { turn: TurnId, internal: bool },
+    ToolResult { turn: TurnId, call: CallId, internal: bool },
     PlanStepStarted { turn: TurnId, index: usize, total: usize },
     PlanStepFinished { turn: TurnId, index: usize, total: usize },
     ActivityStarted { turn: TurnId, activity: String },
@@ -196,6 +206,19 @@ pub struct AgentMachine {
     asked: BTreeMap<TurnId, TurnEnd>,
     /// Where it last told that it stands (issue 243).
     published: Option<Standing>,
+    /// The calls of the tool step under way that a user may interrupt alone (issue 276).
+    calls: StepCalls,
+}
+
+/// The calls of the tool step under way that a user may interrupt alone (issue 276): the one that
+/// runs, those still to run, and those of them a user interrupted - answered as skipped once the
+/// call that runs has ended. Held by the machine, since an interrupt comes while the call holds
+/// the stored state.
+#[derive(Debug, Default)]
+struct StepCalls {
+    running: Option<CallId>,
+    waiting: Vec<CallId>,
+    skipped: Vec<CallId>,
 }
 
 /// Whether the run goes on, is to end, or has ended; a later one wins over an earlier.
@@ -233,16 +256,17 @@ enum Next {
     GiveUp(GivenUp),
     CallModel,
     Activity,
-    RunTools,
+    RunCall,
     Collect,
     Wait,
 }
 
 impl AgentMachine {
     /// The machine of an agent whose stored state is `state`, as it starts (issue 75): a command
-    /// turn stored under way is dropped, a call of a tool step without its result that may run is
-    /// answered as not executed (issue 20), and the approvals the turns wait for are asked for
-    /// again (issue 172). It does nothing until it is told to go on (`advance`).
+    /// turn stored under way is dropped; a call of a tool step that may run is answered as not
+    /// executed, one that ran as the agent was cut off as maybe run (issue 20); and the approvals
+    /// the turns wait for are asked for again (issue 172). It does nothing until it is told to go
+    /// on (`advance`).
     pub fn resume(config: Config, state: &mut AgentState, out: &mut Vec<Act>) -> Self {
         let mut open = BTreeMap::new();
         for (thread, part) in &mut state.threads {
@@ -253,19 +277,20 @@ impl AgentMachine {
             let id = turn.id;
             open.insert(id, *thread);
             let Some(course) = turn.course_mut() else { continue };
+            let internal = course.internal();
             let LoopStep::Tools(step) = &mut course.active_mut().step else { continue };
             for call in &mut step.calls {
-                match call.status {
-                    CallStatus::Ready => {
-                        call.status =
-                            CallStatus::Finished(CallResult::of(Outcome::NotExecuted, NOT_EXECUTED))
-                    }
-                    CallStatus::AwaitsPerson => {
-                        let requested = Announced::ApprovalRequested { turn: id, call: call.id };
-                        out.push(Act::Announced(requested));
-                    }
-                    CallStatus::Finished(_) => {}
+                if call.status == CallStatus::AwaitsPerson {
+                    let requested = Announced::ApprovalRequested { turn: id, call: call.id };
+                    out.push(Act::Announced(requested));
+                    continue;
                 }
+                let Some(result) = call.unanswered() else { continue };
+                call.status = CallStatus::Finished(result.clone());
+                let entry = Entry::ToolResult { call: call.id, result, internal };
+                state.transcript.push((*thread, entry));
+                let told = Announced::ToolResult { turn: id, call: call.id, internal };
+                out.push(Act::Announced(told));
             }
         }
         Self {
@@ -276,6 +301,7 @@ impl AgentMachine {
             open,
             asked: BTreeMap::new(),
             published: None,
+            calls: StepCalls::default(),
         }
     }
 
@@ -349,8 +375,8 @@ impl AgentMachine {
     }
 
     /// Takes `signal`, at once, from what it holds itself, and answers whether it reached what it
-    /// is about: a turn under way to end, a call of the step that runs (which the shell confirms),
-    /// a sleep to end. Stop and leaving always reach it.
+    /// is about: a turn under way to end, a call that runs or is still to run, a sleep to end. Stop
+    /// and leaving always reach it.
     pub fn on_signal(&mut self, signal: Signal, out: &mut Vec<Act>) -> bool {
         match signal {
             Signal::Cancel(thread) => {
@@ -370,11 +396,19 @@ impl AgentMachine {
                 open
             }
             Signal::InterruptCall(turn, call) => {
-                let reached = self.stepping_turn() == Some(turn);
-                if reached {
-                    out.push(Act::InterruptCall(call));
+                if self.stepping_turn() != Some(turn) {
+                    return false;
                 }
-                reached
+                if self.calls.running == Some(call) {
+                    out.push(Act::Abort(Interruption::ByUser));
+                    return true;
+                }
+                let Some(at) = self.calls.waiting.iter().position(|of| *of == call) else {
+                    return false;
+                };
+                self.calls.waiting.remove(at);
+                self.calls.skipped.push(call);
+                true
             }
             Signal::Stop => {
                 self.end_life(Life::Stopping, Interruption::Stopped, out);
@@ -522,8 +556,8 @@ impl AgentMachine {
         self.doing = Doing::Nothing;
         let Some(turn) = state.part(thread).turn.take() else { return };
         let TurnKind::Command { command } = turn.kind else { return };
-        if end == StepEnd::CommandDone(Ok(())) {
-            out.push(Act::Committed { turn: turn.id, staged: turn.staged });
+        if let StepEnd::CommandDone(Ok(staged)) = end {
+            out.push(Act::Committed { turn: turn.id, staged });
             out.push(Act::Announced(Announced::CommandExecuted { command }));
         } else {
             out.push(Act::Announced(Announced::CommandFailed { command }));
@@ -543,7 +577,8 @@ impl AgentMachine {
             StepEnd::Interrupted | StepEnd::CommandDone(_) => {}
             StepEnd::Failed(message) => self.give_up(state, thread, GivenUp::Failed(message), out),
             StepEnd::Answered { text, calls } => self.answered(state, thread, text, calls, out),
-            StepEnd::ActivityDone { activity, summary } => {
+            StepEnd::ActivityDone { activity, summary, replacement } => {
+                state.compact(thread, replacement);
                 if let Some(course) = state.course_mut(thread) {
                     let active = course.active_mut();
                     active.activities_tried.push(activity.clone());
@@ -552,17 +587,18 @@ impl AgentMachine {
                 let finished = Announced::ActivityFinished { turn, activity, summary };
                 out.push(Act::Announced(finished));
             }
-            StepEnd::ToolsDone(results) => {
-                let step = state.course_mut(thread).and_then(|course| {
-                    match &mut course.active_mut().step {
-                        LoopStep::Tools(step) => Some(step),
-                        LoopStep::CallModel | LoopStep::Activity => None,
-                    }
-                });
-                if let Some(step) = step {
-                    for (call, result) in results {
-                        step.record(call, result);
-                    }
+            StepEnd::CallDone { call, result, staged, given } => {
+                let calls = mem::take(&mut self.calls);
+                if let Some(turn) = state.turn_mut(thread) {
+                    turn.staged.extend(staged);
+                }
+                if let Some(step) = tool_step(state, thread) {
+                    step.after_step.extend(given);
+                }
+                answer_call(state, thread, call, result, out);
+                for skipped in calls.skipped {
+                    let result = CallResult::of(Outcome::NotExecuted, "a user skipped it");
+                    answer_call(state, thread, skipped, result, out);
                 }
             }
         }
@@ -643,10 +679,7 @@ impl AgentMachine {
             Next::GiveUp(reason) => self.give_up(state, thread, reason, out),
             Next::CallModel => self.call_model(state, thread, out),
             Next::Activity => self.carry_out_activity(state, thread, out),
-            Next::RunTools => {
-                self.publish(Standing::ExecutingTools, out);
-                self.run(Act::RunTools { thread }, out);
-            }
+            Next::RunCall => self.run_call(state, thread, out),
             Next::Collect => self.collect(state, thread, out),
             // It waits for a person (issue 602): the agent goes on between turns.
             Next::Wait => self.doing = Doing::Nothing,
@@ -672,7 +705,7 @@ impl AgentMachine {
             }
             LoopStep::CallModel => Next::CallModel,
             LoopStep::Activity => Next::Activity,
-            LoopStep::Tools(step) if step.runs() => Next::RunTools,
+            LoopStep::Tools(step) if step.runs() => Next::RunCall,
             LoopStep::Tools(step) if step.finished() => Next::Collect,
             LoopStep::Tools(_) => Next::Wait,
         }
@@ -724,18 +757,26 @@ impl AgentMachine {
         due.map(|activity| activity.id.clone())
     }
 
-    /// Collects the tool step of the turn in `thread`, every call of which has its result: the
-    /// tool message, then what came while the calls ran, then how the course goes on.
+    /// Runs the first call of the tool step of the turn in `thread` that may run: stored as running
+    /// before it starts (issue 20).
+    fn run_call(&mut self, state: &mut AgentState, thread: ThreadId, out: &mut Vec<Act>) {
+        let Some(step) = tool_step(state, thread) else { return };
+        let ready = step.ready();
+        let Some((&call, waiting)) = ready.split_first() else { return };
+        step.start(call);
+        self.calls =
+            StepCalls { running: Some(call), waiting: waiting.to_vec(), skipped: Vec::new() };
+        self.publish(Standing::ExecutingTools, out);
+        self.run(Act::RunCall { thread, call }, out);
+    }
+
+    /// Collects the tool step of the turn in `thread`, every call of which has its result, written
+    /// as it ended: what came while the calls ran, then how the course goes on.
     fn collect(&mut self, state: &mut AgentState, thread: ThreadId, out: &mut Vec<Act>) {
-        let Some(turn) = state.turn(thread).map(|turn| turn.id) else { return };
         let Some(course) = state.course_mut(thread) else { return };
-        let internal = course.internal();
         let Some(step) = course.active_mut().take_tools() else { return };
         let progress = course.collected(&step);
-        let results = step.results(NOT_EXECUTED);
-        state.transcript.push((thread, Entry::ToolResults { results, internal }));
         state.transcript.extend(step.after_step.into_iter().map(|entry| (thread, entry)));
-        out.push(Act::Announced(Announced::ToolResults { turn, internal }));
         self.progress(state, thread, progress, out);
     }
 
@@ -783,8 +824,8 @@ impl AgentMachine {
         out.push(Act::Announced(Announced::TurnGivenUp { turn: turn.id, reason }));
     }
 
-    /// Closes the tool step `turn` stood in as it ends: every call answered - one without a result
-    /// as not executed -, and the approvals still asked for withdrawn (issue 148).
+    /// Closes the tool step `turn` stood in as it ends: every call without its result answered as
+    /// not executed, and the approvals still asked for withdrawn (issue 148).
     fn close_calls(
         &self,
         state: &mut AgentState,
@@ -798,9 +839,11 @@ impl AgentMachine {
             let withdrawn = Announced::ApprovalWithdrawn { turn: turn.id, call: call.id };
             out.push(Act::Announced(withdrawn));
         }
-        let results = step.results(NOT_EXECUTED);
         let internal = course.internal();
-        state.transcript.push((thread, Entry::ToolResults { results, internal }));
+        for call in &step.calls {
+            let Some(result) = call.unanswered() else { continue };
+            state.transcript.push((thread, Entry::ToolResult { call: call.id, result, internal }));
+        }
         state.transcript.extend(step.after_step.iter().map(|entry| (thread, entry.clone())));
     }
 
@@ -876,6 +919,31 @@ fn settles(turn: &Turn, event: &Event) -> bool {
     let Some(course) = turn.course() else { return false };
     let LoopStep::Tools(step) = &course.active().step else { return false };
     step.calls.iter().any(|of| of.id == *call && of.status == CallStatus::AwaitsPerson)
+}
+
+/// The tool step the answering turn in `thread` stands in, if it does.
+fn tool_step(state: &mut AgentState, thread: ThreadId) -> Option<&mut ToolStep> {
+    match &mut state.course_mut(thread)?.active_mut().step {
+        LoopStep::Tools(step) => Some(step),
+        LoopStep::CallModel | LoopStep::Activity => None,
+    }
+}
+
+/// The call `call` of the turn in `thread` has its result: recorded, written into the transcript
+/// at once - what it did is what the model is told, whatever becomes of the turn -, and told.
+fn answer_call(
+    state: &mut AgentState,
+    thread: ThreadId,
+    call: CallId,
+    result: CallResult,
+    out: &mut Vec<Act>,
+) {
+    let Some(turn) = state.turn(thread).map(|turn| turn.id) else { return };
+    let internal = state.turn(thread).and_then(Turn::course).is_some_and(|c| c.internal());
+    let Some(step) = tool_step(state, thread) else { return };
+    step.record(call, result.clone());
+    state.transcript.push((thread, Entry::ToolResult { call, result, internal }));
+    out.push(Act::Announced(Announced::ToolResult { turn, call, internal }));
 }
 
 /// Decides that the answering turn in `thread` ends as `ending` says: stored so, it is taken over

@@ -5,10 +5,11 @@
 //! Where the real shell would await a step and the signals together, a scenario says when a step
 //! ends (`Shell::finish_step`) and when a signal comes (`Shell::signal`), so that every order of
 //! the two can be written down. While a step runs the shell holds no state to give the machine:
-//! the state is the step's (`Held::Lent`).
+//! the state is the step's (`Held::Lent`), which reads it and writes none of it - what it brings
+//! comes back as data, for the machine to write.
 
-use crate::course::Outcome;
 use crate::course::{Args, CREATE_PLAN, Call, CallResult, CallStatus, LoopStep, MAX_PLAN_STEPS};
+use crate::course::{Outcome, ToolStep};
 use crate::machine::{Act, AgentMachine, Announced, Config, Event, Interruption, Signal, StepEnd};
 use crate::state::{AgentState, CallId, Entry, ThreadId, TurnId, TurnKind};
 use std::collections::VecDeque;
@@ -23,6 +24,8 @@ pub struct Shell {
     queue: VecDeque<Event>,
     world: World,
     acts: Vec<Act>,
+    /// The last id the model gave a call.
+    last_call: u32,
 }
 
 /// The agent's state: here, or lent to the step that runs.
@@ -38,15 +41,13 @@ struct Lent {
     state: AgentState,
     step: Step,
     aborted: Option<Interruption>,
-    /// The calls a user interrupted alone (issue 276).
-    interrupted: Vec<CallId>,
 }
 
 #[derive(Debug, Clone)]
 enum Step {
     Model,
     Activity(ThreadId, String),
-    Tools(ThreadId),
+    Call(ThreadId, CallId),
     Command,
 }
 
@@ -96,7 +97,8 @@ impl Shell {
         let mut acts = Vec::new();
         let machine = AgentMachine::resume(config, &mut state, &mut acts);
         let held = Held::Here(state);
-        let mut shell = Self { machine, held, queue: VecDeque::new(), world, acts };
+        let queue = VecDeque::new();
+        let mut shell = Self { machine, held, queue, world, acts, last_call: 1000 };
         shell.finish_move(0);
         shell.settle();
         shell
@@ -112,16 +114,16 @@ impl Shell {
     pub fn signal(&mut self, signal: Signal) -> bool {
         let from = self.acts.len();
         let reached = self.machine.on_signal(signal, &mut self.acts);
-        let confirmed = self.carry_out_signal(from);
+        self.carry_out_signal(from);
         self.settle();
-        reached && confirmed
+        reached
     }
 
     /// The step that runs ends, as the world plays it.
     pub fn finish_step(&mut self) {
         let Some(lent) = self.take_lent() else { return };
-        let Lent { mut state, step, aborted, interrupted } = *lent;
-        let end = self.world.run(&mut state, step, aborted, &interrupted);
+        let Lent { state, step, aborted } = *lent;
+        let end = self.world.run(&state, step, aborted, &mut self.last_call);
         self.held = Held::Here(state);
         let from = self.acts.len();
         if let Held::Here(state) = &mut self.held {
@@ -210,28 +212,14 @@ impl Shell {
         self.world.answers.len()
     }
 
-    /// Carries out the acts of a signal from `from` on: breaks the step off, or interrupts a call
-    /// of it; whether a call to interrupt was found.
-    fn carry_out_signal(&mut self, from: usize) -> bool {
-        let mut confirmed = true;
+    /// Carries out the acts of a signal from `from` on: breaks the step that runs off.
+    fn carry_out_signal(&mut self, from: usize) {
+        let Held::Lent(lent) = &mut self.held else { return };
         for act in &self.acts[from..] {
-            let Held::Lent(lent) = &mut self.held else { continue };
-            match act {
-                Act::Abort(why) => lent.aborted = Some(*why),
-                Act::InterruptCall(call) => {
-                    let to_run = match &lent.step {
-                        Step::Tools(thread) => ready_calls(&lent.state, *thread),
-                        Step::Model | Step::Activity(..) | Step::Command => Vec::new(),
-                    };
-                    confirmed = to_run.iter().any(|of| of.id == *call);
-                    if confirmed {
-                        lent.interrupted.push(*call);
-                    }
-                }
-                _ => {}
+            if let Act::Abort(why) = act {
+                lent.aborted = Some(*why);
             }
         }
-        confirmed
     }
 
     /// Gives the machine the first event it takes, then lets it move on by one, until a step runs
@@ -284,13 +272,13 @@ impl Shell {
             Act::RunActivity { thread, activity } => {
                 Some(Step::Activity(*thread, activity.clone()))
             }
-            Act::RunTools { thread } => Some(Step::Tools(*thread)),
+            Act::RunCall { thread, call } => Some(Step::Call(*thread, *call)),
             Act::CarryOut { .. } => Some(Step::Command),
             _ => None,
         });
         let Some(step) = step else { return };
         if let Held::Here(state) = mem::replace(&mut self.held, Held::Here(AgentState::default())) {
-            let lent = Lent { state, step, aborted: None, interrupted: Vec::new() };
+            let lent = Lent { state, step, aborted: None };
             self.held = Held::Lent(Box::new(lent));
         }
     }
@@ -307,154 +295,126 @@ impl Shell {
 }
 
 impl World {
-    /// Plays `step` on `state`, broken off as `aborted` says, its calls `interrupted` alone.
+    /// Plays `step`, which reads `state`, broken off as `aborted` says; the model numbers its calls
+    /// on from `last_call`.
     fn run(
         &mut self,
-        state: &mut AgentState,
+        state: &AgentState,
         step: Step,
         aborted: Option<Interruption>,
-        interrupted: &[CallId],
+        last_call: &mut u32,
     ) -> StepEnd {
         let aborted = aborted.filter(|_| !self.ends_despite_abort);
-        match step {
-            Step::Model | Step::Activity(..) if aborted.is_some() => StepEnd::Interrupted,
-            Step::Model => self.answer(state),
-            Step::Activity(thread, activity) => {
-                let summary = compact(state, thread);
-                StepEnd::ActivityDone { activity, summary }
+        match (step, aborted) {
+            (Step::Model | Step::Activity(..), Some(_)) => StepEnd::Interrupted,
+            (Step::Model, None) => self.answer(last_call),
+            (Step::Activity(thread, activity), None) => {
+                let entries = state.entries(thread).count();
+                let summary = format!("a summary of {entries} entries");
+                let replacement = vec![Entry::Prompt(summary.clone())];
+                StepEnd::ActivityDone { activity, summary, replacement }
             }
-            Step::Tools(thread) => {
-                StepEnd::ToolsDone(self.run_tools(state, thread, aborted, interrupted))
+            (Step::Call(_, call), Some(why)) => {
+                let result = CallResult::of(Outcome::Interrupted, interrupted_by(why));
+                StepEnd::CallDone { call, result, staged: Vec::new(), given: Vec::new() }
             }
-            Step::Command => StepEnd::CommandDone(self.carry_out(state)),
+            (Step::Call(thread, call), None) => execute(state, thread, call),
+            (Step::Command, _) => StepEnd::CommandDone(self.carry_out(state)),
         }
     }
 
     /// The model's next answer, its calls admitted - waiting for a person where their tool needs
     /// an approval.
-    fn answer(&mut self, state: &mut AgentState) -> StepEnd {
+    fn answer(&mut self, last_call: &mut u32) -> StepEnd {
         let Some(Answer { text, calls }) = self.answers.pop_front() else {
             return StepEnd::Failed("the model is unreachable".to_string());
         };
-        let calls = calls.into_iter().map(|(tool, args)| {
+        let mut admitted = Vec::new();
+        for (tool, args) in calls {
             let status = match self.approval.contains(&tool) {
                 true => CallStatus::AwaitsPerson,
                 false => CallStatus::Ready,
             };
-            Call { id: CallId(state.new_id()), tool, args, status }
-        });
-        StepEnd::Answered { text, calls: calls.collect() }
-    }
-
-    /// Runs the calls of the tool step in `thread` that may run, in order: broken off at the first
-    /// once `aborted`, one `interrupted` answered as such.
-    fn run_tools(
-        &mut self,
-        state: &mut AgentState,
-        thread: ThreadId,
-        aborted: Option<Interruption>,
-        interrupted: &[CallId],
-    ) -> Vec<(CallId, CallResult)> {
-        let mut results = Vec::new();
-        for call in ready_calls(state, thread) {
-            let result = match aborted {
-                Some(Interruption::TurnEnded) => {
-                    results.push((call.id, interrupted_by("its turn ended")));
-                    break;
-                }
-                Some(Interruption::Stopped) => {
-                    results.push((call.id, interrupted_by("the channel stopped")));
-                    break;
-                }
-                None if interrupted.contains(&call.id) => interrupted_by("a user"),
-                None => execute(state, thread, &call, &results),
-            };
-            results.push((call.id, result));
+            *last_call += 1;
+            admitted.push(Call { id: CallId(*last_call), tool, args, status });
         }
-        results
+        StepEnd::Answered { text, calls: admitted }
     }
 
-    fn carry_out(&self, state: &mut AgentState) -> Result<(), String> {
-        let command = state.threads.values_mut().find_map(|part| {
-            let turn = part.turn.as_mut().filter(|turn| turn.course().is_none())?;
-            turn.staged.push("command".to_string());
-            match &turn.kind {
-                TurnKind::Command { command } => Some(command.clone()),
-                TurnKind::Answer { .. } => None,
-            }
+    /// Carries out the command of the command turn in `state`: what it staged, or why it failed.
+    fn carry_out(&self, state: &AgentState) -> Result<Vec<String>, String> {
+        let command = state.threads.values().find_map(|part| match &part.turn.as_ref()?.kind {
+            TurnKind::Command { command } => Some(command.clone()),
+            TurnKind::Answer { .. } => None,
         });
         match command {
             Some(command) if self.failing_commands.contains(&command) => Err(command),
-            Some(_) => Ok(()),
+            Some(_) => Ok(vec!["command".to_string()]),
             None => Err("no command".to_string()),
         }
     }
 }
 
-/// The calls of the tool step in `thread` that may run.
-fn ready_calls(state: &AgentState, thread: ThreadId) -> Vec<Call> {
-    let course = state.turn(thread).and_then(|turn| turn.course());
-    match course.map(|course| &course.active().step) {
-        Some(LoopStep::Tools(step)) => {
-            step.calls.iter().filter(|call| call.status == CallStatus::Ready).cloned().collect()
-        }
-        _ => Vec::new(),
+/// The tool step the turn in `thread` stands in, if it does.
+fn tool_step(state: &AgentState, thread: ThreadId) -> Option<&ToolStep> {
+    let course = state.turn(thread)?.course()?;
+    match &course.active().step {
+        LoopStep::Tools(step) => Some(step),
+        LoopStep::CallModel | LoopStep::Activity => None,
     }
 }
 
-/// Carries out `call` of the turn in `thread`, after the calls of its step with `earlier` results.
-/// `create_plan` checks the size of the plan - with the plans of earlier calls of the step -, and
-/// changes nothing; `note` stages a note; `read` is given something to read, which comes to the
-/// turn while its step runs (issue 389).
-fn execute(
-    state: &mut AgentState,
-    thread: ThreadId,
-    call: &Call,
-    earlier: &[(CallId, CallResult)],
-) -> CallResult {
-    match (call.tool.as_str(), &call.args) {
+/// Carries out the call `call` of the turn in `thread`, which reads the turn and changes none of
+/// it. `create_plan` checks the size of the plan - with those of the calls of the step accepted
+/// before it -; `note` stages a note; `count_notes` tells how many the turn staged; `read` gives
+/// the agent something to read (issue 389).
+fn execute(state: &AgentState, thread: ThreadId, call: CallId) -> StepEnd {
+    let step = tool_step(state, thread);
+    let of = step.and_then(|step| step.calls.iter().find(|of| of.id == call));
+    let Some(of) = of else {
+        let result = CallResult::of(Outcome::Failed, "no such call");
+        return StepEnd::CallDone { call, result, staged: Vec::new(), given: Vec::new() };
+    };
+    let (mut staged, mut given) = (Vec::new(), Vec::new());
+    let result = match (of.tool.as_str(), &of.args) {
         (CREATE_PLAN, Args::Plan(steps)) => {
             let in_play = state.turn(thread).and_then(|turn| turn.course());
             let in_play = in_play.map_or(0, |course| course.plan_steps());
-            let calls = ready_calls(state, thread);
-            let accepted = earlier.iter().filter(|(_, result)| result.outcome == Outcome::Ok);
+            let accepted = step.iter().flat_map(|step| &step.calls).filter(|of| of.succeeded());
             let accepted: usize = accepted
-                .filter_map(|(id, _)| calls.iter().find(|of| of.id == *id))
                 .map(|of| match &of.args {
                     Args::Plan(steps) if of.tool == CREATE_PLAN => steps.len(),
                     _ => 0,
                 })
                 .sum();
-            let total = in_play + accepted + steps.len();
-            if total > MAX_PLAN_STEPS {
-                CallResult::of(Outcome::Failed, "a plan has at most 20 steps")
-            } else {
-                CallResult::of(Outcome::Ok, "accepted")
+            match in_play + accepted + steps.len() > MAX_PLAN_STEPS {
+                true => CallResult::of(Outcome::Failed, "a plan has at most 20 steps"),
+                false => CallResult::of(Outcome::Ok, "accepted"),
             }
         }
         ("note", _) => {
-            if let Some(turn) = state.turn_mut(thread) {
-                turn.staged.push("note".to_string());
-            }
+            staged.push("note".to_string());
             CallResult::of(Outcome::Ok, "noted")
         }
+        ("count_notes", _) => {
+            let turn = state.turn(thread);
+            let notes = turn.map_or(0, |turn| turn.staged.iter().filter(|s| *s == "note").count());
+            CallResult::of(Outcome::Ok, &format!("notes staged: {notes}"))
+        }
         ("read", _) => {
-            state.note(thread, Entry::Noted("a page it was given to read".to_string()));
+            given.push(Entry::Noted("a page it was given to read".to_string()));
             CallResult::of(Outcome::Ok, "read")
         }
         _ => CallResult::of(Outcome::Ok, "done"),
+    };
+    StepEnd::CallDone { call, result, staged, given }
+}
+
+/// What a call broken off is answered with.
+fn interrupted_by(why: Interruption) -> &'static str {
+    match why {
+        Interruption::TurnEnded => "interrupted: its turn ended",
+        Interruption::Stopped => "interrupted: the channel stopped",
+        Interruption::ByUser => "interrupted: a user",
     }
-}
-
-fn interrupted_by(why: &str) -> CallResult {
-    CallResult::of(Outcome::Interrupted, &format!("interrupted: {why}"))
-}
-
-/// Compacts the branch of `thread` into one summary, and says so.
-fn compact(state: &mut AgentState, thread: ThreadId) -> String {
-    let entries = state.entries(thread).count();
-    state.transcript.retain(|(of, _)| *of != thread);
-    let summary = format!("a summary of {entries} entries");
-    state.transcript.push((thread, Entry::Prompt(summary.clone())));
-    summary
 }
