@@ -528,7 +528,9 @@ What changes an entity is split by what it changes:
 *   **What it is - its attributes - is its controller's**, where it has one: a name, a description,
     rules, participants. Sessions, channels, agents, users, workspaces and projects have one, as
     running sessions hold them live; the controller stores a change and announces it, so that the
-    live copy and the store do not disagree.
+    live copy and the store do not disagree. Each of its setters enforces all that a change of its
+    own document asks, and the shared ones are handed out only to whom may read their document,
+    asked as the store asks it (issue 659, see [STORAGE.md](STORAGE.md#controllers)).
 *   **An entity without a controller** - a group, a skill, an artifact - is held live by nobody,
     and its manager changes its attributes too. A controller is made for a kind once
     something holds it live, not for the sake of this split.

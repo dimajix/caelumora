@@ -1,6 +1,6 @@
 # 659 — Procedures start a stopped session in order to change it, and its hold stands beside their locks
 
-**Status:** in progress
+**Status:** done
 **Type:** feature
 **Priority:** medium
 **Area:** Sessions and channels
@@ -807,3 +807,17 @@ With the maintainer on 2026-12-03, as step 5d was planned:
   `live_personality` are the kernel's. That a REST route reaches the running loops at all - the
   workspace handed out by `SessionLoop::workspace()` to `kill_process` among it - is issue 673,
   opened on `main`.
+- **2026-12-04** — Step 9l committed. Step 9f: the documents checked against what the issue asks,
+  and each criterion of *Done when* against the code. No procedure starts a session to change it -
+  `procedure::session::started`, `Open`'s alone, starts one that exists, `establish` a new one;
+  every procedure within a session finds it running or stored (`SessionAt`) and holds a stopped one
+  against the other processes as it locks it (`SessionHolds`); a running object reconciles as it
+  starts and follows what a procedure changed (`reconcile_stored`, `follow_agents`,
+  `follow_workspace`, `close_delegations_let_go`). No procedure opens its session by lines of its
+  own, and no running loop changes the session's workspace: a procedure stores it
+  (`AttachWorkspace`, `Move`), the loop follows. A stopped channel's history records who joins and
+  leaves, the threads opened and closed and a reclassification by its state, as a running one's
+  does. ARCHITECTURE.md now also says what a controller enforces and to whom it is handed out;
+  STORAGE.md and ARCHITECTURE.md describe the rest since the steps that made it. Done. Left to
+  other issues: the REST routes holding running loops (673), what lies behind an entity taken back
+  (639), a reclassify verb for some kinds only (672).
