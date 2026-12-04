@@ -171,9 +171,10 @@ impl From<anyhow::Error> for SessionError {
     }
 }
 
-/// Nothing if a channel may be given `classification` at all - it names
-/// only configured compartments (issues 133, 304) - checked before anything
-/// is stored.
+/// Nothing if a channel may be given `classification` at all - it names only configured
+/// compartments (issues 133, 304) - checked before anything is stored: as a channel is created,
+/// in a session made or later, and as it is reclassified
+/// (`ChannelController::require_reclassifying`).
 pub(crate) fn require_classification(
     policy: &dyn ConfidentialityPolicy,
     classification: &Classification,

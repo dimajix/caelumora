@@ -712,10 +712,10 @@ impl InSession for Reclassify {
 /// (`ConfidentialityPolicy::may_publish`, in `context`'s name) - a question, not a permission.
 ///
 /// # Errors
-/// `ChannelError::Forbidden` if `context` may not reclassify the channel, `ClassificationRefused`
-/// if `classification` names compartments that are not configured, `NotCleared` if it is raised
-/// above a participant; what resolving a participant reports
-/// (`ResolvedParticipant::resolve_existing`); whatever storing it reports.
+/// `ChannelError::Forbidden` if `context` may not reclassify the channel,
+/// `SessionError::ClassificationRefused` if `classification` names compartments that are not
+/// configured, `ChannelError::NotCleared` if it is raised above a participant; what resolving a
+/// participant reports (`ResolvedParticipant::resolve_existing`); whatever storing it reports.
 pub(crate) async fn reclassify(
     kernel: &Kernel,
     channel: &ChannelAt,
@@ -752,7 +752,7 @@ mod tests {
     use crate::procedure::testing::{waits_for, Held};
     use crate::procedure::Key;
     use crate::session::testing::{create, history_of, owned_kernel, rejection, spec, test_kernel};
-    use crate::session::ChannelSpec;
+    use crate::session::{ChannelSpec, SessionError};
     use crate::testing::World;
     use caelumora_domain::actor::{ActorId, Rejection};
     use caelumora_domain::agent::testing::make_personality;
@@ -947,6 +947,13 @@ mod tests {
         );
         let alice =
             SecurityContext::new(ActorId::User(hr.alice), Default::default(), Default::default());
+        let nowhere = classified(Confidentiality::Internal, &["nowhere"]);
+        let reclassifying = Reclassify::new(&alice, hr.session, hr.channel.id(), nowhere);
+        let refused = hr.kernel.procedures().run(reclassifying).await;
+        assert!(
+            matches!(refused, Err(SessionError::ClassificationRefused(_))),
+            "a compartment not configured, refused as creating a channel refuses it: {refused:?}"
+        );
         hr.channel
             .reclassify_by_procedure(&alice, lowered.clone())
             .await

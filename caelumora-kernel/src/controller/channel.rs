@@ -5,6 +5,7 @@ use super::document::LiveDocument;
 use crate::channel::ChannelError;
 use crate::group::keep_participants;
 use crate::lifecycle::Lifecycle;
+use crate::session::require_classification;
 use anyhow::Result;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::AgentId;
@@ -19,7 +20,6 @@ use caelumora_domain::removal::Removal;
 use caelumora_domain::security::Subject;
 use caelumora_domain::store::{StoreError, StoreResult};
 use caelumora_domain::value::name::Name;
-use caelumora_security::confidentiality::ConfidentialityQuestions;
 use caelumora_security::{ActionType, Enforcement, Policies, Reclassified, SecurityContext};
 use caelumora_store::EntityStores;
 use std::sync::Arc;
@@ -100,11 +100,12 @@ impl ChannelController {
     /// can be given at all. For whoever must know it ahead - reclassifying it asks its
     /// participants' clearance after it (`procedure::channel::reclassify`) -, and asked again as it
     /// is stored (`update_classification`). Answers `anyhow`, as the channel's questions do
-    /// (`channel::require_opening`), since the store's errors and the channel's meet in it.
+    /// (`channel::require_opening`), since the channel's errors and the session's meet in it.
     ///
     /// # Errors
-    /// `ChannelError::Forbidden` if `ctx` may not reclassify it, `ClassificationRefused` if
-    /// `classification` names compartments that are not configured.
+    /// `ChannelError::Forbidden` if `ctx` may not reclassify it,
+    /// `SessionError::ClassificationRefused` if `classification` names compartments that are not
+    /// configured, as creating a channel refuses it (`session::require_classification`).
     pub(crate) async fn require_reclassifying(
         &self,
         ctx: &SecurityContext,
@@ -147,11 +148,7 @@ impl ChannelController {
         let forbidden =
             |refused| ChannelError::Forbidden { action: "reclassifying", channel: id, refused };
         self.policies.access_policy().require(ctx, reclassifying, forbidden).await?;
-        let refused = || ChannelError::ClassificationRefused {
-            classification: classification.clone(),
-            channel: id,
-        };
-        Ok(self.policies.confidentiality().require_classifiable(classification, refused)?)
+        require_classification(self.policies.confidentiality().as_ref(), classification)
     }
 
     /// Has the channel's conversation held in `language` - or in none in
@@ -404,6 +401,7 @@ mod tests {
     use crate::session::testing::{
         create, owned_kernel, running_session_of_a_user, spec, test_kernel,
     };
+    use crate::session::SessionError;
     use caelumora_domain::channel::testing::make_channel;
     use caelumora_domain::session::testing::make_session;
     use caelumora_domain::session::SessionId;
@@ -529,7 +527,7 @@ mod tests {
         let reclassifying = main.controller().update_classification(&ctx, unconfigured);
         let refused = reclassifying.await.expect_err("no such compartment");
         assert!(
-            matches!(refused.downcast_ref(), Some(ChannelError::ClassificationRefused { .. })),
+            matches!(refused.downcast_ref(), Some(SessionError::ClassificationRefused(_))),
             "{refused}"
         );
         kernel.stop_session(&SecurityContext::system(), session.id()).await.unwrap();

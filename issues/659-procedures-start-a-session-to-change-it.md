@@ -736,3 +736,16 @@ With the maintainer on 2026-12-03, as step 5d was planned:
   messages and one for the channel. Decided with the maintainer for step 9l: `InSession` and
   `SessionAt` become `pub(crate)`, and `Update` says that its closure keeps no controller beyond
   itself.
+- **2026-12-04** — Step 9e committed. Step 9g implemented, not committed yet: a classification a
+  channel cannot be given - one that names a compartment not configured - is refused by one check,
+  `session::require_classification`, as the channel is created, in a session made or later, and as
+  it is reclassified, where the channel's controller refused it with
+  `ChannelError::ClassificationRefused`, whose text said that a message cannot be written into the
+  channel - though it was never made for a message, which the channel's door refuses as a
+  `Rejection`; with its last maker gone, the variant is deleted. It answers
+  `SessionError::ClassificationRefused`, and REST `400 invalid_classification`, as every other
+  classification that cannot be given does, no longer
+  `invalid_channel` - a channel created so answers differently now. A workspace has no
+  `Reclassify` of its own, nor a skill: reclassifying them is asked as changing them, their owner's
+  alone; a channel needs its own verb for the authors who reclassify what they said.
+  CONFIDENTIALITY.md says so.

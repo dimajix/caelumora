@@ -113,11 +113,6 @@ pub enum ChannelError {
     /// A user nudging themselves (issue 278): nobody would be asked.
     #[error("{participant} cannot nudge themselves in channel {channel}")]
     NudgesItself { participant: ActorId, channel: ChannelId },
-    /// A message classified so that it may not enter the channel - above
-    /// it, for an audience the channel's would not be covered by, or with a
-    /// compartment that is not configured or may not be given (issue 133).
-    #[error("a message classified {classification} cannot be written into channel {channel}")]
-    ClassificationRefused { classification: Classification, channel: ChannelId },
     #[error("channel {channel} has no message {message}")]
     MessageNotFound { message: MessageId, channel: ChannelId },
     /// A tool call is interrupted on its own only while it runs or waits to

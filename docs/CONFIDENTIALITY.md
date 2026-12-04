@@ -270,7 +270,10 @@ workspace; it does not keep a process in it - how far a storage keeps its worksp
 [WORKSPACE.md](WORKSPACE.md#storages).
 
 Reclassifying a workspace is its owner's: lowering releases every file in it; which channels may use
-it follows at their next use. Nothing in it is fitted - there is nothing inside to fit.
+it follows at their next use. Nothing in it is fitted - there is nothing inside to fit. It is asked
+as changing the workspace (`UpdateWorkspace`), a skill's as changing the skill - their owner's
+alone, as reclassifying a channel is; a channel has `Reclassify` of its own for the authors of what
+is said in it, who reclassify their own messages.
 
 ## Reading another channel
 

@@ -489,7 +489,9 @@ impl From<SessionError> for ApiError {
             SessionError::NotAParticipant { .. } => {
                 Self::not_found("participant_not_found", detail)
             }
-            SessionError::ClassificationRefused(_) => Self::bad_request("invalid_channel", detail),
+            SessionError::ClassificationRefused(_) => {
+                Self::bad_request("invalid_classification", detail)
+            }
             SessionError::WorkspaceOutOfScope(_) => {
                 Self::bad_request("workspace_out_of_scope", detail)
             }
@@ -536,9 +538,6 @@ impl From<ChannelError> for ApiError {
             | ChannelError::OutOfScope { .. }
             | ChannelError::UnknownAgentKind { .. } => {
                 Self::bad_request("invalid_participant", detail)
-            }
-            ChannelError::ClassificationRefused { .. } => {
-                Self::bad_request("invalid_classification", detail)
             }
             ChannelError::MessageNotFound { .. } => Self::not_found("message_not_found", detail),
             ChannelError::ToolCallNotRunning { .. } => {
@@ -983,13 +982,6 @@ mod tests {
             channel_error(ChannelError::UnknownAgentKind { participant: someone, channel }),
             "invalid_participant"
         );
-        assert_eq!(
-            channel_error(ChannelError::ClassificationRefused {
-                classification: Classification::CHANNEL_DEFAULT,
-                channel
-            }),
-            "invalid_classification"
-        );
         let message = MessageId::new();
         assert_eq!(
             channel_error(ChannelError::MessageNotFound { message, channel }),
@@ -1044,7 +1036,8 @@ mod tests {
             answer(SessionError::ClassificationRefused(Classification::general(
                 Confidentiality::Internal
             ))),
-            (400, "invalid_channel".to_string())
+            (400, "invalid_classification".to_string()),
+            "as every classification that cannot be given, a channel's created or reclassified"
         );
         assert_eq!(
             answer(SessionError::Procedure(ProcedureError::RunsElsewhere(SessionId::new()))),
