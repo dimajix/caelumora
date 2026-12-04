@@ -906,7 +906,8 @@ controllers of documents.
     (`ChannelState::enter`, by which alone the history is entered), so that the running channel and
     its agents read it of the state, as stored once a put succeeds (issue 659). A view or an
     agent's runtime reads a channel's state without keeping a controller
-    (`ControllerManager::read_channel_state`): of the one that lives, else as its document is
+    (`ControllerManager::read_channel_state`), as a view reads a user's state in a channel
+    (`read_user_channel_state`): of the one that lives, else as its document is
     stored with what its history's fold keeps, as far as it is folded - nothing loaded of its
     history and nothing folded anew (`StateStore::get_document`), so that it writes nothing beside
     the state's one writer.

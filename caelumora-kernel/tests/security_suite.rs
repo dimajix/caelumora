@@ -1720,6 +1720,39 @@ async fn searching_whom_to_take_in_is_for_whoever_may_change_the_session() {
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
+/// Issue 659: searching whom to take in finds in a session that does not run whom it finds in one
+/// that runs - with why they cannot be taken in, asked the same -, and starts it not.
+#[tokio::test]
+async fn searching_whom_to_take_in_finds_the_same_in_a_session_that_does_not_run() {
+    let world = World::new().await;
+    let dave = make_user("dave");
+    record_users(world.kernel.entity_stores(), &[&dave]).await;
+    let session = world.shared_session(&[], &[]).await;
+    let (id, main) = (session.id(), session.channels()[0].id());
+    drop(session);
+    let alice = World::as_user(world.alice);
+    let views = world.kernel.views(Viewer::new(alice.clone()));
+    let search = async || {
+        let hers = views.session(id).await.unwrap();
+        let mut found = Vec::new();
+        for typed in ["ca", "bo", "da"] {
+            let (candidates, asked) =
+                world.asked(hers.candidates(&prefix(typed), Some(main))).await;
+            let candidates = candidates.unwrap();
+            let seen: Vec<_> =
+                candidates.iter().map(|c| (c.id, c.in_session, c.in_channel, c.refusal)).collect();
+            found.push((seen, asked.lines()));
+        }
+        found
+    };
+    let running = search().await;
+    assert!(running.iter().all(|(seen, _)| seen.len() == 1), "one found each: {running:#?}");
+    assert!(world.kernel.stop_session(&alice, id).await.unwrap());
+    let stopped = search().await;
+    assert_eq!(stopped, running, "found and asked the same");
+    assert!(!world.kernel.stop_session(&alice, id).await.unwrap(), "not started");
+}
+
 /// A search by a prefix, as the dialog types it.
 fn prefix(typed: &str) -> NameMatch {
     NameMatch::Prefix(typed.to_string())

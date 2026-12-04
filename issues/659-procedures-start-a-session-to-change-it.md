@@ -657,3 +657,15 @@ With the maintainer on 2026-12-03, as step 5d was planned:
   least of the rules of approval, whose refusal now reaches `change_error` by
   `SessionError::untyped`; 9b takes the search for candidates, which opens the session only to read
   through the views afterwards.
+- **2026-12-04** — Step 9a committed. Step 9b implemented, not committed yet: the search for whom
+  to take in finds whether the session runs or not, of the session's id and the channel's
+  document as the view reached them, and its REST route opens no session for it; what a user read
+  of a channel is read of the controller of their state where one lives
+  (`ControllerManager::read_user_channel_state`), as a channel's state is since 5b. A channel that
+  cannot run though its session does is asked nothing of a candidate, as before. `ensure_session`
+  is now `open_channel`'s step alone, private to the REST server's routes. Decided with the
+  maintainer, over what 5b planned: the documents of a session that does not run, and of its
+  channels, are read from the store, not of a controller a procedure may hold - every controller
+  stores each change as it makes it, and the store asks whether the viewer may read the session.
+  What exists only while something runs - the actors, what waits for a user - is read of the
+  running loop still; that a view hands the loop out is issue 664's.

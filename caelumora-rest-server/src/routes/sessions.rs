@@ -4,7 +4,7 @@
 use crate::auth::AuthenticatedUser;
 use crate::error::ApiError;
 use crate::error::{Json, Path, Query};
-use crate::routes::{change_error, ensure_session, session_response, views};
+use crate::routes::{change_error, session_response, views};
 use crate::state::AppState;
 use axum::response::{IntoResponse, Response};
 use axum::{extract::State, http::StatusCode};
@@ -244,17 +244,17 @@ pub(super) async fn update_session_description(
     Ok(Json(session_response(&state, &user, session_id).await?))
 }
 
-/// Whom the user could take into session `id` (issue 221): the users and
-/// agents whose names begin with `prefix`, each with whether they take part
-/// already - in the session, in `channel` if named - and why they cannot be
-/// taken in. Only for whoever may change the session.
+/// Whom the user could take into session `id` (issue 221): the users and agents whose names begin
+/// with `prefix`, each with whether they take part already - in the session, in `channel` if
+/// named - and why they cannot be taken in. Only for whoever may change the session. Read through
+/// the views, whether the session runs or not; one that does not is not started for it (issue
+/// 659).
 pub(super) async fn candidates(
     State(state): State<Arc<AppState>>,
     Path(session_id): Path<SessionId>,
     Query(query): Query<CandidatesQuery>,
     user: AuthenticatedUser,
 ) -> Result<Json<Vec<CandidateResponse>>, ApiError> {
-    ensure_session(&state, &user, session_id).await?;
     let session = views(&state, &user).session(session_id).await?;
     let found = session.candidates(&NameMatch::Prefix(query.prefix), query.channel).await?;
     Ok(Json(found.into_iter().filter_map(CandidateResponse::of).collect()))

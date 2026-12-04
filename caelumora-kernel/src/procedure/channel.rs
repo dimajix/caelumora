@@ -542,8 +542,8 @@ async fn to_restore(
 
 /// Builds again the channels of a running session left out as it started, their components or
 /// their history not to be read (issues 463, 659); nothing for a session that does not run. Asked
-/// by whoever opens a session, after opening it - the REST server, as every request reaches the
-/// session (`ensure_session`).
+/// by whoever opens a session, after opening it - the REST server, as a handler that acts in a
+/// channel reaches it (`open_channel`).
 pub struct Start {
     session: SessionId,
 }

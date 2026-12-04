@@ -190,7 +190,7 @@ impl ChannelView {
     /// Why the channel does not run though its session does (issues 463, 659), as it may be shown
     /// (`Unavailable::message`): its components or its history cannot be read. `None` if it runs,
     /// or its session does not.
-    fn unavailable(&self) -> Option<String> {
+    pub(super) fn unavailable(&self) -> Option<String> {
         match &self.run {
             Some(ChannelRun::Unavailable(cause)) => cause.message(),
             Some(ChannelRun::Running(_)) | None => None,
@@ -662,28 +662,23 @@ impl ChannelView {
     /// What is new in the thread `thread` to the viewer (issues 404, 595), if they are a user: the
     /// messages others said that the viewer hears in the view of that thread (`Filter::shown_in`)
     /// and may read, after the last one they read there and from where their view of the history
-    /// begins - counted up to `Unread::CAP` -, and whether one of them addresses them. Read from
-    /// the store, whether the channel runs or not.
+    /// begins - counted up to `Unread::CAP` -, and whether one of them addresses them. Read whether
+    /// the channel runs or not: what they read of the controller of their state where one lives
+    /// (`ControllerManager::read_user_channel_state`), the history from the store.
     ///
     /// # Errors
     /// `Failed` if the history or what the user read cannot be read.
     async fn unread_in(&self, thread: ThreadId) -> ViewResult<Option<Unread>> {
         let viewer @ ActorId::User(user) = self.reader() else { return Ok(None) };
-        let state: UserChannelState = self
-            .views()
-            .states()
-            .get((user, self.channel.id))
-            .await
-            .map_err(|e| {
-                warn!("Cannot read what user {} read of channel {}: {}", user, self.channel.id, e);
-                ViewError::failed(
-                    e,
-                    format!("reading what was read of channel {}", self.channel.id),
-                )
-            })?
-            .unwrap_or_default();
-        let read_up_to = state.read_in(thread).map(|read| read.message);
-        let from = state.unread_from(thread);
+        let controllers = self.views().controller_manager();
+        let read = |state: &UserChannelState| {
+            (state.read_in(thread).map(|read| read.message), state.unread_from(thread))
+        };
+        let reading = controllers.read_user_channel_state(user, self.channel.id, read);
+        let (read_up_to, from) = reading.await.map_err(|e| {
+            warn!("Cannot read what user {} read of channel {}: {}", user, self.channel.id, e);
+            ViewError::failed(e, format!("reading what was read of channel {}", self.channel.id))
+        })?;
         let line = ThreadId::line(self.channel.id);
         let heard_from_others = || {
             Filter::all_of([

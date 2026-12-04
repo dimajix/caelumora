@@ -64,12 +64,14 @@ its paths are the plugin's to choose, as long as no kernel route has them.
 A handler translates; it does not decide. Every handler derives its `SecurityContext` from the
 `AuthenticatedUser` the authentication middleware put into the request.
 
-*   **It reaches a session through the kernel.** `ensure_session` opens the session for the user -
-    the running one, or loaded and started - and only if the user may read it. It tells a session
-    that does not exist (`404`) from one that cannot be started (`500`, naming e.g. the broken
-    component). A handler whose change is a procedure - of a session, a participant, a channel, a
-    thread, the session's workspace - makes the procedure instead, which reaches the session itself
-    and opens it only where opening it is the change (issues 593, 659).
+*   **It reaches a session through the kernel, and starts it only to act in a channel.** A handler
+    that only reads reaches the session through the views, running or not. A handler whose change
+    is a procedure - of a session, a participant, a channel, a thread, the session's workspace -
+    makes the procedure, which reaches the session itself and opens it only where opening it is
+    the change (issues 593, 659). Only a handler that acts in a running channel opens the session,
+    as `open_channel` reaches it: the running one, or loaded and started, and only if the user may
+    read it - a session that does not exist answered `404`, one that cannot be started `500`,
+    naming e.g. the broken component.
 *   **It acts on a channel through `open_channel`**, the one way a handler that writes, approves or
     runs a command gets the running channel. A handler that only reads - the history, the notes,
     what an agent saw, the channel's stream - reaches the channel through the views

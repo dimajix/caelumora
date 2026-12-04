@@ -45,11 +45,11 @@ use std::sync::Arc;
 
 /// Session `session_id` as `user` may read it, opened (`procedure::session::Open`) - the running
 /// one, or loaded from the store and started -, and its channels left out as it started built
-/// again where they can be now (`procedure::channel::Start`, issue 463): how a handler reaches a
-/// session it reads or acts in. A handler whose change is a procedure makes the procedure instead,
-/// which reaches the session itself and opens it only where opening it is the change (issues 593,
-/// 659).
-pub async fn ensure_session(
+/// again where they can be now (`procedure::channel::Start`, issue 463): how `open_channel`
+/// reaches the session of a channel a handler acts in. A handler that only reads reaches the
+/// session through the views, and one whose change is a procedure makes the procedure, which
+/// reaches the session itself: neither starts it (issues 593, 659).
+async fn ensure_session(
     state: &Arc<AppState>,
     user: &AuthenticatedUser,
     session_id: SessionId,

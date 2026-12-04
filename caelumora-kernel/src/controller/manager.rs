@@ -21,7 +21,7 @@ use caelumora_domain::project::ProjectId;
 use caelumora_domain::security::{Secured, SecurityAttributes};
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::{StoreResult, StoreResultExt};
-use caelumora_domain::user::UserId;
+use caelumora_domain::user::{UserChannelState, UserId};
 use caelumora_domain::workspace::WorkspaceId;
 use caelumora_security::{Policies, SecurityContext};
 use caelumora_store::history::HistoryStore;
@@ -279,6 +279,27 @@ impl ControllerManager {
             .await
     }
 
+    /// What `read` reads of the state of user `user` in channel `channel`, as `read_channel_state`
+    /// reads a channel's: of its controller where one lives in this instance - held by whoever
+    /// marks what they read (`UserChannelStateController::mark_read`) -, once a change under way is
+    /// stored, else as stored, an empty one if none is. Keeps no controller and writes nothing:
+    /// what a view reads.
+    ///
+    /// # Errors
+    /// Whatever the store reports.
+    pub(crate) async fn read_user_channel_state<R>(
+        &self,
+        user: UserId,
+        channel: ChannelId,
+        read: impl FnOnce(&UserChannelState) -> R,
+    ) -> StoreResult<R> {
+        if let Some(live) = self.user_channel_states.live(&(user, channel)).await {
+            return Ok(live.read(read).await);
+        }
+        let stored = self.states.get::<UserChannelState>((user, channel)).await?;
+        Ok(read(&stored.unwrap_or_default()))
+    }
+
     /// The controller of workspace `id` in this instance, like `agent_controller`: with its
     /// storage, if that is still configured. Read as the kernel: whoever changes or uses the
     /// workspace through it is asked as they do.
@@ -461,6 +482,41 @@ mod tests {
             store.history_store(),
         );
         (store, bus, manager)
+    }
+
+    /// Issue 659: what a view reads of a user's state in a channel is the controller's where one
+    /// lives - even where the store holds another, written past it - and else as stored; reading
+    /// keeps no controller.
+    #[tokio::test]
+    async fn a_users_state_in_a_channel_is_read_of_its_controller_where_one_lives() {
+        use caelumora_domain::chain::Position;
+        use caelumora_domain::channel::ThreadId;
+        use caelumora_domain::message::MessageId;
+        use caelumora_domain::user::{ReadMark, UserChannelState};
+        let (store, _, manager) = manager();
+        let (user, channel) = (UserId::new(), ChannelId::new());
+        let line = ThreadId::line(channel);
+        let read = |state: &UserChannelState| state.read_in(line).map(|mark| mark.message);
+        let marked = |message| {
+            let mut state = UserChannelState::default();
+            state.read_up_to(line, ReadMark { position: Position::START.next(), message });
+            state
+        };
+        let (first, second) = (MessageId::new(), MessageId::new());
+        let states = store.state_store();
+        states.put((user, channel), &mut marked(first)).await.unwrap();
+
+        let live = manager.user_channel_state_controller(user, channel).await.unwrap();
+        states.put((user, channel), &mut marked(second)).await.unwrap();
+        let of_live = manager.read_user_channel_state(user, channel, read).await.unwrap();
+        assert_eq!(of_live, Some(first), "the controller's, not what was written past it");
+        drop(live);
+        let as_stored = manager.read_user_channel_state(user, channel, read).await.unwrap();
+        assert_eq!(as_stored, Some(second), "as stored once none lives");
+        let third = MessageId::new();
+        states.put((user, channel), &mut marked(third)).await.unwrap();
+        let again = manager.read_user_channel_state(user, channel, read).await.unwrap();
+        assert_eq!(again, Some(third), "reading kept no controller");
     }
 
     async fn agent_in(store: &Persistence) -> Agent {
