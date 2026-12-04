@@ -18,7 +18,7 @@ use crate::channel::{ChannelLoop, ThreadSpec};
 use crate::kernel::{ChannelRuntime, Kernel, KernelBuilder, ParticipantRuntime};
 use crate::plugin::Plugin;
 use crate::procedure::participant::{LetGo, LetGoFromThread, TakeIn, TakeIntoThread};
-use crate::procedure::session::persist as persist_new;
+use crate::procedure::session::{persist as persist_new, AttachWorkspace, DetachWorkspace};
 use crate::procedure::{channel, thread};
 use crate::session::{ChannelSpec, SessionError, SessionLoop};
 use crate::testing::TestKernel;
@@ -34,11 +34,13 @@ use caelumora_domain::config::{AppConfig, BackendConfig};
 use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::query::{FieldPath, Filter};
 use caelumora_domain::scope::Scope;
+use caelumora_domain::security::Grant;
 use caelumora_domain::session::testing::make_session;
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::{EntityKind, Revision, StoreError, StoreResult};
 use caelumora_domain::user::testing::make_user;
 use caelumora_domain::value::name::ScopedName;
+use caelumora_domain::workspace::WorkspaceId;
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityRules};
 use caelumora_security::SecurityContext;
 use caelumora_security::{AccessPolicy, Admission, OwnershipPolicy};
@@ -189,11 +191,20 @@ pub async fn history_of(channel: &ChannelLoop, count: usize) -> Vec<Message> {
 /// down past zero, it never fails again. For tests of what an operation sets back when a step of it
 /// cannot be stored.
 pub fn failing_kernel(kind: EntityKind) -> (Arc<Kernel>, Arc<AtomicUsize>) {
+    failing_kernel_configured(kind, AppConfig::default())
+}
+
+/// The kernel `failing_kernel` makes, built with `config` - with the storages of workspaces a test
+/// makes one in, say.
+pub fn failing_kernel_configured(
+    kind: EntityKind,
+    config: AppConfig,
+) -> (Arc<Kernel>, Arc<AtomicUsize>) {
     let passing = Arc::new(AtomicUsize::new(usize::MAX));
     let entities =
         Arc::new(FailingBackend { inner: MemoryStore::new(), kind, passing: Arc::clone(&passing) });
     let store = Persistence::new(entities, Arc::new(MemoryStore::new())).unwrap();
-    (TestKernel { store, ..Default::default() }.build(), passing)
+    (TestKernel { store, config, ..Default::default() }.build(), passing)
 }
 
 /// A kernel whose stores another process shares (issue 554), as `SharedStore` makes them.
@@ -474,6 +485,31 @@ impl SessionLoop {
         let restoring = channel::Restore::new(context, self.id(), id);
         self.procedures().run(restoring).await.map_err(SessionError::untyped)?;
         self.channel(id).ok_or_else(|| Error::msg("the channel does not run"))
+    }
+
+    /// Attaches `workspace` to the session on behalf of `context`, shared as `share` says, as
+    /// `AttachWorkspace` does.
+    ///
+    /// # Errors
+    /// As `AttachWorkspace`.
+    pub async fn attach_workspace(
+        &self,
+        context: &SecurityContext,
+        workspace: WorkspaceId,
+        share: Option<Grant>,
+    ) -> Result<()> {
+        let attaching = AttachWorkspace::new(context, self.id(), workspace, share);
+        self.procedures().run(attaching).await.map_err(SessionError::untyped)
+    }
+
+    /// Takes the workspace attached to the session away on behalf of `context`, as
+    /// `DetachWorkspace` does.
+    ///
+    /// # Errors
+    /// As `DetachWorkspace`.
+    pub async fn detach_workspace(&self, context: &SecurityContext) -> Result<()> {
+        let detaching = DetachWorkspace::new(context, self.id());
+        self.procedures().run(detaching).await.map_err(SessionError::untyped)
     }
 
     /// Opens a thread of `channel` as `spec` says on behalf of `context`, as `thread::Open` does.

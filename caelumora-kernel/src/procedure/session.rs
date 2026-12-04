@@ -1,6 +1,6 @@
 //! The procedures of a session (issue 593): creating, opening, stopping, deleting,
-//! restoring and purging it, moving it into another project, and stopping every session as the
-//! process ends.
+//! restoring and purging it, moving it into another project, attaching a workspace to it and
+//! taking it away, and stopping every session as the process ends.
 //!
 //! Each locks its session exclusively - opening one that runs locks it shared -, and the project
 //! where it changes whether the session is in it or deleted; but for creating one, it locks nothing
@@ -13,7 +13,7 @@
 //! session's loop and controller, and by the services of the kernel: the groups of the
 //! participants, what lies in a scope, the processes, the state of the channels.
 
-use super::in_session::{InSession, Reach, Reaching, SessionAt};
+use super::in_session::{found, InSession, Reach, Reaching, SessionAt};
 use super::{
     all_or_nothing, Compensation, Conflict, Key, Locks, Procedure, ProcedureError,
     ProcedureExecutor,
@@ -50,7 +50,7 @@ use caelumora_domain::template::{
 use caelumora_domain::value::language::Language;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::value::time_zone::TimeZone;
-use caelumora_domain::workspace::WorkspaceChoice;
+use caelumora_domain::workspace::{WorkspaceChoice, WorkspaceId};
 use caelumora_security::{ActionType, Enforcement, SecurityContext};
 use caelumora_store::Deleted;
 use futures::future::join_all;
@@ -223,7 +223,8 @@ async fn make_from_template(
     let participants = (users, agents);
     let completed = async {
         if let Some((workspace, _)) = resolved {
-            session_loop.attach_workspace(context, Some(workspace)).await?;
+            session_loop.controller().update_workspace(context, Some(workspace)).await?;
+            session_loop.follow_workspace().await?;
         }
         complete(log, kernel, context, &template, &session_loop, &spec, participants).await
     }
@@ -482,11 +483,7 @@ impl Procedure for Stop {
 
     /// Exclusively, so that a start under way is not missed (issue 62); not one there is none of.
     async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<bool, Conflict> {
-        let there = is_there(kernel, self.id).await;
-        if there {
-            locks.exclusive(Key::Session(self.id))?;
-        }
-        Ok(there)
+        lock_if_there(kernel, locks, self.id).await
     }
 
     /// Asked whether it runs or not.
@@ -943,10 +940,9 @@ async fn lock_with_its_project(
     locks: &mut Locks<'_>,
     id: SessionId,
 ) -> Result<bool, Conflict> {
-    if !is_there(kernel, id).await {
+    if !lock_if_there(kernel, locks, id).await? {
         return Ok(false);
     }
-    locks.exclusive(Key::Session(id))?;
     if let Ok(Some(project)) = project_of(kernel, id).await {
         locks.shared(Key::Project(project))?;
     }
@@ -1022,10 +1018,9 @@ impl Procedure for Move {
 
     /// Not one there is none of.
     async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<bool, Conflict> {
-        if !is_there(kernel, self.id).await {
+        if !lock_if_there(kernel, locks, self.id).await? {
             return Ok(false);
         }
-        locks.exclusive(Key::Session(self.id))?;
         if let Some(project) = self.project {
             locks.shared(Key::Project(project))?;
         }
@@ -1047,11 +1042,8 @@ impl Procedure for Move {
             return Err(SessionError::NotFound(self.id));
         }
         let Self { context, id, project } = self;
-        let session = match kernel.session_manager().find(&context, id).await? {
-            Found::Running(running) => Arc::clone(running.controller()),
-            Found::Stored(stored) => kernel.controller_manager().session_controller(stored).await,
-        };
-        move_to(log, kernel, &session, &context, project).await
+        let session = found(kernel, &context, id).await?;
+        move_to(log, kernel, session.controller(), &context, project).await
     }
 
     async fn refused(self, kernel: &Kernel, refusal: ProcedureError) -> Result<(), SessionError> {
@@ -1122,6 +1114,191 @@ pub(crate) async fn move_to(
         }
     }
     info!(session = %session.id(), project = %to, by = %context.caller_id, "Session's project changed");
+    Ok(())
+}
+
+/// Attaches workspace `workspace` to session `id` on behalf of `context`, running or not, sharing
+/// it with the session's participants as far as `share` says (issue 253): by the controller of the
+/// session's document, as `Move` changes it - one that does not run is not started (issue 659).
+/// Holds the session exclusively, so that it is not deleted - with the group of its participants,
+/// which the workspace is shared with - nor attached to otherwise meanwhile.
+pub struct AttachWorkspace {
+    context: SecurityContext,
+    id: SessionId,
+    workspace: WorkspaceId,
+    share: Option<Grant>,
+}
+
+impl AttachWorkspace {
+    /// Attaches `workspace` to session `id` on behalf of `context`, shared as `share` says.
+    pub fn new(
+        context: &SecurityContext,
+        id: SessionId,
+        workspace: WorkspaceId,
+        share: Option<Grant>,
+    ) -> Self {
+        Self { context: context.clone(), id, workspace, share }
+    }
+}
+
+#[async_trait]
+impl Procedure for AttachWorkspace {
+    /// Whether there is the session.
+    type Plan = bool;
+    type Output = ();
+    type Error = SessionError;
+
+    /// Not one there is none of.
+    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<bool, Conflict> {
+        lock_if_there(kernel, locks, self.id).await
+    }
+
+    /// # Errors
+    /// `SessionError::NotFound` if there is no such session or `context` may not read it; as
+    /// `attach`.
+    async fn carry_out(
+        self,
+        there: bool,
+        kernel: &Kernel,
+        log: &mut Compensation,
+    ) -> Result<(), SessionError> {
+        let Self { context, id, workspace, share } = self;
+        attach(log, kernel, there, &context, id, Some(workspace), share).await
+    }
+
+    async fn refused(self, kernel: &Kernel, refusal: ProcedureError) -> Result<(), SessionError> {
+        Err(refused(kernel, &self.context, self.id, refusal).await)
+    }
+}
+
+/// Takes the workspace attached to session `id` away on behalf of `context`, running or not, as
+/// `AttachWorkspace` attaches one; its access list stays as it is - the workspace's, and its
+/// owner's to change.
+pub struct DetachWorkspace {
+    context: SecurityContext,
+    id: SessionId,
+}
+
+impl DetachWorkspace {
+    /// Takes the workspace attached to session `id` away on behalf of `context`.
+    pub fn new(context: &SecurityContext, id: SessionId) -> Self {
+        Self { context: context.clone(), id }
+    }
+}
+
+#[async_trait]
+impl Procedure for DetachWorkspace {
+    /// Whether there is the session.
+    type Plan = bool;
+    type Output = ();
+    type Error = SessionError;
+
+    /// Not one there is none of.
+    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<bool, Conflict> {
+        lock_if_there(kernel, locks, self.id).await
+    }
+
+    /// # Errors
+    /// `SessionError::NotFound` if there is no such session or `context` may not read it; as
+    /// `attach`.
+    async fn carry_out(
+        self,
+        there: bool,
+        kernel: &Kernel,
+        log: &mut Compensation,
+    ) -> Result<(), SessionError> {
+        attach(log, kernel, there, &self.context, self.id, None, None).await
+    }
+
+    async fn refused(self, kernel: &Kernel, refusal: ProcedureError) -> Result<(), SessionError> {
+        Err(refused(kernel, &self.context, self.id, refusal).await)
+    }
+}
+
+/// Locks session `id` exclusively, if there is it (`is_there`) - nothing of one there is none of,
+/// live or deleted; whether there is.
+///
+/// # Errors
+/// `Conflict` if it is held otherwise.
+async fn lock_if_there(
+    kernel: &Kernel,
+    locks: &mut Locks<'_>,
+    id: SessionId,
+) -> Result<bool, Conflict> {
+    if !is_there(kernel, id).await {
+        return Ok(false);
+    }
+    locks.exclusive(Key::Session(id))?;
+    Ok(true)
+}
+
+/// Attaches `workspace` to session `id` on behalf of `context`, or with `None` takes the one
+/// attached away (issue 253), for `AttachWorkspace` and `DetachWorkspace`, which hold it
+/// exclusively - `there` whether it was there as they locked it. Found as `context` may read it,
+/// running or not (`SessionManager::find`). Whoever may change the session asks first
+/// (`UpdateSession`); to attach one, it must be theirs to share and lie where this session may use
+/// it (`require_attachable`); taking it away shares nothing and asks no more. Then stored by the
+/// session's controller, and where the session runs here, held by its loop
+/// (`SessionLoop::follow_workspace`) - both taken back by `log`, in the kernel's name, if a later
+/// step fails -, and last shared with the group of the session's participants as far as `share`
+/// says, which adds an entry to the workspace's access list. Its channels use it as their
+/// classifications and switches let them, from their next use - and as its access list lets each
+/// participant (issue 23).
+///
+/// # Errors
+/// `SessionError::NotFound` if there is no such session or `context` may not read it;
+/// `SessionError::Store(StoreError::PermissionDenied)` if they may not change the session;
+/// `SessionError::WorkspaceOutOfScope`; `SessionError::Failed` with what else
+/// `require_attachable` reports of the workspace - `WorkspaceError::NotFound` if there is none they
+/// may read or are cleared for, `WorkspaceError::Store(StoreError::PermissionDenied)` if it is not
+/// theirs to attach -, or with what sharing it reports; whatever else storing it or holding it
+/// reports.
+async fn attach(
+    log: &mut Compensation,
+    kernel: &Kernel,
+    there: bool,
+    context: &SecurityContext,
+    id: SessionId,
+    workspace: Option<WorkspaceId>,
+    share: Option<Grant>,
+) -> Result<(), SessionError> {
+    if !there {
+        return Err(SessionError::NotFound(id));
+    }
+    let reached = found(kernel, context, id).await?;
+    let session = Arc::clone(reached.controller());
+    let running = match reached {
+        SessionAt::Running(running) => Some(running),
+        SessionAt::Stopped(_) => None,
+    };
+    let document = session.load();
+    let changing = ActionType::update(Session::KIND, &document.security_attributes);
+    kernel.access_policy().require(context, changing, StoreError::PermissionDenied).await?;
+    if let Some(workspace) = workspace {
+        require_attachable(kernel.workspace_manager(), context, workspace, id).await?;
+    }
+    let before = document.workspace;
+    session.update_workspace(context, workspace).await?;
+    {
+        // Its attaching was permitted: taken back in the kernel's name.
+        let (session, running) = (Arc::clone(&session), running.clone());
+        log.record("attaching a workspace to a session", async move {
+            session.update_workspace(&SecurityContext::system(), before).await?;
+            if let Some(running) = running {
+                running.follow_workspace().await?;
+            }
+            Ok(())
+        });
+    }
+    if let Some(running) = &running {
+        running.follow_workspace().await?;
+    }
+    if let (Some(workspace), Some(grant)) = (workspace, share) {
+        let controller = kernel.controller_manager().workspace_controller(workspace).await?;
+        let participants = Subject::Group(GroupId::of_session(id));
+        controller.share(context, participants, grant).await.map_err(Error::from)?;
+    }
+    info!(session = %id, workspace = ?workspace, by = %context.caller_id, "Session's workspace changed");
     Ok(())
 }
 
@@ -1307,7 +1484,10 @@ async fn interrupted(kernel: &Kernel) -> Vec<SessionId> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Create, Delete, Move, Open, Purge, Restore, SHUTDOWN_BOUND};
+    use super::{
+        AttachWorkspace, Create, Delete, DetachWorkspace, Move, Open, Purge, Restore,
+        SHUTDOWN_BOUND,
+    };
     use crate::agent::AgentError;
     use crate::channel::STOP_GRACE;
     use crate::command::CommandExecutor;
@@ -1325,6 +1505,7 @@ mod tests {
     use crate::testing::TestKernel;
     use crate::testing::World;
     use crate::view::Viewer;
+    use crate::workspace::WorkspaceSpec;
     use anyhow::Result;
     use async_trait::async_trait;
     use caelumora_domain::actor::ActorId;
@@ -1340,6 +1521,7 @@ mod tests {
     };
     use caelumora_domain::component::{ComponentBundle, ComponentConfig, ComponentDescriptor};
     use caelumora_domain::confidentiality::Classification;
+    use caelumora_domain::config::{AppConfig, BackendConfig, WorkspacesConfig};
     use caelumora_domain::event::{EntityChange, GlobalEvent};
     use caelumora_domain::group::{Group, GroupId};
     use caelumora_domain::project::Project;
@@ -1370,7 +1552,7 @@ mod tests {
     use caelumora_store::testing::record_users;
     use caelumora_store::testing::stored_agent;
     use caelumora_store::{Deleted, Persistence, StateStore};
-    use serde_json::Value;
+    use serde_json::{json, Value};
     use std::sync::atomic::Ordering;
     use std::sync::Arc;
     use std::time::Duration;
@@ -2514,6 +2696,80 @@ mod tests {
         kernel.move_session(&ctx, id, None).await.unwrap();
         assert_ne!(stored().await.project, project.id, "taken out again");
         assert!(kernel.session_manager().running(id).is_none(), "still not started");
+    }
+
+    /// Issue 659: a workspace is attached to a session that does not run, shared with its
+    /// participants, and taken away again, without the session being started - its document
+    /// changed by its controller -; attached to one that runs, its loop holds it.
+    #[tokio::test]
+    async fn a_workspace_is_attached_to_a_session_that_does_not_run_without_starting_it() {
+        let world = World::new().await;
+        let alice = World::as_user(world.alice);
+        let hers = Scope::UserScope { user_id: world.alice };
+        let workspaces = world.kernel.workspace_manager();
+        let spec = WorkspaceSpec::new("docs", hers, "main");
+        let docs = workspaces.create(&alice, spec).await.unwrap().id;
+        let session = world.session_of(&[world.bob], &[], &[]).await;
+        let id = session.id();
+        drop(session);
+        assert!(world.kernel.stop_session(&alice, id).await.unwrap());
+        let procedures = world.kernel.procedures();
+        let not_started = || world.kernel.session_manager().running(id).is_none();
+        let stores = world.kernel.entity_stores();
+        let attached = async || stores.sessions.get(&alice, id).await.unwrap().workspace;
+
+        let attaching = AttachWorkspace::new(&alice, id, docs, Some(Grant::Read));
+        procedures.run(attaching).await.expect("attached");
+        assert!(not_started(), "not started to attach it");
+        assert_eq!(attached().await, Some(docs), "stored");
+        let acl = stores.workspaces.get(&alice, docs).await.unwrap().security_attributes.acl;
+        let participants = Subject::Group(GroupId::of_session(id));
+        let shared = acl.iter().any(|entry| entry.subject == participants);
+        assert!(shared, "shared with its participants: {acl:?}");
+        procedures.run(DetachWorkspace::new(&alice, id)).await.expect("taken away");
+        assert!(not_started(), "nor to take it away");
+        assert_eq!(attached().await, None, "stored");
+
+        let session = world.kernel.open_session(&alice, id).await.unwrap();
+        assert!(session.workspace().is_err(), "none held");
+        let attaching = AttachWorkspace::new(&alice, id, docs, None);
+        procedures.run(attaching).await.expect("attached");
+        let held = session.workspace().expect("held by the running session");
+        assert_eq!(held.id(), docs);
+        procedures.run(DetachWorkspace::new(&alice, id)).await.expect("taken away");
+        assert!(session.workspace().is_err(), "held no more");
+        world.kernel.stop_session(&alice, id).await.unwrap();
+    }
+
+    /// Issue 659: a workspace whose sharing cannot be stored is not left attached, unshared: the
+    /// attaching is taken back, the session's document as it was and what its running loop holds,
+    /// whether the session runs or not.
+    #[tokio::test]
+    async fn a_workspace_that_cannot_be_shared_is_not_left_attached() {
+        let files = tempfile::tempdir().unwrap();
+        let main = BackendConfig::new("local", json!({ "root": files.path() }));
+        let workspaces = WorkspacesConfig { storage: [("main".to_string(), main)].into() };
+        let config = AppConfig { workspaces, ..Default::default() };
+        let (kernel, passing) = failing_kernel_configured(Workspace::KIND, config);
+        let owner = UserId::new();
+        let ctx =
+            SecurityContext::new(ActorId::User(owner), Default::default(), Default::default());
+        let session = create(&kernel, &ctx, make_session("hers", owner)).await.unwrap();
+        let id = session.id();
+        let spec = WorkspaceSpec::new("docs", Scope::UserScope { user_id: owner }, "main");
+        let docs = kernel.workspace_manager().create(&ctx, spec).await.unwrap().id;
+        let attached = async || kernel.entity_stores().sessions.get(&ctx, id).await.unwrap();
+        passing.store(0, Ordering::SeqCst);
+
+        let attaching = AttachWorkspace::new(&ctx, id, docs, Some(Grant::Read));
+        kernel.procedures().run(attaching).await.expect_err("its sharing fails");
+        assert_eq!(attached().await.workspace, None, "taken back");
+        assert!(session.workspace().is_err(), "and not held by the running session");
+        kernel.stop_session(&ctx, id).await.unwrap();
+        passing.store(0, Ordering::SeqCst);
+        let attaching = AttachWorkspace::new(&ctx, id, docs, Some(Grant::Read));
+        kernel.procedures().run(attaching).await.expect_err("its sharing fails");
+        assert_eq!(attached().await.workspace, None, "taken back, the session not running");
     }
 
     /// Issue 593: a session taken out of a shared project into a new own - the one in its scope was

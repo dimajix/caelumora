@@ -534,13 +534,14 @@ A **procedure** is a guarded structural change (issue
 objects a `Key` names - sessions, projects, channels, threads, a participant's part in a session -
 that has to hold some of them against other such changes while it is carried out. Whether a change
 is one is decided by that conflict, not by what it changes - what exists, what runs, who takes part
-where, an attribute: putting a session into another project changes an attribute, and is a
-procedure since deleting the project enumerates the sessions that lie in it; an attribute that
-conflicts only with another write of it is kept apart by its revision (below). Among them are: a
-session created, opened, stopped, deleted, restored, purged or put into another project, every
-session stopped as the process ends, its own project lifted into a shared one, a shared project
-deleted, restored or purged, someone taken into a session, a channel or a thread or let go from it,
-an agent's deletion or restoring followed in its channels, a channel created, deleted,
+where, an attribute: putting a session into another project changes an attribute, and is a procedure
+since deleting the project enumerates the sessions that lie in it; an attribute that conflicts only
+with another write of it is kept apart by its revision (below). Among them are: a session created,
+opened, stopped, deleted, restored, purged or put into another project, a workspace attached to a
+session or taken away - the group of its participants it is shared with goes with the session -,
+every session stopped as the process ends, its own project lifted into a shared one, a shared
+project deleted, restored or purged, someone taken into a session, a channel or a thread or let go
+from it, an agent's deletion or restoring followed in its channels, a channel created, deleted,
 restored, built again or reclassified, a thread opened or closed. An entry point - a REST handler,
 the terminal, a command run in a channel, a plugin's writer, the session follower of an agent's
 deletion or restoring and of a delegation let go (`procedure::follower::SessionFollower`, which a
@@ -548,23 +549,23 @@ program starts with its kernel) - makes it, as what it asks for, and the kernel'
 `ProcedureExecutor` carries it out in a task of its own; who reaches the session from within it
 finds the executor there (`SessionLoop::procedures`). The procedures reach the running sessions by
 the kernel's `SessionManager` (`Kernel::session_manager`). The executor holds the kernel weakly,
-made with it, as the `SessionManager` does (issue 601), and hands it to the
-procedure it carries out: a procedure holds only what it was asked for, and reaches the services of
-the kernel as it is carried out. It locks what it finds from the top down, by a key that names the
-object's path (`Key`), each key's parents shared with it: exclusively what it changes, shared what
-has to stay as it is. An object it finds locked defers it: it lets go of everything, waits for that
-object and enumerates again, so that nothing waits while it holds anything and no order of locks is
-needed; who waits at an object admits nobody after them. Holding its objects, it checks the state it
-finds and the permissions of what no single object does - before it asks anything of others -, and
-carries the change out by the building blocks of the objects, which enforce what they do themselves
-(who acts enforces, see [SECURITY.md](SECURITY.md#where-permission-checks-go)) and know nothing of
-locking - what holds them lies around them, in the executor -; how to undo each step it records,
-and the executor undoes it if a later step fails (`Compensation`). A procedure within a session -
-opening it, or changing what lies in it: a channel, a thread, someone taking part - is written as
-one (`procedure::in_session::InSession`), which has the session read as its caller once, before
-anything is locked, locked, and found for it - running here or stored (`SessionAt`): one that needs
-it to run starts it itself (issue 659). No procedure is carried out within another - it would wait
-for itself -, and the executor refuses it. A procedure that a channel's `run` carries a step out for
+made with it, as the `SessionManager` does (issue 601), and hands it to the procedure it carries
+out: a procedure holds only what it was asked for, and reaches the services of the kernel as it is
+carried out. It locks what it finds from the top down, by a key that names the object's path
+(`Key`), each key's parents shared with it: exclusively what it changes, shared what has to stay as
+it is. An object it finds locked defers it: it lets go of everything, waits for that object and
+enumerates again, so that nothing waits while it holds anything and no order of locks is needed; who
+waits at an object admits nobody after them. Holding its objects, it checks the state it finds and
+the permissions of what no single object does - before it asks anything of others -, and carries the
+change out by the building blocks of the objects, which enforce what they do themselves (who acts
+enforces, see [SECURITY.md](SECURITY.md#where-permission-checks-go)) and know nothing of locking -
+what holds them lies around them, in the executor -; how to undo each step it records, and the
+executor undoes it if a later step fails (`Compensation`). A procedure within a session - opening
+it, or changing what lies in it: a channel, a thread, someone taking part - is written as one
+(`procedure::in_session::InSession`), which has the session read as its caller once, before anything
+is locked, locked, and found for it - running here or stored (`SessionAt`): one that needs it to run
+starts it itself (issue 659). No procedure is carried out within another - it would wait for
+itself -, and the executor refuses it. A procedure that a channel's `run` carries a step out for
 holds its objects until `run` answers. The REST server, as it opens a session for a request, has its
 channels left out as it started built again by a procedure of its own (`procedure::channel::Start`).
 A plugin writes procedures of its own, of the kernel's building blocks, as the sub-agents' start is

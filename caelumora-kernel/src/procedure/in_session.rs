@@ -276,7 +276,7 @@ impl<P: InSession> Procedure for P {
     ) -> Result<P::Output, SessionError> {
         let plan = plan?;
         let id = self.reach().session;
-        let session = found(kernel, id).await?;
+        let session = found(kernel, &SecurityContext::system(), id).await?;
         InSession::carry_out(self, plan, kernel, session, log).await
     }
 }
@@ -368,17 +368,21 @@ impl ChannelAt {
     }
 }
 
-/// Session `id`, for a procedure that reached it for its caller and holds it as `lock_session`
-/// locks it - exclusively where it does not run -, read in the kernel's name: running here, or as
-/// the controller of its document in this instance holds it, the store's document taken over
+/// Session `id` as `context` may read it, for a procedure that holds it - one within a session as
+/// `lock_session` locks it, which reached it for its caller and reads it in the kernel's name, or
+/// one of the session's that holds it exclusively: running here, or as the controller of its
+/// document in this instance holds it, the store's document taken over
 /// (`ControllerManager::session_controller`).
 ///
 /// # Errors
-/// `SessionError::NotFound` if there is no such session any more; whatever reading it reports
-/// otherwise.
-async fn found(kernel: &Kernel, id: SessionId) -> Result<SessionAt, SessionError> {
-    let system = SecurityContext::system();
-    Ok(match kernel.session_manager().find(&system, id).await? {
+/// `SessionError::NotFound` if there is no such session, or `context` may not read it; whatever
+/// reading it reports otherwise.
+pub(crate) async fn found(
+    kernel: &Kernel,
+    context: &SecurityContext,
+    id: SessionId,
+) -> Result<SessionAt, SessionError> {
+    Ok(match kernel.session_manager().find(context, id).await? {
         Found::Running(running) => SessionAt::Running(running),
         Found::Stored(stored) => {
             SessionAt::Stopped(kernel.controller_manager().session_controller(stored).await)

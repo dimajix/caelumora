@@ -4224,7 +4224,7 @@ async fn a_workspace_of_a_session_s_scope_is_made_with_it_and_goes_with_it() {
         workspace(&world, mine).await.files(&alice).await.is_ok(),
         "used directly, wherever who may use it acts (issue 23)"
     );
-    let refused = second.update_workspace(&alice, Some(mine), None).await.unwrap_err();
+    let refused = second.attach_workspace(&alice, mine, None).await.unwrap_err();
     assert!(
         matches!(
             refused.downcast_ref::<SessionError>(),

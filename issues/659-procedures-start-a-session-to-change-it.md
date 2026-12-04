@@ -619,3 +619,20 @@ With the maintainer on 2026-12-03, as step 5d was planned:
   tasks, as a session deleted while it does not run ends nothing of its actors; that the deletion
   reaches them as they start again, for a channel and a session alike, goes into an issue of its
   own.
+- **2026-12-04** — Step 6c committed; the deletion that does not reach the actors of a session or
+  channel that does not run is issue
+  [671](671-a-deletion-while-stopped-does-not-reach-the-actors.md). Step 7 implemented, not
+  committed yet: attaching a workspace to a session and taking it away are procedures
+  (`procedure::session::AttachWorkspace`, `DetachWorkspace`, sharing `attach`), built as `Move`:
+  the session held exclusively, found as the caller may read it, running or not, and its document
+  changed by its controller, without starting it; where it runs, its loop holds the workspace its
+  document names (`SessionLoop::follow_workspace`). `SessionLoop::update_workspace` and
+  `attach_workspace` go - no running loop changes the session's workspace any more -, and the REST
+  routes open no session for it. With the maintainer: the attaching is taken back, in the kernel's
+  name, if sharing the workspace fails, where it stayed attached unshared - the running loop
+  follows before it is shared, so that sharing, which is not taken back, is the last step. The
+  session is found by `in_session::found`, now as the caller may read it, for `Move` too; the
+  procedures of a session lock it by one function (`lock_if_there`). With the maintainer, step 9
+  also has the REST routes that rename a session or change its language, time zone, privacy,
+  rules of approval or description reach its controller without starting it, as `Move` does,
+  where they open it today (`ensure_session`).

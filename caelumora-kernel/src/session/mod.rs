@@ -32,26 +32,23 @@ use caelumora_domain::agent::{Agent, AgentUpdateEvent};
 use caelumora_domain::channel::{self, Channel, ChannelId, Participant};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::event::{Announcing, GlobalEvent};
-use caelumora_domain::group::GroupId;
 use caelumora_domain::privacy::SessionPrivacy;
 use caelumora_domain::project::ProjectId;
 use caelumora_domain::scope::Scope;
-use caelumora_domain::security::{Grant, Subject};
 use caelumora_domain::session::{Session, SessionId};
-use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt, Stored};
+use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt};
 use caelumora_domain::template::SessionTemplateId;
 use caelumora_domain::user::{User, UserUpdateEvent};
 use caelumora_domain::value::name::Name;
 use caelumora_domain::workspace::WorkspaceId;
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityQuestions};
-use caelumora_security::{ActionType, Enforcement, Policies, SecurityContext};
+use caelumora_security::{Policies, SecurityContext};
 use dashmap::DashMap;
 use std::convert::Infallible;
 use std::sync::Arc;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{mpsc, Mutex};
 use tokio::task::{AbortHandle, JoinSet};
-use tracing::info;
 
 /// A request for a channel that cannot be met as asked (issue 09). The
 /// messages are meant for users (see `crate::error::user_message`).
@@ -269,8 +266,6 @@ pub struct SessionLoop {
     /// 229).
     policies: Policies,
     controllers: Arc<ControllerManager>,
-    /// What a workspace attached to it is reached by.
-    workspaces: Arc<WorkspaceManager>,
     events: Arc<EventBus>,
     /// The user commands of every channel of the session.
     commands: Arc<CommandExecutor>,
@@ -378,7 +373,6 @@ impl SessionLoop {
             workspace: ArcSwapOption::new(workspace),
             policies: kernel.policies().clone(),
             controllers: Arc::clone(kernel.controller_manager()),
-            workspaces: Arc::clone(kernel.workspace_manager()),
             events: Arc::clone(kernel.event_bus()),
             kernel,
             commands,
@@ -407,7 +401,8 @@ impl SessionLoop {
     /// The session's controller: its document live, through which it is changed and stored, each
     /// change asked by the store as it is stored - its name, language, time zone, privacy, rules of
     /// approval and description; what changes its channels, its participants, its project or its
-    /// workspace is the crate's, written by the procedures and the session.
+    /// workspace is the crate's, written by the procedures - and its channels by the session as it
+    /// opens.
     pub fn controller(&self) -> &Arc<SessionController> {
         &self.session_controller
     }
@@ -545,68 +540,17 @@ impl SessionLoop {
         }
     }
 
-    /// Attaches `workspace` to the session, or with `None` takes the one
-    /// attached away (issue 253), on behalf of `context`. Whoever may change
-    /// the session asks first (`UpdateSession`); to attach one, it must be
-    /// theirs to share (`GetWorkspace`, `UpdateWorkspace` - its owner,
-    /// issue 251, decision 12) and lie where this session may use it - not
-    /// in another session's scope. Taking it away shares nothing and asks
-    /// no more. Its channels use it as their classifications and switches
-    /// let them, from their next use - and as its access list lets each
-    /// participant (issue 23): attaching shares nothing by itself, unless `share`
-    /// says how far the session's participants may use it, which adds an entry
-    /// for them. Taking it away leaves the list as it is: it is the
-    /// workspace's, and its owner's to change.
+    /// Holds the workspace its document names now, live (issue 344): how the running session
+    /// follows the workspace attached to it or taken away (`procedure::session::AttachWorkspace`,
+    /// `DetachWorkspace`), or chosen as it was made (`procedure::session::Create`).
     ///
     /// # Errors
-    /// `StoreError::PermissionDenied` if `context` may not change the session; what
-    /// `require_attachable` reports of the workspace - `WorkspaceError::NotFound` if there is none
-    /// they may read or are cleared for, `WorkspaceError::Store(StoreError::PermissionDenied)` if
-    /// it is not theirs to attach, `SessionError::WorkspaceOutOfScope` -; or whatever else storing
-    /// reports.
-    pub async fn update_workspace(
-        &self,
-        context: &SecurityContext,
-        workspace: Option<WorkspaceId>,
-        share: Option<Grant>,
-    ) -> Result<()> {
-        let session = self.session();
-        self.policies
-            .access_policy()
-            .require(
-                context,
-                ActionType::update(Session::KIND, &session.security_attributes),
-                StoreError::PermissionDenied,
-            )
-            .await?;
-        if let Some(id) = workspace {
-            require_attachable(&self.workspaces, context, id, self.id).await?;
-        }
-        let held = self.attach_workspace(context, workspace).await?;
-        if let (Some(controller), Some(grant)) = (held, share) {
-            controller.share(context, Subject::Group(GroupId::of_session(self.id)), grant).await?;
-        }
-        info!(session = %self.id, workspace = ?workspace, by = %context.caller_id, "Session's workspace changed");
+    /// Whatever reading the workspace reports but that it is gone; the session holds what it held.
+    pub(crate) async fn follow_workspace(&self) -> StoreResult<()> {
+        let named = self.session().workspace;
+        let held = held_workspace(&self.controllers, self.id, named).await?;
+        self.workspace.store(held);
         Ok(())
-    }
-
-    /// Attaches `workspace` to the session on behalf of `context`, or with `None` takes the one
-    /// attached away, and holds it live (issue 344): stored as changing the session, without asking
-    /// whether it may be attached - its caller asked that (`update_workspace`), or found or made it
-    /// for the session as it made the session (`procedure::session::Create`). Returns the workspace
-    /// as it is held.
-    ///
-    /// # Errors
-    /// Whatever storing the session or reading the workspace reports.
-    pub(crate) async fn attach_workspace(
-        &self,
-        context: &SecurityContext,
-        workspace: Option<WorkspaceId>,
-    ) -> Result<Option<Arc<WorkspaceController>>> {
-        self.session_controller.update_workspace(context, workspace).await?;
-        let held = held_workspace(&self.controllers, self.id, workspace).await?;
-        self.workspace.store(held.clone());
-        Ok(held)
     }
 }
 

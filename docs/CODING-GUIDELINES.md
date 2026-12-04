@@ -77,9 +77,10 @@ against this list, rule by rule, before it is reported (the self-review of
     ([Running objects and their entities](#running-objects-and-their-entities)).
 *   A guarded structural change - one that has to hold objects a `Key` names against other such
     changes: the lifecycle of a session, a channel or a shared project, someone taken in or let go,
-    a thread opened or closed, a session put into another project - is a procedure, which an entry
-    point makes and the kernel's `ProcedureExecutor` carries out; an attribute that conflicts only
-    with another write of it is kept apart by its revision. The objects keep building blocks that
+    a thread opened or closed, a session put into another project, a workspace attached to a
+    session or taken away - is a procedure, which an entry point makes and the kernel's
+    `ProcedureExecutor` carries out; an attribute that conflicts only with another write of it is
+    kept apart by its revision. The objects keep building blocks that
     know nothing of locking, neither undo nor announce across objects - but for the guards that stay
     beside the procedures - and enforce what they do themselves; no procedure announces anything or
     carries out another

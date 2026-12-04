@@ -165,7 +165,7 @@ async fn an_agent_is_offered_the_workspace_tools_its_list_lets_it_call_in_its_ch
         .await
         .unwrap();
     let session = world.shared_session(&[helper], &[]).await;
-    session.update_workspace(&alice, Some(docs.id), Some(Grant::Read)).await.unwrap();
+    session.attach_workspace(&alice, docs.id, Some(Grant::Read)).await.unwrap();
     let main = Arc::clone(&session.channels()[0]);
     world.kernel.open_session(&bob, session.id()).await.expect("he opens it");
     let mut watch = main.user_actor(world.bob).expect("he takes part").watch();
@@ -237,7 +237,7 @@ async fn an_agent_is_offered_the_workspace_tools_its_list_lets_it_call_in_its_ch
         ),
         "what only reads"
     );
-    session.update_workspace(&alice, Some(docs.id), Some(Grant::Write)).await.unwrap();
+    session.attach_workspace(&alice, docs.id, Some(Grant::Write)).await.unwrap();
     let (changing, unavailable) = offered().await;
     assert_eq!(
         (changing.len(), unavailable),
