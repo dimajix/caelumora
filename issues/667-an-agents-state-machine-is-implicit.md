@@ -1,6 +1,6 @@
 # 667 — An agent's state machine is implicit, spread over a flat enum, its turns and its run control
 
-**Status:** open
+**Status:** in progress
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -86,6 +86,95 @@ issue questions.
   an input; what the agent does when it starts after being let go is being decided in step 8 of
   [659](659-procedures-start-a-session-to-change-it.md), and enters this design as an input.
 
+## Decisions (2026-12-04, with the maintainer)
+
+Taken in discussion and validated by a prototype, a crate of its own outside the workspace
+(`work/2026-12-04-agent-machine/`, whose README is the full account; it is removed once the design
+is carried over). Each step of it was reviewed and committed with the maintainer.
+
+**The cut of the state.**
+
+- The machine holds the agent's stored state. Of its own it holds only its life (running,
+  stopping, leaving), what it does (nothing; a turn and those of its steps that run; a command),
+  and where it last told it stands.
+- A thread's part is its turn, the turn given up there for a retry - stored with it, today a local
+  of `run` -, and the turn that just answered there (567). A turn is an answer - its course (668)
+  and its ending once decided: done, cancelled or given up - or a command.
+- Waiting for a person is derived from the turn's tool step, not a state of its own: `set_aside`
+  and `resume` go.
+- `ActorState` is no longer the machine's state. What the agent tells of where it stands is a
+  projection of it, as `RunControl::standing` is today.
+
+**Steps.** A step is given its input as data and brings its output as data; it writes none of the
+stored state. The machine writes what a step brings as it takes the step's end, and so only what it
+takes. A model call is given its context, an activity the branch it works on, a tool's call a view
+of its turn - what the turn staged, its plan, the calls of its step, no transcript -, a command the
+command. Nothing of the transcript is copied beyond what is copied today: the model call and the
+compaction build their request from it already.
+
+**What a tool changes** falls into four kinds, each with its writer:
+
+- Changes to a system service (notes, memory): staged by the call's result, taken into the turn's
+  staged changes as the machine takes the result, committed with the turn - staging on two levels,
+  the call's and the turn's.
+- Changes to the agent's own context (a skill given, an attachment put aside, what was read): given
+  by the call's result and written by the machine. The rule of `Turn::give` to give only once
+  nothing can fail any more falls away.
+- Steering the course (a plan, the turn's end): nothing is written; the course reads the successful
+  calls (668).
+- Effects in the world: the tool's, not to be undone (issue 20).
+
+A call broken off, or failed, leaves nothing. `Tool::execute` taking a view of the turn instead of
+`&mut Turn`, and `ToolOutput` carrying what a call changes, is a change of the interface plugins
+implement; it is decided later.
+
+**Persisting during a turn.** The shell stores after every move of the machine, in one order: what
+the move committed, the state, what it tells, the steps it starts - 85, 65 and 405 in one place. A
+tool's call is a step of its own, stored as running before it starts and with its result as it
+ends. A call that ran as the agent was cut off is told as maybe run, not as not executed; one still
+to run when the channel stopped is told as not executed, as today, and does not run as the turn
+resumes. The results of one model answer are one tool message in the transcript, in the order of
+the calls, written once the step ends in any way.
+
+**Control.** A signal is an input decided on the state. A cancel or a retry decides the turn's
+ending - giving up included -, the first wins, and the turn is ended by the next move that comes to
+it once no step of it runs; its steps that run are broken off. A retry answers whether the turn was
+under way, also when a cancel decided first: the channel delivers the request on that answer
+(`ChannelLoop::record_and_route`). The machine moves by one at a time, so that what is said is
+taken in between (431). The token per turn, the interrupt byte, `CallInterrupts`, and telling a
+stop from a cancel by the order in which tokio-util locks a token go.
+
+**Calls of one answer** run in parallel where they do not conflict, asked for by the maintainer.
+Each call says what it reads and writes, as its tool says of a call with its arguments: `Access`, a
+mode (`AccessMode`: read or write) and a `ResourcePattern` - a name in the form of a URI with
+placeholders, `workspace://w1/**`, `notes://**`, `turn://plan` -, or nothing known, which conflicts
+with every call. Two calls conflict where one writes what both name. A call starts once every
+earlier call it conflicts with has ended - running, still to run, or waiting for an approval -, and
+the machine starts calls while others run. A call reads the view of its turn as it stood when it
+started. `create_plan` and a listing of notes after a note need no code of their own.
+
+**Carrying it over** follows "restructure, then extend": the machine first, with today's
+behaviour - this issue's "done when" -, then the changes of behaviour as steps of their own:
+storing each call and telling a call cut off as maybe run, the calls of one answer in parallel,
+and the tools bringing their changes as data.
+
+**Open:**
+
+- Whether what the agent tells of where it stands is derived after every move, as the store is.
+  `Reflecting` and `Cancelling` are no longer told; the web UI names them (`ANSWERING`,
+  `INTERRUPTIBLE`).
+- Which of several turns that go on by themselves comes first.
+- What the views cost in the real code, measured.
+- How a synchronous answer - of `cancel`, `retry_turn`, `interrupt_tool_call` - stays true once
+  control is an input: the lock over the published state.
+- What the prototype leaves out: the batch of what is taken in at once, who leaves while a turn
+  waits (482), the external agent.
+- `Tool::accesses(params)` beside `matcher` and `questions`, by default what the description
+  declares; whether the schemes map to the entity kinds by which `KnowledgeSource::Entity` records
+  what was read (538).
+- For 643: its facet would give out the projection of where the agent stands, per thread, rather
+  than `ActorState` as a `TurnStep`.
+
 ## Done when
 
 - An agent's state is data, one level per concept; what is said, what is asked of it and the end
@@ -98,3 +187,13 @@ issue questions.
   core (session, channel, agent) carry so much code for what they do; the agent's inside was not
   part of the architecture review of 2026-11-29. Placed in the epic before 643, whose `Turns`
   facet depends on how the agent's state is cut.
+
+- **2026-12-04** — The design decided with the maintainer and validated in a prototype on the
+  branch `issue-667-agent-machine-prototype` (Decisions above); in progress. The calls of one
+  answer in parallel, asked for by the maintainer, became part of it. The prototype found two
+  faults of today's code, for the maintainer to decide whether they become issues of their own or
+  are left to this one: a cut-off in the middle of a tool step answers calls that ran as not
+  executed - their results are kept in memory alone until the step ends
+  (`AgentActor::handle_executing_tools`), and `AgentThreadState::prepare_resume` answers every
+  approved call without one so -; and a call may run before an earlier one it conflicts with that
+  waits for an approval, since `ToolCalls::to_run` gives every call that may run.

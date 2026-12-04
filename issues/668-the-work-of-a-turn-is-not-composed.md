@@ -1,6 +1,6 @@
 # 668 — The work of a turn is not composed: planning and activities are special cases of the agent's steps
 
-**Status:** open
+**Status:** in progress
 **Type:** refactoring
 **Priority:** low
 **Area:** Code structure
@@ -51,6 +51,36 @@ turn is the part that decides what the turn asks for next; it can be composed in
 - **Nothing without a user:** only the strategies there are today - the plain loop, the plan,
   activities -; no strategy is added for its own sake.
 
+## Decisions (2026-12-04, with the maintainer)
+
+Validated in the prototype of [667](667-an-agents-state-machine-is-implicit.md).
+
+- **The work of a turn is its course**, a closed enum kept in the turn's stored state:
+  `Course::Loop(Loop)` or `Course::Plan { steps, at, inner: Loop }`. It is named `Course`, since
+  `TurnState::work` is the `Work` already (644). No trait object: no fourth way of working has a
+  user.
+- **A loop** counts its model calls and the activities tried since its last call, notes whether
+  something was heard since, and stands at a step: `CallModel`, `Activity`, or `Tools`. The calls of
+  a tool step and what came during it (`after_step`) live in the tool step alone, so that
+  `in_step` becomes a match.
+- **A plan comes into being from the plain loop.** `create_plan` checks its arguments and the size
+  of the plan and changes nothing of the turn; the course adopts the successful calls in their
+  order once the tool step is collected, after its tool message. The comparison of the plan's
+  progress before and after the step in `handle_executing_tools` goes. Steps added to a finalizing
+  plan are worked on. The turn-end tools the same: a successful call ends the turn, and no
+  `requested_state` is written.
+- **Each step of a plan, and its final answer, runs a loop of its own**, so that the limit of model
+  calls counts per loop (412) without `count_model_calls_anew`.
+- **What the model says is internal by the course** (`Course::internal`), not by
+  `Turn::in_plan_step`.
+- **Activities stay a facet**, asked by the loop at `CallModel` - the limit first, then an activity
+  due - and carried out as the step `Activity`; a compaction brings its replacement as data.
+- **Not courses:** the command turn, a kind of turn of its own beside the answer (667); the external
+  agent's remote task, until both kinds of agent share the machine; finalizing, a place of the plan.
+
+**Open:** whether this issue is carried out as a step of 667 rather than after it, since 667's
+decision puts the turn's step into the course's loop.
+
 ## Done when
 
 - The plain loop, planning and activities are strategies composed for a turn, each holding its
@@ -61,3 +91,6 @@ turn is the part that decides what the turn asks for next; it can be composed in
 - **2026-12-03** — Opened with the maintainer, together with
   [667](667-an-agents-state-machine-is-implicit.md), on which it builds: the effects of its
   machine are what a strategy asks for.
+
+- **2026-12-04** — The design decided with the maintainer together with 667 and validated in its
+  prototype (Decisions above); in progress.
