@@ -1,7 +1,7 @@
 //! The scenarios of the prototype: one or more for each rule of an agent's turns that issue 667
 //! asks to have exactly one place, and for the courses of issue 668.
 
-use agent_machine::course::{CallResult, CallStatus, Course, LoopStep, Outcome};
+use agent_machine::course::{Args, CREATE_PLAN, CallResult, CallStatus, Course, LoopStep, Outcome};
 use agent_machine::machine::{
     Act, Activity, Announced, Config, Event, HEARD_WHILE_WORKING, Interruption, Signal, Standing,
 };
@@ -923,52 +923,101 @@ fn what_a_call_broken_off_would_have_given_is_not_written() {
     assert!(!entries(&shell, T1).iter().any(|entry| matches!(entry, Entry::Noted(_))));
 }
 
-/// A world in which `search` and `note` may run beside other calls of their step.
-fn concurrent(answers: Vec<Answer>) -> World {
-    let concurrent = vec!["search".to_string(), "note".to_string(), "count_notes".to_string()];
-    World { concurrent, ..world(answers) }
+/// A world whose tools say what their calls read and write.
+fn declaring(answers: Vec<Answer>) -> World {
+    World { declares: true, ..world(answers) }
+}
+
+fn read_file(path: &str) -> (&'static str, Args) {
+    ("read_file", Args::Path(path.to_string()))
+}
+
+fn write_file(path: &str) -> (&'static str, Args) {
+    ("write_file", Args::Path(path.to_string()))
+}
+
+fn plain(tool: &'static str) -> (&'static str, Args) {
+    (tool, Args::None)
+}
+
+fn started(answers: Vec<Answer>, world: fn(Vec<Answer>) -> World) -> (Shell, Vec<CallId>) {
+    let mut shell = Shell::start(config(), AgentState::default(), world(answers));
+    shell.deliver(ask(T1, ALICE));
+    shell.finish_step();
+    let calls = shell.calls_in(T1).iter().map(|call| call.id).collect();
+    (shell, calls)
 }
 
 #[test]
-fn concurrent_calls_of_one_answer_run_together_and_each_result_is_stored_as_it_ends() {
-    let answers = vec![Answer::calling(&["search", "search", "read"]), Answer::text("done")];
-    let mut shell = Shell::start(config(), AgentState::default(), concurrent(answers));
-    shell.deliver(ask(T1, ALICE));
-    shell.finish_step();
-    let calls = shell.calls_in(T1);
-    assert_eq!(shell.running_calls(), [calls[0].id, calls[1].id], "the read waits for them");
+fn reads_run_together_and_a_write_to_what_they_read_waits_for_them() {
+    let calls = vec![read_file("a"), read_file("b"), plain("shell")];
+    let (mut shell, c) = started(vec![Answer::making(calls), Answer::text("done")], declaring);
+    assert_eq!(shell.running_calls(), [c[0], c[1]], "the shell writes what they read");
 
-    shell.finish_call(calls[1].id);
+    shell.finish_call(c[1]);
     let stored = shell.stored().expect("stored as the second ended");
     let course = stored.turn(T1).and_then(|turn| turn.course()).expect("an answer");
     let LoopStep::Tools(step) = &course.active().step else { panic!("in its tool step") };
     assert_eq!(step.calls[0].status, CallStatus::Running);
     assert!(step.calls[1].succeeded(), "stored while the first still runs");
-    assert_eq!(shell.running_calls(), [calls[0].id]);
+    assert_eq!(shell.running_calls(), [c[0]]);
 
-    shell.finish_call(calls[0].id);
-    assert_eq!(shell.running_calls(), [calls[2].id], "then the read, alone");
+    shell.finish_call(c[0]);
+    assert_eq!(shell.running_calls(), [c[2]], "then the shell, alone");
     shell.run();
     assert_eq!(outcomes(&shell, T1), [Outcome::Ok, Outcome::Ok, Outcome::Ok], "in call order");
     assert_eq!(messages(&shell), [("done".to_string(), false)]);
 }
 
 #[test]
-fn a_call_that_runs_alone_waits_for_the_calls_before_it_and_nothing_starts_beside_it() {
-    let answers = vec![Answer::calling(&["read", "search", "search"]), Answer::text("done")];
-    let mut shell = Shell::start(config(), AgentState::default(), concurrent(answers));
-    shell.deliver(ask(T1, ALICE));
+fn a_write_runs_before_the_later_calls_it_conflicts_with() {
+    let calls = vec![plain("shell"), read_file("a"), read_file("b")];
+    let (mut shell, c) = started(vec![Answer::making(calls)], declaring);
+    assert_eq!(shell.running_calls(), [c[0]]);
     shell.finish_step();
-    let calls = shell.calls_in(T1);
-    assert_eq!(shell.running_calls(), [calls[0].id]);
+    assert_eq!(shell.running_calls(), [c[1], c[2]]);
+}
+
+#[test]
+fn writes_to_different_files_run_together() {
+    let calls = vec![write_file("a"), write_file("b")];
+    let (shell, c) = started(vec![Answer::making(calls)], declaring);
+    assert_eq!(shell.running_calls(), [c[0], c[1]]);
+}
+
+#[test]
+fn a_call_runs_past_an_earlier_one_it_does_not_conflict_with() {
+    let calls = vec![write_file("a"), read_file("b"), read_file("a")];
+    let (mut shell, c) = started(vec![Answer::making(calls)], declaring);
+    assert_eq!(shell.running_calls(), [c[0], c[1]], "the read of a waits for its write");
+    shell.finish_call(c[0]);
+    assert_eq!(shell.running_calls(), [c[1], c[2]], "started while the read of b runs");
+}
+
+#[test]
+fn a_later_call_does_not_overtake_an_earlier_one_it_conflicts_with_that_waits_for_a_person() {
+    let approving =
+        |answers| World { approval: vec!["write_file".to_string()], ..declaring(answers) };
+    let calls = vec![write_file("a"), read_file("b"), read_file("a")];
+    let (mut shell, c) = started(vec![Answer::making(calls), Answer::text("done")], approving);
+    assert_eq!(shell.running_calls(), [c[1]], "the read of a waits for the write it follows");
     shell.finish_step();
-    assert_eq!(shell.running_calls(), [calls[1].id, calls[2].id]);
+    assert!(!shell.runs_step());
+    assert_eq!(standing(&shell), Some(Standing::WaitingForUser));
+
+    shell.deliver(Event::Decided { thread: T1, call: c[0], approved: true });
+    assert_eq!(shell.running_calls(), [c[0]]);
+    shell.finish_step();
+    assert_eq!(shell.running_calls(), [c[2]]);
+    shell.run();
+    assert_eq!(outcomes(&shell, T1), [Outcome::Ok, Outcome::Ok, Outcome::Ok]);
 }
 
 #[test]
 fn a_cancel_breaks_off_every_call_that_runs_and_the_turn_ends_once_all_have_ended() {
-    let answers = vec![Answer::calling(&["search", "search", "read"])];
-    let mut shell = Shell::start(config(), AgentState::default(), concurrent(answers));
+    let calls = vec![read_file("a"), read_file("b"), plain("shell")];
+    let mut shell =
+        Shell::start(config(), AgentState::default(), declaring(vec![Answer::making(calls)]));
     shell.deliver(ask(T1, ALICE));
     let turn = shell.turn_in(T1).expect("a turn began");
     shell.finish_step();
@@ -979,15 +1028,13 @@ fn a_cancel_breaks_off_every_call_that_runs_and_the_turn_ends_once_all_have_ende
 
     assert_eq!(finished(&shell), [(turn, true)]);
     let expected = [Outcome::Interrupted, Outcome::Interrupted, Outcome::NotExecuted];
-    assert_eq!(outcomes(&shell, T1), expected);
+    assert_eq!(outcomes(&shell, T1), expected, "nothing more starts once its end is decided");
 }
 
 #[test]
 fn calls_cut_off_while_they_run_together_may_each_have_had_their_effect() {
-    let answers = vec![Answer::calling(&["search", "search", "read"])];
-    let mut shell = Shell::start(config(), AgentState::default(), concurrent(answers));
-    shell.deliver(ask(T1, ALICE));
-    shell.finish_step();
+    let calls = vec![read_file("a"), read_file("b"), plain("shell")];
+    let (shell, _) = started(vec![Answer::making(calls)], declaring);
     let cut_off = shell.stored().expect("stored as they started").clone();
 
     let mut resumed = Shell::start(config(), cut_off, world(vec![Answer::text("after")]));
@@ -997,27 +1044,38 @@ fn calls_cut_off_while_they_run_together_may_each_have_had_their_effect() {
 }
 
 #[test]
-fn calls_that_run_together_do_not_see_what_each_other_staged() {
-    let answers = vec![Answer::calling(&["note", "count_notes"]), Answer::text("done")];
-    let mut shell = Shell::start(config(), AgentState::default(), concurrent(answers));
-    shell.deliver(ask(T1, ALICE));
+fn a_listing_after_a_note_in_one_answer_waits_for_it_and_sees_it() {
+    let calls = vec![plain("note"), plain("count_notes"), plain("count_notes")];
+    let answers = vec![Answer::making(calls), Answer::text("done")];
+    let (mut shell, c) = started(answers, declaring);
+    assert_eq!(shell.running_calls(), [c[0]]);
+    shell.finish_step();
+    assert_eq!(shell.running_calls(), [c[1], c[2]], "two listings run together");
     shell.run();
 
     let texts: Vec<String> = results(&shell, T1).into_iter().map(|result| result.text).collect();
-    assert_eq!(texts, ["noted", "notes staged: 0"], "both read the turn as the batch began");
-    assert!(shell.acts().iter().any(|act| matches!(act,
-        Act::Committed { staged, .. } if staged == &["note".to_string()])));
+    assert_eq!(texts, ["noted", "notes staged: 1", "notes staged: 1"]);
+}
+
+#[test]
+fn plans_of_one_answer_conflict_on_the_turn_s_plan_and_count_together() {
+    let fifteen: Vec<String> = (0..15).map(|n| format!("s{n}")).collect();
+    let ten: Vec<String> = (0..10).map(|n| format!("t{n}")).collect();
+    let answer =
+        Answer::making(vec![(CREATE_PLAN, Args::Plan(fifteen)), (CREATE_PLAN, Args::Plan(ten))]);
+    let (mut shell, c) = started(vec![answer], declaring);
+    assert_eq!(shell.running_calls(), [c[0]]);
+    shell.finish_step();
+    shell.finish_step();
+    assert_eq!(outcomes(&shell, T1), [Outcome::Ok, Outcome::Failed]);
 }
 
 #[test]
 fn a_user_interrupts_one_of_the_calls_that_run_together_and_the_others_run_on() {
-    let answers = vec![Answer::calling(&["search", "search"]), Answer::text("done")];
-    let mut shell = Shell::start(config(), AgentState::default(), concurrent(answers));
-    shell.deliver(ask(T1, ALICE));
-    let turn = shell.turn_in(T1).expect("a turn began");
-    shell.finish_step();
-    let calls = shell.calls_in(T1);
-    assert!(shell.signal(Signal::InterruptCall(turn, calls[1].id)));
+    let calls = vec![read_file("a"), read_file("b")];
+    let (mut shell, c) = started(vec![Answer::making(calls), Answer::text("done")], declaring);
+    let turn = shell.turn_in(T1).expect("a turn under way");
+    assert!(shell.signal(Signal::InterruptCall(turn, c[1])));
     shell.run();
 
     assert_eq!(outcomes(&shell, T1), [Outcome::Ok, Outcome::Interrupted]);

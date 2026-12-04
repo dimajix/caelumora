@@ -7,6 +7,7 @@
 //! (`Shell::signal`), so that every order of them can be written down. A step is given its input
 //! as data and brings its output as data: the shell holds the agent's state for the machine alone.
 
+use crate::access::{Access, Accesses};
 use crate::course::Outcome;
 use crate::course::{Args, CREATE_PLAN, Call, CallResult, CallStatus, LoopStep, MAX_PLAN_STEPS};
 use crate::machine::{Act, AgentMachine, Announced, Config, Event, Interruption, Signal, StepEnd};
@@ -52,8 +53,9 @@ pub struct World {
     pub answers: VecDeque<Answer>,
     /// The tools whose calls wait for a person's approval.
     pub approval: Vec<String>,
-    /// The tools whose calls may run beside other calls of their step.
-    pub concurrent: Vec<String>,
+    /// Whether the tools say what their calls read and write (`accesses`); else nothing is known
+    /// of any call, and the calls of a step run one after another.
+    pub declares: bool,
     /// The commands that fail.
     pub failing_commands: Vec<String>,
     /// Whether a step broken off ends as it would have all the same: the abort came as it ended.
@@ -76,6 +78,12 @@ impl Answer {
     /// An answer calling `tools`, without arguments.
     pub fn calling(tools: &[&str]) -> Self {
         let calls = tools.iter().map(|tool| (tool.to_string(), Args::None)).collect();
+        Self { text: String::new(), calls }
+    }
+
+    /// An answer making `calls`, each of a tool with its arguments.
+    pub fn making(calls: Vec<(&str, Args)>) -> Self {
+        let calls = calls.into_iter().map(|(tool, args)| (tool.to_string(), args)).collect();
         Self { text: String::new(), calls }
     }
 
@@ -330,7 +338,7 @@ impl World {
     }
 
     /// The model's next answer, its calls admitted as their tools are described: waiting for a
-    /// person where an approval is needed, concurrent where they may run beside others.
+    /// person where an approval is needed, with what they read and write.
     fn answer(&mut self, last_call: &mut u32) -> StepEnd {
         let Some(Answer { text, calls }) = self.answers.pop_front() else {
             return StepEnd::Failed("the model is unreachable".to_string());
@@ -341,9 +349,9 @@ impl World {
                 true => CallStatus::AwaitsPerson,
                 false => CallStatus::Ready,
             };
-            let concurrent = self.concurrent.contains(&tool);
+            let accesses = if self.declares { accesses(&tool, &args) } else { Accesses::Unknown };
             *last_call += 1;
-            admitted.push(Call { id: CallId(*last_call), tool, args, status, concurrent });
+            admitted.push(Call { id: CallId(*last_call), tool, args, status, accesses });
         }
         StepEnd::Answered { text, calls: admitted }
     }
@@ -392,6 +400,26 @@ fn execute(call: &Call, view: &TurnView) -> StepEnd {
         _ => CallResult::of(Outcome::Ok, "done"),
     };
     StepEnd::CallDone { call: call.id, result, staged, given }
+}
+
+/// What a call of `tool` with `args` reads and writes, as the tools of the prototype say: the file
+/// tools the file they name in the workspace `w`, `shell` the whole workspace, `search` and `read`
+/// the web, the notes tools the notes, `create_plan` the turn's plan, the turn-end tools the whole
+/// turn, `calculator` nothing; of any other, nothing is known.
+fn accesses(tool: &str, args: &Args) -> Accesses {
+    let declared = match (tool, args) {
+        ("read_file", Args::Path(path)) => vec![Access::read(&format!("workspace://w/{path}"))],
+        ("write_file", Args::Path(path)) => vec![Access::write(&format!("workspace://w/{path}"))],
+        ("shell", _) => vec![Access::write("workspace://w/**")],
+        ("search" | "read", _) => vec![Access::read("web://**")],
+        ("note", _) => vec![Access::write("notes://**")],
+        ("count_notes", _) => vec![Access::read("notes://**")],
+        (CREATE_PLAN, _) => vec![Access::read("turn://plan"), Access::write("turn://plan")],
+        ("stop" | "silence", _) => vec![Access::write("turn://**")],
+        ("calculator", _) => Vec::new(),
+        _ => return Accesses::Unknown,
+    };
+    Accesses::Declared(declared)
 }
 
 /// What a call broken off is answered with.

@@ -237,7 +237,7 @@ impl Turn {
             TurnKind::Answer { ending: Some(_), .. } => true,
             TurnKind::Answer { course, ending: None } => match &course.active().step {
                 LoopStep::CallModel | LoopStep::Activity => true,
-                LoopStep::Tools(step) => step.runs() || step.finished(),
+                LoopStep::Tools(step) => !step.startable().is_empty() || step.finished(),
             },
             TurnKind::Command { .. } => false,
         }

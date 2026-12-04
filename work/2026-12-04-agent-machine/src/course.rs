@@ -6,6 +6,7 @@
 //! into being from the plain loop: a `create_plan` call that succeeded is adopted once its tool
 //! step is collected, so that the tool itself changes nothing of the turn.
 
+use crate::access::Accesses;
 use crate::state::{CallId, Entry, Landing};
 use std::mem;
 
@@ -73,9 +74,9 @@ pub struct Call {
     pub tool: String,
     pub args: Args,
     pub status: CallStatus,
-    /// Whether its tool lets it run beside other calls of its step, as its description says: one
-    /// that does not runs alone, after every call before it.
-    pub concurrent: bool,
+    /// What it reads and writes, as its tool says of a call with its arguments: it runs beside
+    /// the other calls of its step unless it conflicts with one made before it.
+    pub accesses: Accesses,
 }
 
 /// The arguments of a call, as far as the prototype reads them.
@@ -84,6 +85,8 @@ pub enum Args {
     None,
     /// The steps of a plan, for `create_plan`.
     Plan(Vec<String>),
+    /// A path, for the file tools.
+    Path(String),
 }
 
 /// Where a call stands.
@@ -289,23 +292,18 @@ impl Loop {
 }
 
 impl ToolStep {
-    /// Whether a call of it may run.
-    pub fn runs(&self) -> bool {
-        self.calls.iter().any(|call| call.status == CallStatus::Ready)
-    }
-
-    /// The calls to start together, in the order the model made them: of those that may run, the
-    /// first alone if its tool lets it run beside no other, else it and the concurrent ones after
-    /// it up to one that does not. What the model asks for in one answer cannot depend on another
-    /// call's result, but may count on the order of their effects.
-    pub fn batch(&self) -> Vec<Call> {
-        let mut ready = self.calls.iter().filter(|call| call.status == CallStatus::Ready);
-        let Some(first) = ready.next() else { return Vec::new() };
-        let mut batch = vec![first.clone()];
-        if first.concurrent {
-            batch.extend(ready.take_while(|call| call.concurrent).cloned());
-        }
-        batch
+    /// The calls that may start now, in the order the model made them: each that may run and
+    /// conflicts with no call made before it that has not ended - running, still to run, or
+    /// waiting for a person. What the model asks for in one answer cannot depend on another
+    /// call's result, but may count on the order of their effects: so a call waits for the earlier
+    /// calls it conflicts with, and runs beside all others.
+    pub fn startable(&self) -> Vec<Call> {
+        let startable = self.calls.iter().enumerate().filter(|(at, call)| {
+            let earlier = self.calls[..*at].iter().filter(|earlier| !earlier.is_finished());
+            call.status == CallStatus::Ready
+                && !earlier.into_iter().any(|earlier| earlier.accesses.conflict(&call.accesses))
+        });
+        startable.map(|(_, call)| call.clone()).collect()
     }
 
     /// The call `call` begins to run.

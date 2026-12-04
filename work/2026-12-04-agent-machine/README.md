@@ -15,6 +15,7 @@ removed.
 | `state` | What the agent stores: its threads, the turn under way in each, the transcript |
 | `course` | How an answering turn works towards its answer: `Loop`, or a `Plan` around loops |
 | `machine` | What the agent decides: `AgentMachine`, its inputs and its `Act`s |
+| `access` | What a tool's call reads and writes (`Accesses`), and when two calls conflict |
 | `shell` | A deterministic shell: the queue, the steps that run, the world a step meets |
 | `tests/scenarios.rs` | One or more scenarios for each rule |
 
@@ -69,14 +70,25 @@ ends in any way: collected, cancelled, given up, or resumed after a cut-off.
 ## Calls of one answer
 
 What a model asks for in one answer cannot depend on another call's result - it has seen none - but
-it may count on the order of their effects. So the calls of a step run in the order the model made
-them, and only those whose tool says it may run beside others (`Call::concurrent`, from the tool's
-description) run together: of the calls that may run, the first alone if it may not, else it and
-the concurrent ones after it up to one that may not (`ToolStep::batch`). A call that runs alone
-waits for every call before it, and nothing starts beside it.
+it may count on the order of their effects. So each call says what it reads and writes
+(`Call::accesses`, as its tool says of a call with its arguments): resources named by patterns in
+the form of a URI, with placeholders - `workspace://w1/src/a.rs`, `workspace://w1/**`,
+`notes://**`, `turn://plan` -, each read or written (`Access`, `ResourcePattern`). Two calls
+conflict where one writes what both name; a call that says nothing (`Accesses::Unknown`) conflicts
+with every call, as if it wrote everything, and runs in order as today.
 
-The calls of a batch read one view of the turn, as it stood when they started; they do not see what
-each other stages. The machine writes the result of each that ends while the others run.
+A call starts once every call made before it that it conflicts with has ended
+(`ToolStep::startable`): running, still to run, or waiting for a person. So reads run beside
+reads, writes to different files beside each other, a call past an earlier one it does not touch -
+and never past one it does, also not past one that waits for an approval. The machine starts the
+calls that may start whenever one ends, while others still run.
+
+Each call reads a view of the turn as it stood when it started. Calls that run together never
+conflict, so none of them reads what another writes; a call after one it conflicts with - a
+listing of notes after a note - starts once that has ended, and reads what it staged.
+
+The special cases fall to the same rule: two `create_plan` calls conflict on `turn://plan`, so the
+second checks the size of the plan with the first's steps; the turn-end tools write `turn://**`.
 
 ## Where each rule lies
 
@@ -90,6 +102,7 @@ each other stages. The machine writes the result of each that ends while the oth
 | 152: what an interruption means is decided once | `on_signal` decides the turn's ending, the first wins; carried out once no step of it runs |
 | 172: approvals asked again on resume | `AgentMachine::resume` |
 | 235: retry | `Ending::GivenUp(Retried)`, then `given_up_for` of the thread |
+| order of the calls of one answer | `ToolStep::startable`, by `Accesses::conflict` |
 | 276: a user interrupts one call | `interrupt_call`: the call that runs broken off, one still to run skipped |
 | 377: stop keeps the turn where it stands | `Life::Stopping` |
 | 389: what comes during a tool step goes after it | `ToolStep::after_step`, written as the step ends |
@@ -123,9 +136,17 @@ each other stages. The machine writes the result of each that ends while the oth
 *   **The races of 667 hold.** A step that ends although it was broken off
     (`World::ends_despite_abort`) is taken in as it ended, and then what was decided is carried
     out.
-*   **One call is one step, and calls run together.** Each call's changes are taken as it ends;
-    a later call sees what an earlier one staged unless they ran together. A user's interrupt
-    breaks off the call that runs or skips one still to run - `CallInterrupts` is gone.
+*   **One call is one step, and calls run together.** Each call's changes are taken as it ends.
+    A user's interrupt breaks off the call that runs or skips one still to run - `CallInterrupts`
+    is gone.
+*   **What calls touch decides their order, not the tool.** A flag per tool ("may run beside
+    others") was both too strict and too loose: it kept a read from running beside a write to
+    another file, and let it run beside a write to the same one. Accesses per call, from its
+    arguments, serialize exactly what conflicts, and the special cases of `create_plan` and the
+    notes need no code of their own.
+*   **Today a call can overtake an earlier one that waits for an approval.** `ToolCalls::to_run`
+    gives every call that may run, also after an earlier one still waiting for its approval
+    (`turn/tool_calls.rs:238`): of two writes of one file, the second may run first. Here it waits.
 *   **What a retry answers is not what it decided.** The channel delivers a request to answer again
     only to an agent whose turn it found under way (`ChannelLoop::record_and_route`): a retry after
     a cancel answers that the turn was under way, though the cancel decided its end.
@@ -146,7 +167,8 @@ Where it behaves differently from today's code:
     as the agent was cut off is told as maybe run (`Outcome::Unknown`); a call whose result was in
     today's memory alone at a cut-off no longer becomes "not executed". A call that was still to
     run when the channel stopped is told as not executed, as today.
-*   Calls whose tools allow it run together.
+*   Calls that do not conflict run together; a call no longer runs before an earlier one it
+    conflicts with that waits for an approval.
 *   Tools read the turn and change none of it: `Tool::execute` would take a view of the turn, and
     what a tool changes would come with its output - a change of the interface the plugins
     implement, left for later.
@@ -160,8 +182,11 @@ how a synchronous answer stays true once control is an input (the lock over the 
 
 ## Open
 
-*   Which tools declare that they may run beside others: the reading ones (`read_file`,
-    `grep_files`, `list_files`, `web_search`, `web_fetch`) to begin with.
+*   How the real tools say what they touch: a method of `Tool` beside `matcher` and `questions`,
+    `accesses(params)`, by default what its description declares, `Unknown` if it declares
+    nothing; the workspace's file tools, `shell`, the notes, the memory, `create_plan` and the
+    turn-end tools first. Whether the schemes map to the entity kinds that
+    `KnowledgeSource::Entity` records what was read by (issue 538).
 *   What a view costs in the real code, measured: the transcript-heavy steps copy into their request
     already; a call's view holds no transcript.
 *   What the agent tells of where it stands is set at several places (`publish`): it could be

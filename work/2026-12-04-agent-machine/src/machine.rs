@@ -237,7 +237,7 @@ enum Running {
     Nothing,
     Model,
     Activity,
-    /// The calls of a batch that have not ended yet.
+    /// The calls of the tool step that run.
     Calls(Vec<CallId>),
 }
 
@@ -414,11 +414,15 @@ impl AgentMachine {
         }
     }
 
-    /// Goes on by one move without what reaches it, and returns whether it moved - not while a
-    /// step runs, nor once it waits. The run's end comes first, then the turn worked on, then a
-    /// turn that goes on by itself. One move at a time, so that its shell offers what it takes in
-    /// between: what was said before a model call (issue 431).
+    /// Goes on by one move without what reaches it, and returns whether it moved - nor once it
+    /// waits. While calls of the turn run, it only starts those that may start now; while another
+    /// step runs, nothing. The run's end comes first, then the turn worked on, then a turn that
+    /// goes on by itself. One move at a time, so that its shell offers what it takes in between:
+    /// what was said before a model call (issue 431).
     pub fn advance(&mut self, state: &mut AgentState, out: &mut Vec<Act>) -> bool {
+        if let Doing::Turn { thread, running: Running::Calls(_), .. } = self.doing {
+            return self.start_more_calls(state, thread, out);
+        }
         if self.is_stepping() {
             return false;
         }
@@ -451,6 +455,25 @@ impl AgentMachine {
             },
             Doing::Command { .. } => false,
         }
+    }
+
+    /// Starts the calls of the turn in `thread` that may start now beside those that run - unless
+    /// the run is to end, or the turn's end is decided, or it no longer flows into its channel;
+    /// whether it started one.
+    fn start_more_calls(
+        &mut self,
+        state: &mut AgentState,
+        thread: ThreadId,
+        out: &mut Vec<Act>,
+    ) -> bool {
+        let goes_on = self.life == Life::Running
+            && !state.lowered
+            && state.turn(thread).is_some_and(|turn| turn.ending().is_none());
+        let startable = tool_step(state, thread).is_some_and(|step| !step.startable().is_empty());
+        if goes_on && startable {
+            self.run_calls(state, thread, out);
+        }
+        goes_on && startable
     }
 
     /// The turn whose steps run, if any.
@@ -697,7 +720,7 @@ impl AgentMachine {
             }
             LoopStep::CallModel => Next::CallModel,
             LoopStep::Activity => Next::Activity,
-            LoopStep::Tools(step) if step.runs() => Next::RunCalls,
+            LoopStep::Tools(step) if !step.startable().is_empty() => Next::RunCalls,
             LoopStep::Tools(step) if step.finished() => Next::Collect,
             LoopStep::Tools(_) => Next::Wait,
         }
@@ -753,19 +776,25 @@ impl AgentMachine {
         due.map(|activity| activity.id.clone())
     }
 
-    /// Starts the next batch of calls of the tool step of the turn in `thread` (`ToolStep::batch`),
-    /// each stored as running before it starts (issue 20), all reading one view of the turn.
+    /// Starts the calls of the tool step of the turn in `thread` that may start now
+    /// (`ToolStep::startable`), beside those that run: each stored as running before it starts
+    /// (issue 20), all reading one view of the turn as it stands now.
     fn run_calls(&mut self, state: &mut AgentState, thread: ThreadId, out: &mut Vec<Act>) {
         let Some(view) = state.turn(thread).map(Turn::view) else { return };
         let view = Arc::new(view);
         let Some(step) = tool_step(state, thread) else { return };
-        let batch = step.batch();
-        for call in &batch {
+        let starting = step.startable();
+        for call in &starting {
             step.start(call.id);
         }
+        let mut running = match &self.doing {
+            Doing::Turn { running: Running::Calls(calls), .. } => calls.clone(),
+            Doing::Nothing | Doing::Turn { .. } | Doing::Command { .. } => Vec::new(),
+        };
+        running.extend(starting.iter().map(|call| call.id));
         self.publish(Standing::ExecutingTools, out);
-        self.run(Running::Calls(batch.iter().map(|call| call.id).collect()));
-        for call in batch {
+        self.run(Running::Calls(running));
+        for call in starting {
             out.push(Act::RunCall { thread, call, view: Arc::clone(&view) });
         }
     }
