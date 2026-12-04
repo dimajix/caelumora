@@ -9,7 +9,7 @@ use super::participant::Follow;
 use super::thread::Close;
 use super::{Procedure, ProcedureExecutor};
 use crate::kernel::Kernel;
-use crate::session::{SessionError, SessionManager};
+use crate::session::{SessionError, SessionLoop, SessionManager};
 use caelumora_domain::agent::Agent;
 use caelumora_domain::channel::{self, Channel, ChannelId, ThreadId};
 use caelumora_domain::event::{EntityChange, GlobalEvent};
@@ -23,10 +23,11 @@ use tracing::warn;
 /// Follows, for the whole kernel, what the running sessions are to follow: carries out a `Follow`
 /// for every agent deleted or restored, and a `thread::Close` in the kernel's name for every
 /// delegation let go in a running session (issue 598) - a consequence of what its giver did with
-/// its own sub-agent; a session stopped meanwhile announces it again as it starts. Each in a task
-/// of its own, so that it misses no event while one waits. After it lost events, it follows every
-/// running session again: each its agents, and each thread of theirs whose delegation is let go.
-/// Stops receiving when dropped; a procedure under way ends by itself.
+/// its own sub-agent; a session stopped meanwhile closes it as it starts
+/// (`close_delegations_let_go`). Each in a task of its own, so that it misses no event while one
+/// waits. After it lost events, it follows every running session again: each its agents, and each
+/// thread of theirs whose delegation is let go. Stops receiving when dropped; a procedure under way
+/// ends by itself.
 pub struct SessionFollower {
     _following: AbortOnDropHandle<()>,
 }
@@ -76,10 +77,22 @@ async fn follow_again(sessions: Arc<SessionManager>, procedures: Arc<ProcedureEx
     for session in sessions.running_ids() {
         carry_out(&procedures, Follow::session(session), format!("following session {session}"));
         let Some(running) = sessions.running(session) else { continue };
-        for channel in running.channels() {
-            for thread in channel.delegations_let_go().await {
-                close(&procedures, session, channel.id(), thread);
-            }
+        close_delegations_let_go(&procedures, &running).await;
+    }
+}
+
+/// Closes by `procedures`, each in a task of its own, every thread of the running channels of
+/// `session` whose delegation is let go, with the agent it owns, in the kernel's name: what the
+/// follower closes as each is announced, for a session it could not follow then - after it lost
+/// events, and as the session starts, whose channels announced it as they were built, before the
+/// session ran (`procedure::session::started`).
+pub(crate) async fn close_delegations_let_go(
+    procedures: &Arc<ProcedureExecutor>,
+    session: &SessionLoop,
+) {
+    for channel in session.channels() {
+        for thread in channel.delegations_let_go().await {
+            close(procedures, session.id(), channel.id(), thread);
         }
     }
 }

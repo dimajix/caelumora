@@ -986,15 +986,15 @@ session, so they go out of every channel of it as well:
     in its history as it is let go, in the name of whoever let them go - by its state
     (`ChannelStateController::leave`), at the end of its history, nothing being said there
     meanwhile -, so that their attendance ends there, and whom one takes in again sees only what
-    they are granted. Only one whose leave the history did not record has it recorded as the
-    channel is built, in the kernel's name (`record_missed_leaves`, see
-    [ARCHITECTURE.md](ARCHITECTURE.md#principles)): one whose actor had not ended as its session
-    stopped, and - rarely - one let go from a channel that does not run whose history could not
-    be stored then, though its document was: asking again finds them gone from the document.
-    Where the channel does not run, any procedure that reaches it records such a leave first, in
-    the kernel's name, as it takes the channel's state over
-    (`ChannelStateController::reconcile_stored`, issue 659), and then works on what it took over;
-    that stays recorded whether the procedure goes on or is refused. The
+    they are granted. Only one whose leave the history did not record has it recorded later, in
+    the kernel's name, as the channel's state is taken over
+    (`ChannelStateController::reconcile_stored`, issue 659, see
+    [ARCHITECTURE.md](ARCHITECTURE.md#principles)) - as the channel is built, and where it does not
+    run as any procedure reaches it, which then works on what it took over: one whose actor had not
+    ended as its session stopped, and - rarely - one let go from a channel that does not run whose
+    history could not be stored or read then, though its document was: asking again finds them
+    gone from the document. The leave stays recorded whether the procedure goes on or is
+    refused. The
     other way round, one listed whose join the history did not record - a store having failed in
     between - joins the line as the channel starts its actor, in the kernel's name
     (`ChannelLoop::start_member`). Who takes part is held by the channel's state, loaded with it as
@@ -1270,9 +1270,11 @@ delegation let go takes no brief (`DelegationLetGo`); the channel announces it
 is not closed, and the session follower closes the thread with the agent it owns, in the kernel's
 name (`procedure::follower::SessionFollower`, `thread::Close`) - as a consequence of what the giver
 did with its own sub-agent, which it might have ended itself; having lost events, it closes every
-thread of the running sessions whose delegation is let go. So that a brief delegated in the turn
-that read the answer is recorded before that turn ends - `run` takes events before changes -,
-delegating returns only once `run` recorded the brief.
+thread of the running sessions whose delegation is let go, and so does a session as it starts,
+whose channels announced it before the session ran, where the follower finds no session to close it
+in (`procedure::session::started`, `follower::close_delegations_let_go`, issue 659). So that a
+brief delegated in the turn that read the answer is recorded before that turn ends - `run` takes
+events before changes -, delegating returns only once `run` recorded the brief.
 
 The channel knows nothing of what delegates: it offers the building blocks - opening a thread with
 its founders, delegating into it, closing it - and sub-agents are made of them, in a crate of their

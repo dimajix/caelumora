@@ -3,7 +3,7 @@
 //! from its end only as far back as is needed; whose attendance is still open is what a channel
 //! reconciles as it is built.
 
-use super::{ChannelLoop, ChannelLoopChange};
+use super::ChannelLoop;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::{ChannelId, HistoryAccess, HistoryStart, ThreadId};
@@ -11,11 +11,10 @@ use caelumora_domain::history::{HistoryEntry, Reader};
 use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::query::Filter;
 use caelumora_domain::store::StoreResult;
-use caelumora_security::SecurityContext;
 use caelumora_store::history::HistoryStore;
 use chrono::{DateTime, Utc};
 use std::collections::{BTreeSet, HashMap};
-use tracing::{info, warn};
+use tracing::warn;
 
 /// How many items a page holds that is read to find something in a history
 /// rather than to show it.
@@ -136,23 +135,5 @@ impl ChannelLoop {
     /// channel builds its threads and starts its actors by, and reconciles, as it is built.
     pub(super) async fn attending(&self) -> HashMap<ActorId, BTreeSet<ThreadId>> {
         self.state.read(|state| state.attendance().attending()).await
-    }
-
-    /// Brings the channel's history in line with its document as it is built (reconciling, issue
-    /// 590): whose leave its history missed (`ChannelState::missed_leaves`) is handed to `run` as
-    /// leaving (`ChannelLoopChange::Leave`), in the kernel's name, ahead of every actor it starts:
-    /// `run` announces it before anything else, in every thread of their memberships. Who let them
-    /// go and when, the document keeps (`FormerParticipant::left`). Of a channel that does not run,
-    /// the controller of its state records them as a procedure reaches it
-    /// (`ChannelStateController::reconcile_stored`, issue 659).
-    pub(super) async fn record_missed_leaves(&self) {
-        let channel = self.channel();
-        let missed = self.state.read(|state| state.missed_leaves(&channel)).await;
-        for participant in missed {
-            let name = self.name_of(participant).await;
-            info!("{} left channel {} while it did not run: recorded now", participant, self.id);
-            let leave = ChannelLoopChange::Leave(participant, name, SecurityContext::system());
-            let _ = self.request(leave);
-        }
     }
 }

@@ -749,3 +749,21 @@ With the maintainer on 2026-12-03, as step 5d was planned:
   `Reclassify` of its own, nor a skill: reclassifying them is asked as changing them, their owner's
   alone; a channel needs its own verb for the authors who reclassify what they said.
   CONFIDENTIALITY.md says so.
+- **2026-12-04** — Step 9g committed; issue 672 opened on `main` for the memory's verb of its own.
+  Step 9h implemented, not committed yet: a channel's history is brought in line with its document
+  by one method, `ChannelStateController::reconcile_stored`, as a running channel is built
+  (`ChannelLoop::new`, in place of taking the state over alone) and as a procedure reaches one that
+  does not run (`ChannelAt::stopped`). It records the leaves the history missed - of one whose
+  actor had not ended as its session stopped, or one let go while the history could not be stored
+  or read - in the kernel's name (`in_systems_name`), until the end of the history as it was taken
+  over, all in one write, as `join` writes; a store that fails is logged, the leaves stay recorded
+  and are stored with the next change. A running channel no longer hands each missed leave to its
+  `run` as a leave in the system's context, named through `ControllerManager::answering`:
+  `ChannelLoop::record_missed_leaves` is gone, as nothing runs yet to be told. The review found
+  that something is told all the same: a missed leave of a giver lets go a delegation into a
+  thread that owns its agent, announced on the bus as the channel is built - at a session's open
+  before the session is registered, so that the follower, which closes only in a running session,
+  may miss it, as it may miss a delegation let go that `start_delegates` announces again (issue
+  598). Decided with the maintainer: a session closes those threads itself as it starts
+  (`procedure::session::started`, `follower::close_delegations_let_go`, which the follower's
+  following again after lost events now shares), as it has its channels follow their agents.

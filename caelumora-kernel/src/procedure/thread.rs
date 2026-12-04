@@ -1110,23 +1110,32 @@ mod tests {
         world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
     }
 
-    /// Issue 598: a delegation let go and not closed yet - nobody followed it - is kept let go, and
-    /// announced again as its channel starts again.
+    /// Issues 598, 659: a delegation let go and not closed yet - nobody followed it - is announced
+    /// again as its channel starts again, and closed with the agent it owns as its session starts,
+    /// which the follower could not follow while the session ran nowhere yet.
     #[tokio::test]
-    async fn a_delegation_let_go_is_announced_again_as_its_channel_starts() {
+    async fn a_delegation_let_go_is_closed_as_its_session_starts_again() {
         let answering = ScriptedAgents(Script::Answers("found it".to_string()));
         let world = World::with(&[], &[&answering], |_| Ok(())).await.unfollowed();
         let (session, thread, helper, _) = left_by_its_giver(&world).await;
         let alice = World::as_user(world.alice);
+        let main = Arc::clone(&session.channels()[0]);
+        let let_go = main.delegation(thread).await.as_ref().is_some_and(Delegation::is_let_go);
+        assert!(let_go, "let go, not closed: nobody follows");
 
         let mut events = world.kernel.event_bus().subscribe_all();
         world.kernel.stop_session(&alice, session.id()).await.unwrap();
         let session = world.kernel.open_session(&alice, session.id()).await.unwrap();
         assert!(announced(&mut events, thread).await, "announced again");
         let main = Arc::clone(&session.channels()[0]);
-        let let_go = main.delegation(thread).await.as_ref().is_some_and(Delegation::is_let_go);
-        assert!(let_go, "kept let go");
-        assert!(main.channel().lists(helper), "its agent there until the thread is closed");
+        let closed = |e: &HistoryEntry| {
+            matches!(
+                e,
+                HistoryEntry::ThreadClosed { thread: t, .. } if *t == thread
+            )
+        };
+        main.history_once(|entries| entries.iter().any(closed)).await;
+        assert!(!main.channel().lists(helper), "its agent let go");
         world.kernel.stop_session(&alice, session.id()).await.unwrap();
     }
 

@@ -324,9 +324,7 @@ enum ChannelLoopChange {
     Remove(ActorId, SecurityContext),
     /// The one let go before `run` ran, what it was called, and on whose behalf it was let go - in
     /// whose name `run` announces it once its task has ended, at once without an actor
-    /// (`ParticipantLeft`, issue 408), in each thread it has a membership in (issues 557, 602). As
-    /// the channel is built, for one whose leave the history did not record
-    /// (`record_missed_leaves`, issue 590).
+    /// (`ParticipantLeft`, issue 408), in each thread it has a membership in (issues 557, 602).
     Leave(ActorId, String, SecurityContext),
     /// The handles of the participants to build anew from the names of the actors, of one renamed
     /// with the name announced (`ChannelLoop::participant_renamed`, `rebuild_mentions`, issue
@@ -467,7 +465,8 @@ impl ChannelLoop {
         };
         let state = controllers.channel_state_controller(&channel_controller).await;
         let state = state.map_err(unreadable)?;
-        state.take_stored().await.map_err(unreadable)?;
+        let named = |participant| controllers.named(participant);
+        state.reconcile_stored(named).await.map_err(unreadable)?;
 
         let (requests_tx, requests_rx) = mpsc::unbounded_channel();
         let channel_loop = Arc::new(Self {
@@ -497,19 +496,19 @@ impl ChannelLoop {
     }
 
     /// Brings what runs in line with what should be as the channel is built (reconciling, issues
-    /// 590, 659), in this order: its threads (`build_threads`), which everything after takes part
-    /// in (issue 557); the leaves its history missed (`record_missed_leaves`), before anyone
-    /// starts; its own machinery, which holds no membership - its internal actors (issue 420), in
-    /// its line, and the delegates of what is still delegated (`start_delegates`, issue 557); then
-    /// each participant's actor in the threads of its open memberships (issues 557, 602), which go
-    /// on, nothing recorded. A participant without one - listed while its join was not recorded, a
-    /// store having failed in between - joins the line as its actor starts, in the kernel's name,
-    /// so that whom the channel lists has a membership. One that no longer exists or may not run -
-    /// a user or agent deleted, an agent whose personality, or what it includes, was withdrawn
-    /// (issue 270) - is left out, nothing recorded, and given back later (`follow_agents`): the
-    /// channel runs without it rather than not at all (issues 120, 198), and neither its owner's
-    /// loss nor a third party - the personality's owner, the components' - keeps everyone else
-    /// out.
+    /// 590, 659) - the leaves its history missed recorded already, as its state was taken over
+    /// (`ChannelStateController::reconcile_stored`) -, in this order: its threads
+    /// (`build_threads`), which everything after takes part in (issue 557); its own machinery,
+    /// which holds no membership - its internal actors (issue 420), in its line, and the delegates
+    /// of what is still delegated (`start_delegates`, issue 557); then each participant's actor in
+    /// the threads of its open memberships (issues 557, 602), which go on, nothing recorded. A
+    /// participant without one - listed while its join was not recorded, a store having failed in
+    /// between - joins the line as its actor starts, in the kernel's name, so that whom the channel
+    /// lists has a membership. One that no longer exists or may not run - a user or agent deleted,
+    /// an agent whose personality, or what it includes, was withdrawn (issue 270) - is left out,
+    /// nothing recorded, and given back later (`follow_agents`): the channel runs without it rather
+    /// than not at all (issues 120, 198), and neither its owner's loss nor a third party - the
+    /// personality's owner, the components' - keeps everyone else out.
     ///
     /// # Errors
     /// As `build_threads`; what building an actor reports, but for one that cannot run.
@@ -517,7 +516,6 @@ impl ChannelLoop {
         let threads = self.state.read(|state| state.threads.clone()).await;
         let attending = self.attending().await;
         self.build_threads(&threads).await?;
-        self.record_missed_leaves().await;
         let line = ThreadId::line(self.id);
         let internal_actors = self.channel().internal_actors.clone();
         for internal in &internal_actors {

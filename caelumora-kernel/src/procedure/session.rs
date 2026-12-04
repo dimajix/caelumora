@@ -13,6 +13,7 @@
 //! their own projects, by the session's loop and controller, and by the services of the kernel: the
 //! groups of the participants, what lies in a scope, the processes, the state of the channels.
 
+use super::follower::close_delegations_let_go;
 use super::in_session::{found, InSession, Reach, Reaching, SessionAt};
 use super::{
     all_or_nothing, Compensation, Conflict, Key, Locks, Procedure, ProcedureError,
@@ -437,9 +438,11 @@ impl InSession for Open {
 /// `session` running, started where it does not run (`SessionManager::start`), as `Open` opens it -
 /// the one procedure that starts a session that exists (issue 659) -, its channels loaded in the
 /// kernel's name: starting a session the caller reached follows from an action already permitted,
-/// and it must not fail because the caller is not in one of its channels. An agent deleted or
-/// restored while its channels were built the follower missed, as the session ran nowhere yet: its
-/// channels follow their agents as it starts (`SessionLoop::follow_agents`).
+/// and it must not fail because the caller is not in one of its channels. What the follower missed
+/// while its channels were built, as the session ran nowhere yet, it follows as it starts: an agent
+/// deleted or restored, its channels following their agents (`SessionLoop::follow_agents`), and a
+/// delegation let go - as a missed leave of its giver was recorded, or announced again as its
+/// channel started (issue 598) -, its thread closed (`follower::close_delegations_let_go`).
 ///
 /// # Errors
 /// Whatever loading or starting it reports.
@@ -453,6 +456,7 @@ async fn started(kernel: &Kernel, session: SessionAt) -> Result<Arc<SessionLoop>
     let channels = channels.into_iter().map(|channel| Channel::clone(&channel)).collect();
     let started = kernel.session_manager().start(session, channels).await?;
     started.follow_agents(None).await;
+    close_delegations_let_go(kernel.procedures(), &started).await;
     Ok(started)
 }
 

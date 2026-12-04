@@ -94,16 +94,20 @@ impl ChannelStateController {
         self.state.take_stored().await
     }
 
-    /// Takes the state over as the store keeps it now (`take_stored`), and records at once the
-    /// leaves its history missed (`ChannelState::missed_leaves`), in the kernel's name, each
-    /// participant called as `named` names them: what a procedure reaching a channel that does not
-    /// run finds it by (`ChannelAt::stopped`, issue 659), as a running channel records them as it
-    /// is built (`ChannelLoop::record_missed_leaves`).
+    /// Takes the state over as the store keeps it now (`take_stored`), and brings its history in
+    /// line with the channel's document (reconciling, issues 590, 659): the leaves it missed
+    /// (`ChannelState::missed_leaves`) - of one whose actor was removed and had not ended as its
+    /// session stopped, or one let go while the history could not be stored - recorded at once, in
+    /// the kernel's name (`in_systems_name`), each participant called as `named` names them, all
+    /// until the end of the history now and in one write, in every thread of their memberships.
+    /// Who let them go and when, the document keeps (`FormerParticipant::left`). What a channel is
+    /// built from (`ChannelLoop::new`), and what a procedure reaching one that does not run finds
+    /// it by (`ChannelAt::stopped`). Nothing is delivered: no actor runs yet.
     ///
     /// # Errors
-    /// Whatever the store reports as the state is taken over - it is unchanged then -, or as a
-    /// leave is stored - what was not stored goes as the state is taken over anew, which records
-    /// it again.
+    /// Whatever the store reports as the state is taken over; it is unchanged then. One that fails
+    /// to store the leaves is logged: they stay recorded, and are stored with the next change - or
+    /// go, as the state is taken over anew, which records them again (`Announcements::stored`).
     pub(crate) async fn reconcile_stored<F>(&self, named: impl Fn(ActorId) -> F) -> StoreResult<()>
     where
         F: Future<Output = String>,
@@ -111,12 +115,33 @@ impl ChannelStateController {
         self.take_stored().await?;
         let channel = self.channel.load();
         let missed = self.read(|state| state.missed_leaves(&channel)).await;
-        let system = self.in_systems_name();
+        if missed.is_empty() {
+            return Ok(());
+        }
+        // Named before the state is held: naming asks the controllers.
+        let mut named_missed = Vec::with_capacity(missed.len());
         for participant in missed {
-            let name = named(participant).await;
-            let end = self.read(|state| state.history().end()).await;
-            info!("{} left channel {} while it did not run: recorded now", participant, channel.id);
-            self.leave(participant, name, end, &system).await.stored?;
+            named_missed.push((participant, named(participant).await));
+        }
+        let system = self.in_systems_name();
+        let mut state = self.state.write().await;
+        let until = state.history().end();
+        // Asked again of the document as it is now: one taken in again meanwhile left nothing.
+        let still_missed = state.missed_leaves(&self.channel.load());
+        let mut announcements = Vec::new();
+        for (participant, name) in &named_missed {
+            if still_missed.contains(participant) {
+                info!(
+                    "{} left channel {} while it did not run: recorded now",
+                    participant, channel.id
+                );
+                let threads = taking_part_in(&state, *participant);
+                announcements.extend(self.left(*participant, name, &threads, until, &system));
+            }
+        }
+        let entered = self.enter_announcements(&mut state, announcements).await;
+        if let Err(e) = entered.stored {
+            warn!("Cannot store the leaves channel {} missed: {}", channel.id, e);
         }
         Ok(())
     }
@@ -975,13 +1000,76 @@ mod tests {
         assert_eq!(memberships.into_keys().collect::<Vec<_>>(), [line], "a membership begun anew");
     }
 
-    /// Issue 659: taking a state over records the leave its history missed of one the channel's
-    /// document keeps as a former participant, in the kernel's name, named as asked - once: taken
-    /// over again, nothing more is recorded.
+    /// Issue 659: taking a state over records the leaves its history missed of those the channel's
+    /// document keeps as former participants, in the kernel's name, named as asked, until the end
+    /// of the history as it was taken over - once: taken over again, nothing more is recorded.
     #[tokio::test]
     async fn taking_a_state_over_records_the_leaves_its_history_missed_once() {
         use caelumora_domain::channel::{FormerParticipant, Participant};
         use caelumora_domain::history::Reader;
+        use caelumora_domain::removal::Removal;
+
+        let kernel = test_kernel();
+        let alice = UserId::new();
+        let bob = UserId::new();
+        let mut channel = make_channel(SessionId::new(), "main");
+        let former = |user| FormerParticipant {
+            participant: Participant::User(user),
+            left: Removal::now(ActorId::System),
+        };
+        channel.former = vec![former(alice), former(bob)];
+        let system = SecurityContext::system();
+        kernel.entity_stores().channels.create(&system, &mut channel).await.unwrap();
+        let (session, id) = (channel.session_id, channel.id);
+        let controllers = kernel.controller_manager();
+        let document = controllers.channel_controller(channel).await;
+        let state = controllers.channel_state_controller(&document).await.unwrap();
+        let line = ThreadId::line(id);
+        let announcing = Answering::in_channel(session, id, "system", &system).in_thread(line);
+        let (alice, bob) = (ActorId::User(alice), ActorId::User(bob));
+        let in_line = BTreeSet::from([line]);
+        for user in [alice, bob] {
+            let joined = state.join(user, user.to_string(), &in_line, None, &announcing).await;
+            assert!(joined.stored.is_ok(), "a membership open, as the leave was missed");
+        }
+        let channel = document.load();
+        let missed = async || state.read(|state| state.missed_leaves(&channel)).await;
+        assert_eq!(missed().await, [alice, bob]);
+        let end = state.read(|state| state.history().end()).await;
+
+        let named = |participant| async move { format!("named {participant}") };
+        state.reconcile_stored(named).await.expect("taken over");
+        assert!(missed().await.is_empty(), "both leaves recorded");
+        let history = kernel.history_store();
+        let page = history.page(id, &Reader::Channel, Position::START, None, 1000, None);
+        let left: Vec<_> = page
+            .await
+            .unwrap()
+            .entries()
+            .filter_map(|entry| match entry {
+                HistoryEntry::ParticipantLeft { participant, name, by, until, .. } => {
+                    Some((*participant, name.clone(), *by, *until))
+                }
+                _ => None,
+            })
+            .collect();
+        let recorded = |user: ActorId| (user, format!("named {user}"), ActorId::System, end);
+        assert_eq!(
+            left,
+            [recorded(alice), recorded(bob)],
+            "named, in the kernel's name, until the end as taken over, stored"
+        );
+
+        let end = state.read(|state| state.history().end()).await;
+        state.reconcile_stored(named).await.expect("taken over again");
+        assert_eq!(state.read(|state| state.history().end()).await, end, "nothing more recorded");
+    }
+
+    /// Issue 659: a leave taken over while the store fails to write is answered as taken over and
+    /// kept recorded - nothing missed any more -, and stored with the next change.
+    #[tokio::test]
+    async fn a_leave_reconciled_while_the_store_fails_is_stored_with_the_next_change() {
+        use caelumora_domain::channel::{FormerParticipant, Participant};
         use caelumora_domain::removal::Removal;
 
         let kernel = test_kernel();
@@ -992,41 +1080,33 @@ mod tests {
         let system = SecurityContext::system();
         kernel.entity_stores().channels.create(&system, &mut channel).await.unwrap();
         let (session, id) = (channel.session_id, channel.id);
-        let controllers = kernel.controller_manager();
-        let document = controllers.channel_controller(channel).await;
-        let state = controllers.channel_state_controller(&document).await.unwrap();
+        let document = kernel.controller_manager().channel_controller(channel).await;
+        let memory = Arc::new(MemoryStore::new());
+        let failing = AtomicBool::new(false);
+        let store = Arc::new(FailingWrites { store: Arc::clone(&memory), failing });
+        let states: Arc<dyn StateStore> = Arc::<FailingWrites>::clone(&store);
+        let state = ChannelStateController::load(states, Arc::clone(&document)).await.unwrap();
+        let histories = Histories::over(Arc::<MemoryStore>::clone(&memory));
         let line = ThreadId::line(id);
         let announcing = Answering::in_channel(session, id, "system", &system).in_thread(line);
-        let alice = ActorId::User(alice);
         let in_line = BTreeSet::from([line]);
+        let alice = ActorId::User(alice);
         let joined = state.join(alice, "alice".into(), &in_line, None, &announcing).await;
         assert!(joined.stored.is_ok(), "her membership open, as her leave was missed");
-        let channel = document.load();
-        let missed = async || state.read(|state| state.missed_leaves(&channel)).await;
-        assert_eq!(missed().await, [alice]);
 
+        store.failing.store(true, Ordering::SeqCst);
         let named = |participant| async move { format!("named {participant}") };
-        state.reconcile_stored(named).await.expect("taken over");
-        assert!(missed().await.is_empty(), "her leave recorded");
-        let history = kernel.history_store();
-        let page = history.page(id, &Reader::Channel, Position::START, None, 1000, None);
-        let left = page.await.unwrap().entries().find_map(|entry| match entry {
-            HistoryEntry::ParticipantLeft { participant, name, by, .. }
-                if *participant == alice =>
-            {
-                Some((name.clone(), *by))
-            }
-            _ => None,
-        });
-        let named_alice = format!("named {alice}");
-        assert_eq!(
-            left,
-            Some((named_alice, ActorId::System)),
-            "named, in the kernel's name, stored"
-        );
+        state.reconcile_stored(named).await.expect("taken over, though the leave is not stored");
+        let channel = document.load();
+        let missed = state.read(|state| state.missed_leaves(&channel)).await;
+        assert!(missed.is_empty(), "her leave recorded");
+        let attending = async || histories.attending(id).await.unwrap();
+        assert!(attending().await.contains_key(&alice), "not stored yet");
 
-        let end = state.read(|state| state.history().end()).await;
-        state.reconcile_stored(named).await.expect("taken over again");
-        assert_eq!(state.read(|state| state.history().end()).await, end, "nothing more recorded");
+        store.failing.store(false, Ordering::SeqCst);
+        let bob = ActorId::User(UserId::new());
+        let joined = state.join(bob, "bob".into(), &in_line, None, &announcing).await;
+        assert!(joined.stored.is_ok(), "the next change stored");
+        assert!(!attending().await.contains_key(&alice), "her leave stored with it");
     }
 }

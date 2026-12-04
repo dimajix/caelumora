@@ -1040,7 +1040,7 @@ pub(crate) async fn let_go_out_of(
 /// Takes `participant` out of the channel `controller` holds the document of, which does not run,
 /// as `let_go_out_of` does, the channel taken over (`ChannelAt::stopped`) - but one whose history
 /// cannot be read, out of whose document alone they are taken: its leave is recorded as it is
-/// built again once it can be read (`ChannelLoop::record_missed_leaves`, issue 659).
+/// built again once it can be read (`ChannelStateController::reconcile_stored`, issue 659).
 ///
 /// # Errors
 /// As `let_go_out_of`; what else taking the channel over reports.
@@ -1892,7 +1892,7 @@ mod tests {
 
     /// Issue 659: one let go from a channel that did not run whose leave its history did not
     /// record, taken in again before it runs, has that leave recorded first, in the kernel's name,
-    /// as building the channel would record it (`record_missed_leaves`), so that the join opens
+    /// as building the channel would record it (`reconcile_stored`), so that the join opens
     /// their attendance anew.
     #[tokio::test]
     async fn one_taken_in_again_whose_leave_was_not_recorded_has_it_recorded_first() {
@@ -1972,6 +1972,43 @@ mod tests {
             _ => None,
         });
         assert_eq!(left, Some(ActorId::System), "in the kernel's name");
+    }
+
+    /// Issues 590, 659: a leave its history missed - one let go while their channel did not run,
+    /// their leave not stored - is recorded in the kernel's name as the channel is built, before
+    /// its actors start, and nothing runs for them.
+    #[tokio::test]
+    async fn a_leave_the_history_missed_is_recorded_as_the_channel_is_built() {
+        let world = World::new().await;
+        let alice = World::as_user(world.alice);
+        let session = world.session_of(&[world.bob], &[], &[]).await;
+        let (id, channel) = (session.id(), session.channels()[0].id());
+        drop(session);
+        assert!(world.kernel.stop_session(&alice, id).await.unwrap());
+        let bob = ActorId::User(world.bob);
+        // Out of the document alone - its history not stored, as a failed store would leave it.
+        let document = world.kernel.entity_stores().channels.get(&alice, channel).await.unwrap();
+        let controller = world.kernel.controller_manager().channel_controller(document).await;
+        let system = SecurityContext::system();
+        controller.remove_participant(&system, bob, ActorId::User(world.alice)).await.unwrap();
+
+        let session = world.kernel.open_session(&alice, id).await.unwrap();
+        let history = world.kernel.history_store();
+        assert!(
+            !history.attending(channel).await.unwrap().contains_key(&bob),
+            "his leave recorded"
+        );
+        let page = history.page(channel, &Reader::Channel, Position::START, None, 1000, None);
+        let left = page.await.unwrap().entries().find_map(|entry| match entry {
+            HistoryEntry::ParticipantLeft { participant, by, .. } if *participant == bob => {
+                Some(*by)
+            }
+            _ => None,
+        });
+        assert_eq!(left, Some(ActorId::System), "in the kernel's name");
+        let main = session.channel(channel).expect("built");
+        assert!(main.user_actor(world.bob).is_none(), "nothing runs for him");
+        world.kernel.stop_session(&alice, id).await.unwrap();
     }
 
     /// Issue 659: one the channel lists without a membership - their leave recorded but the
