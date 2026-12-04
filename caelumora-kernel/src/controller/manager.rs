@@ -135,7 +135,9 @@ impl ControllerManager {
     pub(crate) async fn channel_controller(&self, channel: Channel) -> Arc<ChannelController> {
         let made = || async {
             let event_bus = Arc::<EventBus>::clone(&self.event_bus);
-            Ok::<_, Infallible>(ChannelController::new(channel.clone(), event_bus, &self.stores))
+            let policies = &self.policies;
+            let made = ChannelController::new(channel.clone(), event_bus, &self.stores, policies);
+            Ok::<_, Infallible>(made)
         };
         let Ok(controller) = self.channels.get_or_load(channel.id, made).await;
         controller.take_over(channel).await;

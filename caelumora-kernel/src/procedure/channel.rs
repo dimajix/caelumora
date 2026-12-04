@@ -17,14 +17,14 @@ use super::in_session::{ChannelAt, InSession, Reach, Reaching, SessionAt};
 use super::participant::{let_go_out_of, let_go_out_of_stopped, take_in, Entry};
 use super::session::record_discarding_group;
 use super::{Compensation, Conflict, Key, Locks, Procedure};
-use crate::channel::{ChannelError, ChannelLoop, ResolvedParticipant};
+use crate::channel::{ChannelLoop, ResolvedParticipant};
 use crate::kernel::Kernel;
 use crate::scoped::ScopeNotEmpty;
 use crate::session::{
     require_classification, unavailable, ChannelRun, ChannelSpec, SessionError, SessionLoop,
     SessionManager,
 };
-use anyhow::{Error, Result};
+use anyhow::Result;
 use async_trait::async_trait;
 use caelumora_api::error::describe_chain;
 use caelumora_domain::actor::ActorId;
@@ -38,8 +38,7 @@ use caelumora_domain::store::{StoreError, StoreResultExt, Stored};
 use caelumora_domain::template::InternalActorTemplate;
 use caelumora_domain::value::language::Language;
 use caelumora_domain::value::name::Name;
-use caelumora_security::confidentiality::ConfidentialityQuestions;
-use caelumora_security::{ActionType, Enforcement, Reclassified, SecurityContext};
+use caelumora_security::{ActionType, Enforcement, SecurityContext};
 use caelumora_store::Deleted;
 use std::iter;
 use std::slice;
@@ -725,23 +724,10 @@ pub(crate) async fn reclassify(
 ) -> Result<(), SessionError> {
     let document = channel.controller().load();
     let id = document.id;
-    let attributes = &document.security_attributes;
-    let reclassifying = ActionType::Reclassify(Reclassified::Channel { attributes });
-    kernel
-        .access_policy()
-        .require(context, reclassifying, |refused| ChannelError::Forbidden {
-            action: "reclassifying",
-            channel: id,
-            refused,
-        })
-        .await
-        .map_err(Error::new)?;
+    // Its own questions ahead, before anything of its participants is asked; asked again as it is
+    // stored.
+    channel.controller().require_reclassifying(context, &classification).await?;
     let confidentiality = kernel.confidentiality();
-    let refused = || ChannelError::ClassificationRefused {
-        classification: classification.clone(),
-        channel: id,
-    };
-    confidentiality.require_classifiable(&classification, refused).map_err(Error::new)?;
     let controllers = kernel.controller_manager();
     let listed = &document.participants;
     for participant in ResolvedParticipant::resolve_existing(controllers, listed, &document).await?

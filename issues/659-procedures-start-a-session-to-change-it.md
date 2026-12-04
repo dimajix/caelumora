@@ -704,3 +704,20 @@ With the maintainer on 2026-12-03, as step 5d was planned:
   setter enforces all its own document's change asks, the verb of its kind asked by the store and
   one of its own, as `Reclassify`, by itself, a procedure asking ahead where it must; what concerns
   other objects a procedure asks.
+- **2026-12-04** — Step 9j committed. Step 9k: the review of every setter of the controllers
+  found one that did not enforce all its own document's change asks -
+  `ChannelController::update_classification`, whose `Reclassify`, and whether the classification
+  can be given at all, only `procedure::channel::reclassify` asked. Both are one question of the
+  controller now (`ChannelController::require_reclassifying`), which the procedure asks ahead, as
+  it must before it asks the participants' clearance, and the controller again under the lock of
+  its writing, as it stores - the pair; the controller is given the policies by the
+  `ControllerManager`. Every other public setter needs no more than the verb of its kind, which the
+  store asks, and the rules it applies itself; the setters a procedure calls for what concerns
+  other objects - the workspace, a participant - say that the procedure asks it, the channel's
+  `add_participant` and `remove_participant` now too. STORAGE.md states the rule, SECURITY.md
+  points to it. Decided with the maintainer: a join or leave by own act is asked of who comes or
+  goes by the procedure and stored in the kernel's name, an exception the rule names; the
+  `ControllerManager` hands a controller out only to whom may read its document, asked as the
+  store asks, and a frontend does not keep one beyond the act it was fetched for (step 9l); the
+  `SessionController`'s setters become `pub(crate)`, so that none passes by the hold of
+  `procedure::session::Update` (step 9e).

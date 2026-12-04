@@ -2,8 +2,10 @@
 
 use super::check_restricting;
 use super::document::LiveDocument;
+use crate::channel::ChannelError;
 use crate::group::keep_participants;
 use crate::lifecycle::Lifecycle;
+use anyhow::Result;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::AgentId;
 use caelumora_domain::approval::ApprovalRule;
@@ -17,19 +19,23 @@ use caelumora_domain::removal::Removal;
 use caelumora_domain::security::Subject;
 use caelumora_domain::store::{StoreError, StoreResult};
 use caelumora_domain::value::name::Name;
-use caelumora_security::SecurityContext;
+use caelumora_security::confidentiality::ConfidentialityQuestions;
+use caelumora_security::{ActionType, Enforcement, Policies, Reclassified, SecurityContext};
 use caelumora_store::EntityStores;
 use std::sync::Arc;
 use tracing::error;
 
 /// The one writer of a channel's document (issue 70): changes are stored first - where the
-/// permission is checked, on the channel's own attributes - and only then taken over live and
-/// announced.
+/// permission is checked, on the channel's own attributes, and where the change asks more than the
+/// store does, asked by the controller before it (reclassifying it) - and only then taken over live
+/// and announced.
 #[derive(Debug)]
 pub struct ChannelController {
     channel: LiveDocument<Channel>,
     /// The lifecycle of groups, by which the group of its participants follows them.
     groups: Lifecycle<Group>,
+    /// What a change of its own that the store does not ask is asked of: its reclassifying.
+    policies: Policies,
 }
 
 impl ChannelController {
@@ -37,6 +43,7 @@ impl ChannelController {
         channel: Channel,
         event_publisher: Arc<dyn EventPublisher>,
         stores: &EntityStores,
+        policies: &Policies,
     ) -> Self {
         Self {
             channel: LiveDocument::new(
@@ -47,6 +54,7 @@ impl ChannelController {
                 Arc::clone(&event_publisher),
             ),
             groups: Lifecycle::new(&stores.groups, event_publisher),
+            policies: policies.clone(),
         }
     }
 
@@ -87,20 +95,63 @@ impl ChannelController {
         self.update(ctx, &event).await
     }
 
-    /// Reclassifies the channel on behalf of `ctx` (`UpdateChannel`; whether
-    /// it may be reclassified at all is `procedure::channel::reclassify`'s to
-    /// ask, issue 133).
+    /// Nothing if the channel, as it stands, may be reclassified as `classification` on behalf of
+    /// `ctx` (issue 133): asked as `Reclassify` of it - its owner's -, the classification one that
+    /// can be given at all. For whoever must know it ahead - reclassifying it asks its
+    /// participants' clearance after it (`procedure::channel::reclassify`) -, and asked again as it
+    /// is stored (`update_classification`). Answers `anyhow`, as the channel's questions do
+    /// (`channel::require_opening`), since the store's errors and the channel's meet in it.
     ///
     /// # Errors
-    /// Whatever the store reports, `StoreError::PermissionDenied` included;
-    /// the channel is then unchanged.
+    /// `ChannelError::Forbidden` if `ctx` may not reclassify it, `ClassificationRefused` if
+    /// `classification` names compartments that are not configured.
+    pub(crate) async fn require_reclassifying(
+        &self,
+        ctx: &SecurityContext,
+        classification: &Classification,
+    ) -> Result<()> {
+        self.asked_reclassifying(&self.load(), ctx, classification).await
+    }
+
+    /// Reclassifies the channel on behalf of `ctx` (issue 133): asked as `require_reclassifying`
+    /// asks, under the lock of its writing, then stored (`UpdateChannel`, asked by the store) and
+    /// announced. Whether its participants are cleared for it is the caller's to have asked, as it
+    /// concerns them (`procedure::channel::reclassify`).
+    ///
+    /// # Errors
+    /// As `require_reclassifying`; whatever the store reports, `StoreError::PermissionDenied`
+    /// included. The channel is then unchanged.
     pub(crate) async fn update_classification(
         &self,
         ctx: &SecurityContext,
         classification: Classification,
-    ) -> StoreResult<()> {
+    ) -> Result<()> {
+        let mut writing = self.channel.write().await;
+        self.asked_reclassifying(&writing.current(), ctx, &classification).await?;
         let event = ChannelUpdateEvent::ClassificationChanged(classification);
-        self.update(ctx, &event).await
+        let channel = writing.apply(ctx, &event).await?;
+        writing.announce_update(&event, &channel);
+        Ok(())
+    }
+
+    /// What `require_reclassifying` asks, of `channel` as it stands.
+    async fn asked_reclassifying(
+        &self,
+        channel: &Channel,
+        ctx: &SecurityContext,
+        classification: &Classification,
+    ) -> Result<()> {
+        let id = channel.id;
+        let attributes = &channel.security_attributes;
+        let reclassifying = ActionType::Reclassify(Reclassified::Channel { attributes });
+        let forbidden =
+            |refused| ChannelError::Forbidden { action: "reclassifying", channel: id, refused };
+        self.policies.access_policy().require(ctx, reclassifying, forbidden).await?;
+        let refused = || ChannelError::ClassificationRefused {
+            classification: classification.clone(),
+            channel: id,
+        };
+        Ok(self.policies.confidentiality().require_classifiable(classification, refused)?)
     }
 
     /// Has the channel's conversation held in `language` - or in none in
@@ -158,7 +209,9 @@ impl ChannelController {
     /// first (`UpdateChannel`), then the group of its participants follows, so that the newcomer
     /// may read it (issue 286), then taken over and announced (`channel::JOINED`) - only where they
     /// were not listed before, as a leave is announced only where they were (issue 564). Answers
-    /// the channel as it was before, for [`Self::roll_back_participant_addition`].
+    /// the channel as it was before, for [`Self::roll_back_participant_addition`]. Whether they may
+    /// be taken in - their admission, a join by their own act (`JOIN`) - is the caller's to have
+    /// asked (`procedure::participant`), which stores one who joins in the kernel's name.
     ///
     /// # Errors
     /// Whatever the store reports, `StoreError::PermissionDenied` included;
@@ -216,7 +269,9 @@ impl ChannelController {
     /// as `Channel::let_go` lets one go, kept as a former participant, removed by `by` now (issue
     /// 164): who removed them, which need not be `ctx`'s caller, in whose name it is stored. The
     /// announcement (`channel::LEFT`) is delivered to whoever was removed besides the participants
-    /// (issue 23): they are no participant any more when it is delivered.
+    /// (issue 23): they are no participant any more when it is delivered. Whether they may leave by
+    /// their own act (`LeaveChannel`) is the caller's to have asked (`procedure::participant`),
+    /// which stores one who leaves in the kernel's name.
     ///
     /// # Errors
     /// `StoreError::NotFound` if `participant` takes no part in the channel;
@@ -439,5 +494,44 @@ mod tests {
             "stored, not only in memory"
         );
         kernel.stop_session(&SecurityContext::system(), running.id()).await.unwrap();
+    }
+
+    /// Issue 659: the channel's controller asks reclassifying of whoever reclassifies it, beside
+    /// what the store asks as it stores - under a policy that lets anyone change the channel but
+    /// nobody reclassify it, it is refused, also without the procedure that asks it ahead.
+    #[tokio::test]
+    async fn the_controller_asks_reclassifying_a_channel_itself() {
+        use crate::channel::testing::Policy;
+        use crate::testing::TestKernel;
+        use caelumora_domain::confidentiality::{Compartment, Confidentiality};
+        let refusing = Policy(|action| !matches!(action, ActionType::Reclassify(_)));
+        let kernel = TestKernel { access_policy: Arc::new(refusing), ..Default::default() }.build();
+        let (session, ctx, _) = running_session_of_a_user(&kernel).await;
+        let main = Arc::clone(&session.channels()[0]);
+        main.controller().update_name(&ctx, "lobby").await.expect("changed as the store allows");
+
+        let public = Classification::general(Confidentiality::Public);
+        let reclassifying = main.controller().update_classification(&ctx, public.clone());
+        let refused = reclassifying.await.expect_err("not reclassified");
+        assert!(
+            matches!(refused.downcast_ref(), Some(ChannelError::Forbidden { .. })),
+            "{refused}"
+        );
+        assert_ne!(main.classification(), public, "unchanged");
+        kernel.stop_session(&SecurityContext::system(), session.id()).await.unwrap();
+
+        // Allowed, but to a classification that cannot be given: refused by the controller too.
+        let kernel = test_kernel();
+        let (session, ctx, _) = running_session_of_a_user(&kernel).await;
+        let main = Arc::clone(&session.channels()[0]);
+        let unknown = [Compartment::new("nowhere")];
+        let unconfigured = Classification::new(Confidentiality::Internal, unknown).unwrap();
+        let reclassifying = main.controller().update_classification(&ctx, unconfigured);
+        let refused = reclassifying.await.expect_err("no such compartment");
+        assert!(
+            matches!(refused.downcast_ref(), Some(ChannelError::ClassificationRefused { .. })),
+            "{refused}"
+        );
+        kernel.stop_session(&SecurityContext::system(), session.id()).await.unwrap();
     }
 }

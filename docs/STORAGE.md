@@ -855,7 +855,7 @@ The live state of the entities of a running session is held by controllers
 which keeps a personality's `LivePersonality` too, and the controllers of a channel's state and of
 a user's in a channel (below). The domain only defines the documents; keeping them live, writing
 them and announcing changes is the kernel's. What a controller changes and what its entity's manager
-does is in [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers). The first five points are
+does is in [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers). The first six points are
 about the controllers of documents.
 
 *   **Live state.** A controller holds its entity for atomic, lock-free reads of the current value.
@@ -865,8 +865,21 @@ about the controllers of documents.
     caller needs it, as one of a field that never changes (`AgentController::personality_id`).
     `load()` hands out the whole document as a snapshot, an `Arc`, for what no getter covers
     (issue 659).
+*   **Its permissions.** Reading through a controller asks nothing: whoever holds it may read.
+    Every setter enforces all that a change of its own document asks, in the caller's name, whoever
+    calls it: the verb of its kind, asked by the store as it stores, and a verb or a rule of its
+    own by itself - reclassifying a channel (`ChannelController::require_reclassifying`), the
+    classification a workspace's storage holds. A procedure asks the same ahead where it must know
+    it before it asks or changes anything of others - reclassifying a channel asks its
+    participants' clearance after it -, which is the pair of
+    [SECURITY.md](SECURITY.md#where-permission-checks-go), not a double. What concerns other
+    objects - the workspace attached, a participant's admission - a procedure asks, and the setter
+    it calls says so ("the caller's to have asked"); so a join or a leave by one's own act (`JOIN`,
+    `LeaveSession`, `LeaveChannel`), asked of the one who comes or goes, is stored in the kernel's
+    name.
 *   **One writer.** A controller is the one writer of its document. It holds a write lock while it
-    changes the document, stores the change first - which is where the permission is checked - and
+    changes the document, stores the change first - which is where the store asks its permission,
+    beside what the controller asks itself (above) - and
     only then takes it over live and announces it. Every change of a `LiveDocument` goes through
     `Writing::change`, and the `UserController` changes the profile alike: one refused as
     outdated - the document was written elsewhere since the controller took it over - is read

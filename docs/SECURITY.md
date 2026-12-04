@@ -505,7 +505,9 @@ Who enforces is who acts; one place decides (issue 593). What an object does its
 itself, in the method that does it: a channel its `cancel`. An operation across objects - taking
 someone in, letting them go, creating, deleting or restoring a channel or a session, reclassifying a
 channel, opening and closing a thread - is a procedure's, and the procedure enforces it, in the
-order of the rules above; a store or a controller enforces as it writes (rule 1). None of them
+order of the rules above; a store or a controller enforces as it writes (rule 1) - a controller,
+besides, what a change of its own document asks beyond the store's verb, such as reclassifying a
+channel (see [STORAGE.md](STORAGE.md#controllers), "Its permissions"). None of them
 holds the decision: whoever enforces asks the place that decides - the `AccessPolicy` by
 `Enforcement::require` for one action, `Participation` for participants (who may run, take part, act
 for whom), `caelumora-domain` for the rules of a document - and turns a refusal into its own error.

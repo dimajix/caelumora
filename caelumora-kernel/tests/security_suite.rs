@@ -3858,7 +3858,9 @@ async fn reclassifying_a_channel_needs_owning_it() {
             // Whether everyone it lists is cleared for it, in its order ...
             "alice: Cleared(alice) yes",
             "alice: Cleared(bob) yes",
-            // ... then stored as the store asks it, and whether it was lowered.
+            // ... then asked again by the channel's controller, stored as the store asks it, and
+            // whether it was lowered.
+            "alice: Reclassify yes",
             "alice: GetChannel(alice's) yes",
             "alice: Cleared(alice) yes",
             "alice: UpdateChannel(alice's) yes",
@@ -3906,7 +3908,9 @@ async fn reclassifying_a_channel_asks_the_clearance_of_one_whose_actor_does_not_
             "alice: Cleared(alice) yes",
             "alice: Cleared(bob) yes",
             "alice: Cleared(helper) yes",
-            // ... then stored as the store asks it, and whether it was lowered.
+            // ... then asked again by the channel's controller, stored as the store asks it, and
+            // whether it was lowered.
+            "alice: Reclassify yes",
             "alice: GetChannel(alice's) yes",
             "alice: Cleared(alice) yes",
             "alice: UpdateChannel(alice's) yes",
