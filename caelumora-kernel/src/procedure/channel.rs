@@ -17,14 +17,14 @@ use super::in_session::{ChannelAt, InSession, Reach, Reaching, SessionAt};
 use super::participant::{let_go_where_not_running, take_in, Entry};
 use super::session::record_discarding_group;
 use super::{Compensation, Conflict, Key, Locks, Procedure};
-use crate::channel::{ChannelLoop, ResolvedParticipant};
+use crate::channel::{ChannelError, ChannelLoop, ResolvedParticipant};
 use crate::kernel::Kernel;
 use crate::scoped::ScopeNotEmpty;
 use crate::session::{
     require_classification, unavailable, ChannelRun, ChannelSpec, SessionError, SessionLoop,
     SessionManager,
 };
-use anyhow::Result;
+use anyhow::{Error, Result};
 use async_trait::async_trait;
 use caelumora_api::error::describe_chain;
 use caelumora_domain::actor::ActorId;
@@ -38,7 +38,8 @@ use caelumora_domain::store::{StoreError, StoreResultExt, Stored};
 use caelumora_domain::template::InternalActorTemplate;
 use caelumora_domain::value::language::Language;
 use caelumora_domain::value::name::Name;
-use caelumora_security::{ActionType, Enforcement, SecurityContext};
+use caelumora_security::confidentiality::ConfidentialityQuestions;
+use caelumora_security::{ActionType, Enforcement, Reclassified, SecurityContext};
 use caelumora_store::Deleted;
 use std::iter;
 use std::slice;
@@ -609,9 +610,9 @@ impl Procedure for Start {
 }
 
 /// Gives a channel of a session another classification on behalf of `context`, starting the
-/// session where it does not run (`ChannelLoop::reclassify`): who takes someone in is asked
-/// whether they are cleared for the classification, and raising it whether every participant is -
-/// holding the channel, neither crosses the other.
+/// session where it does not run (`reclassify`): who takes someone in is asked whether they are
+/// cleared for the classification, and raising it whether every participant is - holding the
+/// channel, neither crosses the other.
 pub struct Reclassify {
     context: SecurityContext,
     session: SessionId,
@@ -650,7 +651,7 @@ impl InSession for Reclassify {
     }
 
     /// # Errors
-    /// As `SessionLoop::channel_for` and `ChannelLoop::reclassify`.
+    /// As `SessionAt::channel_for` and `reclassify`.
     async fn carry_out(
         self,
         (): (),
@@ -658,29 +659,102 @@ impl InSession for Reclassify {
         session: SessionAt,
         _: &mut Compensation,
     ) -> Result<(), SessionError> {
-        let session = session.started(kernel).await?;
+        let session = SessionAt::Running(session.started(kernel).await?);
         let Self { context, channel, classification, .. } = self;
-        let channel = session.channel_for(&context, channel).await?;
-        Ok(channel.reclassify(&context, classification).await?)
+        let channel = session.channel_for(kernel, &context, channel, Reaching::Reading).await?;
+        reclassify(kernel, &channel, &context, classification).await
     }
+}
+
+/// Reclassifies `channel` as `classification` on behalf of `context` (issue 133), running or not:
+/// asked as `ActionType::Reclassify` - its owner's -, the classification checked as one that can be
+/// given at all, and whether every participant its document lists is cleared for it - raised above
+/// one, the channel would show them what they may not see: refused rather than anyone removed -,
+/// whether their actor runs or not, an internal actor of the channel not asked, as nothing clears
+/// it (issue 659) - one that no longer exists passed over, one that cannot be resolved, its
+/// personality gone, failing it, as creating and restoring a channel resolve its participants. Then
+/// stored by the controller of its document (`UpdateChannel`, asked by the store) and by that of
+/// its state, which fits every message into it (`History::fit_into`): the agents in the channel
+/// carry what they know into what they write next, so lowering it releases what is in it, and
+/// raising it changes nothing already written.
+///
+/// A turn that is running keeps the classification it began with. What it saw is released by
+/// nobody, so lowering a channel that runs ends it (issue 141): once stored, the channel's turns
+/// are cancelled and the channel kept quiet, as cancelling does (`ChannelLoop::cancel_actors`).
+/// Each agent then finds at its next step that its turn does not flow into the channel any more
+/// and gives it up (`GivenUpReason::Lowered`) instead of taking it over. Lowered means: what the
+/// channel held, classified as it was, may not be put into it as it is now
+/// (`ConfidentialityPolicy::may_publish`, in `context`'s name) - a question, not a permission.
+///
+/// # Errors
+/// `ChannelError::Forbidden` if `context` may not reclassify the channel, `ClassificationRefused`
+/// if `classification` names compartments that are not configured, `NotCleared` if it is raised
+/// above a participant; what resolving a participant reports
+/// (`ResolvedParticipant::resolve_existing`); whatever storing it reports.
+pub(crate) async fn reclassify(
+    kernel: &Kernel,
+    channel: &ChannelAt,
+    context: &SecurityContext,
+    classification: Classification,
+) -> Result<(), SessionError> {
+    let document = Arc::clone(&channel.controller().load());
+    let id = document.id;
+    let attributes = &document.security_attributes;
+    let reclassifying = ActionType::Reclassify(Reclassified::Channel { attributes });
+    kernel
+        .access_policy()
+        .require(context, reclassifying, |refused| ChannelError::Forbidden {
+            action: "reclassifying",
+            channel: id,
+            refused,
+        })
+        .await
+        .map_err(Error::new)?;
+    let confidentiality = kernel.confidentiality();
+    let refused = || ChannelError::ClassificationRefused {
+        classification: classification.clone(),
+        channel: id,
+    };
+    confidentiality.require_classifiable(&classification, refused).map_err(Error::new)?;
+    let controllers = kernel.controller_manager();
+    let listed = &document.participants;
+    for participant in ResolvedParticipant::resolve_existing(controllers, listed, &document).await?
+    {
+        kernel.participation().require_cleared(&participant, context, &classification)?;
+    }
+    channel.controller().update_classification(context, classification.clone()).await?;
+    let lowered = !confidentiality.may_publish(context, &document.classification, &classification);
+    if let (true, ChannelAt::Running(running)) = (lowered, channel) {
+        running.cancel_actors(None);
+    }
+    channel.state().reclassify(&classification).await?;
+    info!(channel = %id, %classification, lowered, by = %context.caller_id, "Channel reclassified");
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::{Create, Delete, Reclassify, Restore};
+    use crate::channel::ChannelLoop;
     use crate::procedure::testing::{waits_for, Held};
     use crate::procedure::Key;
-    use crate::session::testing::{create, spec, test_kernel};
+    use crate::session::testing::{create, history_of, owned_kernel, rejection, spec, test_kernel};
+    use crate::session::ChannelSpec;
     use crate::testing::World;
-    use caelumora_domain::actor::ActorId;
+    use caelumora_domain::actor::{ActorId, Rejection};
     use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::channel::Participant;
     use caelumora_domain::confidentiality::{Classification, Confidentiality};
+    use caelumora_domain::message::{Message, MessageId};
+    use caelumora_domain::security::{Grant, Subject};
     use caelumora_domain::session::testing::make_session;
+    use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::UserId;
     use caelumora_security::SecurityContext;
-    use caelumora_store::testing::stored_agent;
+    use caelumora_store::testing::{record_users, stored_agent};
     use std::sync::Arc;
+    use std::time::Duration;
+    use tokio::time;
 
     /// Reclassifying, deleting and restoring a channel hold it exclusively - each waits for whoever
     /// takes someone into it or lets them go, who holds it shared -; restoring holds its
@@ -739,5 +813,113 @@ mod tests {
         let restored = session.restore_channel(&ctx, id).await.expect("restored all the same");
         assert!(restored.channel().lists(agent), "it rests in it");
         assert!(!restored.participant_ids().contains(&agent), "not run");
+    }
+
+    #[tokio::test]
+    async fn a_channel_and_its_messages_are_reclassified_by_who_may() {
+        use caelumora_domain::confidentiality::{Compartment, Compartments};
+        use caelumora_security::confidentiality::ConfidentialityRules;
+
+        let compartments = Compartments::new([
+            (Compartment::new("hr"), vec![]),
+            (Compartment::new("finance"), vec![]),
+        ])
+        .unwrap();
+        let kernel = owned_kernel(ConfidentialityRules::new(compartments));
+        let (alice, bob) = (make_user("alice"), make_user("bob"));
+        let (alice_id, bob_id) = (ActorId::User(alice.id), ActorId::User(bob.id));
+        let alice_ctx = SecurityContext::new(alice_id, Default::default(), Default::default());
+        let bob_ctx = SecurityContext::new(bob_id, Default::default(), Default::default());
+        let mut session = make_session("hers", alice.id);
+        session.security_attributes =
+            session.security_attributes.clone().granting(Subject::Actor(bob_id), Grant::Read);
+        session.participants = record_users(kernel.entity_stores(), &[&alice, &bob]).await;
+        let session = create(&kernel, &alice_ctx, session).await.unwrap();
+
+        let classified = |level, compartments: &[&str]| {
+            Classification::new(level, compartments.iter().map(|c| Compartment::new(*c))).unwrap()
+        };
+        let spec = ChannelSpec {
+            classification: classified(Confidentiality::Confidential, &["hr"]),
+            ..spec("hr", vec![bob_id])
+        };
+        let hr = session.create_channel(&alice_ctx, spec).await.unwrap();
+        hr.user_actor(bob.id)
+            .unwrap()
+            .send_message(None, Some("from bob".to_string()), None, Vec::new())
+            .await
+            .unwrap();
+        hr.user_actor(alice.id)
+            .unwrap()
+            .send_message(None, Some("from alice".to_string()), None, Vec::new())
+            .await
+            .unwrap();
+        let history = history_of(&hr, 2).await;
+        // Two users' messages arrive in either order.
+        let id_of = |history: &[Message], text: &str| {
+            history.iter().find(|m| m.content.as_deref() == Some(text)).map(|m| m.id).unwrap()
+        };
+        let (bobs, alices) = (id_of(&history, "from bob"), id_of(&history, "from alice"));
+
+        // A change to what was said, through the actor of whoever makes it
+        // (issue 239).
+        let (as_alice, as_bob) = (hr.user_actor(alice.id).unwrap(), hr.user_actor(bob.id).unwrap());
+        let released = classified(Confidentiality::Internal, &["hr", "finance"]);
+        as_bob
+            .reclassify_message(bobs, released.clone())
+            .await
+            .expect("the author releases their message");
+        let mut bobs_events = as_bob.watch();
+        as_bob
+            .reclassify_message(alices, released.clone())
+            .await
+            .expect("sent: the channel decides");
+        assert_eq!(
+            rejection(&mut bobs_events).await,
+            (Some(alices), Rejection::Forbidden),
+            "not another's, and he is told (issue 304)"
+        );
+        let mut alices_events = as_alice.watch();
+        let missing = MessageId::new();
+        as_alice
+            .reclassify_message(missing, released.clone())
+            .await
+            .expect("sent: the channel decides");
+        assert_eq!(
+            rejection(&mut alices_events).await,
+            (Some(missing), Rejection::MessageNotFound),
+            "no such message, and she is told (issue 567)"
+        );
+        classified_as(&hr, bobs, &released).await;
+
+        let lowered = classified(Confidentiality::Internal, &["hr"]);
+        assert!(
+            hr.reclassify_by_procedure(&bob_ctx, lowered.clone()).await.is_err(),
+            "only the owner reclassifies the channel"
+        );
+        hr.reclassify_by_procedure(&alice_ctx, lowered.clone()).await.expect("the owner lowers it");
+        assert_eq!(hr.classification(), lowered);
+        assert_eq!(
+            kernel.entity_stores().channels.get(&alice_ctx, hr.id()).await.unwrap().classification,
+            lowered,
+            "stored"
+        );
+        let history = hr.history().await;
+        let classification_of =
+            |id| history.iter().find(|m| m.id == id).map(|m| m.classification.clone()).unwrap();
+        assert_eq!(classification_of(bobs), released, "what was released stays released");
+        assert_eq!(classification_of(alices), lowered, "the rest is released with the channel");
+        kernel.stop_session(&SecurityContext::system(), session.id()).await.unwrap();
+    }
+
+    /// Waits until the message `id` of `channel` is classified `classification`.
+    async fn classified_as(channel: &ChannelLoop, id: MessageId, classification: &Classification) {
+        for _ in 0..100 {
+            if channel.message(id).await.is_some_and(|m| m.classification == *classification) {
+                return;
+            }
+            time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("message {id} was never classified {classification}");
     }
 }

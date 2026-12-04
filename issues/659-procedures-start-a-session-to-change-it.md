@@ -588,3 +588,14 @@ With the maintainer on 2026-12-03, as step 5d was planned:
   read it - now makes the channel unavailable, as reading it does, where it failed as a store
   that failed before; letting someone go from the session so takes them out of its document
   alone.
+- **2026-12-04** — Step 6a′ committed, `take_over` named `reconcile_stored` with the maintainer.
+  Step 6b implemented, not committed yet: reclassifying a channel is a function of the procedure
+  over the channel as it was found, running or not (`procedure::channel::reclassify`), its session
+  still started; `ChannelLoop::reclassify` and its module go, and a running channel follows a
+  lowering by ending its turns (`ChannelLoop::cancel_actors`). It asks the clearance of every
+  participant the channel's document lists, in its order, whether their actor runs or not - one
+  left out as its session started is asked now, where only the actors running were; an internal
+  actor of the channel was asked nothing before either, nothing clearing it. One listed that
+  cannot be resolved - an agent whose personality is gone, which nothing but an edit of the store
+  outside the kernel brings about - now fails it, as it fails creating and restoring a channel,
+  where it was passed over as left out.

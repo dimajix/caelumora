@@ -123,7 +123,9 @@ configured compartments.
     keep their wider audience. This is recorded as one entry in the channel's history, which every
     message said so far is read through; the agents' state keeps the messages as they were, whose
     labels never exceed the channel's anyway. Raising a channel above someone in it is refused
-    rather than anyone removed (see [Clearances](#clearances)).
+    rather than anyone removed (see [Clearances](#clearances)) - anyone its document lists as a
+    participant, whether their actor runs or not; an internal actor of the channel, which nothing
+    clears, is not asked.
 
     A turn that is running keeps the classification it began with, and what it saw is released by
     nobody: the owner decided on what the channel held, not on what the turn read elsewhere. So

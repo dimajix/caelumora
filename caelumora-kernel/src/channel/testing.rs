@@ -15,7 +15,7 @@ use crate::command::help::HelpCommand;
 use crate::command::{agent, participant, ChannelCommand, CommandExecutor};
 use crate::controller::SessionController;
 use crate::kernel::{ChannelRuntime, Kernel, ParticipantRuntime};
-use crate::procedure::channel::Reclassify;
+use crate::procedure::channel::{reclassify, Reclassify};
 use crate::procedure::in_session::ChannelAt;
 use crate::procedure::participant::{let_go_from_channel, Exit, LetGo, TakeIn, TakeIntoThread};
 use crate::procedure::thread;
@@ -700,7 +700,7 @@ impl ChannelLoop {
     /// (`channel::Reclassify`), as an entry point does.
     ///
     /// # Errors
-    /// As `ChannelLoop::reclassify`.
+    /// As `procedure::channel::reclassify`.
     pub async fn reclassify_by_procedure(
         self: &Arc<Self>,
         context: &SecurityContext,
@@ -711,7 +711,13 @@ impl ChannelLoop {
             return session.procedures().run(reclassifying).await.map_err(SessionError::untyped);
         }
         let (channel, context) = (Arc::clone(self), context.clone());
-        self.holding(async move { channel.reclassify(&context, classification).await }).await
+        let kernel = Arc::clone(self.runtime.kernel());
+        self.holding(async move {
+            let channel = ChannelAt::Running(channel);
+            let reclassifying = reclassify(&kernel, &channel, &context, classification);
+            reclassifying.await.map_err(SessionError::untyped)
+        })
+        .await
     }
 
     /// Adds `participant` to the channel on behalf of `context`, seeing as much of its history as

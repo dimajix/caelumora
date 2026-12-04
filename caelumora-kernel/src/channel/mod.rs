@@ -11,7 +11,6 @@ mod participants;
 mod participation;
 mod resolved;
 mod run;
-mod settings;
 mod spec;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
@@ -411,8 +410,8 @@ pub struct ChannelLoop {
     /// What builds the actors of its agents, as their kind says (issue 370).
     agent_kinds: Arc<AgentKinds>,
     /// The actors of the participants and of the channel's internal actors
-    /// (issue 420), each with what it was built from -
-    /// what a reclassification asks its clearances of; replaced as a whole
+    /// (issue 420), each with what it was built from - what its context in
+    /// the channel follows from; replaced as a whole
     /// when someone joins or leaves (issue 46), so that every reader sees
     /// one set. Filled as the channel is built, and changed by `run` alone
     /// once it runs (issue 659), as are `threads` and `mentions`.
@@ -752,8 +751,11 @@ impl ChannelLoop {
     }
 
     /// The channel's state (`ChannelStateController`, issue 658), the one writer of what it
-    /// records, which its loop follows: what a procedure reads of a channel that runs - writing it
-    /// stays `run`'s, as `run` decides when what is recorded is recorded (issue 659).
+    /// records, which its loop follows: what a procedure reads of a channel that runs. Who takes
+    /// part where, and the threads, are recorded by `run`, as `run` decides when, in order with
+    /// what runs (issue 659); fitting the history into a new classification, which waits for
+    /// nothing that runs, a procedure records (`procedure::channel::reclassify`), and the loop
+    /// follows it by ending its turns.
     pub(crate) fn state(&self) -> &Arc<ChannelStateController> {
         &self.state
     }

@@ -81,8 +81,8 @@ impl ChannelController {
     }
 
     /// Reclassifies the channel on behalf of `ctx` (`UpdateChannel`; whether
-    /// it may be reclassified at all is its `ChannelLoop`'s to ask, issue
-    /// 133).
+    /// it may be reclassified at all is `procedure::channel::reclassify`'s to
+    /// ask, issue 133).
     ///
     /// # Errors
     /// Whatever the store reports, `StoreError::PermissionDenied` included;
@@ -338,10 +338,16 @@ impl ChannelController {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::session::testing::test_kernel;
+    use crate::error::is_forbidden;
+    use crate::session::testing::{
+        create, owned_kernel, running_session_of_a_user, spec, test_kernel,
+    };
     use caelumora_domain::channel::testing::make_channel;
+    use caelumora_domain::session::testing::make_session;
     use caelumora_domain::session::SessionId;
+    use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::UserId;
+    use caelumora_store::testing::record_users;
 
     /// Issue 564: a join is announced where who is listed changed, not for one added again - a
     /// listed agent whose actor did not run, or two takings-in of one participant racing. The
@@ -373,5 +379,58 @@ mod tests {
             .count();
         assert_eq!(joins, 1, "announced once");
         assert!(controller.load().lists(ActorId::User(bob)), "listed");
+    }
+
+    #[tokio::test]
+    async fn a_channel_is_not_renamed_to_a_name_its_session_has() {
+        // Kept by the store (issue 250): in another session the name is
+        // free, which the store suite says.
+        let kernel = test_kernel();
+        let (session, ctx, _) = running_session_of_a_user(&kernel).await;
+        let side = session.create_channel(&ctx, spec("side", vec![])).await.unwrap();
+
+        let refused =
+            side.controller().update_name(&ctx, "Main").await.expect_err("the session has a main");
+        assert!(matches!(refused, StoreError::NameTaken { entity: "channel" }), "{refused}");
+        assert_eq!(side.name().as_str(), "side", "unchanged");
+        assert_eq!(
+            kernel.entity_stores().channels.get(&ctx, side.id()).await.unwrap().name.as_str(),
+            "side",
+            "also as stored"
+        );
+        side.controller().update_name(&ctx, "Side").await.expect("its own name, written otherwise");
+        assert_eq!(side.name().as_str(), "Side");
+        kernel.stop_session(&SecurityContext::system(), session.id()).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn renaming_a_channel_is_stored_and_only_the_owner_may() {
+        let kernel = owned_kernel(Default::default());
+
+        let stores = kernel.entity_stores();
+        let users = (make_user("alice"), make_user("bob"));
+        let (alice, bob) = (ActorId::User(users.0.id), ActorId::User(users.1.id));
+        let as_user = |actor| SecurityContext::new(actor, Default::default(), Default::default());
+        let mut session = make_session("hers", users.0.id);
+        session.participants = record_users(kernel.entity_stores(), &[&users.0, &users.1]).await;
+        let running = create(&kernel, &as_user(alice), session).await.unwrap();
+        let main = running.channel_named("main").unwrap();
+
+        let refused = main
+            .controller()
+            .update_name(&as_user(bob), "bobs")
+            .await
+            .expect_err("a contributor may not");
+        assert!(is_forbidden(&refused.into()), "refused");
+        assert_eq!(main.name(), "main", "unchanged");
+
+        main.controller().update_name(&as_user(alice), "lobby").await.expect("the owner may");
+        assert_eq!(main.name(), "lobby");
+        assert_eq!(
+            stores.channels.get(&as_user(alice), main.id()).await.unwrap().name,
+            "lobby",
+            "stored, not only in memory"
+        );
+        kernel.stop_session(&SecurityContext::system(), running.id()).await.unwrap();
     }
 }

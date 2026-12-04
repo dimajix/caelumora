@@ -3813,32 +3813,74 @@ async fn reclassifying_a_channel_needs_owning_it() {
     );
     let (reclassified, asked) =
         world.asked(main.reclassify_by_procedure(&World::as_user(world.alice), internal)).await;
-    let asked = asked.lines();
     reclassified.expect("hers to reclassify");
-    let mut cleared = asked[4..6].to_vec();
-    cleared.sort();
     assert_eq!(
-        (&asked[..4], &cleared[..], &asked[6..]),
-        (
-            &lines(&[
-                "alice: GetSession(alice's) yes",
-                "alice: GetChannel(alice's) yes",
-                "alice: Cleared(alice) yes",
-                "alice: Reclassify yes",
-            ])[..],
-            // Whether everyone in it is cleared for it, in no order of theirs ...
-            &lines(&["alice: Cleared(alice) yes", "alice: Cleared(bob) yes"])[..],
+        asked.lines(),
+        lines(&[
+            "alice: GetSession(alice's) yes",
+            "alice: GetChannel(alice's) yes",
+            "alice: Cleared(alice) yes",
+            "alice: Reclassify yes",
+            // Whether everyone it lists is cleared for it, in its order ...
+            "alice: Cleared(alice) yes",
+            "alice: Cleared(bob) yes",
             // ... then stored as the store asks it, and whether it was lowered.
-            &lines(&[
-                "alice: GetChannel(alice's) yes",
-                "alice: Cleared(alice) yes",
-                "alice: UpdateChannel(alice's) yes",
-                "alice: Publish yes",
-            ])[..],
-        ),
+            "alice: GetChannel(alice's) yes",
+            "alice: Cleared(alice) yes",
+            "alice: UpdateChannel(alice's) yes",
+            "alice: Publish yes",
+        ]),
         "{asked:#?}"
     );
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+}
+
+/// Issue 659: reclassifying a channel asks whether every participant its document lists is cleared
+/// for it, whether their actor runs or not - one left out as the session started, its personality
+/// withdrawn, as one whose actor runs.
+#[tokio::test]
+async fn reclassifying_a_channel_asks_the_clearance_of_one_whose_actor_does_not_run() {
+    let answering = ScriptedAgents(Script::Answers("ok".to_string()));
+    let world = World::with(&[], &[&answering], |_| Ok(())).await;
+    let shared = world.personality("shared", Some(world.bob), &[world.alice]).await;
+    let helper = world.agent("helper", world.alice, &shared).await;
+    let session = world.shared_session(&[helper], &[]).await;
+    let session_id = session.id();
+    let helper = ActorId::Agent(helper);
+    let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
+    let mut withdrawn =
+        Personality { security_attributes: attributes(Some(world.bob), &[]), ..shared };
+    let personalities = &world.kernel.entity_stores().personalities;
+    personalities.update(&bob, &mut withdrawn).await.unwrap();
+    world.kernel.stop_session(&alice, session_id).await.unwrap();
+    let session = world.kernel.open_session(&alice, session_id).await.unwrap();
+    let main = Arc::clone(&session.channels()[0]);
+    assert!(main.channel().lists(helper), "listed");
+    assert!(!main.participant_ids().contains(&helper), "left out as it started");
+
+    let internal = Classification::general(Confidentiality::Internal);
+    let (reclassified, asked) = world.asked(main.reclassify_by_procedure(&alice, internal)).await;
+    reclassified.expect("hers to reclassify");
+    assert_eq!(
+        asked.lines(),
+        lines(&[
+            "alice: GetSession(alice's) yes",
+            "alice: GetChannel(alice's) yes",
+            "alice: Cleared(alice) yes",
+            "alice: Reclassify yes",
+            // Everyone it lists, in its order, the helper as everyone else ...
+            "alice: Cleared(alice) yes",
+            "alice: Cleared(bob) yes",
+            "alice: Cleared(helper) yes",
+            // ... then stored as the store asks it, and whether it was lowered.
+            "alice: GetChannel(alice's) yes",
+            "alice: Cleared(alice) yes",
+            "alice: UpdateChannel(alice's) yes",
+            "alice: Publish yes",
+        ]),
+        "{asked:#?}"
+    );
+    world.kernel.stop_session(&alice, session_id).await.unwrap();
 }
 
 /// Restoring a deleted session: reading it as deleted and restoring it - its owner's alone, not a

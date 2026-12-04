@@ -845,9 +845,9 @@ a document names resolved by the controllers into what its actor is built from, 
 takes part in (`ResolvedParticipant::resolve`), which asks nothing -, and answers whether it may
 run, join or leave, lie where it may and is cleared for the channel, each a question of its own that
 whoever needs it asks in its order. The procedures ask it, under their locks, when someone is taken
-in or leaves and when a channel is created or restored (issue 593); the channel's loop asks whether
-a participant may run as it builds a channel or an agent comes back, and whether every participant
-is cleared as the channel is reclassified.
+in or leaves, when a channel is created or restored (issue 593), and whether every participant the
+channel's document lists is cleared as it is reclassified (issue 659); the channel's loop asks
+whether a participant may run as it builds a channel or an agent comes back.
 
 ### Taking someone into the session
 
