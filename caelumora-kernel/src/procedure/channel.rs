@@ -33,7 +33,7 @@ use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::group::{Group, GroupId};
 use caelumora_domain::removal::Removal;
 use caelumora_domain::scope::Scope;
-use caelumora_domain::session::SessionId;
+use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::{StoreError, StoreResultExt, Stored};
 use caelumora_domain::template::InternalActorTemplate;
 use caelumora_domain::value::language::Language;
@@ -68,7 +68,7 @@ impl Create {
 #[async_trait]
 impl InSession for Create {
     type Plan = ();
-    type Output = Arc<ChannelLoop>;
+    type Output = ChannelId;
 
     fn reach(&self) -> Reach<'_> {
         Reach { context: &self.context, session: self.session, by: Reaching::Reading }
@@ -110,11 +110,12 @@ impl InSession for Create {
         kernel: &Kernel,
         session: SessionAt,
         log: &mut Compensation,
-    ) -> Result<Arc<ChannelLoop>, SessionError> {
+    ) -> Result<ChannelId, SessionError> {
         let session = session.started(kernel).await?;
         let Self { context, id, spec, .. } = self;
         let sessions = kernel.session_manager();
-        let (mut document, founders) = asked_for(kernel, &session, &context, id, spec).await?;
+        let of = session.session();
+        let (mut document, founders) = asked_for(kernel, &of, &context, id, spec).await?;
         // Its group first, so that whoever it lets read the channel hears it created.
         let groups = kernel.group_manager();
         groups.keep_participants(Group::of_channel(&document)).await?;
@@ -151,17 +152,18 @@ impl InSession for Create {
             take_in(log, kernel, &in_session, &context, founder, Entry::Founding, into).await?;
         }
         info!("Channel {}/{} created in session {}", document.name, id, session.id());
-        Ok(channel)
+        Ok(id)
     }
 }
 
 /// The channel `spec` asks for, built as `id` and empty, with its founders - its participants, the
 /// creator first if in the session -, once it is asked whether it can be and `context` may create
-/// it (issue 09). The channel is a document of its own (issue 70), belonging to the session's
-/// owner, like the session's others, its components built in that owner's name (issue 321). In the
-/// order of issue 304: what `spec` asks for is validated - the component bundles it names read in
-/// the name of `context`, who names them -, then creating the channel is asked, then its founders'
-/// admission; the store asks again as it stores (issue 312). Stores nothing.
+/// it in `session`, as its document is now (issue 09). The channel is a document of its own (issue
+/// 70), belonging to the session's owner, like the session's others, its components built in that
+/// owner's name (issue 321). In the order of issue 304: what `spec` asks for is validated - the
+/// component bundles it names read in the name of `context`, who names them -, then creating the
+/// channel is asked, then its founders' admission; the store asks again as it stores (issue 312).
+/// Stores nothing.
 ///
 /// # Errors
 /// - `ValueError` if its name is no name or its language no tag.
@@ -172,12 +174,11 @@ impl InSession for Create {
 /// - `ChannelError::OutOfScope` or `NotCleared` for a founder who may not take part.
 async fn asked_for(
     kernel: &Kernel,
-    session: &SessionLoop,
+    session: &Session,
     context: &SecurityContext,
     id: ChannelId,
     spec: ChannelSpec,
 ) -> Result<(Channel, Vec<ActorId>)> {
-    let document = session.session();
     let name = Name::new(&spec.name)?;
     let language = Language::optional(spec.language.as_deref())?;
     let classification = spec.classification;
@@ -191,13 +192,13 @@ async fn asked_for(
         if participants.iter().any(|p: &Participant| p.actor_id() == actor) {
             continue;
         }
-        match document.participants.iter().find(|p| p.actor_id() == actor) {
+        match session.participants.iter().find(|p| p.actor_id() == actor) {
             Some(participant) => participants.push(participant.clone()),
             None if actor == context.initiator_id => {}
             None => {
                 let participant = actor;
                 return Err(
-                    SessionError::NotAParticipant { session: session.id(), participant }.into()
+                    SessionError::NotAParticipant { session: session.id, participant }.into()
                 );
             }
         }
@@ -214,8 +215,8 @@ async fn asked_for(
 
     let mut channel = Channel::build(
         id,
-        session.id(),
-        document.security_attributes.owner_id,
+        session.id,
+        session.security_attributes.owner_id,
         name,
         spec.components,
         classification,
@@ -383,7 +384,7 @@ impl Restore {
 impl InSession for Restore {
     /// What reading the deleted channel's participants failed at, answered as it is carried out.
     type Plan = Result<(), SessionError>;
-    type Output = Arc<ChannelLoop>;
+    type Output = ();
 
     fn reach(&self) -> Reach<'_> {
         Reach { context: &self.context, session: self.session, by: Reaching::Reading }
@@ -435,12 +436,13 @@ impl InSession for Restore {
         kernel: &Kernel,
         session: SessionAt,
         log: &mut Compensation,
-    ) -> Result<Arc<ChannelLoop>, SessionError> {
+    ) -> Result<(), SessionError> {
         let session = session.started(kernel).await?;
         read?;
         let Self { context, channel: id, .. } = self;
         let sessions = kernel.session_manager();
-        let (Deleted { removal, .. }, gone) = to_restore(kernel, &session, &context, id).await?;
+        let of = session.session();
+        let (Deleted { removal, .. }, gone) = to_restore(kernel, &of, &context, id).await?;
         // Its group first, so that whoever it lets read the channel hears it restored; its
         // restoring was permitted: deleted again in the kernel's name.
         let scope = Scope::ChannelScope { session_id: session.id(), channel_id: id };
@@ -470,7 +472,7 @@ impl InSession for Restore {
                 Ok(session.controller().remove_channel(&SecurityContext::system(), id).await?)
             });
         }
-        let channel = session.add_channel(&document).await?;
+        session.add_channel(&document).await?;
         let holders = slice::from_ref(&scope);
         if let Err(e) = kernel.scoped_entities().restore_lying_in(&context, holders, &removal).await
         {
@@ -488,16 +490,16 @@ impl InSession for Restore {
             session.id(),
             context.caller_id
         );
-        Ok(channel)
+        Ok(())
     }
 }
 
-/// The deleted channel `id` of `session` as `context` may restore it, with whom the session let go
-/// while it was deleted (issue 590). In the order of issue 304: it is read as deleted
-/// (`ReadDeleted`, as the session lists it no more), then restoring it is asked (`Restore`), then
-/// whether those it lists that are still in the session may take part in it again - asked before
-/// anything is stored, as of a new channel's founders (`Participation::require_admitted`); the
-/// store asks again as it restores it. Stores nothing.
+/// The deleted channel `id` of `session`, as its document is now, as `context` may restore it, with
+/// whom the session let go while it was deleted (issue 590). In the order of issue 304: it is read
+/// as deleted (`ReadDeleted`, as the session lists it no more), then restoring it is asked
+/// (`Restore`), then whether those it lists that are still in the session may take part in it
+/// again - asked before anything is stored, as of a new channel's founders
+/// (`Participation::require_admitted`); the store asks again as it restores it. Stores nothing.
 ///
 /// # Errors
 /// `SessionError::ChannelNotFound` if the session has no such deleted channel, or `context` may
@@ -506,7 +508,7 @@ impl InSession for Restore {
 /// reading a participant reports.
 async fn to_restore(
     kernel: &Kernel,
-    session: &SessionLoop,
+    session: &Session,
     context: &SecurityContext,
     id: ChannelId,
 ) -> Result<(Deleted<Channel>, Vec<ActorId>)> {
@@ -517,16 +519,15 @@ async fn to_restore(
         .get_deleted(context, id)
         .await
         .optional()?
-        .filter(|deleted| deleted.entity.session_id == session.id());
+        .filter(|deleted| deleted.entity.session_id == session.id);
     let Some(deleted) = of_this else {
-        return Err(SessionError::ChannelNotFound { session: session.id(), channel: id }.into());
+        return Err(SessionError::ChannelNotFound { session: session.id, channel: id }.into());
     };
     let channel = &deleted.entity;
     let restoring = ActionType::restore(Channel::KIND, &channel.security_attributes);
     kernel.access_policy().require(context, restoring, StoreError::PermissionDenied).await?;
-    let document = session.session();
     let (staying, gone): (Vec<Participant>, Vec<Participant>) =
-        channel.participants.iter().cloned().partition(|p| document.takes_part(p.actor_id()));
+        channel.participants.iter().cloned().partition(|p| session.takes_part(p.actor_id()));
     let controllers = kernel.controller_manager();
     let staying = ResolvedParticipant::resolve_existing(controllers, &staying, channel).await?;
     kernel.participation().require_admitted(context, Some(channel), &staying).await?;

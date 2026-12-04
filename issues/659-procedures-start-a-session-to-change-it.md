@@ -560,3 +560,15 @@ With the maintainer on 2026-12-03, as step 5d was planned:
   procedure goes on or is refused: it reconciles what the document says already. Taking a channel
   over comes before its document is changed, so that a store that fails then leaves the
   participant listed until asked again, where it was taken out of the document before.
+- **2026-12-04** — Step 5d-3 committed. With the maintainer, step 6 in two parts: (6a) without a
+  change of behaviour, what creating and restoring a channel asks reads the session's document,
+  and they answer with no running channel - creating it with its id, restoring it with nothing -,
+  and reclassifying becomes a function of a channel running or not
+  (`procedure::channel::reclassify`); (6b) the four procedures of a channel - creating, deleting,
+  restoring and reclassifying it - no longer start its session. Decided with it: reclassifying
+  asks the clearance of the participants the channel's document lists, running or not - also of
+  one left out as its session started, and no longer of an internal actor, which the document
+  lists apart from its participants and which nothing clears. Step 6a implemented, not committed
+  yet (`asked_for` and `to_restore` take the session's document; `channel::Create` answers a
+  `ChannelId`, `channel::Restore` nothing); reclassifying as a function is left out of it, to be
+  proposed to the maintainer as a step of its own, as it changes the rule.

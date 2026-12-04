@@ -119,8 +119,8 @@ pub(super) async fn create_channel(
         spec.uses_workspace = uses;
     }
     let creating = Create::new(&context, session_id, spec);
-    let channel = state.kernel.procedures().run(creating).await?;
-    Ok(Json(channel_response(&state, &user, session_id, channel.id()).await?))
+    let channel_id = state.kernel.procedures().run(creating).await?;
+    Ok(Json(channel_response(&state, &user, session_id, channel_id).await?))
 }
 
 /// Stops and deletes a channel of the session, with its history (issue 09).
