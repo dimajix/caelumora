@@ -1040,6 +1040,7 @@ mod tests {
     use caelumora_kernel::actor::Shown;
     use caelumora_kernel::channel::ChannelLoop;
     use caelumora_kernel::kernel::Kernel;
+    use caelumora_kernel::procedure::ProcedureError;
     use caelumora_kernel::session::testing::spec;
     use caelumora_kernel::session::{SessionError, SessionLoop};
     use caelumora_kernel::testing::Script;
@@ -1109,7 +1110,7 @@ mod tests {
         let views = kernel.views(Viewer::new(owner.clone()));
         let bus = Arc::clone(kernel.event_bus());
         let ActorId::User(user) = owner.caller_id else { unreachable!("a user") };
-        let controller = kernel.controller_manager().user_controller(user).await;
+        let controller = kernel.controller_manager().user_controller(&owner, user).await;
         let user = controller.expect("the owner's controller");
         let begun = Talk::begin(Arc::clone(&session_loop), views, bus, sessions, user).await;
         let (talk, _) = begun.expect("the owner takes part");
@@ -1119,7 +1120,8 @@ mod tests {
     /// The controller of the owner of `running`, the one the talk keeps their rules by.
     async fn owner_controller(running: &Running) -> Arc<UserController> {
         let ActorId::User(owner) = running.owner.caller_id else { unreachable!("a user") };
-        let controller = running.kernel.controller_manager().user_controller(owner).await;
+        let controllers = running.kernel.controller_manager();
+        let controller = controllers.user_controller(&running.owner, owner).await;
         controller.expect("the owner's controller")
     }
 
@@ -1281,13 +1283,12 @@ mod tests {
     /// nowhere.
     #[tokio::test]
     async fn a_thread_is_listed_followed_and_left_for_the_line() {
-        use caelumora_domain::channel::ThreadOrigin;
         use caelumora_kernel::channel::ThreadSpec;
         let (mut talk, session_loop, running) = talking().await;
         let channel = session_loop.channels().into_iter().next().expect("its first channel");
         let ActorId::User(user) = running.owner.caller_id else { unreachable!("a user") };
         let line = ThreadId::line(channel.id());
-        let origin = ThreadOrigin { thread: line, message: channel.said_by(user, line).await };
+        let origin = channel.at_the_line(user).await;
         let opening = channel.open_thread_by_procedure(&running.owner, ThreadSpec::new(origin));
         let thread = opening.await.expect("opened");
         channel.said_by(user, thread).await;
@@ -1623,14 +1624,14 @@ mod tests {
         let id = SessionId::new();
         // As `Sessions` keeps a cause (`SessionsError::failed`): an error of the kernel, become
         // anyhow's by `?`.
-        let cause = anyhow::Error::from(SessionError::RunsElsewhere(id));
+        let cause = anyhow::Error::from(SessionError::from(ProcedureError::RunsElsewhere(id)));
         let elsewhere = SessionsError::Failed {
             what: format!("The session {id} cannot be deleted"),
             cause: cause.reallocate_into_boxed_dyn_error_without_backtrace(),
         };
         let shown = format!(
             "Error: The session {id} cannot be deleted: {}",
-            SessionError::RunsElsewhere(id)
+            ProcedureError::RunsElsewhere(id)
         );
         assert_eq!(told(elsewhere), [shown], "the kernel's cause, meant for users");
         let hidden = SessionsError::Failed {

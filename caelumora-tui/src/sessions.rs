@@ -22,7 +22,7 @@ use caelumora_domain::value::language::Language;
 use caelumora_domain::workspace::{WorkspaceChoice, WorkspaceId};
 use caelumora_kernel::kernel::Kernel;
 use caelumora_kernel::procedure::session::{Create, Delete, Open, Stop};
-use caelumora_kernel::procedure::ProcedureExecutor;
+use caelumora_kernel::procedure::{ProcedureError, ProcedureExecutor};
 use caelumora_kernel::session::{SessionError, SessionLoop, SessionSpec};
 use caelumora_kernel::view::{ChannelView, SessionView, Views};
 use chrono::{DateTime, Local, Utc};
@@ -146,7 +146,9 @@ impl Sessions {
         let opening = Open::new(self.views.context(), id);
         match self.procedures.run(opening).await {
             Ok(opened) => Ok((opened, None)),
-            Err(SessionError::RunsElsewhere(_)) => Err(SessionsError::OpenElsewhere(id)),
+            Err(SessionError::Procedure(ProcedureError::RunsElsewhere(_))) => {
+                Err(SessionsError::OpenElsewhere(id))
+            }
             Err(e) => Err(SessionsError::failed(format!("The session {id} cannot be resumed"), e)),
         }
     }
@@ -594,9 +596,14 @@ mod tests {
     #[test]
     fn a_failure_keeps_its_cause_as_it_is() {
         let id = SessionId::new();
-        let failed =
-            SessionsError::failed("deleting", anyhow::Error::from(SessionError::RunsElsewhere(id)));
+        let failed = SessionsError::failed(
+            "deleting",
+            anyhow::Error::from(SessionError::from(ProcedureError::RunsElsewhere(id))),
+        );
         let cause = failed.source().expect("a cause");
-        assert!(matches!(cause.downcast_ref(), Some(SessionError::RunsElsewhere(of)) if *of == id));
+        assert!(matches!(
+            cause.downcast_ref(),
+            Some(SessionError::Procedure(ProcedureError::RunsElsewhere(of))) if *of == id
+        ));
     }
 }

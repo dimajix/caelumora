@@ -92,7 +92,7 @@ pub(super) async fn rename_project(
     user: AuthenticatedUser,
     Json(request): Json<RenameProjectRequest>,
 ) -> Result<Json<ProjectResponse>, ApiError> {
-    controller(&state, project_id)
+    controller(&state, &user, project_id)
         .await?
         .update_name(&user.security_context(), &request.name)
         .await?;
@@ -106,7 +106,7 @@ pub(super) async fn describe_project(
     user: AuthenticatedUser,
     Json(request): Json<ItemDescriptionRequest>,
 ) -> Result<Json<ProjectResponse>, ApiError> {
-    controller(&state, project_id)
+    controller(&state, &user, project_id)
         .await?
         .update_description(&user.security_context(), request.description.as_deref())
         .await?;
@@ -120,7 +120,10 @@ pub(super) async fn set_members(
     user: AuthenticatedUser,
     Json(members): Json<Vec<UserId>>,
 ) -> Result<Json<ProjectResponse>, ApiError> {
-    controller(&state, project_id).await?.update_members(&user.security_context(), members).await?;
+    controller(&state, &user, project_id)
+        .await?
+        .update_members(&user.security_context(), members)
+        .await?;
     Ok(Json(readable(&state, &user, project_id).await?))
 }
 
@@ -133,7 +136,10 @@ pub(super) async fn set_access(
 ) -> Result<Json<ProjectResponse>, ApiError> {
     let acl =
         AccessEntry::acl_of(entries).map_err(|e| ApiError::bad_request("invalid_access", e))?;
-    controller(&state, project_id).await?.update_access(&user.security_context(), acl).await?;
+    controller(&state, &user, project_id)
+        .await?
+        .update_access(&user.security_context(), acl)
+        .await?;
     Ok(Json(readable(&state, &user, project_id).await?))
 }
 
@@ -244,13 +250,15 @@ async fn update_project(
     Ok(Json(session_response(state, user, session_id).await?))
 }
 
-/// The controller of project `id`, through which what it is changes; whoever does is asked as
-/// they do.
+/// The controller of project `id`, through which what it is changes, if the user may read the
+/// project (issue 659); whoever changes it is asked as they do.
 async fn controller(
     state: &Arc<AppState>,
+    user: &AuthenticatedUser,
     id: ProjectId,
 ) -> Result<Arc<ProjectController>, ApiError> {
-    Ok(state.kernel.controller_manager().project_controller(id).await?)
+    let context = user.security_context();
+    Ok(state.kernel.controller_manager().project_controller(&context, id).await?)
 }
 
 /// Project `id` as the user sees it.

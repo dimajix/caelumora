@@ -163,7 +163,8 @@ impl ProcessReaper {
         let Some(session) = self.sessions.get(&system, channel.session_id).await.optional()? else {
             return Ok(false);
         };
-        let Some(workspace) = self.controllers.workspace_controller(*workspace).await.optional()?
+        let Some(workspace) =
+            self.controllers.workspace_controller(&system, *workspace).await.optional()?
         else {
             return Ok(false);
         };
@@ -172,7 +173,7 @@ impl ProcessReaper {
                 // One whose record is gone asks with no roles, as before.
                 Participant::User(user) => match self
                     .controllers
-                    .user_controller(*user)
+                    .user_controller(&system, *user)
                     .await
                     .optional()?
                 {
@@ -182,11 +183,11 @@ impl ProcessReaper {
                     }
                 },
                 Participant::Agent(agent) => {
-                    match self.controllers.agent_controller(*agent).await.optional()? {
+                    match self.controllers.agent_controller(&system, *agent).await.optional()? {
                         Some(agent) => {
                             let personality = self
                                 .controllers
-                                .live_personality(agent.load().personality_id)
+                                .live_personality(agent.personality_id())
                                 .await
                                 .optional()?;
                             let personality = personality.as_ref().map(|p| p.load());

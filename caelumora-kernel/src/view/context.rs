@@ -86,15 +86,12 @@ impl AgentContextView {
             at: Utc::now(),
             into_channel: false,
         };
-        let mut since_join = History::default();
+        let mut since_join = ChannelState::new(channel);
         since_join.enter(Recorded::new(joined, actor, Audience::Everybody, &context_in(channel)));
         for node in history.entries() {
             since_join.enter(node.entry.clone());
         }
-        states
-            .put(channel, &mut ChannelState { history: since_join, ..ChannelState::new(channel) })
-            .await
-            .expect("and a history");
+        states.put(channel, &mut since_join).await.expect("and a history");
         let mut prompts = PromptCatalogue::new();
         prompts.add(KERNEL, KERNEL_PROMPTS).expect("the kernel's texts are compiled in");
         let histories = Arc::new(Histories::over(Arc::<MemoryStore>::clone(&store)));
@@ -551,14 +548,14 @@ mod tests {
         let mut history = ChannelState::new(channel);
         let question = text("question");
         state.transcript.push(ThreadId::default(), question.clone());
-        history.history.push(&context, question.clone());
+        history.push(&context, question.clone());
         let answer = Message {
             turn_id: Some(TurnId::new()),
             sender_id: ActorId::Agent(agent),
             ..text("answer")
         };
         let before = state.transcript.push(ThreadId::default(), answer.clone());
-        history.history.push(
+        history.push(
             &context,
             answer.clone().produced_from_context(before, state.keep_frame(&FrameRef::default())),
         );

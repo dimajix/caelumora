@@ -221,7 +221,7 @@ and states as the JSON store does (`FileDocuments`, `JsonStates`), in places of 
     keeps their writes apart (`locks/<kind>`), and what one wrote the other finds when it next
     reads, though it hears of nothing. A session runs in one of them, held by the lock of its file
     `locks/sessions/<id>` (`SessionLocks`, see [Several instances](#several-instances)), which stays
-    until the session is purged.
+    until the session is purged, or its creation is rolled back.
 *   **It tells where it keeps what lies in a scope** (`StoreDirectories`, the backend `home` of its
     own beside the store's, made with the entity store's configuration): the data directory, and
     the directory of a session or a channel. The kernel tells an agent's work its session's and its
@@ -538,10 +538,12 @@ channel it is of, and whom of it, an agent or a user in it (`StateKey`) -, wheth
 way (see [Work under way](#work-under-way)), and its parts kept apart from its document, each by its
 name, in the order they are written - chains (`ChainPart`), loaded as far as the holder holds them,
 with what each folds as it is written (`Fold`: a history's items and attendance, see
-[Histories](#histories)), and values kept by digest (`KeptPart`), loaded those it names -, each left
-out of the document. That declaration is what a store writes and loads every state by; a kind of
-state declared outside the domain declares a chain held from a position, folded as it is written, as
-the history does (`HeldFrom`). A `StateKey` is bound to a channel: a state is what one actor writes
+[Histories](#histories)) - a holder that keeps the fold's document live takes it in as the chain is
+loaded, folded up to the chain's end (`ChainPart::take_folded`): a channel's state its attendance -,
+and values kept by digest (`KeptPart`), loaded those it names -, each left out of the document.
+That declaration is what a store writes and loads every state by; a kind of state declared outside
+the domain declares a chain held from a position, folded as it is written, as the history does
+(`HeldFrom`). A `StateKey` is bound to a channel: a state is what one actor writes
 in one place, alone (issue 215); what an agent knows across its channels is a document of the
 `EntityStore`, written by many (see [MEMORY.md](MEMORY.md)), and a state outside a channel comes
 with a locator of where things lie
@@ -637,12 +639,13 @@ participant (issue 417), and is kept apart from the channel state's document (is
     when and where (`Attendance`): each participant's ranges of positions, from the `from` of the
     `HistoryShared` before its `ParticipantJoined`, or else from its join, up to the `until` of its
     `ParticipantLeft` in that thread - where the channel stopped delivering to it -, each in the
-    thread the context of its join names (`Attended`, issue 557); a join in a thread while its range
-    there is open continues it, so that at most one is open in a thread, and several in several
-    threads (issue 602). Both are folded entry by entry as the chain is written, as the history
-    declares (`HistoryFold`, in the domain beside them), and folded anew from it at any time
-    (`HistoryStore::rebuild`); the store suite checks that the items equal the chain folded, and
-    what each reader is given.
+    thread the context of its join names (`Attended`, issue 557); each range a membership, so that
+    at most one is open in a thread, and several in several threads (issue 602), and a join
+    recorded where one is open begins none (issue 659); beside them, each open membership with the
+    position of the join that began it, its identity (`Attendance::memberships`). Both are
+    folded entry by entry as the chain is written, as the history declares (`HistoryFold`, in the
+    domain beside them), and folded anew from it at any time (`HistoryStore::rebuild`); the store
+    suite checks that the items equal the chain folded, and what each reader is given.
 *   **The read side is the `HistoryStore`**, handed out by the `Persistence` beside the
     `StateStore` - over the core, `Histories` -: a page of items before a position, of those that
     meet a filter, with the digest it was read from; the item that said a message, with what it was
@@ -848,16 +851,44 @@ effect of the `EntityStore`.
 
 The live state of the entities of a running session is held by controllers
 (`caelumora_kernel::controller`): `SessionController`, `ChannelController`, `AgentController`,
-`UserController` and `WorkspaceController`, made by the `ControllerManager`, which keeps a
-personality's `LivePersonality` too, and the controllers of a channel's state and of a user's in a
-channel (below). The domain only defines the documents; keeping them live, writing them and
-announcing changes is the kernel's. What a controller changes and what its entity's manager does is
-in [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers). The first four points are about the
-controllers of documents.
+`UserController`, `WorkspaceController` and `ProjectController`, made by the `ControllerManager`,
+which keeps a personality's `LivePersonality` too, and the controllers of a channel's state and of
+a user's in a channel (below). The domain only defines the documents; keeping them live, writing
+them and announcing changes is the kernel's. What a controller changes and what its entity's manager
+does is in [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers). The first six points are
+about the controllers of documents.
 
 *   **Live state.** A controller holds its entity for atomic, lock-free reads of the current value.
+*   **The document's access.** A controller wraps its document so that every change of it is
+    stored and announced, and covers reading it as well: what it lets change by an `update_…` it
+    lets read by a getter of the same name (`name` to `update_name`), beside its id - added as a
+    caller needs it, as one of a field that never changes (`AgentController::personality_id`).
+    `load()` hands out the whole document as a snapshot, an `Arc`, for what no getter covers
+    (issue 659).
+*   **Its permissions.** Reading through a controller asks nothing: whoever holds it may read.
+    The `ControllerManager` hands the controller of an agent, a user, a workspace or a project out
+    only to whom may read its document, asked as its store asks it
+    (`caelumora_store::require_readable`, issue 659) at every hand-out - the kernel asks in its own
+    name -, and a user's state in a channel to that user alone. A frontend keeps a controller no
+    longer than the act it fetched it for, and reads what it shows through the views: a right taken
+    away meanwhile reaches it at the next hand-out.
+ The terminal alone keeps the user's own controller while it runs: it acts for
+    one user, on their own profile, which no one takes from them. A session's and a channel's
+    controller are not handed out so: they have a holding process, and are reached through their
+    procedures (`procedure::session::Update`) or their running loop. Every setter enforces all that
+    a change of its own document asks, in the caller's name, whoever calls it: the verb of its kind,
+    asked by the store as it stores, and a verb or a rule of its own by itself - reclassifying a
+    channel (`ChannelController::require_reclassifying`), the classification a workspace's storage
+    holds. A procedure asks the same ahead where it must know it before it asks or changes anything
+    of others - reclassifying a channel asks its participants' clearance after it -, which is the
+    pair of [SECURITY.md](SECURITY.md#where-permission-checks-go), not a double. What concerns other
+    objects - the workspace attached, a participant's admission - a procedure asks, and the setter
+    it calls says so ("the caller's to have asked"); so a join or a leave by one's own act (`JOIN`,
+    `LeaveSession`, `LeaveChannel`), asked of the one who comes or goes, is stored in the kernel's
+    name.
 *   **One writer.** A controller is the one writer of its document. It holds a write lock while it
-    changes the document, stores the change first - which is where the permission is checked - and
+    changes the document, stores the change first - which is where the store asks its permission,
+    beside what the controller asks itself (above) - and
     only then takes it over live and announces it. Every change of a `LiveDocument` goes through
     `Writing::change`, and the `UserController` changes the profile alike: one refused as
     outdated - the document was written elsewhere since the controller took it over - is read
@@ -897,7 +928,17 @@ controllers of documents.
     and where a put fails, the controller decides: the channel's keeps the change, stored with the
     next, the user's sets the mark back. The `ControllerManager` keeps one per channel and one per
     user and channel, in a `LiveRegistry` (below); a channel's is reached by the controller of its
-    document, which it announces through - the running channel's, which records by it.
+    document, which it announces through - the running channel's, which records by it. A
+    channel's state holds who takes part where, of its whole history (`ChannelState::attendance`):
+    loaded with it as its history's fold, and folded on as an entry is entered
+    (`ChannelState::enter`, by which alone the history is entered), so that the running channel and
+    its agents read it of the state, as stored once a put succeeds (issue 659). A view or an
+    agent's runtime reads a channel's state without keeping a controller
+    (`ControllerManager::read_channel_state`), as a view reads a user's state in a channel
+    (`read_user_channel_state`): of the one that lives, else as its document is
+    stored with what its history's fold keeps, as far as it is folded - nothing loaded of its
+    history and nothing folded anew (`StateStore::get_document`), so that it writes nothing beside
+    the state's one writer.
 
 ### Controllers per instance
 
@@ -918,7 +959,11 @@ The manager also answers what an actor is called - an entity's current name, or 
 actor that is none.
 
 A missing record is `StoreError::NotFound`, which a lookup that expects it may be gone turns into
-`None`; a channel then leaves that participant out (see [CHANNELS.md](CHANNELS.md)).
+`None`; a channel then leaves that participant out (see [CHANNELS.md](CHANNELS.md)). What a store
+keeps but cannot read as what it is to be - a state's document or journal, a chain's node or head,
+a JSON file - is `StoreError::Unreadable`: the store answered, and asking again does not mend it, so
+that a channel whose history is broken is left out as its session opens (issue 659), where a store
+that failed (`StoreError::Backend`) keeps the session from opening.
 
 ### Following changes
 
@@ -954,9 +999,10 @@ The kernel is cut so that this stays possible:
     share one store - the terminal program, started in two terminals (issue
     [554](../issues/554-the-terminal-program-keeps-its-data-like-a-server.md)) -, the store holds a
     session for the process that runs it (`SessionLocks`, a backend made beside the entity store's
-    with its configuration, where its type has one): the `SessionManager` holds it as it starts
-    the session and lets go as it stops, and neither starts, deletes, restores nor purges one
-    another process holds (`SessionError::RunsElsewhere`). The
+    with its configuration, where its type has one): a procedure holds it as it locks something
+    of the session, and the session's run as long as it runs here, sharing the one hold of the
+    process (`SessionHolds`, issue 659); a procedure on a session another process holds is
+    refused (`ProcedureError::RunsElsewhere`). The
     backend `home` holds a session by the lock of a file of the file system, which the end of a
     process lets go of; `json` and `postgres` hold none, though `json` keeps its writes apart
     between processes: a session of theirs is held within its process alone.

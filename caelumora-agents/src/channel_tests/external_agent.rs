@@ -23,16 +23,18 @@ use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::ContextItem;
 use caelumora_domain::digest;
 use caelumora_domain::external_agent::{OpenTaskState, TaskId};
-use caelumora_domain::history::{Heard, HistoryEntry};
+use caelumora_domain::history::{Heard, HistoryEntry, Reader, EVERY_POSITION};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::security::SecurityAttributes;
 use caelumora_domain::session::testing::{bare_session, make_session};
-use caelumora_domain::session::SessionId;
+use caelumora_domain::session::{Session, SessionId};
+use caelumora_domain::turn::GivenUpReason;
 use caelumora_domain::user::testing::make_user;
 use caelumora_domain::work::Work;
 use caelumora_kernel::channel::ChannelLoop;
 use caelumora_kernel::component::ComponentRegistry;
 use caelumora_kernel::kernel::ChannelRuntime;
+use caelumora_kernel::procedure::participant::{LetGo, TakeIn};
 use caelumora_kernel::session::testing::*;
 use caelumora_kernel::testing::TestKernel;
 use caelumora_security::SecurityContext;
@@ -1312,7 +1314,6 @@ async fn a_cancel_leaves_an_open_task_that_asked_back() {
 #[tokio::test]
 async fn an_external_agent_removed_while_it_answers_cancels_its_task_and_gives_its_answer_up() {
     use crate::external::ExternalEvent;
-    use caelumora_domain::turn::GivenUpReason;
 
     let remote = Arc::new(ScriptedExternalAgent::answering(vec![vec![Ok(
         ExternalEvent::Started(task("t-1")),
@@ -1376,7 +1377,64 @@ async fn a_deleted_channel_waits_for_its_external_agent_to_cancel_its_open_task(
     );
     let state = channel.stored_agent_channel_state(agent).await.unwrap();
     assert!(state.remote.open_tasks.is_empty(), "and that is stored");
+    while let Ok(envelope) = events.try_recv() {
+        let given_up = matches!(envelope.event, ActorEvent::TurnGivenUp { .. });
+        assert!(
+            !(given_up && envelope.context.sender_id == ActorId::Agent(agent)),
+            "its turn ended with the question, which was its answer: nothing is given up (issue 659)"
+        );
+    }
     // Then its task is aborted, as deleting the channel does (issue 593).
+    running.abort();
+}
+
+/// Issue 659: an external agent removed from its channel while the task its answer was deferred to
+/// still works cancels the task and gives that turn up, as it leaves.
+#[tokio::test]
+async fn an_external_agent_removed_while_its_deferred_task_works_gives_its_turn_up() {
+    use crate::external::{ExternalAgentError, ExternalEvent};
+
+    let remote = Arc::new(
+        ScriptedExternalAgent::answering(vec![vec![
+            Ok(ExternalEvent::Started(task("t-1"))),
+            Err(ExternalAgentError::Connection {
+                endpoint: "https://agent.example".to_string(),
+                reason: "reset".to_string(),
+            }),
+        ]])
+        .resuming(vec![vec![Ok(ExternalEvent::Message("Still at it. ".to_string()))]]),
+    );
+    let Stuck { channel, context, agent, mut events, running, .. } =
+        with_an_external_agent(Arc::clone(&remote)).await;
+    let from_agent = |envelope: &Envelope| envelope.context.sender_id == ActorId::Agent(agent);
+    let deferred = time::timeout(Duration::from_secs(5), async {
+        loop {
+            let envelope = events.recv().await.expect("the channel is running");
+            if let ActorEvent::TurnFinished { turn_id, deferred: true, .. } = envelope.event {
+                if from_agent(&envelope) {
+                    break turn_id;
+                }
+            }
+        }
+    })
+    .await
+    .expect("its answer deferred to its task");
+
+    channel.remove_participant(&context, ActorId::Agent(agent)).await.expect("permitted");
+    let given_up = time::timeout(Duration::from_secs(5), async {
+        loop {
+            let envelope = events.recv().await.expect("the channel is running");
+            if let ActorEvent::TurnGivenUp { turn_id, reason } = envelope.event.clone() {
+                if from_agent(&envelope) {
+                    break (turn_id, reason);
+                }
+            }
+        }
+    })
+    .await
+    .expect("the turn is given up as it leaves");
+    assert_eq!(given_up, (deferred, GivenUpReason::Left), "the deferred turn, as it left");
+    assert_eq!(*remote.cancelled.lock().unwrap(), [task("t-1")], "its task cancelled");
     running.abort();
 }
 
@@ -1458,6 +1516,88 @@ async fn an_external_agent_stopped_while_it_answers_says_the_answer_when_its_cha
     );
     assert!(remote.cancelled.lock().unwrap().is_empty());
     running.abort();
+}
+
+/// Issue 659: an external agent let go from its channel and taken in again while its session did
+/// not run takes part in a new membership: as it starts again it gives the task up as it leaves,
+/// the remote agent asked to cancel it and the turn given up, rather than follow it again.
+#[tokio::test]
+async fn an_external_agent_taken_in_again_while_stopped_gives_its_task_up_as_it_starts() {
+    use crate::external::ExternalEvent;
+
+    let remote = Arc::new(ScriptedExternalAgent::answering(vec![vec![
+        Ok(ExternalEvent::Started(task("t-1"))),
+        Ok(ExternalEvent::Message("Let me think. ".to_string())),
+    ]]));
+    let components = {
+        let remote = Arc::clone(&remote);
+        move |registry: &mut ComponentRegistry| register_remote(registry, "test_remote", remote)
+    };
+    let kernel = TestKernel {
+        components: Box::new(components),
+        libraries: vec![&AgentsLibrary],
+        ..Default::default()
+    }
+    .build();
+    let alice = make_user("alice");
+    let mut participants = record_users(kernel.entity_stores(), &[&alice]).await;
+    let hermes = stored_agent(
+        kernel.entity_stores(),
+        "hermes",
+        Personality {
+            kind: PersonalityKind::External,
+            components: ComponentConfig {
+                component_nodes: vec![ComponentDescriptor::new("remote", "test_remote")],
+            },
+            ..make_personality("remote")
+        },
+        ActorId::User(alice.id),
+    )
+    .await;
+    let context =
+        SecurityContext::new(ActorId::User(alice.id), Default::default(), Default::default());
+    participants.push(Participant::Agent(hermes.id));
+    let session =
+        create(&kernel, &context, Session { participants, ..make_session("away", alice.id) });
+    let session = session.await.unwrap();
+    let agent = ActorId::Agent(hermes.id);
+    let channel =
+        session.create_channel(&context, spec("talk", vec![ActorId::User(alice.id), agent]));
+    let channel = channel.await.unwrap();
+    let said = Some("hello".to_string());
+    channel.user_actor(alice.id).unwrap().send_message(None, said, None, Vec::new()).await.unwrap();
+    settled(&channel.actor_of(agent).unwrap(), ActorState::Planning).await;
+    time::sleep(Duration::from_millis(50)).await;
+    let (id, talk) = (session.id(), channel.id());
+    drop((session, channel));
+    kernel.stop_session(&context, id).await.unwrap();
+
+    let procedures = kernel.procedures();
+    procedures.run(LetGo::removed(&context, id, agent, Some(talk))).await.unwrap();
+    procedures
+        .run(TakeIn::added(&context, id, agent, Some((talk, HistoryAccess::All))))
+        .await
+        .unwrap();
+    kernel.open_session(&context, id).await.unwrap();
+
+    time::timeout(Duration::from_secs(5), async {
+        while remote.cancelled.lock().unwrap().is_empty() {
+            time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the remote task is cancelled as it starts");
+    assert_eq!(*remote.cancelled.lock().unwrap(), [task("t-1")], "the task of before");
+    let stored = kernel.state_store().get((hermes.id, talk)).await.unwrap();
+    let stored: AgentChannelState = stored.unwrap_or_default();
+    assert!(stored.remote.open_tasks.is_empty(), "forgotten, not followed again");
+    let history = kernel.history_store().entries(talk, &Reader::Channel, EVERY_POSITION).await;
+    let given_up = history.unwrap().into_iter().find_map(|node| match node.entry.entry {
+        HistoryEntry::TurnGivenUp { reason, .. } if node.entry.sender == agent => Some(reason),
+        _ => None,
+    });
+    assert_eq!(given_up, Some(GivenUpReason::Left), "its turn given up, as it left");
+    kernel.stop_session(&context, id).await.unwrap();
 }
 
 #[tokio::test]
@@ -1706,7 +1846,6 @@ async fn a_request_whose_task_outlives_it_defers_its_answer_to_the_tasks_end() {
 #[tokio::test]
 async fn an_open_task_whose_following_broke_off_is_followed_again_or_given_up_if_unknown() {
     use crate::external::{ExternalAgentError, ExternalEvent};
-    use caelumora_domain::turn::GivenUpReason;
 
     let broken = || ExternalAgentError::Connection {
         endpoint: "https://agent.example".to_string(),

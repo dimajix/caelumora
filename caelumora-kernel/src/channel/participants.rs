@@ -13,7 +13,6 @@ use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::AgentId;
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::Channel;
-use caelumora_domain::channel::Circle;
 use caelumora_domain::channel::Participant;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::command::CommandDescription;
@@ -44,44 +43,60 @@ impl ChannelLoop {
     /// run - has nothing to stop; where its attendance in the history is still open - it was left
     /// out as the channel started rather than stopped while it ran -, its leave is recorded at
     /// once (issue 590). An internal actor of the channel - its approver - is none (issue 420).
+    /// `run` decides which it is, and takes the actor out of the channel (issue 659).
     pub(crate) async fn remove_actor(&self, participant: ActorId, by: &SecurityContext) {
-        let running = self.actors.load().get(&participant).cloned();
-        let left = match running {
-            Some(running) => Some(self.leave_actor(participant, running, by)),
-            // Without an actor - left out as the channel started - but taking part in its history
-            // all the same: its leave is recorded at once, so that its attendance ends here.
-            None => match self.attending().await.remove(&participant) {
-                Some(threads) => {
-                    let name = self.name_of(participant).await;
-                    let threads = Arc::new(ArcSwap::from_pointee(threads));
-                    let leave = ChannelLoopChange::Leave(participant, name, by.clone(), threads);
-                    Some(self.request(leave))
-                }
-                None => None,
-            },
-        };
-        if let Some(left) = left {
-            self.left(participant, left).await;
-        }
+        let left = self.change_runs(ChannelLoopChange::Remove(participant, by.clone()));
+        self.left(participant, left).await;
         info!("{} left channel {}, removed by {}", participant, self.id, by.caller_id);
+    }
+
+    /// Ends the actor of `participant`, if one runs, and takes it out of the channel
+    /// (`drop_actor`) - nothing is delivered to it from then on (issue 417), no moderator asks it
+    /// any more -: what letting it go leaves to announce, what it is called. By `run`, or before it
+    /// ran (`before_run`).
+    pub(super) fn drop_running(&self, participant: ActorId) -> Option<String> {
+        let running = self.actors.load().get(&participant).cloned();
+        let ChannelActor { actor, threads, .. } = running?;
+        self.drop_actor(participant, &actor, &threads.load());
+        Some(actor.name().to_string())
+    }
+
+    /// Starts the actor of `resolved`, whom the channel lists and whose actor does not run - left
+    /// out as the channel started, restored, or one whose start failed -, as its memberships say
+    /// (issue 659): with memberships open, in `open`, the threads its attendance holds open, which
+    /// go on, recording nothing - starting an actor again begins no membership; with none, it joins
+    /// again where it last took part, given the history from where its last range began, or - never
+    /// taking part before - the line from its join on (`rejoining`), its join recorded in the
+    /// kernel's name. What `run` answers once it started it.
+    ///
+    /// # Errors
+    /// As `add_actor`.
+    pub(crate) async fn start_member(
+        &self,
+        resolved: ResolvedParticipant,
+        open: Option<&BTreeSet<ThreadId>>,
+    ) -> Result<Answer> {
+        if let Some(open) = open {
+            return self.add_actor(resolved, self.taking_part(open), None, None).await;
+        }
+        let (from, threads) = self.rejoining(resolved.actor_id()).await;
+        let joined = SecurityContext::system();
+        self.add_actor(resolved, self.taking_part(&threads), from, Some(&joined)).await
     }
 
     /// Has the actors of the channel's agents follow whether the agents exist (issue 314) - of
     /// `only`, or of every agent taking part if `None`: a deleted agent rests in the channel, its
     /// actor stopped in the kernel's name and the document unchanged; a restored one has its actor
     /// built and started again, given the part of the history it may see, as when it joined. Either
-    /// is announced as a leave or a join, in the kernel's name - also for an agent listed without
-    /// an actor that did not rest and for which no leave was announced: left out as the channel
-    /// started, since what it runs with - its personality, its components - was withdrawn, or one
-    /// whose start failed as it was added and whose rollback failed too. For it this join is one
-    /// too many on the bus; the history records it, since its actor starts only now, and keeps the
-    /// range of attendance it has open (`Attendance`, issue 568). Rare - it needs what it runs with
-    /// given back while the session runs, then one of the occasions that have the agents followed;
-    /// telling it apart would need the channel to keep why it left out whom (issue 564). One that
-    /// cannot be read or run is logged and left as it is. Of a running one only whether it exists
-    /// is asked, not again whether it may run. For a procedure that holds the agents
-    /// (`participant::Follow`), or a session it starts (`procedure::session::open`): nobody takes
-    /// them in or lets them go meanwhile (issue 593).
+    /// is announced as a leave or a join, in the kernel's name. An agent listed without an actor
+    /// whose membership goes on - left out as the channel started, since what it runs with was
+    /// withdrawn, or deleted while the channel did not run (issue 669) - has its actor started
+    /// again, recording nothing (`start_member`, issue 659): for it the join is announced on the
+    /// bus alone; one without a membership - deleted while the channel ran, its leave recorded -
+    /// joins again where it last took part. One that cannot be read or run is logged and left as it
+    /// is. Of a running one only whether it exists is asked, not again whether it may run. For a
+    /// procedure that holds the agents (`participant::Follow`), or a session it starts
+    /// (`procedure::session::open`): nobody takes them in or lets them go meanwhile (issue 593).
     pub(crate) async fn follow_agents(&self, only: Option<&HashSet<AgentId>>) {
         let agents: Vec<Participant> = self
             .channel()
@@ -95,13 +110,14 @@ impl ChannelLoop {
         for participant in agents {
             let Participant::Agent(id) = participant else { continue };
             let actor = participant.actor_id();
-            match self.actors.load().get(&actor).cloned() {
+            let runs = self.actors.load().contains_key(&actor);
+            match runs {
                 // Running: only whether it still exists matters.
-                Some(running) => match self.controllers.agent_exists(id).await {
+                true => match self.controllers.agent_exists(id).await {
                     Ok(true) => {}
                     Ok(false) => {
                         let system = SecurityContext::system();
-                        let left = self.leave_actor(actor, running, &system);
+                        let left = self.change_runs(ChannelLoopChange::Remove(actor, system));
                         // For a procedure that holds the agent (`participant::Follow`), or a
                         // session it starts, whose channels have no task to wait for (`left`).
                         self.left(actor, left).await;
@@ -113,18 +129,14 @@ impl ChannelLoop {
                         actor, self.id, e
                     ),
                 },
-                None => {
+                false => {
                     let rejoined = async {
                         let Some(resolved) = self.resolve(&participant).await? else {
                             return Ok(None);
                         };
                         self.participation.require_runnable(&resolved).await?;
-                        let (from, threads) = self.rejoining(actor).await?;
-                        let threads = self.taking_part(Some(&threads));
-                        let joined = SecurityContext::system();
-                        let from = Some(from);
-                        let started = self.add_actor(resolved, threads, from, Some(&joined));
-                        Ok::<_, Error>(Some(started.await?))
+                        let open = self.attending().await.remove(&actor);
+                        Ok::<_, Error>(Some(self.start_member(resolved, open.as_ref()).await?))
                     }
                     .await;
                     match rejoined {
@@ -149,15 +161,16 @@ impl ChannelLoop {
     }
 
     /// Starts the actor of `resolved` to take part in `threads` (issues 557, 602) - the one way
-    /// every actor of the channel is started: as the channel is built (`ChannelLoop::new`), as a
-    /// participant is added, joins or founds (`procedure::participant::take_into_channel`), as an
-    /// agent is restored (`follow_agents`). Built, taken in (`adopt`) and handed to `run` to start,
-    /// which gives it the part of the history it may see - from the position `from` on, nothing if
-    /// `None`: what is said from its start on -, records what it was given and announces its join
-    /// in the name of `joined`'s caller (issues 408, 417, 423) - nothing if `None`, for an actor
-    /// that starts again with its channel. The actor it had before has ended: letting it go waited
-    /// for that (`left`). What `run` answers once it started it (issue 593). Asks nothing: whoever
-    /// takes them in decided that they may.
+    /// every actor of the channel is started: as the channel is built (`ChannelLoop::reconcile`),
+    /// as a participant is added, joins or founds (`procedure::participant::take_into_channel`), as
+    /// an agent is restored (`follow_agents`). Built, taken in (`adopt`) and handed to `run` to
+    /// start, which gives it the part of the history it may see - from the position `from` on,
+    /// nothing if `None`: what is said from its start on -, records what it was given and announces
+    /// its join in the name of `joined`'s caller (issues 408, 417, 423) - nothing if `None`, for an
+    /// actor that starts again with its channel, or a member's started again (`start_member`),
+    /// whose membership goes on (issue 659). The actor it had before has ended: letting it go
+    /// waited for that (`left`). What `run` answers once it started it (issue 593). Asks nothing:
+    /// whoever takes them in decided that they may.
     ///
     /// # Errors
     /// What building the actor reports; it is not taken in then.
@@ -173,96 +186,78 @@ impl ChannelLoop {
         Ok(self.adopt(Arc::from(actor), resolved, threads, from, joined.cloned()).await)
     }
 
-    /// Takes the running actor of `participant` into `thread` as well, on behalf of `by` (issue
-    /// 602), for a procedure that holds the participant and the thread
-    /// (`procedure::participant::take_into_thread`): `run` has it take part there - the thread's
-    /// moderator may ask it, and what happens there is delivered to it - as it announces its join
-    /// there in the name of `by`'s caller (`ParticipantJoined`). Of an agent, its branch of the
-    /// thread forks at the message the thread hangs at, as the agent takes its join in.
-    /// What `run` answers once it announced it, or found it drawn in meanwhile (`draw_in`). Asks
-    /// nothing of `by`: the procedure did.
+    /// Takes `resolved`, whom the channel lists, into `thread` as well, on behalf of `by` (issue
+    /// 602), for a procedure that holds the participant and the thread and resolved them
+    /// (`procedure::participant::take_into_thread`): `run` records their join there in the name of
+    /// `by`'s caller (`ParticipantJoined`), and their actor, if one runs, takes part there - the
+    /// thread's moderator may ask it, and what happens there is delivered to it; one whose actor
+    /// does not run joins as one whose actor does (issue 659). Of an agent, its branch of the
+    /// thread forks at the message the thread hangs at, as the agent takes its join in. What `run`
+    /// answers once it recorded it, or found it drawn in meanwhile (`draw_in`). Asks nothing of
+    /// `by`: the procedure did.
     ///
     /// # Errors
-    /// `ChannelError::ThreadNotOpen`; `ClosedCircle` for a thread whose circle is closed;
-    /// `NotAParticipant` if no actor of theirs runs in the channel; `AlreadyInThread`;
-    /// `InOneThreadAlone` for an actor that takes part in one thread alone
-    /// (`Actor::takes_part_in_several_threads`).
+    /// As the channel's state asks it of their memberships
+    /// (`ChannelStateController::require_entering`): `ChannelError::NotAParticipant` for one
+    /// without a membership, `ThreadNotOpen`, `ClosedCircle` for a thread whose circle is closed,
+    /// `AlreadyInThread`, `InOneThreadAlone` for one that takes part in one thread alone.
     pub(crate) async fn take_into_thread(
         &self,
-        participant: ActorId,
+        resolved: &ResolvedParticipant,
         thread: ThreadId,
         by: &SecurityContext,
     ) -> Result<Answer> {
-        let channel = self.id;
-        let there = self.thread(thread).ok_or(ChannelError::ThreadNotOpen { thread, channel })?;
-        if there.circle() == Circle::Closed {
-            return Err(ChannelError::ClosedCircle { thread, channel }.into());
-        }
-        let running = self.actors.load().get(&participant).cloned();
-        let running = running.ok_or(ChannelError::NotAParticipant { participant, channel })?;
-        if running.takes_part_in(thread) {
-            return Err(ChannelError::AlreadyInThread { participant, thread, channel }.into());
-        }
-        if !running.actor.takes_part_in_several_threads() {
-            return Err(ChannelError::InOneThreadAlone { participant, channel }.into());
-        }
-        let name = running.actor.name().to_string();
-        let joins =
-            ChannelLoopChange::Thread(participant, name, thread, ThreadChange::Joins, by.clone());
-        Ok(self.request(joins))
+        let participant = resolved.actor_id();
+        let name = self.participant_name(participant).await;
+        let several = resolved.takes_part_in_several_threads(&self.agent_kinds);
+        self.state.require_entering(participant, thread, several).await?;
+        let joins = ThreadChange::Joins { several };
+        Ok(self.request(ChannelLoopChange::Thread(participant, name, thread, joins, by.clone())))
     }
 
-    /// Lets the running actor of `participant` go from `thread` alone, on behalf of `by` (issue
+    /// Lets `participant`, whom the channel lists, go from `thread` alone, on behalf of `by` (issue
     /// 602), for a procedure that holds the participant and the thread
-    /// (`procedure::participant::let_go_from_thread`): `run` has it no longer take part there - its
-    /// turn running there ends (`Actor::cancel`), the thread's moderator no longer asks it, nothing
-    /// of the thread is delivered to it - as it announces its leave there
-    /// in the name of `by`'s caller (`ParticipantLeft`), which reaches the actor all the same; it
-    /// goes on in its other threads. Of an agent, its part and its branch of the thread go, as the
-    /// agent takes its leave in. What `run` answers once it announced it. Asks nothing of `by`:
-    /// the procedure did.
+    /// (`procedure::participant::let_go_from_thread`): `run` records their leave there in the name
+    /// of `by`'s caller (`ParticipantLeft`), and their actor, if one runs, no longer takes part
+    /// there - its turn running there ends (`Actor::cancel`), the thread's moderator no longer asks
+    /// it, nothing of the thread is delivered to it but the leave -; it goes on in its other
+    /// threads. One whose actor does not run leaves as one whose actor does (issue 659). Of an
+    /// agent, its part and its branch of the thread go, as the agent takes its leave in. What `run`
+    /// answers once it recorded it. Asks nothing of `by`: the procedure did.
     ///
     /// # Errors
-    /// `ChannelError::NotAParticipant` if no actor of theirs runs in the channel; `NotInThread`;
-    /// `LastThread` for the one thread it takes part in, which it leaves by leaving the channel.
-    pub(crate) fn let_go_from_thread(
+    /// `ChannelError::NotAParticipant` for one the channel does not list; then as the channel's
+    /// state asks it of their memberships (`ChannelStateController::require_leaving`):
+    /// `NotInThread`; `LastThread` for the one thread they take part in, which they leave by
+    /// leaving the channel.
+    pub(crate) async fn let_go_from_thread(
         &self,
         participant: ActorId,
         thread: ThreadId,
         by: &SecurityContext,
     ) -> Result<Answer> {
         let channel = self.id;
-        let running = self.actors.load().get(&participant).cloned();
-        let running = running.ok_or(ChannelError::NotAParticipant { participant, channel })?;
-        // One reading of where it takes part, for whether it does there and whether only there.
-        let threads = running.threads.load();
-        if !threads.contains(&thread) {
-            return Err(ChannelError::NotInThread { participant, thread, channel }.into());
+        if !self.channel().lists(participant) {
+            return Err(ChannelError::NotAParticipant { participant, channel }.into());
         }
-        if threads.len() == 1 {
-            return Err(ChannelError::LastThread { participant, thread, channel }.into());
-        }
-        let name = running.actor.name().to_string();
+        self.state.require_leaving(participant, thread).await?;
+        let name = self.participant_name(participant).await;
         let leaves =
             ChannelLoopChange::Thread(participant, name, thread, ThreadChange::Leaves, by.clone());
         Ok(self.request(leaves))
     }
 
     /// Has the running actor of `participant` take part in `thread`, or no longer, as `change`
-    /// says (issue 602): in its threads, which its runtime shares, and with the thread's moderator;
-    /// leaving, its turn running there ends (`Actor::cancel`). For `run`, which announces it right
-    /// after; whether it changed anything - not for an actor that took part so already -, `None`
-    /// for an actor no longer running or a thread no longer open.
-    pub(super) fn take_part(
-        &self,
-        participant: ActorId,
-        thread: ThreadId,
-        change: ThreadChange,
-    ) -> Option<bool> {
-        let there = self.thread(thread)?;
-        let running = self.actors.load().get(&participant).cloned()?;
-        if running.takes_part_in(thread) == (change == ThreadChange::Joins) {
-            return Some(false);
+    /// says (issue 602), following its membership as the channel's state recorded it: in its
+    /// threads, which its runtime shares, and with the thread's moderator; leaving, its turn
+    /// running there ends (`Actor::cancel`). For `run`, right after the state recorded it; nothing
+    /// for an actor that takes part so already, no longer runs, or a thread no longer open.
+    pub(super) fn take_part(&self, participant: ActorId, thread: ThreadId, change: ThreadChange) {
+        let Some(there) = self.thread(thread) else { return };
+        let Some(running) = self.actors.load().get(&participant).cloned() else { return };
+        let joins = matches!(change, ThreadChange::Joins { .. });
+        if running.takes_part_in(thread) == joins {
+            return;
         }
         if change == ThreadChange::Leaves {
             running.actor.cancel(Some(thread));
@@ -270,13 +265,13 @@ impl ChannelLoop {
         running.threads.rcu(|threads| {
             let mut threads = BTreeSet::clone(threads);
             match change {
-                ThreadChange::Joins => threads.insert(thread),
+                ThreadChange::Joins { .. } => threads.insert(thread),
                 ThreadChange::Leaves => threads.remove(&thread),
             };
             threads
         });
         let taking = match change {
-            ThreadChange::Joins => {
+            ThreadChange::Joins { .. } => {
                 there.add_actor(Arc::clone(&running.actor));
                 "takes part in"
             }
@@ -286,27 +281,12 @@ impl ChannelLoop {
             }
         };
         info!("{} {} thread {} of channel {}", participant, taking, thread, self.id);
-        Some(true)
-    }
-
-    /// Ends `running`, the actor of `participant` (`Actor::end`), and takes it out of the channel's
-    /// actors, its threads and the mentions; `run` announces it in the name of `remover` once its
-    /// task has ended, and answers then (`left`). The document is the caller's.
-    fn leave_actor(
-        &self,
-        participant: ActorId,
-        running: ChannelActor,
-        remover: &SecurityContext,
-    ) -> Answer {
-        let ChannelActor { actor, threads, .. } = running;
-        let name = actor.name().to_string();
-        self.drop_actor(participant, &actor, &threads.load());
-        self.request(ChannelLoopChange::Leave(participant, name, remover.clone(), threads))
     }
 
     /// Takes `actor`, of `id`, out of the channel's actors, of the `threads` it takes part in and
     /// of the mentions, and ends it (`Actor::end`): what letting it go means for the running
-    /// channel, a participant's actor (`leave_actor`) or a thread's delegate (`let_delegate_go`).
+    /// channel, a participant's actor (`run`, as it is removed) or a thread's delegate
+    /// (`let_delegate_go`).
     pub(super) fn drop_actor(
         &self,
         id: ActorId,
@@ -321,7 +301,7 @@ impl ChannelLoop {
         for taking_part in threads.iter().filter_map(|thread| self.thread(*thread)) {
             taking_part.remove_actor(id);
         }
-        self.rebuild_mentions();
+        self.store_mentions(None);
         actor.end();
     }
 
@@ -344,31 +324,42 @@ impl ChannelLoop {
         }
     }
 
-    /// Builds the handles of the participants anew from the names of the actors that run in the
-    /// channel: as one joins or leaves, and for a session that lost the announcements of renames
-    /// (issue 585).
+    /// Has the handles of the participants built anew from the names of the actors that run in the
+    /// channel, for a session that lost the announcements of renames (issue 585): by `run`, as it
+    /// builds them as one joins or leaves (issue 659).
     pub(crate) fn rebuild_mentions(&self) {
-        self.store_mentions(None);
+        self.mentions_anew(None);
     }
 
     /// Takes in that `participant` is called `name` now, as announced: mentions resolve by the
-    /// handle of its new name from now on. The name is the announcement's, as its actor may not
-    /// tell it yet - the controller the actor reads takes over a rename made elsewhere in a task of
-    /// its own (issue 585). The next rebuild reads the actors again: one before that controller
-    /// took the rename over - as another participant joins or leaves meanwhile - brings the old
-    /// handle back, until the rebuild after. Changes nothing where it takes no part.
+    /// handle of its new name once `run` has built the handles anew, behind what it carries out
+    /// first - at once before it runs (`change_runs`); not waited for. The name is the
+    /// announcement's, as its actor may not tell it yet - the controller the actor reads takes over
+    /// a rename made elsewhere in a task of its own (issue 585). The next rebuild reads the actors
+    /// again: one before that controller took the rename over - as another participant joins or
+    /// leaves meanwhile - brings the old handle back, until the rebuild after. Changes nothing
+    /// where it takes no part.
     pub(crate) fn participant_renamed(&self, participant: ActorId, name: &Name) {
-        if self.actors.load().contains_key(&participant) {
-            self.store_mentions(Some((participant, name)));
+        self.mentions_anew(Some((participant, name.clone())));
+    }
+
+    /// Has the handles built anew as `renamed` says (`change_runs`), not waiting for it.
+    fn mentions_anew(&self, renamed: Option<(ActorId, Name)>) {
+        drop(self.change_runs(ChannelLoopChange::Mentions(renamed)));
+    }
+
+    /// Builds the handles anew, of `renamed` - if it takes part - by the name given.
+    pub(super) fn build_mentions(&self, renamed: Option<(ActorId, &Name)>) {
+        let takes_part = |(id, _): &(ActorId, &Name)| self.actors.load().contains_key(id);
+        if renamed.is_none_or(|renamed| takes_part(&renamed)) {
+            self.store_mentions(renamed);
         }
     }
 
     /// Builds the handles of the participants from the names of the actors that run in the
     /// channel - `renamed` called by the name given - and keeps them, warning of a handle that is
-    /// not one participant's.
-    fn store_mentions(&self, renamed: Option<(ActorId, &Name)>) {
-        let _building =
-            self.building_mentions.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    /// not one participant's: by `run`, or as the channel is built.
+    pub(super) fn store_mentions(&self, renamed: Option<(ActorId, &Name)>) {
         let mentions = Self::mention_directory(&self.actors.load(), &self.channel(), renamed);
         for handle in mentions.ambiguous() {
             warn!("Channel {}: handle @{} is not a single participant's; mentioning it addresses more than one", self.id, handle);
@@ -462,7 +453,10 @@ impl ChannelLoop {
         agent: ActorId,
     ) -> Option<(Vec<CommandDescription>, SecurityAttributes)> {
         let actor = self.agent_actor(agent)?;
-        let attributes = self.controllers.agent_attributes(agent.as_agent_id()?).await.ok()?;
+        let system = SecurityContext::system();
+        let agent_id = agent.as_agent_id()?;
+        let attributes = self.controllers.agent_controller(&system, agent_id).await.ok()?;
+        let attributes = attributes.security_attributes();
         Some((actor.commands(), attributes))
     }
 
@@ -517,6 +511,7 @@ mod tests {
     use crate::channel::testing::Policy;
     use crate::channel::testing::Stuck;
     use crate::channel::tests::*;
+    use crate::channel::ThreadSpec;
     use crate::channel::{Answer, ChannelError, ChannelLoop};
     use crate::error::is_forbidden;
     use crate::session::testing::*;
@@ -524,15 +519,18 @@ mod tests {
     use crate::testing::{attributes, Script, ScriptedAgent, ScriptedAgents, World};
     use crate::view::Viewer;
     use anyhow::Error;
-    use caelumora_api::actor::{agent_factory, Actor};
+    use caelumora_api::actor::{agent_factory, Actor, Threads};
     use caelumora_api::library::{Library, LibraryBuilder};
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::actor::Envelope;
     use caelumora_domain::agent::{Personality, PersonalityKind};
     use caelumora_domain::chain::Position;
-    use caelumora_domain::channel::{Channel, ChannelId, HistoryAccess, ThreadId, JOINED, LEFT};
+    use caelumora_domain::channel::{
+        Channel, ChannelId, HistoryAccess, ThreadId, ThreadOrigin, JOINED, LEFT,
+    };
     use caelumora_domain::confidentiality::Classification;
     use caelumora_domain::history::{HistoryEntry, Reader};
+    use caelumora_domain::message::MessageId;
     use caelumora_domain::security::{Grant, Subject};
     use caelumora_domain::session::testing::make_session;
     use caelumora_domain::store::StoreError;
@@ -541,7 +539,7 @@ mod tests {
     use caelumora_domain::value::name::Name;
     use caelumora_security::{ActionType, SecurityContext};
     use caelumora_store::testing::record_users;
-    use std::collections::HashSet;
+    use std::collections::{BTreeSet, HashSet};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
     use std::time::Duration;
@@ -1312,9 +1310,9 @@ mod tests {
         .expect("the leave is recorded")
     }
 
-    /// Issue 568: an agent taken into a channel again while its range of attendance is still
-    /// open, in each way `Again` names, joins again in the history, since its actor starts only
-    /// now, but keeps the one range it has, which ends where it leaves.
+    /// Issues 568, 659: an agent taken into a channel again while its range of attendance is still
+    /// open, in each way `Again` names, has its actor started again and joins nothing - its
+    /// membership goes on -, and keeps the one range it has, which ends where it leaves.
     #[tokio::test]
     async fn one_taken_in_again_while_it_attends_attends_until_it_leaves() {
         for again in [Again::Added, Again::Followed, Again::Restored] {
@@ -1371,7 +1369,7 @@ mod tests {
             })
             .await
             .unwrap_or_else(|_| panic!("{again:?}: it runs again"));
-            assert_eq!(joins_recorded(&main, actor).await, 2, "{again:?}: its actor joined again");
+            assert_eq!(joins_recorded(&main, actor).await, 1, "{again:?}: no join recorded again");
 
             main.remove_participant(&alice, actor).await.unwrap();
             let until = left_until(&main, actor).await;
@@ -1499,7 +1497,7 @@ mod tests {
                     Ok(Box::new(ScriptedAgent::new(runtime, answers)) as Box<dyn Actor>)
                 }
             });
-            library.register_agent_kind(PersonalityKind::Internal, &[], factory)
+            library.register_agent_kind(PersonalityKind::Internal, &[], Threads::Several, factory)
         }
     }
 
@@ -1625,5 +1623,110 @@ mod tests {
         time::sleep(Duration::from_millis(100)).await;
         assert_eq!(leaves().await, 1, "and not again as the channel starts again");
         world.kernel.stop_session(&alice, session.id()).await.unwrap();
+    }
+
+    /// What `helper`, a participant of `main`, answers as it is asked there by mention: a message
+    /// of its own in the line.
+    async fn answered_by(main: &ChannelLoop, alice: UserId, helper: ActorId) -> MessageId {
+        let hers = main.user_actor(alice).expect("her actor");
+        let asked = Some("@helper, look".to_string());
+        hers.send_message(None, asked, None, Vec::new()).await.expect("said");
+        let answered = time::timeout(Duration::from_secs(5), async {
+            loop {
+                let history = main.history().await;
+                if let Some(said) = history.iter().find(|said| said.sender_id == helper) {
+                    break said.id;
+                }
+                time::sleep(Duration::from_millis(10)).await;
+            }
+        });
+        answered.await.expect("the helper answers")
+    }
+
+    /// Issue 659: one listed in a running session whose actor does not run - left out as it
+    /// started, its personality withdrawn - is drawn into a thread opened at a message of its own,
+    /// and taken into a thread and let go from one by the procedures that do it, as one whose actor
+    /// runs: its joins and its leave recorded, nothing for the channel to follow; given back, its
+    /// actor starts in the threads it takes part in.
+    #[tokio::test]
+    async fn one_whose_actor_does_not_run_takes_part_as_one_whose_actor_runs() {
+        let answering = ScriptedAgents(Script::Answers("ok".to_string()));
+        let world = World::with(&[], &[&answering], |_| Ok(())).await;
+        let shared = world.personality("shared", Some(world.bob), &[world.alice]).await;
+        let helper = world.agent("helper", world.alice, &shared).await;
+        let session = world.shared_session(&[helper], &[]).await;
+        let id = session.id();
+        let helper = ActorId::Agent(helper);
+        let alice = World::as_user(world.alice);
+        let main = Arc::clone(&session.channels()[0]);
+        let line = ThreadId::line(main.id());
+        let its = answered_by(&main, world.alice, helper).await;
+        let origin = main.at_the_line(world.alice).await;
+        let first = main.open_thread_by_procedure(&alice, ThreadSpec::new(origin)).await.unwrap();
+        let second = main.open_thread_by_procedure(&alice, ThreadSpec::new(origin)).await.unwrap();
+        let personalities = &world.kernel.entity_stores().personalities;
+        let bob = World::as_user(world.bob);
+        let attributes = attributes(Some(world.bob), &[]);
+        let mut withdrawn = Personality { security_attributes: attributes, ..shared.clone() };
+        personalities.update(&bob, &mut withdrawn).await.unwrap();
+        world.kernel.stop_session(&alice, id).await.unwrap();
+        let session = world.kernel.open_session(&alice, id).await.unwrap();
+        let main = Arc::clone(&session.channels()[0]);
+        assert!(main.actor(helper).is_none(), "left out as it started");
+        let history = world.kernel.history_store();
+        let attending = async || history.attending(main.id()).await.unwrap().remove(&helper);
+
+        let at_its = ThreadOrigin { thread: line, message: its };
+        let drawn = main.open_thread_by_procedure(&alice, ThreadSpec::new(at_its)).await.unwrap();
+        assert_eq!(attending().await, Some(BTreeSet::from([line, drawn])), "drawn in, its author");
+        main.take_into_thread_by_procedure(&alice, first, helper).await.expect("taken in");
+        main.take_into_thread_by_procedure(&alice, second, helper).await.expect("taken in");
+        let all = BTreeSet::from([line, drawn, first, second]);
+        assert_eq!(attending().await, Some(all), "its joins recorded");
+        assert!(main.actor(helper).is_none(), "and still no actor");
+        session.let_go_from_thread(&alice, main.id(), second, helper).await.expect("let go");
+        let left = BTreeSet::from([line, drawn, first]);
+        assert_eq!(attending().await, Some(left), "its leave recorded");
+
+        let mut given_back = withdrawn;
+        given_back.security_attributes = shared.security_attributes;
+        personalities.update(&bob, &mut given_back).await.unwrap();
+        world.kernel.stop_session(&alice, id).await.unwrap();
+        let session = world.kernel.open_session(&alice, id).await.unwrap();
+        let main = Arc::clone(&session.channels()[0]);
+        assert!(main.runs_in(helper, drawn) && main.runs_in(helper, first), "where it takes part");
+        assert!(!main.runs_in(helper, second), "not in the one it was let go from");
+        world.kernel.stop_session(&alice, id).await.unwrap();
+    }
+
+    /// Issue 659: a thread opened at a message of an agent that no longer exists - deleted while
+    /// its session did not run, resting in the channel, its membership going on - does not draw
+    /// it in.
+    #[tokio::test]
+    async fn a_thread_draws_in_no_author_that_no_longer_exists() {
+        let answering = ScriptedAgents(Script::Answers("ok".to_string()));
+        let world = World::with(&[], &[&answering], |_| Ok(())).await;
+        let shared = world.personality("shared", Some(world.bob), &[world.alice]).await;
+        let agent = world.agent("helper", world.alice, &shared).await;
+        let session = world.shared_session(&[agent], &[]).await;
+        let id = session.id();
+        let helper = ActorId::Agent(agent);
+        let alice = World::as_user(world.alice);
+        let main = Arc::clone(&session.channels()[0]);
+        let line = ThreadId::line(main.id());
+        let its = answered_by(&main, world.alice, helper).await;
+        world.kernel.stop_session(&alice, id).await.unwrap();
+        assert!(world.kernel.agent_manager().delete(&alice, agent).await.unwrap(), "deleted");
+        let session = world.kernel.open_session(&alice, id).await.unwrap();
+        let main = Arc::clone(&session.channels()[0]);
+        assert!(main.actor(helper).is_none(), "resting");
+        let history = world.kernel.history_store();
+        let attending = async || history.attending(main.id()).await.unwrap().remove(&helper);
+        assert_eq!(attending().await, Some(BTreeSet::from([line])), "its membership going on");
+
+        let at_its = ThreadOrigin { thread: line, message: its };
+        main.open_thread_by_procedure(&alice, ThreadSpec::new(at_its)).await.unwrap();
+        assert_eq!(attending().await, Some(BTreeSet::from([line])), "not drawn in");
+        world.kernel.stop_session(&alice, id).await.unwrap();
     }
 }

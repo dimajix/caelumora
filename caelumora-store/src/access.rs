@@ -115,6 +115,14 @@ impl<'a> Access<'a> {
         self.require_cleared(value, refusal)
     }
 
+    /// Nothing if the caller may read `value`, which is there, as `read` asks it; not found
+    /// otherwise.
+    pub(crate) async fn require_readable<T: Stored>(&self, value: &T) -> StoreResult<()> {
+        let not_found =
+            || StoreError::NotFound { entity: T::KIND.name(), id: value.id().to_string() };
+        self.require_reached(value, Presence::Present, not_found).await
+    }
+
     /// `found`, if it exists, is among `presence` and the caller may read it
     /// as such; not found otherwise.
     pub(crate) async fn read<T: Stored>(

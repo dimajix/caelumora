@@ -354,6 +354,19 @@ resumed:
     running it again would repeat its effect. So every call that was ready to run is answered as
     *not executed*, and the model decides again.
 
+Unless its **membership** there ended or changed since what it stored began (issue 659): each part
+of a thread belongs to the membership the agent's own join of it began, identified by where that
+join was recorded (`AgentThreadState::membership`). As it starts, the agent compares that with
+where its participant takes part now (`ActorRuntime::memberships`, `AgentBody::stale_threads`) -
+let go from a thread, or from its channel, while it did not run, and maybe taken in again. Where
+the membership differs, or is none it knows - a part begun before it took a join in, or stored
+before this was kept -, it resumes nothing of before: it gives up the turn there, as it does when
+it leaves (`GivenUpReason::Left`), and its part there goes where its membership ended, as taking
+its leave in makes it go, or is kept for the new membership (`AgentChannelState::renew_membership`);
+it stays asleep if it slept. An external agent gives up every open task, the remote agent asked
+to cancel it. Where its participant takes part cannot be read, or nowhere, nothing is changed
+(`AgentActor::reconcile`).
+
 What the agent took in is stored with where it stands in its channel's history (`heard`, issue
 223): taking in writes both into the state, so that every store after it - the run loop's after
 each step, a command's, a turn's end - stores them together. When the agent runs again, its inbox

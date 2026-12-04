@@ -77,7 +77,7 @@ impl ActorId {
 
     /// The name of an actor that is no entity and so has no name of its own: an approver, a
     /// delegate, the kernel itself, nobody. `None` for users and agents, whose names are their
-    /// entities' (`ControllerManager::actor_name`).
+    /// entities' (`ControllerManager::named`).
     pub fn fixed_name(&self) -> Option<&'static str> {
         match self {
             ActorId::Approver(_) => Some(Self::APPROVER_NAME),

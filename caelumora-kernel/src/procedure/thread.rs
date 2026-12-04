@@ -5,32 +5,38 @@
 //! shared, so that it is not closed meanwhile, and its founders; closing holds the thread
 //! exclusively, and what letting each agent it owns go needs. Whoever lets someone go holds the
 //! threads they take part in shared, until they have left (`participant::LetGo`), so that a thread
-//! is closed only once whoever left it has left. Both open the session as opening it does; the
-//! `ChannelLoop` opens and closes the thread, enforcing who may (`ChannelLoop::open_thread`,
-//! `close_thread`) - as a plugin's procedure may have it opened within a change of its own (issue
-//! 558's sub-agents).
+//! is closed only once whoever left it has left. Both are procedures within the session
+//! (`InSession`), which reaches it for them, running or not (issue 659): a running channel opens
+//! and closes the thread, enforcing who may (`ChannelLoop::open_thread`, `close_thread`); of one
+//! that does not run, its state records it at once, asked as a running one asks it. A plugin's
+//! procedure may have a thread opened within a change of its own (issue 558's sub-agents).
 
+use super::in_session::{ChannelAt, InSession, Reach, Reaching, SessionAt};
 use super::participant::{
     let_go_from_session, lock_letting_go, require_thread_entry, take_into_channel,
     take_into_session, take_into_thread, Entry, Exit, ThreadEntry,
 };
-use super::session::{self, lock_to_open};
-use super::{Compensation, Deferred, Key, Locks, Procedure};
-use crate::channel::{require_opening, ThreadSpec};
+use super::{Compensation, Conflict, Key, Locks};
+use crate::channel::{self, require_opening, require_origin, ResolvedParticipant, ThreadSpec};
+use crate::controller::{ChannelController, ChannelStateController};
 use crate::kernel::Kernel;
 use crate::session::{SessionError, SessionLoop};
 use anyhow::Error;
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::channel::{ChannelId, HistoryAccess, ThreadId};
+use caelumora_domain::agent::AgentId;
+use caelumora_domain::channel::{ChannelId, ChannelState, HistoryAccess, ThreadId};
+use caelumora_domain::history::Reader;
 use caelumora_domain::session::SessionId;
 use caelumora_security::SecurityContext;
 use std::collections::HashSet;
 use std::sync::Arc;
+use tracing::{info, warn};
 
-/// Opens a thread of a channel as its spec says on behalf of `context`, starting the session where
-/// it does not run, with its founders - whom `context` acts for, or their own agents (`open`).
-/// Holds the new thread, its id chosen before it is opened, until its founders are taken in.
+/// Opens a thread of a channel as its spec says on behalf of `context`, with its founders - whom
+/// `context` acts for, or their own agents (`open`) -, the session running or not: one that does
+/// not run is not started (issue 659). Holds the new thread, its id chosen before it is opened,
+/// until its founders are taken in.
 pub struct Open {
     context: SecurityContext,
     session: SessionId,
@@ -54,13 +60,20 @@ impl Open {
 }
 
 #[async_trait]
-impl Procedure for Open {
+impl InSession for Open {
     type Plan = ();
     type Output = ThreadId;
-    type Error = SessionError;
 
-    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<(), Deferred> {
-        lock_to_open(kernel, locks, self.session)?;
+    fn reach(&self) -> Reach<'_> {
+        Reach { context: &self.context, session: self.session, by: Reaching::Reading }
+    }
+
+    async fn enumerate(
+        &self,
+        _: &Kernel,
+        _: Option<&SessionLoop>,
+        locks: &mut Locks<'_>,
+    ) -> Result<(), Conflict> {
         locks.exclusive(Key::Thread(self.session, self.channel, self.thread))?;
         locks.shared(Key::Thread(self.session, self.channel, self.spec.origin.thread))?;
         for founder in &self.spec.founders {
@@ -70,15 +83,15 @@ impl Procedure for Open {
     }
 
     /// # Errors
-    /// As `session::open` and `open`.
+    /// As `open`.
     async fn carry_out(
         self,
         (): (),
         kernel: &Kernel,
+        session: SessionAt,
         log: &mut Compensation,
     ) -> Result<ThreadId, SessionError> {
-        let Self { context, session, channel, thread, spec } = self;
-        let session = session::open(kernel, &context, session).await?;
+        let Self { context, channel, thread, spec, .. } = self;
         open(log, kernel, &session, &context, channel, thread, &spec).await?;
         Ok(thread)
     }
@@ -91,61 +104,65 @@ impl Procedure for Open {
 /// founded with (`ThreadSpec::owns_founders`, issue 598) is founded only with agents that take part
 /// in the session not yet - that they were made for it alone is its opener's to promise. A founder
 /// new to the channel takes part in the thread alone; one who takes part in the channel already
-/// takes part in it as well (issue 602). Everything is asked before anything is stored: whether
-/// `context` may open it there (`require_opening`, asked ahead of the channel, which asks it again
-/// as it opens it), that a person opens it at a message said where it is to hang
-/// (`ChannelLoop::require_origin`, issue 595), that each agent it is to own takes part in the
-/// session not yet, what taking each founder who takes part already into the thread asks
-/// (`participant::require_thread_entry`), and what taking each newcomer in asks, as each is taken
-/// into the session (`participant::take_into_session`); then the thread is opened
-/// (`ChannelLoop::open_thread`), each newcomer taken into the channel as one
-/// (`participant::take_into_channel`) and each founder who takes part already into the thread
-/// (`participant::take_into_thread`). Each step is taken back by `log`, the last first, if a later
-/// step fails - a founder as if never taken in, the thread closed in the name of `context`, who
-/// opened it (`ChannelLoop::close_thread`). Last, as nothing fails after it, the thread draws in
-/// the author of the message it hangs at, where its circle is open (`ChannelLoop::draw_in_author`,
-/// issue 602).
+/// takes part in it as well (issue 602). Everything is asked before anything is stored - but the
+/// leaves the history of a channel that does not run missed, which reaching it records as it takes
+/// it over (`ChannelAt::stopped`): whether
+/// `context` may open it there (`require_opening` - a running channel asks it again as it opens
+/// it), that a person opens it at a message said where it is to hang (`require_origin`, issue 595),
+/// that each agent it is to own takes part in the session not yet, what taking each founder who
+/// takes part already into the thread asks (`participant::require_thread_entry`), and what taking
+/// each newcomer in asks, as each is taken into the session (`participant::take_into_session`);
+/// then the thread is opened - by a running channel (`ChannelLoop::open_thread`), in one that does
+/// not run recorded at once by its state in the name of `context` (`ChannelStateController::open`,
+/// issue 659) -, each newcomer taken into the channel as one (`participant::take_into_channel`) and
+/// each founder who takes part already into the thread (`participant::take_into_thread`). Each step
+/// is taken back by `log`, the last first, if a later step fails - a founder as if never taken in,
+/// the thread closed in the name of `context`, who opened it: by a running channel, refused while
+/// anyone takes part (`ChannelLoop::close_thread`), in one that does not run its closing recorded
+/// at once. Last, as nothing fails after it, the thread draws in the author of the message it hangs
+/// at, where its circle is open (`ChannelLoop::draw_in_author`, `draw_in_author`, issue 602).
 ///
 /// # Errors
 /// `SessionError::ChannelNotFound` for a channel `context` may not read; `AlreadyParticipant` for
 /// an agent it is to own that takes part in the session already; as `require_opening`,
-/// `ChannelLoop::require_origin`, `participant::require_thread_entry`,
-/// `participant::take_into_session`, `ChannelLoop::open_thread`, `participant::take_into_channel`
-/// and `participant::take_into_thread`.
+/// `require_origin`, `participant::require_thread_entry`, `participant::take_into_session`,
+/// `ChannelLoop::open_thread`, `participant::take_into_channel` and
+/// `participant::take_into_thread`; what reading or storing the state of a channel that does not
+/// run reports.
 pub async fn open(
     log: &mut Compensation,
     kernel: &Kernel,
-    session: &Arc<SessionLoop>,
+    session: &SessionAt,
     context: &SecurityContext,
     channel: ChannelId,
     thread: ThreadId,
     spec: &ThreadSpec,
 ) -> Result<(), SessionError> {
-    let channel = session.channel_for(context, channel).await?;
-    let open = channel.is_open(spec.origin.thread);
+    let channel = session.channel_for(kernel, context, channel, Reaching::Reading).await?;
+    let listed = channel.controller().load();
+    let open = channel.state().read(|state| state.is_open(spec.origin.thread)).await;
     let access = kernel.access_policy();
-    require_opening(access.as_ref(), context, &channel.channel(), spec.origin, open).await?;
-    channel.require_origin(context, spec.origin).await?;
+    require_opening(access.as_ref(), context, &listed, spec.origin, open).await?;
+    require_origin(kernel.history_store().as_ref(), listed.id, context, spec.origin).await?;
     // What a thread owns, it lets go and deletes as it is closed (issue 598): no agent that takes
     // part in the session already.
-    if let Some(there) = spec
-        .owned()
-        .into_iter()
-        .map(ActorId::Agent)
-        .find(|owned| session.session().takes_part(*owned))
-    {
-        return Err(SessionError::AlreadyParticipant { session: session.id(), participant: there });
+    let in_session = session.controller().load();
+    let owned = spec.owned().into_iter().map(ActorId::Agent);
+    if let Some(there) = owned.into_iter().find(|owned| in_session.takes_part(*owned)) {
+        let id = in_session.id;
+        return Err(SessionError::AlreadyParticipant { session: id, participant: there });
     }
     // Each once, in the order named.
     let mut named = HashSet::new();
     let founders = spec.founders.iter().copied().filter(|founder| named.insert(*founder));
     // Who takes part in the channel already is taken into the thread as well (issue 602).
-    let listed = channel.channel();
     let (taking_part, newcomers): (Vec<ActorId>, Vec<ActorId>) =
         founders.partition(|founder| listed.lists(*founder));
-    for founder in &taking_part {
+    let mut joining = Vec::with_capacity(taking_part.len());
+    for founder in taking_part {
         let founding = ThreadEntry::Founding;
-        require_thread_entry(kernel, &channel, context, *founder, founding).await?;
+        let asking = require_thread_entry(kernel, &listed, context, founder, founding);
+        joining.push(asking.await?);
     }
     let founding = Entry::FoundingThread;
     let into = Some(&channel);
@@ -154,33 +171,109 @@ pub async fn open(
         let taking_in = take_into_session(log, kernel, session, context, founder, founding, into);
         asked.push(taking_in.await?);
     }
-    channel.open_thread(context, thread, spec).await?;
-    {
-        let (channel, context) = (Arc::clone(&channel), context.clone());
-        log.record("opening a thread", async move {
-            channel.close_thread(&context, thread).await?;
-            Ok(())
-        });
+    // Opened before its founders are taken into it, as they take part in it; a channel that
+    // stopped meanwhile refuses them as they are.
+    match &channel {
+        ChannelAt::Running(running) => {
+            running.open_thread(context, thread, spec).await?.carried_out().await;
+            let (running, context) = (Arc::clone(running), context.clone());
+            log.record("opening a thread", async move {
+                running.close_thread(&context, thread).await?;
+                Ok(())
+            });
+        }
+        ChannelAt::Stopped(_, state) => {
+            let opening = spec.opening(context.caller_id);
+            let line = ThreadId::line(listed.id);
+            let announcing = kernel.controller_manager().answering(&listed, context, line).await;
+            state.open(thread, opening, &announcing).await.stored?;
+            let state = Arc::clone(state);
+            let (id, by) = (listed.id, context.caller_id);
+            info!("Thread {} opened in channel {}, which does not run, by {}", thread, id, by);
+            log.record("opening a thread", async move {
+                let closed = state.close(thread, &announcing).await;
+                closed.map(|closed| closed.stored).transpose()?;
+                Ok(())
+            });
+        }
     }
     let line = (&channel, HistoryAccess::None, thread);
     for founder in asked {
-        take_into_channel(log, session, context, founder, founding, line).await?;
+        take_into_channel(log, kernel, session, context, founder, founding, line).await?;
     }
-    for founder in taking_part {
-        take_into_thread(log, &channel, context, founder, thread).await?;
+    for founder in joining {
+        take_into_thread(log, kernel, &channel, context, founder, thread).await?;
     }
-    channel.draw_in_author(context, thread).await.carried_out().await;
+    match &channel {
+        ChannelAt::Running(running) => {
+            running.draw_in_author(context, thread).await.carried_out().await;
+        }
+        ChannelAt::Stopped(controller, state) => {
+            draw_in_author(kernel, controller, state, context, thread).await;
+        }
+    }
     Ok(())
 }
 
-/// Closes a thread of a channel on behalf of `context`, starting the session where it does not
-/// run, once nobody takes part in it (`ChannelLoop::close_thread`); holds it until `run` has
-/// closed it. A thread that owns agents (`Opening::owned`, issue 598) is closed with them: each let
-/// go from the session first - by its own act, as an agent of whom `context` acts for leaves, or
-/// as the kernel's own context has anyone leave -, since the session lets no deleted agent go and
-/// closing waits for nobody to take part; then each deleted; the thread closed last, so that a
-/// closing that stops half-way leaves it open, its delegation still to be ended - let go, it is
-/// announced again as its channel starts. `false` if it is not open.
+/// Takes into `thread`, just opened in the channel `controller` holds the document of, which does
+/// not run, its state `state` taken over, the author of the message it hangs at, as far as the
+/// thread draws them in (`ChannelStateController::draws_in`, issue 602), as a running channel
+/// draws them in (`ChannelLoop::draw_in_author`): one the channel lists, who takes part in it,
+/// recorded at once in the name of `context`'s caller, who opened it
+/// (`ChannelStateController::join_thread`, issue 659). Nobody for a message not in the history;
+/// what cannot be read or stored is logged and draws in nobody, as a running channel logs it.
+async fn draw_in_author(
+    kernel: &Kernel,
+    controller: &Arc<ChannelController>,
+    state: &Arc<ChannelStateController>,
+    context: &SecurityContext,
+    thread: ThreadId,
+) {
+    let channel = controller.load();
+    let drawn = async {
+        let origin = state.read(|state| state.opening(thread).map(|opening| opening.origin)).await;
+        let Some(origin) = origin else { return Ok(None) };
+        let histories = kernel.history_store();
+        let said = histories.said(channel.id, &Reader::Channel, origin.message).await?;
+        let author = said.and_then(|(_, item)| item.entry.said().map(|said| said.sender_id));
+        let listed = channel.participants.iter().find(|p| Some(p.actor_id()) == author);
+        let Some(listed) = listed else { return Ok(None) };
+        let controllers = kernel.controller_manager();
+        let resolving =
+            ResolvedParticipant::resolve(controllers, listed, channel.session_id, Some(channel.id));
+        let Some(resolved) = resolving.await? else { return Ok(None) };
+        let several = resolved.takes_part_in_several_threads(kernel.agent_kinds());
+        let draws = state.draws_in(resolved.actor_id(), thread, several).await;
+        Ok::<_, SessionError>(draws.then_some((resolved.actor_id(), several)))
+    };
+    let resolved = match drawn.await {
+        Ok(drawn) => drawn,
+        Err(e) => {
+            warn!("Cannot draw the author into thread {} of channel {}: {}", thread, channel.id, e);
+            None
+        }
+    };
+    let Some((author, several)) = resolved else { return };
+    let controllers = kernel.controller_manager();
+    let name = controllers.named(author).await;
+    let announcing = controllers.answering(&channel, context, ThreadId::line(channel.id)).await;
+    let joined = state.join_thread(author, name, thread, several, &announcing).await;
+    if let Err(e) = joined.map_err(Error::from).and_then(|joined| Ok(joined.stored?)) {
+        warn!("Cannot draw the author into thread {} of channel {}: {}", thread, channel.id, e);
+    }
+}
+
+/// Closes a thread of a channel on behalf of `context`, once nobody takes part in it, the session
+/// running or not - one that does not run is not started (issue 659): in a running channel `run`
+/// closes it (`ChannelLoop::close_thread`), and the procedure holds it until then; in one that does
+/// not run, its closing is recorded at once by the channel's state
+/// (`ChannelStateController::close`), asked as a running channel asks it
+/// (`channel::require_closing`). A thread that owns agents (`Opening::owned`, issue 598) is closed
+/// with them: each let go from the session first - by its own act, as an agent of whom `context`
+/// acts for leaves, or as the kernel's own context has anyone leave -, since the session lets no
+/// deleted agent go and closing waits for nobody to take part; then each deleted; the thread closed
+/// last, so that a closing that stops half-way leaves it open, its delegation still to be ended -
+/// let go, it is announced again as its channel starts. `false` if it is not open.
 pub struct Close {
     context: SecurityContext,
     session: SessionId,
@@ -201,24 +294,30 @@ impl Close {
 }
 
 #[async_trait]
-impl Procedure for Close {
+impl InSession for Close {
     type Plan = ();
     type Output = bool;
-    type Error = SessionError;
+
+    fn reach(&self) -> Reach<'_> {
+        Reach { context: &self.context, session: self.session, by: Reaching::Reading }
+    }
 
     /// The thread exclusively; in a session that runs, what letting each agent it owns go needs
-    /// (`participant::lock_letting_go`) - one it starts is locked exclusively, its channels with
-    /// it.
-    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<(), Deferred> {
-        lock_to_open(kernel, locks, self.session)?;
-        let running = kernel.session_manager().running(self.session);
-        let owned = match running.as_ref().and_then(|running| running.channel(self.channel)) {
-            Some(channel) => channel.owned_by(self.thread).await,
+    /// (`participant::lock_letting_go`) - one that does not run is locked exclusively, everything
+    /// in it with it.
+    async fn enumerate(
+        &self,
+        _: &Kernel,
+        running: Option<&SessionLoop>,
+        locks: &mut Locks<'_>,
+    ) -> Result<(), Conflict> {
+        let owned = match running.and_then(|running| running.channel(self.channel)) {
+            Some(channel) => owned_by(channel.state(), self.thread).await,
             None => Vec::new(),
         };
         for agent in owned {
             let agent = ActorId::Agent(agent);
-            lock_letting_go(locks, running.as_deref(), self.session, agent, None).await?;
+            lock_letting_go(locks, running, self.session, agent, None).await?;
         }
         locks.exclusive(Key::Thread(self.session, self.channel, self.thread))
     }
@@ -227,22 +326,22 @@ impl Procedure for Close {
     /// half-way, its thread still open, finishes as it is asked again.
     ///
     /// # Errors
-    /// As `session::open`, `SessionLoop::channel_for`, `ChannelLoop::require_closing` - asked
-    /// ahead, with the agents it owns leaving -, `participant::let_go_from_session`,
-    /// `ChannelLoop::close_thread` and `AgentManager::delete`.
+    /// As `SessionAt::channel_for`, `require_closing` - asked ahead, with the agents it owns
+    /// leaving -, `participant::let_go_from_session`, `AgentManager::delete` and closing it
+    /// (`close`).
     async fn carry_out(
         self,
         (): (),
         kernel: &Kernel,
+        session: SessionAt,
         _: &mut Compensation,
     ) -> Result<bool, SessionError> {
-        let Self { context, session, channel, thread } = self;
-        let session = session::open(kernel, &context, session).await?;
-        let channel = session.channel_for(&context, channel).await?;
-        let owned = channel.owned_by(thread).await;
+        let Self { context, channel, thread, .. } = self;
+        let channel = session.channel_for(kernel, &context, channel, Reaching::Reading).await?;
+        let owned = owned_by(channel.state(), thread).await;
         // Asked ahead, so that nobody is let go for a closing that is refused.
         let leaving: Vec<ActorId> = owned.iter().copied().map(ActorId::Agent).collect();
-        channel.require_closing(&context, thread, &leaving).await?;
+        require_closing(kernel, &channel, &context, thread, &leaving).await?;
         for agent in &owned {
             let leaving = ActorId::Agent(*agent);
             match let_go_from_session(kernel, &session, &context, leaving, Exit::Leaving).await {
@@ -253,25 +352,98 @@ impl Procedure for Close {
         for agent in owned {
             kernel.agent_manager().delete(&context, agent).await.map_err(Error::from)?;
         }
-        let closed = channel.close_thread(&context, thread).await?;
-        Ok(closed)
+        close(kernel, &channel, &context, thread).await
     }
+}
+
+/// The agents `thread` owns (issue 598, `Opening::owned`), as the channel's state `state` keeps
+/// them, whether it runs or not; none for the line, a thread closed - with them, since the closing
+/// deletes them first -, or one the channel never opened.
+async fn owned_by(state: &ChannelStateController, thread: ThreadId) -> Vec<AgentId> {
+    let owned = |state: &ChannelState| state.opening(thread).map(|o| o.owned.clone());
+    state.read(owned).await.unwrap_or_default()
+}
+
+/// Whether `thread` of `channel` is open, and may be closed on behalf of `context` once those
+/// `leaving` have left it: as the running channel asks it (`ChannelLoop::require_closing`), or as
+/// one that does not run asks it of its state and attendance (`channel::require_closing`).
+///
+/// # Errors
+/// As `channel::require_closing`.
+async fn require_closing(
+    kernel: &Kernel,
+    channel: &ChannelAt,
+    context: &SecurityContext,
+    thread: ThreadId,
+    leaving: &[ActorId],
+) -> Result<bool, SessionError> {
+    let (controller, state) = match channel {
+        ChannelAt::Running(running) => {
+            return Ok(running.require_closing(context, thread, leaving).await?);
+        }
+        ChannelAt::Stopped(controller, state) => (controller, state),
+    };
+    let opening = state.read(|state| state.opening(thread).cloned()).await;
+    let attending = state.read(|state| state.attendance().attending()).await;
+    let channel = controller.load();
+    let access = kernel.access_policy();
+    let asking = channel::require_closing(
+        access.as_ref(),
+        context,
+        &channel,
+        thread,
+        opening.as_ref(),
+        leaving,
+        &attending,
+    );
+    Ok(asking.await?)
+}
+
+/// Closes `thread` of `channel` on behalf of `context`, asked again with nobody leaving: in a
+/// running channel by `run` (`ChannelLoop::close_thread`), in one that does not run recorded at
+/// once by its state (`ChannelStateController::close`, issue 659), taken over with the leaves its
+/// history missed recorded (`ChannelAt::stopped`). `false` if it is not open.
+///
+/// # Errors
+/// As `require_closing` and `ChannelLoop::close_thread`; what storing a stopped channel's state
+/// reports.
+async fn close(
+    kernel: &Kernel,
+    channel: &ChannelAt,
+    context: &SecurityContext,
+    thread: ThreadId,
+) -> Result<bool, SessionError> {
+    let (controller, state) = match channel {
+        ChannelAt::Running(running) => return Ok(running.close_thread(context, thread).await?),
+        ChannelAt::Stopped(controller, state) => (controller, state),
+    };
+    if !require_closing(kernel, channel, context, thread, &[]).await? {
+        return Ok(false);
+    }
+    let listed = controller.load();
+    let line = ThreadId::line(listed.id);
+    let announcing = kernel.controller_manager().answering(&listed, context, line).await;
+    let closed = state.close(thread, &announcing).await;
+    let Some(closed) = closed else { return Ok(false) };
+    closed.stored?;
+    info!("Thread {} of channel {} is closed by {}", thread, controller.id(), context.caller_id);
+    Ok(true)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{Close, Open};
     use crate::channel::testing::settled;
-    use crate::channel::{require_opening, ChannelError, ChannelLoop, ThreadSpec};
+    use crate::channel::{require_opening, ChannelError, ThreadSpec};
     use crate::event::EventSubscription;
     use crate::procedure::follower::SessionFollower;
-    use crate::procedure::participant::LetGo;
+    use crate::procedure::participant::{LetGo, LetGoFromThread};
     use crate::procedure::testing::{waits_for, Held};
     use crate::procedure::Key;
     use crate::session::{SessionError, SessionLoop};
     use crate::testing::{Script, ScriptedAgent, ScriptedAgents, World};
     use anyhow::Error;
-    use caelumora_api::actor::{agent_factory, Actor};
+    use caelumora_api::actor::{agent_factory, Actor, Threads};
     use caelumora_api::library::{Library, LibraryBuilder};
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::actor::ActorState;
@@ -281,14 +453,141 @@ mod tests {
         Channel, Circle, Delegation, ThreadId, ThreadOrigin, Word, DELEGATION_LET_GO,
     };
     use caelumora_domain::event::GlobalEvent;
-    use caelumora_domain::history::{Attended, HistoryEntry};
+    use caelumora_domain::history::{Attended, HistoryEntry, Reader};
     use caelumora_domain::message::MessageId;
     use caelumora_domain::store::StoreError;
-    use caelumora_domain::user::UserId;
     use std::collections::BTreeSet;
     use std::sync::Arc;
     use std::time::Duration;
     use tokio::time;
+
+    /// Issue 659: a thread is opened and closed in a session that does not run without starting
+    /// it, its opening, its founders' joins and the join of the author of the message it hangs at
+    /// recorded at once, as a running channel records them - not where its circle is closed;
+    /// refused while anyone takes part in it, and closed with the agent it owns, which is let go
+    /// and deleted.
+    #[tokio::test]
+    async fn a_thread_is_opened_and_closed_in_a_session_that_does_not_run() {
+        let world = World::new().await;
+        let alice = World::as_user(world.alice);
+        let personality = world.personality("helper", Some(world.alice), &[]).await;
+        let helper = world.agent("helper", world.alice, &personality).await;
+        let session = world.session_of(&[world.bob], &[], &[]).await;
+        let main = Arc::clone(&session.channels()[0]);
+        let (id, channel, line) = (session.id(), main.id(), ThreadId::line(main.id()));
+        let origin = main.at_the_line(world.bob).await;
+        drop((session, main));
+        assert!(world.kernel.stop_session(&alice, id).await.unwrap());
+        let procedures = world.kernel.procedures();
+        let not_started = async || !world.kernel.stop_session(&alice, id).await.unwrap();
+        let (hers, his) = (ActorId::User(world.alice), ActorId::User(world.bob));
+        let owned = ActorId::Agent(helper);
+
+        let spec = ThreadSpec {
+            founders: vec![hers, owned],
+            owns_founders: true,
+            ..ThreadSpec::new(origin)
+        };
+        let thread = procedures.run(Open::new(&alice, id, channel, spec)).await.expect("opened");
+        assert!(not_started().await, "not started to open it");
+        let history = world.kernel.history_store();
+        let attending = history.attending(channel).await.unwrap();
+        let both = BTreeSet::from([line, thread]);
+        assert_eq!(attending.get(&hers), Some(&both), "she founds it, in the line still");
+        assert_eq!(
+            attending.get(&owned),
+            Some(&BTreeSet::from([thread])),
+            "her agent, there alone"
+        );
+        assert_eq!(attending.get(&his), Some(&both), "bob drawn in, his message's author");
+        let opened = |entry: &HistoryEntry| matches!(entry, HistoryEntry::ThreadOpened { .. });
+        let page = history.page(channel, &Reader::Channel, Position::START, None, 1000, None);
+        assert!(page.await.unwrap().entries().any(opened), "its opening recorded");
+        let closed_circle = ThreadSpec { circle: Circle::Closed, ..ThreadSpec::new(origin) };
+        let opening = Open::new(&alice, id, channel, closed_circle);
+        let closed_circle = procedures.run(opening).await.expect("opened");
+        let attending = history.attending(channel).await.unwrap();
+        let drawn = attending.get(&his).is_some_and(|there| there.contains(&closed_circle));
+        assert!(!drawn, "bob not drawn into a closed circle");
+
+        let refused = procedures.run(Close::new(&alice, id, channel, thread)).await;
+        let refused = refused.expect_err("bob and she take part in it").untyped();
+        assert!(
+            matches!(refused.downcast_ref(), Some(ChannelError::ThreadNotEmpty { .. })),
+            "{refused}"
+        );
+        for leaving in [hers, his] {
+            let letting_go = LetGoFromThread::removed(&alice, id, channel, thread, leaving);
+            procedures.run(letting_go).await.expect("let go from it");
+        }
+        let closed = procedures.run(Close::new(&alice, id, channel, thread)).await;
+        assert!(closed.expect("hers to close"), "closed");
+        assert!(not_started().await, "nor to close it");
+        let attending = history.attending(channel).await.unwrap();
+        assert!(!attending.contains_key(&owned), "the agent it owned let go");
+        let agents = &world.kernel.entity_stores().agents;
+        assert!(agents.get(&alice, helper).await.is_err(), "and deleted");
+        let closed_entry =
+            |entry: &HistoryEntry| matches!(entry, HistoryEntry::ThreadClosed { .. });
+        let page = history.page(channel, &Reader::Channel, Position::START, None, 1000, None);
+        assert!(page.await.unwrap().entries().any(closed_entry), "its closing recorded");
+    }
+
+    /// Scripted agents that answer, each taking part in one thread alone.
+    #[derive(Debug)]
+    struct InOneThread;
+
+    impl Library for InOneThread {
+        fn name(&self) -> &'static str {
+            "in_one_thread"
+        }
+
+        fn register(&self, library: &mut dyn LibraryBuilder) -> anyhow::Result<()> {
+            let factory = agent_factory(|runtime| async move {
+                let answers = Script::Answers("ok".to_string());
+                Ok(Box::new(ScriptedAgent::new(runtime, answers)) as Box<dyn Actor>)
+            });
+            library.register_agent_kind(PersonalityKind::Internal, &[], Threads::One, factory)
+        }
+    }
+
+    /// Issue 659: a founder that cannot be taken into the thread in a session that does not run -
+    /// one that takes part in one thread alone - takes the opening back, as in a session that runs:
+    /// whoever was founded with it leaves it again, its closing is recorded, and the session is
+    /// not started.
+    #[tokio::test]
+    async fn a_founder_refused_in_a_session_that_does_not_run_takes_back_the_opening() {
+        let world = World::with(&[], &[&InOneThread], |_| Ok(())).await;
+        let alice = World::as_user(world.alice);
+        let personality = world.personality("solo", Some(world.alice), &[]).await;
+        let solo = world.agent("solo", world.alice, &personality).await;
+        let session = world.session_of(&[], &[solo], &[]).await;
+        let main = Arc::clone(&session.channels()[0]);
+        let (id, channel) = (session.id(), main.id());
+        let origin = main.at_the_line(world.alice).await;
+        drop((session, main));
+        assert!(world.kernel.stop_session(&alice, id).await.unwrap());
+        let (hers, solo) = (ActorId::User(world.alice), ActorId::Agent(solo));
+
+        let spec = ThreadSpec { founders: vec![hers, solo], ..ThreadSpec::new(origin) };
+        let refused = world.kernel.procedures().run(Open::new(&alice, id, channel, spec)).await;
+        let refused = refused.expect_err("solo takes part in one thread alone").untyped();
+        assert!(
+            matches!(refused.downcast_ref(), Some(ChannelError::InOneThreadAlone { .. })),
+            "{refused}"
+        );
+        let history = world.kernel.history_store();
+        let attending = history.attending(channel).await.unwrap();
+        let line = BTreeSet::from([ThreadId::line(channel)]);
+        assert_eq!(attending.get(&hers), Some(&line), "she left it again");
+        assert_eq!(attending.get(&solo), Some(&line), "solo never came in");
+        let page = history.page(channel, &Reader::Channel, Position::START, None, 1000, None);
+        let page = page.await.unwrap();
+        let opened = page.entries().any(|entry| matches!(entry, HistoryEntry::ThreadOpened { .. }));
+        let closed = page.entries().any(|entry| matches!(entry, HistoryEntry::ThreadClosed { .. }));
+        assert!(opened && closed, "opened, and closed again");
+        assert!(!world.kernel.stop_session(&alice, id).await.unwrap(), "not started");
+    }
 
     /// Opening a thread holds the thread it is opened at, so that it is not closed meanwhile;
     /// closing one waits for whoever holds it - letting someone go from it holds it shared, so
@@ -301,7 +600,7 @@ mod tests {
         let session = world.session_of(&[world.bob], &[], &[]).await;
         let (id, main) = (session.id(), session.channels()[0].id());
         let line = ThreadId::line(main);
-        let at_the_line = at_the_line(&session.channels()[0], world.alice).await;
+        let at_the_line = session.channels()[0].at_the_line(world.alice).await;
 
         let held = Held::key(&executor, Key::Thread(id, main, line), true).await;
         // Its circle closed, so that nobody is drawn in and it is closed as it was opened.
@@ -318,12 +617,6 @@ mod tests {
         let removing = LetGo::removed(&alice, id, bob, Some(main));
         waits_for(held, &executor, removing).await.expect("let go once its thread is let go");
         world.kernel.stop_session(&alice, id).await.unwrap();
-    }
-
-    /// At the line of `channel`, at a message `user` says there (issue 595).
-    async fn at_the_line(channel: &ChannelLoop, user: UserId) -> ThreadOrigin {
-        let message = channel.said_by(user, ThreadId::line(channel.id())).await;
-        ThreadOrigin { thread: ThreadId::line(channel.id()), message }
     }
 
     fn channel_error(error: &Error) -> Option<&ChannelError> {
@@ -346,7 +639,7 @@ mod tests {
         let spec = ThreadSpec {
             circle: Circle::Closed,
             founders: vec![helper, other],
-            ..ThreadSpec::new(at_the_line(&main, world.alice).await)
+            ..ThreadSpec::new(main.at_the_line(world.alice).await)
         };
         let thread = session.open_thread(&alice, main.id(), spec).await.expect("opened");
 
@@ -375,7 +668,7 @@ mod tests {
         let spec = ThreadSpec {
             circle: Circle::Closed,
             founders: vec![helper],
-            ..ThreadSpec::new(at_the_line(&main, world.alice).await)
+            ..ThreadSpec::new(main.at_the_line(world.alice).await)
         };
         let thread = session.open_thread(&alice, main.id(), spec).await.expect("opened");
 
@@ -429,7 +722,7 @@ mod tests {
                 circle: Circle::Closed,
                 founders: vec![ActorId::Agent(*agent)],
                 owns_founders: at < 3,
-                ..ThreadSpec::new(at_the_line(&main, world.alice).await)
+                ..ThreadSpec::new(main.at_the_line(world.alice).await)
             };
             threads.push(session.open_thread(&alice, main.id(), spec).await.expect("opened"));
         }
@@ -439,7 +732,7 @@ mod tests {
         let owning = ThreadSpec {
             founders: vec![elsewhere],
             owns_founders: true,
-            ..ThreadSpec::new(at_the_line(&main, world.alice).await)
+            ..ThreadSpec::new(main.at_the_line(world.alice).await)
         };
         let refused = session.open_thread(&alice, main.id(), owning).await.unwrap_err();
         assert!(
@@ -495,7 +788,7 @@ mod tests {
                 ThreadSpec {
                     circle: Circle::Closed,
                     founders: vec![helper],
-                    ..ThreadSpec::new(at_the_line(&main, world.alice).await)
+                    ..ThreadSpec::new(main.at_the_line(world.alice).await)
                 },
             )
             .await
@@ -542,7 +835,7 @@ mod tests {
                 ThreadSpec {
                     circle: Circle::Closed,
                     founders: vec![helper],
-                    ..ThreadSpec::new(at_the_line(&main, world.alice).await)
+                    ..ThreadSpec::new(main.at_the_line(world.alice).await)
                 },
             )
             .await
@@ -639,7 +932,7 @@ mod tests {
                 ThreadSpec {
                     circle: Circle::Closed,
                     founders: vec![helper],
-                    ..ThreadSpec::new(at_the_line(&main, world.alice).await)
+                    ..ThreadSpec::new(main.at_the_line(world.alice).await)
                 },
             )
             .await
@@ -690,7 +983,7 @@ mod tests {
                 ThreadSpec {
                     circle: Circle::Closed,
                     founders: vec![helper],
-                    ..ThreadSpec::new(at_the_line(&main, world.alice).await)
+                    ..ThreadSpec::new(main.at_the_line(world.alice).await)
                 },
             )
             .await
@@ -761,8 +1054,7 @@ mod tests {
         let his = ActorId::User(world.bob);
         let session = world.session_of(&[world.bob], &[], &[]).await;
         let main = Arc::clone(&session.channels()[0]);
-        let line = ThreadId::line(main.id());
-        let origin = ThreadOrigin { thread: line, message: main.said_by(world.bob, line).await };
+        let origin = main.at_the_line(world.bob).await;
         let owning = ThreadSpec {
             circle: Circle::Closed,
             founders: vec![helper],
@@ -818,23 +1110,32 @@ mod tests {
         world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
     }
 
-    /// Issue 598: a delegation let go and not closed yet - nobody followed it - is kept let go, and
-    /// announced again as its channel starts again.
+    /// Issues 598, 659: a delegation let go and not closed yet - nobody followed it - is announced
+    /// again as its channel starts again, and closed with the agent it owns as its session starts,
+    /// which the follower could not follow while the session ran nowhere yet.
     #[tokio::test]
-    async fn a_delegation_let_go_is_announced_again_as_its_channel_starts() {
+    async fn a_delegation_let_go_is_closed_as_its_session_starts_again() {
         let answering = ScriptedAgents(Script::Answers("found it".to_string()));
         let world = World::with(&[], &[&answering], |_| Ok(())).await.unfollowed();
         let (session, thread, helper, _) = left_by_its_giver(&world).await;
         let alice = World::as_user(world.alice);
+        let main = Arc::clone(&session.channels()[0]);
+        let let_go = main.delegation(thread).await.as_ref().is_some_and(Delegation::is_let_go);
+        assert!(let_go, "let go, not closed: nobody follows");
 
         let mut events = world.kernel.event_bus().subscribe_all();
         world.kernel.stop_session(&alice, session.id()).await.unwrap();
         let session = world.kernel.open_session(&alice, session.id()).await.unwrap();
         assert!(announced(&mut events, thread).await, "announced again");
         let main = Arc::clone(&session.channels()[0]);
-        let let_go = main.delegation(thread).await.as_ref().is_some_and(Delegation::is_let_go);
-        assert!(let_go, "kept let go");
-        assert!(main.channel().lists(helper), "its agent there until the thread is closed");
+        let closed = |e: &HistoryEntry| {
+            matches!(
+                e,
+                HistoryEntry::ThreadClosed { thread: t, .. } if *t == thread
+            )
+        };
+        main.history_once(|entries| entries.iter().any(closed)).await;
+        assert!(!main.channel().lists(helper), "its agent let go");
         world.kernel.stop_session(&alice, session.id()).await.unwrap();
     }
 
@@ -881,7 +1182,7 @@ mod tests {
                 ThreadSpec {
                     circle: Circle::Closed,
                     founders: vec![helper],
-                    ..ThreadSpec::new(at_the_line(&main, world.alice).await)
+                    ..ThreadSpec::new(main.at_the_line(world.alice).await)
                 },
             )
             .await
@@ -932,7 +1233,7 @@ mod tests {
                 ThreadSpec {
                     circle: Circle::Closed,
                     founders: vec![helper],
-                    ..ThreadSpec::new(at_the_line(&main, world.alice).await)
+                    ..ThreadSpec::new(main.at_the_line(world.alice).await)
                 },
             )
             .await
@@ -1018,7 +1319,7 @@ mod tests {
                 ThreadSpec {
                     circle: Circle::Closed,
                     founders: vec![helper, carol],
-                    ..ThreadSpec::new(at_the_line(&main, world.alice).await)
+                    ..ThreadSpec::new(main.at_the_line(world.alice).await)
                 },
             )
             .await
@@ -1056,7 +1357,7 @@ mod tests {
         // open threads at calls whose messages may still be on their way.
         let line = ThreadId::line(main.id());
         // She is drawn in as the author of the message it hangs at.
-        let at = at_the_line(&main, world.alice).await;
+        let at = main.at_the_line(world.alice).await;
         let aside =
             session.open_thread(&alice, main.id(), ThreadSpec::new(at)).await.expect("opened");
         let said_aside = main.said_by(world.alice, aside).await;
@@ -1093,7 +1394,7 @@ mod tests {
                 id,
                 ThreadSpec {
                     founders: vec![hers],
-                    ..ThreadSpec::new(at_the_line(&main, world.alice).await)
+                    ..ThreadSpec::new(main.at_the_line(world.alice).await)
                 },
             )
             .await
@@ -1133,7 +1434,7 @@ mod tests {
             ThreadSpec {
                 circle: Circle::Closed,
                 founders: vec![helper],
-                ..ThreadSpec::new(at_the_line(&main, world.alice).await)
+                ..ThreadSpec::new(main.at_the_line(world.alice).await)
             },
         );
         let delegated = closed.await.expect("alice opens a closed one");
@@ -1145,7 +1446,17 @@ mod tests {
             matches!(channel_error(&refused), Some(ChannelError::ClosedCircle { .. })),
             "{refused}"
         );
+
+        // Let go from it while the session does not run (issue 659): recorded at once, nothing
+        // started for it.
+        session.take_into_thread(&alice, id, thread, bob).await.expect("bob taken in again");
         world.kernel.stop_session(&alice, session.id()).await.unwrap();
+        let leaving = LetGoFromThread::removed(&alice, session.id(), id, thread, bob);
+        world.kernel.procedures().run(leaving).await.expect("let go, not started");
+        let not_started = !world.kernel.stop_session(&alice, session.id()).await.unwrap();
+        assert!(not_started, "the session not started for it");
+        let attending = world.kernel.history_store().attending(id).await.unwrap();
+        assert_eq!(attending.get(&bob), Some(&BTreeSet::from([line])), "attending the line alone");
     }
 
     /// Issue 602: a thread opened at a message takes the message's author in, one who takes part in
@@ -1202,7 +1513,7 @@ mod tests {
         let alice = World::as_user(world.alice);
         let session = world.session_of(&[], &[], &[]).await;
         let main = Arc::clone(&session.channels()[0]);
-        let at_the_line = at_the_line(&main, world.alice).await;
+        let at_the_line = main.at_the_line(world.alice).await;
         let spec = ThreadSpec {
             circle: Circle::Closed,
             founders: vec![helper],
@@ -1247,7 +1558,7 @@ mod tests {
                 let answers = Script::Answers("ok".to_string());
                 Ok(Box::new(ScriptedAgent::new(runtime, answers)) as Box<dyn Actor>)
             });
-            library.register_agent_kind(PersonalityKind::Internal, &[], factory)
+            library.register_agent_kind(PersonalityKind::Internal, &[], Threads::Several, factory)
         }
     }
 
@@ -1272,7 +1583,7 @@ mod tests {
                 ThreadSpec {
                     circle: Circle::Closed,
                     founders: vec![helper, broken],
-                    ..ThreadSpec::new(at_the_line(&main, world.alice).await)
+                    ..ThreadSpec::new(main.at_the_line(world.alice).await)
                 },
             )
             .await

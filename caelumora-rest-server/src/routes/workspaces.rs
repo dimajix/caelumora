@@ -9,9 +9,7 @@
 
 use crate::auth::AuthenticatedUser;
 use crate::error::{ApiError, Json, Path, Query};
-use crate::routes::{
-    attachment_response, channel_response, ensure_session, open_channel, session_response, views,
-};
+use crate::routes::{attachment_response, channel_response, open_channel, session_response, views};
 use crate::state::AppState;
 use axum::body::Body;
 use axum::extract::State;
@@ -23,10 +21,10 @@ use caelumora_api::workspace::files::{
 use caelumora_api::workspace::StorageError;
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::confidentiality::Classification;
-use caelumora_domain::security::Grant;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::workspace::{ProcessState, WorkspaceId};
 use caelumora_kernel::controller::WorkspaceController;
+use caelumora_kernel::procedure::session::{AttachWorkspace, DetachWorkspace};
 use caelumora_kernel::workspace::WorkspaceSpec;
 use caelumora_rest_api::access::AccessEntry;
 use caelumora_rest_api::channel::ChannelResponse;
@@ -116,7 +114,7 @@ pub(super) async fn rename_workspace(
     user: AuthenticatedUser,
     Json(request): Json<RenameWorkspaceRequest>,
 ) -> Result<Json<WorkspaceResponse>, ApiError> {
-    controller(&state, workspace_id)
+    controller(&state, &user, workspace_id)
         .await?
         .update_name(&user.security_context(), &request.name)
         .await?;
@@ -130,7 +128,7 @@ pub(super) async fn describe_workspace(
     user: AuthenticatedUser,
     Json(request): Json<ItemDescriptionRequest>,
 ) -> Result<Json<WorkspaceResponse>, ApiError> {
-    controller(&state, workspace_id)
+    controller(&state, &user, workspace_id)
         .await?
         .update_description(&user.security_context(), request.description.as_deref())
         .await?;
@@ -144,7 +142,7 @@ pub(super) async fn reclassify_workspace(
     user: AuthenticatedUser,
     Json(classification): Json<Classification>,
 ) -> Result<Json<WorkspaceResponse>, ApiError> {
-    controller(&state, workspace_id)
+    controller(&state, &user, workspace_id)
         .await?
         .update_classification(&user.security_context(), classification)
         .await?;
@@ -242,7 +240,10 @@ pub(super) async fn set_access(
 ) -> Result<Json<WorkspaceResponse>, ApiError> {
     let acl =
         AccessEntry::acl_of(entries).map_err(|e| ApiError::bad_request("invalid_access", e))?;
-    controller(&state, workspace_id).await?.update_access(&user.security_context(), acl).await?;
+    controller(&state, &user, workspace_id)
+        .await?
+        .update_access(&user.security_context(), acl)
+        .await?;
     Ok(Json(owned(&state, &user, workspace_id).await?))
 }
 
@@ -254,7 +255,10 @@ pub(super) async fn attach_workspace(
     user: AuthenticatedUser,
     Json(request): Json<AttachWorkspaceRequest>,
 ) -> Result<Json<SessionSnapshot>, ApiError> {
-    update_workspace(&state, &user, session_id, Some(request.workspace_id), request.share).await
+    let context = user.security_context();
+    let attaching = AttachWorkspace::new(&context, session_id, request.workspace_id, request.share);
+    state.kernel.procedures().run(attaching).await?;
+    Ok(Json(session_response(&state, &user, session_id).await?))
 }
 
 /// Takes the attached workspace away from the session; it shares nothing.
@@ -263,7 +267,9 @@ pub(super) async fn detach_workspace(
     Path(session_id): Path<SessionId>,
     user: AuthenticatedUser,
 ) -> Result<Json<SessionSnapshot>, ApiError> {
-    update_workspace(&state, &user, session_id, None, None).await
+    let detaching = DetachWorkspace::new(&user.security_context(), session_id);
+    state.kernel.procedures().run(detaching).await?;
+    Ok(Json(session_response(&state, &user, session_id).await?))
 }
 
 /// Sets whether the channel uses the session's workspace: whoever may
@@ -298,26 +304,16 @@ pub(super) async fn kill_process(
     Ok(Json(shell.kill(&process_id, 0).await?))
 }
 
-async fn update_workspace(
-    state: &Arc<AppState>,
-    user: &AuthenticatedUser,
-    session_id: SessionId,
-    workspace: Option<WorkspaceId>,
-    share: Option<Grant>,
-) -> Result<Json<SessionSnapshot>, ApiError> {
-    let session = ensure_session(state, user, session_id).await?;
-    session.update_workspace(&user.security_context(), workspace, share).await?;
-    Ok(Json(session_response(state, user, session_id).await?))
-}
-
-/// The controller of workspace `id`, through which what it is changes and
-/// its files are reached directly (issue 344); whoever does is asked as
-/// they do.
+/// The controller of workspace `id`, through which what it is changes and its files are reached
+/// directly (issue 344), if the user may read the workspace (issue 659); whoever changes it is
+/// asked as they do.
 async fn controller(
     state: &Arc<AppState>,
+    user: &AuthenticatedUser,
     id: WorkspaceId,
 ) -> Result<Arc<WorkspaceController>, ApiError> {
-    Ok(state.kernel.controller_manager().workspace_controller(id).await?)
+    let context = user.security_context();
+    Ok(state.kernel.controller_manager().workspace_controller(&context, id).await?)
 }
 
 /// The user's workspace `id`, as they see it.
@@ -336,7 +332,7 @@ async fn reader(
     user: &AuthenticatedUser,
     id: WorkspaceId,
 ) -> Result<Arc<dyn WorkspaceFilesReader>, ApiError> {
-    Ok(controller(state, id).await?.reader(&user.security_context()).await?)
+    Ok(controller(state, user, id).await?.reader(&user.security_context()).await?)
 }
 
 /// The files of workspace `id`, to change them (issue 23).
@@ -345,7 +341,7 @@ async fn files_to_change(
     user: &AuthenticatedUser,
     id: WorkspaceId,
 ) -> Result<Arc<dyn WorkspaceFiles>, ApiError> {
-    Ok(controller(state, id).await?.files(&user.security_context()).await?)
+    Ok(controller(state, user, id).await?.files(&user.security_context()).await?)
 }
 
 /// `text` as a path inside the workspace.

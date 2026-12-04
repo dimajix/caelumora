@@ -23,6 +23,17 @@ use std::future::Future;
 use std::sync::Arc;
 use tracing::warn;
 
+/// In how many threads of its channel an agent of a kind can take part (issue 602), as the kind is
+/// registered (`LibraryBuilder::register_agent_kind`): known of the kind, so that it is asked of a
+/// participant whose actor does not run as well (issue 659).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Threads {
+    /// In any number of them.
+    Several,
+    /// In one: it keeps one state in its channel, as an external agent keeps one remote one.
+    One,
+}
+
 /// What builds the actor of an agent of one kind: from its runtime alone (issue 516), which
 /// holds the agent, its personality and the channel it takes part in.
 pub type AgentFactory =
@@ -106,12 +117,6 @@ pub trait Actor: Any + Debug + Send + Sync {
     /// An actor without turns of its own keeps the default: it had none.
     fn cancel(&self, _thread: Option<ThreadId>) -> bool {
         false
-    }
-
-    /// Whether it can take part in several threads of its channel (issue 602): every actor but an
-    /// external agent's, which keeps one remote state in its channel.
-    fn takes_part_in_several_threads(&self) -> bool {
-        true
     }
 
     /// Interrupts its tool call `call` of the turn `turn` alone (issue 276),

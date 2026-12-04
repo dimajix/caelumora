@@ -10,7 +10,7 @@ use crate::controller::{AgentController, LivePersonality};
 use crate::kernel::{AgentRuntime, ParticipantRuntime};
 use crate::registration::{Origin, Registrations};
 use anyhow::{anyhow, Result};
-use caelumora_api::actor::{Actor, AgentFactory};
+use caelumora_api::actor::{Actor, AgentFactory, Threads};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::PersonalityKind;
@@ -21,6 +21,7 @@ use std::sync::Arc;
 /// A registered kind of agent.
 struct Registration {
     facets: &'static [TypeKey],
+    threads: Threads,
     factory: AgentFactory,
 }
 
@@ -48,7 +49,7 @@ impl fmt::Debug for AgentKinds {
 impl AgentKinds {
     /// Registers the agents of personalities of `kind`, as `origin`'s: their actor is built
     /// by `factory` from the agent's runtime (issue 516), their components are asked for `facets`
-    /// (issue 337).
+    /// (issue 337), and they take part in as many threads as `threads` says (issue 602).
     ///
     /// # Errors
     /// `RegisteredTwice` if `kind` is registered already: the first registration is kept (issue
@@ -57,10 +58,17 @@ impl AgentKinds {
         &mut self,
         kind: PersonalityKind,
         facets: &'static [TypeKey],
+        threads: Threads,
         factory: AgentFactory,
         origin: Origin,
     ) -> Result<(), RegisteredTwice> {
-        self.kinds.insert(kind, Registration { facets, factory }, origin)
+        self.kinds.insert(kind, Registration { facets, threads, factory }, origin)
+    }
+
+    /// In how many threads of a channel an agent of `kind` takes part; `None` for a kind the
+    /// program runs no agent of.
+    pub fn threads(&self, kind: PersonalityKind) -> Option<Threads> {
+        self.kinds.get(&kind).map(|registration| registration.threads)
     }
 
     /// The facets the components of an agent of `kind` are asked for;
@@ -245,14 +253,32 @@ mod tests {
         let failing = |why: &'static str| agent_factory(move |_| async move { Err(anyhow!(why)) });
         let agents = Origin::Library("agents");
         kinds
-            .register(PersonalityKind::Internal, &[], failing("built as internal"), agents)
+            .register(
+                PersonalityKind::Internal,
+                &[],
+                Threads::Several,
+                failing("built as internal"),
+                agents,
+            )
             .unwrap();
         kinds
-            .register(PersonalityKind::External, &[], failing("built as external"), agents)
+            .register(
+                PersonalityKind::External,
+                &[],
+                Threads::Several,
+                failing("built as external"),
+                agents,
+            )
             .unwrap();
         let again = failing("built as registered again");
         let refused = kinds
-            .register(PersonalityKind::External, &[], again, Origin::Library("again"))
+            .register(
+                PersonalityKind::External,
+                &[],
+                Threads::Several,
+                again,
+                Origin::Library("again"),
+            )
             .expect_err("registered already");
         assert_eq!(
             refused.to_string(),
@@ -284,7 +310,9 @@ mod tests {
         let helping = agent_factory(|runtime| async move {
             Ok(Box::new(Helping(runtime.actor_id())) as Box<dyn Actor>)
         });
-        kinds.register(PersonalityKind::Internal, &[], helping, Origin::Test).unwrap();
+        kinds
+            .register(PersonalityKind::Internal, &[], Threads::Several, helping, Origin::Test)
+            .unwrap();
         let help = |policy| {
             let help = ComponentImpl {
                 id: "help".to_string(),

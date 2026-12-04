@@ -46,6 +46,11 @@ pub enum StoreError {
     Invalid(#[from] ValueError),
     #[error("backend: {0}")]
     Backend(String),
+    /// What a store keeps that cannot be read as what it is to be - a state's document or journal,
+    /// a chain's node or head (issue 659): the data is there, and broken, which asking again does
+    /// not mend; unlike `Backend`, the store answered.
+    #[error("unreadable: {what}")]
+    Unreadable { what: String },
     /// Refused (issue 323): what was refused is its source.
     #[error("permission denied")]
     PermissionDenied(#[source] Refused),

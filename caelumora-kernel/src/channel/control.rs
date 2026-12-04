@@ -35,10 +35,10 @@ impl ChannelLoop {
 
     /// Ends the turn under way in `thread` of every actor taking part in it - running there, or set
     /// aside there waiting for a person, not one in another thread (issue 602) -, or every turn if
-    /// `None`, and keeps the thread quiet: what
-    /// `cancel` does once permitted, and `reclassify` as a consequence of lowering the channel.
+    /// `None`, and keeps the thread quiet: what `cancel` does once permitted, and how the channel
+    /// follows its being lowered (`procedure::channel::reclassify`).
     /// Returns the names of the actors that had such a turn.
-    pub(super) fn cancel_actors(&self, thread: Option<ThreadId>) -> Vec<String> {
+    pub(crate) fn cancel_actors(&self, thread: Option<ThreadId>) -> Vec<String> {
         for held in self.threads_in(thread) {
             held.set_quiet(true);
         }
@@ -325,7 +325,7 @@ mod tests {
 
         channel.cancel(&context, Some(thread)).await.expect("cancelled");
         let system = SecurityContext::system();
-        let left = channel.let_go_from_thread(helper, thread, &system).expect("let go");
+        let left = channel.let_go_from_thread(helper, thread, &system).await.expect("let go");
         assert!(left.carried_out().await, "its leave announced");
         assert!(channel.turn_of(helper).is_some(), "its turn in the line goes on");
 

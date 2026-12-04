@@ -12,7 +12,7 @@ use crate::store::state::{Fold, Folded, FoldedItem};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
 
 /// What a history folds as it is written, as a store keeps it: each item as it stands, as it is
@@ -85,14 +85,17 @@ fn kept(items: StandingItems, attendance: &Attendance) -> Result<Folded, String>
 /// positions in which it was given what went to every participant, oldest first, each in the thread
 /// the context of its `ParticipantJoined` names, from the `from` of the `HistoryShared` before that
 /// join, or else from the join, up to the `until` of its `ParticipantLeft` in that thread
-/// (`Attended`). At most one range of a participant is open in a thread, and several in several
-/// threads: a join recorded in a thread while it is - an actor started again without a leave
-/// recorded before, issue 568 - continues it. Folded of the chain beside the items, by `take`, and
-/// folded anew with them; kept whole beside the chain - also by a database (issue 04), which would
-/// otherwise rebuild in SQL what a share before a join gives.
+/// (`Attended`): each range a membership, which a join begins and a leave ends (issue 659). At most
+/// one range of a participant is open in a thread, and several in several threads: a join is
+/// recorded only where a membership begins, and one recorded in a thread where its range is open
+/// begins none. Each range keeps its membership's identity: the position of the join that began it.
+/// Folded of the chain beside the items, by `take`, and folded anew with them; kept whole beside
+/// the chain - also by a database (issue 04), which would otherwise rebuild in SQL what a share
+/// before a join gives.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Attendance {
-    attended: Vec<(ActorId, Attended)>,
+    /// Each participant's ranges, each with the position of the join that began it.
+    attended: Vec<(ActorId, Attended, Position)>,
     /// What the `HistoryShared` before a join shared, from where.
     shared: Vec<(ActorId, Position)>,
     /// The position after the last entry taken in.
@@ -112,8 +115,9 @@ impl Attendance {
 
     /// Takes `node`, the next of the chain, in - once: a node before the end of what was taken in
     /// is not taken in again. A share is kept for the join that follows it, a join opens a range in
-    /// its thread - or, while one of its participant is open there, moves its start back to where
-    /// the join's share begins, if that lies before -, a leave closes the one open in its thread.
+    /// its thread and begins a membership there - nothing while one of its participant is open
+    /// there, the share with it -, and a leave closes the one open in its thread and ends its
+    /// membership.
     pub fn take(&mut self, node: &Node<Recorded>) {
         if node.seq < self.end {
             return;
@@ -131,16 +135,14 @@ impl Attendance {
                     .position(|(of, _)| of == participant)
                     .map_or(node.seq, |at| self.shared.remove(at).1);
                 let thread = node.entry.context.thread_id;
-                match self.open_range(*participant, thread) {
-                    Some(open) => open.start = open.start.min(from),
-                    None => {
-                        let range = from..Position::MAX;
-                        self.attended.push((*participant, Attended { thread, range }));
-                    }
+                if self.open_range(*participant, thread).is_none() {
+                    let range = from..Position::MAX;
+                    self.attended.push((*participant, Attended { thread, range }, node.seq));
                 }
             }
             HistoryEntry::ParticipantLeft { participant, until, .. } => {
-                if let Some(open) = self.open_range(*participant, node.entry.context.thread_id) {
+                let thread = node.entry.context.thread_id;
+                if let Some(open) = self.open_range(*participant, thread) {
                     open.end = (*until).max(open.start);
                 }
             }
@@ -157,25 +159,37 @@ impl Attendance {
         self.attended
             .iter_mut()
             .rev()
-            .find(|(of, at)| {
+            .find(|(of, at, _)| {
                 *of == participant && at.thread == thread && at.range.end == Position::MAX
             })
-            .map(|(_, at)| &mut at.range)
+            .map(|(_, at, _)| &mut at.range)
+    }
+
+    /// The open ranges, each with its participant and the position of the join that began it.
+    fn open(&self) -> impl Iterator<Item = &(ActorId, Attended, Position)> {
+        self.attended.iter().filter(|(_, at, _)| at.range.end == Position::MAX)
+    }
+
+    /// Where `participant` takes part now (issue 659): each thread with the identity of its
+    /// membership there, the position of the `ParticipantJoined` that began it.
+    pub fn memberships(&self, participant: ActorId) -> BTreeMap<ThreadId, Position> {
+        let of_participant = self.open().filter(|(of, ..)| *of == participant);
+        of_participant.map(|(_, at, joined)| (at.thread, *joined)).collect()
     }
 
     /// Where `participant` took part, oldest first.
     pub fn of_participant(&self, participant: ActorId) -> Vec<Attended> {
         self.attended
             .iter()
-            .filter(|(of, _)| *of == participant)
-            .map(|(_, at)| at.clone())
+            .filter(|(of, ..)| *of == participant)
+            .map(|(_, at, _)| at.clone())
             .collect()
     }
 
     /// Who takes part now, each with the threads of its open ranges (`HistoryStore::attending`).
     pub fn attending(&self) -> HashMap<ActorId, BTreeSet<ThreadId>> {
         let mut attending: HashMap<ActorId, BTreeSet<ThreadId>> = HashMap::new();
-        for (actor, at) in self.attended.iter().filter(|(_, at)| at.range.end == Position::MAX) {
+        for (actor, at, _) in self.open() {
             attending.entry(*actor).or_default().insert(at.thread);
         }
         attending
@@ -410,11 +424,44 @@ mod tests {
         assert_eq!(attending, only_bob, "bob, in the thread he joined");
     }
 
-    /// Issue 568: a join recorded while its participant's range is open - its actor started again
-    /// without a leave recorded before - opens no second range, and moves the start of the open one
-    /// back only where its share reaches further; the leave closes the one range.
+    /// Issue 659: a participant's membership of a thread is the one its last join there began,
+    /// while no leave there ended it - not one ended, nor a join while it takes part.
     #[test]
-    fn a_join_while_its_participant_takes_part_continues_its_range() {
+    fn a_membership_is_identified_by_the_join_that_began_it() {
+        let context = context_in(ChannelId::new());
+        let alice = ActorId::User(UserId::new());
+        let left = HistoryEntry::ParticipantLeft {
+            participant: alice,
+            name: String::new(),
+            by: alice,
+            by_name: String::new(),
+            until: Position::START,
+            at: Utc::now(),
+            out_of_channel: true,
+        };
+        let mut history = History::default();
+        assert!(Attendance::of(history.entries()).memberships(alice).is_empty(), "never joined");
+        // 0: joined, 1: let go, 2: joined again, 3: joined while she takes part.
+        for entry in [joined(alice), left.clone(), joined(alice), joined(alice)] {
+            assert!(history.enter(Recorded::new(entry, alice, Audience::Everybody, &context)));
+        }
+        let line = context.thread_id;
+        let now = Attendance::of(history.entries()).memberships(alice);
+        assert_eq!(
+            now,
+            BTreeMap::from([(line, Position::new(2))]),
+            "the one her second join began"
+        );
+        assert!(history.enter(Recorded::new(left, alice, Audience::Everybody, &context)));
+        let now = Attendance::of(history.entries()).memberships(alice);
+        assert!(now.is_empty(), "none once she left");
+    }
+
+    /// Issue 659: a join recorded where its participant's range is open begins no membership - no
+    /// second range, and the open one keeps its start, whatever its share gives; the leave closes
+    /// the one range.
+    #[test]
+    fn a_join_where_its_participant_takes_part_begins_no_membership() {
         let context = context_in(ChannelId::new());
         let (alice, bob) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
         let said = |n: u128| HistoryEntry::Said {
@@ -426,7 +473,7 @@ mod tests {
             (said(1), bob),         // 1
             (joined(alice), alice), // 2
             (said(2), bob),         // 3
-            (joined(alice), alice), // 4: nothing shared, the range goes on from 2
+            (joined(alice), alice), // 4: nothing shared, the range stays
             (
                 HistoryEntry::HistoryShared {
                     participant: alice,
@@ -437,7 +484,7 @@ mod tests {
                 },
                 ActorId::System,
             ), // 5
-            (joined(alice), alice), // 6: what was shared reaches back to 1
+            (joined(alice), alice), // 6: what was shared reaches back to 1, the range stays
             (said(3), bob),         // 7
             (
                 HistoryEntry::ParticipantLeft {
@@ -460,7 +507,7 @@ mod tests {
             .into_iter()
             .map(|at| (at.range.start.get(), at.range.end.get()))
             .collect();
-        assert_eq!(ranges, [(1, 8)], "one range, from what was shared to where she left");
+        assert_eq!(ranges, [(2, 8)], "one range, from her first join to where she left");
     }
 
     /// Issue 602: a participant takes part in two threads at once, with a range in each, and a

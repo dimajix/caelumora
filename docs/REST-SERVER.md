@@ -64,11 +64,14 @@ its paths are the plugin's to choose, as long as no kernel route has them.
 A handler translates; it does not decide. Every handler derives its `SecurityContext` from the
 `AuthenticatedUser` the authentication middleware put into the request.
 
-*   **It reaches a session through the kernel.** `ensure_session` opens the session for the user -
-    the running one, or loaded and started - and only if the user may read it. It tells a session
-    that does not exist (`404`) from one that cannot be started (`500`, naming e.g. the broken
-    component). A handler whose change is a procedure - of a session, a participant, a channel -
-    makes the procedure instead, which opens the session itself (issue 593).
+*   **It reaches a session through the kernel, and starts it only to act in a channel.** A handler
+    that only reads reaches the session through the views, running or not. A handler whose change
+    is a procedure - of a session, a participant, a channel, a thread, the session's workspace -
+    makes the procedure, which reaches the session itself and opens it only where opening it is
+    the change (issues 593, 659). Only a handler that acts in a running channel opens the session,
+    as `open_channel` reaches it: the running one, or loaded and started, and only if the user may
+    read it - a session that does not exist answered `404`, one that cannot be started `500`,
+    naming e.g. the broken component.
 *   **It acts on a channel through `open_channel`**, the one way a handler that writes, approves or
     runs a command gets the running channel. A handler that only reads - the history, the notes,
     what an agent saw, the channel's stream - reaches the channel through the views
@@ -156,12 +159,14 @@ Some rules hold across the endpoints:
     `409 scope_not_empty` if something of its scope - of a project, its sessions among it - is left
     that the user may not delete; what they may is deleted. Purging is as the policy allows, by
     default the system's alone. A channel is purged only with its session. A session that runs in
-    another process sharing the store is neither opened, deleted, restored nor purged:
-    `409 session_runs_elsewhere`.
-*   **A channel can be unavailable.** One whose components cannot be read does not run, though its
-    session does (see [CHANNELS.md](CHANNELS.md#running-channels)): it is listed, read and deleted
-    as any other, says why in `unavailable`, and whatever is to be done in it answers
-    `409 channel_unavailable`.
+    another process sharing the store is neither opened, stopped, changed, moved, deleted, restored
+    nor purged, no workspace is attached to it, and nothing in it changes:
+    `409 session_runs_elsewhere` to whoever may read it, and to whoever may not an answer as for one
+    that is not there.
+*   **A channel can be unavailable.** One whose components or history cannot be read does not
+    run, though its session does (see [CHANNELS.md](CHANNELS.md#running-channels)): it is listed,
+    read and deleted as any other, says why in `unavailable`, and whatever is to be done in it
+    answers `409 channel_unavailable`.
 *   **Files are reached by their workspace alone**, never through a channel; whoever the workspace's
     access list lets read and who is cleared for its classification reads them, whoever it lets
     change them writes (`403 read_only` otherwise).
@@ -419,10 +424,12 @@ state they start from:
     before a restart is shown - a sensitive question only to whom it was asked -, each with the
     thread of the turn that waits (`thread_id`). The channel carries its open threads (`threads`:
     where each hangs, who opened it, its circle, to whom it was delegated; issue 595), as it does
-    where it is fetched alone. A participant carries the threads it takes part in (`threads`), its
-    turn under way in each (`turns_under_way`, by the thread's id), running or set aside, and the
-    thread it answers in (`answering_in`), an agent participant where it stands (`state`), all read
-    from the running channel - none of a channel that does not run - and kept up by the stream; a
+    where it is fetched alone, read from its state whether it runs or not. A
+    participant carries the threads it takes part in (`threads`), read from the history whether
+    the channel runs or not, its turn under way in each (`turns_under_way`, by the thread's id),
+    running or set aside, and the thread it answers in (`answering_in`), an agent participant where
+    it stands (`state`), these read from the running channel - none of a channel that does not
+    run -, all kept up by the stream; a
     client that connects during an answer shows it as under way. Only here, not
     where channels are listed, do participants carry what their model calls used, since that reads
     every agent's state;

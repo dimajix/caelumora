@@ -1408,7 +1408,7 @@ async fn a_state_put_anew_after_its_deletion_reads_whole(store: &dyn StateStore)
     };
     for deleted_by_channel in [true, false] {
         let mut history = ChannelState::new(channel);
-        history.history.extend(&context, (1..=3).map(|n| make_message(id(n))).collect());
+        history.extend(&context, (1..=3).map(|n| make_message(id(n))).collect());
         store.put(channel, &mut history).await.expect("put");
         store.put((agent, channel), &mut with_parts(1, 4)).await.expect("put");
         match deleted_by_channel {
@@ -1425,10 +1425,10 @@ async fn a_state_put_anew_after_its_deletion_reads_whole(store: &dyn StateStore)
         assert_eq!(read.transcript.end(), anew.transcript.end(), "where its next node goes");
         if deleted_by_channel {
             let mut fresh = ChannelState::new(channel);
-            fresh.history.push(&context, make_message(id(9)));
+            fresh.push(&context, make_message(id(9)));
             store.put(channel, &mut fresh).await.expect("put anew");
             let read = store.get::<ChannelState>(channel).await.expect("get").expect("stored");
-            assert_eq!(read.history.digest(), fresh.history.digest(), "its history whole");
+            assert_eq!(read.history().digest(), fresh.history().digest(), "its history whole");
         }
         store.delete_channel(channel).await.expect("deleted");
     }
@@ -1550,12 +1550,12 @@ async fn a_put_sent_again_changes_nothing(
     let context = context_in(channel);
     let alice = ActorId::User(UserId::new());
     let mut state = ChannelState::new(channel);
-    state.history.push(&context, make_message(id(1)));
+    state.push(&context, make_message(id(1)));
     states.put(channel, &mut state).await.expect("put");
-    state.history.enter(Recorded::new(joined(alice), alice, Audience::Everybody, &context));
+    state.enter(Recorded::new(joined(alice), alice, Audience::Everybody, &context));
     let corrected = Message { content: Some("corrected".to_string()), ..make_message(id(1)) };
-    assert!(state.history.modify(&context, corrected));
-    state.history.push(&context, make_message(id(2)));
+    assert!(state.with_history(|history| history.modify(&context, corrected)));
+    state.push(&context, make_message(id(2)));
     let mut sent_again = state.clone();
     states.put(channel, &mut state).await.expect("put");
     states.put(channel, &mut sent_again).await.expect("sent again");
@@ -1570,7 +1570,7 @@ async fn a_put_sent_again_changes_nothing(
     let attended = histories.attendance(channel, alice).await.unwrap();
     assert_eq!(attended.len(), 1, "the join taken in once: {attended:?}");
     let stored = states.get::<ChannelState>(channel).await.unwrap().expect("stored");
-    assert_eq!(stored.history.digest(), state.history.digest(), "the history as it was put");
+    assert_eq!(stored.history().digest(), state.history().digest(), "the history as it was put");
 
     let agent = AgentId::new();
     let mut given = AgentChannelState::default();
@@ -1608,31 +1608,27 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
 
     let mut state = ChannelState::new(channel);
     for n in 1..=300 {
-        state.history.push(&context, make_message(id(n)));
+        state.push(&context, make_message(id(n)));
     }
     // A message carrying a call described (issue 587), as a person's call is.
     let described = ToolCall {
         description: Some("Run in the workspace:\nls -la".to_string()),
         ..make_tool_call("run_command")
     };
-    state.history.push(&context, Message { tool_calls: vec![described], ..make_message(id(301)) });
+    state.push(&context, Message { tool_calls: vec![described], ..make_message(id(301)) });
     states.put(channel, &mut state).await.expect("put");
-    assert!(state.history.changes().is_none(), "the history is marked stored");
+    assert!(state.history().changes().is_none(), "the history is marked stored");
     for n in 302..=600 {
-        state.history.push(&context, make_message(id(n)));
+        state.push(&context, make_message(id(n)));
     }
-    state
-        .history
-        .modify(&context, Message { content: Some("changed".to_string()), ..make_message(id(1)) });
-    assert!(state.history.revoke(&context, id(300), Utc::now()));
-    state.history.fit_into(&context, &Classification::general(Confidentiality::Public));
-    assert!(state.history.reclassify(
-        &context,
-        id(599),
-        Classification::general(Confidentiality::Public)
-    ));
+    let changed = Message { content: Some("changed".to_string()), ..make_message(id(1)) };
+    state.with_history(|history| history.modify(&context, changed));
+    assert!(state.with_history(|history| history.revoke(&context, id(300), Utc::now())));
+    state.fit_into(&context, &Classification::general(Confidentiality::Public));
+    let public = Classification::general(Confidentiality::Public);
+    assert!(state.with_history(|history| history.reclassify(&context, id(599), public)));
     states.put(channel, &mut state).await.expect("put what changed");
-    let expected: Vec<String> = items_of(&state.history).iter().map(standing).collect();
+    let expected: Vec<String> = items_of(state.history()).iter().map(standing).collect();
 
     assert_eq!(
         all_pages(histories, key, Position::START, 70).await,
@@ -1660,14 +1656,14 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
         .is_some_and(|(_, item)| item.entry.said().is_some_and(|m| m.revoked.is_some())));
     assert_eq!(
         histories.page(key, &Reader::Channel, Position::START, None, 1, None).await.unwrap().digest,
-        state.history.digest(),
+        state.history().digest(),
         "read from the history as it is"
     );
     let entries =
         histories.entries(key, &Reader::Channel, Position::new(598)..Position::MAX).await.unwrap();
     assert_eq!(
         entries.iter().map(|node| node.seq.get()).collect::<Vec<_>>(),
-        state.history.from(Position::new(598)).map(|node| node.seq.get()).collect::<Vec<_>>(),
+        state.history().from(Position::new(598)).map(|node| node.seq.get()).collect::<Vec<_>>(),
         "the chain itself from a position on"
     );
     let between = histories
@@ -1718,24 +1714,24 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
 
     let loaded = states.get::<ChannelState>(channel).await.expect("get").expect("stored");
     assert_eq!(
-        (loaded.history.digest(), loaded.history.end().get(), loaded.history.base().get()),
-        (state.history.digest(), state.history.end().get(), 0),
+        (loaded.history().digest(), loaded.history().end().get(), loaded.history().base().get()),
+        (state.history().digest(), state.history().end().get(), 0),
         "the history comes back whole"
     );
     state.history_from = Position::new(590);
     states.put(channel, &mut state).await.expect("put where the window begins");
     let loaded = states.get::<ChannelState>(channel).await.expect("get").expect("stored");
     assert_eq!(
-        (loaded.history.base().get(), loaded.history.end().get(), loaded.history.digest()),
-        (590, state.history.end().get(), state.history.digest()),
+        (loaded.history().base().get(), loaded.history().end().get(), loaded.history().digest()),
+        (590, state.history().end().get(), state.history().digest()),
         "from where the state holds it"
     );
     let mut going_on = loaded;
-    going_on.history.push(&context, make_message(id(601)));
+    going_on.push(&context, make_message(id(601)));
     states.put(channel, &mut going_on).await.expect("appended to what was loaded in part");
     assert_eq!(
         histories.said(key, &Reader::Channel, id(601)).await.unwrap().map(|(at, _)| at),
-        Some(state.history.end())
+        Some(state.history().end())
     );
 
     // Read for a reader (issue 417): what went to them and what they sent,
@@ -1760,7 +1756,7 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
     };
     let mut more = states.get::<ChannelState>(channel).await.expect("get").expect("stored");
     for participant in [user, other] {
-        more.history.enter(Recorded::new(
+        more.enter(Recorded::new(
             HistoryEntry::HistoryShared {
                 participant,
                 from: Position::new(0),
@@ -1772,7 +1768,7 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
             Audience::Everybody,
             &context,
         ));
-        more.history.enter(Recorded::new(
+        more.enter(Recorded::new(
             HistoryEntry::ParticipantJoined {
                 participant,
                 name: String::new(),
@@ -1786,13 +1782,13 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
             &context,
         ));
     }
-    more.history.enter(Recorded::new(
+    more.enter(Recorded::new(
         HistoryEntry::Said { message: answer },
         speaker,
         Audience::Everybody,
         &context,
     ));
-    more.history.enter(Recorded::new(
+    more.enter(Recorded::new(
         HistoryEntry::Said {
             message: Message { sender_id: ActorId::System, ..make_message(id(603)) },
         },
@@ -1909,29 +1905,35 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
         assert!(history
             .enter(Recorded::of(&sent(event), speaker, Audience::Everybody).expect("recorded")))
     };
-    let first = turns.history.end();
-    record(
-        &mut turns.history,
-        ActorEvent::CompleteMessageGenerated(by_speaker(700, earlier, false)),
-    );
-    record(
-        &mut turns.history,
-        ActorEvent::TurnFinished { turn_id: earlier, messages: Vec::new(), deferred: false },
-    );
-    record(&mut turns.history, ActorEvent::CompleteMessageGenerated(by_speaker(701, turn, false)));
-    record(
-        &mut turns.history,
-        ActorEvent::IntermediateMessageGenerated(by_speaker(702, turn, true)),
-    );
+    let first = turns.history().end();
+    turns.with_history(|history| {
+        record(history, ActorEvent::CompleteMessageGenerated(by_speaker(700, earlier, false)))
+    });
+    turns.with_history(|history| {
+        record(
+            history,
+            ActorEvent::TurnFinished { turn_id: earlier, messages: Vec::new(), deferred: false },
+        )
+    });
+    turns.with_history(|history| {
+        record(history, ActorEvent::CompleteMessageGenerated(by_speaker(701, turn, false)))
+    });
+    turns.with_history(|history| {
+        record(history, ActorEvent::IntermediateMessageGenerated(by_speaker(702, turn, true)))
+    });
     for n in 0..300 {
-        turns.history.push(&context, Message { sender_id: user, ..make_message(id(800 + n)) });
+        turns.push(&context, Message { sender_id: user, ..make_message(id(800 + n)) });
     }
-    record(&mut turns.history, ActorEvent::CompleteMessageGenerated(by_speaker(703, turn, false)));
-    let ended = turns.history.end();
-    record(
-        &mut turns.history,
-        ActorEvent::TurnFinished { turn_id: turn, messages: Vec::new(), deferred: false },
-    );
+    turns.with_history(|history| {
+        record(history, ActorEvent::CompleteMessageGenerated(by_speaker(703, turn, false)))
+    });
+    let ended = turns.history().end();
+    turns.with_history(|history| {
+        record(
+            history,
+            ActorEvent::TurnFinished { turn_id: turn, messages: Vec::new(), deferred: false },
+        )
+    });
     states.put(channel, &mut turns).await.expect("put");
     let head =
         histories.entries(key, &Reader::participant(user), first..first.next()).await.unwrap();
@@ -1992,24 +1994,24 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
         ActorEvent::CompleteMessageGenerated(Message { sender_id: user, ..make_message(id(n)) })
     };
     let mut threads = states.get::<ChannelState>(channel).await.expect("get").expect("stored");
-    let from = threads.history.end();
+    let from = threads.history().end();
     let joined = ActorEvent::ParticipantJoined {
         participant: listener,
         name: String::new(),
         into_channel: false,
     };
-    threads.history.enter(in_thread(its, speaker, joined));
-    threads.history.enter(in_thread(its, user, heard(900)));
-    threads.history.enter(in_thread(another, user, heard(901)));
+    threads.enter(in_thread(its, speaker, joined));
+    threads.enter(in_thread(its, user, heard(900)));
+    threads.enter(in_thread(another, user, heard(901)));
     let origin = ThreadOrigin { thread: its, message: id(900) };
     let opened = ActorEvent::ThreadOpened { thread: ThreadId::new(), origin };
-    threads.history.enter(in_thread(its, user, opened));
+    threads.enter(in_thread(its, user, opened));
     states.put(channel, &mut threads).await.expect("put");
     let as_listener = Reader::participant(listener);
     let page = histories.page(key, &as_listener, from, None, 10, None).await.unwrap();
     let paged: Vec<_> = page.entries().filter_map(HistoryEntry::said).map(|m| m.id).collect();
     assert_eq!(paged, [id(900)], "a page: what happened in its thread, nothing of another");
-    let caught_up = histories.entries(key, &as_listener, from..threads.history.end()).await;
+    let caught_up = histories.entries(key, &as_listener, from..threads.history().end()).await;
     let caught_up: Vec<_> = caught_up
         .unwrap()
         .iter()
@@ -2020,6 +2022,29 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
     let page = histories.page(key, &Reader::Channel, from, None, 10, None).await.unwrap();
     let paged: Vec<_> = page.items.iter().map(|item| item.thread).collect();
     assert_eq!(paged, [Some(its), Some(its), Some(another), None], "each item's thread");
+
+    // Issue 659: a participant's membership, identified by the join that began it, until it leaves,
+    // as the attendance the state is loaded with says - by its writer and beside it - and the
+    // history's.
+    let memberships = async || {
+        let loaded = states.get::<ChannelState>(channel).await.unwrap().expect("stored");
+        let read = states.get_document::<ChannelState>(channel).await.unwrap().expect("stored");
+        let beside = read.attendance().memberships(listener);
+        assert_eq!(loaded.attendance().memberships(listener), beside, "read beside the writer");
+        let attended = histories.attendance(key, listener).await.unwrap();
+        assert_eq!(loaded.attendance().of_participant(listener), attended, "as the history's");
+        beside
+    };
+    assert_eq!(memberships().await, BTreeMap::from([(its, from)]), "begun by its join there");
+    let left = ActorEvent::ParticipantLeft {
+        participant: listener,
+        name: String::new(),
+        until: threads.history().end(),
+        out_of_channel: true,
+    };
+    threads.enter(in_thread(its, speaker, left));
+    states.put(channel, &mut threads).await.expect("put");
+    assert!(memberships().await.is_empty(), "ended by its leave");
 
     states.delete_channel(channel).await.expect("delete");
     assert!(
@@ -2281,7 +2306,7 @@ async fn given_store_behaves(states: &dyn StateStore, transcripts: &dyn Transcri
     );
     let misread = KeptKind::<Vec<ToolSet>>::new(AgentChannelState::PROMPTS.name());
     let read = transcripts.kept(agent, channel, misread, &[system.text]).await;
-    assert!(matches!(read, Err(StoreError::Backend(_))), "not read as what it is not");
+    assert!(matches!(read, Err(StoreError::Unreadable { .. })), "not read as what it is not");
     assert_eq!(
         transcripts.kept(agent, channel, AgentChannelState::FRAMES, &[frame]).await.unwrap(),
         BTreeMap::from([(frame, context.frame.clone())])

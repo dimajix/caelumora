@@ -77,12 +77,14 @@ against this list, rule by rule, before it is reported (the self-review of
     ([Running objects and their entities](#running-objects-and-their-entities)).
 *   A guarded structural change - one that has to hold objects a `Key` names against other such
     changes: the lifecycle of a session, a channel or a shared project, someone taken in or let go,
-    a thread opened or closed, a session put into another project - is a procedure, which an entry
-    point makes and the kernel's `ProcedureExecutor` carries out; an attribute that conflicts only
-    with another write of it is kept apart by its revision. The objects keep building blocks that
-    know nothing of locking, neither undo nor announce across objects - but for the guards that stay
-    beside the procedures - and enforce what they do themselves; no procedure announces anything or
-    carries out another
+    a thread opened or closed, a session put into another project, a workspace attached to a
+    session or taken away - is a procedure, which an entry point makes and the kernel's
+    `ProcedureExecutor` carries out; an attribute that conflicts only with another write of it is
+    kept apart by its revision - but a session's, whose controller lives in the process that holds
+    it, which a change of it holds by a procedure (`procedure::session::Update`). The objects keep
+    building blocks that know nothing of locking, neither undo nor announce across objects - but
+    for the guards that stay beside the procedures - and enforce what they do themselves; no
+    procedure announces anything or carries out another
     ([A module's manager](#a-modules-manager);
     [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers)).
 *   Rust code is laid out by rustfmt: `cargo fmt --all --check` passes. What it leaves as written -
@@ -168,6 +170,12 @@ against this list, rule by rule, before it is reported (the self-review of
     `#![expect(clippy::unwrap_used, …, reason = "test code: …")]`. `unreachable_pub` checks only
     part of its rule: it finds a `pub` item its crate's root cannot reach, not one in a public
     module that only its own crate uses, nor a `pub(crate)` item that only its own module uses.
+    A trait the crate keeps to itself, over which a public blanket implementation is written -
+    `impl<P: InSession> Procedure for P` -, is declared `pub` in a `pub(crate)` module
+    (`procedure::in_session`, issue 659): Rust refuses a `pub(crate)` trait there, and outside the
+    crate nobody can name it, so nobody implements it; what of the module is used outside is
+    re-exported where it is used (`procedure::SessionAt`). That is the one way to keep such a trait
+    the crate's - not a sealed trait with exceptions of the lints (issue 607).
 *   **Long functions.** `too_many_lines` warns of a function longer than 100 lines. A new function,
     or one that grows past the limit, is split rather than given an `expect`. One that was
     longer before the lint (issue 452), or that rustfmt made longer when it laid out the code
@@ -298,7 +306,7 @@ The verbs on one entity, found by its id, answer what is not there - or not the 
 alike: `delete` and `purge` answer `false`, since for whoever wants it gone it is gone (how a REST
 handler answers that is in [REST-SERVER.md](REST-SERVER.md#errors)); `restore` fails with the
 `NotFound` of its kind, since it needs what it restores. This holds for whoever offers a kind's
-lifecycle, the running session for its channels too (`procedure::channel::Delete`) - but for a
+lifecycle, a session for its channels too, running or not (`procedure::channel::Delete`) - but for a
 channel the caller reached whose mark the store no longer finds, which fails with
 `SessionError::ChannelNotFound` so that the compensation of taking it off the session's list runs
 (issue 593).
@@ -399,9 +407,11 @@ holds (`Session`, `Channel`) share their work by three rules:
     running object cannot disagree about it.
 *   **A running object answers about its own entity, not about the one above.** A loop may have
     getters for attributes of its own entity that callers need often; they return owned values. Its
-    snapshot - `channel()`, `session()` - is an `Arc`, not an `arc_swap::Guard`: what a caller is
+    snapshot - `channel()`, `session()` - is an `Arc`, not an `arc_swap::Guard` - as is a
+    controller's document (`load()`, see [STORAGE.md](STORAGE.md#controllers)): what a caller is
     given it may hand on to an operation and hold across an `await`, which a `Guard` should not be
-    (each thread has few slots for them), and the interface says nothing of how the loop keeps it.
+    (each thread has few slots for them), and the interface says nothing of how the loop or the
+    controller keeps it.
     Everything else is read from its snapshot. The entity above is reached through the parent -
     `channel.session_loop()` - never through a forwarder such as a `session_privacy()` on the
     channel's loop. What holds when the parent is missing is the caller's to decide.
@@ -560,7 +570,7 @@ carried out with a compensation of its own (`procedure::all_or_nothing`). Elsewh
 does so is named `roll_back_…` after what it rolls back (`AttachmentManager::roll_back_content`).
 It is no transaction: what cannot be set back is logged and stays (issue 354). One exception: who
 is let go from a session stays let go when one of its channels fails to let them go, since taking
-them out of the others ended their turns - asking again finishes it (see
+them out of the others ended their turns or recorded their leaves - asking again finishes it (see
 [CHANNELS.md](CHANNELS.md#letting-someone-go-from-the-session)).
 
 ### Errors in a turn end the turn, not the agent
@@ -598,6 +608,11 @@ the server answers every error with problem details, as described in
 
 *   Caelumora makes heavy use of `async`/`await`.
 *   Prefer `tokio` for async primitives (`Mutex`, `RwLock`, `mpsc`, ...).
+*   No `arc_swap::Guard` is held across an `await` - bound to a name, or as a temporary of a
+    `match` or a `for` that awaits: what is kept on is taken as an `Arc` first (`….load_full()`), or
+    the value needed read out of it. Clippy checks a guard held by itself
+    (`await_holding_invalid_type`, set in `clippy.toml`, issue 659) - not one inside an `Option` or
+    a tuple, which this rule forbids all the same.
 *   Traits with async methods use `#[async_trait]` if they need to be object-safe, or if the
     surrounding code already uses it. Many internal traits use `BoxStream` for streaming responses.
 

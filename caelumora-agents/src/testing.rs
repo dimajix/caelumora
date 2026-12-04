@@ -190,7 +190,7 @@ pub async fn asked_for_a_call(
         .await
         .unwrap();
     let session = world.shared_session(&[helper], &[]).await;
-    session.update_workspace(&alice, Some(docs.id), Some(Grant::Write)).await.unwrap();
+    session.attach_workspace(&alice, docs.id, Some(Grant::Write)).await.unwrap();
     let main = Arc::clone(&session.channels()[0]);
 
     let place = world.files.path().join("shell").join(docs.id.to_string());

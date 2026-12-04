@@ -55,7 +55,8 @@ pub enum GivenUpReason {
     /// The agent left the channel: removed from it, or the channel or its
     /// session deleted (issue 377). Who did that is a matter of that act,
     /// not of its consequence - the audit log's (issue 140). An agent whose
-    /// session merely stops keeps its turn, to be resumed.
+    /// session merely stops keeps its turn, to be resumed - unless it is let
+    /// go meanwhile: it gives the turn up as it starts again (issue 659).
     Left,
     /// Its answer was asked for again while it was under way (issue 235):
     /// a turn of its own answers instead.

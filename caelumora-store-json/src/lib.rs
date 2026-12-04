@@ -119,7 +119,8 @@ async fn make_parent(path: &Path) -> StoreResult<()> {
 async fn read_json_opt<T: DeserializeOwned>(path: &Path) -> StoreResult<Option<T>> {
     match fs::read_to_string(path).await {
         Ok(content) => {
-            let parsed = serde_json::from_str(&content).map_err(to_backend_error)?;
+            let unreadable = |e: serde_json::Error| StoreError::Unreadable { what: e.to_string() };
+            let parsed = serde_json::from_str(&content).map_err(unreadable)?;
             Ok(Some(parsed))
         }
         Err(err) if err.kind() == ErrorKind::NotFound => Ok(None),

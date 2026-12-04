@@ -254,10 +254,9 @@ async fn read_document(path: &Path) -> StoreResult<Option<StoredDocument>> {
                 );
             }
             Err(err) => {
-                return Err(StoreError::Backend(format!(
-                    "line {} of the journal of a stored state is corrupt: {err}",
-                    at + 1
-                )))
+                return Err(StoreError::Unreadable {
+                    what: format!("line {} of the journal of a stored state: {err}", at + 1),
+                })
             }
         }
     }
@@ -477,15 +476,16 @@ mod tests {
     use super::super::layout::{entries_in, RuntimeLayout};
     use super::*;
     use caelumora_domain::actor::testing::context_in;
-    use caelumora_domain::actor::ActorState;
+    use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, EventContext};
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::channel::{ChannelState, ThreadId};
     use caelumora_domain::content::testing::make_content_ref;
-    use caelumora_domain::history::Reader;
+    use caelumora_domain::history::{Attendance, Audience, Reader, Recorded};
     use caelumora_domain::message::testing::{id, make_message};
     use caelumora_domain::message::Message;
     use caelumora_domain::store::state::State;
     use caelumora_domain::turn::TurnState;
+    use caelumora_domain::user::UserId;
     use caelumora_store::history::{Histories, HistoryStore};
     use futures::TryStreamExt;
     use std::fs as std_fs;
@@ -542,7 +542,7 @@ mod tests {
         let store: &dyn StateStore = &states;
         let (agent, channel) = (AgentId::new(), ChannelId::new());
         let mut history = ChannelState::new(channel);
-        history.history.push(&context_in(channel), make_message(id(1)));
+        history.push(&context_in(channel), make_message(id(1)));
         store.put(channel, &mut history).await.unwrap();
         let mut planning = AgentChannelState::default();
         let turn = TurnState { step: ActorState::Planning, ..TurnState::default() };
@@ -551,7 +551,7 @@ mod tests {
         store.put((agent, channel), &mut planning).await.unwrap();
 
         let stored = store.get::<ChannelState>(channel).await.unwrap().expect("stored");
-        assert_eq!(stored.history.digest(), history.history.digest(), "its history");
+        assert_eq!(stored.history().digest(), history.history().digest(), "its history");
         assert!(same(&read(&states, agent, channel).await, &planning), "the agent's");
         let under_way = store.under_way(AgentChannelState::KIND).await.unwrap();
         assert_eq!(under_way, [channel], "listed as under way");
@@ -730,7 +730,8 @@ mod tests {
         assert!(
             matches!(
                 corrupt,
-                StoreError::Backend(ref m) if m.contains("line 1") && !m.contains("not json")
+                StoreError::Unreadable { what: ref m }
+                    if m.contains("line 1") && !m.contains("not json")
             ),
             "{corrupt}"
         );
@@ -770,8 +771,8 @@ mod tests {
     }
 
     /// A crash after the chain and before what it folds leaves it folded short, which is folded
-    /// anew as the state is loaded; one after the nodes and before the head leaves nodes that are
-    /// not there.
+    /// anew as the state is loaded - who takes part with it (issue 659) -; one after the nodes and
+    /// before the head leaves nodes that are not there.
     #[tokio::test]
     async fn a_chain_folded_short_and_nodes_past_its_head_are_what_a_crash_leaves() {
         let dir = tempdir().unwrap();
@@ -781,9 +782,9 @@ mod tests {
         let channel = ChannelId::new();
         let context = context_in(channel);
         let mut state = ChannelState::new(channel);
-        state
-            .history
-            .extend(&context, vec![make_message(id(1)), make_message(id(2)), make_message(id(3))]);
+        state.extend(&context, vec![make_message(id(1)), make_message(id(2))]);
+        let alice = ActorId::User(UserId::new());
+        state.enter(joined(alice, &context));
         store.put(channel, &mut state).await.unwrap();
         let history = states
             .part(PartKey::new(ChannelState::KIND, channel.into(), ChannelState::HISTORY))
@@ -807,13 +808,20 @@ mod tests {
         write("items-0.json", &items);
         let mut folded = read("folded.json");
         folded["end"] = serde_json::json!(1);
+        folded["document"] = serde_json::to_value(Attendance::default()).unwrap();
         write("folded.json", &folded);
         assert_eq!(page().await, 1, "folded short");
         let mut loaded = store.get::<ChannelState>(channel).await.unwrap().expect("stored");
-        assert_eq!(loaded.history.end().get(), 3, "the chain whole");
+        assert_eq!(loaded.history().end().get(), 3, "the chain whole");
         assert_eq!(page().await, 3, "folded anew as the state is loaded");
         assert_eq!(read("folded.json")["end"], serde_json::json!(3));
-        loaded.history.push(&context, make_message(id(4)));
+        let line = ThreadId::line(channel);
+        assert_eq!(
+            loaded.attendance().memberships(alice).into_keys().collect::<Vec<_>>(),
+            [line],
+            "who took part, with it"
+        );
+        loaded.push(&context, make_message(id(4)));
         store.put(channel, &mut loaded).await.unwrap();
         assert_eq!(page().await, 4, "and folded on by the put");
 
@@ -824,13 +832,82 @@ mod tests {
         chain.as_array_mut().unwrap().push(past);
         write("chain-0.json", &chain);
         let mut loaded = store.get::<ChannelState>(channel).await.unwrap().expect("stored");
-        assert_eq!(loaded.history.end().get(), 4, "what lies past the head is not there");
-        loaded.history.push(&context, make_message(id(5)));
+        assert_eq!(loaded.history().end().get(), 4, "what lies past the head is not there");
+        loaded.push(&context, make_message(id(5)));
         store.put(channel, &mut loaded).await.unwrap();
         let said = histories.said(channel, &Reader::Channel, id(5)).await.unwrap();
         assert_eq!(said.map(|(at, _)| at.get()), Some(4), "and the next entry takes its place");
         let stored = store.get::<ChannelState>(channel).await.unwrap().expect("stored");
-        assert_eq!(stored.history.digest(), loaded.history.digest());
+        assert_eq!(stored.history().digest(), loaded.history().digest());
+    }
+
+    /// Issue 659: what a chain folds that its holder cannot take in, a channel's attendance torn,
+    /// is folded anew from the chain as its writer loads the state, and refused to whom reads it
+    /// beside the writer.
+    #[tokio::test]
+    async fn a_fold_that_cannot_be_taken_in_is_folded_anew_as_the_state_is_loaded() {
+        let dir = tempdir().unwrap();
+        let states = states(dir.path());
+        let store: &dyn StateStore = &*states;
+        let channel = ChannelId::new();
+        let context = context_in(channel);
+        let mut state = ChannelState::new(channel);
+        let alice = ActorId::User(UserId::new());
+        state.enter(joined(alice, &context));
+        store.put(channel, &mut state).await.unwrap();
+        let history = states
+            .part(PartKey::new(ChannelState::KIND, channel.into(), ChannelState::HISTORY))
+            .await
+            .unwrap();
+        let folded = history.join("folded.json");
+        let mut torn: Value =
+            serde_json::from_str(&std_fs::read_to_string(&folded).unwrap()).unwrap();
+        torn["document"] = serde_json::json!("no attendance");
+        std_fs::write(&folded, torn.to_string()).unwrap();
+
+        let beside = store.get_document::<ChannelState>(channel).await;
+        assert!(matches!(beside, Err(StoreError::Unreadable { .. })), "refused beside the writer");
+        let loaded = store.get::<ChannelState>(channel).await.unwrap().expect("stored");
+        let memberships = loaded.attendance().memberships(alice);
+        assert_eq!(memberships.into_keys().collect::<Vec<_>>(), [ThreadId::line(channel)]);
+        let read = store.get_document::<ChannelState>(channel).await.unwrap().expect("stored");
+        assert!(!read.attendance().memberships(alice).is_empty(), "and kept so");
+    }
+
+    /// Issue 659: a chain whose node cannot be read as an entry of its kind is reported as what the
+    /// store keeps but cannot read (`Unreadable`), not as a store that failed.
+    #[tokio::test]
+    async fn a_node_that_cannot_be_read_is_unreadable() {
+        let dir = tempdir().unwrap();
+        let states = states(dir.path());
+        let store: &dyn StateStore = &*states;
+        let channel = ChannelId::new();
+        let mut state = ChannelState::new(channel);
+        state.extend(&context_in(channel), vec![make_message(id(1))]);
+        store.put(channel, &mut state).await.unwrap();
+        let history = states
+            .part(PartKey::new(ChannelState::KIND, channel.into(), ChannelState::HISTORY))
+            .await
+            .unwrap();
+        let file = history.join("chain-0.json");
+        let mut chain: Value =
+            serde_json::from_str(&std_fs::read_to_string(&file).unwrap()).unwrap();
+        chain[0]["entry"] = serde_json::json!("no entry");
+        std_fs::write(&file, chain.to_string()).unwrap();
+
+        let refused = store.get::<ChannelState>(channel).await;
+        assert!(matches!(refused, Err(StoreError::Unreadable { .. })), "{refused:?}");
+    }
+
+    /// `participant` joining, recorded where `context` says.
+    fn joined(participant: ActorId, context: &EventContext) -> Recorded {
+        let joined = ActorEvent::ParticipantJoined {
+            participant,
+            name: participant.to_string(),
+            into_channel: false,
+        };
+        let envelope = Envelope::new(context.clone(), joined);
+        Recorded::of(&envelope, participant, Audience::Everybody).expect("a join is recorded")
     }
 
     /// What a crash left of a state before its first snapshot - its parts written, its document
@@ -859,12 +936,12 @@ mod tests {
         let histories = Histories::over(Arc::<JsonStates>::clone(&states));
         let context = context_in(channel);
         let mut left = ChannelState::new(channel);
-        left.history.extend(&context, (1..=3).map(|n| make_message(id(n))).collect());
+        left.extend(&context, (1..=3).map(|n| make_message(id(n))).collect());
         store.put(channel, &mut left).await.unwrap();
         let snapshot = states.snapshot(ChannelState::KIND, channel.into()).await.unwrap();
         std_fs::remove_file(snapshot).unwrap();
         let mut anew = ChannelState::new(channel);
-        anew.history.push(&context, make_message(id(7)));
+        anew.push(&context, make_message(id(7)));
         store.put(channel, &mut anew).await.unwrap();
         let page = histories.page(channel, &Reader::Channel, Position::START, None, 10, None);
         let items: Vec<_> = page.await.unwrap().items.iter().map(|item| item.seq.get()).collect();
@@ -881,7 +958,7 @@ mod tests {
         let channel = ChannelId::new();
         let mut state = ChannelState::new(channel);
         store.put(channel, &mut state).await.unwrap();
-        state.history.extend(&context_in(channel), vec![make_message(id(1))]);
+        state.extend(&context_in(channel), vec![make_message(id(1))]);
         store.put(channel, &mut state).await.unwrap();
         let snapshot = states.snapshot(ChannelState::KIND, channel.into()).await.unwrap();
         let history = states

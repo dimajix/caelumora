@@ -4,7 +4,7 @@
 use crate::auth::AuthenticatedUser;
 use crate::error::ApiError;
 use crate::error::{Json, Path, Query};
-use crate::routes::{change_error, ensure_session, session_response, views};
+use crate::routes::{change_error, session_response, views};
 use crate::state::AppState;
 use axum::response::{IntoResponse, Response};
 use axum::{extract::State, http::StatusCode};
@@ -13,7 +13,7 @@ use caelumora_domain::session::SessionId;
 use caelumora_domain::snapshot::Detail;
 use caelumora_domain::value::name::NameMatch;
 use caelumora_kernel::procedure::participant::{LetGo, TakeIn};
-use caelumora_kernel::procedure::session::{Create, Delete, Purge, Restore};
+use caelumora_kernel::procedure::session::{Create, Delete, Purge, Restore, Update};
 use caelumora_kernel::session::SessionSpec;
 use caelumora_kernel::view::SessionView;
 use caelumora_rest_api::actor::ActorPath;
@@ -139,11 +139,11 @@ pub(super) async fn rename_session(
     user: AuthenticatedUser,
     Json(payload): Json<RenameSessionRequest>,
 ) -> Result<Json<SessionResponse>, ApiError> {
-    let session_loop = ensure_session(&state, &user, session_id).await?;
-
-    let context = user.security_context();
-    let renaming = session_loop.controller().update_name(&context, &payload.name);
-    renaming.await?;
+    let name = payload.name;
+    let renaming = Update::new(&user.security_context(), session_id, move |session, context| {
+        Box::pin(async move { session.update_name(&context, &name).await })
+    });
+    state.kernel.procedures().run(renaming).await?;
 
     Ok(Json(listed(&state, &user, session_id).await?))
 }
@@ -159,11 +159,10 @@ pub(super) async fn set_session_language(
     user: AuthenticatedUser,
     Json(language): Json<Option<String>>,
 ) -> Result<Json<SessionSnapshot>, ApiError> {
-    let session_loop = ensure_session(&state, &user, session_id).await?;
-
-    let context = user.security_context();
-    let changing = session_loop.controller().update_language(&context, language.as_deref());
-    changing.await?;
+    let changing = Update::new(&user.security_context(), session_id, move |session, context| {
+        Box::pin(async move { session.update_language(&context, language.as_deref()).await })
+    });
+    state.kernel.procedures().run(changing).await?;
 
     Ok(Json(session_response(&state, &user, session_id).await?))
 }
@@ -179,11 +178,10 @@ pub(super) async fn set_session_time_zone(
     user: AuthenticatedUser,
     Json(time_zone): Json<Option<String>>,
 ) -> Result<Json<SessionSnapshot>, ApiError> {
-    let session_loop = ensure_session(&state, &user, session_id).await?;
-
-    let context = user.security_context();
-    let changing = session_loop.controller().update_time_zone(&context, time_zone.as_deref());
-    changing.await?;
+    let changing = Update::new(&user.security_context(), session_id, move |session, context| {
+        Box::pin(async move { session.update_time_zone(&context, time_zone.as_deref()).await })
+    });
+    state.kernel.procedures().run(changing).await?;
 
     Ok(Json(session_response(&state, &user, session_id).await?))
 }
@@ -196,11 +194,11 @@ pub(super) async fn update_session_privacy(
     user: AuthenticatedUser,
     Json(payload): Json<SessionPrivacyRequest>,
 ) -> Result<Json<SessionSnapshot>, ApiError> {
-    let session_loop = ensure_session(&state, &user, session_id).await?;
-
-    let context = user.security_context();
-    let changing = session_loop.controller().update_privacy(&context, payload.privacy);
-    changing.await?;
+    let privacy = payload.privacy;
+    let changing = Update::new(&user.security_context(), session_id, move |session, context| {
+        Box::pin(async move { session.update_privacy(&context, privacy).await })
+    });
+    state.kernel.procedures().run(changing).await?;
 
     Ok(Json(session_response(&state, &user, session_id).await?))
 }
@@ -216,13 +214,11 @@ pub(super) async fn update_session_approval_rules(
     user: AuthenticatedUser,
     Json(rules): Json<Vec<ApprovalRule>>,
 ) -> Result<Json<SessionSnapshot>, ApiError> {
-    let session_loop = ensure_session(&state, &user, session_id).await?;
-
-    session_loop
-        .controller()
-        .update_approval_rules(&user.security_context(), rules)
-        .await
-        .map_err(|e| change_error(e.into(), "invalid_rule"))?;
+    let changing = Update::new(&user.security_context(), session_id, move |session, context| {
+        Box::pin(async move { session.update_approval_rules(&context, rules).await })
+    });
+    let changed = state.kernel.procedures().run(changing).await;
+    changed.map_err(|e| change_error(e.untyped(), "invalid_rule"))?;
 
     Ok(Json(session_response(&state, &user, session_id).await?))
 }
@@ -237,31 +233,28 @@ pub(super) async fn update_session_description(
     user: AuthenticatedUser,
     Json(payload): Json<DescriptionRequest>,
 ) -> Result<Json<SessionSnapshot>, ApiError> {
-    let session_loop = ensure_session(&state, &user, session_id).await?;
-
-    session_loop
-        .controller()
-        .update_description(
-            &user.security_context(),
-            payload.summary.as_deref(),
-            payload.briefing.as_deref(),
-        )
-        .await?;
+    let DescriptionRequest { summary, briefing } = payload;
+    let changing = Update::new(&user.security_context(), session_id, move |session, context| {
+        Box::pin(async move {
+            session.update_description(&context, summary.as_deref(), briefing.as_deref()).await
+        })
+    });
+    state.kernel.procedures().run(changing).await?;
 
     Ok(Json(session_response(&state, &user, session_id).await?))
 }
 
-/// Whom the user could take into session `id` (issue 221): the users and
-/// agents whose names begin with `prefix`, each with whether they take part
-/// already - in the session, in `channel` if named - and why they cannot be
-/// taken in. Only for whoever may change the session.
+/// Whom the user could take into session `id` (issue 221): the users and agents whose names begin
+/// with `prefix`, each with whether they take part already - in the session, in `channel` if
+/// named - and why they cannot be taken in. Only for whoever may change the session. Read through
+/// the views, whether the session runs or not; one that does not is not started for it (issue
+/// 659).
 pub(super) async fn candidates(
     State(state): State<Arc<AppState>>,
     Path(session_id): Path<SessionId>,
     Query(query): Query<CandidatesQuery>,
     user: AuthenticatedUser,
 ) -> Result<Json<Vec<CandidateResponse>>, ApiError> {
-    ensure_session(&state, &user, session_id).await?;
     let session = views(&state, &user).session(session_id).await?;
     let found = session.candidates(&NameMatch::Prefix(query.prefix), query.channel).await?;
     Ok(Json(found.into_iter().filter_map(CandidateResponse::of).collect()))
@@ -335,4 +328,48 @@ async fn listed(
     id: SessionId,
 ) -> Result<SessionResponse, ApiError> {
     Ok(views(state, user).session(id).await?.snapshot(Detail::empty()).await.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::routes::testing::{send, state, stopped_session_of_alice};
+    use axum::http::{Method, StatusCode};
+    use caelumora_domain::approval::{ApprovalRule, Reach, RuleDecision, ToolMatcher};
+    use caelumora_kernel::view::Viewer;
+    use caelumora_security::SecurityContext;
+    use serde_json::json;
+
+    /// Issue 659: an attribute of a session that does not run is changed without starting it, and
+    /// the session is answered as it now stands.
+    #[tokio::test]
+    async fn an_attribute_of_a_stopped_session_is_changed_without_starting_it() {
+        let state = state();
+        let (api, cookie, session, _) = stopped_session_of_alice(&state).await;
+
+        let uri = format!("/sessions/{}/language", session.0);
+        let (status, answer) = send(&api, &cookie, Method::PUT, &uri, Some(json!("de"))).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert_eq!(answer["language"], "de", "{answer}");
+        let views = state.kernel.views(Viewer::new(SecurityContext::system()));
+        let read = views.session(session).await.unwrap();
+        assert!(read.session_loop().is_none(), "not started");
+    }
+
+    /// Issue 13: a rule that would allow is no rule a session keeps, answered `400 invalid_rule`.
+    #[tokio::test]
+    async fn a_rule_of_a_session_that_would_allow_is_answered_invalid_rule() {
+        let state = state();
+        let (api, cookie, session, _) = stopped_session_of_alice(&state).await;
+
+        let matcher = ToolMatcher { tool: "test_tool".to_string(), arguments: Default::default() };
+        let rule = ApprovalRule::new(matcher, RuleDecision::Allow, Reach::Everywhere, None);
+        let rules = json!([rule.unwrap()]);
+        let uri = format!("/sessions/{}/approval-rules", session.0);
+        let (status, answer) = send(&api, &cookie, Method::PUT, &uri, Some(rules)).await;
+        assert_eq!(
+            (status, &answer["code"]),
+            (StatusCode::BAD_REQUEST, &json!("invalid_rule")),
+            "{answer}"
+        );
+    }
 }

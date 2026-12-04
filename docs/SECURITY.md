@@ -502,11 +502,13 @@ asks what, in whose name and by which reason is mapped, check by check, in
     `AccessQuestions::may_*` and `ConfidentialityQuestions::may_*`.
 
 Who enforces is who acts; one place decides (issue 593). What an object does itself it enforces
-itself, in the method that does it: a channel its `cancel`, opening and closing a thread,
-reclassifying. An operation across objects - taking someone in, letting them go, creating, deleting
-or restoring a channel or a session - is a procedure's, and the procedure enforces it, in the order
-of the rules above; a store or a controller enforces as it writes (rule 1). None of them holds the
-decision: whoever enforces asks the place that decides - the `AccessPolicy` by
+itself, in the method that does it: a channel its `cancel`. An operation across objects - taking
+someone in, letting them go, creating, deleting or restoring a channel or a session, reclassifying a
+channel, opening and closing a thread - is a procedure's, and the procedure enforces it, in the
+order of the rules above; a store or a controller enforces as it writes (rule 1) - a controller,
+besides, what a change of its own document asks beyond the store's verb, such as reclassifying a
+channel (see [STORAGE.md](STORAGE.md#controllers), "Its permissions"). None of them
+holds the decision: whoever enforces asks the place that decides - the `AccessPolicy` by
 `Enforcement::require` for one action, `Participation` for participants (who may run, take part, act
 for whom), `caelumora-domain` for the rules of a document - and turns a refusal into its own error.
 A procedure that must know an answer before it changes another object asks the same place ahead, and
@@ -515,7 +517,7 @@ into the session (`channel::require_opening`).
 
 One enforcing site turns a refusal into an outcome of its own rather than an error: the
 `ToolExecutor`, which answers a call refused by the policy as forbidden. It asks as every act does,
-so that the refusal is logged alike. `ChannelLoop::reclassify` asks `may_publish` of the old
+so that the refusal is logged alike. `procedure::channel::reclassify` asks `may_publish` of the old
 classification into the new one to learn whether the channel was lowered: a question, not a
 permission, and the same one an agent asks at its next step, so that both agree on what was lowered.
 

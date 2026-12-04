@@ -4,7 +4,6 @@ use super::check_restricting;
 use super::document::LiveDocument;
 use crate::group::keep_participants;
 use crate::lifecycle::Lifecycle;
-use arc_swap::Guard;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::approval::ApprovalRule;
 use caelumora_domain::channel::{ChannelId, Participant};
@@ -49,12 +48,14 @@ impl SessionController {
     }
 
     /// Takes `session` over as it now stands (`LiveDocument::take_over`): as the session starts
-    /// here (issue 658).
+    /// here (issue 658), or is changed while it does not run (issue 659).
     pub(super) async fn take_over(&self, session: Session) {
         self.session.take_over(session).await;
     }
 
-    pub fn load(&self) -> Guard<Arc<Session>> {
+    /// The session as it is now: a snapshot, to be read or handed on to an operation - not to be
+    /// kept, since it does not follow later changes.
+    pub fn load(&self) -> Arc<Session> {
         self.session.load()
     }
 
@@ -64,6 +65,11 @@ impl SessionController {
 
     pub fn name(&self) -> Name {
         self.session.load().name.clone()
+    }
+
+    /// The project its results go to (issue 467), as `update_project` sets it.
+    pub(crate) fn project(&self) -> ProjectId {
+        self.session.load().project
     }
 
     /// Renames the session on behalf of `ctx`, as [`Self::update`] does.

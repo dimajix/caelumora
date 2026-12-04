@@ -49,6 +49,11 @@ impl UserChannelStateController {
         Ok(Self { user, channel, state, channels, histories })
     }
 
+    /// What `read` reads of the state as it stands, once a change under way is stored.
+    pub(crate) async fn read<R>(&self, read: impl FnOnce(&UserChannelState) -> R) -> R {
+        self.state.read(read).await
+    }
+
     /// Marks the thread `thread` of the channel, of session `session_id` - its line, or another
     /// (issue 595) - read by the user up to message `message_id` (issue 404), on behalf of `ctx`,
     /// the user's own: the newest message of someone else they were shown in its view. The channel

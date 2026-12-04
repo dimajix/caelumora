@@ -29,6 +29,7 @@ use caelumora_artifacts::library::ArtifactsLibrary;
 use caelumora_artifacts::plugin::ArtifactsPlugin;
 use caelumora_compaction::library::CompactionLibrary;
 use caelumora_decision::plugin::DecisionPlugin;
+use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::Personality;
 use caelumora_domain::component::ComponentBundle;
 use caelumora_domain::config::AppConfig;
@@ -52,6 +53,7 @@ use caelumora_model_systemone::plugin::SystemOneModelPlugin;
 use caelumora_notes::library::NotesLibrary;
 use caelumora_notes::plugin::NotesPlugin;
 use caelumora_open_terminal::plugin::OpenTerminalPlugin;
+use caelumora_security::SecurityContext;
 use caelumora_skills::library::SkillsLibrary;
 use caelumora_skills::plugin::SkillsPlugin;
 use caelumora_skills::skill::Skill;
@@ -272,7 +274,9 @@ async fn sessions_for(
         .await
         .map_err(|e| anyhow::anyhow!("The terminal cannot act for '{user}': {e}"))?
         .id;
-    let controller = kernel.controller_manager().user_controller(owner).await?;
+    // Read in their own name: their profile, which the controller holds, is theirs.
+    let own = SecurityContext::new(ActorId::User(owner), Default::default(), Default::default());
+    let controller = kernel.controller_manager().user_controller(&own, owner).await?;
     let security = controller.security_context(Default::default(), Default::default());
     let place = match config.workspaces.storage.contains_key(HERE) {
         true => Some(place_of(kernel, &security, owner, here).await?),
@@ -579,8 +583,9 @@ mod tests {
         let bus = Arc::clone(kernel.event_bus());
         let signalled = future::pending();
         // The owner's controller: whose rules matter not, the talk never beginning.
-        let ActorId::User(owner) = owner.caller_id else { unreachable!("a user") };
-        let user = kernel.controller_manager().user_controller(owner).await.expect("theirs");
+        let ActorId::User(owner_id) = owner.caller_id else { unreachable!("a user") };
+        let controllers = kernel.controller_manager();
+        let user = controllers.user_controller(&owner, owner_id).await.expect("theirs");
         let talked = talk(session_loop, views, sessions, user, bus, &mut screen, signalled).await;
         let error = talked.expect_err("no channel to talk in");
         assert!(error.to_string().contains("takes part in no channel"), "{error}");

@@ -1,32 +1,56 @@
 //! The channels of a running session: finding them, adding and removing them as they run, and
 //! holding those that do not run.
 
-use super::{ChannelEntry, ChannelRun, Listed, SessionError, SessionLoop};
-use crate::channel::{ChannelLoop, Ending};
+use super::{ChannelEntry, ChannelRun, Listed, SessionError, SessionLoop, Unavailable};
+use crate::channel::{ChannelError, ChannelLoop, Ending};
 use crate::view::{channel_reading, ReadingBasis};
 use anyhow::{Error, Result};
-use caelumora_api::component::ComponentError;
+use caelumora_api::error::describe_chain;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::AgentId;
 use caelumora_domain::channel::{self, Channel, ChannelId};
 use caelumora_domain::confidentiality::Place;
 use caelumora_domain::event::{Announcing, GlobalEvent};
+use caelumora_domain::privacy::SessionPrivacy;
+use caelumora_domain::session::Session;
 use caelumora_domain::value::name::Name;
-use caelumora_security::SecurityContext;
+use caelumora_security::{Policies, SecurityContext};
 use futures::future;
 use std::collections::HashSet;
 use std::sync::Arc;
 use tracing::warn;
 
-/// What `error` of building a channel's loop says if its components cannot be read
-/// (`ComponentError::is_unavailable`, issue 463); `error` itself otherwise - a store that failed
+/// Why `error` of building a channel's loop says the channel cannot run (`Unavailable`): its
+/// components cannot be read (`ComponentError::is_unavailable`, issue 463), or its history cannot
+/// (`ChannelError::HistoryUnreadable`, issue 659); `error` itself otherwise - a store that failed
 /// among it.
-pub(crate) fn unavailable_components(error: Error) -> Result<ComponentError, Error> {
-    match error.downcast::<SessionError>() {
-        Ok(SessionError::InvalidComponents(cause)) if cause.is_unavailable() => Ok(cause),
+pub(crate) fn unavailable(error: Error) -> Result<Unavailable, Error> {
+    let error = match error.downcast::<SessionError>() {
+        Ok(SessionError::InvalidComponents(cause)) if cause.is_unavailable() => {
+            return Ok(Unavailable::Components(cause));
+        }
+        Ok(other) => return Err(other.into()),
+        Err(error) => error,
+    };
+    match error.downcast::<ChannelError>() {
+        Ok(ChannelError::HistoryUnreadable { cause, .. }) => Ok(Unavailable::History(cause)),
         Ok(other) => Err(other.into()),
         Err(error) => Err(error),
     }
+}
+
+/// Whether `context` reaches `channel`, of `session`, as a channel of a session is reached
+/// (`SessionLoop::channel_for`): it may read it there (`channel_reading`) - reached for a user
+/// alone, who reads by their clearance -, whether the session runs or not.
+pub(crate) async fn reaches(
+    policies: &Policies,
+    context: &SecurityContext,
+    session: &Session,
+    channel: &Channel,
+) -> bool {
+    let at = Place::of(channel, SessionPrivacy::of(session));
+    let attributes = &channel.security_attributes;
+    channel_reading(policies, context, attributes, &at, ReadingBasis::of(None)).await.is_some()
 }
 
 impl SessionLoop {
@@ -112,7 +136,7 @@ impl SessionLoop {
     }
 
     /// The loop of the channel `channel_id` if `run` says it runs: for whoever reaches a channel of
-    /// the session - who reads it (`channel_for`), who joins it (`procedure::participant`), who
+    /// the session - who reads it (`channel_for`), who joins it (`procedure::in_session`), who
     /// makes it and checks that every channel runs (`procedure::session`).
     ///
     /// # Errors
@@ -142,17 +166,7 @@ impl SessionLoop {
         channel_id: ChannelId,
     ) -> Option<Listed> {
         let (channel, run) = self.listed_channel(channel_id)?;
-        let at = Place::of(&channel, self.privacy());
-        channel_reading(
-            &self.policies,
-            context,
-            &channel.security_attributes,
-            &at,
-            // Reached for a user alone, who reads by their clearance.
-            ReadingBasis::of(None),
-        )
-        .await?;
-        Some((channel, run))
+        reaches(&self.policies, context, &self.session(), &channel).await.then_some((channel, run))
     }
 
     /// The running channel named `name`.
@@ -166,10 +180,11 @@ impl SessionLoop {
     /// Stops channel `channel_id` and takes it out of the session's channels - as it is deleted,
     /// and for the compensation of creating or restoring it: its actors leave, given the time to
     /// end by themselves - whoever did not aborted after `STOP_GRACE` - before its task is aborted
-    /// (issue 187); they store their state on their way out, which stays. Announced as stopped
-    /// where it was started; one whose task never started is never to run. One that does not run
-    /// (issue 463) is only taken out of the session's channels: nobody builds it again meanwhile,
-    /// as building it again (`procedure::channel::Start`) holds it as deleting it does.
+    /// and waited for (issue 187); they store their state on their way out, which stays.
+    /// Announced as stopped where it was started; one whose task never started is never to run.
+    /// One that does not run (issue 463) is only taken out of the session's channels: nobody builds
+    /// it again meanwhile, as building it again (`procedure::channel::Start`) holds it as deleting
+    /// it does.
     pub(crate) async fn remove_channel(&self, channel_id: ChannelId) {
         let Some((_, ChannelEntry::Running { channel: running, task })) =
             self.channels.remove(&channel_id)
@@ -179,7 +194,7 @@ impl SessionLoop {
         running.end_actors(Ending::Leave).await;
         match task {
             Some(task) => {
-                task.abort();
+                task.abort().await;
                 let stopped =
                     GlobalEvent::custom::<Channel>(&(self.id, channel_id), channel::STOPPED, &());
                 self.events.announce(stopped, &*running.channel());
@@ -193,8 +208,8 @@ impl SessionLoop {
     /// restores or builds again a channel (`procedure::channel`); removed by `remove_channel`.
     ///
     /// # Errors
-    /// Whatever building it reports - components that cannot be read among it
-    /// (`unavailable_components`); the session holds what it held then.
+    /// Whatever building it reports - what of it cannot be read among it (`unavailable`); the
+    /// session holds what it held then.
     pub(crate) async fn add_channel(
         self: &Arc<Self>,
         channel: &Channel,
@@ -208,30 +223,30 @@ impl SessionLoop {
         Ok(channel_loop)
     }
 
-    /// Holds `channel`, which the session lists, as not running, its components not to be read
-    /// for `cause` (issue 463) - as it opens, as building it again fails anew
-    /// (`procedure::channel::Start`), and renewed as someone is let go from it
-    /// (`procedure::participant::let_go_from_session`).
-    pub(crate) fn hold_unavailable(&self, channel: Channel, cause: Arc<ComponentError>) {
+    /// Holds `channel`, which the session lists, as not running for `cause` (issues 463, 659) - as
+    /// it opens, as building it again fails anew (`procedure::channel::Start`), and renewed as
+    /// someone is let go from it (`procedure::participant::let_go_from_session`).
+    pub(crate) fn hold_unavailable(&self, channel: Channel, cause: Arc<Unavailable>) {
         self.channels
             .insert(channel.id, ChannelEntry::Unavailable { channel: Arc::new(channel), cause });
     }
 
     /// Has the session run `channel`, which it lists, as it opens
-    /// (`add_channel`) - or holds it left out, with a warning, if its
-    /// components cannot be read (issue 463): a bundle it names is gone, or
-    /// no longer its owner's to read. The owner of a bundle, a third party,
-    /// must not keep a session from opening, as the owner of an agent's
-    /// personality must not keep its channel from starting.
+    /// (`add_channel`) - or holds it left out, with a warning, if what of it it is built from
+    /// cannot be read (`unavailable`): its components (issue 463) - a bundle it names is gone, or
+    /// no longer its owner's to read -, or its history (issue 659). The owner of a bundle, a third
+    /// party, must not keep a session from opening, as the owner of an agent's personality must not
+    /// keep its channel from starting; nor must one channel whose history is broken.
     ///
     /// # Errors
     /// Whatever else building it reports - a store that failed among it.
     pub(super) async fn add_listed_channel(self: &Arc<Self>, channel: Channel) -> Result<()> {
         let Err(error) = self.add_channel(&channel).await else { return Ok(()) };
-        let cause = unavailable_components(error)?;
+        let cause = unavailable(error)?;
+        let why = describe_chain(&cause);
         warn!(
             "Channel {} of session {} cannot be run and is left out: {}",
-            channel.id, self.id, cause
+            channel.id, self.id, why
         );
         self.hold_unavailable(channel, Arc::new(cause));
         Ok(())
@@ -240,15 +255,18 @@ impl SessionLoop {
 
 #[cfg(test)]
 mod tests {
-    use super::unavailable_components;
+    use super::unavailable;
     use crate::channel::testing::under_hold;
+    use crate::channel::ChannelError;
     use crate::channel::ChannelLoop;
     use crate::error::is_forbidden;
     use crate::moderator::broadcast_policy::BROADCAST_POLICY_KIND;
     use crate::moderator::random_policy::RANDOM_POLICY_KIND;
     use crate::procedure::Key;
     use crate::session::testing::*;
-    use crate::session::{ChannelSpec, SessionError, SessionLoop};
+    use crate::session::ChannelRun;
+    use crate::session::{ChannelSpec, SessionError, SessionLoop, Unavailable};
+    use crate::testing::World;
     use crate::view::Viewer;
     use anyhow::Error;
     use anyhow::Result;
@@ -257,7 +275,9 @@ mod tests {
     use caelumora_domain::approval::ApprovalStrategy;
     use caelumora_domain::channel::moderation_components;
     use caelumora_domain::channel::testing::main_channel;
-    use caelumora_domain::channel::{Channel, ChannelState, InternalActor, STARTED, STOPPED};
+    use caelumora_domain::channel::{
+        Channel, ChannelId, ChannelState, InternalActor, STARTED, STOPPED,
+    };
     use caelumora_domain::command::HELP_KIND;
     use caelumora_domain::component::ComponentBundle;
     use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
@@ -268,6 +288,7 @@ mod tests {
     use caelumora_domain::session::testing::make_session;
     use caelumora_domain::session::Session;
     use caelumora_domain::snapshot::Detail;
+    use caelumora_domain::store::state::State;
     use caelumora_domain::store::StoreError;
     use caelumora_domain::store::Stored;
     use caelumora_domain::template::InternalActorTemplate;
@@ -278,16 +299,18 @@ mod tests {
     use caelumora_domain::value::time_zone::TimeZone;
     use caelumora_security::SecurityContext;
     use caelumora_store::testing::record_users;
+    use caelumora_store::StateWrite;
+    use serde_json::Value;
     use std::sync::atomic::Ordering;
     use std::sync::Arc;
     use std::time::Duration;
     use tokio::time;
 
-    /// Only a bundle gone or not the owner's to read leaves a channel out as
-    /// its session opens (issue 463); a store that failed among it, or any
+    /// Only a bundle gone or not the owner's to read (issue 463), or a history that cannot be read
+    /// (issue 659), leaves a channel out as its session opens; a store that failed among it, or any
     /// other error, keeps the session from opening.
     #[test]
-    fn only_unreadable_components_leave_a_channel_out() {
+    fn only_unreadable_components_or_history_leave_a_channel_out() {
         let built = |cause: StoreError| {
             Error::new(SessionError::InvalidComponents(ComponentError::Build {
                 component: "policy".to_string(),
@@ -295,23 +318,170 @@ mod tests {
                 cause: Box::new(ComponentError::Bundle { name: "shared".to_string(), cause }),
             }))
         };
+        let gone = StoreError::NotFound { entity: "component_bundle", id: "shared".to_string() };
+        assert!(matches!(unavailable(built(gone)), Ok(Unavailable::Components(_))), "gone");
+        let failed = || StoreError::Backend("unreachable".to_string());
+        assert!(unavailable(built(failed())).is_err(), "the store failed");
+        let broken = StoreError::Unreadable { what: "a node".to_string() };
+        let history = ChannelError::HistoryUnreadable { channel: ChannelId::new(), cause: broken };
+        let history = unavailable(Error::new(history));
+        assert!(matches!(history, Ok(Unavailable::History(_))), "its history cannot be read");
+        assert!(unavailable(Error::new(failed())).is_err(), "nor any other error");
+    }
+
+    /// Issue 659: a channel whose state cannot be read - what is kept of it broken - is left out as
+    /// its session opens, held as one that cannot run, why shown as the channel is read; the
+    /// session opens all the same. Whoever leaves the session leaves it too, its leave recorded
+    /// once its history can be read; and a procedure that reaches it while the session does not
+    /// run is answered that it does not run, as a running session answers.
+    #[tokio::test]
+    async fn a_channel_whose_history_cannot_be_read_is_left_out_as_its_session_opens() {
+        use crate::channel::ThreadSpec;
+        use crate::procedure::participant::LetGo;
+        use crate::procedure::{channel, thread};
+        use caelumora_domain::channel::{ThreadId, ThreadOrigin};
+        use caelumora_domain::confidentiality::{Classification, Confidentiality};
+        use caelumora_domain::message::MessageId;
+        let world = World::new().await;
+        let alice = World::as_user(world.alice);
+        let session = world.session_of(&[world.bob, world.carol], &[], &[]).await;
+        let (id, main) = (session.id(), session.channels()[0].id());
+        drop(session);
+        assert!(world.kernel.stop_session(&alice, id).await.unwrap());
+        break_history(&world, main).await;
+
+        let session = world.kernel.open_session(&alice, id).await.expect("it opens all the same");
+        let run = session.listed_channel(main).map(|(_, run)| run);
+        let Some(ChannelRun::Unavailable(cause)) = run else {
+            panic!("held as one that cannot run")
+        };
+        assert!(matches!(*cause, Unavailable::History(_)), "for its history");
+        let views = world.kernel.views(Viewer::new(alice.clone()));
+        let read = views.channel(id, main).await.unwrap().snapshot(Detail::empty()).await;
+        assert_eq!(read.unavailable.as_deref(), Some("its history cannot be read"), "why, shown");
+
+        let his = ActorId::User(world.bob);
+        session.leave(&World::as_user(world.bob), his).await.expect("bob leaves the session");
+        let (held, run) = session.listed_channel(main).expect("listed");
+        assert!(!held.lists(his), "and its channel, held as it is");
+        assert!(matches!(run, ChannelRun::Unavailable(_)), "still held");
+
+        world.kernel.stop_session(&alice, id).await.unwrap();
+        let origin = ThreadOrigin { thread: ThreadId::line(main), message: MessageId::new() };
+        let opening = thread::Open::new(&alice, id, main, ThreadSpec::new(origin));
+        let refused = world.kernel.procedures().run(opening).await.expect_err("it does not run");
         assert!(
-            unavailable_components(built(StoreError::NotFound {
-                entity: "component_bundle",
-                id: "shared".to_string()
-            }))
-            .is_ok(),
-            "gone"
+            matches!(
+                refused.untyped().downcast_ref(),
+                Some(SessionError::ChannelUnavailable { .. })
+            ),
+            "answered as a running session answers"
         );
-        assert!(
-            unavailable_components(built(StoreError::Backend("unreachable".to_string()))).is_err(),
-            "the store failed"
-        );
-        assert!(
-            unavailable_components(Error::new(StoreError::Backend("unreachable".to_string())))
-                .is_err(),
-            "nor any other error"
-        );
+        let carol = World::as_user(world.carol);
+        let hers = ActorId::User(world.carol);
+        let from_main = LetGo::leaving(&carol, id, hers, Some(main));
+        let refused = world.kernel.procedures().run(from_main).await.expect_err("from it alone");
+        let refused = refused.untyped();
+        let unavailable =
+            matches!(refused.downcast_ref(), Some(SessionError::ChannelUnavailable { .. }));
+        assert!(unavailable, "not let go from it alone: {refused}");
+        let leaving = LetGo::leaving(&carol, id, hers, None);
+        world.kernel.procedures().run(leaving).await.expect("carol leaves the session");
+        let channels = &world.kernel.entity_stores().channels;
+        let stored = channels.get(&SecurityContext::system(), main).await.unwrap();
+        assert!(!stored.lists(hers), "and its channel's document");
+
+        let internal = Classification::general(Confidentiality::Internal);
+        let reclassifying = channel::Reclassify::new(&alice, id, main, internal);
+        let refused = world.kernel.procedures().run(reclassifying).await.expect_err("taken over");
+        let refused = refused.untyped();
+        let unavailable =
+            matches!(refused.downcast_ref(), Some(SessionError::ChannelUnavailable { .. }));
+        assert!(unavailable, "not reclassified: {refused}");
+        let deleting = channel::Delete::new(&alice, id, main);
+        let deleted = world.kernel.procedures().run(deleting).await.expect("nothing taken over");
+        assert!(deleted, "deleted all the same, as a running session deletes it");
+        let sessions = &world.kernel.entity_stores().sessions;
+        let listed = sessions.get(&alice, id).await.unwrap().channels.contains(&main);
+        assert!(!listed, "no longer listed");
+        assert!(channels.get_deleted(&alice, main).await.is_ok(), "marked deleted");
+        assert!(!world.kernel.stop_session(&alice, id).await.unwrap(), "not started");
+    }
+
+    /// Issue 659: a channel whose history cannot be read is restored in a session that does not
+    /// run, as it is deleted: whom the session let go meanwhile is taken out of its document alone,
+    /// and it is held as one that cannot run as the session opens.
+    #[tokio::test]
+    async fn a_channel_whose_history_cannot_be_read_is_restored_in_a_session_that_does_not_run() {
+        use crate::procedure::channel;
+        use crate::procedure::participant::LetGo;
+        let world = World::new().await;
+        let alice = World::as_user(world.alice);
+        let session = world.session_of(&[world.bob], &[], &[]).await;
+        let (id, main) = (session.id(), session.channels()[0].id());
+        drop(session);
+        assert!(world.kernel.stop_session(&alice, id).await.unwrap());
+        break_history(&world, main).await;
+        let procedures = world.kernel.procedures();
+        let deleting = channel::Delete::new(&alice, id, main);
+        assert!(procedures.run(deleting).await.expect("deleted"));
+        let his = ActorId::User(world.bob);
+        let leaving = LetGo::leaving(&World::as_user(world.bob), id, his, None);
+        procedures.run(leaving).await.expect("bob leaves the session meanwhile");
+
+        let restoring = channel::Restore::new(&alice, id, main);
+        procedures.run(restoring).await.expect("restored as it was deleted");
+        let channels = &world.kernel.entity_stores().channels;
+        let restored = channels.get(&SecurityContext::system(), main).await.unwrap();
+        assert!(!restored.lists(his), "bob let go from its document");
+        assert!(!world.kernel.stop_session(&alice, id).await.unwrap(), "not started");
+        let session = world.kernel.open_session(&alice, id).await.unwrap();
+        let run = session.listed_channel(main).map(|(_, run)| run);
+        assert!(matches!(run, Some(ChannelRun::Unavailable(_))), "held as one that cannot run");
+        world.kernel.stop_session(&alice, id).await.unwrap();
+    }
+
+    /// Issue 659: in a session that runs, restoring a channel whose history cannot be read is
+    /// refused as it is taken over, before anything of it is stored, as building it would refuse
+    /// it: it stays deleted, listing whom the session let go meanwhile.
+    #[tokio::test]
+    async fn a_channel_whose_history_cannot_be_read_is_not_restored_in_a_session_that_runs() {
+        use crate::procedure::channel;
+        use crate::procedure::participant::LetGo;
+        let world = World::new().await;
+        let alice = World::as_user(world.alice);
+        let session = world.session_of(&[world.bob], &[], &[]).await;
+        let (id, main) = (session.id(), session.channels()[0].id());
+        let procedures = world.kernel.procedures();
+        assert!(procedures.run(channel::Delete::new(&alice, id, main)).await.expect("deleted"));
+        break_history(&world, main).await;
+        let his = ActorId::User(world.bob);
+        let leaving = LetGo::leaving(&World::as_user(world.bob), id, his, None);
+        procedures.run(leaving).await.expect("bob leaves the session meanwhile");
+
+        let restoring = channel::Restore::new(&alice, id, main);
+        let refused = procedures.run(restoring).await.expect_err("its history cannot be read");
+        assert!(matches!(refused, SessionError::ChannelUnavailable { .. }), "{refused}");
+        let channels = &world.kernel.entity_stores().channels;
+        let deleted = channels.get_deleted(&alice, main).await.expect("still deleted");
+        assert!(deleted.entity.lists(his), "nothing of it stored");
+        assert!(session.listed_channel(main).is_none(), "not listed");
+        world.kernel.stop_session(&alice, id).await.unwrap();
+    }
+
+    /// Breaks what is kept of the state of `channel` in `world`: its document no channel's state,
+    /// as a store damaged outside the kernel leaves it.
+    async fn break_history(world: &World, channel: ChannelId) {
+        let broken = StateWrite {
+            document: Value::from("no channel's state"),
+            changes: Value::Null,
+            under_way: false,
+            kept: Vec::new(),
+            chains: Vec::new(),
+            folded: Vec::new(),
+        };
+        let states = world.kernel.state_store();
+        states.write(ChannelState::KIND, channel.into(), broken).await.unwrap();
     }
 
     #[tokio::test]

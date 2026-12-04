@@ -152,7 +152,7 @@ const SCAN_BATCH: usize = 100;
 /// `body` read as a `T`.
 fn read_as<T: Stored>(body: Value) -> StoreResult<T> {
     serde_json::from_value(body)
-        .map_err(|e| StoreError::Backend(format!("a stored {} cannot be read: {e}", T::KIND)))
+        .map_err(|e| StoreError::Unreadable { what: format!("a stored {}: {e}", T::KIND) })
 }
 
 /// Writes `value` by `write` as the revision after the one it carries (issues 492, 500) - a new

@@ -206,7 +206,7 @@ impl From<StoreError> for ApiError {
             StoreError::Outdated { .. } => Self::conflict("changed_meanwhile", detail),
             StoreError::Validation(_) => Self::bad_request("validation_failed", detail),
             StoreError::Invalid(e) => e.into(),
-            StoreError::Backend(_) => {
+            StoreError::Backend(_) | StoreError::Unreadable { .. } => {
                 Self::internal("internal_error", "the request", &error.into())
             }
         }
@@ -410,6 +410,7 @@ impl From<ProjectError> for ApiError {
             ProjectError::Store(e) => e.into(),
             ProjectError::Session(e) => e.into(),
             ProjectError::Procedure(e) => e.into(),
+            ProjectError::SessionElsewhere => Self::conflict("session_runs_elsewhere", detail),
             // A caller that is no user: not the client's request.
             ProjectError::OwnerNotAUser => {
                 Self::internal("internal_error", "the request", &error.into())
@@ -420,15 +421,17 @@ impl From<ProjectError> for ApiError {
 
 impl From<ProcedureError> for ApiError {
     /// What the executor of procedures failed with (issue 593): shutting down - its kernel gone
-    /// among it - is the server's state, to be tried again; a procedure within another or one
-    /// ended without an answer is the server's fault.
+    /// among it - is the server's state, to be tried again; a session another process holds is a
+    /// conflict (issue 554); a procedure within another, one ended without an answer, or a session
+    /// that could not be held, is the server's fault.
     fn from(error: ProcedureError) -> Self {
         let detail = error.to_string();
         match error {
             ProcedureError::ShuttingDown | ProcedureError::Gone => {
                 Self::unavailable("shutting_down", detail)
             }
-            ProcedureError::Nested | ProcedureError::Ended => {
+            ProcedureError::RunsElsewhere(_) => Self::conflict("session_runs_elsewhere", detail),
+            ProcedureError::Nested | ProcedureError::Ended | ProcedureError::Unheld(..) => {
                 Self::internal("internal_error", "the request", &error.into())
             }
         }
@@ -466,7 +469,7 @@ impl From<SessionError> for ApiError {
             SessionError::TemplateNotFound(_) => Self::not_found("template_not_found", detail),
             SessionError::ChannelNotFound { .. } => Self::not_found("channel_not_found", detail),
             // Its components cannot be read until their owner shares them again, or the channel is
-            // deleted (issue 463).
+            // deleted (issue 463); its history until what is kept of it is mended (issue 659).
             SessionError::ChannelUnavailable { .. } => {
                 Self::conflict("channel_unavailable", detail)
             }
@@ -486,7 +489,9 @@ impl From<SessionError> for ApiError {
             SessionError::NotAParticipant { .. } => {
                 Self::not_found("participant_not_found", detail)
             }
-            SessionError::ClassificationRefused(_) => Self::bad_request("invalid_channel", detail),
+            SessionError::ClassificationRefused(_) => {
+                Self::bad_request("invalid_classification", detail)
+            }
             SessionError::WorkspaceOutOfScope(_) => {
                 Self::bad_request("workspace_out_of_scope", detail)
             }
@@ -496,7 +501,6 @@ impl From<SessionError> for ApiError {
             SessionError::Procedure(e) => e.into(),
             SessionError::Store(e) => e.into(),
             SessionError::Failed(e) => e.into(),
-            SessionError::RunsElsewhere(_) => Self::conflict("session_runs_elsewhere", detail),
             SessionError::AlreadyParticipant { .. } => {
                 Self::conflict("already_participant", detail)
             }
@@ -535,9 +539,6 @@ impl From<ChannelError> for ApiError {
             | ChannelError::UnknownAgentKind { .. } => {
                 Self::bad_request("invalid_participant", detail)
             }
-            ChannelError::ClassificationRefused { .. } => {
-                Self::bad_request("invalid_classification", detail)
-            }
             ChannelError::MessageNotFound { .. } => Self::not_found("message_not_found", detail),
             ChannelError::ToolCallNotRunning { .. } => {
                 Self::conflict("tool_call_not_running", detail)
@@ -564,6 +565,9 @@ impl From<ChannelError> for ApiError {
             ChannelError::LastThread { .. } => Self::conflict("last_thread", detail),
             ChannelError::ClosedCircle { .. } => Self::conflict("closed_circle", detail),
             ChannelError::OpenCircle { .. } => Self::conflict("open_circle", detail),
+            // A channel whose history cannot be read is unavailable, as its session holds it
+            // (issue 659); what the store reported is withheld.
+            ChannelError::HistoryUnreadable { .. } => Self::conflict("channel_unavailable", detail),
         }
     }
 }
@@ -734,6 +738,7 @@ mod tests {
     use caelumora_domain::value::secret_ref::SecretRef;
     use caelumora_domain::work::TurnId;
     use caelumora_domain::workspace::WorkspaceId;
+    use caelumora_kernel::session::Unavailable;
     use serde::Deserialize;
     use serde_json::Value;
     use std::error;
@@ -933,8 +938,27 @@ mod tests {
             cause: StoreError::NotFound { entity: "component_bundle", id: "shared".to_string() },
         };
         assert_eq!(
-            answer(SessionError::ChannelUnavailable { session, channel, cause: Arc::new(gone) }),
+            answer(SessionError::ChannelUnavailable {
+                session,
+                channel,
+                cause: Arc::new(Unavailable::Components(gone)),
+            }),
             (409, "channel_unavailable".to_string())
+        );
+        let broken = || StoreError::Unreadable { what: "a node of its history".to_string() };
+        assert_eq!(
+            answer(SessionError::ChannelUnavailable {
+                session,
+                channel,
+                cause: Arc::new(Unavailable::History(broken())),
+            }),
+            (409, "channel_unavailable".to_string()),
+            "its history cannot be read"
+        );
+        assert_eq!(
+            answer(ChannelError::HistoryUnreadable { channel, cause: broken() }),
+            (409, "channel_unavailable".to_string()),
+            "as it is restored"
         );
         assert_eq!(
             answer(Error::new(StoreError::NameTaken { entity: "agent" }).context("renaming")),
@@ -957,13 +981,6 @@ mod tests {
         assert_eq!(
             channel_error(ChannelError::UnknownAgentKind { participant: someone, channel }),
             "invalid_participant"
-        );
-        assert_eq!(
-            channel_error(ChannelError::ClassificationRefused {
-                classification: Classification::CHANNEL_DEFAULT,
-                channel
-            }),
-            "invalid_classification"
         );
         let message = MessageId::new();
         assert_eq!(
@@ -1019,10 +1036,11 @@ mod tests {
             answer(SessionError::ClassificationRefused(Classification::general(
                 Confidentiality::Internal
             ))),
-            (400, "invalid_channel".to_string())
+            (400, "invalid_classification".to_string()),
+            "as every classification that cannot be given, a channel's created or reclassified"
         );
         assert_eq!(
-            answer(SessionError::RunsElsewhere(SessionId::new())),
+            answer(SessionError::Procedure(ProcedureError::RunsElsewhere(SessionId::new()))),
             (409, "session_runs_elsewhere".to_string())
         );
         assert_eq!(
@@ -1094,6 +1112,11 @@ mod tests {
             left: vec![(Agent::KIND, 1)],
         };
         assert_eq!(answer(ProjectError::ScopeNotEmpty(left)), (409, "scope_not_empty".to_string()));
+        assert_eq!(
+            answer(ProjectError::SessionElsewhere),
+            (409, "session_runs_elsewhere".to_string()),
+            "a session of it another process holds, unnamed"
+        );
         assert_eq!(
             answer(ProjectError::Session(Error::new(SessionError::from(
                 ProcedureError::ShuttingDown

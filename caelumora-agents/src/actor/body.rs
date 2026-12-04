@@ -26,6 +26,7 @@ use caelumora_domain::actor::{
     ActorDescription, ActorEvent, ActorId, ActorState, Envelope, RetryTarget,
 };
 use caelumora_domain::agent::{AgentChannelState, AgentId, HearsDuringTurn, RetryRefused};
+use caelumora_domain::chain::Position;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::confidentiality::Visibility;
@@ -40,7 +41,7 @@ use std::collections::BTreeSet;
 use std::future::ready;
 use std::sync::{self, Arc};
 use tokio::sync::Mutex;
-use tracing::warn;
+use tracing::{info, warn};
 
 /// What an agent's actor does with a change of a message its transcript
 /// did not take (issue 236; `AgentBody::take_in`), given its runtime to read
@@ -62,10 +63,11 @@ fn hand_over_nothing<'a>(
 }
 
 /// The agent's own join or leave of a thread (issue 602), as it takes it in: what changes the
-/// threads it follows (`AgentBody::follow`).
+/// threads it follows (`AgentBody::follow`) - a join with where it was recorded, the identity of
+/// the membership it begins (issue 659).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum OwnChange {
-    Joined(ThreadId),
+    Joined(ThreadId, Option<Position>),
     Left(ThreadId),
 }
 
@@ -103,9 +105,10 @@ pub(super) struct AgentBody {
     /// Where its actor's run loop stands, and what `cancel`, `stop` and
     /// `wakeup` asked of it (issue 363).
     pub(super) control: RunControl,
-    /// The threads it follows, as far as it has taken in (issue 602): those its runtime named and
-    /// its state held as it was built, then changed as it takes in its own join or leave of a
-    /// thread (`AgentBody::follow`). What reaches it of a thread goes on that thread's branch from
+    /// The threads it follows, as far as it has taken in (issue 602): those its runtime named as it
+    /// was built - what its state held of others it gives up as it starts, its membership there
+    /// ended (issue 659) -, then changed as it takes in its own join or leave of a thread
+    /// (`AgentBody::follow`). What reaches it of a thread goes on that thread's branch from
     /// its join on up to its leave, also what was delivered before its leave and waited to be
     /// taken in; the threads its runtime names change already as the channel announces them.
     followed: sync::Mutex<BTreeSet<ThreadId>>,
@@ -140,8 +143,7 @@ impl AgentBody {
         let mut state = runtime.load_channel_state().await?;
         resume(&mut state);
         let control = RunControl::resuming(&state);
-        let followed =
-            sync::Mutex::new(runtime.threads().union(&state.threads_held()).copied().collect());
+        let followed = sync::Mutex::new(runtime.threads());
         let body = Self {
             runtime,
             perceive_in_processors,
@@ -247,7 +249,7 @@ impl AgentBody {
     /// request to answer again or a command only of one taking part (issue 602) - it does not take
     /// in: everything it takes in goes on the branch of the thread it happens in.
     pub(super) fn is_unfollowed(&self, envelope: &Envelope) -> bool {
-        let joins = matches!(self.own_change(envelope), Some(OwnChange::Joined(_)));
+        let joins = matches!(self.own_change(envelope), Some(OwnChange::Joined(..)));
         let followed = |thread| self.lock_followed().contains(&thread);
         !joins && envelope.thread().is_some_and(|thread| !followed(thread))
     }
@@ -258,7 +260,7 @@ impl AgentBody {
         let thread = envelope.context.thread_id;
         let (participant, change) = match envelope.event {
             ActorEvent::ParticipantJoined { participant, .. } => {
-                (participant, OwnChange::Joined(thread))
+                (participant, OwnChange::Joined(thread, envelope.context.position))
             }
             ActorEvent::ParticipantLeft { participant, .. } => {
                 (participant, OwnChange::Left(thread))
@@ -282,15 +284,15 @@ impl AgentBody {
     }
 
     /// Follows its own join or leave of a thread, `change`, in `state` and in the threads it
-    /// follows (issue 602): its branch of a thread it joined forks as its branch of the thread
-    /// that one hangs at stood at its message (`ActorRuntime::origin_of`,
-    /// `AgentChannelState::join_thread`),
-    /// and its part and its branch of a thread it leaves go (`leaves`,
+    /// follows (issue 602): its branch of a thread it joined forks as its branch of the thread that
+    /// one hangs at stood at its message (`ActorRuntime::origin_of`,
+    /// `AgentChannelState::join_thread`), its part there belonging to the membership the join began
+    /// (issue 659), and its part and its branch of a thread it leaves go (`leaves`,
     /// `AgentChannelState::leave_thread`), what it kept there for when it joins again.
     pub(super) fn follow(&self, state: &mut AgentChannelState, change: OwnChange) {
         match change {
-            OwnChange::Joined(thread) => {
-                state.join_thread(thread, self.runtime.origin_of(thread));
+            OwnChange::Joined(thread, membership) => {
+                state.join_thread(thread, self.runtime.origin_of(thread), membership);
                 self.lock_followed().insert(thread);
             }
             OwnChange::Left(_) => {
@@ -349,6 +351,51 @@ impl AgentBody {
         self.context_provider.current_context(situation).await.with_context(|| {
             format!("component '{}' could not assemble the context", self.context_provider.id)
         })
+    }
+
+    /// The threads of its state whose memberships ended or changed since what it stored there began
+    /// (issue 659), each with its participant's membership there now - none if it was let go from
+    /// it -: what it brings in line as it starts, comparing its state with where its participant
+    /// takes part now (`ActorRuntime::memberships`, `AgentChannelState::stale_threads`). Nothing if
+    /// that cannot be read, or if it takes part nowhere by the history while its channel runs it -
+    /// the history and the channel's document disagree then -, which is logged, as what it finds.
+    pub(super) async fn stale_threads(
+        &self,
+        state: &AgentChannelState,
+    ) -> Vec<(ThreadId, Option<Position>)> {
+        let now = match self.runtime.memberships().await {
+            Ok(now) if !now.is_empty() => now,
+            Ok(_) => {
+                warn!("Agent {} takes part nowhere by its channel's history", self.id());
+                return Vec::new();
+            }
+            Err(e) => {
+                warn!("Agent {} cannot read where it takes part: {:#}", self.id(), e);
+                return Vec::new();
+            }
+        };
+        let stale = state.stale_threads(&now);
+        if !stale.is_empty() {
+            info!("Agent {} takes part elsewhere than it stored: {:?}", self.id(), stale);
+        }
+        stale
+    }
+
+    /// Renews its parts of the `stale` threads in `state` (issue 659), what was under way there
+    /// given up before, as taking in the leave or the join it missed would have: a thread it was
+    /// let go from it leaves (`AgentChannelState::leave_thread`); in another membership its part
+    /// keeps its branch and belongs to the new one (`AgentChannelState::join_thread`).
+    pub(super) fn renew(
+        &self,
+        state: &mut AgentChannelState,
+        stale: &[(ThreadId, Option<Position>)],
+    ) {
+        for (thread, now) in stale.iter().copied() {
+            match now {
+                Some(now) => state.join_thread(thread, None, Some(now)),
+                None => state.leave_thread(thread),
+            }
+        }
     }
 
     /// Stores its `state` in the channel, with where its actor stands now (issue 602): the step of

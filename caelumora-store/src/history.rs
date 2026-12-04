@@ -273,7 +273,7 @@ fn read<T: DeserializeOwned>(channel: ChannelId, value: Value) -> StoreResult<T>
 
 /// That what is kept of the history of `channel` cannot be read, as `why` tells.
 fn unread(channel: ChannelId, why: &str) -> StoreError {
-    StoreError::Backend(format!("{} cannot be read: {why}", history_of(channel)))
+    StoreError::Unreadable { what: format!("{}: {why}", history_of(channel)) }
 }
 
 #[async_trait]

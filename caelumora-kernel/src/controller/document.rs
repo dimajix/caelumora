@@ -2,7 +2,7 @@
 //! the `Writing` of a change of it.
 
 use crate::group::prune_gone_groups;
-use arc_swap::{ArcSwap, Guard};
+use arc_swap::ArcSwap;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::event::{Announcing, EventPublisher, GlobalEvent};
 use caelumora_domain::group::Group;
@@ -63,9 +63,10 @@ impl<T: Updatable + SecuredMut> LiveDocument<T> {
         &self.address
     }
 
-    /// The document as it stands.
-    pub(super) fn load(&self) -> Guard<Arc<T>> {
-        self.current.load()
+    /// The document as it is now: a snapshot, to be read or handed on to an operation - not to be
+    /// kept, since it does not follow later changes.
+    pub(super) fn load(&self) -> Arc<T> {
+        self.current.load_full()
     }
 
     /// Changes the document as `update` says, on behalf of `ctx`: applied

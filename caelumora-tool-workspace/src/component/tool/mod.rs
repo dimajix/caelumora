@@ -227,7 +227,7 @@ mod tests {
             .await
             .unwrap();
         let session = world.shared_session(&[helper], &[]).await;
-        session.update_workspace(&alice, Some(docs.id), Some(Grant::Write)).await.unwrap();
+        session.attach_workspace(&alice, docs.id, Some(Grant::Write)).await.unwrap();
         let place = world.files.path().join("shell").join(docs.id.to_string());
         fs::create_dir_all(place.join("notes")).unwrap();
         fs::write(place.join("notes/a.md"), "present").unwrap();

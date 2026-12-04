@@ -47,6 +47,10 @@ pub enum ProjectError {
     /// What the executor of procedures failed with (issue 593).
     #[error(transparent)]
     Procedure(#[from] ProcedureError),
+    /// A session of the project another process holds (issue 554), to a caller who may not read
+    /// that session: which one is not told (issue 659).
+    #[error("a session of the project runs in another process")]
+    SessionElsewhere,
     /// A session of the project that could not be deleted, restored or purged with it.
     #[error("a session of the project: {0}")]
     Session(#[source] Error),

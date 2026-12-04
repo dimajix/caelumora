@@ -1,4 +1,5 @@
-# Settings of the lints in `[workspace.lints]` of Cargo.toml (issue 452).
+# Settings of clippy's lints: of those in `[workspace.lints]` of Cargo.toml (issue 452), and of
+# those clippy runs by default.
 
 # Tests may unwrap, expect and print: a test that fails on them fails as it should.
 allow-unwrap-in-tests = true
@@ -8,3 +9,10 @@ allow-print-in-tests = true
 # A path of two segments - a function called by its module, `time::sleep` after `use tokio::time;` -
 # is what the import rule allows; a longer one is imported (CODING-GUIDELINES.md, "Imports").
 absolute-paths-max-segments = 2
+
+# No guard of an `ArcSwap` held across an await: it pins the value it guards and a slot of its
+# thread while the task waits; a value kept on is taken as an `Arc` (`….load_full()`,
+# CODING-GUIDELINES.md, issue 659).
+await-holding-invalid-types = [
+    { path = "arc_swap::Guard", reason = "take it as an Arc (`….load_full()`) before the await" },
+]

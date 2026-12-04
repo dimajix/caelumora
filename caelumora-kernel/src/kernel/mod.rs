@@ -26,7 +26,7 @@ mod directories;
 mod extension;
 
 pub use acting::Acting;
-pub(crate) use acting::ActingKind;
+pub(crate) use acting::{owner_context, ActingKind};
 pub use actor::ParticipantRuntime;
 pub use agent::AgentRuntime;
 pub use builder::KernelBuilder;
@@ -146,16 +146,16 @@ impl Kernel {
 
     /// The executor for the user commands of `session`: the global ones and those of the session's
     /// components (issue 28), built once for all of its channels, in the name of the session's
-    /// owner (`ControllerManager::owner_context`, issue 321).
+    /// owner (`acting::owner_context`, issue 321).
     ///
     /// # Errors
     /// A `ComponentError` if a command component cannot be built or two provide the same command -
     /// the session does not start then; whatever the store reports reading its owner.
     pub async fn new_command_executor(&self, session: &Session) -> Result<CommandExecutor> {
-        let security = self
-            .controller_manager
-            .owner_context(session.security_attributes.owner_id, session.id, ChannelId::default())
-            .await?;
+        let owner = session.security_attributes.owner_id;
+        let security =
+            owner_context(&self.controller_manager, owner, session.id, ChannelId::default())
+                .await?;
         let context = BuildContext::new(security, self.services().clone());
         let mut providers = Vec::new();
         // Each configuration on its own, so that component ids only need to

@@ -19,7 +19,7 @@ use caelumora_domain::actor::{ActorEvent, ActorId, Rejection};
 use caelumora_domain::agent::{Agent, AgentId, Personality};
 use caelumora_domain::approval::{ApprovalRule, Reach, RuleDecision, ToolMatcher};
 use caelumora_domain::channel::{
-    Channel, ChannelId, Circle, HistoryAccess, Participant, ThreadId, ThreadOrigin, LEFT,
+    Channel, ChannelId, Circle, HistoryAccess, Participant, ThreadId, LEFT,
 };
 use caelumora_domain::command::CommandVisibility;
 use caelumora_domain::component::{ComponentBundle, ComponentConfig, ComponentDescriptor};
@@ -54,6 +54,9 @@ use caelumora_kernel::command::SHELL_KIND;
 use caelumora_kernel::component::BUNDLE_REF_KIND;
 use caelumora_kernel::event::{EventSubscription, SubscriptionTopic};
 use caelumora_kernel::group::{GroupError, GroupSpec};
+use caelumora_kernel::procedure::participant::{LetGo, TakeIn, TakeIntoThread};
+use caelumora_kernel::procedure::session::{self, AttachWorkspace, DetachWorkspace};
+use caelumora_kernel::procedure::{channel, thread, ProcedureError};
 use caelumora_kernel::project::{ProjectError, ProjectSpec};
 use caelumora_kernel::scoped::ScopeNotEmpty;
 use caelumora_kernel::session::testing::{create, ended};
@@ -681,7 +684,7 @@ async fn up_to_where_a_channel_was_read_is_marked_by_its_reader_alone() {
         let (session, channel) = (session.id(), side.id());
         async move {
             controllers
-                .user_channel_state_controller(user, channel)
+                .user_channel_state_controller(&World::as_user(user), user, channel)
                 .await
                 .unwrap()
                 .mark_read(&World::as_user(user), session, ThreadId::line(channel), message)
@@ -742,8 +745,7 @@ async fn up_to_where_a_thread_was_read_is_marked_by_its_reader_alone() {
     let world = World::new().await;
     let session = world.shared_session(&[], &[]).await;
     let main = Arc::clone(&session.channels()[0]);
-    let line = ThreadId::line(main.id());
-    let origin = ThreadOrigin { thread: line, message: main.said_by(world.alice, line).await };
+    let origin = main.at_the_line(world.alice).await;
     let alice = World::as_user(world.alice);
     let thread = session.open_thread(&alice, main.id(), ThreadSpec::new(origin)).await.unwrap();
     let aside = main.said_by(world.alice, thread).await;
@@ -751,7 +753,9 @@ async fn up_to_where_a_thread_was_read_is_marked_by_its_reader_alone() {
         let controllers = world.kernel.controller_manager();
         let (session, channel) = (session.id(), main.id());
         async move {
-            let controller = controllers.user_channel_state_controller(user, channel).await;
+            let controller = controllers
+                .user_channel_state_controller(&World::as_user(user), user, channel)
+                .await;
             controller.unwrap().mark_read(&World::as_user(user), session, thread, message).await
         }
     };
@@ -850,7 +854,8 @@ async fn a_participant_follows_a_channel_through_their_own_actor_whether_it_runs
 /// Whoever may change the session takes a user into it and into a channel
 /// at once - asked before anything of the one taken in; who may not learns
 /// nothing of them. Who is in the session already is added to a channel by
-/// whoever may change the channel alone.
+/// whoever may change the channel alone. A session that does not run is
+/// asked the same, and not started (issue 659).
 #[tokio::test]
 async fn taking_someone_in_is_for_whoever_may_change_the_session_and_the_channel() {
     let world = World::new().await;
@@ -875,7 +880,7 @@ async fn taking_someone_in_is_for_whoever_may_change_the_session_and_the_channel
         .asked(session.add_participant(&alice, carol, Some((main.id(), HistoryAccess::All))))
         .await;
     added.expect("alice's to take her in");
-    assert_eq!(asked.lines(), lines(&[
+    let taking_in = lines(&[
         "alice: GetSession(alice's) yes",
         "alice: UpdateSession(alice's) yes",
         "alice: GetChannel(alice's) yes",
@@ -888,7 +893,12 @@ async fn taking_someone_in_is_for_whoever_may_change_the_session_and_the_channel
         "alice: GetChannel(alice's) yes",
         "alice: Cleared(alice) yes",
         "alice: UpdateChannel(alice's) yes",
-    ]), "changing the session and the channel, reading carol and whether she is cleared - then the stores ask again as they store");
+    ]);
+    assert_eq!(
+        asked.lines(),
+        taking_in,
+        "changing the session and the channel, reading carol and whether she is cleared - then the stores ask again as they store"
+    );
     assert!(
         world.kernel.open_session(&World::as_user(world.carol), session.id()).await.is_ok(),
         "carol reads the session now"
@@ -897,14 +907,24 @@ async fn taking_someone_in_is_for_whoever_may_change_the_session_and_the_channel
         world.participants(world.carol, session.id(), main.id()).await.contains(&carol),
         "and takes part in the channel"
     );
-    world.kernel.stop_session(&alice, session.id()).await.unwrap();
+
+    let id = session.id();
+    assert!(world.kernel.stop_session(&alice, id).await.unwrap());
+    let procedures = world.kernel.procedures();
+    procedures.run(LetGo::removed(&alice, id, carol, None)).await.expect("let go again");
+    let adding = TakeIn::added(&alice, id, carol, Some((main.id(), HistoryAccess::All)));
+    let (added, asked) = world.asked(procedures.run(adding)).await;
+    added.expect("alice's, running or not");
+    assert_eq!(asked.lines(), taking_in, "asked the same");
+    assert!(!world.kernel.stop_session(&alice, id).await.unwrap(), "not started to take her in");
 }
 
 /// Issue 602: whoever may change a channel takes a participant into a further thread of it and
 /// lets them go from one (`UpdateChannel`); a participant joins a thread by their own act where
 /// they may read the channel (`GetChannel` in their own context) and leaves one where they may
 /// leave the channel (`LeaveChannel`), never for another; and a founder who takes part in the
-/// channel already is the opener's own, asked before the thread is there.
+/// channel already is the opener's own, asked before the thread is there. A session that does not
+/// run is asked the same, and not started (issue 659).
 #[tokio::test]
 async fn a_participant_is_taken_into_a_thread_and_let_go_from_it_as_the_channel_lets_them() {
     use caelumora_domain::history::HistoryEntry;
@@ -913,11 +933,8 @@ async fn a_participant_is_taken_into_a_thread_and_let_go_from_it_as_the_channel_
     let main = Arc::clone(&session.channels()[0]);
     let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
     let (hers, his) = (ActorId::User(world.alice), ActorId::User(world.bob));
-    let (id, line) = (main.id(), ThreadId::line(main.id()));
-    let at_the_line = ThreadOrigin {
-        thread: line,
-        message: main.said_by(world.alice, ThreadId::line(main.id())).await,
-    };
+    let id = main.id();
+    let at_the_line = main.at_the_line(world.alice).await;
     let thread =
         session.open_thread(&alice, id, ThreadSpec::new(at_the_line)).await.expect("opened");
 
@@ -953,7 +970,66 @@ async fn a_participant_is_taken_into_a_thread_and_let_go_from_it_as_the_channel_
     let opened = |e: &HistoryEntry| matches!(e, HistoryEntry::ThreadOpened { .. });
     let threads_opened = main.history_entries().await.iter().filter(|e| opened(e)).count();
     assert_eq!(threads_opened, 1, "asked before the thread is there");
-    world.kernel.stop_session(&alice, session.id()).await.unwrap();
+
+    let session_id = session.id();
+    assert!(world.kernel.stop_session(&alice, session_id).await.unwrap());
+    let procedures = world.kernel.procedures();
+    let taking =
+        |context: &SecurityContext| TakeIntoThread::added(context, session_id, id, thread, his);
+    let (refused, asked) = world.asked(procedures.run(taking(&bob))).await;
+    assert!(denied(
+        &refused.expect_err("bob may not change the channel, running or not").untyped()
+    ));
+    assert_eq!(asked.permissions(), permissions(&["bob: UpdateChannel(alice's) no"]));
+    let joining = TakeIntoThread::joining(&bob, session_id, id, thread, his);
+    let (joined, asked) = world.asked(procedures.run(joining)).await;
+    joined.expect("bob joins it by his own act, running or not");
+    assert_eq!(asked.permissions(), permissions(&[]), "{asked:#?}");
+    let taken = procedures.run(taking(&alice)).await.expect_err("there already").untyped();
+    assert!(matches!(taken.downcast_ref(), Some(ChannelError::AlreadyInThread { .. })), "{taken}");
+    assert!(!world.kernel.stop_session(&alice, session_id).await.unwrap(), "not started");
+}
+
+/// Issue 659: one listed in a running session whose actor does not run - left out as it started,
+/// its personality withdrawn - is taken into a thread and let go from one under what doing so asks
+/// of one whose actor runs (`UpdateChannel`), and refused as such.
+#[tokio::test]
+async fn one_whose_actor_does_not_run_is_taken_into_a_thread_as_one_whose_actor_runs() {
+    let answering = ScriptedAgents(Script::Answers("ok".to_string()));
+    let world = World::with(&[], &[&answering], |_| Ok(())).await;
+    let shared = world.personality("shared", Some(world.bob), &[world.alice]).await;
+    let helper = world.agent("helper", world.alice, &shared).await;
+    let session = world.shared_session(&[helper], &[]).await;
+    let session_id = session.id();
+    let helper = ActorId::Agent(helper);
+    let main = Arc::clone(&session.channels()[0]);
+    let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
+    let at_the_line = main.at_the_line(world.alice).await;
+    let id = main.id();
+    let thread =
+        session.open_thread(&alice, id, ThreadSpec::new(at_the_line)).await.expect("opened");
+    let mut withdrawn =
+        Personality { security_attributes: attributes(Some(world.bob), &[]), ..shared };
+    let personalities = &world.kernel.entity_stores().personalities;
+    personalities.update(&bob, &mut withdrawn).await.unwrap();
+    world.kernel.stop_session(&alice, session_id).await.unwrap();
+    let session = world.kernel.open_session(&alice, session_id).await.unwrap();
+    let running = session.channels()[0].participant_ids();
+    assert!(!running.contains(&helper), "left out as it started");
+
+    let (refused, asked) = world.asked(session.take_into_thread(&bob, id, thread, helper)).await;
+    assert!(denied(&refused.expect_err("bob may not change the channel")));
+    assert_eq!(asked.permissions(), permissions(&["bob: UpdateChannel(alice's) no"]));
+    let (taken, asked) = world.asked(session.take_into_thread(&alice, id, thread, helper)).await;
+    taken.expect("alice may change it, its actor running or not");
+    assert_eq!(asked.permissions(), permissions(&["alice: UpdateChannel(alice's) yes"]));
+    let (left, asked) = world.asked(session.let_go_from_thread(&bob, id, thread, helper)).await;
+    assert!(denied(&left.expect_err("bob may not change the channel")));
+    assert_eq!(asked.permissions(), permissions(&["bob: UpdateChannel(alice's) no"]));
+    let (left, asked) = world.asked(session.let_go_from_thread(&alice, id, thread, helper)).await;
+    left.expect("alice may change it");
+    assert_eq!(asked.permissions(), permissions(&["alice: UpdateChannel(alice's) yes"]));
+    world.kernel.stop_session(&alice, session_id).await.unwrap();
 }
 
 /// Issue 602: a thread whose circle is open draws in whoever writes in it and whom they mention,
@@ -969,11 +1045,8 @@ async fn a_thread_draws_in_whom_its_messages_concern_and_asks_nothing_of_its_own
     let main = Arc::clone(&session.channels()[0]);
     let alice = World::as_user(world.alice);
     let (hers, his) = (ActorId::User(world.alice), ActorId::User(world.bob));
-    let (id, line) = (main.id(), ThreadId::line(main.id()));
-    let at_the_line = ThreadOrigin {
-        thread: line,
-        message: main.said_by(world.alice, ThreadId::line(main.id())).await,
-    };
+    let id = main.id();
+    let at_the_line = main.at_the_line(world.alice).await;
     let aside =
         session.open_thread(&alice, id, ThreadSpec::new(at_the_line)).await.expect("opened");
     // Drawn in as the author of the message it hangs at (issue 595), she leaves it again, so that
@@ -1024,10 +1097,7 @@ async fn a_thread_draws_in_whom_its_messages_concern_and_asks_nothing_of_its_own
     assert!(!said.contains(&"@alice, here".to_string()), "not let in: {said:?}");
 
     // Opening a thread at his message of the line draws him in, asking what opening asks alone.
-    let at_his = ThreadOrigin {
-        thread: line,
-        message: main.said_by(world.bob, ThreadId::line(main.id())).await,
-    };
+    let at_his = main.at_the_line(world.bob).await;
     let (opened, asked) =
         world.asked(session.open_thread(&alice, id, ThreadSpec::new(at_his))).await;
     let asked = asked.lines();
@@ -1050,10 +1120,7 @@ async fn a_thread_is_closed_with_the_agent_it_owns_by_its_owner_alone() {
     let session = world.shared_session(&[], &[]).await;
     let main = Arc::clone(&session.channels()[0]);
     let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
-    let line = ThreadOrigin {
-        thread: ThreadId::line(main.id()),
-        message: main.said_by(world.alice, ThreadId::line(main.id())).await,
-    };
+    let line = main.at_the_line(world.alice).await;
     let owning = ThreadSpec {
         founders: vec![bobs_helper],
         circle: Circle::Closed,
@@ -1112,10 +1179,7 @@ async fn a_thread_is_closed_after_the_agent_it_owns_is_deleted() {
     let helper = world.agent("helper", world.alice, &personality).await;
     let session = world.session_of(&[], &[lead], &[]).await;
     let main = Arc::clone(&session.channels()[0]);
-    let line = ThreadOrigin {
-        thread: ThreadId::line(main.id()),
-        message: main.said_by(world.alice, ThreadId::line(main.id())).await,
-    };
+    let line = main.at_the_line(world.alice).await;
     // Her agent, acting for her, with her roles.
     let alice = World::as_user(world.alice);
     let caller = ActorId::Agent(lead);
@@ -1163,10 +1227,7 @@ async fn the_kernel_closes_a_thread_with_the_agent_it_owns_as_its_owner_would() 
     let session = world.shared_session(&[], &[]).await;
     let main = Arc::clone(&session.channels()[0]);
     let bob = World::as_user(world.bob);
-    let line = ThreadOrigin {
-        thread: ThreadId::line(main.id()),
-        message: main.said_by(world.alice, ThreadId::line(main.id())).await,
-    };
+    let line = main.at_the_line(world.alice).await;
     let owning = ThreadSpec {
         founders: vec![bobs_helper],
         circle: Circle::Closed,
@@ -1204,10 +1265,7 @@ async fn a_thread_is_opened_by_a_reader_with_their_own_and_closed_by_its_opener_
     let session = world.shared_session(&[], &[]).await;
     let main = Arc::clone(&session.channels()[0]);
     let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
-    let line = ThreadOrigin {
-        thread: ThreadId::line(main.id()),
-        message: main.said_by(world.alice, ThreadId::line(main.id())).await,
-    };
+    let line = main.at_the_line(world.alice).await;
 
     let carol_id = ActorId::User(world.carol);
     let (refused, asked) = world
@@ -1286,6 +1344,52 @@ async fn a_thread_is_opened_by_a_reader_with_their_own_and_closed_by_its_opener_
     world.kernel.stop_session(&alice, session.id()).await.unwrap();
 }
 
+/// Issue 659: a thread is opened and closed in a session that does not run under what opening and
+/// closing it ask in one that runs, and the session is not started.
+#[tokio::test]
+async fn a_thread_is_opened_and_closed_in_a_session_that_does_not_run_as_in_one_that_runs() {
+    let answering = ScriptedAgents(Script::Answers("ok".to_string()));
+    let world = World::with(&[], &[&answering], |_| Ok(())).await;
+    let shared = world.personality("shared", Some(world.bob), &[world.alice]).await;
+    let bobs_helper = ActorId::Agent(world.agent("bobs-helper", world.bob, &shared).await);
+    let session = world.shared_session(&[], &[]).await;
+    let main = Arc::clone(&session.channels()[0]);
+    let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
+    let line = main.at_the_line(world.alice).await;
+    let (id, channel) = (session.id(), main.id());
+    drop((session, main));
+    assert!(world.kernel.stop_session(&alice, id).await.unwrap());
+    let procedures = world.kernel.procedures();
+    let founded =
+        ThreadSpec { founders: vec![bobs_helper], circle: Circle::Closed, ..ThreadSpec::new(line) };
+    let opening = thread::Open::new(&bob, id, channel, founded);
+    let (opened, asked) = world.asked(procedures.run(opening)).await;
+    let stopped = opened.expect("his own to found it with, running or not");
+    assert_eq!(
+        asked.permissions(),
+        permissions(&[
+            "bob: OpenThread(alice's) yes",
+            "bob as bobs-helper: GetPersonality(bob's) yes",
+            "bob: Cleared(bobs-helper) yes",
+        ]),
+        "asked the same: {asked:#?}"
+    );
+    let closing = |context: &SecurityContext| thread::Close::new(context, id, channel, stopped);
+    let (closed, asked) = world.asked(procedures.run(closing(&alice))).await;
+    let refused = closed.expect_err("someone takes part in it, running or not").untyped();
+    assert!(
+        matches!(refused.downcast_ref::<ChannelError>(), Some(ChannelError::ThreadNotEmpty { .. })),
+        "{refused}"
+    );
+    assert_eq!(asked.permissions(), permissions(&["alice: UpdateChannel(alice's) yes"]));
+    let leaving = LetGo::leaving(&bob, id, bobs_helper, None);
+    procedures.run(leaving).await.expect("bob takes his agent out");
+    let (closed, asked) = world.asked(procedures.run(closing(&bob))).await;
+    assert!(closed.expect("his to close, running or not"), "closed");
+    assert_eq!(asked.permissions(), permissions(&[]), "asked nothing beyond reaching it");
+    assert!(!world.kernel.stop_session(&alice, id).await.unwrap(), "not started");
+}
+
 /// Issue 557: whoever reads a channel delegates into a thread of it, in their own name - its brief
 /// given by the thread's delegate, which nothing asks again -, and nobody who does not read it.
 #[tokio::test]
@@ -1297,10 +1401,7 @@ async fn a_brief_is_delegated_by_a_reader_of_the_channel_in_their_own_name() {
     let session = world.shared_session(&[], &[]).await;
     let main = Arc::clone(&session.channels()[0]);
     let bob = World::as_user(world.bob);
-    let line = ThreadOrigin {
-        thread: ThreadId::line(main.id()),
-        message: main.said_by(world.alice, ThreadId::line(main.id())).await,
-    };
+    let line = main.at_the_line(world.alice).await;
     let thread = session
         .open_thread(
             &bob,
@@ -1346,10 +1447,7 @@ async fn a_thread_is_cancelled_and_woken_as_its_channel_is() {
     let session = world.shared_session(&[], &[]).await;
     let main = Arc::clone(&session.channels()[0]);
     let bob = World::as_user(world.bob);
-    let line = ThreadOrigin {
-        thread: ThreadId::line(main.id()),
-        message: main.said_by(world.alice, ThreadId::line(main.id())).await,
-    };
+    let line = main.at_the_line(world.alice).await;
     let thread = session
         .open_thread(
             &bob,
@@ -1503,7 +1601,12 @@ async fn an_agent_reads_by_its_owners_role_and_its_limit_together() {
     };
     personalities.update(&World::as_user(world.alice), &mut accounting).await.unwrap();
     let helper = world.agent("accounting-helper", world.alice, &accounting).await;
-    let controller = world.kernel.controller_manager().agent_controller(helper).await.unwrap();
+    let controller = world
+        .kernel
+        .controller_manager()
+        .agent_controller(&SecurityContext::system(), helper)
+        .await
+        .unwrap();
     let as_agent = controller.security_context(
         SessionId::default(),
         ChannelId::default(),
@@ -1589,6 +1692,39 @@ async fn searching_whom_to_take_in_is_for_whoever_may_change_the_session() {
         "named by bob, who may not change the session: not whether dave is cleared"
     );
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+}
+
+/// Issue 659: searching whom to take in finds in a session that does not run whom it finds in one
+/// that runs - with why they cannot be taken in, asked the same -, and starts it not.
+#[tokio::test]
+async fn searching_whom_to_take_in_finds_the_same_in_a_session_that_does_not_run() {
+    let world = World::new().await;
+    let dave = make_user("dave");
+    record_users(world.kernel.entity_stores(), &[&dave]).await;
+    let session = world.shared_session(&[], &[]).await;
+    let (id, main) = (session.id(), session.channels()[0].id());
+    drop(session);
+    let alice = World::as_user(world.alice);
+    let views = world.kernel.views(Viewer::new(alice.clone()));
+    let search = async || {
+        let hers = views.session(id).await.unwrap();
+        let mut found = Vec::new();
+        for typed in ["ca", "bo", "da"] {
+            let (candidates, asked) =
+                world.asked(hers.candidates(&prefix(typed), Some(main))).await;
+            let candidates = candidates.unwrap();
+            let seen: Vec<_> =
+                candidates.iter().map(|c| (c.id, c.in_session, c.in_channel, c.refusal)).collect();
+            found.push((seen, asked.lines()));
+        }
+        found
+    };
+    let running = search().await;
+    assert!(running.iter().all(|(seen, _)| seen.len() == 1), "one found each: {running:#?}");
+    assert!(world.kernel.stop_session(&alice, id).await.unwrap());
+    let stopped = search().await;
+    assert_eq!(stopped, running, "found and asked the same");
+    assert!(!world.kernel.stop_session(&alice, id).await.unwrap(), "not started");
 }
 
 /// A search by a prefix, as the dialog types it.
@@ -2403,6 +2539,60 @@ async fn a_workspace_is_not_put_into_a_deleted_session() {
     );
 }
 
+/// Issue 659: the kernel hands the controller of an agent, a workspace, a project or a user out
+/// only to whom may read its document, asked as its store asks it - the user's by their profile -,
+/// and a user's state in a channel to that user alone: bob finds none of alice's, each asked once.
+#[tokio::test]
+async fn a_controller_is_handed_out_to_whom_may_read_its_document() {
+    let world = World::new().await;
+    let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
+    let controllers = world.kernel.controller_manager();
+    let not_found =
+        |found: Result<(), StoreError>| matches!(found, Err(StoreError::NotFound { .. }));
+    let personality = world.personality("plain", None, &[]).await;
+    let helper = world.agent("helper", world.alice, &personality).await;
+    let docs = world
+        .kernel
+        .workspace_manager()
+        .create(
+            &alice,
+            WorkspaceSpec::new("docs", Scope::UserScope { user_id: world.alice }, "main"),
+        )
+        .await
+        .unwrap();
+    let report = world
+        .kernel
+        .project_manager()
+        .create(&alice, ProjectSpec::new("report", Scope::UserScope { user_id: world.alice }))
+        .await
+        .unwrap();
+
+    let (found, asked) = world.asked(controllers.agent_controller(&bob, helper)).await;
+    assert!(not_found(found.map(drop)), "not his agent");
+    assert_eq!(asked.permissions(), permissions(&["bob: GetAgent(alice's) no"]));
+    let (found, asked) = world.asked(controllers.workspace_controller(&bob, docs.id)).await;
+    assert!(not_found(found.map(drop)), "nor her workspace");
+    assert_eq!(asked.permissions(), permissions(&["bob: GetWorkspace(alice's) no"]));
+    let (found, asked) = world.asked(controllers.project_controller(&bob, report.id)).await;
+    assert!(not_found(found.map(drop)), "nor her project");
+    assert_eq!(asked.permissions(), permissions(&["bob: GetProject(alice's) no"]));
+    let (found, asked) = world.asked(controllers.user_controller(&bob, world.alice)).await;
+    assert!(not_found(found.map(drop)), "nor her profile");
+    assert_eq!(asked.permissions(), permissions(&["bob: GetUserProfile(alice's) no"]));
+    let channel = ChannelId::new();
+    let (found, asked) =
+        world.asked(controllers.user_channel_state_controller(&bob, world.alice, channel)).await;
+    assert!(not_found(found.map(drop)), "nor her state in a channel");
+    assert!(asked.permissions().is_empty(), "asked of nobody: it has no attributes");
+
+    let (found, asked) = world.asked(controllers.agent_controller(&alice, helper)).await;
+    assert!(found.is_ok(), "hers");
+    assert_eq!(asked.lines(), lines(&["alice: GetAgent(alice's) yes"]), "reaching it");
+    let (found, asked) = world.asked(controllers.user_controller(&alice, world.alice)).await;
+    assert!(found.is_ok(), "her own profile");
+    assert_eq!(asked.lines(), lines(&["alice: GetUserProfile(alice's) yes"]), "reaching it");
+}
+
 /// Renaming an agent (issue 227), through the controller this instance
 /// shares: the store asks reading it and changing it - its owner's alone.
 /// Who may not read it finds none; who reads it is refused, and the agent
@@ -2412,7 +2602,12 @@ async fn renaming_an_agent_needs_changing_it() {
     let world = World::new().await;
     let personality = world.personality("plain", None, &[]).await;
     let helper = world.agent("helper", world.alice, &personality).await;
-    let agent = world.kernel.controller_manager().agent_controller(helper).await.unwrap();
+    let agent = world
+        .kernel
+        .controller_manager()
+        .agent_controller(&SecurityContext::system(), helper)
+        .await
+        .unwrap();
 
     let (renamed, asked) = world.asked(agent.update_name(&World::as_user(world.bob), "his")).await;
     assert!(matches!(renamed, Err(StoreError::NotFound { .. })), "not his to read: {renamed:?}");
@@ -2674,8 +2869,12 @@ async fn a_project_is_its_owners_and_read_by_its_members() {
         "a session's own is made with the session: {refused:?}"
     );
 
-    let controller =
-        world.kernel.controller_manager().project_controller(project.id).await.unwrap();
+    let controller = world
+        .kernel
+        .controller_manager()
+        .project_controller(&SecurityContext::system(), project.id)
+        .await
+        .unwrap();
     controller.update_name(&alice, "annual report").await.expect("hers to rename");
     controller
         .update_description(&alice, Some("The annual report"))
@@ -2811,7 +3010,7 @@ async fn a_project_is_seen_by_who_reads_it() {
     world
         .kernel
         .controller_manager()
-        .project_controller(project.id)
+        .project_controller(&SecurityContext::system(), project.id)
         .await
         .unwrap()
         .update_members(&alice, vec![world.bob])
@@ -2970,6 +3169,20 @@ async fn a_session_is_put_into_a_project_by_who_may_change_it_and_read_the_proje
         projects.get(&bob, project.id).await.is_err(),
         "the project it left is no longer shared with them"
     );
+
+    // One that does not run is asked the same and not started (issue 659).
+    let id = session.id();
+    assert!(world.kernel.stop_session(&alice, id).await.unwrap());
+    let refused = world.kernel.move_session(&bob, id, Some(project.id)).await;
+    assert!(denied(&refused.expect_err("not his, running or not")));
+    let (put, asked) = world.asked(world.kernel.move_session(&alice, id, Some(project.id))).await;
+    put.expect("hers, running or not");
+    assert_eq!(asked.permissions(), permissions(&["alice: UpdateSession(alice's) yes"]));
+    assert_eq!(
+        world.kernel.entity_stores().sessions.get(&alice, id).await.unwrap().project,
+        project.id
+    );
+    assert!(!world.kernel.stop_session(&alice, id).await.unwrap(), "not started to be moved");
 }
 
 /// Lifting a session's own project (issue 467) makes it a shared project of its owner's, with the
@@ -3089,7 +3302,7 @@ async fn deleting_a_project_deletes_its_sessions_and_what_lies_in_it_as_far_as_t
     world
         .kernel
         .controller_manager()
-        .project_controller(project.id)
+        .project_controller(&SecurityContext::system(), project.id)
         .await
         .unwrap()
         .update_members(&alice, vec![world.bob])
@@ -3671,32 +3884,118 @@ async fn reclassifying_a_channel_needs_owning_it() {
     );
     let (reclassified, asked) =
         world.asked(main.reclassify_by_procedure(&World::as_user(world.alice), internal)).await;
-    let asked = asked.lines();
     reclassified.expect("hers to reclassify");
-    let mut cleared = asked[4..6].to_vec();
-    cleared.sort();
     assert_eq!(
-        (&asked[..4], &cleared[..], &asked[6..]),
-        (
-            &lines(&[
-                "alice: GetSession(alice's) yes",
-                "alice: GetChannel(alice's) yes",
-                "alice: Cleared(alice) yes",
-                "alice: Reclassify yes",
-            ])[..],
-            // Whether everyone in it is cleared for it, in no order of theirs ...
-            &lines(&["alice: Cleared(alice) yes", "alice: Cleared(bob) yes"])[..],
-            // ... then stored as the store asks it, and whether it was lowered.
-            &lines(&[
-                "alice: GetChannel(alice's) yes",
-                "alice: Cleared(alice) yes",
-                "alice: UpdateChannel(alice's) yes",
-                "alice: Publish yes",
-            ])[..],
-        ),
+        asked.lines(),
+        lines(&[
+            "alice: GetSession(alice's) yes",
+            "alice: GetChannel(alice's) yes",
+            "alice: Cleared(alice) yes",
+            "alice: Reclassify yes",
+            // Whether everyone it lists is cleared for it, in its order ...
+            "alice: Cleared(alice) yes",
+            "alice: Cleared(bob) yes",
+            // ... then asked again by the channel's controller, stored as the store asks it, and
+            // whether it was lowered.
+            "alice: Reclassify yes",
+            "alice: GetChannel(alice's) yes",
+            "alice: Cleared(alice) yes",
+            "alice: UpdateChannel(alice's) yes",
+            "alice: Publish yes",
+        ]),
         "{asked:#?}"
     );
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+}
+
+/// Issue 659: reclassifying a channel asks whether every participant its document lists is cleared
+/// for it, whether their actor runs or not - one left out as the session started, its personality
+/// withdrawn, as one whose actor runs.
+#[tokio::test]
+async fn reclassifying_a_channel_asks_the_clearance_of_one_whose_actor_does_not_run() {
+    let answering = ScriptedAgents(Script::Answers("ok".to_string()));
+    let world = World::with(&[], &[&answering], |_| Ok(())).await;
+    let shared = world.personality("shared", Some(world.bob), &[world.alice]).await;
+    let helper = world.agent("helper", world.alice, &shared).await;
+    let session = world.shared_session(&[helper], &[]).await;
+    let session_id = session.id();
+    let helper = ActorId::Agent(helper);
+    let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
+    let mut withdrawn =
+        Personality { security_attributes: attributes(Some(world.bob), &[]), ..shared };
+    let personalities = &world.kernel.entity_stores().personalities;
+    personalities.update(&bob, &mut withdrawn).await.unwrap();
+    world.kernel.stop_session(&alice, session_id).await.unwrap();
+    let session = world.kernel.open_session(&alice, session_id).await.unwrap();
+    let main = Arc::clone(&session.channels()[0]);
+    assert!(main.channel().lists(helper), "listed");
+    assert!(!main.participant_ids().contains(&helper), "left out as it started");
+
+    let internal = Classification::general(Confidentiality::Internal);
+    let (reclassified, asked) = world.asked(main.reclassify_by_procedure(&alice, internal)).await;
+    reclassified.expect("hers to reclassify");
+    assert_eq!(
+        asked.lines(),
+        lines(&[
+            "alice: GetSession(alice's) yes",
+            "alice: GetChannel(alice's) yes",
+            "alice: Cleared(alice) yes",
+            "alice: Reclassify yes",
+            // Everyone it lists, in its order, the helper as everyone else ...
+            "alice: Cleared(alice) yes",
+            "alice: Cleared(bob) yes",
+            "alice: Cleared(helper) yes",
+            // ... then asked again by the channel's controller, stored as the store asks it, and
+            // whether it was lowered.
+            "alice: Reclassify yes",
+            "alice: GetChannel(alice's) yes",
+            "alice: Cleared(alice) yes",
+            "alice: UpdateChannel(alice's) yes",
+            "alice: Publish yes",
+        ]),
+        "{asked:#?}"
+    );
+    world.kernel.stop_session(&alice, session_id).await.unwrap();
+}
+
+/// Issue 659: creating a channel with its founders, reclassifying, deleting and restoring it ask
+/// in a session that does not run what they ask in one that runs, and start it not.
+#[tokio::test]
+async fn the_procedures_of_a_channel_ask_the_same_in_a_session_that_does_not_run() {
+    let world = World::new().await;
+    let session = world.shared_session(&[], &[]).await;
+    let id = session.id();
+    drop(session);
+    let alice = World::as_user(world.alice);
+    let bob = ActorId::User(world.bob);
+    let procedures = world.kernel.procedures();
+    let internal = Classification::general(Confidentiality::Internal);
+    let in_turn = async |name: &str| {
+        let spec = ChannelSpec { participants: vec![bob], ..ChannelSpec::new(name) };
+        let creating = channel::Create::new(&alice, id, spec);
+        let (created, asked) = world.asked(procedures.run(creating)).await;
+        let channel = created.expect("created");
+        let mut each = vec![asked.lines()];
+        let reclassifying = channel::Reclassify::new(&alice, id, channel, internal.clone());
+        let (reclassified, asked) = world.asked(procedures.run(reclassifying)).await;
+        reclassified.expect("reclassified");
+        each.push(asked.lines());
+        let (deleted, asked) =
+            world.asked(procedures.run(channel::Delete::new(&alice, id, channel))).await;
+        assert!(deleted.expect("deleted"));
+        each.push(asked.lines());
+        let (restored, asked) =
+            world.asked(procedures.run(channel::Restore::new(&alice, id, channel))).await;
+        restored.expect("restored");
+        each.push(asked.lines());
+        each
+    };
+    let running = in_turn("running").await;
+    assert!(running.iter().all(|asked| !asked.is_empty()), "each asks something: {running:#?}");
+    assert!(world.kernel.stop_session(&alice, id).await.unwrap());
+    let stopped = in_turn("stopped").await;
+    assert_eq!(stopped, running, "asked the same");
+    assert!(!world.kernel.stop_session(&alice, id).await.unwrap(), "not started");
 }
 
 /// Restoring a deleted session: reading it as deleted and restoring it - its owner's alone, not a
@@ -3759,7 +4058,10 @@ async fn purging_a_session_is_not_its_owners() {
 }
 
 /// A session another process holds (issue 554) is told of only to whoever sees it: whoever may not
-/// learns nothing of it as they delete or purge it; its owner is refused deleting it.
+/// learns nothing of it as they delete, purge, open, stop or join it or create a channel in it
+/// (issue 659): opening, joining and creating a channel ask first whether they reach it and lock
+/// nothing of one they do not (`InSession`), deleting, purging and stopping ask once refused
+/// (`Procedure::refused`); its owner is refused each of it.
 #[tokio::test]
 async fn a_session_another_process_holds_is_told_of_only_to_who_sees_it() {
     let world = World::new().await;
@@ -3768,17 +4070,40 @@ async fn a_session_another_process_holds_is_told_of_only_to_who_sees_it() {
     assert!(world.kernel.stop_session(&World::system(), id).await.unwrap());
     world.locks.elsewhere.lock().unwrap().insert(id);
     let carol = World::as_user(world.carol);
+    let runs_elsewhere = |refused: &Result<(), anyhow::Error>| {
+        matches!(
+            refused.as_ref().map_err(|e| e.downcast_ref::<SessionError>()),
+            Err(Some(SessionError::Procedure(ProcedureError::RunsElsewhere(it)))) if *it == id
+        )
+    };
+    let not_found = |refused: &Result<(), anyhow::Error>| {
+        matches!(
+            refused.as_ref().map_err(|e| e.downcast_ref::<SessionError>()),
+            Err(Some(SessionError::NotFound(it))) if *it == id
+        )
+    };
 
     assert!(!world.kernel.delete_session(&carol, id).await.unwrap(), "nothing she could see");
     assert!(!world.kernel.purge_session(&carol, id).await.unwrap(), "nor to purge");
-    let refused = world.kernel.delete_session(&World::as_user(world.alice), id).await;
-    assert!(
-        matches!(
-            refused.as_ref().map_err(|e| e.downcast_ref::<SessionError>()),
-            Err(Some(SessionError::RunsElsewhere(it))) if *it == id
-        ),
-        "hers, running elsewhere: {refused:?}"
-    );
+    let opened = world.kernel.open_session(&carol, id).await.map(drop);
+    assert!(not_found(&opened), "nor to open: {opened:?}");
+    let joined = world.kernel.join_session(&carol, id, ActorId::User(world.carol), None).await;
+    assert!(not_found(&joined), "nor to join");
+    let stopped = world.kernel.stop_session(&carol, id).await.map(drop);
+    assert!(not_found(&stopped), "nor to stop");
+    let creating =
+        |context: &SecurityContext| channel::Create::new(context, id, ChannelSpec::new("x"));
+    let created = world.kernel.procedures().run(creating(&carol)).await;
+    assert!(not_found(&created.map(drop).map_err(SessionError::untyped)), "nor to add to");
+    let alice = World::as_user(world.alice);
+    let refused = world.kernel.delete_session(&alice, id).await.map(drop);
+    assert!(runs_elsewhere(&refused), "hers, running elsewhere: {refused:?}");
+    let refused = world.kernel.open_session(&alice, id).await.map(drop);
+    assert!(runs_elsewhere(&refused), "not started here: {refused:?}");
+    let refused = world.kernel.stop_session(&alice, id).await.map(drop);
+    assert!(runs_elsewhere(&refused), "nor stopped here: {refused:?}");
+    let refused = world.kernel.procedures().run(creating(&alice)).await;
+    assert!(runs_elsewhere(&refused.map(drop).map_err(SessionError::untyped)), "nor added to");
 }
 
 /// Purging a deleted project, as a session: the system's alone - its owner may read it as deleted,
@@ -4290,6 +4615,94 @@ async fn a_storage_holds_no_workspace_above_its_destination() {
     assert!(matches!(raised, Err(WorkspaceError::StorageNotCleared(_))), "{raised:?}");
 }
 
+/// Issue 659: changing what a session is - its name, language, time zone, privacy, rules of
+/// approval and description - asks in a session that does not run what it asks in one that runs,
+/// refused to whoever may not change it either way, and starts it not.
+#[tokio::test]
+async fn a_session_is_changed_while_it_does_not_run_asking_the_same() {
+    let world = World::new().await;
+    let session = world.shared_session(&[], &[]).await;
+    let id = session.id();
+    drop(session);
+    let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
+    let procedures = world.kernel.procedures();
+    let in_turn = async |name: &'static str| {
+        let mut each = Vec::new();
+        for context in [&bob, &alice] {
+            let changes: [session::Update; 6] = [
+                session::Update::new(context, id, move |session, context| {
+                    Box::pin(async move { session.update_name(&context, name).await })
+                }),
+                session::Update::new(context, id, |session, context| {
+                    Box::pin(async move { session.update_language(&context, Some("de")).await })
+                }),
+                session::Update::new(context, id, |session, context| {
+                    Box::pin(async move { session.update_time_zone(&context, None).await })
+                }),
+                session::Update::new(context, id, |session, context| {
+                    let privacy = session.load().privacy;
+                    Box::pin(async move { session.update_privacy(&context, privacy).await })
+                }),
+                session::Update::new(context, id, |session, context| {
+                    Box::pin(async move { session.update_approval_rules(&context, vec![]).await })
+                }),
+                session::Update::new(context, id, |session, context| {
+                    Box::pin(async move {
+                        session.update_description(&context, Some("what for"), None).await
+                    })
+                }),
+            ];
+            for change in changes {
+                let (changed, asked) = world.asked(procedures.run(change)).await;
+                assert_eq!(changed.is_ok(), context.caller_id == ActorId::User(world.alice));
+                each.push(asked.lines());
+            }
+        }
+        each
+    };
+    let running = in_turn("running").await;
+    assert!(running.iter().all(|asked| !asked.is_empty()), "each asks something: {running:#?}");
+    assert!(world.kernel.stop_session(&alice, id).await.unwrap());
+    let stopped = in_turn("stopped").await;
+    assert_eq!(stopped, running, "asked the same");
+    assert!(!world.kernel.stop_session(&alice, id).await.unwrap(), "not started");
+}
+
+/// Issue 659: attaching a workspace to a session, shared with its participants, and taking it
+/// away ask in a session that does not run what they ask in one that runs, and start it not.
+#[tokio::test]
+async fn a_workspace_is_attached_to_a_session_that_does_not_run_asking_the_same() {
+    let world = World::new().await;
+    let workspaces = world.kernel.workspace_manager();
+    let alice = World::as_user(world.alice);
+    let hers = Scope::UserScope { user_id: world.alice };
+    let mut made = Vec::new();
+    for name in ["first", "second"] {
+        let spec = WorkspaceSpec::new(name, hers.clone(), "main");
+        made.push(workspaces.create(&alice, spec).await.unwrap().id);
+    }
+    let session = world.shared_session(&[], &[]).await;
+    let id = session.id();
+    drop(session);
+    let procedures = world.kernel.procedures();
+    let in_turn = async |workspace| {
+        let attaching = AttachWorkspace::new(&alice, id, workspace, Some(Grant::Read));
+        let (attached, asked) = world.asked(procedures.run(attaching)).await;
+        attached.expect("attached");
+        let mut each = vec![asked.lines()];
+        let (detached, asked) = world.asked(procedures.run(DetachWorkspace::new(&alice, id))).await;
+        detached.expect("taken away");
+        each.push(asked.lines());
+        each
+    };
+    let running = in_turn(made[0]).await;
+    assert!(running.iter().all(|asked| !asked.is_empty()), "each asks something: {running:#?}");
+    assert!(world.kernel.stop_session(&alice, id).await.unwrap());
+    let stopped = in_turn(made[1]).await;
+    assert_eq!(stopped, running, "asked the same");
+    assert!(!world.kernel.stop_session(&alice, id).await.unwrap(), "not started");
+}
+
 /// Attaching a workspace is its owner's act, into a session they may change
 /// (issue 251, decision 12); it shares the workspace with the session's
 /// participants only where asked to, by an entry of its access list (issue 23).
@@ -4313,14 +4726,14 @@ async fn only_its_owner_attaches_a_workspace_to_a_session_they_may_change() {
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
 
-    let (refused, asked) = world.asked(session.update_workspace(&bob, Some(his.id), None)).await;
+    let (refused, asked) = world.asked(session.attach_workspace(&bob, his.id, None)).await;
     assert!(denied(&refused.unwrap_err()), "bob's own, into alice's session");
     assert_eq!(
         asked.permissions(),
         permissions(&["bob: UpdateSession(alice's) no"]),
         "refused as changing the session"
     );
-    let (refused, asked) = world.asked(session.update_workspace(&alice, Some(his.id), None)).await;
+    let (refused, asked) = world.asked(session.attach_workspace(&alice, his.id, None)).await;
     assert!(not_found(&refused.unwrap_err()), "bob's, by alice");
     assert_eq!(
         asked.permissions(),
@@ -4331,7 +4744,7 @@ async fn only_its_owner_attaches_a_workspace_to_a_session_they_may_change() {
     lent.security_attributes =
         lent.security_attributes.granting(Subject::Actor(ActorId::User(world.alice)), Grant::Read);
     stores.workspaces.update(&World::system(), &mut lent).await.unwrap();
-    let (refused, asked) = world.asked(session.update_workspace(&alice, Some(his.id), None)).await;
+    let (refused, asked) = world.asked(session.attach_workspace(&alice, his.id, None)).await;
     assert!(denied(&refused.unwrap_err()), "bob's, which alice reads but may not attach");
     assert_eq!(
         asked.permissions(),
@@ -4339,8 +4752,7 @@ async fn only_its_owner_attaches_a_workspace_to_a_session_they_may_change() {
         "refused as its owner's act"
     );
 
-    let (attached, asked) =
-        world.asked(session.update_workspace(&alice, Some(hers.id), None)).await;
+    let (attached, asked) = world.asked(session.attach_workspace(&alice, hers.id, None)).await;
     attached.expect("hers, into her session");
     assert_eq!(
         asked.permissions(),
@@ -4363,7 +4775,7 @@ async fn only_its_owner_attaches_a_workspace_to_a_session_they_may_change() {
     );
 
     session
-        .update_workspace(&alice, Some(hers.id), Some(Grant::Read))
+        .attach_workspace(&alice, hers.id, Some(Grant::Read))
         .await
         .expect("shared with its members to read");
     let acl = world
@@ -4377,7 +4789,7 @@ async fn only_its_owner_attaches_a_workspace_to_a_session_they_may_change() {
         .acl;
     assert_eq!(acl, [AclEntry { subject: members, grant: Grant::Read }]);
     session
-        .update_workspace(&alice, Some(hers.id), Some(Grant::Write))
+        .attach_workspace(&alice, hers.id, Some(Grant::Write))
         .await
         .expect("and widened to write");
     let acl = world
@@ -4392,10 +4804,10 @@ async fn only_its_owner_attaches_a_workspace_to_a_session_they_may_change() {
     assert_eq!(acl, [AclEntry { subject: members, grant: Grant::Write }], "one entry, widened");
 
     assert!(
-        denied(&session.update_workspace(&bob, None, None).await.unwrap_err()),
+        denied(&session.detach_workspace(&bob).await.unwrap_err()),
         "bob does not take it away"
     );
-    session.update_workspace(&alice, None, None).await.expect("alice does");
+    session.detach_workspace(&alice).await.expect("alice does");
     assert_eq!(session.session().workspace, None);
     assert_eq!(
         world
@@ -4433,7 +4845,7 @@ async fn a_workspace_is_used_in_a_channel_by_its_participants_as_its_list_lets_t
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    session.update_workspace(&alice, Some(docs.id), None).await.unwrap();
+    session.attach_workspace(&alice, docs.id, None).await.unwrap();
     let (session_id, main) = (session.id(), session.channels()[0].id());
     let in_main = |ctx: &SecurityContext| {
         let views = world.kernel.views(Viewer::new(ctx.clone()));
@@ -4530,7 +4942,7 @@ async fn a_process_runs_on_only_while_some_participant_could_start_it_in_its_cha
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    session.update_workspace(&alice, Some(docs.id), Some(Grant::Read)).await.unwrap();
+    session.attach_workspace(&alice, docs.id, Some(Grant::Read)).await.unwrap();
     let (_, shell) = shell_in(&session, session.channels()[0].id(), &alice).await.unwrap();
     let shell = shell.expect("a shell");
     let id = shell.start("sleep 30").await.unwrap();
@@ -4621,7 +5033,7 @@ async fn a_process_is_ended_in_its_channel_by_who_may_change_the_workspace_there
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    session.update_workspace(&alice, Some(docs.id), Some(Grant::Read)).await.unwrap();
+    session.attach_workspace(&alice, docs.id, Some(Grant::Read)).await.unwrap();
     let (session_id, main) = (session.id(), session.channels()[0].id());
     // As `run_command` starts them: in the shell of the channel.
     let (_, shell) = shell_in(&session, main, &alice).await.unwrap();
@@ -4687,7 +5099,7 @@ async fn a_person_runs_a_command_in_the_workspace_if_they_may_change_its_files_t
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    session.update_workspace(&alice, Some(docs.id), Some(Grant::Read)).await.unwrap();
+    session.attach_workspace(&alice, docs.id, Some(Grant::Read)).await.unwrap();
     let main = Arc::clone(&session.channels()[0]);
     world.kernel.open_session(&World::as_user(world.bob), session.id()).await.expect("he opens it");
     let bob = main.user_actor(world.bob).unwrap();
@@ -5061,7 +5473,7 @@ async fn a_workspace_is_not_used_in_a_channel_by_who_is_not_in_it() {
         .await
         .unwrap();
     let session = world.shared_session(&[], &[waiting]).await;
-    session.update_workspace(&alice, Some(docs.id), Some(Grant::Write)).await.unwrap();
+    session.attach_workspace(&alice, docs.id, Some(Grant::Write)).await.unwrap();
     // Continued for the agent with its owner's roles, as its controller gives them (issue 304).
     let as_agent = alice
         .next(ActorId::Agent(waiting), ActorId::User(world.alice), ActorId::User(world.alice))
@@ -5228,7 +5640,7 @@ async fn an_entry_naming_a_group_that_is_gone_is_dropped_as_the_list_is_stored()
 
     groups.purge(&system, project.id).await.unwrap();
     controller.update_name(&alice, "docs").await.unwrap();
-    let renamed = Arc::clone(&controller.load());
+    let renamed = controller.load();
     assert_eq!(
         named(&renamed),
         both[1..],
@@ -5239,7 +5651,7 @@ async fn an_entry_naming_a_group_that_is_gone_is_dropped_as_the_list_is_stored()
     assert!(world.kernel.delete_session(&alice, session_id).await.unwrap());
     assert!(world.kernel.purge_session(&system, session_id).await.unwrap());
     controller.update_access(&alice, renamed.security_attributes.acl.clone()).await.unwrap();
-    let kept = Arc::clone(&controller.load());
+    let kept = controller.load();
     assert!(
         named(&kept).is_empty(),
         "the participants of a session purged too, also as the list is written: {:?}",
@@ -5673,7 +6085,22 @@ async fn letting_someone_go_from_a_session_asks_update_session_and_nothing_of_it
     let views = world.kernel.views(Viewer::new(his.clone()));
     assert!(views.session(session.id()).await.is_err(), "he reads the session no more");
     assert!(session.channel_for(&his, main.id()).await.is_err(), "nor its channel");
-    world.kernel.stop_session(&alice, session.id()).await.unwrap();
+
+    // One that does not run is asked the same, and not started (issue 659).
+    let id = session.id();
+    assert!(world.kernel.stop_session(&alice, id).await.unwrap());
+    let removing = LetGo::removed(&alice, id, ActorId::User(world.carol), None);
+    let (let_go, asked) = world.asked(world.kernel.procedures().run(removing)).await;
+    let asked = asked.lines();
+    let_go.expect("hers to change, running or not");
+    let questions = [
+        "alice: GetSession(alice's) yes",
+        "alice: UpdateSession(alice's) yes",
+        "alice: GetSession(alice's) yes",
+        "alice: UpdateSession(alice's) yes",
+    ];
+    assert_eq!(asked, lines(&questions), "{asked:#?}");
+    assert!(!world.kernel.stop_session(&alice, id).await.unwrap(), "not started to let her go");
 }
 
 /// Leaving a session (issue 590) asks `LeaveSession` in the context of the one who leaves - an
@@ -5752,7 +6179,7 @@ async fn joining_asks_whose_participant_it_is_before_anything_in_its_name() {
     assert!(denied(&refused.expect_err("not his own")));
     assert_eq!(
         asked,
-        // The session opened for one who may read it, as joining does (issue 593).
+        // The session reached by one who may read it, as joining reaches it (issue 593).
         lines(&[
             "bob: JoinSession(alice's) no",
             "bob: GetSession(alice's) yes",
@@ -6170,6 +6597,36 @@ async fn joining_a_channel_by_command_asks_what_joining_one_asks() {
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
+/// Issue 659: joining a channel of a session that does not run asks what joining one of a running
+/// session asks, and starts nothing: bob joins the channel an entry lets him join, though he reads
+/// nothing of it before; one he may not join he is refused.
+#[tokio::test]
+async fn joining_a_channel_of_a_session_that_does_not_run_asks_what_joining_one_asks() {
+    let (world, session, main) = with_a_channel_to_join().await;
+    let open = session.channel_named("open").expect("running").id();
+    let private = session.channel_named("private").expect("running").id();
+    let id = session.id();
+    drop((session, main));
+    let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
+    assert!(world.kernel.stop_session(&alice, id).await.unwrap());
+    let bob_id = ActorId::User(world.bob);
+
+    let refused = world.kernel.join_session(&bob, id, bob_id, Some(private)).await;
+    assert!(denied(&refused.expect_err("not his to join")));
+    let (joined, asked) =
+        world.asked(world.kernel.join_session(&bob, id, bob_id, Some(open))).await;
+    joined.expect("his to join, running or not");
+    assert_eq!(
+        asked.permissions(),
+        // Not by his own right: by the entry that lets him join (issue 593).
+        permissions(&["bob: JoinSession(alice's) no", "bob: JoinChannel(alice's) yes"]),
+        "{asked:#?}"
+    );
+    let channels = &world.kernel.entity_stores().channels;
+    assert!(channels.get(&alice, open).await.unwrap().lists(bob_id), "he is in it");
+    assert!(!world.kernel.stop_session(&alice, id).await.unwrap(), "not started to join it");
+}
+
 /// An invitation to a channel is used up as it is taken (issue 563), as the session's is: bob,
 /// invited to "open", joins it, is removed by alice, and cannot take himself in again - neither by
 /// `/channel join`, which answers as for a channel that does not exist, nor by `TakeIn::joining`.
@@ -6254,7 +6711,7 @@ async fn one_the_channel_cannot_take_in_is_rolled_back_out_of_the_session() {
     assert_eq!(
         asked.permissions(),
         permissions(&[
-            // Whether he may join the session (`procedure::session::open_to_take_in`).
+            // Whether he may join the session (`procedure::in_session::Reaching::Joining`).
             "bob: JoinSession(alice's) yes",
             // Out of the session again: its entry in its name, as the first time, the channel's,
             // whether it may run and be cleared.

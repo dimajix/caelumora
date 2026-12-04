@@ -7,7 +7,6 @@ use crate::view::{channel_reading, ReadingBasis};
 use crate::workspace::reaper::scope_of;
 use crate::workspace::storage::WorkspaceStorage;
 use crate::workspace::{require_classification, require_write};
-use arc_swap::Guard;
 use async_trait::async_trait;
 use caelumora_api::error::StorageGone;
 use caelumora_api::workspace::files::{WorkspaceFiles, WorkspaceFilesReader};
@@ -83,7 +82,9 @@ impl WorkspaceController {
         }
     }
 
-    pub fn load(&self) -> Guard<Arc<Workspace>> {
+    /// The workspace as it is now: a snapshot, to be read or handed on to an operation - not to be
+    /// kept, since it does not follow later changes.
+    pub fn load(&self) -> Arc<Workspace> {
         self.workspace.load()
     }
 

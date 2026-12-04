@@ -1900,7 +1900,12 @@ fn sleeping(decision: RuleDecision, reach: Reach) -> ApprovalRule {
 #[tokio::test]
 async fn a_persons_rule_answers_for_them_as_they_would() {
     let (world, session, main, _) = with_a_call_to_approve().await;
-    let hers = world.kernel.controller_manager().user_controller(world.alice).await.unwrap();
+    let hers = world
+        .kernel
+        .controller_manager()
+        .user_controller(&World::as_user(world.alice), world.alice)
+        .await
+        .unwrap();
     let rule = sleeping(RuleDecision::Allow, Reach::Session(session.id()));
     assert!(denied(&Error::new(
         hers.add_approval_rule(&World::as_user(world.bob), rule.clone())
@@ -1934,7 +1939,12 @@ async fn a_persons_rule_answers_for_them_as_they_would() {
 #[tokio::test]
 async fn a_rule_answers_only_where_its_person_may_approve() {
     let (world, session, main, _) = with_a_call_to_approve().await;
-    let his = world.kernel.controller_manager().user_controller(world.bob).await.unwrap();
+    let his = world
+        .kernel
+        .controller_manager()
+        .user_controller(&World::as_user(world.bob), world.bob)
+        .await
+        .unwrap();
     his.add_approval_rule(
         &World::as_user(world.bob),
         sleeping(RuleDecision::Allow, Reach::Everywhere),
@@ -1957,7 +1967,12 @@ async fn a_rule_answers_only_where_its_person_may_approve() {
 #[tokio::test]
 async fn a_rule_out_of_its_reach_does_not_answer() {
     let (world, session, main, _) = with_a_call_to_approve().await;
-    let hers = world.kernel.controller_manager().user_controller(world.alice).await.unwrap();
+    let hers = world
+        .kernel
+        .controller_manager()
+        .user_controller(&World::as_user(world.alice), world.alice)
+        .await
+        .unwrap();
     let alice = World::as_user(world.alice);
     hers.add_approval_rule(&alice, sleeping(RuleDecision::Allow, Reach::Session(SessionId::new())))
         .await
@@ -1979,7 +1994,12 @@ async fn a_rule_out_of_its_reach_does_not_answer() {
 async fn a_rule_of_a_place_outweighs_a_persons_rule() {
     let (world, session, main, _) = with_a_call_to_approve().await;
     let alice = World::as_user(world.alice);
-    let hers = world.kernel.controller_manager().user_controller(world.alice).await.unwrap();
+    let hers = world
+        .kernel
+        .controller_manager()
+        .user_controller(&World::as_user(world.alice), world.alice)
+        .await
+        .unwrap();
     hers.add_approval_rule(&alice, sleeping(RuleDecision::Allow, Reach::Everywhere)).await.unwrap();
     main.controller()
         .update_approval_rules(&alice, vec![sleeping(RuleDecision::Ask, Reach::Everywhere)])
@@ -1993,7 +2013,12 @@ async fn a_rule_of_a_place_outweighs_a_persons_rule() {
 
     let (world, session, main, _) = with_a_call_to_approve().await;
     let alice = World::as_user(world.alice);
-    let hers = world.kernel.controller_manager().user_controller(world.alice).await.unwrap();
+    let hers = world
+        .kernel
+        .controller_manager()
+        .user_controller(&World::as_user(world.alice), world.alice)
+        .await
+        .unwrap();
     hers.add_approval_rule(&alice, sleeping(RuleDecision::Allow, Reach::Everywhere)).await.unwrap();
     session
         .controller()
@@ -2028,7 +2053,12 @@ async fn a_rule_derived_from_a_command_answers_only_the_commands_like_it() {
     for (command, answered) in [("ls -la", true), ("ls; rm -rf ~", false)] {
         let (world, session, main, _) = with_a_command_to_approve(command).await;
         let alice = World::as_user(world.alice);
-        let hers = world.kernel.controller_manager().user_controller(world.alice).await.unwrap();
+        let hers = world
+            .kernel
+            .controller_manager()
+            .user_controller(&World::as_user(world.alice), world.alice)
+            .await
+            .unwrap();
         hers.add_approval_rule(&alice, rule.clone()).await.unwrap();
         let asked = ask_helper(&world, &main, world.alice).await;
         assert!(asked.request.is_some(), "{command}: put up for approval");
@@ -2080,7 +2110,12 @@ async fn a_rule_that_denies_a_command_asks_for_a_line_it_cannot_judge() {
 
     let (world, session, main, _) = with_a_command_to_approve("echo $HOME").await;
     let alice = World::as_user(world.alice);
-    let hers = world.kernel.controller_manager().user_controller(world.alice).await.unwrap();
+    let hers = world
+        .kernel
+        .controller_manager()
+        .user_controller(&World::as_user(world.alice), world.alice)
+        .await
+        .unwrap();
     hers.add_approval_rule(&alice, every_command.clone()).await.unwrap();
     session
         .controller()
@@ -2094,7 +2129,12 @@ async fn a_rule_that_denies_a_command_asks_for_a_line_it_cannot_judge() {
 
     let (world, session, main, _) = with_a_command_to_approve("echo $HOME").await;
     let alice = World::as_user(world.alice);
-    let hers = world.kernel.controller_manager().user_controller(world.alice).await.unwrap();
+    let hers = world
+        .kernel
+        .controller_manager()
+        .user_controller(&World::as_user(world.alice), world.alice)
+        .await
+        .unwrap();
     hers.add_approval_rule(&alice, commands(&["rm"], RuleDecision::Deny)).await.unwrap();
     let asked = ask_helper(&world, &main, world.alice).await;
     assert!(asked.request.as_ref().is_some_and(|r| !r.explicit), "put up for approval");
@@ -4224,7 +4264,7 @@ async fn a_workspace_of_a_session_s_scope_is_made_with_it_and_goes_with_it() {
         workspace(&world, mine).await.files(&alice).await.is_ok(),
         "used directly, wherever who may use it acts (issue 23)"
     );
-    let refused = second.update_workspace(&alice, Some(mine), None).await.unwrap_err();
+    let refused = second.attach_workspace(&alice, mine, None).await.unwrap_err();
     assert!(
         matches!(
             refused.downcast_ref::<SessionError>(),

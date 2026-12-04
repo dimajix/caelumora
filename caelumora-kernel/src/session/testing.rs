@@ -18,11 +18,11 @@ use crate::channel::{ChannelLoop, ThreadSpec};
 use crate::kernel::{ChannelRuntime, Kernel, KernelBuilder, ParticipantRuntime};
 use crate::plugin::Plugin;
 use crate::procedure::participant::{LetGo, LetGoFromThread, TakeIn, TakeIntoThread};
-use crate::procedure::session::persist as persist_new;
+use crate::procedure::session::{persist as persist_new, AttachWorkspace, DetachWorkspace};
 use crate::procedure::{channel, thread};
 use crate::session::{ChannelSpec, SessionError, SessionLoop};
 use crate::testing::TestKernel;
-use anyhow::Result;
+use anyhow::{Error, Result};
 use async_trait::async_trait;
 use caelumora_api::component::NoParams;
 use caelumora_api::error::RegisteredTwice;
@@ -34,11 +34,13 @@ use caelumora_domain::config::{AppConfig, BackendConfig};
 use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::query::{FieldPath, Filter};
 use caelumora_domain::scope::Scope;
+use caelumora_domain::security::Grant;
 use caelumora_domain::session::testing::make_session;
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::{EntityKind, Revision, StoreError, StoreResult};
 use caelumora_domain::user::testing::make_user;
 use caelumora_domain::value::name::ScopedName;
+use caelumora_domain::workspace::WorkspaceId;
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityRules};
 use caelumora_security::SecurityContext;
 use caelumora_security::{AccessPolicy, Admission, OwnershipPolicy};
@@ -189,11 +191,20 @@ pub async fn history_of(channel: &ChannelLoop, count: usize) -> Vec<Message> {
 /// down past zero, it never fails again. For tests of what an operation sets back when a step of it
 /// cannot be stored.
 pub fn failing_kernel(kind: EntityKind) -> (Arc<Kernel>, Arc<AtomicUsize>) {
+    failing_kernel_configured(kind, AppConfig::default())
+}
+
+/// The kernel `failing_kernel` makes, built with `config` - with the storages of workspaces a test
+/// makes one in, say.
+pub fn failing_kernel_configured(
+    kind: EntityKind,
+    config: AppConfig,
+) -> (Arc<Kernel>, Arc<AtomicUsize>) {
     let passing = Arc::new(AtomicUsize::new(usize::MAX));
     let entities =
         Arc::new(FailingBackend { inner: MemoryStore::new(), kind, passing: Arc::clone(&passing) });
     let store = Persistence::new(entities, Arc::new(MemoryStore::new())).unwrap();
-    (TestKernel { store, ..Default::default() }.build(), passing)
+    (TestKernel { store, config, ..Default::default() }.build(), passing)
 }
 
 /// A kernel whose stores another process shares (issue 554), as `SharedStore` makes them.
@@ -257,6 +268,8 @@ pub struct SharedLocks {
     here: Arc<Mutex<HashSet<SessionId>>>,
     /// The sessions whose holds were forgotten, as they were purged.
     pub forgotten: Mutex<Vec<SessionId>>,
+    /// The sessions a hold was asked for, held or not.
+    pub tried: Mutex<Vec<SessionId>>,
 }
 
 impl SharedLocks {
@@ -268,6 +281,7 @@ impl SharedLocks {
 
 impl SessionLocks for SharedLocks {
     fn try_hold(&self, id: SessionId) -> StoreResult<Option<SessionHold>> {
+        self.tried.lock().unwrap().push(id);
         if self.elsewhere.lock().unwrap().contains(&id) || !self.here.lock().unwrap().insert(id) {
             return Ok(None);
         }
@@ -383,7 +397,8 @@ impl DocumentStorage for FailingDocuments {
 
 /// What the tests do with a session's participants, channels and threads as the entry points do
 /// (issue 593): each a procedure of `procedure::participant`, `channel` or `thread`, under the verb
-/// the entry points ask for, failing as the building blocks fail (`SessionError::untyped`).
+/// the entry points ask for, failing as the building blocks fail (`SessionError::untyped`) - or,
+/// creating or restoring a channel, as it does not run afterwards.
 impl SessionLoop {
     /// Takes `participant` in on behalf of `context`, as `TakeIn::added` does.
     ///
@@ -396,7 +411,7 @@ impl SessionLoop {
         into: Option<(ChannelId, HistoryAccess)>,
     ) -> Result<()> {
         let adding = TakeIn::added(context, self.id(), participant, into);
-        self.procedures().run(adding).await.map(drop).map_err(SessionError::untyped)
+        self.procedures().run(adding).await.map_err(SessionError::untyped)
     }
 
     /// Takes `participant` in by their own act, as `TakeIn::joining` does.
@@ -410,7 +425,7 @@ impl SessionLoop {
         into: Option<ChannelId>,
     ) -> Result<()> {
         let joining = TakeIn::joining(context, self.id(), participant, into);
-        self.procedures().run(joining).await.map(drop).map_err(SessionError::untyped)
+        self.procedures().run(joining).await.map_err(SessionError::untyped)
     }
 
     /// Lets `participant` go from the session on behalf of `context`, as `LetGo::removed` does.
@@ -438,14 +453,15 @@ impl SessionLoop {
     /// Creates the channel `spec` asks for on behalf of `context`, as `channel::Create` does.
     ///
     /// # Errors
-    /// As `channel::Create`.
+    /// As `channel::Create`; or if the channel does not run in the session afterwards.
     pub async fn create_channel(
         &self,
         context: &SecurityContext,
         spec: ChannelSpec,
     ) -> Result<Arc<ChannelLoop>> {
         let creating = channel::Create::new(context, self.id(), spec);
-        self.procedures().run(creating).await.map_err(SessionError::untyped)
+        let id = self.procedures().run(creating).await.map_err(SessionError::untyped)?;
+        self.channel(id).ok_or_else(|| Error::msg("the channel does not run"))
     }
 
     /// Deletes channel `id` on behalf of `context`, as `channel::Delete` does.
@@ -460,14 +476,40 @@ impl SessionLoop {
     /// Restores the deleted channel `id` on behalf of `context`, as `channel::Restore` does.
     ///
     /// # Errors
-    /// As `channel::Restore`.
+    /// As `channel::Restore`; or if the channel does not run in the session afterwards.
     pub async fn restore_channel(
         &self,
         context: &SecurityContext,
         id: ChannelId,
     ) -> Result<Arc<ChannelLoop>> {
         let restoring = channel::Restore::new(context, self.id(), id);
-        self.procedures().run(restoring).await.map_err(SessionError::untyped)
+        self.procedures().run(restoring).await.map_err(SessionError::untyped)?;
+        self.channel(id).ok_or_else(|| Error::msg("the channel does not run"))
+    }
+
+    /// Attaches `workspace` to the session on behalf of `context`, shared as `share` says, as
+    /// `AttachWorkspace` does.
+    ///
+    /// # Errors
+    /// As `AttachWorkspace`.
+    pub async fn attach_workspace(
+        &self,
+        context: &SecurityContext,
+        workspace: WorkspaceId,
+        share: Option<Grant>,
+    ) -> Result<()> {
+        let attaching = AttachWorkspace::new(context, self.id(), workspace, share);
+        self.procedures().run(attaching).await.map_err(SessionError::untyped)
+    }
+
+    /// Takes the workspace attached to the session away on behalf of `context`, as
+    /// `DetachWorkspace` does.
+    ///
+    /// # Errors
+    /// As `DetachWorkspace`.
+    pub async fn detach_workspace(&self, context: &SecurityContext) -> Result<()> {
+        let detaching = DetachWorkspace::new(context, self.id());
+        self.procedures().run(detaching).await.map_err(SessionError::untyped)
     }
 
     /// Opens a thread of `channel` as `spec` says on behalf of `context`, as `thread::Open` does.

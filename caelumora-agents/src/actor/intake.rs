@@ -275,7 +275,7 @@ impl AgentBody {
         // passed over as elsewhere - its leave of the turn's thread for the turn to end, which
         // uses its part there.
         let pick = |envelope: &Envelope, picked: Pick| match self.own_change(envelope) {
-            Some(OwnChange::Joined(_)) => Pick::Stop,
+            Some(OwnChange::Joined(..)) => Pick::Stop,
             Some(OwnChange::Left(_)) => Pick::PassOver,
             None if self.is_elsewhere(envelope, thread) => Pick::PassOver,
             None => picked,
@@ -335,7 +335,7 @@ impl AgentBody {
         event: Envelope,
     ) -> Option<Envelope> {
         let own_change = self.own_change(&event);
-        if let Some(joined @ OwnChange::Joined(_)) = own_change {
+        if let Some(joined @ OwnChange::Joined(..)) = own_change {
             self.follow(state, joined);
         }
         let thread = event.context.thread_id;

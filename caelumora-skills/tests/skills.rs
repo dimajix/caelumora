@@ -863,10 +863,9 @@ async fn an_agent_loads_a_skill_for_its_owner_whoever_asked() {
         (ActorId::User(world.bob), MessageRole::System),
         "in his name, as what is given to read (issue 539)"
     );
-    let history =
-        world.store.state_store().get::<ChannelState>(main.id()).await.unwrap().unwrap().history;
+    let stored = world.store.state_store().get::<ChannelState>(main.id()).await.unwrap().unwrap();
     assert!(
-        messages_of(&history).iter().all(|m| !m
+        messages_of(stored.history()).iter().all(|m| !m
             .content
             .as_deref()
             .unwrap_or_default()
@@ -874,7 +873,7 @@ async fn an_agent_loads_a_skill_for_its_owner_whoever_asked() {
         "nothing of the text in the channel's history"
     );
     assert!(
-        items_of(&history).iter().any(|item| matches!(
+        items_of(stored.history()).iter().any(|item| matches!(
             item,
             HistoryEntry::CommandExecuted { command, issuer, .. }
                 if command == "skill" && *issuer == ActorId::User(world.bob)

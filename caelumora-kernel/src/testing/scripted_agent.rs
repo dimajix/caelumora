@@ -7,7 +7,7 @@
 
 use anyhow::Result;
 use async_trait::async_trait;
-use caelumora_api::actor::{agent_factory, Actor, Answering};
+use caelumora_api::actor::{agent_factory, Actor, Answering, Threads};
 use caelumora_api::library::{Library, LibraryBuilder};
 use caelumora_api::runtime::ActorRuntime;
 use caelumora_api::transport::{EventReceiver, EventSender};
@@ -54,7 +54,7 @@ impl Library for ScriptedAgents {
                 let script = script.clone();
                 async move { Ok(Box::new(ScriptedAgent::new(runtime, script)) as Box<dyn Actor>) }
             });
-            library.register_agent_kind(kind, &[], factory)?;
+            library.register_agent_kind(kind, &[], Threads::Several, factory)?;
         }
         Ok(())
     }

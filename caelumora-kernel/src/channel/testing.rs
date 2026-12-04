@@ -15,10 +15,11 @@ use crate::command::help::HelpCommand;
 use crate::command::{agent, participant, ChannelCommand, CommandExecutor};
 use crate::controller::SessionController;
 use crate::kernel::{ChannelRuntime, Kernel, ParticipantRuntime};
-use crate::procedure::channel::Reclassify;
+use crate::procedure::channel::{reclassify, Reclassify};
+use crate::procedure::in_session::ChannelAt;
 use crate::procedure::participant::{let_go_from_channel, Exit, LetGo, TakeIn, TakeIntoThread};
 use crate::procedure::thread;
-use crate::procedure::{Compensation, Deferred, Key, Locks, Procedure, ProcedureExecutor};
+use crate::procedure::{Compensation, Conflict, Key, Locks, Procedure, ProcedureExecutor};
 use crate::session::SessionError;
 use crate::testing::shown;
 use crate::view::AgentContextView;
@@ -333,13 +334,13 @@ impl ChannelLoop {
     /// The messages of the history it holds in memory, as they stand: what
     /// a test of the channel looks at.
     pub(crate) async fn history(&self) -> Vec<Message> {
-        self.state.read(|state| messages_of(&state.history)).await
+        self.state.read(|state| messages_of(state.history())).await
     }
 
     /// What `read` makes of the history the channel holds in memory, as it was recorded: its
     /// entries with their senders and recipients, where it begins and ends.
     pub async fn reading_history<R>(&self, read: impl FnOnce(&History) -> R) -> R {
-        self.state.read(|state| read(&state.history)).await
+        self.state.read(|state| read(state.history())).await
     }
 
     /// The whole history, whoever may see it (`ChannelLoop::history`).
@@ -450,7 +451,7 @@ impl ChannelLoop {
 
     /// The entries of the whole history, its messages folded as they stand.
     pub async fn history_entries(&self) -> Vec<HistoryEntry> {
-        self.state.read(|state| items_of(&state.history)).await
+        self.state.read(|state| items_of(state.history())).await
     }
 
     /// The thread the message saying `text` was said in, once the history holds it (issue 595) - at
@@ -463,7 +464,7 @@ impl ChannelLoop {
                 let found = self
                     .state
                     .read(|state| {
-                        let mut nodes = state.history.from(Position::START);
+                        let mut nodes = state.history().from(Position::START);
                         nodes
                             .find(|node| saying(&node.entry.entry))
                             .and_then(|node| node.entry.thread())
@@ -497,7 +498,7 @@ impl ChannelLoop {
 
     /// The last entry of the history as it was recorded, unfolded.
     pub async fn last_history_entry(&self) -> Option<HistoryEntry> {
-        self.state.read(|state| state.history.last().map(|node| node.entry.entry.clone())).await
+        self.state.read(|state| state.history().last().map(|node| node.entry.entry.clone())).await
     }
 
     /// The message `id` of the history (`ChannelLoop::message`).
@@ -505,8 +506,33 @@ impl ChannelLoop {
         self.message(id).await
     }
 
+    /// `participant`, whom the channel lists, resolved, as a procedure resolves whom it takes in.
+    pub(crate) async fn resolved(&self, participant: ActorId) -> ResolvedParticipant {
+        let listed =
+            self.channel().participants.iter().find(|p| p.actor_id() == participant).cloned();
+        let listed = listed.expect("listed");
+        self.resolve(&listed).await.expect("read").expect("resolved")
+    }
+
+    /// A thread at a message of the line that is not in its history, opened on behalf of `context`
+    /// as `run` opens one - recorded by the channel's state, taken in by the channel -, also before
+    /// `run` runs: nobody is drawn into it as it is opened, and whom the state lets in may be taken
+    /// into it before `run` takes them in (issue 659).
+    #[cfg(test)]
+    pub(crate) async fn opened_as_run_opens(&self, context: &SecurityContext) -> ThreadId {
+        let thread = ThreadId::new();
+        let origin = ThreadOrigin { thread: ThreadId::line(self.id), message: MessageId::new() };
+        let opening = ThreadSpec::new(origin).opening(context.caller_id);
+        let moderator = self.moderator().await.expect("a moderator");
+        self.take_in_thread(thread, &Arc::new(Thread::new(moderator, Some(opening.clone()))));
+        let announcing =
+            self.controllers.answering(&self.channel(), context, ThreadId::line(self.id)).await;
+        assert!(self.state.open(thread, opening, &announcing).await.stored.is_ok(), "opened");
+        thread
+    }
+
     /// What `user`, taking part there, says in `thread`, once the history holds it: a message a
-    /// person opens a thread at (issue 595, `ChannelLoop::require_origin`).
+    /// person opens a thread at (issue 595, `channel::require_origin`).
     pub async fn said_by(&self, user: UserId, thread: ThreadId) -> MessageId {
         let actor = self.user_actor(user).expect("takes part");
         let text = format!("said by {user} in {thread}");
@@ -528,6 +554,13 @@ impl ChannelLoop {
         })
         .await
         .expect("in the history")
+    }
+
+    /// The channel's line, at a message `user`, taking part there, says in it (`said_by`): where
+    /// a test opens a thread (issue 595).
+    pub async fn at_the_line(&self, user: UserId) -> ThreadOrigin {
+        let line = ThreadId::line(self.id);
+        ThreadOrigin { thread: line, message: self.said_by(user, line).await }
     }
 
     /// The controller of the channel's session, as its actors read it
@@ -656,6 +689,7 @@ impl ChannelLoop {
         let (channel, context) = (Arc::clone(self), context.clone());
         let kernel = Arc::clone(self.runtime.kernel());
         self.holding(async move {
+            let channel = ChannelAt::Running(channel);
             let letting_go = let_go_from_channel(&kernel, &channel, &context, participant, exit);
             letting_go.await.map_err(SessionError::untyped)
         })
@@ -666,7 +700,7 @@ impl ChannelLoop {
     /// (`channel::Reclassify`), as an entry point does.
     ///
     /// # Errors
-    /// As `ChannelLoop::reclassify`.
+    /// As `procedure::channel::reclassify`.
     pub async fn reclassify_by_procedure(
         self: &Arc<Self>,
         context: &SecurityContext,
@@ -677,7 +711,13 @@ impl ChannelLoop {
             return session.procedures().run(reclassifying).await.map_err(SessionError::untyped);
         }
         let (channel, context) = (Arc::clone(self), context.clone());
-        self.holding(async move { channel.reclassify(&context, classification).await }).await
+        let kernel = Arc::clone(self.runtime.kernel());
+        self.holding(async move {
+            let channel = ChannelAt::Running(channel);
+            let reclassifying = reclassify(&kernel, &channel, &context, classification);
+            reclassifying.await.map_err(SessionError::untyped)
+        })
+        .await
     }
 
     /// Adds `participant` to the channel on behalf of `context`, seeing as much of its history as
@@ -696,7 +736,7 @@ impl ChannelLoop {
             .ok_or_else(|| Error::msg("a channel of no session takes nobody in"))?;
         let into = Some((self.id, history));
         let adding = TakeIn::added(context, session.id(), participant, into);
-        session.procedures().run(adding).await.map(drop).map_err(SessionError::untyped)
+        session.procedures().run(adding).await.map_err(SessionError::untyped)
     }
 
     /// Opens a thread of the channel as `spec` says on behalf of `context`, by the procedure that
@@ -719,7 +759,14 @@ impl ChannelLoop {
         anyhow::ensure!(spec.founders.is_empty(), "a channel of no session takes no founders in");
         let (channel, context) = (Arc::clone(self), context.clone());
         let opened = ThreadId::new();
-        let opening = async move { channel.open_thread(&context, opened, &spec).await };
+        // Waited for where `run` ran: a channel in a test may not run, and is not waited for then.
+        let opening = async move {
+            let answer = channel.open_thread(&context, opened, &spec).await?;
+            if channel.has_run() {
+                answer.carried_out().await;
+            }
+            Ok(())
+        };
         self.holding(opening).await?;
         Ok(opened)
     }
@@ -743,7 +790,8 @@ impl ChannelLoop {
         }
         let (channel, context) = (Arc::clone(self), context.clone());
         self.holding(async move {
-            channel.take_into_thread(participant, thread, &context).await?.carried_out().await;
+            let resolved = channel.resolved(participant).await;
+            channel.take_into_thread(&resolved, thread, &context).await?.carried_out().await;
             Ok(())
         })
         .await
@@ -812,7 +860,7 @@ impl Procedure for Holding {
     type Output = ();
     type Error = Error;
 
-    async fn enumerate(&self, _: &Kernel, locks: &mut Locks<'_>) -> Result<(), Deferred> {
+    async fn enumerate(&self, _: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
         locks.exclusive(self.key)
     }
 

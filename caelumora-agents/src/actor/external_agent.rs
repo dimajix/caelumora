@@ -650,8 +650,52 @@ impl ExternalAgentActor {
         let Some((work, channel)) = work.and_then(|work| Some((work, self.lowered(work)?))) else {
             return false;
         };
-        self.give_up_task(state, task, work, channel, output).await;
+        info!(
+            "External agent {} {} gives up its open task: the channel was lowered to {}",
+            self.id(),
+            self.name(),
+            channel
+        );
+        self.give_up_task(state, task, work, GivenUpReason::Lowered { channel }, output).await;
         true
+    }
+
+    /// Gives up every open task as it leaves its channel, or as it starts again where its
+    /// membership changed or ended since they began (issue 659): nobody waits for them any more. A
+    /// working one as `give_up_task` gives it up (`GivenUpReason::Left`); one that asked back is
+    /// cancelled alone, as its turn ended with the question, which was its answer. Stored once all
+    /// are.
+    async fn give_up_open_tasks(&self, state: &mut AgentChannelState, output: &dyn EventSender) {
+        let working: Vec<TaskId> = state.remote.working().cloned().collect();
+        let open: Vec<TaskId> = state.remote.open_tasks.iter().map(|t| t.task.clone()).collect();
+        for task in open {
+            match state.remote.work_of(&task).filter(|_| working.contains(&task)) {
+                Some(work) => {
+                    self.give_up_task(state, &task, &work, GivenUpReason::Left, output).await;
+                }
+                None => {
+                    let initiator = self.initiator_of(state, &task);
+                    self.cancel_remote(state, initiator, &task).await;
+                }
+            }
+        }
+        self.body.store(state).await;
+    }
+
+    /// Brings its stored state in line, as it starts, with where its participant takes part now
+    /// (issue 659), as an agent run here does (`AgentActor::reconcile`): where its membership ended
+    /// or changed since what it stored began (`AgentBody::stale_threads`) - in the one thread it
+    /// keeps to -, its parts are renewed (`AgentBody::renew`) and it gives up every open task.
+    async fn reconcile(&self, state: &mut AgentChannelState, output: &dyn EventSender) {
+        let stale = self.body.stale_threads(state).await;
+        if stale.is_empty() {
+            return;
+        }
+        self.body.renew(state, &stale);
+        match state.remote.open_tasks.is_empty() {
+            true => self.body.store(state).await,
+            false => self.give_up_open_tasks(state, output).await,
+        }
     }
 
     /// Gives up the open `task`, which its remote agent does not know (issue 591): followed no
@@ -800,37 +844,24 @@ impl ExternalAgentActor {
         (!flows).then_some(channel)
     }
 
-    /// Gives up the open `task`, done as `work`, whose channel was lowered
-    /// to `channel` since it began (issue 212): nothing of what came of it
-    /// is said, the remote agent is asked to cancel it if it has not ended,
-    /// it is forgotten and stored so, and the users are told in its
-    /// context, as for a turn.
+    /// Gives up the open `task`, done as `work`, for `reason` - its channel lowered since it began
+    /// (issue 212), or the agent leaving (issue 659): nothing of what came of it is said, the
+    /// remote agent is asked to cancel it if it has not ended, it is forgotten and stored so, and
+    /// the users are told in its context, as for a turn.
     async fn give_up_task(
         &self,
         state: &mut AgentChannelState,
         task: &TaskId,
         work: &Work,
-        channel: Classification,
+        reason: GivenUpReason,
         output: &dyn EventSender,
     ) {
-        info!(
-            "External agent {} {} gives up its open task: the channel was lowered to {}",
-            self.id(),
-            self.name(),
-            channel
-        );
         if state.remote.work_of(task).is_some() {
             self.cancel_remote(state, work.initiator(), task).await;
         }
         self.body.store(state).await;
         Answering::continuing(work)
-            .send_all(
-                vec![ActorEvent::TurnGivenUp {
-                    turn_id: work.turn_id,
-                    reason: GivenUpReason::Lowered { channel },
-                }],
-                output,
-            )
+            .send_all(vec![ActorEvent::TurnGivenUp { turn_id: work.turn_id, reason }], output)
             .await;
     }
 
@@ -1136,7 +1167,7 @@ impl Answer {
 }
 
 /// The one thread an external agent takes part in (issue 602): it keeps to one, as its remote
-/// agent keeps one conversation (`Actor::takes_part_in_several_threads`); its channel's line if,
+/// agent keeps one conversation, as its kind is registered (`Threads::One`); its channel's line if,
 /// gone, it takes part in none.
 fn one_thread(runtime: &dyn ActorRuntime) -> ThreadId {
     runtime.threads().first().copied().unwrap_or_else(|| ThreadId::line(runtime.channel_id()))
@@ -1324,6 +1355,7 @@ impl Actor for ExternalAgentActor {
         // The open tasks it follows between requests, and what came of them
         // so far. While it answers a request, what they send waits.
         let mut followed = FollowedTasks::default();
+        self.reconcile(&mut state, &*output).await;
         self.follow_open_tasks(&mut state, &mut followed, &*output).await;
         loop {
             self.keep_tasks_in_step(&state);
@@ -1366,13 +1398,7 @@ impl Actor for ExternalAgentActor {
         // channel that merely stops keeps them, to be followed again (issue
         // 377).
         if self.body.control.has_left() {
-            let working: Vec<TaskId> =
-                state.remote.open_tasks.iter().map(|t| t.task.clone()).collect();
-            for task in working {
-                let initiator = self.initiator_of(&state, &task);
-                self.cancel_remote(&mut state, initiator, &task).await;
-            }
-            self.body.store(&mut state).await;
+            self.give_up_open_tasks(&mut state, &*output).await;
         }
         info!("ExternalAgentActor {} has finished", self.id());
         Ok(())
@@ -1387,11 +1413,6 @@ impl Actor for ExternalAgentActor {
     fn cancel(&self, thread: Option<ThreadId>) -> bool {
         info!("Cancelling external agent {} {}", self.id(), self.name());
         self.body.control.cancel(thread)
-    }
-
-    // It keeps one remote state in its channel (issue 602).
-    fn takes_part_in_several_threads(&self) -> bool {
-        false
     }
 
     fn stop(&self) {

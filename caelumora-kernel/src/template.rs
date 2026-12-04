@@ -8,6 +8,7 @@
 
 use crate::agent::AgentSpec;
 use crate::kernel::Kernel;
+use crate::procedure::in_session::{ChannelAt, SessionAt};
 use crate::procedure::participant::{take_in, Entry};
 use crate::procedure::Compensation;
 use crate::session::{SessionError, SessionLoop};
@@ -95,6 +96,8 @@ pub(crate) async fn take_in_participants(
     (users, agents): TemplateParticipants,
 ) -> Result<()> {
     let channels = session.session().channels.clone();
+    // It runs: it was just made.
+    let in_session = SessionAt::Running(Arc::clone(session));
     let mut founders: Vec<(String, ActorId)> =
         users.into_iter().map(|(name, user)| (name, user.actor_id())).collect();
     for (name, spec) in agents {
@@ -103,7 +106,7 @@ pub(crate) async fn take_in_participants(
         let document = session.session();
         let changing = ActionType::update(Session::KIND, &document.security_attributes);
         kernel.access_policy().require(context, changing, StoreError::PermissionDenied).await?;
-        take_in(log, kernel, session, context, participant, Entry::Added, None).await?;
+        take_in(log, kernel, &in_session, context, participant, Entry::Added, None).await?;
         founders.push((name, participant));
     }
     for (name, participant) in founders {
@@ -111,8 +114,11 @@ pub(crate) async fn take_in_participants(
             let channel = session
                 .channel(channel)
                 .ok_or(SessionError::ChannelNotFound { session: session.id(), channel })?;
-            let into = Some((&channel, HistoryAccess::None, ThreadId::line(channel.id())));
-            take_in(log, kernel, session, context, participant, Entry::Founding, into).await?;
+            let line = ThreadId::line(channel.id());
+            let channel = ChannelAt::Running(channel);
+            let into = Some((&channel, HistoryAccess::None, line));
+            let founding = Entry::Founding;
+            take_in(log, kernel, &in_session, context, participant, founding, into).await?;
         }
     }
     Ok(())

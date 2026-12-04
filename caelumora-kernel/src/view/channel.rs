@@ -8,14 +8,13 @@ use crate::moderator::Moderator;
 use crate::moderator::ResponderPolicy;
 use crate::session::ChannelRun;
 use caelumora_api::content::ByteStream;
-use caelumora_api::error::component_message;
 use caelumora_api::error::AttachmentError;
 use caelumora_api::reader::{ViewError, ViewResult};
 use caelumora_domain::actor::{ActorDescription, ActorId, ActorState};
 use caelumora_domain::agent::{AgentId, PersonalityKind};
 use caelumora_domain::approval::ApprovalRequest;
 use caelumora_domain::chain::Position;
-use caelumora_domain::channel::{Channel, ChannelId, Participant, ThreadId};
+use caelumora_domain::channel::{Channel, ChannelId, ChannelState, Participant, ThreadId};
 use caelumora_domain::command::CommandDescription;
 use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::confidentiality::Classification;
@@ -36,7 +35,7 @@ use caelumora_domain::value::name::Name;
 use caelumora_domain::value::text::{Briefing, Introduction, Summary};
 use caelumora_domain::work::TurnId;
 use caelumora_domain::workspace::WorkspaceId;
-use caelumora_security::{AccessQuestions, ActionType, Enforcement};
+use caelumora_security::{AccessQuestions, ActionType, Enforcement, SecurityContext};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use tracing::warn;
@@ -100,7 +99,8 @@ impl ChannelView {
         let Some(workspace) = self
             .views()
             .controller_manager()
-            .workspace_controller(id)
+            // Whether the viewer may use it here, `usable_in` decides.
+            .workspace_controller(&SecurityContext::system(), id)
             .await
             .optional()
             .map_err(|e| ViewError::failed(e, "reading the session's workspace"))?
@@ -188,12 +188,12 @@ impl ChannelView {
         }
     }
 
-    /// Why the channel does not run though its session does (issue 463), as
-    /// it may be shown: its components cannot be read. `None` if it runs, or
-    /// its session does not.
-    fn unavailable(&self) -> Option<String> {
+    /// Why the channel does not run though its session does (issues 463, 659), as it may be shown
+    /// (`Unavailable::message`): its components or its history cannot be read. `None` if it runs,
+    /// or its session does not.
+    pub(super) fn unavailable(&self) -> Option<String> {
         match &self.run {
-            Some(ChannelRun::Unavailable(cause)) => component_message(cause),
+            Some(ChannelRun::Unavailable(cause)) => cause.message(),
             Some(ChannelRun::Running(_)) | None => None,
         }
     }
@@ -609,14 +609,29 @@ impl ChannelView {
         }
     }
 
-    /// The threads open in the channel but its line (issue 595), from the running channel: none in
-    /// one that does not run. Whoever reads the channel reads them (issue 557); what is new in each
-    /// to a viewing user with `Detail::UNREAD` in `detail`.
+    /// The threads open in the channel but its line (issue 595), in the order of their ids, as its
+    /// state holds them, whether it runs or not (`ControllerManager::read_channel_state`, issue
+    /// 659): none if it cannot be read, which is logged. Whoever reads the channel reads them
+    /// (issue 557); what is new in each to a viewing user with `Detail::UNREAD` in `detail`.
     async fn threads(&self, detail: Detail) -> Vec<ThreadSnapshot> {
-        let Some(running) = self.running() else { return Vec::new() };
+        let opened = |state: &ChannelState| {
+            let opened = state.threads.keys().filter_map(|&id| {
+                let held = state.held(id)?;
+                let recipient = held.delegation.as_ref().map(|delegation| delegation.recipient);
+                Some((id, held.opening.clone()?, recipient))
+            });
+            opened.collect::<Vec<_>>()
+        };
+        let controllers = self.views().controller_manager();
+        let opened = match controllers.read_channel_state(self.channel.id, opened).await {
+            Ok(opened) => opened,
+            Err(e) => {
+                warn!("Cannot read the threads of channel {}: {}", self.channel.id, e);
+                Vec::new()
+            }
+        };
         let mut threads = Vec::new();
-        for (id, opening) in running.openings() {
-            let recipient = running.delegation(id).await.map(|delegation| delegation.recipient);
+        for (id, opening, recipient) in opened {
             let unread = match detail.contains(Detail::UNREAD) {
                 true => self.unread_in(id).await.ok().flatten(),
                 false => None,
@@ -648,28 +663,23 @@ impl ChannelView {
     /// What is new in the thread `thread` to the viewer (issues 404, 595), if they are a user: the
     /// messages others said that the viewer hears in the view of that thread (`Filter::shown_in`)
     /// and may read, after the last one they read there and from where their view of the history
-    /// begins - counted up to `Unread::CAP` -, and whether one of them addresses them. Read from
-    /// the store, whether the channel runs or not.
+    /// begins - counted up to `Unread::CAP` -, and whether one of them addresses them. Read whether
+    /// the channel runs or not: what they read of the controller of their state where one lives
+    /// (`ControllerManager::read_user_channel_state`), the history from the store.
     ///
     /// # Errors
     /// `Failed` if the history or what the user read cannot be read.
     async fn unread_in(&self, thread: ThreadId) -> ViewResult<Option<Unread>> {
         let viewer @ ActorId::User(user) = self.reader() else { return Ok(None) };
-        let state: UserChannelState = self
-            .views()
-            .states()
-            .get((user, self.channel.id))
-            .await
-            .map_err(|e| {
-                warn!("Cannot read what user {} read of channel {}: {}", user, self.channel.id, e);
-                ViewError::failed(
-                    e,
-                    format!("reading what was read of channel {}", self.channel.id),
-                )
-            })?
-            .unwrap_or_default();
-        let read_up_to = state.read_in(thread).map(|read| read.message);
-        let from = state.unread_from(thread);
+        let controllers = self.views().controller_manager();
+        let read = |state: &UserChannelState| {
+            (state.read_in(thread).map(|read| read.message), state.unread_from(thread))
+        };
+        let reading = controllers.read_user_channel_state(user, self.channel.id, read);
+        let (read_up_to, from) = reading.await.map_err(|e| {
+            warn!("Cannot read what user {} read of channel {}: {}", user, self.channel.id, e);
+            ViewError::failed(e, format!("reading what was read of channel {}", self.channel.id))
+        })?;
         let line = ThreadId::line(self.channel.id);
         let heard_from_others = || {
             Filter::all_of([
@@ -1111,10 +1121,23 @@ impl ParticipantView {
         self.channel.running().filter(|_| !self.former)
     }
 
-    /// The threads the participant takes part in (issue 602), from the running channel.
+    /// The threads the participant takes part in (issue 602), as the channel's history records
+    /// its memberships, read from the channel's state whether it runs or not
+    /// (`ControllerManager::read_channel_state`, issue 659): none for a former one, or if they
+    /// cannot be read, which is logged.
     async fn threads(&self) -> Vec<ThreadId> {
-        let Some(running) = self.running_for_it() else { return Vec::new() };
-        running.threads_taken_part_in(self.id()).await.into_iter().collect()
+        if self.former {
+            return Vec::new();
+        }
+        let (channel, id) = (self.channel.channel.id, self.id());
+        let memberships = |state: &ChannelState| state.attendance().memberships(id);
+        match self.views().controller_manager().read_channel_state(channel, memberships).await {
+            Ok(memberships) => memberships.into_keys().collect(),
+            Err(e) => {
+                warn!("Cannot read where {} takes part in channel {}: {}", self.id(), channel, e);
+                Vec::new()
+            }
+        }
     }
 
     /// Its turn under way in each of `threads` (issues 240, 595), from the running channel.
@@ -1190,7 +1213,7 @@ impl ParticipantView {
                     .collect();
             }
         }
-        // Where it takes part reads the history for one that does not run: shown where asked.
+        // Where it takes part reads the history: shown where asked.
         let threads = match detail.contains(Detail::THREADS) {
             true => self.threads().await,
             false => Vec::new(),

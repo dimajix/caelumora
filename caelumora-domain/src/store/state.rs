@@ -220,10 +220,23 @@ pub trait ChainPart: Send {
         None
     }
 
+    /// Takes in `document`, what its fold keeps of the whole chain (`Fold`), as a store loads it -
+    /// `None` if nothing is folded yet: for a holder that keeps the fold live as it adds to the
+    /// chain. Folded up to the chain's end where its writer loads it (`StateStore::get`), as far
+    /// as it is folded where it is read beside the writer (`StateStore::get_document`). Nothing by
+    /// default.
+    ///
+    /// # Errors
+    /// If `document` is not of the chain's fold.
+    fn take_folded(&mut self, document: Option<Value>) -> Result<(), String> {
+        let _ = document;
+        Ok(())
+    }
+
     /// Loads it from what a store keeps of it, `stored`, as far as its holder holds it.
     ///
     /// # Errors
-    /// Whatever reading `stored` fails with, or `Backend` if what is kept is not such a chain.
+    /// Whatever reading `stored` fails with, or `Unreadable` if what is kept is not such a chain.
     async fn load(&mut self, stored: &dyn ChainReader) -> StoreResult<()>;
 }
 
@@ -240,6 +253,10 @@ impl<T: ChainPart + ?Sized> ChainPart for &mut T {
 
     fn fold(&self) -> Option<&dyn Fold> {
         (**self).fold()
+    }
+
+    fn take_folded(&mut self, document: Option<Value>) -> Result<(), String> {
+        (**self).take_folded(document)
     }
 
     async fn load(&mut self, stored: &dyn ChainReader) -> StoreResult<()> {
@@ -361,14 +378,15 @@ pub(crate) fn written<E: Serialize>(entry: &E) -> Result<Value, String> {
     serde_json::to_value(entry).map_err(|e| e.to_string())
 }
 
-/// What `stored` names, as `T`; `Backend` if it is none.
+/// What `stored` names, as `T`; `Unreadable` if it is none.
 pub(crate) fn read_as<T: DeserializeOwned>(stored: Value) -> StoreResult<T> {
-    serde_json::from_value(stored).map_err(|e| StoreError::Backend(format!("cannot be read: {e}")))
+    serde_json::from_value(stored).map_err(|e| StoreError::Unreadable { what: e.to_string() })
 }
 
-/// The nodes `stored`, each with its entry as `E`; `Backend` if one is none.
+/// The nodes `stored`, each with its entry as `E`; `Unreadable` if one is none.
 pub(crate) fn nodes_as<E: DeserializeOwned>(stored: Vec<Node<Value>>) -> StoreResult<Vec<Node<E>>> {
-    let read = stored.into_iter().map(|node| node.read().map_err(StoreError::Backend));
+    let read =
+        stored.into_iter().map(|node| node.read().map_err(|what| StoreError::Unreadable { what }));
     read.collect()
 }
 
@@ -513,7 +531,7 @@ mod tests {
     async fn a_history_is_loaded_from_where_it_is_held() {
         let channel = ChannelId::new();
         let mut state = ChannelState::new(channel);
-        state.history.extend(&context_in(channel), (1..=3).map(|n| make_message(id(n))).collect());
+        state.extend(&context_in(channel), (1..=3).map(|n| make_message(id(n))).collect());
         let mut parts = state.parts();
         let Part::Chain { chain, .. } = &mut parts[0] else { panic!("a chain") };
         let (kept, about) = KeptNodes::of(chain.as_ref());
@@ -522,26 +540,26 @@ mod tests {
         assert!(chain.added().unwrap().is_none(), "marked stored");
         drop(parts);
 
-        let mut loaded =
-            ChannelState { history_from: Position::new(2), ..ChannelState::new(channel) };
+        let mut loaded = ChannelState::new(channel);
+        loaded.history_from = Position::new(2);
         let mut parts = loaded.parts();
         let Part::Chain { chain, .. } = &mut parts[0] else { panic!("a chain") };
         chain.load(&kept).await.unwrap();
         drop(parts);
-        assert_eq!(loaded.history.base(), Position::new(2), "from where it is held");
-        assert_eq!(loaded.history.digest(), state.history.digest(), "up to its head");
-        assert_eq!(loaded.history.entries().count(), 1);
-        assert!(loaded.history.changes().is_none(), "nothing to store");
+        assert_eq!(loaded.history().base(), Position::new(2), "from where it is held");
+        assert_eq!(loaded.history().digest(), state.history().digest(), "up to its head");
+        assert_eq!(loaded.history().entries().count(), 1);
+        assert!(loaded.history().changes().is_none(), "nothing to store");
 
-        let mut never =
-            ChannelState { history_from: Position::new(5), ..ChannelState::new(channel) };
+        let mut never = ChannelState::new(channel);
+        never.history_from = Position::new(5);
         let mut parts = never.parts();
         let Part::Chain { chain, .. } = &mut parts[0] else { panic!("a chain") };
         let none = KeptNodes { nodes: Vec::new(), about: Vec::new(), head: Value::Null };
         chain.load(&none).await.expect("nothing kept: empty");
         drop(parts);
-        assert_eq!(never.history.entries().count(), 0);
-        assert_eq!(never.history.digest(), None);
+        assert_eq!(never.history().entries().count(), 0);
+        assert_eq!(never.history().digest(), None);
     }
 
     /// A transcript is written by every node it added, each with the message it holds, and loaded

@@ -286,7 +286,7 @@ mod tests {
         let session = world.shared_session(&[helper], &[]).await;
         let docs = WorkspaceSpec::new("docs", Scope::UserScope { user_id: world.alice }, "shell");
         let docs = world.kernel.workspace_manager().create(&alice, docs).await.unwrap();
-        session.update_workspace(&alice, Some(docs.id), None).await.unwrap();
+        session.attach_workspace(&alice, docs.id, None).await.unwrap();
         let main = &session.channels()[0];
         let mut admitted = main.observe();
         let hers = main.user_actor(world.alice).unwrap();

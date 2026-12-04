@@ -51,7 +51,7 @@ pub struct JsonFormat;
 
 impl DocumentFormat for JsonFormat {
     fn parse(&self, _path: &Path, text: &str) -> StoreResult<Value> {
-        serde_json::from_str(text).map_err(to_backend_error)
+        serde_json::from_str(text).map_err(|e| StoreError::Unreadable { what: e.to_string() })
     }
 
     fn render(

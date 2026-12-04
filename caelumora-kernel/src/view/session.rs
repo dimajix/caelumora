@@ -161,7 +161,7 @@ impl SessionView {
     /// (issue 221): the users and the agents they may read whose names `name` seeks, each with
     /// whether they take part already and - for whoever may change the session, since it tells
     /// whether someone is cleared for the channel - why they could not be taken in, as
-    /// `Participation::require_admitted` decides. Nobody for a session that does not run.
+    /// `Participation::require_admitted` decides - whether the session runs or not (issue 659).
     ///
     /// A search by a prefix is for whoever may change the session, since it tells who exists: of
     /// at least `MIN_PREFIX` characters, and at most `CANDIDATES` of each. A whole name (issue
@@ -199,7 +199,6 @@ impl SessionView {
             Some(id) => Some(self.channel(id).await?),
             None => None,
         };
-        let Some(session_loop) = &self.session_loop else { return Ok(Vec::new()) };
         let context = self.views.context();
         let stores = self.views.stores();
         let users = stores
@@ -234,9 +233,10 @@ impl SessionView {
             NameMatch::Prefix(_) => found.collect(),
             NameMatch::Exact(_) => self.nearest(found, channel.as_ref()),
         };
-        let running = channel.as_ref().and_then(|channel| channel.running().cloned());
-        let channel_id = running.as_ref().map(|running| running.id());
-        let classified = running.as_ref().map(|running| running.channel());
+        // A channel that cannot run, though its session does, admits nobody: asked nothing of it.
+        let admitting = channel.as_ref().filter(|channel| channel.unavailable().is_none());
+        let channel_id = admitting.map(ChannelView::id);
+        let classified = admitting.map(ChannelView::document);
         let controllers = self.views.controller_manager();
         let participation = self.views.participation();
         let mut candidates = Vec::new();
@@ -247,7 +247,7 @@ impl SessionView {
             // Asked as taking them in asks it (`procedure::participant::take_into_session`).
             let refusal = match may_change && !in_channel {
                 true => async {
-                    let session = session_loop.id();
+                    let session = self.id();
                     let resolving = ResolvedParticipant::resolve(
                         controllers,
                         &participant,
@@ -256,7 +256,8 @@ impl SessionView {
                     );
                     let resolved = resolving.await?.ok_or(SessionError::CannotTakeIn(id))?;
                     let admitting = slice::from_ref(&resolved);
-                    participation.require_admitted(context, classified.as_deref(), admitting).await
+                    let classified = classified.map(Arc::as_ref);
+                    participation.require_admitted(context, classified, admitting).await
                 }
                 .await
                 .err()
@@ -433,7 +434,11 @@ impl SessionView {
 
     /// The document of channel `id`, if the session has it, with its loop if `running`. Read in
     /// the kernel's name: reaching the session was permitted, and whether the channel may be read
-    /// is asked of it by who reaches it. A channel the store no longer has is none.
+    /// is asked of it by who reaches it. A channel the store no longer has is none. Where the
+    /// session does not run, read from the store, not of a controller a procedure may hold: every
+    /// controller stores each change as it makes it, so the store holds what the controller holds
+    /// (issue 659); unlike a state, read of its controller where one lives
+    /// (`ControllerManager::read_channel_state`, `read_user_channel_state`).
     ///
     /// # Errors
     /// `Failed` if the store cannot be read.

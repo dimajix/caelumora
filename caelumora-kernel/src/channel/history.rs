@@ -3,8 +3,7 @@
 //! from its end only as far back as is needed; whose attendance is still open is what a channel
 //! reconciles as it is built.
 
-use super::{ChannelLoop, ChannelLoopChange};
-use arc_swap::ArcSwap;
+use super::ChannelLoop;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::{ChannelId, HistoryAccess, HistoryStart, ThreadId};
@@ -12,12 +11,10 @@ use caelumora_domain::history::{HistoryEntry, Reader};
 use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::query::Filter;
 use caelumora_domain::store::StoreResult;
-use caelumora_security::SecurityContext;
 use caelumora_store::history::HistoryStore;
 use chrono::{DateTime, Utc};
 use std::collections::{BTreeSet, HashMap};
-use std::sync::Arc;
-use tracing::{info, warn};
+use tracing::warn;
 
 /// How many items a page holds that is read to find something in a history
 /// rather than to show it.
@@ -58,6 +55,29 @@ async fn start_of(
     Ok(access.start_in(&newest, now))
 }
 
+/// The position from which on a participant granted `access` now sees the history of `channel`,
+/// whether it runs or not (`start_of`, issues 417, 659): fixed as it joins, so that what it is
+/// given does not move with what is said after. `None` - what is said from its start on, as a
+/// founder (`ChannelLoopChange::Start`) - where the view begins at the join (`HistoryStart::Join`),
+/// and where the message it begins at is gone meanwhile, so that nothing is seen rather than more
+/// than was granted.
+///
+/// # Errors
+/// If the store cannot be read.
+pub(crate) async fn history_start(
+    histories: &dyn HistoryStore,
+    channel: ChannelId,
+    access: HistoryAccess,
+) -> StoreResult<Option<Position>> {
+    Ok(match start_of(histories, channel, access, Utc::now()).await? {
+        HistoryStart::Beginning => Some(Position::START),
+        HistoryStart::From(message) => {
+            histories.said(channel, &Reader::Channel, message).await?.map(|(at, _)| at)
+        }
+        HistoryStart::Join => None,
+    })
+}
+
 impl ChannelLoop {
     /// The message `id` of the history as it stands, as it was recorded, or
     /// `None` if it was never said here - read from the store, where the
@@ -90,78 +110,30 @@ impl ChannelLoop {
         }
     }
 
-    /// The position from which on a participant granted `access` now sees the history (`start_of`,
-    /// issue 417): fixed as it joins, so that what it is given does not move with what is said
-    /// after. `None` - what is said from its start on, as a founder (`ChannelLoopChange::Start`) -
-    /// where the view begins at the join (`HistoryStart::Join`), and where the message it begins at
-    /// is gone meanwhile, so that nothing is seen rather than more than was granted.
-    ///
-    /// # Errors
-    /// If the store cannot be read.
-    pub(crate) async fn history_start(
-        &self,
-        access: HistoryAccess,
-    ) -> StoreResult<Option<Position>> {
-        Ok(match start_of(self.history_store.as_ref(), self.id, access, Utc::now()).await? {
-            HistoryStart::Beginning => Some(Position::START),
-            HistoryStart::From(message) => {
-                self.history_store.said(self.id, &Reader::Channel, message).await?.map(|(at, _)| at)
-            }
-            HistoryStart::Join => None,
-        })
-    }
-
     /// Where `participant`, a participant before - an agent restored, which rested in the channel
     /// (issue 314) -, takes part again: in the threads of its last ranges of attendance - those
     /// that ended where its last one ended, as its leave ended them in every thread at once (issues
     /// 557, 602) -, given the history from where the oldest of them began, as when it joined (issue
-    /// 417); all of the history, in the line, if it never took part.
-    ///
-    /// # Errors
-    /// If the store cannot be read.
+    /// 417); in the line, given nothing before its join (`None`), if it never took part - what it
+    /// was granted then is not known (issue 659). As the channel's state holds its attendance.
     pub(crate) async fn rejoining(
         &self,
         participant: ActorId,
-    ) -> StoreResult<(Position, BTreeSet<ThreadId>)> {
-        let attended = self.history_store.attendance(self.id, participant).await?;
+    ) -> (Option<Position>, BTreeSet<ThreadId>) {
+        let attended =
+            self.state.read(|state| state.attendance().of_participant(participant)).await;
         let Some(last) = attended.iter().map(|at| at.range.end).max() else {
-            return Ok((Position::START, BTreeSet::from([ThreadId::line(self.id)])));
+            return (None, BTreeSet::from([ThreadId::line(self.id)]));
         };
         let ended_last: Vec<_> = attended.iter().filter(|at| at.range.end == last).collect();
-        let from = ended_last.iter().map(|at| at.range.start).min().unwrap_or(Position::START);
-        Ok((from, ended_last.iter().map(|at| at.thread).collect()))
+        let from = ended_last.iter().map(|at| at.range.start).min();
+        (from, ended_last.iter().map(|at| at.thread).collect())
     }
 
     /// Who takes part in the channel's history now, and in which threads: whoever has a range of
-    /// attendance still open (`HistoryStore::attending`) - what the channel builds its threads and
-    /// starts its actors by, and reconciles, as it is built; nobody if it cannot be read, which is
-    /// logged.
+    /// attendance still open, as the channel's state holds its attendance (issue 659) - what the
+    /// channel builds its threads and starts its actors by, and reconciles, as it is built.
     pub(super) async fn attending(&self) -> HashMap<ActorId, BTreeSet<ThreadId>> {
-        self.history_store.attending(self.id).await.unwrap_or_else(|e| {
-            warn!("Cannot read who takes part in channel {}: {}", self.id, e);
-            HashMap::new()
-        })
-    }
-
-    /// Brings the channel's history in line with its document as it is built (reconciling, issue
-    /// 590): whoever the document keeps as a former participant with a range of attendance still
-    /// open in its history - let go while the channel did not run, in its stored document - is
-    /// handed to `run` as leaving (`ChannelLoopChange::Leave`), in the kernel's name, in the
-    /// threads of those ranges, ahead of every actor it starts: `run` announces it before anything
-    /// else, as though it had happened while the channel ran. Who let them go and when, the
-    /// document keeps (`FormerParticipant::left`). Where the history was recorded on after they
-    /// were let go - an actor removed whose task had not ended as its session stopped - their
-    /// attendance ends only here.
-    pub(super) async fn reconcile(&self, attending: &HashMap<ActorId, BTreeSet<ThreadId>>) {
-        for former in &self.channel().former {
-            let participant = former.participant.actor_id();
-            let Some(threads) = attending.get(&participant) else { continue };
-            let name = self.name_of(participant).await;
-            info!("{} left channel {} while it did not run: recorded now", participant, self.id);
-            let system = SecurityContext::system();
-            let threads = Arc::new(ArcSwap::from_pointee(threads.clone()));
-            let leave = ChannelLoopChange::Leave(participant, name, system, threads);
-            let _ = self.request(leave);
-        }
+        self.state.read(|state| state.attendance().attending()).await
     }
 }

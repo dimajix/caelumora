@@ -1,8 +1,10 @@
 //! `ResolvedParticipant`: a participant as a document names it, resolved to what it is in this
 //! instance - what its actor is built from, and what its context and clearances follow from.
 
+use crate::actor::AgentKinds;
 use crate::controller::{AgentController, ControllerManager, LivePersonality, UserController};
 use anyhow::Result;
+use caelumora_api::actor::Threads;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::approval::Approver;
 use caelumora_domain::channel::{Channel, ChannelId, InternalActor, Participant, ThreadId};
@@ -61,7 +63,7 @@ impl ResolvedParticipant {
         let agent = match participant {
             Participant::User(id) => {
                 return Ok(controllers
-                    .user_controller(*id)
+                    .user_controller(&SecurityContext::system(), *id)
                     .await
                     .optional()?
                     .map(|user| at(ResolvedKind::User(user))))
@@ -70,13 +72,17 @@ impl ResolvedParticipant {
                 if !controllers.agent_exists(*id).await? {
                     return Ok(None);
                 }
-                match controllers.agent_controller(*id).await.optional()? {
+                match controllers
+                    .agent_controller(&SecurityContext::system(), *id)
+                    .await
+                    .optional()?
+                {
                     Some(agent) => agent,
                     None => return Ok(None),
                 }
             }
         };
-        let personality = controllers.live_personality(agent.load().personality_id).await?;
+        let personality = controllers.live_personality(agent.personality_id()).await?;
         Ok(Some(at(ResolvedKind::Agent(agent, personality))))
     }
 
@@ -121,6 +127,17 @@ impl ResolvedParticipant {
     }
 
     /// What its actor is built from.
+    /// Whether it takes part in several threads of its channel (issue 602): an agent as its kind is
+    /// registered with `kinds` - none of a kind the program runs no agent of -, anyone else.
+    pub(crate) fn takes_part_in_several_threads(&self, kinds: &AgentKinds) -> bool {
+        match &self.kind {
+            ResolvedKind::Agent(_, personality) => {
+                kinds.threads(personality.load().kind) == Some(Threads::Several)
+            }
+            ResolvedKind::User(_) | ResolvedKind::Approver(_) | ResolvedKind::Delegate(_) => true,
+        }
+    }
+
     pub(crate) fn kind(&self) -> &ResolvedKind {
         &self.kind
     }

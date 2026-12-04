@@ -79,9 +79,9 @@ pub(super) async fn list_channels(
     Ok(Json(channels).into_response())
 }
 
-/// Restores a channel deleted from the session (issue 164), starts it again
-/// and answers it as `GET` does. Only who may change the session and
-/// restore the channel may.
+/// Restores a channel deleted from the session (issue 164) - starting it again where the session
+/// runs - and answers it as `GET` does. Only who may change the session and restore the channel
+/// may.
 pub(super) async fn restore_channel(
     State(state): State<Arc<AppState>>,
     Path((session_id, channel_id)): Path<(SessionId, ChannelId)>,
@@ -93,7 +93,7 @@ pub(super) async fn restore_channel(
     Ok(Json(channel_response(&state, &user, session_id, channel_id).await?))
 }
 
-/// Creates a channel in the session and starts it (issue 09). Only who may
+/// Creates a channel in the session (issue 09), running it where the session runs. Only who may
 /// change the session may do it.
 pub(super) async fn create_channel(
     State(state): State<Arc<AppState>>,
@@ -119,11 +119,12 @@ pub(super) async fn create_channel(
         spec.uses_workspace = uses;
     }
     let creating = Create::new(&context, session_id, spec);
-    let channel = state.kernel.procedures().run(creating).await?;
-    Ok(Json(channel_response(&state, &user, session_id, channel.id()).await?))
+    let channel_id = state.kernel.procedures().run(creating).await?;
+    Ok(Json(channel_response(&state, &user, session_id, channel_id).await?))
 }
 
-/// Stops and deletes a channel of the session, with its history (issue 09).
+/// Deletes a channel of the session, with its history (issue 09), stopping it where the session
+/// runs.
 pub(super) async fn delete_channel(
     State(state): State<Arc<AppState>>,
     Path((session_id, channel_id)): Path<(SessionId, ChannelId)>,
@@ -184,9 +185,11 @@ pub(super) async fn mark_read(
     Json(payload): Json<ReadRequest>,
 ) -> Result<StatusCode, ApiError> {
     let controllers = state.kernel.controller_manager();
-    let controller = controllers.user_channel_state_controller(user.id, channel_id).await?;
+    let context = user.security_context();
+    let controller =
+        controllers.user_channel_state_controller(&context, user.id, channel_id).await?;
     let line = ThreadId::line(channel_id);
-    controller.mark_read(&user.security_context(), session_id, line, payload.message_id).await?;
+    controller.mark_read(&context, session_id, line, payload.message_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -199,8 +202,10 @@ pub(super) async fn mark_thread_read(
     Json(payload): Json<ReadRequest>,
 ) -> Result<StatusCode, ApiError> {
     let controllers = state.kernel.controller_manager();
-    let controller = controllers.user_channel_state_controller(user.id, channel_id).await?;
-    controller.mark_read(&user.security_context(), session_id, thread, payload.message_id).await?;
+    let context = user.security_context();
+    let controller =
+        controllers.user_channel_state_controller(&context, user.id, channel_id).await?;
+    controller.mark_read(&context, session_id, thread, payload.message_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1021,7 +1026,9 @@ pub(super) async fn answer_questions(
 mod tests {
     use super::*;
     use crate::routes::api;
-    use crate::routes::testing::{login, read_until, send, session_of, state, user_id};
+    use crate::routes::testing::{
+        login, read_until, send, session_of, state, stopped_session_of_alice, user_id,
+    };
     use anyhow::Error;
     use axum::body::{to_bytes, Body, BodyDataStream};
     use axum::http::header::{CONTENT_TYPE, COOKIE};
@@ -1081,19 +1088,6 @@ mod tests {
             refused,
         });
         assert_eq!(ApiError::from(refused).status(), StatusCode::FORBIDDEN);
-    }
-
-    /// The API on `state`, the cookie of alice, and a session of hers with
-    /// her in its main channel, started and stopped again.
-    async fn stopped_session_of_alice(
-        state: &Arc<AppState>,
-    ) -> (Router, String, SessionId, ChannelId) {
-        let api = api(Arc::clone(state), &[]);
-        let cookie = login(&api, "alice").await;
-        let alice = user_id(&api, &cookie).await;
-        let (session_id, channel_id) = session_of(state, alice, &[]).await;
-        state.kernel.stop_session(&SecurityContext::system(), session_id).await.unwrap();
-        (api, cookie, session_id, channel_id)
     }
 
     /// The stream of the channel, as whoever `cookie` logs in follows it.
@@ -1324,9 +1318,9 @@ mod tests {
         let mut channel_state = states.get::<ChannelState>(channel).await.unwrap().unwrap();
         let in_line = EventContext::new(session, channel, alice, "alice");
         let elsewhere = EventContext { thread_id: other, ..in_line.clone() };
-        channel_state.history.push(&in_line, said("in the line"));
-        channel_state.history.push(&elsewhere, said("in another thread"));
-        channel_state.history.push(&elsewhere, said("@alice, mentioned"));
+        channel_state.push(&in_line, said("in the line"));
+        channel_state.push(&elsewhere, said("in another thread"));
+        channel_state.push(&elsewhere, said("@alice, mentioned"));
         states.put(channel, &mut channel_state).await.unwrap();
 
         let history = format!("/sessions/{}/channels/{}/history", session.0, channel.0);
@@ -1379,11 +1373,10 @@ mod tests {
         let delegate = ActorId::Delegate(ThreadId::new());
         let states = state.kernel.state_store();
         let mut channel_state = states.get::<ChannelState>(channel).await.unwrap().unwrap();
-        let history = &mut channel_state.history;
-        history.enter(in_line(alice, ActorEvent::CompleteMessageGenerated(said)));
+        channel_state.enter(in_line(alice, ActorEvent::CompleteMessageGenerated(said)));
         let given_to_read = ActorEvent::GivenToRead { recipient, message: given.clone() };
-        history.enter(in_line(delegate, given_to_read));
-        history.enter(in_line(recipient, ActorEvent::MessageGiven { message: given }));
+        channel_state.enter(in_line(delegate, given_to_read));
+        channel_state.enter(in_line(recipient, ActorEvent::MessageGiven { message: given }));
         states.put(channel, &mut channel_state).await.unwrap();
 
         let actor = ActorPath(recipient);
@@ -1619,6 +1612,32 @@ mod tests {
             (StatusCode::NOT_FOUND, json!("message_not_found"))
         );
         state.kernel.stop_session(&SecurityContext::system(), session_id).await.unwrap();
+    }
+
+    /// Issue 659: a thread is opened in a session that does not run without starting it, answered
+    /// with the thread as the channel lists it, which it does stopped as well.
+    #[tokio::test]
+    async fn a_thread_is_opened_in_a_session_that_does_not_run() {
+        let state = state();
+        let api = api(Arc::clone(&state), &[]);
+        let cookie = login(&api, "alice").await;
+        let alice = ActorId::User(user_id(&api, &cookie).await);
+        let stores = state.kernel.entity_stores();
+        let helper = stored_agent(stores, "helper", make_personality("plain"), alice).await;
+        let (session_id, channel_id) = session_of(&state, alice.as_user_id().unwrap(), &[]).await;
+        let channel_uri = format!("/sessions/{}/channels/{}", session_id.0, channel_id.0);
+        let message = say(&api, &cookie, session_id, channel_id, "look at this").await;
+        let system = SecurityContext::system();
+        assert!(state.kernel.stop_session(&system, session_id).await.unwrap(), "it ran");
+
+        let threads = format!("{channel_uri}/threads");
+        let opening = Some(json!({ "message": message, "founders": [ActorId::Agent(helper.id)] }));
+        let (status, opened) = send(&api, &cookie, Method::POST, &threads, opening).await;
+        assert_eq!(status, StatusCode::CREATED, "{opened}");
+        let (_, channel) = send(&api, &cookie, Method::GET, &channel_uri, None).await;
+        assert_eq!(channel["threads"][0], opened, "answered as the channel lists it");
+        let stopped = !state.kernel.stop_session(&system, session_id).await.unwrap();
+        assert!(stopped, "not started to open it");
     }
 
     /// Issue 594: what waits for a user in a channel - here questions put to them - is given where

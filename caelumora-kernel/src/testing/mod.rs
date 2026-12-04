@@ -37,12 +37,13 @@ use crate::error::refusal;
 use crate::kernel::{Kernel, KernelBuilder, ParticipantRuntime};
 use crate::plugin::Plugin;
 use crate::procedure::follower::SessionFollower;
+use crate::procedure::in_session::{ChannelAt, SessionAt};
 use crate::procedure::participant::{take_in, Entry, TakeIn};
 use crate::procedure::session::{
     establish, record_creation, resume_interrupted, shut_down, Create, Delete, Move, Open, Purge,
     Restore, Stop,
 };
-use crate::procedure::{channel, project, Compensation, Deferred, Key, Locks, Procedure};
+use crate::procedure::{channel, project, Compensation, Conflict, Key, Locks, Procedure};
 use crate::project::{ProjectError, ProjectResult};
 use crate::registration::Origin;
 use crate::session::testing::{SharedLocks, SharedStore};
@@ -568,9 +569,10 @@ impl World {
     /// `UserManager` stores and announces roles that changed, and waited for until their
     /// controller has read it anew - the next context built of them holds none (issue 516).
     pub async fn take_roles(&self, user: UserId) {
-        let controller = self.kernel.controller_manager().user_controller(user).await.unwrap();
-        let users = &self.kernel.entity_stores().users;
         let system = SecurityContext::system();
+        let controller = self.kernel.controller_manager().user_controller(&system, user).await;
+        let controller = controller.unwrap();
+        let users = &self.kernel.entity_stores().users;
         let mut stored = users.get(&system, user).await.unwrap();
         stored.roles.clear();
         users.update(&system, &mut stored).await.unwrap();
@@ -898,7 +900,13 @@ pub async fn read(files: &dyn WorkspaceFilesReader, path: &str) -> String {
 
 /// The controller through which what workspace `id` is changes (issue 344).
 pub async fn workspace(world: &World, id: WorkspaceId) -> Arc<WorkspaceController> {
-    world.kernel.controller_manager().workspace_controller(id).await.expect("the workspace")
+    let system = SecurityContext::system();
+    world
+        .kernel
+        .controller_manager()
+        .workspace_controller(&system, id)
+        .await
+        .expect("the workspace")
 }
 
 /// An output that drops what it is sent: for tests of what an actor does
@@ -1028,7 +1036,7 @@ impl Kernel {
         id: SessionId,
         participant: ActorId,
         into: Option<ChannelId>,
-    ) -> Result<Arc<SessionLoop>> {
+    ) -> Result<()> {
         let joining = TakeIn::joining(context, id, participant, into);
         self.procedures().run(joining).await.map_err(SessionError::untyped)
     }
@@ -1113,7 +1121,7 @@ impl Procedure for Built {
     type Output = Arc<SessionLoop>;
     type Error = SessionError;
 
-    async fn enumerate(&self, _: &Kernel, locks: &mut Locks<'_>) -> Result<(), Deferred> {
+    async fn enumerate(&self, _: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
         locks.exclusive(Key::Session(self.session.id))
     }
 
@@ -1135,15 +1143,17 @@ impl Procedure for Built {
             .map(|channel| (channel.id, mem::take(&mut channel.participants)))
             .collect();
         let session_loop = establish(kernel, &context, session, own, channels).await?;
+        let in_session = SessionAt::Running(Arc::clone(&session_loop));
         for (channel, participants) in founders {
             let channel = session_loop
                 .channel(channel)
                 .ok_or(SessionError::ChannelNotFound { session: session_loop.id(), channel })?;
-            let into = Some((&channel, HistoryAccess::None, ThreadId::line(channel.id())));
+            let line = ThreadId::line(channel.id());
+            let channel = ChannelAt::Running(channel);
+            let into = Some((&channel, HistoryAccess::None, line));
             for participant in participants {
                 let founder = participant.actor_id();
-                take_in(log, kernel, &session_loop, &context, founder, Entry::Founding, into)
-                    .await?;
+                take_in(log, kernel, &in_session, &context, founder, Entry::Founding, into).await?;
             }
         }
         Ok(session_loop)

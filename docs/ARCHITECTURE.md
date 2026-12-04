@@ -421,8 +421,14 @@ to what it saw - its transcript, the context of each of its messages, the turns 
 plugin extends the views with what it keeps - a channel's notes, an agent's private notes. Each step
 asks its own access question, in the name of whoever reads; a node is data that was allowed to be
 reached and decides nothing, so an operation still checks its own permission. The views read what is
-stored - through the running loop where there is one - so running and stopped sessions are read
-alike and reading starts nothing.
+stored - through the running loop where there is one, a channel's state and a user's in a channel
+through their controller where one lives in the instance (`ControllerManager::read_channel_state`,
+`read_user_channel_state`), else from the store - so running and stopped sessions are read alike
+and reading starts nothing. The documents of a session that does not run, and of its channels,
+are read from the store, though a procedure may hold their controllers: a controller stores each
+change of its document as it makes it, so the store holds what the controller holds (issue 659).
+What exists only while a channel runs, where an actor stands, its tools, its turn under way, they
+read from the running loop.
 
 Two kinds of viewer walk the same steps: a user, who reads what they may read and are cleared for,
 and an agent, which reads from its channel by the confidentiality rules, through the `Turn` its
@@ -465,6 +471,23 @@ process or several (issue 492). For state, the writer is a controller of its own
 the agent's actor in its channel, each changing it under a lock of its own. Agents and users have
 one controller per process, however many sessions they take part in.
 
+**Changes of state go through its controller, and running objects follow it** (issue 658): what a
+change is, and the rules it obeys, are the controller's, which holds the state and is its one
+writer, whether its object runs or not. Where the object runs, its loop decides when it
+calls the controller - where the order with what runs matters, as a channel records a leave only
+once the actor's task ended - and follows what the controller answers: it delivers it and
+reconciles what runs with it, keeping no second account of the same fact. Permissions are asked
+by whoever asks for the change, not by the controller. A channel's state so holds who takes part
+where (`ChannelState::attendance`), which the running channel and its agents read of it (issue
+659). Where the object does not run, a procedure decides when it calls the controller, and asks
+what it asks. What it acts on it finds - the session and a channel of it, running or not
+(`SessionAt`, `ChannelAt`), a thread through the channel's state -, and the finders decide and
+record nothing of their own: who reads a channel is asked only whether they reach it, as
+`SessionLoop::channel_for` asks, and a channel that does not run is found with its state taken
+over by the controller of its state (`ChannelStateController::reconcile_stored`), which records
+what that reconciles. No procedure starts the session to change it: opening it is the one that
+starts it (`procedure::session::Open`).
+
 The server runs in one process today, but is cut so that it can run in several: a session runs in
 exactly one instance, while agents and users may be active in several, kept in step through the
 global events.
@@ -505,7 +528,9 @@ What changes an entity is split by what it changes:
 *   **What it is - its attributes - is its controller's**, where it has one: a name, a description,
     rules, participants. Sessions, channels, agents, users, workspaces and projects have one, as
     running sessions hold them live; the controller stores a change and announces it, so that the
-    live copy and the store do not disagree.
+    live copy and the store do not disagree. Each of its setters enforces all that a change of its
+    own document asks, and the shared ones are handed out only to whom may read their document,
+    asked as the store asks it (issue 659, see [STORAGE.md](STORAGE.md#controllers)).
 *   **An entity without a controller** - a group, a skill, an artifact - is held live by nobody,
     and its manager changes its attributes too. A controller is made for a kind once
     something holds it live, not for the sake of this split.
@@ -515,13 +540,14 @@ A **procedure** is a guarded structural change (issue
 objects a `Key` names - sessions, projects, channels, threads, a participant's part in a session -
 that has to hold some of them against other such changes while it is carried out. Whether a change
 is one is decided by that conflict, not by what it changes - what exists, what runs, who takes part
-where, an attribute: putting a session into another project changes an attribute, and is a
-procedure since deleting the project enumerates the sessions that lie in it; an attribute that
-conflicts only with another write of it is kept apart by its revision (below). Among them are: a
-session created, opened, stopped, deleted, restored, purged or put into another project, every
-session stopped as the process ends, its own project lifted into a shared one, a shared project
-deleted, restored or purged, someone taken into a session, a channel or a thread or let go from it,
-an agent's deletion or restoring followed in its channels, a channel created, deleted,
+where, an attribute: putting a session into another project changes an attribute, and is a procedure
+since deleting the project enumerates the sessions that lie in it; an attribute that conflicts only
+with another write of it is kept apart by its revision (below). Among them are: a session created,
+opened, stopped, deleted, restored, purged or put into another project, a workspace attached to a
+session or taken away - the group of its participants it is shared with goes with the session -,
+every session stopped as the process ends, its own project lifted into a shared one, a shared
+project deleted, restored or purged, someone taken into a session, a channel or a thread or let go
+from it, an agent's deletion or restoring followed in its channels, a channel created, deleted,
 restored, built again or reclassified, a thread opened or closed. An entry point - a REST handler,
 the terminal, a command run in a channel, a plugin's writer, the session follower of an agent's
 deletion or restoring and of a delegation let go (`procedure::follower::SessionFollower`, which a
@@ -529,42 +555,52 @@ program starts with its kernel) - makes it, as what it asks for, and the kernel'
 `ProcedureExecutor` carries it out in a task of its own; who reaches the session from within it
 finds the executor there (`SessionLoop::procedures`). The procedures reach the running sessions by
 the kernel's `SessionManager` (`Kernel::session_manager`). The executor holds the kernel weakly,
-made with it, as the `SessionManager` does (issue 601), and hands it to the
-procedure it carries out: a procedure holds only what it was asked for, and reaches the services of
-the kernel as it is carried out. It locks what it finds from the top down, by a key that names the
-object's path (`Key`), each key's parents shared with it: exclusively what it changes, shared what
-has to stay as it is. An object it finds locked defers it: it lets go of everything, waits for that
-object and enumerates again, so that nothing waits while it holds anything and no order of locks is
-needed; who waits at an object admits nobody after them. Holding its objects, it checks the state it
-finds and the permissions of what no single object does - before it asks anything of others -, and
-carries the change out by the building blocks of the objects, which enforce what they do themselves
-(who acts enforces, see [SECURITY.md](SECURITY.md#where-permission-checks-go)) and know nothing of
-locking - what holds them lies around them, in the executor -; how to undo each step it records,
-and the executor undoes it if a later step fails (`Compensation`). No
-procedure is carried out within another - it would wait for itself -, and the executor refuses it. A
-procedure that a channel's `run` carries a step out for holds its objects until `run` answers. The
-REST server, as it opens a session for a request, has its channels left out as it started built
-again by a procedure of its own (`procedure::channel::Start`). A plugin writes procedures of its
-own, of the kernel's building blocks, as the sub-agents' start is (issue 558), and carries out the
-kernel's, as their end closes the thread that owns the sub-agent (`procedure::thread::Close`, issue
-598).
+made with it, as the `SessionManager` does (issue 601), and hands it to the procedure it carries
+out: a procedure holds only what it was asked for, and reaches the services of the kernel as it is
+carried out. It locks what it finds from the top down, by a key that names the object's path
+(`Key`), each key's parents shared with it: exclusively what it changes, shared what has to stay as
+it is. An object it finds locked defers it: it lets go of everything, waits for that object and
+enumerates again, so that nothing waits while it holds anything and no order of locks is needed; who
+waits at an object admits nobody after them. Holding its objects, it checks the state it finds and
+the permissions of what no single object does - before it asks anything of others -, and carries the
+change out by the building blocks of the objects, which enforce what they do themselves (who acts
+enforces, see [SECURITY.md](SECURITY.md#where-permission-checks-go)) and know nothing of locking -
+what holds them lies around them, in the executor -; how to undo each step it records, and the
+executor undoes it if a later step fails (`Compensation`). A procedure within a session - opening
+it, or changing it or what lies in it: a channel, a thread, someone taking part - is written as one
+(`procedure::in_session::InSession`), which has the session read as its caller once, before anything
+is locked, locked, and found for it - running here or stored (`SessionAt`): none starts it but
+opening it (issue 659). No procedure is carried out within another - it would wait for
+itself -, and the executor refuses it. A procedure that a channel's `run` carries a step out for
+holds its objects until `run` answers. The REST server, as it opens a session for a request, has its
+channels left out as it started built again by a procedure of its own (`procedure::channel::Start`).
+A plugin writes procedures of its own, of the kernel's building blocks, as the sub-agents' start is
+(issue 558), and carries out the kernel's, as their end closes the thread that owns the sub-agent
+(`procedure::thread::Close`, issue 598).
 
-Beside the procedures, guards stay where no procedure reaches. The executor locks within one
-process: where several share the stores, a session is held against the others as well
-(`SessionManager::hold`, issue 554) - by a procedure that deletes, restores or purges it, or lifts
-its own project, until it is done, and by one that starts it for as long as it runs here. The
-managers of a kind put what they make or restore into a scope without a procedure, though that
-conflicts with deleting the holder of the scope - a guarded structural change that stays beside the
-procedures, to be folded into `Lifecycle` (issue
-[639](../issues/639-a-kinds-lifecycle-is-assembled-from-five-pieces.md)): they ask the holder of
-the scope before they make something and once it is written, and once they restored it
-(`ScopeHolders`, issue 458), so that nothing is left in the scope of a holder deleted meanwhile. A
-writer writes on the revision it read (issue 492), which
-keeps apart two changes of one document that no procedure orders - an attribute its controller
-changes. And what holds nothing against such changes is no procedure: the ordinary flow of a
-channel's `run` - what is said, cancelling, waking, delegating into an open thread, an actor that
-ends by itself -, and the handles of a channel's participants, built under a lock of their own
-(`ChannelLoop::building_mentions`).
+Where several processes share the stores, what a procedure locks under a session holds the session
+against the others as well, until the procedure is done, and the session's run for as long as it
+runs here - one hold of the process, shared by both (`SessionHolds`, issues 554 and 659). A
+procedure on a session another process holds is refused as it locks it
+(`ProcedureError::RunsElsewhere`), which names the session only to a caller who may read it -
+a procedure within a session locks nothing of one its caller does not reach, the others answer
+whoever may not read it as for what is not there (`Procedure::refused`) -, and nothing is locked or
+held of a session there is none of, but by the procedure that creates it.
+
+Beside the procedures, guards stay where no procedure reaches. The managers of a kind put what they
+make or restore into a scope without a procedure, though that conflicts with deleting the holder of
+the scope - a guarded structural change that stays beside the procedures, to be folded into
+`Lifecycle` (issue [639](../issues/639-a-kinds-lifecycle-is-assembled-from-five-pieces.md)): they
+ask the holder of the scope before they make something and once it is written, and once they
+restored it (`ScopeHolders`, issue 458), so that nothing is left in the scope of a holder deleted
+meanwhile. A writer writes on the revision it read (issue 492), which keeps apart two changes of one
+document that no procedure orders - an attribute its controller changes. A session's attributes are
+the exception: its controller lives in the process that holds it, and nothing in another follows
+it, so a change of them holds the session against the other processes as a procedure within it
+(`procedure::session::Update`, issue 659). And what holds nothing
+against such changes is no procedure: the ordinary flow of a channel's `run` - what is said,
+cancelling, waking, delegating into an open thread, an actor that ends by itself -; once it runs,
+`run` alone carries out the changes of who runs in the channel and by which handle (issue 659).
 
 An attachment is no entity: it is part of its message, read and taken back with it. The lifecycle
 of its content is the `AttachmentManager`'s: kept as it is uploaded for a message - or copied, as an
@@ -606,17 +642,27 @@ The design repeats a few decisions; new code follows them.
     failed turn leaves nothing behind.
 *   **Reconciled as it starts.** A running object - a session, a channel - decides what it
     derives from its document as it runs: its actors, and what its history records, which a
-    channel's state controller writes. What changes while it
-    does not run is stored in its document alone, by its controller in the kernel's name -
-    the groups of its participants follow as it is stored -, and as the object is put into service
-    again, it first brings what it derives in line with its document, as though the change had
-    happened while it ran (reconciling, issue [590](../issues/590-a-session-lets-nobody-go.md)).
+    channel's state controller writes. What changes while it does not run is stored in its
+    document - and of who joins and leaves, its history -, by its controller, in the kernel's name
+    where the change was permitted in another's, as letting someone go is - the groups of its
+    participants follow as it is stored -; and as the object is put into service again, it first
+    brings what it derives in line with its document, as though the change had happened while it
+    ran (reconciling, issue [590](../issues/590-a-session-lets-nobody-go.md)).
     What the document does not keep - the order of such changes among each other, their exact
-    time - is lost; the acts themselves are not queued. A channel records the leave of whoever it
-    let go meanwhile as it is built (`ChannelLoop::reconcile`, see
-    [CHANNELS.md](CHANNELS.md#letting-someone-go-from-the-session)); a session has its channels
-    follow the agents deleted or restored meanwhile as it starts
-    (`SessionLoop::follow_agents`).
+    time - is lost; the acts themselves are not queued. What its history records of such a change
+    the channel's state records at once (`ChannelStateController`, issue 659: whoever is let go,
+    see [CHANNELS.md](CHANNELS.md#letting-someone-go-from-the-session)). A former participant's
+    leave its history missed is recorded as the channel's state is taken over
+    (`ChannelStateController::reconcile_stored`): as the channel is built and, where its session
+    does not run, as a procedure reaches it. A channel then reconciles in one function as it is
+    built (`ChannelLoop::reconcile`): each participant's actor starts in the threads of its
+    memberships, which go on - one listed without a membership joining as it
+    starts, one that cannot run left out, nothing recorded -, as its state holds who takes part,
+    loaded with it; a session has its channels follow the agents deleted or restored meanwhile as
+    it starts (`SessionLoop::follow_agents`). An agent brings its own state in line as it starts:
+    where the membership its stored work belongs to ended or changed, as its channel's history
+    records its memberships (`ActorRuntime::memberships`), it gives that work up
+    (`AgentActor::reconcile`, see [AGENT-TURN.md](AGENT-TURN.md#storing-and-resuming)).
 *   **Least authority.** Everything is handed only what it needs: a component gets a narrow context,
     not its actor's runtime; an actor gets its own channel, not the session.
 *   **The kernel decides, the agent side asks.** As the frontends map what the kernel decides, the

@@ -38,11 +38,12 @@ impl Participation {
     pub(crate) async fn require_runnable(&self, resolved: &ResolvedParticipant) -> StoreResult<()> {
         match (resolved.kind(), resolved.context()) {
             (ResolvedKind::Agent(_, personality), Some(context)) => {
+                let attributes = personality.load().security_attributes.clone();
                 self.policies
                     .access_policy()
                     .require(
                         &context,
-                        ActionType::get(Personality::KIND, &personality.load().security_attributes),
+                        ActionType::get(Personality::KIND, &attributes),
                         StoreError::PermissionDenied,
                     )
                     .await
