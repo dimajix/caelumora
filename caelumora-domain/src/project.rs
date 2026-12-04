@@ -39,9 +39,6 @@ pub enum ProjectUpdateEvent {
     /// Told to who reads the project, who may read its members (unlike a
     /// team's, whose members only its readers see).
     MembersChanged(Vec<UserId>),
-    /// Its access list changed. Without the list: only its owner sees it,
-    /// while everybody who may read the project hears of this.
-    AccessChanged,
     /// Lifted into `scope` under `name`: a session's own made a shared one.
     Lifted { name: String, scope: Scope },
 }
@@ -224,7 +221,6 @@ impl Updatable for Project {
                 self.description = Description::optional(description.as_deref())?
             }
             ProjectUpdateEvent::MembersChanged(members) => self.members.clone_from(members),
-            ProjectUpdateEvent::AccessChanged => {}
             ProjectUpdateEvent::Lifted { name, scope } => {
                 self.name = ScopedName::new(name, scope.clone())?
             }

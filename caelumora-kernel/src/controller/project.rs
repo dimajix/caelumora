@@ -2,7 +2,7 @@
 
 use super::document::LiveDocument;
 use super::follower::SharedController;
-use crate::group::{keep_participants, require_nameable};
+use crate::group::keep_participants;
 use crate::lifecycle::Lifecycle;
 use crate::project::{ProjectError, ProjectResult};
 use async_trait::async_trait;
@@ -16,7 +16,6 @@ use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt, Stored};
 use caelumora_domain::user::{User, UserId};
 use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext};
 use caelumora_store::{EntityStore, EntityStores};
-use std::slice;
 use std::sync::Arc;
 use tracing::error;
 
@@ -160,13 +159,7 @@ impl ProjectController {
         ctx: &SecurityContext,
         acl: Vec<AclEntry>,
     ) -> ProjectResult<()> {
-        let mut writing = self.project.write().await;
-        let project = writing.reached(ctx).await?;
-        require_nameable(self.groups.store(), ctx, &project.security_attributes.acl, &acl).await?;
-        writing
-            .change_access(ctx, &ProjectUpdateEvent::AccessChanged, |list| *list = acl.clone())
-            .await
-            .map_err(ProjectError::from)
+        Ok(self.project.write().await.set_access(ctx, acl).await?)
     }
 
     /// Lets `subject` reach the project as far as `grant` reaches, on behalf of `ctx`: an entry
@@ -182,21 +175,7 @@ impl ProjectController {
         subject: Subject,
         grant: Grant,
     ) -> ProjectResult<()> {
-        let mut writing = self.project.write().await;
-        let project = writing.reached(ctx).await?;
-        let acl = &project.security_attributes.acl;
-        if acl.iter().any(|entry| entry.subject == subject && entry.grant.covers(grant)) {
-            return Ok(());
-        }
-        let entry = AclEntry { subject, grant };
-        require_nameable(self.groups.store(), ctx, acl, slice::from_ref(&entry)).await?;
-        writing
-            .change_access(ctx, &ProjectUpdateEvent::AccessChanged, |list| {
-                list.retain(|entry| entry.subject != subject);
-                list.push(entry);
-            })
-            .await
-            .map_err(ProjectError::from)
+        Ok(self.project.write().await.share(ctx, subject, grant).await?)
     }
 
     /// Takes away the entry of `subject` from the project's access list, on behalf of `ctx`, if
@@ -205,17 +184,7 @@ impl ProjectController {
     /// # Errors
     /// As [`Self::update_access`].
     pub async fn unshare(&self, ctx: &SecurityContext, subject: Subject) -> ProjectResult<()> {
-        let mut writing = self.project.write().await;
-        let project = writing.reached(ctx).await?;
-        if !project.security_attributes.acl.iter().any(|entry| entry.subject == subject) {
-            return Ok(());
-        }
-        writing
-            .change_access(ctx, &ProjectUpdateEvent::AccessChanged, |list| {
-                list.retain(|entry| entry.subject != subject)
-            })
-            .await
-            .map_err(ProjectError::from)
+        Ok(self.project.write().await.unshare(ctx, subject).await?)
     }
 
     /// Lifts a session's own project into `scope` - its owner's or the global one - under `name`,

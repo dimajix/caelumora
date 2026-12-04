@@ -2936,11 +2936,14 @@ async fn a_project_is_its_owners_and_read_by_its_members() {
         matches!(refused, Err(ProjectError::NotFound(_))),
         "who does not read it shares nothing: {refused:?}"
     );
+    let mut carols =
+        world.kernel.event_bus().subscribe(carol.clone(), vec![SubscriptionTopic::All]);
     controller.update_access(&alice, to_carol).await.expect("hers to share");
     assert!(
         world.kernel.entity_stores().projects.get(&carol, project.id).await.is_ok(),
         "whom its list names reads it"
     );
+    hears(&mut carols, [GlobalEvent::access_changed::<Project>(&project.id)]).await;
     let refused = controller.update_name(&carol, "mine").await;
     assert!(
         matches!(refused, Err(ProjectError::Store(StoreError::PermissionDenied(_)))),

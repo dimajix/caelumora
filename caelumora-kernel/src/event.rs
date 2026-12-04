@@ -104,6 +104,7 @@ impl PublishedEvent {
             EntityChange::Deleted => ActionType::hear_deleted(self.event.kind, attributes),
             EntityChange::Created
             | EntityChange::Updated(_)
+            | EntityChange::AccessChanged
             | EntityChange::Restored
             | EntityChange::Custom { .. } => ActionType::get(self.event.kind, attributes),
         }

@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::approval::{ApprovalRule, ApprovalRuleId};
 use caelumora_domain::channel::ChannelId;
-use caelumora_domain::event::{Announcing, EntityChange, EventPublisher, GlobalEvent};
+use caelumora_domain::event::{Announcing, EventPublisher, GlobalEvent};
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt};
 use caelumora_domain::user::{User, UserId, UserProfile};
@@ -242,7 +242,7 @@ impl SharedController for UserController {
         event
             .about::<User>()
             .or_else(|| event.about::<UserProfile>())
-            .filter(|(_, change)| matches!(change, EntityChange::Updated(_)))
+            .filter(|(_, change)| change.changes_attributes())
             .map(|(id, _)| id)
     }
 

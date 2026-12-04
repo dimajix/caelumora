@@ -1,16 +1,17 @@
 //! `LiveDocument`: the document a controller is the one writer of, as it stands (issue 358), and
 //! the `Writing` of a change of it.
 
-use crate::group::prune_gone_groups;
+use crate::group::{prune_gone_groups, require_nameable};
 use arc_swap::ArcSwap;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::event::{Announcing, EventPublisher, GlobalEvent};
 use caelumora_domain::group::Group;
-use caelumora_domain::security::{AclEntry, SecuredMut, Subject};
+use caelumora_domain::security::{AclEntry, Grant, SecuredMut, SecurityAttributes, Subject};
 use caelumora_domain::store::{Address, StoreResult, StoreResultExt, Stored, Updatable};
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
 use std::fmt::{self, Debug};
+use std::slice;
 use std::sync::Arc;
 use tokio::sync::{Mutex, MutexGuard};
 use tracing::info;
@@ -163,7 +164,8 @@ pub(super) fn log_changed<T: Stored>(ctx: &SecurityContext, document: &T) {
 
 /// A change of a `LiveDocument` under way, holding its lock: the document to change (`current`, or
 /// `reached` as stored), changed, stored and taken over (`change`, `apply`), then announced
-/// (`announce`, `announce_update`) - or both at once for its access list (`change_access`).
+/// (`announce`, `announce_update`) - or both at once for its access list (`set_access`, `share`,
+/// `unshare`), alike for every kind (issue 638).
 pub(super) struct Writing<'a, T: Updatable> {
     document: &'a LiveDocument<T>,
     /// How the document was classified as the change began: announced to
@@ -242,24 +244,89 @@ impl<T: Updatable + SecuredMut> Writing<'_, T> {
             .map(|((), document)| document)
     }
 
-    /// Changes the document's access list as `change` says, as `change` changes the document, and
-    /// announces `update`, which says so without the list (`…UpdateEvent::AccessChanged`).
+    /// Gives the document the access list `acl` on behalf of `ctx` (issues 23, 638): reached as the
+    /// views reach it, each group the list newly names read - who names one must read it (issue
+    /// 286) -, then changed as `change` changes it, which is where its owner's act is asked, and
+    /// announced without the list, which only its owner sees (`EntityChange::AccessChanged`):
+    /// whether the caller reads a group tells them nothing of others (issue 312).
     ///
     /// # Errors
-    /// As `change`.
-    pub(super) async fn change_access(
+    /// `StoreError::NotFound` if the caller does not reach it, `Validation` for an entry that names
+    /// an agent, the system or nobody, or a group the caller cannot read; otherwise as `change` -
+    /// `PermissionDenied` for anyone but its owner.
+    pub(super) async fn set_access(
         &mut self,
         ctx: &SecurityContext,
-        update: &T::Update,
-        mut change: impl FnMut(&mut Vec<AclEntry>),
+        acl: Vec<AclEntry>,
+    ) -> StoreResult<()> {
+        let reached = self.reached(ctx).await?;
+        let had = &reached.security_attributes().acl;
+        require_nameable(self.document.groups.as_ref(), ctx, had, &acl).await?;
+        self.change_access(ctx, |attributes| attributes.acl = acl.clone()).await
+    }
+
+    /// Gives `subject` an entry of its own in the document's access list that reaches as far as
+    /// `grant`, on behalf of `ctx`, as `set_access` changes the list (`SecurityAttributes::share`):
+    /// nothing written nor announced if an entry of `subject`'s grants as much already. Of the list
+    /// alone: whether `subject` reaches the document otherwise is the policy's.
+    ///
+    /// # Errors
+    /// As `set_access`.
+    pub(super) async fn share(
+        &mut self,
+        ctx: &SecurityContext,
+        subject: Subject,
+        grant: Grant,
+    ) -> StoreResult<()> {
+        let reached = self.reached(ctx).await?;
+        if !reached.security_attributes().clone().share(subject, grant) {
+            return Ok(());
+        }
+        let had = &reached.security_attributes().acl;
+        let entry = AclEntry { subject, grant };
+        require_nameable(self.document.groups.as_ref(), ctx, had, slice::from_ref(&entry)).await?;
+        self.change_access(ctx, |attributes| {
+            attributes.share(subject, grant);
+        })
+        .await
+    }
+
+    /// Takes the entries of `subject` away from the document's access list, on behalf of `ctx`, as
+    /// `set_access` changes it (`SecurityAttributes::unshare`): nothing written nor announced if
+    /// there is none. Of the list alone, as `share`.
+    ///
+    /// # Errors
+    /// `StoreError::NotFound` if the caller does not reach it; otherwise as `change` -
+    /// `PermissionDenied` for anyone but its owner.
+    pub(super) async fn unshare(
+        &mut self,
+        ctx: &SecurityContext,
+        subject: Subject,
+    ) -> StoreResult<()> {
+        let reached = self.reached(ctx).await?;
+        if !reached.security_attributes().clone().unshare(subject) {
+            return Ok(());
+        }
+        self.change_access(ctx, |attributes| {
+            attributes.unshare(subject);
+        })
+        .await
+    }
+
+    /// Changes the document's security attributes as `change` says, as `change` changes the
+    /// document, and announces that its access list changed.
+    async fn change_access(
+        &mut self,
+        ctx: &SecurityContext,
+        mut change: impl FnMut(&mut SecurityAttributes),
     ) -> StoreResult<()> {
         let ((), document) = self
             .change(ctx, |document| {
-                change(&mut document.security_attributes_mut().acl);
+                change(document.security_attributes_mut());
                 Ok(())
             })
             .await?;
-        self.announce_update(update, &document);
+        self.announce(GlobalEvent::access_changed::<T>(&self.document.address), &document);
         Ok(())
     }
 
@@ -305,11 +372,12 @@ impl<T: Updatable + SecuredMut> Writing<'_, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::event::EventBus;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::{Agent, PersonalityId};
+    use caelumora_domain::event::EntityChange;
     use caelumora_domain::group::GroupId;
     use caelumora_domain::scope::Scope;
-    use caelumora_domain::security::Grant;
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::name::ScopedName;
     use caelumora_security::Policies;
@@ -360,6 +428,35 @@ mod tests {
         assert_eq!(named, [there], "only the entry naming a group never there is dropped");
         let stored = stores.agents.get(&system, changed.id).await.unwrap();
         assert_eq!(stored.security_attributes.acl, changed.security_attributes.acl, "as stored");
+    }
+
+    /// Issue 638: sharing a document widens its access list and announces that it changed, alike
+    /// for every kind; a share it grants already and an unshare of whom it does not name change
+    /// and announce nothing.
+    #[tokio::test]
+    async fn sharing_announces_a_changed_access_list_and_nothing_where_nothing_changes() {
+        let policies = Policies::permitting_all();
+        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let system = SecurityContext::system();
+        let mut agent = assistant();
+        stores.agents.create(&system, &mut agent).await.unwrap();
+        let bus = Arc::new(EventBus::new(&policies));
+        let mut events = bus.subscribe_all();
+        let document =
+            LiveDocument::new(agent.id, agent, Arc::clone(&stores.agents), stores.groups, bus);
+        let reader = Subject::Actor(ActorId::User(UserId::new()));
+        let nobody = Subject::Actor(ActorId::User(UserId::new()));
+
+        document.write().await.share(&system, reader, Grant::Read).await.unwrap();
+        document.write().await.share(&system, reader, Grant::Read).await.unwrap();
+        document.write().await.unshare(&system, nobody).await.unwrap();
+
+        let heard = events.drain().await;
+        let changes: Vec<EntityChange> =
+            heard.iter().filter_map(|e| e.about::<Agent>()).map(|(_, c)| c.clone()).collect();
+        assert_eq!(changes, [EntityChange::AccessChanged], "once, for the one change");
+        let acl = &document.load().security_attributes.acl;
+        assert_eq!(*acl, [AclEntry { subject: reader, grant: Grant::Read }]);
     }
 
     /// Issue 502: taking a document over as stored waits for a change under

@@ -479,10 +479,7 @@ impl ArtifactManager {
                 Ok::<_, ArtifactError>(((), artifact))
             })
             .await?;
-        self.events.announce(
-            GlobalEvent::updated::<Artifact>(&id, &ArtifactUpdateEvent::AccessChanged),
-            &artifact,
-        );
+        self.events.announce(GlobalEvent::access_changed::<Artifact>(&id), &artifact);
         info!(artifact = %id, by = %ctx.caller_id, "Artifact's access changed");
         Ok(artifact)
     }

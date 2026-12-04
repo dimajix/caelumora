@@ -52,6 +52,28 @@ impl SecurityAttributes {
         self.acl.retain(|entry| *entry != invitation);
     }
 
+    /// Gives `subject` an entry of its own that reaches as far as `grant` (issue 638): its entries
+    /// replaced by one granting that, unless one grants as much already - then `false`, and the
+    /// list is unchanged. Of the list alone: whether `subject` reaches the entity otherwise - as
+    /// its owner, by a role, a group or everyone - is the policy's, not asked here; the entry is
+    /// `subject`'s own, so that `unshare` takes back what this gave and nothing else.
+    pub fn share(&mut self, subject: Subject, grant: Grant) -> bool {
+        if self.acl.iter().any(|entry| entry.subject == subject && entry.grant.covers(grant)) {
+            return false;
+        }
+        self.acl.retain(|entry| entry.subject != subject);
+        self.acl.push(AclEntry { subject, grant });
+        true
+    }
+
+    /// Takes the entries of `subject` away (issue 638); `false` if there were none. Of the list
+    /// alone, as `share`: whatever else lets `subject` reach the entity stays.
+    pub fn unshare(&mut self, subject: Subject) -> bool {
+        let before = self.acl.len();
+        self.acl.retain(|entry| entry.subject != subject);
+        self.acl.len() != before
+    }
+
     /// Gives the invitation of `actor` back (issues 564, 590), where `before` - these attributes as
     /// they were before it was used up - held it and these do not: what undoing a taking-in sets
     /// back of `use_up_invitation`.
@@ -213,6 +235,22 @@ mod tests {
     use crate::query::testing::meets_exactly_its_equals;
     use crate::security::testing::{shared, user};
     use uuid::Uuid;
+
+    /// Issue 638: sharing widens what an entry grants, never narrows it, and says whether it
+    /// changed anything; unsharing takes the subject's entries away.
+    #[test]
+    fn sharing_widens_an_entry_and_unsharing_takes_it_away() {
+        let group = Subject::Group(GroupId::new());
+        let mut attributes = SecurityAttributes::owned_by(user());
+        assert!(attributes.share(group, Grant::Read), "a new entry");
+        assert!(!attributes.share(group, Grant::Read), "granted already");
+        assert!(attributes.share(group, Grant::Write), "widened");
+        assert!(!attributes.share(group, Grant::Read), "Write covers Read: not narrowed");
+        assert_eq!(attributes.acl, [AclEntry { subject: group, grant: Grant::Write }]);
+        assert!(attributes.unshare(group));
+        assert!(!attributes.unshare(group), "none left");
+        assert!(attributes.acl.is_empty());
+    }
 
     #[test]
     fn an_access_list_names_people_roles_and_groups_never_an_agent() {

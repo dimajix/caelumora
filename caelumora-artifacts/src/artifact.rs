@@ -35,8 +35,6 @@ define_id!(ArtifactId);
 pub enum ArtifactUpdateEvent {
     /// A version after the first was published.
     VersionPublished(u32),
-    /// Its access list changed. Without the list: only its owner sees it.
-    AccessChanged,
     /// What it is, as its owner describes it, as it now stands; `None`
     /// takes the description away.
     DescriptionChanged(Option<String>),

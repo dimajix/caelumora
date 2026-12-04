@@ -2,7 +2,6 @@
 
 use super::document::LiveDocument;
 use super::follower::SharedController;
-use crate::group::require_nameable;
 use crate::view::{channel_reading, ReadingBasis};
 use crate::workspace::reaper::scope_of;
 use crate::workspace::storage::WorkspaceStorage;
@@ -16,7 +15,6 @@ use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::Channel;
 use caelumora_domain::confidentiality::{Classification, Place};
 use caelumora_domain::event::EventPublisher;
-use caelumora_domain::group::Group;
 use caelumora_domain::privacy::SessionPrivacy;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::security::{AclEntry, Grant, Subject};
@@ -24,8 +22,7 @@ use caelumora_domain::session::Session;
 use caelumora_domain::store::{StoreResult, StoreResultExt};
 use caelumora_domain::workspace::{Workspace, WorkspaceId, WorkspaceUpdateEvent};
 use caelumora_security::{AccessQuestions, Policies, SecurityContext};
-use caelumora_store::{EntityStore, EntityStores};
-use std::slice;
+use caelumora_store::EntityStores;
 use std::sync::Arc;
 use tracing::warn;
 
@@ -52,7 +49,6 @@ pub struct WorkspaceController {
     /// The storage the workspace's files lie in; none if it is no longer
     /// configured.
     storage: Option<Arc<dyn WorkspaceStorage>>,
-    groups: Arc<dyn EntityStore<Group>>,
     /// Who may change its files (`WriteWorkspace`, issue 23), and what may flow where and who is
     /// cleared for what (issue 304).
     policies: Policies,
@@ -77,7 +73,6 @@ impl WorkspaceController {
                 event_publisher,
             ),
             storage,
-            groups: Arc::clone(&stores.groups),
             policies: policies.clone(),
         }
     }
@@ -323,14 +318,7 @@ impl WorkspaceController {
         ctx: &SecurityContext,
         acl: Vec<AclEntry>,
     ) -> WorkspaceResult<()> {
-        let mut writing = self.workspace.write().await;
-        let workspace = writing.reached(ctx).await?;
-        require_nameable(self.groups.as_ref(), ctx, &workspace.security_attributes.acl, &acl)
-            .await?;
-        writing
-            .change_access(ctx, &WorkspaceUpdateEvent::AccessChanged, |list| *list = acl.clone())
-            .await
-            .map_err(WorkspaceError::from)
+        Ok(self.workspace.write().await.set_access(ctx, acl).await?)
     }
 
     /// Shares the workspace with `subject` as far as `grant` reaches, on
@@ -345,21 +333,7 @@ impl WorkspaceController {
         subject: Subject,
         grant: Grant,
     ) -> WorkspaceResult<()> {
-        let mut writing = self.workspace.write().await;
-        let workspace = writing.reached(ctx).await?;
-        let acl = &workspace.security_attributes.acl;
-        if acl.iter().any(|entry| entry.subject == subject && entry.grant.covers(grant)) {
-            return Ok(());
-        }
-        let entry = AclEntry { subject, grant };
-        require_nameable(self.groups.as_ref(), ctx, acl, slice::from_ref(&entry)).await?;
-        writing
-            .change_access(ctx, &WorkspaceUpdateEvent::AccessChanged, |list| {
-                list.retain(|entry| entry.subject != subject);
-                list.push(entry);
-            })
-            .await
-            .map_err(WorkspaceError::from)
+        Ok(self.workspace.write().await.share(ctx, subject, grant).await?)
     }
 
     /// The workspace as `ctx` reaches it, as stored now: read and cleared

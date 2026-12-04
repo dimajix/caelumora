@@ -149,3 +149,25 @@ seven methods again.
 - **2026-11-30** — Steps 3c and 2b committed. `updated_at` stays as it is, a field of the six kinds
   that keep it, noted by the store as it writes, though nothing but tests reads it today; neither
   moved into `StoreRecord` nor removed. Step 5 waits for 659, as planned.
+- **2026-12-04** — 659 done; step 5 planned with the maintainer: what every kind that has it keeps
+  alike - its access list, its name, its one description - is changed by one implementation and
+  announced as a change of its own in `EntityChange`, the same for every kind, no longer as a
+  variant of each kind's update event; a session's and a channel's purpose (`summary`, `briefing`,
+  issue 245), another concept, stays theirs; the controllers keep their setters, symmetric to their
+  getters, each a call of the one implementation. In three steps: 5a the access list, 5b the name,
+  5c the description. Step 5a implemented, not committed yet: `SecurityAttributes::share` and
+  `unshare` hold the rule of an entry widened or taken away, answering whether anything changed;
+  `Writing::set_access`, `share` and `unshare` reach the document, read the groups newly named
+  (`require_nameable`), change it and announce `EntityChange::AccessChanged` - in place of the
+  copies of `ProjectController` and `WorkspaceController`, whose setters are each one call of them
+  now, and of `Writing::change_access`. The variants `AccessChanged` of the workspaces', the
+  projects' and the artifacts' update events are gone; the artifact announces the generic change.
+  `EntityChange::changes_attributes` names a change of what an entity is - its kind's update, or
+  the change of an access list -, which the follower of the shared controllers, the
+  `UserController` and the reaper of processes now ask, so that a new list is followed as before.
+  EVENTS.md and the web UI's type of a change name the new one; no reader of the web UI read the
+  old variant. After its review, with the maintainer: `share` and `unshare` are of the list alone -
+  the entry is the subject's own, so that `unshare` takes back what `share` gave, whatever else
+  lets the subject reach the entity, which is the policy's to decide -, which their docs now say;
+  `is_update` is `changes_attributes`, as "update" named the kind's own update besides; the names
+  `update_access` of the controllers and `set_access` of `Writing` and the artifacts stay.

@@ -48,6 +48,9 @@ pub enum EntityChange {
     Created,
     /// Changed, as the kind's update event says - `SkillUpdateEvent`, …
     Updated(Value),
+    /// Its access list changed, the same for every kind that keeps one (issue 638) - said without
+    /// the list, which only its owner sees.
+    AccessChanged,
     /// Deleted - marked, or removed for what is not marked (issue 164).
     Deleted,
     /// A deleted one was restored (issue 164): it is there again, as it was.
@@ -70,6 +73,7 @@ impl<'de> Deserialize<'de> for EntityChange {
         enum Written {
             Created,
             Updated(Value),
+            AccessChanged,
             Deleted,
             Restored,
             Custom { name: String, data: Value },
@@ -77,6 +81,7 @@ impl<'de> Deserialize<'de> for EntityChange {
         Ok(match Written::deserialize(deserializer)? {
             Written::Created => Self::Created,
             Written::Updated(update) => Self::Updated(update),
+            Written::AccessChanged => Self::AccessChanged,
             Written::Deleted => Self::Deleted,
             Written::Restored => Self::Restored,
             Written::Custom { name, data } => Self::Custom { name: intern(&name), data },
@@ -101,6 +106,11 @@ impl GlobalEvent {
     /// The entity of kind `T` at `address` was changed, as `update` says.
     pub fn updated<T: Stored>(address: &Address<T>, update: &impl Serialize) -> Self {
         Self::entity::<T>(address, EntityChange::Updated(value_of(T::KIND, update)))
+    }
+
+    /// The access list of the entity of kind `T` at `address` was changed (issue 638).
+    pub fn access_changed<T: Stored>(address: &Address<T>) -> Self {
+        Self::entity::<T>(address, EntityChange::AccessChanged)
     }
 
     /// The entity of kind `T` at `address` was deleted.
@@ -136,6 +146,14 @@ impl GlobalEvent {
 }
 
 impl EntityChange {
+    /// Whether it changes what the entity is, its attributes - as its kind's update says
+    /// (`update`), or as a change of what every kind keeps alike (issue 638): the change of an
+    /// access list. Not that it was made, deleted or restored, nor what is particular to its kind
+    /// (`Custom`).
+    pub fn changes_attributes(&self) -> bool {
+        matches!(self, Self::Updated(_) | Self::AccessChanged)
+    }
+
     /// What an update says, in the form of the kind's update event `U`;
     /// `None` for another change, or one that is no `U`.
     pub fn update<U: DeserializeOwned>(&self) -> Option<U> {
@@ -247,7 +265,7 @@ mod tests {
     use crate::session::{self, Session, SessionId, SessionUpdateEvent};
     use crate::user::{UserId, UserProfile};
     use crate::value::name::{Name, ScopedName};
-    use crate::workspace::Workspace;
+    use crate::workspace::{Workspace, WorkspaceId};
     use serde_json::json;
     use std::sync::Mutex;
 
@@ -358,6 +376,28 @@ mod tests {
             ),
             "{read:?}"
         );
+    }
+
+    /// Issue 638: a change of an access list is written alike for every kind, and read back as a
+    /// change of the entity, as its kind's update is.
+    #[test]
+    fn a_changed_access_list_is_the_same_change_for_every_kind() {
+        let workspace = WorkspaceId::new();
+        let changed = GlobalEvent::access_changed::<Workspace>(&workspace);
+        let written = serde_json::to_value(&changed).unwrap();
+        assert_eq!(
+            written,
+            json!({"kind": "workspace", "id": workspace.to_string(), "change": "AccessChanged"})
+        );
+        let read: GlobalEvent = serde_json::from_value(written).unwrap();
+        let (_, change) = read.about::<Workspace>().expect("about a workspace");
+        assert_eq!(*change, EntityChange::AccessChanged);
+        assert!(change.changes_attributes(), "a change of it");
+        let renamed = GlobalEvent::updated::<Session>(&SessionId::new(), &"renamed");
+        assert!(renamed.change.changes_attributes());
+        for change in [EntityChange::Created, EntityChange::Deleted, EntityChange::Restored] {
+            assert!(!change.changes_attributes(), "{change:?} is none");
+        }
     }
 
     /// Issue 335: an event about a channel names the session it lies in

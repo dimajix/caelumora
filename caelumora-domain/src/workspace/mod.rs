@@ -39,9 +39,6 @@ pub enum WorkspaceUpdateEvent {
     /// Reclassified as a whole: lowering releases every file in it, raising
     /// retracts nothing already read.
     ClassificationChanged(Classification),
-    /// Its access list changed (issue 23). Without the list: only its owner
-    /// sees it, while everybody who may read the workspace hears of this.
-    AccessChanged,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -184,7 +181,6 @@ impl Updatable for Workspace {
             WorkspaceUpdateEvent::ClassificationChanged(classification) => {
                 self.classification = classification.clone()
             }
-            WorkspaceUpdateEvent::AccessChanged => {}
         }
         Ok(())
     }

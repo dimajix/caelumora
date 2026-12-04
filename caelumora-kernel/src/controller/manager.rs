@@ -484,7 +484,7 @@ mod tests {
     use caelumora_domain::approval::ApproverId;
     use caelumora_domain::channel::testing::make_channel;
     use caelumora_domain::event::GlobalEvent;
-    use caelumora_domain::project::{Project, ProjectUpdateEvent};
+    use caelumora_domain::project::Project;
     use caelumora_domain::removal::Removal;
     use caelumora_domain::role::RoleId;
     use caelumora_domain::scope::Scope;
@@ -495,7 +495,7 @@ mod tests {
     use caelumora_domain::user::{User, UserProfile, UserUpdateEvent};
     use caelumora_domain::value::language::Language;
     use caelumora_domain::value::name::{Name, ScopedName};
-    use caelumora_domain::workspace::{Workspace, WorkspaceUpdateEvent};
+    use caelumora_domain::workspace::Workspace;
     use caelumora_security::Policies;
     use caelumora_store::testing::stored_agent;
     use caelumora_store::Persistence;
@@ -962,7 +962,7 @@ mod tests {
             .await
             .unwrap();
         bus.publish(
-            GlobalEvent::updated::<Workspace>(&workspace.id, &WorkspaceUpdateEvent::AccessChanged),
+            GlobalEvent::access_changed::<Workspace>(&workspace.id),
             SecurityAttributes::systems(),
         );
 
@@ -1008,7 +1008,7 @@ mod tests {
             .await
             .unwrap();
         bus.publish(
-            GlobalEvent::updated::<Project>(&project.id, &ProjectUpdateEvent::AccessChanged),
+            GlobalEvent::access_changed::<Project>(&project.id),
             SecurityAttributes::systems(),
         );
 

@@ -17,6 +17,9 @@ entity's id as text, `within` the id of the entity it lies in, and `change` an `
 *   `Updated(value)` - what changed, in the form of the kind's update event (`SkillUpdateEvent`,
     `ArtifactUpdateEvent`, …); a profile comes as it now stands, an agent's memory with nothing,
     since what it holds is its owner's to fetch;
+*   `AccessChanged` - its access list changed, the same for every kind that keeps one - a
+    workspace, a project, an artifact (issue 638) -, without the list, which only its owner sees;
+    with `Updated`, what `EntityChange::changes_attributes` names a change of what the entity is;
 *   `Custom { name, data }` - something particular to the kind, under a name its module defines:
     `session::STARTED` and `STOPPED`, a channel's `STARTED`, `STOPPED` - as its session stops,
     before the session's, or as it is deleted or taken back as its founders cannot join, since a
@@ -55,8 +58,8 @@ change made elsewhere is read anew as stored, not made of its event (`SharedCont
 [STORAGE.md](STORAGE.md#following-changes)).
 
 Written as JSON, an event is an object of these fields, `within` absent for a kind that lies in
-nothing, a change of its life written as its name alone (`"change": "Deleted"`), an update as
-`{"Updated": …}`:
+nothing, a change without data written as its name alone (`"change": "Deleted"`,
+`"AccessChanged"`), an update as `{"Updated": …}`:
 
 ```json
 {"kind": "channel", "id": "<channel id>", "within": "<session id>", "change": {"Custom": {"name": "joined", "data": {"User": "<user id>"}}}}
