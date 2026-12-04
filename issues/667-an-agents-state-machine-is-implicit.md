@@ -92,6 +92,18 @@ Taken in discussion and validated by a prototype, a crate of its own outside the
 (`work/2026-12-04-agent-machine/`, whose README is the full account; it is removed once the design
 is carried over). Each step of it was reviewed and committed with the maintainer.
 
+**Goal.** The agent's code is rebuilt, not restructured with its behaviour kept: what the decisions
+below change of how the agent behaves is part of this issue, and so are the faults of today's code
+found on the way, which the rebuild fixes rather than carries over:
+
+- A cut-off in the middle of a tool step answers calls that ran as not executed: their results are
+  kept in memory alone until the step ends (`AgentActor::handle_executing_tools`), and
+  `AgentThreadState::prepare_resume` answers every approved call without one so. Fixed by storing
+  each call as running before it starts and with its result as it ends.
+- A call may run before an earlier one it conflicts with that waits for an approval, since
+  `ToolCalls::to_run` gives every call that may run. Fixed by starting a call only once every
+  earlier call it conflicts with has ended.
+
 **The cut of the state.**
 
 - The machine holds the agent's stored state. Of its own it holds only its life (running,
@@ -153,10 +165,10 @@ earlier call it conflicts with has ended - running, still to run, or waiting for
 the machine starts calls while others run. A call reads the view of its turn as it stood when it
 started. `create_plan` and a listing of notes after a note need no code of their own.
 
-**Carrying it over** follows "restructure, then extend": the machine first, with today's
-behaviour - this issue's "done when" -, then the changes of behaviour as steps of their own:
-storing each call and telling a call cut off as maybe run, the calls of one answer in parallel,
-and the tools bringing their changes as data.
+**Carrying it over** is a rebuild in steps, each reviewed and committed on its own. No step
+rebuilds today's behaviour where the decisions change it, nor a fault only for a later step to fix
+it; each step names the behaviour it changes, and its tests hold it. A step that only prepares
+another stays a step of its own, without a change of behaviour ("restructure, then extend").
 
 **Open:**
 
@@ -179,7 +191,11 @@ and the tools bringing their changes as data.
 
 - An agent's state is data, one level per concept; what is said, what is asked of it and the end
   of its own work enter it in one place; each rule listed above lives in one place; nothing
-  interrupts a step from outside. Behaviour unchanged: the agent's tests hold.
+  interrupts a step from outside. ~~Behaviour unchanged: the agent's tests hold.~~
+- (2026-12-04) The agent's code is rebuilt as decided above, in place of `AgentActor::run`,
+  `RunControl` and `CallInterrupts`: what the decisions change of its behaviour is changed, and
+  the agent's tests hold the rest. A call that ran is never told as not executed, and no call runs
+  before an earlier one it conflicts with.
 
 ## History
 
@@ -197,3 +213,7 @@ and the tools bringing their changes as data.
   (`AgentActor::handle_executing_tools`), and `AgentThreadState::prepare_resume` answers every
   approved call without one so -; and a call may run before an earlier one it conflicts with that
   waits for an approval, since `ToolCalls::to_run` gives every call that may run.
+- **2026-12-04** — Decided with the maintainer: this issue rebuilds the agent's code rather than
+  restructuring it with its behaviour kept (Goal above), so that "behaviour unchanged" of "done
+  when" no longer holds. The two faults named in the entry before are this issue's, fixed by the
+  rebuild.

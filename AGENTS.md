@@ -120,8 +120,16 @@ under `## History`), and numbers are never reused.
 *   **Nothing without a user.** No parameter, option, method or trait without a caller today: a
     generic mechanism is welcome, a setting nobody sets is not. Code that a change leaves unused is
     deleted by that change.
-*   **Restructure, then extend.** A refactoring that prepares a feature is a step of its own,
-    without behaviour changes, so that both can be reviewed separately.
+*   **Restructure, then extend - or rebuild.** A refactoring that only prepares a feature is a
+    step of its own, without behaviour changes, so that both can be reviewed separately. Where a
+    part of the code no longer carries what is asked of it - every feature bends it, its rules cut
+    across its structure, its faults follow from its shape -, rebuilding it is encouraged over
+    renovating it, if a clear improvement of the code or of its behaviour is to be expected. Such
+    a rebuild is a refactoring that may change behaviour: it fixes the faults it finds rather than
+    carrying them over. It is decided as an architecture question - a prototype apart from the
+    code base, in `work/`, can validate its design first - and carried out in steps, each reviewed
+    on its own, each naming the behaviour it changes and holding it by its tests; no step rebuilds
+    a fault for a later one to fix.
 
 ## Workflow
 

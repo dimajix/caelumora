@@ -33,9 +33,10 @@ lines, each on a line of its own:
   deliberately not done, with the reason attached — because that reason is otherwise worked out
   again from scratch six months later.
 - **Type:** `feature` · `bug` · `refactoring` · `epic` · `question`. A `bug` is behaviour that
-  is wrong, a `refactoring` changes structure without changing behaviour, an `epic` brackets other
-  issues and their order, a `question` is to be decided before anything is built. Required while
-  an issue is `open` or `in progress`.
+  is wrong, a `refactoring` changes structure - without changing behaviour, but for a rebuild,
+  which may change it ("restructure, then extend - or rebuild", AGENTS.md) -, an `epic` brackets
+  other issues and their order, a `question` is to be decided before anything is built. Required
+  while an issue is `open` or `in progress`.
 - **Priority:** `high` · `medium` · `low`. Required while an issue is `open` or `in progress`.
 - **Area:** the subject the issue belongs to, one of the sections of INDEX.md: Observability and
   operations · Persistence · Sessions and channels · Identity and access management · Audit ·

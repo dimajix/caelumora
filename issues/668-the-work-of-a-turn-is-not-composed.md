@@ -2,7 +2,7 @@
 
 **Status:** in progress
 **Type:** refactoring
-**Priority:** low
+**Priority:** medium
 **Area:** Code structure
 **Epic:** [632](632-epic-architecture-of-the-core.md)
 **Summary:** How a turn works towards its answer - the plain loop of model calls and tools, a plan worked through step by step, an activity such as compacting the context - is decided inside the agent's steps by checks of its own each, so that a new way of working changes the steps instead of being composed with the existing ones.
@@ -55,6 +55,9 @@ turn is the part that decides what the turn asks for next; it can be composed in
 
 Validated in the prototype of [667](667-an-agents-state-machine-is-implicit.md).
 
+**Goal**, as 667's: the work of a turn is rebuilt, not restructured with its behaviour kept; what
+the decisions below change of how a turn behaves is part of this issue.
+
 - **The work of a turn is its course**, a closed enum kept in the turn's stored state:
   `Course::Loop(Loop)` or `Course::Plan { steps, at, inner: Loop }`. It is named `Course`, since
   `TurnState::work` is the `Work` already (644). No trait object: no fourth way of working has a
@@ -84,7 +87,10 @@ decision puts the turn's step into the course's loop.
 ## Done when
 
 - The plain loop, planning and activities are strategies composed for a turn, each holding its
-  own part of the turn's state; the agent's steps know none of them by name. Behaviour unchanged.
+  own part of the turn's state; the agent's steps know none of them by name. ~~Behaviour
+  unchanged.~~
+- (2026-12-04) The work of a turn is rebuilt as decided above, with 667: what the decisions change
+  of a turn's behaviour is changed, and the agent's tests hold the rest.
 
 ## History
 
@@ -94,3 +100,8 @@ decision puts the turn's step into the course's loop.
 
 - **2026-12-04** — The design decided with the maintainer together with 667 and validated in its
   prototype (Decisions above); in progress.
+- **2026-12-04** — Decided with the maintainer: as 667, this issue rebuilds rather than
+  restructures with the behaviour kept (Goal above). Of the faults 667 names, none is this
+  issue's: both lie in running a tool step and storing it, which is 667's.
+- **2026-12-04** — Priority raised to medium with the maintainer: it is part of the same rebuild as
+  667.
