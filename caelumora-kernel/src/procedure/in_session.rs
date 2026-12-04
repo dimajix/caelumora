@@ -119,7 +119,7 @@ impl SessionAt {
             }
             (SessionAt::Stopped(controller), _) => controller,
         };
-        let session = controller.load();
+        let session = Arc::clone(&controller.load());
         let not_found = || SessionError::ChannelNotFound { session: session.id, channel: id };
         let channel = listed_stored(kernel, &session, id).await?.ok_or_else(not_found)?;
         let reading = matches!(by, Reaching::Reading);
@@ -151,7 +151,7 @@ impl SessionAt {
             }
             SessionAt::Stopped(controller) => controller,
         };
-        let session = controller.load();
+        let session = Arc::clone(&controller.load());
         let Some(channel) = listed_stored(kernel, &session, id).await? else { return Ok(None) };
         let reached = reaches(kernel.policies(), context, &session, &channel).await;
         Ok(reached.then(|| Arc::new(channel)))
@@ -175,7 +175,8 @@ impl SessionAt {
         };
         let system = SecurityContext::system();
         let mut documents = Vec::new();
-        for channel in controller.load().channels.clone() {
+        let listed = controller.load().channels.clone();
+        for channel in listed {
             let read = kernel.entity_stores().channels.get(&system, channel).await.optional()?;
             documents.extend(read.map(Arc::new));
         }

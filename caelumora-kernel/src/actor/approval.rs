@@ -123,7 +123,7 @@ impl ApproverActor {
         else {
             return Vec::new();
         };
-        let channel = self.channel.load();
+        let channel = Arc::clone(&self.channel.load());
         let mut approvers = Vec::new();
         for participant in &channel.participants {
             let Participant::User(user) = participant else { continue };

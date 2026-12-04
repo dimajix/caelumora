@@ -703,7 +703,7 @@ pub(crate) async fn take_into_channel(
     if taking_part {
         return Err(refusal(ChannelError::AlreadyParticipant { participant, channel: id }));
     }
-    let in_session = session.controller().load();
+    let in_session = Arc::clone(&session.controller().load());
     let listed = in_session.participants.iter().find(|p| p.actor_id() == participant).cloned();
     let Some(listed) = listed else {
         return Err(refusal(ChannelError::NotInSession { participant, channel: id }));
@@ -755,7 +755,7 @@ pub(crate) async fn take_into_channel(
             if let Err(e) = joined.stored {
                 return Err(roll_back_at_once(taken_back, participant, id, e).await);
             }
-            let system = controllers.answering(&document, &SecurityContext::system(), line).await;
+            let system = state.in_systems_name();
             let state = Arc::clone(state);
             log.record("taking someone into a channel", async move {
                 let undone = taken_back.await;
@@ -831,7 +831,10 @@ async fn roll_back_at_once(
 /// it is built without them. A deleted channel lets them go as it is restored
 /// (`procedure::channel::Restore`). Nothing is rolled back - taking them out of a channel ended
 /// their turn -: a channel that fails leaves the error to the caller, and asking again, for one out
-/// of the session and not yet out of each of its channels, finishes it.
+/// of the session and not yet out of each of its channels, finishes it. A channel of a session that
+/// does not run is taken over here (`let_go_out_of_stopped`), also one its caller took over
+/// already - closing a thread: taken over again, its stored state read once more, which changes
+/// nothing (issue 659).
 ///
 /// # Errors
 /// `StoreError::PermissionDenied` if whoever removes them may not change the session; as
@@ -1009,7 +1012,7 @@ async fn require_exit_from_channel(
 /// # Errors
 /// What storing the channel or its history reports - a `StoreError` if `storing` may not change
 /// it.
-async fn let_go_out_of(
+pub(crate) async fn let_go_out_of(
     kernel: &Kernel,
     channel: &ChannelAt,
     context: &SecurityContext,
@@ -1022,7 +1025,7 @@ async fn let_go_out_of(
     match channel {
         ChannelAt::Running(running) => running.remove_actor(participant, context).await,
         ChannelAt::Stopped(controller, state) => {
-            let channel = controller.load();
+            let channel = Arc::clone(&controller.load());
             let controllers = kernel.controller_manager();
             let name = controllers.named(participant).await;
             let line = ThreadId::line(channel.id);
@@ -1041,7 +1044,7 @@ async fn let_go_out_of(
 ///
 /// # Errors
 /// As `let_go_out_of`; what else taking the channel over reports.
-async fn let_go_out_of_stopped(
+pub(crate) async fn let_go_out_of_stopped(
     kernel: &Kernel,
     controller: &Arc<ChannelController>,
     context: &SecurityContext,
@@ -1144,7 +1147,7 @@ pub(crate) async fn take_into_thread(
         }
         ChannelAt::Stopped(controller, state) => (controller, Arc::clone(state)),
     };
-    let channel = controller.load();
+    let channel = Arc::clone(&controller.load());
     let controllers = kernel.controller_manager();
     let several = resolved.takes_part_in_several_threads(kernel.agent_kinds());
     let name = controllers.named(participant).await;
@@ -1152,7 +1155,7 @@ pub(crate) async fn take_into_thread(
     let announcing = controllers.answering(&channel, context, line).await;
     let joined = state.join_thread(participant, name.clone(), thread, several, &announcing).await;
     joined.map_err(Error::from)?.stored?;
-    let system = controllers.answering(&channel, &SecurityContext::system(), line).await;
+    let system = state.in_systems_name();
     log.record("taking someone into a thread", async move {
         let left = state.leave_thread(participant, name, thread, &system).await;
         Ok(left.map_err(Error::from)?.stored?)
@@ -1275,29 +1278,6 @@ pub(crate) async fn let_go_from_thread(
     }
     info!("{} left thread {} of channel {}", participant, thread, document.id);
     Ok(())
-}
-
-/// `channel`, which does not run, with `participants` let go on behalf of `context` - stored in the
-/// kernel's name, letting them go was permitted - as `let_go_out_of` lets them go: kept as former
-/// participants, their leaves recorded in its history (issue 659). For a channel restored, before
-/// it is built, whose participants left the session meanwhile (`procedure::channel::Restore`).
-///
-/// # Errors
-/// As taking the channel over (`ChannelAt::stopped`): `SessionError::ChannelUnavailable` for one
-/// whose history cannot be read; whatever storing the channel or its history reports.
-pub(crate) async fn let_go_where_not_running(
-    kernel: &Kernel,
-    channel: Channel,
-    participants: &[ActorId],
-    context: &SecurityContext,
-) -> Result<Channel, SessionError> {
-    let controller = kernel.controller_manager().channel_controller(channel).await;
-    let stopped = ChannelAt::stopped(kernel, Arc::clone(&controller)).await?;
-    let system = SecurityContext::system();
-    for participant in participants {
-        let_go_out_of(kernel, &stopped, context, &system, *participant).await?;
-    }
-    Ok(Channel::clone(&controller.load()))
 }
 
 /// Locks what letting `participant` go from `session` needs, `running` where it runs: the
@@ -2012,8 +1992,7 @@ mod tests {
         let controller = controllers.channel_controller(document).await;
         let state = controllers.channel_state_controller(&controller).await.unwrap();
         state.take_stored().await.unwrap();
-        let system = SecurityContext::system();
-        let announcing = controllers.answering(&controller.load(), &system, line).await;
+        let announcing = state.in_systems_name();
         let end = state.read(|state| state.history().end()).await;
         let threads = BTreeSet::from([line]);
         let left = state.leave(bob, "bob".to_string(), end, &announcing).await;

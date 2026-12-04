@@ -265,6 +265,7 @@ mod tests {
     use crate::session::testing::*;
     use crate::session::ChannelRun;
     use crate::session::{ChannelSpec, SessionError, SessionLoop, Unavailable};
+    use crate::testing::World;
     use crate::view::Viewer;
     use anyhow::Error;
     use anyhow::Result;
@@ -286,6 +287,7 @@ mod tests {
     use caelumora_domain::session::testing::make_session;
     use caelumora_domain::session::Session;
     use caelumora_domain::snapshot::Detail;
+    use caelumora_domain::store::state::State;
     use caelumora_domain::store::StoreError;
     use caelumora_domain::store::Stored;
     use caelumora_domain::template::InternalActorTemplate;
@@ -296,6 +298,8 @@ mod tests {
     use caelumora_domain::value::time_zone::TimeZone;
     use caelumora_security::SecurityContext;
     use caelumora_store::testing::record_users;
+    use caelumora_store::StateWrite;
+    use serde_json::Value;
     use std::sync::atomic::Ordering;
     use std::sync::Arc;
     use std::time::Duration;
@@ -334,29 +338,16 @@ mod tests {
         use crate::channel::ThreadSpec;
         use crate::procedure::participant::LetGo;
         use crate::procedure::{channel, thread};
-        use crate::testing::World;
         use caelumora_domain::channel::{ThreadId, ThreadOrigin};
         use caelumora_domain::confidentiality::{Classification, Confidentiality};
         use caelumora_domain::message::MessageId;
-        use caelumora_domain::store::state::State;
-        use caelumora_store::StateWrite;
-        use serde_json::Value;
         let world = World::new().await;
         let alice = World::as_user(world.alice);
         let session = world.session_of(&[world.bob, world.carol], &[], &[]).await;
         let (id, main) = (session.id(), session.channels()[0].id());
         drop(session);
         assert!(world.kernel.stop_session(&alice, id).await.unwrap());
-        let broken = StateWrite {
-            document: Value::from("no channel's state"),
-            changes: Value::Null,
-            under_way: false,
-            kept: Vec::new(),
-            chains: Vec::new(),
-            folded: Vec::new(),
-        };
-        let states = world.kernel.state_store();
-        states.write(ChannelState::KIND, main.into(), broken).await.unwrap();
+        break_history(&world, main).await;
 
         let session = world.kernel.open_session(&alice, id).await.expect("it opens all the same");
         let run = session.listed_channel(main).map(|(_, run)| run);
@@ -414,6 +405,82 @@ mod tests {
         assert!(!listed, "no longer listed");
         assert!(channels.get_deleted(&alice, main).await.is_ok(), "marked deleted");
         assert!(!world.kernel.stop_session(&alice, id).await.unwrap(), "not started");
+    }
+
+    /// Issue 659: a channel whose history cannot be read is restored in a session that does not
+    /// run, as it is deleted: whom the session let go meanwhile is taken out of its document alone,
+    /// and it is held as one that cannot run as the session opens.
+    #[tokio::test]
+    async fn a_channel_whose_history_cannot_be_read_is_restored_in_a_session_that_does_not_run() {
+        use crate::procedure::channel;
+        use crate::procedure::participant::LetGo;
+        let world = World::new().await;
+        let alice = World::as_user(world.alice);
+        let session = world.session_of(&[world.bob], &[], &[]).await;
+        let (id, main) = (session.id(), session.channels()[0].id());
+        drop(session);
+        assert!(world.kernel.stop_session(&alice, id).await.unwrap());
+        break_history(&world, main).await;
+        let procedures = world.kernel.procedures();
+        let deleting = channel::Delete::new(&alice, id, main);
+        assert!(procedures.run(deleting).await.expect("deleted"));
+        let his = ActorId::User(world.bob);
+        let leaving = LetGo::leaving(&World::as_user(world.bob), id, his, None);
+        procedures.run(leaving).await.expect("bob leaves the session meanwhile");
+
+        let restoring = channel::Restore::new(&alice, id, main);
+        procedures.run(restoring).await.expect("restored as it was deleted");
+        let channels = &world.kernel.entity_stores().channels;
+        let restored = channels.get(&SecurityContext::system(), main).await.unwrap();
+        assert!(!restored.lists(his), "bob let go from its document");
+        assert!(!world.kernel.stop_session(&alice, id).await.unwrap(), "not started");
+        let session = world.kernel.open_session(&alice, id).await.unwrap();
+        let run = session.listed_channel(main).map(|(_, run)| run);
+        assert!(matches!(run, Some(ChannelRun::Unavailable(_))), "held as one that cannot run");
+        world.kernel.stop_session(&alice, id).await.unwrap();
+    }
+
+    /// Issue 659: in a session that runs, restoring a channel whose history cannot be read is
+    /// refused as it is taken over, before anything of it is stored, as building it would refuse
+    /// it: it stays deleted, listing whom the session let go meanwhile.
+    #[tokio::test]
+    async fn a_channel_whose_history_cannot_be_read_is_not_restored_in_a_session_that_runs() {
+        use crate::procedure::channel;
+        use crate::procedure::participant::LetGo;
+        let world = World::new().await;
+        let alice = World::as_user(world.alice);
+        let session = world.session_of(&[world.bob], &[], &[]).await;
+        let (id, main) = (session.id(), session.channels()[0].id());
+        let procedures = world.kernel.procedures();
+        assert!(procedures.run(channel::Delete::new(&alice, id, main)).await.expect("deleted"));
+        break_history(&world, main).await;
+        let his = ActorId::User(world.bob);
+        let leaving = LetGo::leaving(&World::as_user(world.bob), id, his, None);
+        procedures.run(leaving).await.expect("bob leaves the session meanwhile");
+
+        let restoring = channel::Restore::new(&alice, id, main);
+        let refused = procedures.run(restoring).await.expect_err("its history cannot be read");
+        assert!(matches!(refused, SessionError::ChannelUnavailable { .. }), "{refused}");
+        let channels = &world.kernel.entity_stores().channels;
+        let deleted = channels.get_deleted(&alice, main).await.expect("still deleted");
+        assert!(deleted.entity.lists(his), "nothing of it stored");
+        assert!(session.listed_channel(main).is_none(), "not listed");
+        world.kernel.stop_session(&alice, id).await.unwrap();
+    }
+
+    /// Breaks what is kept of the state of `channel` in `world`: its document no channel's state,
+    /// as a store damaged outside the kernel leaves it.
+    async fn break_history(world: &World, channel: ChannelId) {
+        let broken = StateWrite {
+            document: Value::from("no channel's state"),
+            changes: Value::Null,
+            under_way: false,
+            kept: Vec::new(),
+            chains: Vec::new(),
+            folded: Vec::new(),
+        };
+        let states = world.kernel.state_store();
+        states.write(ChannelState::KIND, channel.into(), broken).await.unwrap();
     }
 
     #[tokio::test]

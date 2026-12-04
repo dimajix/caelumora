@@ -571,7 +571,7 @@ impl ChannelLoop {
     /// owner's context reports.
     async fn moderator(&self) -> Result<ComponentImpl<dyn Moderator>> {
         let runtime = &self.runtime;
-        let channel = self.channel.load();
+        let channel = Arc::clone(&self.channel.load());
         let security_context = runtime
             .controller_manager()
             .owner_context(channel.security_attributes.owner_id, channel.session_id, channel.id)

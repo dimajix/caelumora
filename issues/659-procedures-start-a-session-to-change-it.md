@@ -669,3 +669,23 @@ With the maintainer on 2026-12-03, as step 5d was planned:
   stores each change as it makes it, and the store asks whether the viewer may read the session.
   What exists only while something runs - the actors, what waits for a user - is read of the
   running loop still; that a view hands the loop out is issue 664's.
+- **2026-12-04** — Step 9b committed. Step 9c implemented, not committed yet, step 9d folded into
+  it: a procedure's compensation in a channel that does not run speaks in the kernel's name as the
+  channel's state does (`ChannelStateController::in_systems_name`), no longer by
+  `ControllerManager::answering` in the system's context - which a running channel still does as
+  it records a leave in the kernel's name; no guard of an `ArcSwap` is held across
+  an await, which clippy now checks (`await-holding-invalid-types` in `clippy.toml`) - sixteen
+  places, the moderator's among them; restoring a channel in a session that does not run lets go
+  whom the session let go meanwhile as such a session lets someone go (`let_go_out_of_stopped`),
+  and `let_go_where_not_running` goes. Decided with the maintainer: a channel whose history cannot
+  be read is restored in a session that does not run, as it is deleted, its leaves recorded once
+  its history can be read, where it was refused (`409 channel_unavailable`) - in a running one it
+  is refused still, as it is taken over, before anything of it is stored; and closing a thread
+  whose agents are let go from the session, or restoring a channel in a session that does not run,
+  takes the channel over once more for each one let go, which reads its stored state again and is
+  left so, documented at `let_go_from_session` and `Restore`, rather than a parameter for the
+  channels a caller reached. With the maintainer, two steps more: (9j) the controllers hand out
+  their document as an `Arc`, not as a guard of its `ArcSwap` - holding a guard is an optimization
+  nothing measured asked for, and it put the burden of not holding it across an await on every
+  caller -; and 9h takes the running channel's leave in the kernel's name too, which still builds
+  that voice by `ControllerManager::answering`.

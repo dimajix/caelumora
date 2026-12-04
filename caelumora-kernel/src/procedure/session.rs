@@ -1363,7 +1363,7 @@ async fn attach(
         SessionAt::Running(running) => Some(running),
         SessionAt::Stopped(_) => None,
     };
-    let document = session.load();
+    let document = Arc::clone(&session.load());
     let changing = ActionType::update(Session::KIND, &document.security_attributes);
     kernel.access_policy().require(context, changing, StoreError::PermissionDenied).await?;
     if let Some(workspace) = workspace {

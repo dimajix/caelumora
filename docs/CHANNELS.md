@@ -493,10 +493,13 @@ it.
     reported; it runs again once what is kept of it is mended, as the session is opened again. A
     store that fails (`StoreError::Backend`) keeps the session from opening, as it does for a
     participant. Creating or restoring a channel, or a session from a template, is its owner's own
-    request, and is refused instead - one whose components cannot be read as invalid
-    (`SessionError::InvalidComponents`), one whose history cannot be read as unavailable
-    (`SessionError::ChannelUnavailable` as it is taken over, `ChannelError::HistoryUnreadable` as
-    it is built; `409 channel_unavailable` either way); a session from a template is rolled back.
+    request, and is refused instead: creating one whose components cannot be read as invalid
+    (`SessionError::InvalidComponents`), asked before anything is made, whether the session runs or
+    not; restoring one where the session runs - whose components cannot be read as invalid, whose
+    history cannot be read as unavailable (`409 channel_unavailable`), before anything of it is
+    stored; a session from a template is rolled back. In a session that does not run nothing of a
+    channel restored is built: one whose history cannot be read is restored, as it is deleted, and
+    left out as the session starts (issue 659).
 
 ### Who may see a channel
 

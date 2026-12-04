@@ -600,6 +600,11 @@ the server answers every error with problem details, as described in
 
 *   Caelumora makes heavy use of `async`/`await`.
 *   Prefer `tokio` for async primitives (`Mutex`, `RwLock`, `mpsc`, ...).
+*   No `arc_swap::Guard` is held across an `await` - bound to a name, or as a temporary of a
+    `match` or a `for` that awaits: what is kept on is cloned out first (`Arc::clone(&….load())`),
+    or the value needed read out of it. Clippy checks a guard held by itself
+    (`await_holding_invalid_type`, set in `clippy.toml`, issue 659) - not one inside an `Option` or
+    a tuple, which this rule forbids all the same.
 *   Traits with async methods use `#[async_trait]` if they need to be object-safe, or if the
     surrounding code already uses it. Many internal traits use `BoxStream` for streaming responses.
 

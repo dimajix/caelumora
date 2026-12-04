@@ -110,9 +110,10 @@ impl ChannelLoop {
         for participant in agents {
             let Participant::Agent(id) = participant else { continue };
             let actor = participant.actor_id();
-            match self.actors.load().get(&actor).cloned() {
+            let runs = self.actors.load().contains_key(&actor);
+            match runs {
                 // Running: only whether it still exists matters.
-                Some(_) => match self.controllers.agent_exists(id).await {
+                true => match self.controllers.agent_exists(id).await {
                     Ok(true) => {}
                     Ok(false) => {
                         let system = SecurityContext::system();
@@ -128,7 +129,7 @@ impl ChannelLoop {
                         actor, self.id, e
                     ),
                 },
-                None => {
+                false => {
                     let rejoined = async {
                         let Some(resolved) = self.resolve(&participant).await? else {
                             return Ok(None);

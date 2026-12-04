@@ -78,7 +78,8 @@ impl ResolvedParticipant {
                 }
             }
         };
-        let personality = controllers.live_personality(agent.load().personality_id).await?;
+        let personality_id = agent.load().personality_id;
+        let personality = controllers.live_personality(personality_id).await?;
         Ok(Some(at(ResolvedKind::Agent(agent, personality))))
     }
 

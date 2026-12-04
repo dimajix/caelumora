@@ -535,8 +535,10 @@ impl ChannelStateController {
         Announcements { announced, moved, stored }
     }
 
-    /// How the channel speaks in the system's name, in its line.
-    fn in_systems_name(&self) -> Answering {
+    /// How the channel speaks in the kernel's name, in its line: what it records itself in it - a
+    /// leave its history missed (`join`, `reconcile_stored`) -, and what a procedure records in it
+    /// as it takes a change back.
+    pub(crate) fn in_systems_name(&self) -> Answering {
         let channel = self.channel.load();
         let name = ActorId::System.fixed_name().unwrap_or_default();
         let system = SecurityContext::system();
@@ -999,7 +1001,7 @@ mod tests {
         let in_line = BTreeSet::from([line]);
         let joined = state.join(alice, "alice".into(), &in_line, None, &announcing).await;
         assert!(joined.stored.is_ok(), "her membership open, as her leave was missed");
-        let channel = document.load();
+        let channel = Arc::clone(&document.load());
         let missed = async || state.read(|state| state.missed_leaves(&channel)).await;
         assert_eq!(missed().await, [alice]);
 

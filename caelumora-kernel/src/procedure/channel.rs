@@ -14,7 +14,7 @@
 //! restored, built again or reclassified.
 
 use super::in_session::{ChannelAt, InSession, Reach, Reaching, SessionAt};
-use super::participant::{let_go_where_not_running, take_in, Entry};
+use super::participant::{let_go_out_of, let_go_out_of_stopped, take_in, Entry};
 use super::session::record_discarding_group;
 use super::{Compensation, Conflict, Key, Locks, Procedure};
 use crate::channel::{ChannelError, ChannelLoop, ResolvedParticipant};
@@ -427,7 +427,11 @@ impl InSession for Restore {
     /// runs, its participants reach it, whatever of its scope comes back -, its mark taken away
     /// (`Restore`, asked by the store) and announced (`SessionManager::channel_lifecycle`), who was
     /// let go from the session while it was deleted (issue 590) let go from it, in the kernel's
-    /// name and removed by it, before it is built, listed in the session again - which asks whether
+    /// name and removed by it, before it is built - where the session does not run, as from a
+    /// channel of it (`let_go_out_of_stopped`): out of the document alone of one whose history
+    /// cannot be read, its leave recorded once it can be, so that such a channel is restored as it
+    /// is deleted (issue 659); where it runs, one whose history cannot be read is refused before
+    /// anything of it is stored -, listed in the session again - which asks whether
     /// `context` may change it - and, where the session runs, run from its stored state, else as
     /// the session starts. If any of that fails, it is deleted again with its group, marked as it
     /// was, in the kernel's name, so that it is neither half back nor lost, and a restoring tried
@@ -471,8 +475,28 @@ impl InSession for Restore {
                 Ok(mark_deleted(&sessions, &system, &restored, &removal).await?)
             });
         }
+        // Letting them go was permitted as they left the session: stored in the kernel's name.
         let system = SecurityContext::system();
-        let document = let_go_where_not_running(kernel, document, &gone, &system).await?;
+        let controller = kernel.controller_manager().channel_controller(document).await;
+        match &session {
+            // Built at once: one whose history cannot be read refused as it is taken over, before
+            // anything of it is stored, as building it would refuse it.
+            SessionAt::Running(_) => {
+                let stopped = ChannelAt::stopped(kernel, Arc::clone(&controller)).await?;
+                for participant in gone {
+                    let_go_out_of(kernel, &stopped, &system, &system, participant).await?;
+                }
+            }
+            // Built as the session starts: one whose history cannot be read restored, as it is
+            // deleted - taken over for each one let go, as `let_go_from_session` takes it over.
+            SessionAt::Stopped(_) => {
+                for participant in gone {
+                    let_go_out_of_stopped(kernel, &controller, &system, &system, participant)
+                        .await?;
+                }
+            }
+        }
+        let document = Channel::clone(&controller.load());
         session.controller().add_channel(&context, id).await?;
         {
             let session = Arc::clone(session.controller());

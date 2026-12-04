@@ -444,8 +444,9 @@ impl ChannelLoop {
     /// What `participant` is called as the channel announces where it takes part: as its actor is
     /// named, where one is taken in, else as the channel names whoever it speaks of (`name_of`).
     pub(super) async fn participant_name(&self, participant: ActorId) -> String {
-        match self.actors.load().get(&participant) {
-            Some(taken_in) => taken_in.actor.name().to_string(),
+        let named = self.actors.load().get(&participant).map(|it| it.actor.name().to_string());
+        match named {
+            Some(name) => name,
             None => self.name_of(participant).await,
         }
     }
