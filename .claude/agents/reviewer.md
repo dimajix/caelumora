@@ -30,9 +30,11 @@ alone. Building and running the tests are the author's; you need not repeat them
 1.  `AGENTS.md` - the goal, the design principles, the questions of the self-review in its
     workflow, and what counts as a finding.
 2.  `docs/ARCHITECTURE.md` - which crate and which type owns what.
-3.  `docs/CODING-GUIDELINES.md` - in full.
-4.  The documents on the subject of the change, by the table in `AGENTS.md`.
-5.  The issue file, if you are told one (`issues/<number>-*.md`): what the change is to do, and
+3.  `docs/PATTERNS.md` - the patterns, and what each rules out: every new piece follows the entry
+    its plan names.
+4.  `docs/CODING-GUIDELINES.md` - in full.
+5.  The documents on the subject of the change, by the table in `AGENTS.md`.
+6.  The issue file, if you are told one (`issues/<number>-*.md`): what the change is to do, and
     what was already decided and rejected. A finding that argues against a decision recorded there
     names the decision.
 

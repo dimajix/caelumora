@@ -399,6 +399,16 @@ refuses - the last asked for channels from a template too. Components that make 
 found only when the channel is built, after it was stored; it is then taken out of the session and
 deleted again.
 
+A channel that starts brings what runs in line with its state (see
+[ARCHITECTURE.md](ARCHITECTURE.md#principles), "Reconciled as it starts"). The leaves its history
+missed are recorded as its state is taken over (`ChannelStateController::reconcile_stored`) - as
+the channel is built and, where its session does not run, as a procedure reaches it -, and then the
+channel reconciles in one function (`ChannelLoop::reconcile`): each participant's actor starts in
+the threads of its memberships, which go on - one listed without a membership joining as it
+starts, one that cannot run left out, nothing recorded -, as its state holds who takes part. A
+session has its channels follow the agents deleted or restored meanwhile as it starts
+(`SessionLoop::follow_agents`).
+
 ### Its language
 
 A session and a channel may each be held in a language, a BCP 47 tag (`Language`). A channel is held

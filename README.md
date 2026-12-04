@@ -35,6 +35,7 @@ Next to the workspace, **`caelumora-web-ui`** is the browser frontend (React, Ty
 ## Documentation
 
 - **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**: The design of the system, modules, and data flow, with the detailed documents in [docs/](docs/).
+- **[docs/PATTERNS.md](docs/PATTERNS.md)**: The catalogue of the patterns the system is built by, and what each rules out.
 - **[AGENTS.md](AGENTS.md)**: Guidelines for AI coding agents and contributors.
 - **[licenses/](licenses/)**: The third-party dependencies with their licenses, [BACKEND.md](licenses/BACKEND.md) for the Rust crates and [FRONTEND.md](licenses/FRONTEND.md) for the web UI.
 - **[issues/INDEX.md](issues/INDEX.md)**: Every issue, one line each, by area; [issues/OPEN.md](issues/OPEN.md) those still open. The reasoning is in `issues/<number>-<slug>.md`, how issues are kept in [issues/README.md](issues/README.md).

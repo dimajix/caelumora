@@ -3,7 +3,8 @@
 Caelumora is a multi-agent system: people and AI agents talk to each other in channels, and agents
 act through tools. This document draws the overall picture - what the parts are, how a message
 travels through them, and the principles the design follows. Every section ends with the document
-that holds the details; the list at the end names them all.
+that holds the details; the list at the end names them all. The patterns the parts are built by are
+catalogued in [PATTERNS.md](PATTERNS.md), each with what it rules out.
 
 ## Crates
 
@@ -528,9 +529,8 @@ What changes an entity is split by what it changes:
 *   **What it is - its attributes - is its controller's**, where it has one: a name, a description,
     rules, participants. Sessions, channels, agents, users, workspaces and projects have one, as
     running sessions hold them live; the controller stores a change and announces it, so that the
-    live copy and the store do not disagree. Each of its setters enforces all that a change of its
-    own document asks, and the shared ones are handed out only to whom may read their document,
-    asked as the store asks it (issue 659, see [STORAGE.md](STORAGE.md#controllers)).
+    live copy and the store do not disagree. What it enforces, and to whom it is handed out, is
+    described in [STORAGE.md](STORAGE.md#controllers).
 *   **An entity without a controller** - a group, a skill, an artifact - is held live by nobody,
     and its manager changes its attributes too. A controller is made for a kind once
     something holds it live, not for the sake of this split.
@@ -631,40 +631,24 @@ Details: [SECURITY.md](SECURITY.md), [CONFIDENTIALITY.md](CONFIDENTIALITY.md).
 
 ## Principles
 
-The design repeats a few decisions; new code follows them.
+The design repeats a few decisions; new code follows them. Those a sentence or two can state -
+one writer, stage then commit, refusals that do not reveal, records that are not recomputed, least
+authority - are entries of [PATTERNS.md](PATTERNS.md); the ones below need the overall picture.
 
 *   **The kernel decides, frontends map.** What a user may see, which commands exist, whether a line
     is a message or a command - each is decided in one place in the kernel or the domain. REST and
     the web UI translate it and repeat no rule.
-*   **One writer per document.** No state is changed from two places; changes are stored first and
-    announced afterwards, and events only announce - nothing changes because an event arrived.
-*   **Stage, then commit.** A turn stages its changes and applies them when it completes, so a
-    failed turn leaves nothing behind.
-*   **Reconciled as it starts.** A running object - a session, a channel - decides what it
-    derives from its document as it runs: its actors, and what its history records, which a
-    channel's state controller writes. What changes while it does not run is stored in its
-    document - and of who joins and leaves, its history -, by its controller, in the kernel's name
-    where the change was permitted in another's, as letting someone go is - the groups of its
-    participants follow as it is stored -; and as the object is put into service again, it first
-    brings what it derives in line with its document, as though the change had happened while it
-    ran (reconciling, issue [590](../issues/590-a-session-lets-nobody-go.md)).
-    What the document does not keep - the order of such changes among each other, their exact
-    time - is lost; the acts themselves are not queued. What its history records of such a change
-    the channel's state records at once (`ChannelStateController`, issue 659: whoever is let go,
-    see [CHANNELS.md](CHANNELS.md#letting-someone-go-from-the-session)). A former participant's
-    leave its history missed is recorded as the channel's state is taken over
-    (`ChannelStateController::reconcile_stored`): as the channel is built and, where its session
-    does not run, as a procedure reaches it. A channel then reconciles in one function as it is
-    built (`ChannelLoop::reconcile`): each participant's actor starts in the threads of its
-    memberships, which go on - one listed without a membership joining as it
-    starts, one that cannot run left out, nothing recorded -, as its state holds who takes part,
-    loaded with it; a session has its channels follow the agents deleted or restored meanwhile as
-    it starts (`SessionLoop::follow_agents`). An agent brings its own state in line as it starts:
-    where the membership its stored work belongs to ended or changed, as its channel's history
-    records its memberships (`ActorRuntime::memberships`), it gives that work up
-    (`AgentActor::reconcile`, see [AGENT-TURN.md](AGENT-TURN.md#storing-and-resuming)).
-*   **Least authority.** Everything is handed only what it needs: a component gets a narrow context,
-    not its actor's runtime; an actor gets its own channel, not the session.
+*   **Reconciled as it starts.** A running object - a session, a channel, an agent - decides what
+    it derives from its document and its state as it runs: its actors, the work it resumes. What
+    changes while it does not run is stored in its document and state, by their writers - in the
+    kernel's name where the change was permitted in another's, as letting someone go is -; and as
+    the object is put into service again, it first brings what it derives in line with them, as
+    though the change had happened while it ran (reconciling, issue
+    [590](../issues/590-a-session-lets-nobody-go.md)). What the document does not keep - the order
+    of such changes among each other, their exact time - is lost; the acts themselves are not
+    queued. How a channel and a session reconcile is described in
+    [CHANNELS.md](CHANNELS.md#building-a-channel), how an agent does in
+    [AGENT-TURN.md](AGENT-TURN.md#storing-and-resuming).
 *   **The kernel decides, the agent side asks.** As the frontends map what the kernel decides, the
     libraries of the agent side ask it. The kernel is to the agent side what an operating system's
     kernel is to its user space - a modular one: its own services are sessions, channels with their
@@ -711,14 +695,11 @@ The design repeats a few decisions; new code follows them.
     linked into the program, a library could read the kernel's memory, files and environment,
     which is why the second level is trust -, but every method of the API has to pass the test
     "would this work across a process boundary?".
-*   **Refusals do not reveal.** Something the caller may not see is reported exactly like something
-    that does not exist, so ids and names cannot be probed.
-*   **Records are not recomputed.** Digests, resolved mentions, whom an entry of a history went to
-    and what a newcomer was given of it are fixed when they arise and stored, so a later change of
-    scheme, name or attendance cannot rewrite the past.
 
 ## Documents
 
+*   [PATTERNS.md](PATTERNS.md) - the catalogue of patterns: the layers, and for each pattern its
+    rule, what it rules out and where it is described.
 *   [CRATES.md](CRATES.md) - how the crates depend on each other, and the rules the graph keeps.
 *   [COMPONENTS.md](COMPONENTS.md) - components, facets, how they are wired, the built-in
     components.

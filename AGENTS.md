@@ -15,12 +15,14 @@ it reads as if it had been designed with the change in mind.
 
 ## Documentation
 
-Start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), which draws the overall picture. Before you
+Start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), which draws the overall picture, and
+[docs/PATTERNS.md](docs/PATTERNS.md), the catalogue of the patterns it is built by. Before you
 change something, read the document on its subject:
 
 | When you work on ... | read |
 |---|---|
 | any code | [CODING-GUIDELINES.md](docs/CODING-GUIDELINES.md) |
+| any design: a new type, a new interface, where something goes | [PATTERNS.md](docs/PATTERNS.md) |
 | a dependency between crates, a new crate | [CRATES.md](docs/CRATES.md) |
 | components, facets, `ComponentRegistry` | [COMPONENTS.md](docs/COMPONENTS.md) |
 | plugins, what they register, how they answer the kernel | [PLUGINS.md](docs/PLUGINS.md) |
@@ -135,7 +137,8 @@ under `## History`), and numbers are never reused.
 
 1.  **Read.** Before any work on code, read [CODING-GUIDELINES.md](docs/CODING-GUIDELINES.md) - in
     full, also when you believe you know it: its rules are the ones most often missed. Then read
-    the documents on the subject of the work (table above), and look in
+    [PATTERNS.md](docs/PATTERNS.md) and the documents on the subject of the work (table above),
+    and look in
     [issues/INDEX.md](issues/INDEX.md) for an issue covering it.
 2.  **Analyse.** Understand the requirement and where it belongs in the overall structure. Find
     the closest existing pattern. If the change only fits by bending the existing code, the
@@ -143,8 +146,10 @@ under `## History`), and numbers are never reused.
     capability is missing - an authentication setting that finds no handling of secrets at all -,
     the plan proposes the general mechanism, built like the closest one the codebase has, instead
     of a field for the one case.
-3.  **Plan.** Name the pattern you follow, write the interface of every new or changed public type,
-    trait and method, and list the files and the tests. Where the work adds or changes a public
+3.  **Plan.** Name the pattern you follow - for each new piece the entry of
+    [PATTERNS.md](docs/PATTERNS.md) it follows; one that follows none is an architecture question -,
+    write the interface of every new or changed public type, trait and method, and list the files
+    and the tests. Where the work adds or changes a public
     interface or raises an architecture question, put the plan before the maintainer and wait for
     the decision.
 4.  **Implement.** Make the change completely: everything it needs, nothing beside it - its tests
