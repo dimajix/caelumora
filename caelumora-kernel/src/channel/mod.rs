@@ -31,7 +31,7 @@ use crate::actor::AgentKinds;
 use crate::attachment::AttachmentManager;
 use crate::component::BuildContext;
 use crate::controller::{ChannelController, ChannelStateController, ControllerManager};
-use crate::kernel::ChannelRuntime;
+use crate::kernel::{owner_context, ChannelRuntime};
 use crate::moderator::Moderator;
 use crate::session::SessionError;
 use crate::session::SessionLoop;
@@ -565,10 +565,10 @@ impl ChannelLoop {
     async fn moderator(&self) -> Result<ComponentImpl<dyn Moderator>> {
         let runtime = &self.runtime;
         let channel = self.channel.load();
-        let security_context = runtime
-            .controller_manager()
-            .owner_context(channel.security_attributes.owner_id, channel.session_id, channel.id)
-            .await?;
+        let owner = channel.security_attributes.owner_id;
+        let controllers = runtime.controller_manager();
+        let security_context =
+            owner_context(controllers, owner, channel.session_id, channel.id).await?;
         let components = runtime
             .component_builder()
             .build(

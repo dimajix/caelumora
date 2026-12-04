@@ -569,9 +569,10 @@ impl World {
     /// `UserManager` stores and announces roles that changed, and waited for until their
     /// controller has read it anew - the next context built of them holds none (issue 516).
     pub async fn take_roles(&self, user: UserId) {
-        let controller = self.kernel.controller_manager().user_controller(user).await.unwrap();
-        let users = &self.kernel.entity_stores().users;
         let system = SecurityContext::system();
+        let controller = self.kernel.controller_manager().user_controller(&system, user).await;
+        let controller = controller.unwrap();
+        let users = &self.kernel.entity_stores().users;
         let mut stored = users.get(&system, user).await.unwrap();
         stored.roles.clear();
         users.update(&system, &mut stored).await.unwrap();
@@ -899,7 +900,13 @@ pub async fn read(files: &dyn WorkspaceFilesReader, path: &str) -> String {
 
 /// The controller through which what workspace `id` is changes (issue 344).
 pub async fn workspace(world: &World, id: WorkspaceId) -> Arc<WorkspaceController> {
-    world.kernel.controller_manager().workspace_controller(id).await.expect("the workspace")
+    let system = SecurityContext::system();
+    world
+        .kernel
+        .controller_manager()
+        .workspace_controller(&system, id)
+        .await
+        .expect("the workspace")
 }
 
 /// An output that drops what it is sent: for tests of what an actor does

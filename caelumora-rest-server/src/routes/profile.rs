@@ -101,7 +101,7 @@ async fn controller_of(
     state
         .kernel
         .controller_manager()
-        .user_controller(user.id)
+        .user_controller(&user.security_context(), user.id)
         .await
         .map_err(|e| ApiError::internal("profile_failed", "reading the profile", &e.into()))
 }

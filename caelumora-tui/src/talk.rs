@@ -1110,7 +1110,7 @@ mod tests {
         let views = kernel.views(Viewer::new(owner.clone()));
         let bus = Arc::clone(kernel.event_bus());
         let ActorId::User(user) = owner.caller_id else { unreachable!("a user") };
-        let controller = kernel.controller_manager().user_controller(user).await;
+        let controller = kernel.controller_manager().user_controller(&owner, user).await;
         let user = controller.expect("the owner's controller");
         let begun = Talk::begin(Arc::clone(&session_loop), views, bus, sessions, user).await;
         let (talk, _) = begun.expect("the owner takes part");
@@ -1120,7 +1120,8 @@ mod tests {
     /// The controller of the owner of `running`, the one the talk keeps their rules by.
     async fn owner_controller(running: &Running) -> Arc<UserController> {
         let ActorId::User(owner) = running.owner.caller_id else { unreachable!("a user") };
-        let controller = running.kernel.controller_manager().user_controller(owner).await;
+        let controllers = running.kernel.controller_manager();
+        let controller = controllers.user_controller(&running.owner, owner).await;
         controller.expect("the owner's controller")
     }
 

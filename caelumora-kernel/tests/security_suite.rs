@@ -684,7 +684,7 @@ async fn up_to_where_a_channel_was_read_is_marked_by_its_reader_alone() {
         let (session, channel) = (session.id(), side.id());
         async move {
             controllers
-                .user_channel_state_controller(user, channel)
+                .user_channel_state_controller(&World::as_user(user), user, channel)
                 .await
                 .unwrap()
                 .mark_read(&World::as_user(user), session, ThreadId::line(channel), message)
@@ -753,7 +753,9 @@ async fn up_to_where_a_thread_was_read_is_marked_by_its_reader_alone() {
         let controllers = world.kernel.controller_manager();
         let (session, channel) = (session.id(), main.id());
         async move {
-            let controller = controllers.user_channel_state_controller(user, channel).await;
+            let controller = controllers
+                .user_channel_state_controller(&World::as_user(user), user, channel)
+                .await;
             controller.unwrap().mark_read(&World::as_user(user), session, thread, message).await
         }
     };
@@ -1599,7 +1601,12 @@ async fn an_agent_reads_by_its_owners_role_and_its_limit_together() {
     };
     personalities.update(&World::as_user(world.alice), &mut accounting).await.unwrap();
     let helper = world.agent("accounting-helper", world.alice, &accounting).await;
-    let controller = world.kernel.controller_manager().agent_controller(helper).await.unwrap();
+    let controller = world
+        .kernel
+        .controller_manager()
+        .agent_controller(&SecurityContext::system(), helper)
+        .await
+        .unwrap();
     let as_agent = controller.security_context(
         SessionId::default(),
         ChannelId::default(),
@@ -2532,6 +2539,60 @@ async fn a_workspace_is_not_put_into_a_deleted_session() {
     );
 }
 
+/// Issue 659: the kernel hands the controller of an agent, a workspace, a project or a user out
+/// only to whom may read its document, asked as its store asks it - the user's by their profile -,
+/// and a user's state in a channel to that user alone: bob finds none of alice's, each asked once.
+#[tokio::test]
+async fn a_controller_is_handed_out_to_whom_may_read_its_document() {
+    let world = World::new().await;
+    let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
+    let controllers = world.kernel.controller_manager();
+    let not_found =
+        |found: Result<(), StoreError>| matches!(found, Err(StoreError::NotFound { .. }));
+    let personality = world.personality("plain", None, &[]).await;
+    let helper = world.agent("helper", world.alice, &personality).await;
+    let docs = world
+        .kernel
+        .workspace_manager()
+        .create(
+            &alice,
+            WorkspaceSpec::new("docs", Scope::UserScope { user_id: world.alice }, "main"),
+        )
+        .await
+        .unwrap();
+    let report = world
+        .kernel
+        .project_manager()
+        .create(&alice, ProjectSpec::new("report", Scope::UserScope { user_id: world.alice }))
+        .await
+        .unwrap();
+
+    let (found, asked) = world.asked(controllers.agent_controller(&bob, helper)).await;
+    assert!(not_found(found.map(drop)), "not his agent");
+    assert_eq!(asked.permissions(), permissions(&["bob: GetAgent(alice's) no"]));
+    let (found, asked) = world.asked(controllers.workspace_controller(&bob, docs.id)).await;
+    assert!(not_found(found.map(drop)), "nor her workspace");
+    assert_eq!(asked.permissions(), permissions(&["bob: GetWorkspace(alice's) no"]));
+    let (found, asked) = world.asked(controllers.project_controller(&bob, report.id)).await;
+    assert!(not_found(found.map(drop)), "nor her project");
+    assert_eq!(asked.permissions(), permissions(&["bob: GetProject(alice's) no"]));
+    let (found, asked) = world.asked(controllers.user_controller(&bob, world.alice)).await;
+    assert!(not_found(found.map(drop)), "nor her profile");
+    assert_eq!(asked.permissions(), permissions(&["bob: GetUserProfile(alice's) no"]));
+    let channel = ChannelId::new();
+    let (found, asked) =
+        world.asked(controllers.user_channel_state_controller(&bob, world.alice, channel)).await;
+    assert!(not_found(found.map(drop)), "nor her state in a channel");
+    assert!(asked.permissions().is_empty(), "asked of nobody: it has no attributes");
+
+    let (found, asked) = world.asked(controllers.agent_controller(&alice, helper)).await;
+    assert!(found.is_ok(), "hers");
+    assert_eq!(asked.lines(), lines(&["alice: GetAgent(alice's) yes"]), "reaching it");
+    let (found, asked) = world.asked(controllers.user_controller(&alice, world.alice)).await;
+    assert!(found.is_ok(), "her own profile");
+    assert_eq!(asked.lines(), lines(&["alice: GetUserProfile(alice's) yes"]), "reaching it");
+}
+
 /// Renaming an agent (issue 227), through the controller this instance
 /// shares: the store asks reading it and changing it - its owner's alone.
 /// Who may not read it finds none; who reads it is refused, and the agent
@@ -2541,7 +2602,12 @@ async fn renaming_an_agent_needs_changing_it() {
     let world = World::new().await;
     let personality = world.personality("plain", None, &[]).await;
     let helper = world.agent("helper", world.alice, &personality).await;
-    let agent = world.kernel.controller_manager().agent_controller(helper).await.unwrap();
+    let agent = world
+        .kernel
+        .controller_manager()
+        .agent_controller(&SecurityContext::system(), helper)
+        .await
+        .unwrap();
 
     let (renamed, asked) = world.asked(agent.update_name(&World::as_user(world.bob), "his")).await;
     assert!(matches!(renamed, Err(StoreError::NotFound { .. })), "not his to read: {renamed:?}");
@@ -2803,8 +2869,12 @@ async fn a_project_is_its_owners_and_read_by_its_members() {
         "a session's own is made with the session: {refused:?}"
     );
 
-    let controller =
-        world.kernel.controller_manager().project_controller(project.id).await.unwrap();
+    let controller = world
+        .kernel
+        .controller_manager()
+        .project_controller(&SecurityContext::system(), project.id)
+        .await
+        .unwrap();
     controller.update_name(&alice, "annual report").await.expect("hers to rename");
     controller
         .update_description(&alice, Some("The annual report"))
@@ -2940,7 +3010,7 @@ async fn a_project_is_seen_by_who_reads_it() {
     world
         .kernel
         .controller_manager()
-        .project_controller(project.id)
+        .project_controller(&SecurityContext::system(), project.id)
         .await
         .unwrap()
         .update_members(&alice, vec![world.bob])
@@ -3232,7 +3302,7 @@ async fn deleting_a_project_deletes_its_sessions_and_what_lies_in_it_as_far_as_t
     world
         .kernel
         .controller_manager()
-        .project_controller(project.id)
+        .project_controller(&SecurityContext::system(), project.id)
         .await
         .unwrap()
         .update_members(&alice, vec![world.bob])

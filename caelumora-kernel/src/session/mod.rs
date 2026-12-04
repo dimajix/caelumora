@@ -341,7 +341,7 @@ async fn held_workspace(
     id: Option<WorkspaceId>,
 ) -> StoreResult<Option<Arc<WorkspaceController>>> {
     let Some(id) = id else { return Ok(None) };
-    let held = controllers.workspace_controller(id).await.optional()?;
+    let held = controllers.workspace_controller(&SecurityContext::system(), id).await.optional()?;
     if held.is_none() {
         tracing::warn!(session = %session_id, workspace = %id, "The workspace attached to a session is gone");
     }
@@ -741,7 +741,11 @@ mod tests {
         session.add_participant(&ctx, agent, into).await.expect("taken in");
         time::sleep(Duration::from_millis(50)).await;
 
-        let controller = kernel.controller_manager().agent_controller(helper.id).await.unwrap();
+        let controller = kernel
+            .controller_manager()
+            .agent_controller(&SecurityContext::system(), helper.id)
+            .await
+            .unwrap();
         controller.update_name(&ctx, "Assistant").await.expect("renamed");
         // More than a subscription holds, on a topic the session follows and published before it
         // runs again: the announcement of the rename is lost.

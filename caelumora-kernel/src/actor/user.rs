@@ -1166,7 +1166,11 @@ mod tests {
         let participant_runtime = channel_runtime.new_participant_runtime(ActorId::User(user.id));
         record_users(kernel.entity_stores(), &[&user]).await;
         let actor = UserActor::new(
-            kernel.controller_manager().user_controller(user.id).await.unwrap(),
+            kernel
+                .controller_manager()
+                .user_controller(&SecurityContext::system(), user.id)
+                .await
+                .unwrap(),
             participant_runtime,
         )
         .await
@@ -1599,7 +1603,11 @@ mod tests {
             ApprovalRule::new(matcher, RuleDecision::Allow, Reach::Everywhere, None).unwrap();
         let ActorId::User(user) = actor.id() else { unreachable!("a user") };
         let hers = SecurityContext::new(actor.id(), Default::default(), Default::default());
-        let controller = kernel.controller_manager().user_controller(user).await.unwrap();
+        let controller = kernel
+            .controller_manager()
+            .user_controller(&SecurityContext::system(), user)
+            .await
+            .unwrap();
         controller.add_approval_rule(&hers, rule).await.unwrap();
         let actor = Arc::new(actor);
         let mut watch = actor.watch();

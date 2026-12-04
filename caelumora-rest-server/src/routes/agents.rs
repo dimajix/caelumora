@@ -89,8 +89,9 @@ pub(super) async fn rename_agent(
     user: AuthenticatedUser,
     Json(request): Json<RenameAgentRequest>,
 ) -> Result<Json<AgentResponse>, ApiError> {
-    let agent = state.kernel.controller_manager().agent_controller(agent_id).await?;
-    agent.update_name(&user.security_context(), &request.name).await?;
+    let context = user.security_context();
+    let agent = state.kernel.controller_manager().agent_controller(&context, agent_id).await?;
+    agent.update_name(&context, &request.name).await?;
     Ok(Json(readable(&state, &user, agent_id).await?))
 }
 

@@ -325,7 +325,7 @@ between them they hold:
     agent's components the agent's own, with its owner's rights, as the controllers hold them when
     the graph is planned (`ActorRuntime::build_components`); for a channel's components and a
     session's commands the owner's, given once, with their roles as they are when it is built
-    (`ControllerManager::owner_context`). The graph resolves every `ref` in its context; a component
+    (`acting::owner_context`). The graph resolves every `ref` in its context; a component
     is not given it: what it asks it asks in the context of the act it serves - a tool in its
     turn's, a moderator in the event's it routes -, one context per piece of work. One component of
     a plugin is the exception: the agent's model (`language_model` of `caelumora-model`, issue 520)

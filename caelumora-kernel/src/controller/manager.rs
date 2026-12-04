@@ -18,9 +18,10 @@ use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{AgentId, PersonalityId};
 use caelumora_domain::channel::{Channel, ChannelId, ChannelState, ThreadId};
 use caelumora_domain::project::ProjectId;
-use caelumora_domain::security::{Secured, SecurityAttributes};
+use caelumora_domain::security::Secured;
 use caelumora_domain::session::{Session, SessionId};
-use caelumora_domain::store::{StoreResult, StoreResultExt};
+use caelumora_domain::store::state::State;
+use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt, Stored};
 use caelumora_domain::user::{UserChannelState, UserId};
 use caelumora_domain::workspace::WorkspaceId;
 use caelumora_security::{Policies, SecurityContext};
@@ -39,12 +40,14 @@ use tracing::warn;
 ///   one made - with the document taken over as the caller read it, with its own permissions: as
 ///   the session or the channel starts, or is changed while it does not run here (issue 658). They
 ///   follow no change made elsewhere: where the session runs, they are its one writer (issue 590).
-/// - `…_controller(id)` gives the controller of an agent, a personality, a user, a workspace or a
-///   project that this instance shares among all that use it (issues 121, 344, 406, 467): the one
-///   that lives, or loaded from the store if none does. Hence an id rather than a document -
-///   whether to load is the manager's to decide - and `async` and fallible. So are the controllers
-///   of a user's state in a channel and of a channel's state (issue 658) - the latter by the
-///   controller of the channel's document, which it announces through.
+/// - `…_controller(ctx, id)` gives the controller of an agent, a user, a workspace or a project
+///   that this instance shares among all that use it (issues 121, 344, 467): the one that lives,
+///   or loaded from the store if none does - to `ctx` only if it may read its document, as the
+///   store asks (issue 659); the kernel asks in its own name. A personality is held live as well
+///   (`live_personality`, issue 406). Hence an id rather than a document - whether to load is the
+///   manager's to decide - and `async` and fallible. So are the controllers of a user's state in
+///   a channel and of a channel's state (issue 658) - the latter by the controller of the
+///   channel's document, which it announces through.
 ///
 /// A channel's state is also read without keeping a controller (`read_channel_state`): of the one
 /// that lives, else as stored - what a view or an agent's runtime reads, whether the channel runs
@@ -192,14 +195,28 @@ impl ControllerManager {
         Ok(self.stores.agents.get(&SecurityContext::system(), id).await.optional()?.is_some())
     }
 
-    /// The controller of agent `id` in this instance: the one its actors hold, or loaded from the
-    /// store if none does - once, however many ask at the same time. Read as the kernel: whoever
-    /// asks for it builds an actor of an agent whose taking part was permitted when it joined.
+    /// The controller of agent `id` in this instance (`live_agent`), handed out to `ctx` only if
+    /// it may read the agent, as its store asks it (`require_readable`, issue 659): whoever holds a
+    /// controller may read through it, and changes through it what its setters let them.
     ///
     /// # Errors
-    /// `StoreError::NotFound` if the agent no longer exists, or whatever
-    /// else the store reports.
-    pub async fn agent_controller(&self, id: AgentId) -> StoreResult<Arc<AgentController>> {
+    /// `StoreError::NotFound` if the agent no longer exists, and equally if `ctx` may not read it;
+    /// whatever else the store reports.
+    pub async fn agent_controller(
+        &self,
+        ctx: &SecurityContext,
+        id: AgentId,
+    ) -> StoreResult<Arc<AgentController>> {
+        let agent = self.live_agent(id).await?;
+        self.require_readable(ctx, &*agent.load()).await?;
+        Ok(agent)
+    }
+
+    /// The controller of agent `id` in this instance: the one its actors hold, or loaded from the
+    /// store if none does - once, however many ask at the same time -, read as the kernel: what
+    /// `agent_controller` hands out, and what the kernel reads of an agent itself - its name, its
+    /// attributes, the owner of one it builds an actor of.
+    async fn live_agent(&self, id: AgentId) -> StoreResult<Arc<AgentController>> {
         self.start_follower();
         self.agents
             .get_or_load(id, || async {
@@ -207,7 +224,7 @@ impl ControllerManager {
                 // Its owner's roles are what it acts with (issue 304): an owner who
                 // is gone leaves it none.
                 let owner = match agent.owner() {
-                    Some(owner) => self.user_controller(owner).await.optional()?,
+                    Some(owner) => self.live_user(owner).await.optional()?,
                     None => None,
                 };
                 let event_bus = Arc::<EventBus>::clone(&self.event_bus);
@@ -216,7 +233,7 @@ impl ControllerManager {
             .await
     }
 
-    /// Personality `id` as this instance holds it live, kept like `agent_controller`'s controllers:
+    /// Personality `id` as this instance holds it live, kept like the agents' (`live_agent`):
     /// what the actors of its agents are built from and answer by (issue 406). Personalities are
     /// changed in the store, and no change of one is announced: the personality is read as stored
     /// now every time it is asked for, and taken over into the copy that lives, for every running
@@ -225,7 +242,10 @@ impl ControllerManager {
     /// # Errors
     /// `StoreError::NotFound` if the personality no longer exists - the copy that lives, if one
     /// does, then keeps it as it was for the agents that run -, or whatever else the store reports.
-    pub async fn live_personality(&self, id: PersonalityId) -> StoreResult<Arc<LivePersonality>> {
+    pub(crate) async fn live_personality(
+        &self,
+        id: PersonalityId,
+    ) -> StoreResult<Arc<LivePersonality>> {
         let system = SecurityContext::system();
         let read = self.stores.personalities.get(&system, id);
         self.personalities
@@ -233,13 +253,28 @@ impl ControllerManager {
             .await
     }
 
-    /// The controller of user `id` in this instance, like
-    /// `agent_controller`.
+    /// The controller of user `id` in this instance (`live_user`), handed out to `ctx` only if it
+    /// may read their profile, as `agent_controller` hands an agent's out: the user themselves.
     ///
     /// # Errors
-    /// `StoreError::NotFound` if the user no longer exists, or whatever
-    /// else the store reports.
-    pub async fn user_controller(&self, id: UserId) -> StoreResult<Arc<UserController>> {
+    /// `StoreError::NotFound` if the user no longer exists, and equally if `ctx` may not read
+    /// their profile; whatever else the store reports.
+    pub async fn user_controller(
+        &self,
+        ctx: &SecurityContext,
+        id: UserId,
+    ) -> StoreResult<Arc<UserController>> {
+        let user = self.live_user(id).await?;
+        // The user's record is the system's; their profile, which the controller holds with it,
+        // is theirs (issue 176).
+        self.require_readable(ctx, &*user.profile()).await?;
+        Ok(user)
+    }
+
+    /// The controller of user `id` in this instance, kept as `live_agent` keeps an agent's: what
+    /// `user_controller` hands out, and what the kernel reads of a user itself - their name, their
+    /// roles.
+    async fn live_user(&self, id: UserId) -> StoreResult<Arc<UserController>> {
         self.start_follower();
         self.users
             .get_or_load(id, || async {
@@ -261,16 +296,22 @@ impl ControllerManager {
 
     /// The controller of the state of user `user` in channel `channel`, in this instance (issue
     /// 658): the one that lives, or loaded from the store if none does, like
-    /// `channel_state_controller`. Read as the kernel: what is asked of it, it asks of whoever
-    /// asks.
+    /// `channel_state_controller`. Handed out to that user alone (issue 659): the state has no
+    /// attributes to ask by. What is asked of it, it asks of whoever asks.
     ///
     /// # Errors
-    /// Whatever the store reports.
+    /// `StoreError::NotFound` for anyone else; whatever the store reports.
     pub async fn user_channel_state_controller(
         &self,
+        ctx: &SecurityContext,
         user: UserId,
         channel: ChannelId,
     ) -> StoreResult<Arc<UserChannelStateController>> {
+        // Of nobody else: it has no attributes to ask by.
+        if ctx.caller_id != ActorId::User(user) {
+            let id = format!("{user} in channel {channel}");
+            return Err(StoreError::NotFound { entity: UserChannelState::KIND.name(), id });
+        }
         self.user_channel_states
             .get_or_load((user, channel), || {
                 let states = Arc::clone(&self.states);
@@ -302,23 +343,26 @@ impl ControllerManager {
         Ok(read(&stored.unwrap_or_default()))
     }
 
-    /// The controller of workspace `id` in this instance, like `agent_controller`: with its
-    /// storage, if that is still configured. Read as the kernel: whoever changes or uses the
+    /// The controller of workspace `id` in this instance, kept as `live_agent` keeps an agent's:
+    /// with its storage, if that is still configured. Handed out to `ctx` only if it may read the
+    /// workspace, as `agent_controller` hands an agent's out; whoever changes or uses the
     /// workspace through it is asked as they do.
     ///
     /// # Errors
-    /// `StoreError::NotFound` if the workspace no longer exists, or
-    /// whatever else the store reports.
+    /// `StoreError::NotFound` if the workspace no longer exists, and equally if `ctx` may not read
+    /// it; whatever else the store reports.
     pub async fn workspace_controller(
         &self,
+        ctx: &SecurityContext,
         id: WorkspaceId,
     ) -> StoreResult<Arc<WorkspaceController>> {
         self.start_follower();
-        self.workspaces
+        let workspace = self
+            .workspaces
             .get_or_load(id, || async {
                 let workspace = self.stores.workspaces.get(&SecurityContext::system(), id).await?;
                 let storage = self.storages.get(&workspace.storage).cloned();
-                Ok(WorkspaceController::new(
+                Ok::<_, StoreError>(WorkspaceController::new(
                     workspace,
                     storage,
                     Arc::<EventBus>::clone(&self.event_bus),
@@ -326,52 +370,49 @@ impl ControllerManager {
                     &self.policies,
                 ))
             })
-            .await
+            .await?;
+        self.require_readable(ctx, &*workspace.load()).await?;
+        Ok(workspace)
     }
 
-    /// The controller of project `id` in this instance, like `workspace_controller`. Read as the
-    /// kernel: whoever changes the project through it is asked as they do.
+    /// The controller of project `id` in this instance, like `workspace_controller`: handed out to
+    /// `ctx` only if it may read the project; whoever changes the project through it is asked as
+    /// they do.
     ///
     /// # Errors
-    /// `StoreError::NotFound` if the project no longer exists, or whatever
-    /// else the store reports.
-    pub async fn project_controller(&self, id: ProjectId) -> StoreResult<Arc<ProjectController>> {
+    /// `StoreError::NotFound` if the project no longer exists, and equally if `ctx` may not read
+    /// it; whatever else the store reports.
+    pub async fn project_controller(
+        &self,
+        ctx: &SecurityContext,
+        id: ProjectId,
+    ) -> StoreResult<Arc<ProjectController>> {
         self.start_follower();
-        self.projects
+        let project = self
+            .projects
             .get_or_load(id, || async {
                 let project = self.stores.projects.get(&SecurityContext::system(), id).await?;
-                Ok(ProjectController::new(
+                Ok::<_, StoreError>(ProjectController::new(
                     project,
                     Arc::<EventBus>::clone(&self.event_bus),
                     &self.stores,
                     Arc::clone(self.policies.access_policy()),
                 ))
             })
-            .await
+            .await?;
+        self.require_readable(ctx, &*project.load()).await?;
+        Ok(project)
     }
 
-    /// The context in which what `owner` owns is built, in `channel` of
-    /// `session`: a channel's components, a session's commands (issue
-    /// 321). A user's as their controller gives it, with their roles as they
-    /// are now; a user who no longer exists, or an owner that is no user,
-    /// with none - as an agent whose owner is gone (`agent_controller`).
-    ///
-    /// # Errors
-    /// Whatever the store reports, other than that the user is gone.
-    pub async fn owner_context(
+    /// Nothing if `ctx` may read `document`, held by a controller about to be handed out, as its
+    /// store asks it (`caelumora_store::require_readable`, issue 659) - at every hand-out, also of
+    /// one that lives already; not found otherwise, as the store answers.
+    async fn require_readable<T: Stored>(
         &self,
-        owner: ActorId,
-        session: SessionId,
-        channel: ChannelId,
-    ) -> StoreResult<SecurityContext> {
-        let user = match owner {
-            ActorId::User(id) => self.user_controller(id).await.optional()?,
-            _ => None,
-        };
-        Ok(match user {
-            Some(user) => user.security_context(session, channel),
-            None => SecurityContext::new(owner, session, channel),
-        })
+        ctx: &SecurityContext,
+        document: &T,
+    ) -> StoreResult<()> {
+        caelumora_store::require_readable(&self.policies, ctx, document).await
     }
 
     /// The name `actor` is shown with: its fixed one (`ActorId::fixed_name`),
@@ -381,10 +422,10 @@ impl ControllerManager {
     /// # Errors
     /// `StoreError::NotFound` if the user or agent no longer exists, or
     /// whatever else the store reports.
-    pub async fn actor_name(&self, actor: ActorId) -> StoreResult<String> {
+    async fn actor_name(&self, actor: ActorId) -> StoreResult<String> {
         match actor {
-            ActorId::User(id) => Ok(self.user_controller(id).await?.username()),
-            ActorId::Agent(id) => Ok(self.agent_controller(id).await?.name()),
+            ActorId::User(id) => Ok(self.live_user(id).await?.username()),
+            ActorId::Agent(id) => Ok(self.live_agent(id).await?.name()),
             other => Ok(other.fixed_name().unwrap_or_default().to_string()),
         }
     }
@@ -412,17 +453,6 @@ impl ControllerManager {
         })
     }
 
-    /// The attributes of agent `id` as stored, from the controller this
-    /// instance shares - what is asked of an agent named in an event, never
-    /// as the event says, since the sender makes that itself.
-    ///
-    /// # Errors
-    /// `StoreError::NotFound` if the agent no longer exists, or whatever
-    /// else the store reports.
-    pub async fn agent_attributes(&self, id: AgentId) -> StoreResult<SecurityAttributes> {
-        Ok(self.agent_controller(id).await?.load().security_attributes.clone())
-    }
-
     /// Starts the task that has the live controllers of agents, users, workspaces and projects read
     /// their documents anew on the changes announced about them (`follower::follow`) - once per
     /// instance, not once per session that uses them, and the one place where changes made in other
@@ -446,6 +476,7 @@ impl ControllerManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::kernel::owner_context;
     use caelumora_api::error::StorageGone;
     use caelumora_api::workspace::WorkspaceError;
     use caelumora_domain::agent::testing::make_personality;
@@ -457,7 +488,7 @@ mod tests {
     use caelumora_domain::removal::Removal;
     use caelumora_domain::role::RoleId;
     use caelumora_domain::scope::Scope;
-    use caelumora_domain::security::{AclEntry, Grant, Subject};
+    use caelumora_domain::security::{AclEntry, Grant, SecurityAttributes, Subject};
     use caelumora_domain::session::testing::bare_session;
     use caelumora_domain::store::StoreError;
     use caelumora_domain::user::testing::make_user;
@@ -472,18 +503,64 @@ mod tests {
     use tokio::time;
 
     fn manager() -> (Persistence, Arc<EventBus>, ControllerManager) {
+        manager_with(&Policies::permitting_all())
+    }
+
+    /// A manager over stores in memory, opened by `policies`.
+    fn manager_with(policies: &Policies) -> (Persistence, Arc<EventBus>, ControllerManager) {
         let store = Persistence::in_memory();
-        let policies = Policies::permitting_all();
-        let bus = Arc::new(EventBus::new(&policies));
+        let bus = Arc::new(EventBus::new(policies));
         let manager = ControllerManager::new(
-            EntityStores::open(&store, &policies).unwrap(),
+            EntityStores::open(&store, policies).unwrap(),
             Arc::clone(&bus),
-            &policies,
+            policies,
             Default::default(),
             store.state_store(),
             store.history_store(),
         );
         (store, bus, manager)
+    }
+
+    /// Issue 659: a shared controller is handed out only to whom may read its document, as its
+    /// store asks it - at every hand-out, also of one that lives already -, and a user's state in a
+    /// channel to that user alone; anyone else finds none.
+    #[tokio::test]
+    async fn a_controller_is_handed_out_to_whom_may_read_its_document() {
+        use caelumora_security::OwnershipPolicy;
+
+        let policies = Policies::by_default_rules(Arc::new(OwnershipPolicy::new()));
+        let (store, _, manager) = manager_with(&policies);
+        let stranger = acting(ActorId::User(UserId::new()));
+        let not_found = |found: StoreResult<_>| matches!(found, Err(StoreError::NotFound { .. }));
+
+        let agent = agent_in(&store).await;
+        let owner = acting(agent.security_attributes.owner_id);
+        assert!(manager.agent_controller(&owner, agent.id).await.is_ok(), "its owner reads it");
+        assert!(
+            not_found(manager.agent_controller(&stranger, agent.id).await.map(drop)),
+            "a stranger finds none, though it lives"
+        );
+        let workspace = workspace_in(&store, "main").await;
+        let owner = acting(workspace.security_attributes.owner_id);
+        assert!(not_found(manager.workspace_controller(&stranger, workspace.id).await.map(drop)));
+        assert!(manager.workspace_controller(&owner, workspace.id).await.is_ok());
+        assert!(
+            not_found(manager.workspace_controller(&stranger, workspace.id).await.map(drop)),
+            "nor once it lives"
+        );
+        let project = project_in(&store).await;
+        let owner = acting(project.security_attributes.owner_id);
+        assert!(manager.project_controller(&owner, project.id).await.is_ok());
+        assert!(not_found(manager.project_controller(&stranger, project.id).await.map(drop)));
+
+        let user = user_in(&store).await;
+        let themselves = acting(ActorId::User(user.id));
+        assert!(manager.user_controller(&themselves, user.id).await.is_ok(), "their profile");
+        assert!(not_found(manager.user_controller(&stranger, user.id).await.map(drop)));
+        let channel = ChannelId::new();
+        let states = |ctx| manager.user_channel_state_controller(ctx, user.id, channel);
+        assert!(states(&themselves).await.is_ok(), "their state in a channel");
+        assert!(not_found(states(&stranger).await.map(drop)), "of nobody else");
     }
 
     /// Issue 659: what a view reads of a user's state in a channel is the controller's where one
@@ -508,7 +585,10 @@ mod tests {
         let states = store.state_store();
         states.put((user, channel), &mut marked(first)).await.unwrap();
 
-        let live = manager.user_channel_state_controller(user, channel).await.unwrap();
+        let live = manager
+            .user_channel_state_controller(&acting(ActorId::User(user)), user, channel)
+            .await
+            .unwrap();
         states.put((user, channel), &mut marked(second)).await.unwrap();
         let of_live = manager.read_user_channel_state(user, channel, read).await.unwrap();
         assert_eq!(of_live, Some(first), "the controller's, not what was written past it");
@@ -519,6 +599,11 @@ mod tests {
         states.put((user, channel), &mut marked(third)).await.unwrap();
         let again = manager.read_user_channel_state(user, channel, read).await.unwrap();
         assert_eq!(again, Some(third), "reading kept no controller");
+    }
+
+    /// What `actor` does, for itself.
+    fn acting(actor: ActorId) -> SecurityContext {
+        SecurityContext::new(actor, Default::default(), Default::default())
     }
 
     async fn agent_in(store: &Persistence) -> Agent {
@@ -617,10 +702,12 @@ mod tests {
         let user = user_in(&store).await;
         let workspace = workspace_in(&store, "main").await;
         let project = project_in(&store).await;
-        let agents = manager.agent_controller(agent.id).await.unwrap();
-        let users = manager.user_controller(user.id).await.unwrap();
-        let workspaces = manager.workspace_controller(workspace.id).await.unwrap();
-        let projects = manager.project_controller(project.id).await.unwrap();
+        let agents = manager.agent_controller(&SecurityContext::system(), agent.id).await.unwrap();
+        let users = manager.user_controller(&SecurityContext::system(), user.id).await.unwrap();
+        let workspaces =
+            manager.workspace_controller(&SecurityContext::system(), workspace.id).await.unwrap();
+        let projects =
+            manager.project_controller(&SecurityContext::system(), project.id).await.unwrap();
         let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
         let system = SecurityContext::system();
 
@@ -658,15 +745,18 @@ mod tests {
         let (store, _, manager) = manager();
         let (agent, user) = (agent_in(&store).await, user_in(&store).await);
 
-        let first = manager.agent_controller(agent.id).await.unwrap();
+        let first = manager.agent_controller(&SecurityContext::system(), agent.id).await.unwrap();
         assert!(
-            Arc::ptr_eq(&first, &manager.agent_controller(agent.id).await.unwrap()),
+            Arc::ptr_eq(
+                &first,
+                &manager.agent_controller(&SecurityContext::system(), agent.id).await.unwrap()
+            ),
             "every session gets the same agent controller"
         );
         assert!(
             Arc::ptr_eq(
-                &manager.user_controller(user.id).await.unwrap(),
-                &manager.user_controller(user.id).await.unwrap()
+                &manager.user_controller(&SecurityContext::system(), user.id).await.unwrap(),
+                &manager.user_controller(&SecurityContext::system(), user.id).await.unwrap()
             ),
             "and the same user controller"
         );
@@ -681,9 +771,12 @@ mod tests {
             .update(&SecurityContext::system(), &mut renamed)
             .await
             .unwrap();
-        assert_eq!(manager.agent_controller(agent.id).await.unwrap().name(), "renamed");
+        assert_eq!(
+            manager.agent_controller(&SecurityContext::system(), agent.id).await.unwrap().name(),
+            "renamed"
+        );
 
-        let gone = manager.agent_controller(AgentId::new()).await;
+        let gone = manager.agent_controller(&SecurityContext::system(), AgentId::new()).await;
         assert!(
             matches!(gone, Err(StoreError::NotFound { .. })),
             "an agent that does not exist has none, got {gone:?}"
@@ -774,8 +867,10 @@ mod tests {
     async fn announced_changes_reach_the_live_controllers() {
         let (store, bus, manager) = manager();
         let (agent, user) = (agent_in(&store).await, user_in(&store).await);
-        let agents_controller = manager.agent_controller(agent.id).await.unwrap();
-        let users_controller = manager.user_controller(user.id).await.unwrap();
+        let agents_controller =
+            manager.agent_controller(&SecurityContext::system(), agent.id).await.unwrap();
+        let users_controller =
+            manager.user_controller(&SecurityContext::system(), user.id).await.unwrap();
 
         // Stored and announced, as another instance, or whoever changes users, would - the
         // profile first, alone, so that its own announcement is seen to reach the user's.
@@ -822,7 +917,8 @@ mod tests {
     async fn a_change_made_here_is_not_undone_when_its_announcement_comes_back() {
         let (store, _, manager) = manager();
         let agent = agent_in(&store).await;
-        let controller = manager.agent_controller(agent.id).await.unwrap();
+        let controller =
+            manager.agent_controller(&SecurityContext::system(), agent.id).await.unwrap();
 
         controller.update_name(&SecurityContext::system(), "first").await.unwrap();
         controller.update_name(&SecurityContext::system(), "second").await.unwrap();
@@ -839,9 +935,16 @@ mod tests {
     async fn a_workspace_has_one_controller_which_takes_over_what_was_changed_elsewhere() {
         let (store, bus, manager) = manager();
         let workspace = workspace_in(&store, "main").await;
-        let controller = manager.workspace_controller(workspace.id).await.unwrap();
+        let controller =
+            manager.workspace_controller(&SecurityContext::system(), workspace.id).await.unwrap();
         assert!(
-            Arc::ptr_eq(&controller, &manager.workspace_controller(workspace.id).await.unwrap()),
+            Arc::ptr_eq(
+                &controller,
+                &manager
+                    .workspace_controller(&SecurityContext::system(), workspace.id)
+                    .await
+                    .unwrap()
+            ),
             "every session gets the same one"
         );
 
@@ -868,7 +971,8 @@ mod tests {
                 && controller.load().security_attributes.acl.len() == 1
         })
         .await;
-        let gone = manager.workspace_controller(WorkspaceId::new()).await;
+        let gone =
+            manager.workspace_controller(&SecurityContext::system(), WorkspaceId::new()).await;
         assert!(
             matches!(gone, Err(StoreError::NotFound { .. })),
             "a workspace that does not exist has none, got {gone:?}"
@@ -881,9 +985,13 @@ mod tests {
     async fn a_project_has_one_controller_which_takes_over_what_was_changed_elsewhere() {
         let (store, bus, manager) = manager();
         let project = project_in(&store).await;
-        let controller = manager.project_controller(project.id).await.unwrap();
+        let controller =
+            manager.project_controller(&SecurityContext::system(), project.id).await.unwrap();
         assert!(
-            Arc::ptr_eq(&controller, &manager.project_controller(project.id).await.unwrap()),
+            Arc::ptr_eq(
+                &controller,
+                &manager.project_controller(&SecurityContext::system(), project.id).await.unwrap()
+            ),
             "every session gets the same one"
         );
 
@@ -909,7 +1017,7 @@ mod tests {
                 && controller.load().security_attributes.acl == changed.security_attributes.acl
         })
         .await;
-        let gone = manager.project_controller(ProjectId::new()).await;
+        let gone = manager.project_controller(&SecurityContext::system(), ProjectId::new()).await;
         assert!(
             matches!(gone, Err(StoreError::NotFound { .. })),
             "a project that does not exist has none, got {gone:?}"
@@ -923,7 +1031,8 @@ mod tests {
     async fn a_workspace_whose_storage_is_gone_has_no_files() {
         let (store, _, manager) = manager();
         let workspace = workspace_in(&store, "removed").await;
-        let controller = manager.workspace_controller(workspace.id).await.unwrap();
+        let controller =
+            manager.workspace_controller(&SecurityContext::system(), workspace.id).await.unwrap();
 
         let files = controller.reader(&SecurityContext::system()).await;
         assert!(
@@ -952,14 +1061,15 @@ mod tests {
             .unwrap();
         let (session, channel) = (SessionId::new(), ChannelId::new());
 
-        let hers = manager.owner_context(ActorId::User(alice.id), session, channel).await.unwrap();
+        let hers =
+            owner_context(&manager, ActorId::User(alice.id), session, channel).await.unwrap();
         assert_eq!(hers.principal_id, ActorId::User(alice.id));
         assert_eq!(hers.roles, [staff], "her roles");
         assert_eq!((hers.session_id, hers.channel_id), (session, channel));
         let gone =
-            manager.owner_context(ActorId::User(UserId::new()), session, channel).await.unwrap();
+            owner_context(&manager, ActorId::User(UserId::new()), session, channel).await.unwrap();
         assert!(gone.roles.is_empty(), "a user who is gone has none");
-        let system = manager.owner_context(ActorId::System, session, channel).await.unwrap();
+        let system = owner_context(&manager, ActorId::System, session, channel).await.unwrap();
         assert_eq!(system.principal_id, ActorId::System);
     }
 }

@@ -35,7 +35,7 @@ use caelumora_domain::value::name::Name;
 use caelumora_domain::value::text::{Briefing, Introduction, Summary};
 use caelumora_domain::work::TurnId;
 use caelumora_domain::workspace::WorkspaceId;
-use caelumora_security::{AccessQuestions, ActionType, Enforcement};
+use caelumora_security::{AccessQuestions, ActionType, Enforcement, SecurityContext};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use tracing::warn;
@@ -99,7 +99,8 @@ impl ChannelView {
         let Some(workspace) = self
             .views()
             .controller_manager()
-            .workspace_controller(id)
+            // Whether the viewer may use it here, `usable_in` decides.
+            .workspace_controller(&SecurityContext::system(), id)
             .await
             .optional()
             .map_err(|e| ViewError::failed(e, "reading the session's workspace"))?

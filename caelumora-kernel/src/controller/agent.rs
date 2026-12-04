@@ -8,6 +8,7 @@ use caelumora_domain::agent::{Agent, AgentId, AgentUpdateEvent, PersonalityId};
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::event::EventPublisher;
 use caelumora_domain::role::RoleId;
+use caelumora_domain::security::SecurityAttributes;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::StoreResult;
 use caelumora_security::SecurityContext;
@@ -57,6 +58,12 @@ impl AgentController {
 
     pub fn name(&self) -> String {
         self.agent.load().name.to_string()
+    }
+
+    /// Its attributes as stored - who owns it, whom it is shared with -: what is asked of an
+    /// agent named in an event, never as the event says, since the sender makes that itself.
+    pub(crate) fn security_attributes(&self) -> SecurityAttributes {
+        self.agent.load().security_attributes.clone()
     }
 
     /// The personality the agent is of, which it keeps for good.

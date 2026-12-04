@@ -19,6 +19,7 @@ pub mod suite;
 pub mod testing;
 pub mod transcript;
 
+use crate::access::Access;
 use crate::documents::{CheckedStore, Document, DocumentOf, DocumentStorage};
 use crate::history::{Histories, HistoryStore};
 use crate::memory::MemoryStore;
@@ -102,6 +103,21 @@ impl Presence {
             Self::Deleted | Self::DeletedWith(_) => Verb::ReadDeleted,
         }
     }
+}
+
+/// Nothing if `ctx` may read `value`, a document that is there, as its store asks it (issue 659):
+/// the kind's read verb of its attributes, and cleared for how it is classified. What the kernel
+/// asks of whoever is handed a live copy of it (`ControllerManager`), so that it asks what the
+/// store asks, in one place.
+///
+/// # Errors
+/// `StoreError::NotFound` if `ctx` may not read it, as the store answers.
+pub async fn require_readable<T: Stored>(
+    policies: &Policies,
+    ctx: &SecurityContext,
+    value: &T,
+) -> StoreResult<()> {
+    Access::new(policies, ctx).require_readable(value).await
 }
 
 /// Something deleted as the store hands it out (issues 164, 472): the entity as it is stored, and

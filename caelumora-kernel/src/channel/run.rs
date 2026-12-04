@@ -749,7 +749,9 @@ impl ChannelLoop {
             }
         }
         let ActorId::Agent(agent) = sender else { return HashSet::new() };
-        let attributes = match self.controllers.agent_attributes(agent).await {
+        let system = SecurityContext::system();
+        let found = self.controllers.agent_controller(&system, agent).await;
+        let attributes = match found.map(|agent| agent.security_attributes()) {
             Ok(attributes) => attributes,
             Err(e) => {
                 warn!("Whose context the agent {agent} is read by could not be asked: {e}");
@@ -784,7 +786,9 @@ impl ChannelLoop {
         let context = self.context_of(reader);
         let policy = self.policies.access_policy();
         for agent in agents {
-            let attributes = match self.controllers.agent_attributes(agent).await {
+            let system = SecurityContext::system();
+            let found = self.controllers.agent_controller(&system, agent).await;
+            let attributes = match found.map(|agent| agent.security_attributes()) {
                 Ok(attributes) => attributes,
                 Err(e) => {
                     debug!("Whether the context of agent {agent} is read could not be asked: {e}");

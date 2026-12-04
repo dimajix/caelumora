@@ -170,6 +170,12 @@ against this list, rule by rule, before it is reported (the self-review of
     `#![expect(clippy::unwrap_used, …, reason = "test code: …")]`. `unreachable_pub` checks only
     part of its rule: it finds a `pub` item its crate's root cannot reach, not one in a public
     module that only its own crate uses, nor a `pub(crate)` item that only its own module uses.
+    A trait the crate keeps to itself, over which a public blanket implementation is written -
+    `impl<P: InSession> Procedure for P` -, is declared `pub` in a `pub(crate)` module
+    (`procedure::in_session`, issue 659): Rust refuses a `pub(crate)` trait there, and outside the
+    crate nobody can name it, so nobody implements it; what of the module is used outside is
+    re-exported where it is used (`procedure::SessionAt`). That is the one way to keep such a trait
+    the crate's - not a sealed trait with exceptions of the lints (issue 607).
 *   **Long functions.** `too_many_lines` warns of a function longer than 100 lines. A new function,
     or one that grows past the limit, is split rather than given an `expect`. One that was
     longer before the lint (issue 452), or that rustfmt made longer when it laid out the code

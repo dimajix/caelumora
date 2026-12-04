@@ -287,7 +287,7 @@ async fn complete(
 ) -> Result<(), SessionError> {
     take_in_participants(log, kernel, context, template, session, participants).await?;
     if let Some(WorkspaceChoice::Existing { id, share: Some(grant) }) = &spec.workspace {
-        let controller = kernel.controller_manager().workspace_controller(*id).await?;
+        let controller = kernel.controller_manager().workspace_controller(context, *id).await?;
         let group = Subject::Group(GroupId::of_session(session.id()));
         controller.share(context, group, *grant).await.map_err(Error::from)?;
     }
@@ -483,7 +483,9 @@ pub struct Update {
 }
 
 impl Update {
-    /// Changes session `id` on behalf of `context` as `change` changes its controller.
+    /// Changes session `id` on behalf of `context` as `change` changes its controller, which
+    /// `change` keeps nothing of beyond itself: the controller of a session that does not run,
+    /// kept, would write without the hold it is handed under.
     pub fn new(
         context: &SecurityContext,
         id: SessionId,
@@ -1188,7 +1190,7 @@ pub(crate) async fn move_to(
         }
         MoveTarget::Shared(shared) => {
             let participants = Subject::Group(GroupId::of_session(session.id()));
-            let controller = controllers.project_controller(shared.id).await?;
+            let controller = controllers.project_controller(&system, shared.id).await?;
             let sharing = controller.share(&system, participants, Grant::Read);
             sharing.await.map_err(Error::from)?;
             log.record("sharing a project with a session's participants", async move {
@@ -1202,7 +1204,7 @@ pub(crate) async fn move_to(
     if let Some(left) = left {
         let participants = Subject::Group(GroupId::of_session(session.id()));
         let unsharing = async {
-            let controller = controllers.project_controller(left.id).await?;
+            let controller = controllers.project_controller(&system, left.id).await?;
             Ok::<_, anyhow::Error>(controller.unshare(&system, participants).await?)
         };
         if let Err(e) = unsharing.await {
@@ -1390,7 +1392,8 @@ async fn attach(
         running.follow_workspace().await?;
     }
     if let (Some(workspace), Some(grant)) = (workspace, share) {
-        let controller = kernel.controller_manager().workspace_controller(workspace).await?;
+        let controller =
+            kernel.controller_manager().workspace_controller(context, workspace).await?;
         let participants = Subject::Group(GroupId::of_session(id));
         controller.share(context, participants, grant).await.map_err(Error::from)?;
     }

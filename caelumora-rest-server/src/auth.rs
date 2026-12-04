@@ -26,6 +26,7 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
+use caelumora_domain::actor::ActorId;
 use caelumora_domain::config::AuthConfig;
 use caelumora_domain::secret::SecretError;
 use caelumora_domain::store::StoreError;
@@ -370,7 +371,9 @@ async fn authenticate(auth: Arc<Auth>, mut request: Request, next: Next, renew: 
 
     // The user as this instance holds them, with their roles as they are
     // now (issues 304, 306).
-    let context = match auth.controllers.user_controller(user).await {
+    // Read in their own name: their profile, which the controller holds, is theirs.
+    let own = SecurityContext::new(ActorId::User(user), Default::default(), Default::default());
+    let context = match auth.controllers.user_controller(&own, user).await {
         Ok(controller) => controller.security_context(Default::default(), Default::default()),
         Err(StoreError::NotFound { .. }) => {
             tracing::info!("Session of {} ended: the user no longer exists", user);

@@ -453,7 +453,10 @@ impl ChannelLoop {
         agent: ActorId,
     ) -> Option<(Vec<CommandDescription>, SecurityAttributes)> {
         let actor = self.agent_actor(agent)?;
-        let attributes = self.controllers.agent_attributes(agent.as_agent_id()?).await.ok()?;
+        let system = SecurityContext::system();
+        let agent_id = agent.as_agent_id()?;
+        let attributes = self.controllers.agent_controller(&system, agent_id).await.ok()?;
+        let attributes = attributes.security_attributes();
         Some((actor.commands(), attributes))
     }
 

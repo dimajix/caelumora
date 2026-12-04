@@ -866,13 +866,22 @@ about the controllers of documents.
     `load()` hands out the whole document as a snapshot, an `Arc`, for what no getter covers
     (issue 659).
 *   **Its permissions.** Reading through a controller asks nothing: whoever holds it may read.
-    Every setter enforces all that a change of its own document asks, in the caller's name, whoever
-    calls it: the verb of its kind, asked by the store as it stores, and a verb or a rule of its
-    own by itself - reclassifying a channel (`ChannelController::require_reclassifying`), the
-    classification a workspace's storage holds. A procedure asks the same ahead where it must know
-    it before it asks or changes anything of others - reclassifying a channel asks its
-    participants' clearance after it -, which is the pair of
-    [SECURITY.md](SECURITY.md#where-permission-checks-go), not a double. What concerns other
+    The `ControllerManager` hands the controller of an agent, a user, a workspace or a project out
+    only to whom may read its document, asked as its store asks it
+    (`caelumora_store::require_readable`, issue 659) at every hand-out - the kernel asks in its own
+    name -, and a user's state in a channel to that user alone. A frontend keeps a controller no
+    longer than the act it fetched it for, and reads what it shows through the views: a right taken
+    away meanwhile reaches it at the next hand-out.
+ The terminal alone keeps the user's own controller while it runs: it acts for
+    one user, on their own profile, which no one takes from them. A session's and a channel's
+    controller are not handed out so: they have a holding process, and are reached through their
+    procedures (`procedure::session::Update`) or their running loop. Every setter enforces all that
+    a change of its own document asks, in the caller's name, whoever calls it: the verb of its kind,
+    asked by the store as it stores, and a verb or a rule of its own by itself - reclassifying a
+    channel (`ChannelController::require_reclassifying`), the classification a workspace's storage
+    holds. A procedure asks the same ahead where it must know it before it asks or changes anything
+    of others - reclassifying a channel asks its participants' clearance after it -, which is the
+    pair of [SECURITY.md](SECURITY.md#where-permission-checks-go), not a double. What concerns other
     objects - the workspace attached, a participant's admission - a procedure asks, and the setter
     it calls says so ("the caller's to have asked"); so a join or a leave by one's own act (`JOIN`,
     `LeaveSession`, `LeaveChannel`), asked of the one who comes or goes, is stored in the kernel's

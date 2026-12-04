@@ -63,7 +63,7 @@ impl ResolvedParticipant {
         let agent = match participant {
             Participant::User(id) => {
                 return Ok(controllers
-                    .user_controller(*id)
+                    .user_controller(&SecurityContext::system(), *id)
                     .await
                     .optional()?
                     .map(|user| at(ResolvedKind::User(user))))
@@ -72,7 +72,11 @@ impl ResolvedParticipant {
                 if !controllers.agent_exists(*id).await? {
                     return Ok(None);
                 }
-                match controllers.agent_controller(*id).await.optional()? {
+                match controllers
+                    .agent_controller(&SecurityContext::system(), *id)
+                    .await
+                    .optional()?
+                {
                     Some(agent) => agent,
                     None => return Ok(None),
                 }

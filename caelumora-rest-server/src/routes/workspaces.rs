@@ -114,7 +114,7 @@ pub(super) async fn rename_workspace(
     user: AuthenticatedUser,
     Json(request): Json<RenameWorkspaceRequest>,
 ) -> Result<Json<WorkspaceResponse>, ApiError> {
-    controller(&state, workspace_id)
+    controller(&state, &user, workspace_id)
         .await?
         .update_name(&user.security_context(), &request.name)
         .await?;
@@ -128,7 +128,7 @@ pub(super) async fn describe_workspace(
     user: AuthenticatedUser,
     Json(request): Json<ItemDescriptionRequest>,
 ) -> Result<Json<WorkspaceResponse>, ApiError> {
-    controller(&state, workspace_id)
+    controller(&state, &user, workspace_id)
         .await?
         .update_description(&user.security_context(), request.description.as_deref())
         .await?;
@@ -142,7 +142,7 @@ pub(super) async fn reclassify_workspace(
     user: AuthenticatedUser,
     Json(classification): Json<Classification>,
 ) -> Result<Json<WorkspaceResponse>, ApiError> {
-    controller(&state, workspace_id)
+    controller(&state, &user, workspace_id)
         .await?
         .update_classification(&user.security_context(), classification)
         .await?;
@@ -240,7 +240,10 @@ pub(super) async fn set_access(
 ) -> Result<Json<WorkspaceResponse>, ApiError> {
     let acl =
         AccessEntry::acl_of(entries).map_err(|e| ApiError::bad_request("invalid_access", e))?;
-    controller(&state, workspace_id).await?.update_access(&user.security_context(), acl).await?;
+    controller(&state, &user, workspace_id)
+        .await?
+        .update_access(&user.security_context(), acl)
+        .await?;
     Ok(Json(owned(&state, &user, workspace_id).await?))
 }
 
@@ -301,14 +304,16 @@ pub(super) async fn kill_process(
     Ok(Json(shell.kill(&process_id, 0).await?))
 }
 
-/// The controller of workspace `id`, through which what it is changes and
-/// its files are reached directly (issue 344); whoever does is asked as
-/// they do.
+/// The controller of workspace `id`, through which what it is changes and its files are reached
+/// directly (issue 344), if the user may read the workspace (issue 659); whoever changes it is
+/// asked as they do.
 async fn controller(
     state: &Arc<AppState>,
+    user: &AuthenticatedUser,
     id: WorkspaceId,
 ) -> Result<Arc<WorkspaceController>, ApiError> {
-    Ok(state.kernel.controller_manager().workspace_controller(id).await?)
+    let context = user.security_context();
+    Ok(state.kernel.controller_manager().workspace_controller(&context, id).await?)
 }
 
 /// The user's workspace `id`, as they see it.
@@ -327,7 +332,7 @@ async fn reader(
     user: &AuthenticatedUser,
     id: WorkspaceId,
 ) -> Result<Arc<dyn WorkspaceFilesReader>, ApiError> {
-    Ok(controller(state, id).await?.reader(&user.security_context()).await?)
+    Ok(controller(state, user, id).await?.reader(&user.security_context()).await?)
 }
 
 /// The files of workspace `id`, to change them (issue 23).
@@ -336,7 +341,7 @@ async fn files_to_change(
     user: &AuthenticatedUser,
     id: WorkspaceId,
 ) -> Result<Arc<dyn WorkspaceFiles>, ApiError> {
-    Ok(controller(state, id).await?.files(&user.security_context()).await?)
+    Ok(controller(state, user, id).await?.files(&user.security_context()).await?)
 }
 
 /// `text` as a path inside the workspace.

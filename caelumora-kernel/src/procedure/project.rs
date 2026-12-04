@@ -356,7 +356,7 @@ impl Procedure for Lift {
     ) -> ProjectResult<()> {
         let Self { context, id, name, scope } = self;
         read?;
-        let found = kernel.controller_manager().project_controller(id).await;
+        let found = kernel.controller_manager().project_controller(&context, id).await;
         found?.lift(&context, &name, scope).await
     }
 

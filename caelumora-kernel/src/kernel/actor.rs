@@ -108,13 +108,15 @@ impl ParticipantRuntime {
     }
 
     /// The attributes of the agent `id`, as stored - what is asked of an
-    /// agent named in an event (`ControllerManager::agent_attributes`).
+    /// agent named in an event (`AgentController::security_attributes`).
     ///
     /// # Errors
     /// `StoreError::NotFound` if the agent no longer exists, or whatever
     /// else the store reports.
     pub(crate) async fn agent_attributes(&self, id: AgentId) -> StoreResult<SecurityAttributes> {
-        self.runtime.kernel.controller_manager().agent_attributes(id).await
+        let system = SecurityContext::system();
+        let agent = self.runtime.kernel.controller_manager().agent_controller(&system, id).await?;
+        Ok(agent.security_attributes())
     }
 
     /// The actor's channel as it stands, read from its controller - as it stood last once the

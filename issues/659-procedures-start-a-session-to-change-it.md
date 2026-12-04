@@ -779,3 +779,31 @@ With the maintainer on 2026-12-03, as step 5d was planned:
   `SessionManager`. And a running channel removed from its session (`SessionLoop::remove_channel`)
   now has its task waited for once aborted (`ChannelTask::abort`), as `SessionManager::stop_running`
   waits for a session's, so that nothing of its run outlasts its removal before its state goes.
+- **2026-12-04** — Step 9i committed. Step 9l implemented, not committed yet: the
+  `ControllerManager` hands the shared controller of an agent, a workspace or a project out only to
+  whom may read its document, asked as its store asks it - `caelumora_store::require_readable`, new,
+  the store's own check of a document that is there -, at every hand-out, also of one that lives
+  already; a user's controller to whom may read their profile, the user themselves, as their record
+  is the system's; a user's state in a channel to that user alone. Anyone else finds none
+  (`NotFound`), as the store answers. The kernel asks in its own name where it acts for itself -
+  resolving participants, naming actors, the reaper, a session holding its workspace -, and in the
+  caller's where it acts for them - sharing a workspace, lifting a project; the REST routes and the
+  terminal in the user's. What the kernel reads of an agent or a user itself it reads of a
+  controller kept without the question (`live_agent`, `live_user`). `InSession` is no longer
+  reachable outside the kernel: its module is the crate's, so that nothing outside implements it and
+  is handed the controller of a session that does not run; `SessionAt`, which a plugin's procedure
+  hands to `thread::open`, is re-exported as `procedure::SessionAt`. `Update` says that its change
+  keeps nothing of the controller beyond itself. STORAGE.md states what a frontend does with a
+  controller - keeps it no longer than its act - and that a session's and a channel's are reached
+  through their procedures or their loop; PERMISSION-CHECKS.md adds the hand-out. Decided with
+  the maintainer: the check is the store's enforcing one (`caelumora_store::require_readable`, over
+  `Access::require_reached`), so that a refusal goes as every other; `SessionAt` keeps its public
+  variants - the plugins are trusted not to build a stopped one of a running session; and
+  CODING-GUIDELINES.md names the `pub` trait in a `pub(crate)` module as the one way to keep a
+  trait the crate's under a public blanket implementation. What else the manager read unasked in the
+  system's name for whoever called it is no longer its to offer: an agent's attributes are read by
+  a getter of its controller (`AgentController::security_attributes`), the context an owner's
+  things are built in where an `Acting` is (`acting::owner_context`), and `actor_name` and
+  `live_personality` are the kernel's. That a REST route reaches the running loops at all - the
+  workspace handed out by `SessionLoop::workspace()` to `kill_process` among it - is issue 673,
+  opened on `main`.

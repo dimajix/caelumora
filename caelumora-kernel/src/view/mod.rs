@@ -1798,7 +1798,7 @@ mod tests {
             let (kernel, user) = (&kernel, user.id);
             async move {
                 Arc::clone(kernel.views(as_user(user)).controller_manager())
-                    .user_channel_state_controller(user, channel.id)
+                    .user_channel_state_controller(as_user(user).context(), user, channel.id)
                     .await
                     .unwrap()
             }

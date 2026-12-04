@@ -185,9 +185,11 @@ pub(super) async fn mark_read(
     Json(payload): Json<ReadRequest>,
 ) -> Result<StatusCode, ApiError> {
     let controllers = state.kernel.controller_manager();
-    let controller = controllers.user_channel_state_controller(user.id, channel_id).await?;
+    let context = user.security_context();
+    let controller =
+        controllers.user_channel_state_controller(&context, user.id, channel_id).await?;
     let line = ThreadId::line(channel_id);
-    controller.mark_read(&user.security_context(), session_id, line, payload.message_id).await?;
+    controller.mark_read(&context, session_id, line, payload.message_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -200,8 +202,10 @@ pub(super) async fn mark_thread_read(
     Json(payload): Json<ReadRequest>,
 ) -> Result<StatusCode, ApiError> {
     let controllers = state.kernel.controller_manager();
-    let controller = controllers.user_channel_state_controller(user.id, channel_id).await?;
-    controller.mark_read(&user.security_context(), session_id, thread, payload.message_id).await?;
+    let context = user.security_context();
+    let controller =
+        controllers.user_channel_state_controller(&context, user.id, channel_id).await?;
+    controller.mark_read(&context, session_id, thread, payload.message_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

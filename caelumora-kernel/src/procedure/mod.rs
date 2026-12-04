@@ -48,7 +48,7 @@ pub mod channel;
 mod compensation;
 mod executor;
 pub mod follower;
-pub mod in_session;
+pub(crate) mod in_session;
 mod locks;
 pub mod participant;
 pub mod project;
@@ -60,6 +60,7 @@ pub mod thread;
 pub(crate) use compensation::all_or_nothing;
 pub use compensation::Compensation;
 pub use executor::ProcedureExecutor;
+pub use in_session::SessionAt;
 pub use locks::{Conflict, Locks};
 
 use crate::kernel::Kernel;
