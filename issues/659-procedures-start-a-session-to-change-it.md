@@ -767,3 +767,15 @@ With the maintainer on 2026-12-03, as step 5d was planned:
   598). Decided with the maintainer: a session closes those threads itself as it starts
   (`procedure::session::started`, `follower::close_delegations_let_go`, which the follower's
   following again after lost events now shares), as it has its channels follow their agents.
+- **2026-12-04** — Step 9h committed. Step 9i implemented, not committed yet: a channel whose
+  creation is taken back - a founder who cannot join, after the channel was built or taken over
+  and its creator joined - no longer leaves its state behind in the `StateStore`, orphaned: its
+  compensation deletes it (`StateStore::delete_channel`), with what its actors kept in it, after a
+  channel that runs is stopped and before it is taken off the session's list, as purging a session
+  deletes the states of its channels. Its attachments and what plugins keep behind it are not
+  purged: nothing is said in it before its founders have joined - but in the moment a running
+  channel is listed before they all have. Decided with the maintainer: what lies behind an entity
+  is a generic question, issue 639's, which this finding is recorded in, not one for the
+  `SessionManager`. And a running channel removed from its session (`SessionLoop::remove_channel`)
+  now has its task waited for once aborted (`ChannelTask::abort`), as `SessionManager::stop_running`
+  waits for a session's, so that nothing of its run outlasts its removal before its state goes.

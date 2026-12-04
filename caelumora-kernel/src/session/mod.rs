@@ -47,7 +47,7 @@ use dashmap::DashMap;
 use std::convert::Infallible;
 use std::sync::Arc;
 use tokio::sync::broadcast::error::RecvError;
-use tokio::sync::{mpsc, Mutex};
+use tokio::sync::{mpsc, oneshot, Mutex};
 use tokio::task::{AbortHandle, JoinSet};
 
 /// A request for a channel that cannot be met as asked (issue 09). The
@@ -189,12 +189,31 @@ pub(crate) fn require_classification(
 #[derive(Debug)]
 enum ChannelEntry {
     /// Built, and once `run` started it, with its task.
-    Running { channel: Arc<ChannelLoop>, task: Option<AbortHandle> },
+    Running { channel: Arc<ChannelLoop>, task: Option<ChannelTask> },
     /// Left out as the session opened (issues 463, 659), for why it cannot run. Held with its
     /// document as it was then; a channel that does not run is changed only as someone is let go
     /// from the session (issue 590), and its copy renewed with it
     /// (`procedure::participant::let_go_from_session`).
     Unavailable { channel: Arc<Channel>, cause: Arc<Unavailable> },
+}
+
+/// The task a running channel runs in, in the session's `run` (`SessionLoop::start_channel`):
+/// how it is aborted, and how one waits until it has ended.
+#[derive(Debug)]
+struct ChannelTask {
+    abort: AbortHandle,
+    /// Closed as the task's future is dropped - as it ends, or is aborted.
+    ended: oneshot::Receiver<()>,
+}
+
+impl ChannelTask {
+    /// Aborts the task and waits until it has ended - the channel's `run` dropped, and with it the
+    /// tasks of its actors aborted -, as `SessionManager::stop_running` waits for the session's,
+    /// so that nothing of it writes after its removal goes on (`SessionLoop::remove_channel`).
+    async fn abort(self) {
+        self.abort.abort();
+        let _ = self.ended.await;
+    }
 }
 
 /// Whether a channel the running session lists runs (issue 463).
@@ -518,10 +537,14 @@ impl SessionLoop {
             &*channel.channel(),
         );
         let session = self.id;
-        *task = Some(join_set.spawn(async move {
+        let (ending, ended) = oneshot::channel::<()>();
+        let abort = join_set.spawn(async move {
+            // Dropped with the future, however it ends: what `ChannelTask::abort` waits for.
+            let _ending = ending;
             let Err(error) = channel.run().await;
             tracing::warn!("Channel {id} of session {session} could not run: {error:#}");
-        }));
+        });
+        *task = Some(ChannelTask { abort, ended });
     }
 
     /// Announces every channel it started stopped (`channel::STOPPED`), as `channel::STARTED`

@@ -97,12 +97,12 @@ impl InSession for Create {
     /// created -, the channel stored (`CreateChannel`, asked by the store) and announced as created
     /// (`SessionManager::channel_lifecycle`), listed in the session last - which asks whether
     /// `context` may change it (`UpdateSession`) - and, where the session runs, run, each step
-    /// taken back by `log`, the last first, if a later one fails: stopped, taken off the session's
-    /// list, marked deleted and announced so, and purged with its group, in the kernel's name, its
-    /// creation being permitted. Its founders join it by the one way in once it is listed
-    /// (`participant::take_in`, issue 420) - where the session does not run, its state taken over
-    /// as it is found (`ChannelAt::stopped`) -, so that its history records them as anyone who
-    /// joins later.
+    /// taken back by `log`, the last first, if a later one fails: stopped, its state deleted with
+    /// what its actors kept in it, taken off the session's list, marked deleted and announced so,
+    /// and purged with its group, in the kernel's name, its creation being permitted. Its founders
+    /// join it by the one way in once it is listed (`participant::take_in`, issue 420) - where the
+    /// session does not run, its state taken over as it is found (`ChannelAt::stopped`) -, so that
+    /// its history records them as anyone who joins later.
     ///
     /// # Errors
     /// As `asked_for`; `StoreError::NameTaken` if the session has a channel of that name (issue
@@ -138,6 +138,15 @@ impl InSession for Create {
             log.record("listing a channel", async move {
                 Ok(session.remove_channel(&SecurityContext::system(), id).await?)
             });
+        }
+        {
+            // Its state, made as it is built or taken over, with what its actors keep in it - taken
+            // back after a channel that runs is stopped, which is recorded after it.
+            let states = Arc::clone(kernel.state_store());
+            log.record(
+                "keeping a channel's state",
+                async move { Ok(states.delete_channel(id).await?) },
+            );
         }
         let channel = match &session {
             SessionAt::Running(running) => {
@@ -753,25 +762,29 @@ mod tests {
     use crate::procedure::Key;
     use crate::session::testing::{create, history_of, owned_kernel, rejection, spec, test_kernel};
     use crate::session::{ChannelSpec, SessionError};
-    use crate::testing::World;
+    use crate::testing::{TestKernel, World};
     use caelumora_domain::actor::{ActorId, Rejection};
     use caelumora_domain::agent::testing::make_personality;
+    use caelumora_domain::agent::Personality;
     use caelumora_domain::chain::Position;
-    use caelumora_domain::channel::{ChannelState, Participant, ThreadId};
+    use caelumora_domain::channel::{Channel, ChannelId, ChannelState, Participant, ThreadId};
     use caelumora_domain::confidentiality::{
         Classification, Compartment, Compartments, Confidentiality,
     };
-    use caelumora_domain::history::HistoryEntry;
+    use caelumora_domain::event::EntityChange;
+    use caelumora_domain::history::{HistoryEntry, Reader};
     use caelumora_domain::message::{Message, MessageId};
     use caelumora_domain::security::{Grant, Subject};
     use caelumora_domain::session::testing::make_session;
     use caelumora_domain::session::SessionId;
+    use caelumora_domain::store::Stored;
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::UserId;
     use caelumora_security::confidentiality::ConfidentialityRules;
-    use caelumora_security::SecurityContext;
+    use caelumora_security::{AccessPolicy, ActionType, SecurityContext, Verb};
     use caelumora_store::testing::{record_users, stored_agent};
     use std::collections::BTreeSet;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::Arc;
     use std::time::Duration;
     use tokio::time;
@@ -888,6 +901,93 @@ mod tests {
         let restored = session.restore_channel(&ctx, id).await.expect("restored all the same");
         assert!(restored.channel().lists(agent), "it rests in it");
         assert!(!restored.participant_ids().contains(&agent), "not run");
+    }
+
+    /// A channel whose founder cannot join - asked again as they join, after its state was made and
+    /// its creator joined - is taken back with its state, in a session that does not run.
+    #[tokio::test]
+    async fn a_channel_taken_back_leaves_no_state_in_a_session_that_does_not_run() {
+        taken_back_leaves_no_state(false).await;
+    }
+
+    /// As `a_channel_taken_back_leaves_no_state_in_a_session_that_does_not_run`, in a session that
+    /// runs, the channel stopped before its state goes.
+    #[tokio::test]
+    async fn a_channel_taken_back_leaves_no_state_in_a_session_that_runs() {
+        taken_back_leaves_no_state(true).await;
+    }
+
+    /// Creates a channel whose agent founder cannot join, in a session that runs if `running`, and
+    /// asserts that it was made and taken back, nothing of its state left.
+    async fn taken_back_leaves_no_state(running: bool) {
+        let refusing = Arc::new(RefusingAJoin::default());
+        let access_policy: Arc<dyn AccessPolicy> = Arc::<RefusingAJoin>::clone(&refusing);
+        let kernel = TestKernel { access_policy, ..Default::default() }.build();
+        let alice = make_user("alice");
+        let hers = ActorId::User(alice.id);
+        let ctx = SecurityContext::new(hers, Default::default(), Default::default());
+        let personality = make_personality("plain");
+        let helper = stored_agent(kernel.entity_stores(), "helper", personality, hers).await;
+        let agent = ActorId::Agent(helper.id);
+        let mut session = make_session("hers", alice.id);
+        session.participants = record_users(kernel.entity_stores(), &[&alice]).await;
+        session.participants.push(Participant::Agent(helper.id));
+        let session = create(&kernel, &ctx, session).await.unwrap();
+        let session_id = session.id();
+        if !running {
+            drop(session);
+            kernel.stop_session(&SecurityContext::system(), session_id).await.unwrap();
+        }
+
+        let mut events = kernel.event_bus().subscribe_all();
+        refusing.armed.store(true, Ordering::SeqCst);
+        let creating = Create::new(&ctx, session_id, spec("side", vec![agent]));
+        let refused = kernel.procedures().run(creating).await;
+        assert!(refused.is_err(), "its founder cannot join (running: {running})");
+        let changes: Vec<(ChannelId, EntityChange)> = events
+            .drain()
+            .await
+            .iter()
+            .filter_map(|e| e.about::<Channel>())
+            .filter(|((session, _), _)| *session == session_id)
+            .map(|((_, channel), change)| (channel, change.clone()))
+            .collect();
+        let Some((id, EntityChange::Created)) = changes.first().cloned() else {
+            panic!("the channel was made before its founder was refused: {changes:?}");
+        };
+        assert!(
+            changes.contains(&(id, EntityChange::Deleted)),
+            "and taken back (running: {running}): {changes:?}"
+        );
+        let history = kernel.history_store();
+        let page = history.page(id, &Reader::Channel, Position::START, None, 100, None);
+        let entries = page.await.expect("its history is read").entries().count();
+        assert_eq!(entries, 0, "her join and leave gone with it (running: {running})");
+        let state = kernel.state_store().get::<ChannelState>(id).await.unwrap();
+        assert!(state.is_none(), "no state left (running: {running})");
+        kernel.stop_session(&SecurityContext::system(), session_id).await.unwrap();
+    }
+
+    /// Allows everything but, once armed, a personality read after the first two - resolving an
+    /// agent as a founder and admitting it -: what its join reads again.
+    #[derive(Debug, Default)]
+    struct RefusingAJoin {
+        armed: AtomicBool,
+        read: AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl AccessPolicy for RefusingAJoin {
+        async fn check(&self, _: &SecurityContext, action: ActionType<'_>) -> bool {
+            let personality = matches!(
+                action,
+                ActionType::Entity { kind, verb: Verb::Get, .. } if kind == Personality::KIND
+            );
+            if !personality || !self.armed.load(Ordering::SeqCst) {
+                return true;
+            }
+            self.read.fetch_add(1, Ordering::SeqCst) < 2
+        }
     }
 
     /// The author of a message reclassifies it, nobody else - told so -, and one not there is not

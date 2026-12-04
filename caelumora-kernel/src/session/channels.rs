@@ -180,10 +180,11 @@ impl SessionLoop {
     /// Stops channel `channel_id` and takes it out of the session's channels - as it is deleted,
     /// and for the compensation of creating or restoring it: its actors leave, given the time to
     /// end by themselves - whoever did not aborted after `STOP_GRACE` - before its task is aborted
-    /// (issue 187); they store their state on their way out, which stays. Announced as stopped
-    /// where it was started; one whose task never started is never to run. One that does not run
-    /// (issue 463) is only taken out of the session's channels: nobody builds it again meanwhile,
-    /// as building it again (`procedure::channel::Start`) holds it as deleting it does.
+    /// and waited for (issue 187); they store their state on their way out, which stays.
+    /// Announced as stopped where it was started; one whose task never started is never to run.
+    /// One that does not run (issue 463) is only taken out of the session's channels: nobody builds
+    /// it again meanwhile, as building it again (`procedure::channel::Start`) holds it as deleting
+    /// it does.
     pub(crate) async fn remove_channel(&self, channel_id: ChannelId) {
         let Some((_, ChannelEntry::Running { channel: running, task })) =
             self.channels.remove(&channel_id)
@@ -193,7 +194,7 @@ impl SessionLoop {
         running.end_actors(Ending::Leave).await;
         match task {
             Some(task) => {
-                task.abort();
+                task.abort().await;
                 let stopped =
                     GlobalEvent::custom::<Channel>(&(self.id, channel_id), channel::STOPPED, &());
                 self.events.announce(stopped, &*running.channel());

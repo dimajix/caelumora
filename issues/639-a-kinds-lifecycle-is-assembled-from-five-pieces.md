@@ -59,9 +59,21 @@ becomes the session's companion, as the group of its participants is.
 - A kind's lifecycle is complete in its `Lifecycle`; no manager or procedure orders companions,
   holders or what lies behind by hand; the cascade of a holder is written once; `SessionManager`
   is the register of running sessions.
+- Discarding what was made for a procedure that failed (`Lifecycle::discard`) removes what lies
+  behind it, as purging it does.
 
 ## History
 
 - **2026-11-29** — Opened from the architecture review of the core
   ([work/2026-11-29-architecture-review.md](../work/2026-11-29-architecture-review.md), T1.3,
   T7.4, T7.5), with the maintainer's answer to its question 10.
+- **2026-12-04** — From issue 659, step 9i: `Lifecycle::discard`, which takes back a document made
+  for a procedure that failed, purges the document alone (`purge_for_good`) and leaves what lies
+  behind it, which a purge removes. Taking back a channel's creation (`procedure::channel::Create`)
+  so left its state in the `StateStore`; since 659 it deletes it by hand
+  (`StateStore::delete_channel`), but not its attachments nor what plugins keep behind it
+  (`KeptBehind`) - nothing is said in a channel before its founders have joined, but in the moment
+  a running channel is listed before they all have. What lies behind a channel is listed by hand in
+  two places so: there and in a session's purge (`procedure::session::remove_behind`, then
+  `SessionManager::purge_channel`). With the behind-hooks in `Lifecycle<Channel>`, `discard` runs
+  them too, and both lists go.
