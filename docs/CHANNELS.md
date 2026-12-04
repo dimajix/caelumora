@@ -988,9 +988,9 @@ session, so they go out of every channel of it as well:
     stopped, and - rarely - one let go from a channel that does not run whose history could not
     be stored then, though its document was: asking again finds them gone from the document.
     Where the channel does not run, any procedure that reaches it records such a leave first, in
-    the kernel's name, as it takes the channel's state over (`ChannelAt::stopped`, issue 659),
-    and then works on what it took over; that stays recorded whether the procedure goes on or is
-    refused. The
+    the kernel's name, as it takes the channel's state over
+    (`ChannelStateController::reconcile_stored`, issue 659), and then works on what it took over;
+    that stays recorded whether the procedure goes on or is refused. The
     other way round, one listed whose join the history did not record - a store having failed in
     between - joins the line as the channel starts its actor, in the kernel's name
     (`ChannelLoop::start_member`). Who takes part is held by the channel's state, loaded with it as

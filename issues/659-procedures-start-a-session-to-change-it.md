@@ -572,3 +572,19 @@ With the maintainer on 2026-12-03, as step 5d was planned:
   yet (`asked_for` and `to_restore` take the session's document; `channel::Create` answers a
   `ChannelId`, `channel::Restore` nothing); reclassifying as a function is left out of it, to be
   proposed to the maintainer as a step of its own, as it changes the rule.
+- **2026-12-04** — Step 6a committed. With the maintainer, what a procedure acts on it only finds:
+  the session, a channel or a thread of it, running or not (`SessionAt`, `ChannelAt`), which
+  decide and record nothing of their own - what a change asks is the procedure's, what it records
+  the controllers'. Taking a channel that does not run over is so its state's controller's, which
+  records the leaves its history missed itself, in the kernel's name, as `join` records the
+  missed leave of who joins - each leave under its lock and stored on its own, not all in one.
+  Steps renamed: (6b) reclassifying a function of the procedure, with the rule decided for it,
+  its session still started; (6c) the four
+  procedures of a channel no longer start its session. Step 6a′ implemented, not committed yet:
+  `ChannelStateController::reconcile_stored` takes the state over and records the missed leaves,
+  each named as its caller names them - the controller knows no `ControllerManager`, which names
+  them -, and `ChannelAt::stopped` finds the channel by it alone. One difference, in a case hardly
+  to arise: a store that reports the history unreadable as a missed leave is stored - having just
+  read it - now makes the channel unavailable, as reading it does, where it failed as a store
+  that failed before; letting someone go from the session so takes them out of its document
+  alone.

@@ -109,10 +109,10 @@ again what it asks as it enumerates - whether its caller reaches the session it 
 
 A procedure within a session that reaches a channel of it while the session does not run - "reached
 as `channel_for` reaches it", or by joining it - takes that channel over as it reaches it, after
-what reaching it asks and before anything else (`ChannelAt::stopped`, issue 659): the leaves its
-history missed are recorded in S then, in the kernel's name, asking nothing - reconciling what its
-document says already, which stays recorded whether the procedure goes on or is refused. The rows
-below do not repeat it.
+what reaching it asks and before anything else (`ChannelStateController::reconcile_stored`, issue
+659): the leaves its history missed are recorded in S then, in the kernel's name, asking nothing -
+reconciling what its document says already, which stays recorded whether the procedure goes on or
+is refused. The rows below do not repeat it.
 
 ### Sessions
 

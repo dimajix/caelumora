@@ -475,7 +475,14 @@ once the actor's task ended - and follows what the controller answers: it delive
 reconciles what runs with it, keeping no second account of the same fact. Permissions are asked
 by whoever asks for the change, not by the controller. A channel's state so holds who takes part
 where (`ChannelState::attendance`), which the running channel and its agents read of it (issue
-659).
+659). Where the object does not run, a procedure decides when it calls the controller, and asks
+what it asks. What it acts on it finds - the session and a channel of it, running or not
+(`SessionAt`, `ChannelAt`), a thread through the channel's state -, and the finders decide and
+record nothing of their own: who reads a channel is asked only whether they reach it, as
+`SessionLoop::channel_for` asks, and a channel that does not run is found with its state taken
+over by the controller of its state (`ChannelStateController::reconcile_stored`), which records
+what that reconciles. Where a procedure still needs its session to run, `SessionAt::started` starts
+it.
 
 The server runs in one process today, but is cut so that it can run in several: a session runs in
 exactly one instance, while agents and users may be active in several, kept in step through the
@@ -637,14 +644,14 @@ The design repeats a few decisions; new code follows them.
     see [CHANNELS.md](CHANNELS.md#letting-someone-go-from-the-session)). A channel reconciles in one
     function as it is built (`ChannelLoop::reconcile`): a former participant's leave its history
     missed is recorded then - and, where its session does not run, as a procedure reaches it
-    (`ChannelAt::stopped`) -, and each participant's actor starts in the threads of its memberships,
-    which go on - one listed without a membership joining as it starts, one that cannot run left
-    out, nothing recorded -, as its state holds who takes part, loaded with it; a session has its
-    channels follow the agents deleted or restored meanwhile as it starts
-    (`SessionLoop::follow_agents`). An agent brings its own state in line as it starts: where the
-    membership its stored work belongs to ended or changed, as its channel's history records its
-    memberships (`ActorRuntime::memberships`), it gives that work up (`AgentActor::reconcile`, see
-    [AGENT-TURN.md](AGENT-TURN.md#storing-and-resuming)).
+    (`ChannelStateController::reconcile_stored`) -, and each participant's actor starts in the
+    threads of its memberships, which go on - one listed without a membership joining as it
+    starts, one that cannot run left out, nothing recorded -, as its state holds who takes part,
+    loaded with it; a session has its channels follow the agents deleted or restored meanwhile as
+    it starts (`SessionLoop::follow_agents`). An agent brings its own state in line as it starts:
+    where the membership its stored work belongs to ended or changed, as its channel's history
+    records its memberships (`ActorRuntime::memberships`), it gives that work up
+    (`AgentActor::reconcile`, see [AGENT-TURN.md](AGENT-TURN.md#storing-and-resuming)).
 *   **Least authority.** Everything is handed only what it needs: a component gets a narrow context,
     not its actor's runtime; an actor gets its own channel, not the session.
 *   **The kernel decides, the agent side asks.** As the frontends map what the kernel decides, the

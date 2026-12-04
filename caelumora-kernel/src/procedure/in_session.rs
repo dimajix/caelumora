@@ -1,6 +1,9 @@
 //! `InSession`: the step type of every procedure within a session (issues 636, 659) - one that
 //! opens the session its caller reaches or changes what lies in it -, which reaches the session
-//! for its caller, locks it and finds it for the procedure, running or stored (`SessionAt`).
+//! for its caller, locks it and finds it for the procedure, running or stored (`SessionAt`), and
+//! a channel of it (`ChannelAt`). `SessionAt` and `ChannelAt` decide and record nothing of their
+//! own - what a change asks is the procedure's, what it records the controllers' -, but where a
+//! procedure still needs its session to run (`SessionAt::started`).
 
 use super::{Compensation, Conflict, Key, Locks, Procedure};
 use crate::channel::ChannelLoop;
@@ -8,12 +11,11 @@ use crate::controller::{ChannelController, ChannelStateController, SessionContro
 use crate::kernel::Kernel;
 use crate::session::{reaches, Found, SessionError, SessionLoop, Unavailable};
 use async_trait::async_trait;
-use caelumora_domain::channel::{Channel, ChannelId, ThreadId};
+use caelumora_domain::channel::{Channel, ChannelId};
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::{StoreError, StoreResultExt, Stored};
 use caelumora_security::{AccessQuestions, ActionType, SecurityContext, JOIN};
 use std::sync::Arc;
-use tracing::info;
 
 /// Locks session `id` for a procedure within it (`InSession`): shared where it runs - which keeps
 /// it running -, exclusively where it does not - a procedure that starts it, or changes it without
@@ -278,10 +280,9 @@ pub(crate) enum ChannelAt {
 }
 
 impl ChannelAt {
-    /// The channel `controller` holds the document of, which does not run, taken over: its state as
-    /// stored now - another process may have run it since -, and the leaves its history missed
-    /// (`ChannelState::missed_leaves`) recorded at once, in the kernel's name, as a running channel
-    /// records them as it is built (`ChannelLoop::record_missed_leaves`).
+    /// The channel `controller` holds the document of, which does not run, found with its state
+    /// taken over (`ChannelStateController::reconcile_stored`): as stored now - another process
+    /// may have run it since -, the leaves its history missed recorded.
     ///
     /// # Errors
     /// `SessionError::ChannelUnavailable` for one whose state cannot be read
@@ -301,22 +302,10 @@ impl ChannelAt {
         };
         let controllers = kernel.controller_manager();
         let state = controllers.channel_state_controller(&controller).await.map_err(unavailable)?;
-        state.take_stored().await.map_err(unavailable)?;
-        let channel = Arc::clone(&controller.load());
-        let missed = state.read(|state| state.missed_leaves(&channel)).await;
-        if !missed.is_empty() {
-            let line = ThreadId::line(channel.id);
-            let system = controllers.answering(&channel, &SecurityContext::system(), line).await;
-            for participant in missed {
-                let name = controllers.named(participant).await;
-                let end = state.read(|state| state.history().end()).await;
-                info!(
-                    "{} left channel {} while it did not run: recorded now",
-                    participant, channel.id
-                );
-                state.leave(participant, name, end, &system).await.stored?;
-            }
-        }
+        state
+            .reconcile_stored(|participant| controllers.named(participant))
+            .await
+            .map_err(unavailable)?;
         Ok(ChannelAt::Stopped(controller, state))
     }
 

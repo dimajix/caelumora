@@ -142,8 +142,9 @@ impl ChannelLoop {
     /// 590): whose leave its history missed (`ChannelState::missed_leaves`) is handed to `run` as
     /// leaving (`ChannelLoopChange::Leave`), in the kernel's name, ahead of every actor it starts:
     /// `run` announces it before anything else, in every thread of their memberships. Who let them
-    /// go and when, the document keeps (`FormerParticipant::left`). A channel that does not run
-    /// records them at once as a procedure reaches it (`ChannelAt::stopped`, issue 659).
+    /// go and when, the document keeps (`FormerParticipant::left`). Of a channel that does not run,
+    /// the controller of its state records them as a procedure reaches it
+    /// (`ChannelStateController::reconcile_stored`, issue 659).
     pub(super) async fn record_missed_leaves(&self) {
         let channel = self.channel();
         let missed = self.state.read(|state| state.missed_leaves(&channel)).await;
