@@ -19,7 +19,7 @@ use caelumora_domain::actor::{ActorEvent, ActorId, Rejection};
 use caelumora_domain::agent::{Agent, AgentId, Personality};
 use caelumora_domain::approval::{ApprovalRule, Reach, RuleDecision, ToolMatcher};
 use caelumora_domain::channel::{
-    Channel, ChannelId, Circle, HistoryAccess, Participant, ThreadId, ThreadOrigin, LEFT,
+    Channel, ChannelId, Circle, HistoryAccess, Participant, ThreadId, LEFT,
 };
 use caelumora_domain::command::CommandVisibility;
 use caelumora_domain::component::{ComponentBundle, ComponentConfig, ComponentDescriptor};
@@ -745,8 +745,7 @@ async fn up_to_where_a_thread_was_read_is_marked_by_its_reader_alone() {
     let world = World::new().await;
     let session = world.shared_session(&[], &[]).await;
     let main = Arc::clone(&session.channels()[0]);
-    let line = ThreadId::line(main.id());
-    let origin = ThreadOrigin { thread: line, message: main.said_by(world.alice, line).await };
+    let origin = main.at_the_line(world.alice).await;
     let alice = World::as_user(world.alice);
     let thread = session.open_thread(&alice, main.id(), ThreadSpec::new(origin)).await.unwrap();
     let aside = main.said_by(world.alice, thread).await;
@@ -932,11 +931,8 @@ async fn a_participant_is_taken_into_a_thread_and_let_go_from_it_as_the_channel_
     let main = Arc::clone(&session.channels()[0]);
     let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
     let (hers, his) = (ActorId::User(world.alice), ActorId::User(world.bob));
-    let (id, line) = (main.id(), ThreadId::line(main.id()));
-    let at_the_line = ThreadOrigin {
-        thread: line,
-        message: main.said_by(world.alice, ThreadId::line(main.id())).await,
-    };
+    let id = main.id();
+    let at_the_line = main.at_the_line(world.alice).await;
     let thread =
         session.open_thread(&alice, id, ThreadSpec::new(at_the_line)).await.expect("opened");
 
@@ -1002,13 +998,11 @@ async fn one_whose_actor_does_not_run_is_taken_into_a_thread_as_one_whose_actor_
     let shared = world.personality("shared", Some(world.bob), &[world.alice]).await;
     let helper = world.agent("helper", world.alice, &shared).await;
     let session = world.shared_session(&[helper], &[]).await;
-    let (session_id, helper) = (session.id(), ActorId::Agent(helper));
+    let session_id = session.id();
+    let helper = ActorId::Agent(helper);
     let main = Arc::clone(&session.channels()[0]);
     let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
-    let at_the_line = ThreadOrigin {
-        thread: ThreadId::line(main.id()),
-        message: main.said_by(world.alice, ThreadId::line(main.id())).await,
-    };
+    let at_the_line = main.at_the_line(world.alice).await;
     let id = main.id();
     let thread =
         session.open_thread(&alice, id, ThreadSpec::new(at_the_line)).await.expect("opened");
@@ -1049,11 +1043,8 @@ async fn a_thread_draws_in_whom_its_messages_concern_and_asks_nothing_of_its_own
     let main = Arc::clone(&session.channels()[0]);
     let alice = World::as_user(world.alice);
     let (hers, his) = (ActorId::User(world.alice), ActorId::User(world.bob));
-    let (id, line) = (main.id(), ThreadId::line(main.id()));
-    let at_the_line = ThreadOrigin {
-        thread: line,
-        message: main.said_by(world.alice, ThreadId::line(main.id())).await,
-    };
+    let id = main.id();
+    let at_the_line = main.at_the_line(world.alice).await;
     let aside =
         session.open_thread(&alice, id, ThreadSpec::new(at_the_line)).await.expect("opened");
     // Drawn in as the author of the message it hangs at (issue 595), she leaves it again, so that
@@ -1104,10 +1095,7 @@ async fn a_thread_draws_in_whom_its_messages_concern_and_asks_nothing_of_its_own
     assert!(!said.contains(&"@alice, here".to_string()), "not let in: {said:?}");
 
     // Opening a thread at his message of the line draws him in, asking what opening asks alone.
-    let at_his = ThreadOrigin {
-        thread: line,
-        message: main.said_by(world.bob, ThreadId::line(main.id())).await,
-    };
+    let at_his = main.at_the_line(world.bob).await;
     let (opened, asked) =
         world.asked(session.open_thread(&alice, id, ThreadSpec::new(at_his))).await;
     let asked = asked.lines();
@@ -1130,10 +1118,7 @@ async fn a_thread_is_closed_with_the_agent_it_owns_by_its_owner_alone() {
     let session = world.shared_session(&[], &[]).await;
     let main = Arc::clone(&session.channels()[0]);
     let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
-    let line = ThreadOrigin {
-        thread: ThreadId::line(main.id()),
-        message: main.said_by(world.alice, ThreadId::line(main.id())).await,
-    };
+    let line = main.at_the_line(world.alice).await;
     let owning = ThreadSpec {
         founders: vec![bobs_helper],
         circle: Circle::Closed,
@@ -1192,10 +1177,7 @@ async fn a_thread_is_closed_after_the_agent_it_owns_is_deleted() {
     let helper = world.agent("helper", world.alice, &personality).await;
     let session = world.session_of(&[], &[lead], &[]).await;
     let main = Arc::clone(&session.channels()[0]);
-    let line = ThreadOrigin {
-        thread: ThreadId::line(main.id()),
-        message: main.said_by(world.alice, ThreadId::line(main.id())).await,
-    };
+    let line = main.at_the_line(world.alice).await;
     // Her agent, acting for her, with her roles.
     let alice = World::as_user(world.alice);
     let caller = ActorId::Agent(lead);
@@ -1243,10 +1225,7 @@ async fn the_kernel_closes_a_thread_with_the_agent_it_owns_as_its_owner_would() 
     let session = world.shared_session(&[], &[]).await;
     let main = Arc::clone(&session.channels()[0]);
     let bob = World::as_user(world.bob);
-    let line = ThreadOrigin {
-        thread: ThreadId::line(main.id()),
-        message: main.said_by(world.alice, ThreadId::line(main.id())).await,
-    };
+    let line = main.at_the_line(world.alice).await;
     let owning = ThreadSpec {
         founders: vec![bobs_helper],
         circle: Circle::Closed,
@@ -1284,10 +1263,7 @@ async fn a_thread_is_opened_by_a_reader_with_their_own_and_closed_by_its_opener_
     let session = world.shared_session(&[], &[]).await;
     let main = Arc::clone(&session.channels()[0]);
     let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
-    let line = ThreadOrigin {
-        thread: ThreadId::line(main.id()),
-        message: main.said_by(world.alice, ThreadId::line(main.id())).await,
-    };
+    let line = main.at_the_line(world.alice).await;
 
     let carol_id = ActorId::User(world.carol);
     let (refused, asked) = world
@@ -1377,10 +1353,7 @@ async fn a_thread_is_opened_and_closed_in_a_session_that_does_not_run_as_in_one_
     let session = world.shared_session(&[], &[]).await;
     let main = Arc::clone(&session.channels()[0]);
     let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
-    let line = ThreadOrigin {
-        thread: ThreadId::line(main.id()),
-        message: main.said_by(world.alice, ThreadId::line(main.id())).await,
-    };
+    let line = main.at_the_line(world.alice).await;
     let (id, channel) = (session.id(), main.id());
     drop((session, main));
     assert!(world.kernel.stop_session(&alice, id).await.unwrap());
@@ -1426,10 +1399,7 @@ async fn a_brief_is_delegated_by_a_reader_of_the_channel_in_their_own_name() {
     let session = world.shared_session(&[], &[]).await;
     let main = Arc::clone(&session.channels()[0]);
     let bob = World::as_user(world.bob);
-    let line = ThreadOrigin {
-        thread: ThreadId::line(main.id()),
-        message: main.said_by(world.alice, ThreadId::line(main.id())).await,
-    };
+    let line = main.at_the_line(world.alice).await;
     let thread = session
         .open_thread(
             &bob,
@@ -1475,10 +1445,7 @@ async fn a_thread_is_cancelled_and_woken_as_its_channel_is() {
     let session = world.shared_session(&[], &[]).await;
     let main = Arc::clone(&session.channels()[0]);
     let bob = World::as_user(world.bob);
-    let line = ThreadOrigin {
-        thread: ThreadId::line(main.id()),
-        message: main.said_by(world.alice, ThreadId::line(main.id())).await,
-    };
+    let line = main.at_the_line(world.alice).await;
     let thread = session
         .open_thread(
             &bob,

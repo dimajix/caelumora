@@ -329,3 +329,47 @@ async fn listed(
 ) -> Result<SessionResponse, ApiError> {
     Ok(views(state, user).session(id).await?.snapshot(Detail::empty()).await.into())
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::routes::testing::{send, state, stopped_session_of_alice};
+    use axum::http::{Method, StatusCode};
+    use caelumora_domain::approval::{ApprovalRule, Reach, RuleDecision, ToolMatcher};
+    use caelumora_kernel::view::Viewer;
+    use caelumora_security::SecurityContext;
+    use serde_json::json;
+
+    /// Issue 659: an attribute of a session that does not run is changed without starting it, and
+    /// the session is answered as it now stands.
+    #[tokio::test]
+    async fn an_attribute_of_a_stopped_session_is_changed_without_starting_it() {
+        let state = state();
+        let (api, cookie, session, _) = stopped_session_of_alice(&state).await;
+
+        let uri = format!("/sessions/{}/language", session.0);
+        let (status, answer) = send(&api, &cookie, Method::PUT, &uri, Some(json!("de"))).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert_eq!(answer["language"], "de", "{answer}");
+        let views = state.kernel.views(Viewer::new(SecurityContext::system()));
+        let read = views.session(session).await.unwrap();
+        assert!(read.session_loop().is_none(), "not started");
+    }
+
+    /// Issue 13: a rule that would allow is no rule a session keeps, answered `400 invalid_rule`.
+    #[tokio::test]
+    async fn a_rule_of_a_session_that_would_allow_is_answered_invalid_rule() {
+        let state = state();
+        let (api, cookie, session, _) = stopped_session_of_alice(&state).await;
+
+        let matcher = ToolMatcher { tool: "test_tool".to_string(), arguments: Default::default() };
+        let rule = ApprovalRule::new(matcher, RuleDecision::Allow, Reach::Everywhere, None);
+        let rules = json!([rule.unwrap()]);
+        let uri = format!("/sessions/{}/approval-rules", session.0);
+        let (status, answer) = send(&api, &cookie, Method::PUT, &uri, Some(rules)).await;
+        assert_eq!(
+            (status, &answer["code"]),
+            (StatusCode::BAD_REQUEST, &json!("invalid_rule")),
+            "{answer}"
+        );
+    }
+}

@@ -2,6 +2,7 @@
 //! it, asking it, a session of a user's in it, and reading a stream it sends.
 
 use crate::auth::{Auth, TokenService};
+use crate::routes::api;
 use crate::state::AppState;
 use axum::body::{to_bytes, Body, BodyDataStream};
 use axum::http::header::{CONTENT_TYPE, COOKIE, SET_COOKIE};
@@ -115,6 +116,19 @@ pub(super) async fn session_of(
     let ids = (session.id, session.channels[0]);
     create(&state.kernel, &SecurityContext::system(), session).await.unwrap();
     ids
+}
+
+/// The API on `state`, the cookie of alice, and a session of hers with her in its main channel,
+/// started and stopped again: its id and the main channel's.
+pub(super) async fn stopped_session_of_alice(
+    state: &Arc<AppState>,
+) -> (Router, String, SessionId, ChannelId) {
+    let api = api(Arc::clone(state), &[]);
+    let cookie = login(&api, "alice").await;
+    let alice = user_id(&api, &cookie).await;
+    let (session_id, channel_id) = session_of(state, alice, &[]).await;
+    state.kernel.stop_session(&SecurityContext::system(), session_id).await.unwrap();
+    (api, cookie, session_id, channel_id)
 }
 
 /// What `stream` sent, read on until `seen` holds of all of it.

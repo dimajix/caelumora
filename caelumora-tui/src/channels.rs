@@ -678,7 +678,7 @@ mod tests {
     #[tokio::test]
     async fn the_threads_open_are_kept_with_whom_they_were_delegated_to() {
         use caelumora_domain::agent::testing::make_personality;
-        use caelumora_domain::channel::{Circle, ThreadOrigin};
+        use caelumora_domain::channel::Circle;
         use caelumora_kernel::channel::ThreadSpec;
         use caelumora_store::testing::stored_agent;
         let (mut channels, session_loop, owner, kernel) = alone().await;
@@ -692,7 +692,7 @@ mod tests {
         let agent = ActorId::Agent(agent);
         let ActorId::User(user) = owner.caller_id else { unreachable!("a user") };
         let line = ThreadId::line(channel_id);
-        let origin = ThreadOrigin { thread: line, message: channel.said_by(user, line).await };
+        let origin = channel.at_the_line(user).await;
         let spec = ThreadSpec {
             circle: Circle::Closed,
             founders: vec![agent],

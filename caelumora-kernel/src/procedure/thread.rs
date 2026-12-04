@@ -1054,8 +1054,7 @@ mod tests {
         let his = ActorId::User(world.bob);
         let session = world.session_of(&[world.bob], &[], &[]).await;
         let main = Arc::clone(&session.channels()[0]);
-        let line = ThreadId::line(main.id());
-        let origin = ThreadOrigin { thread: line, message: main.said_by(world.bob, line).await };
+        let origin = main.at_the_line(world.bob).await;
         let owning = ThreadSpec {
             circle: Circle::Closed,
             founders: vec![helper],

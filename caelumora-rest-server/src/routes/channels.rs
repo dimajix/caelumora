@@ -1022,7 +1022,9 @@ pub(super) async fn answer_questions(
 mod tests {
     use super::*;
     use crate::routes::api;
-    use crate::routes::testing::{login, read_until, send, session_of, state, user_id};
+    use crate::routes::testing::{
+        login, read_until, send, session_of, state, stopped_session_of_alice, user_id,
+    };
     use anyhow::Error;
     use axum::body::{to_bytes, Body, BodyDataStream};
     use axum::http::header::{CONTENT_TYPE, COOKIE};
@@ -1082,19 +1084,6 @@ mod tests {
             refused,
         });
         assert_eq!(ApiError::from(refused).status(), StatusCode::FORBIDDEN);
-    }
-
-    /// The API on `state`, the cookie of alice, and a session of hers with
-    /// her in its main channel, started and stopped again.
-    async fn stopped_session_of_alice(
-        state: &Arc<AppState>,
-    ) -> (Router, String, SessionId, ChannelId) {
-        let api = api(Arc::clone(state), &[]);
-        let cookie = login(&api, "alice").await;
-        let alice = user_id(&api, &cookie).await;
-        let (session_id, channel_id) = session_of(state, alice, &[]).await;
-        state.kernel.stop_session(&SecurityContext::system(), session_id).await.unwrap();
-        (api, cookie, session_id, channel_id)
     }
 
     /// The stream of the channel, as whoever `cookie` logs in follows it.

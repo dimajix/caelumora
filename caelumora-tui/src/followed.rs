@@ -1323,8 +1323,7 @@ mod tests {
     async fn followed_with_a_thread() -> (Followed, Arc<ChannelLoop>, ActorId, ThreadId) {
         let (mut followed, channel, ctx) = followed_by_owner().await;
         let ActorId::User(user) = ctx.caller_id else { unreachable!("a user") };
-        let line = ThreadId::line(channel.id());
-        let origin = ThreadOrigin { thread: line, message: channel.said_by(user, line).await };
+        let origin = channel.at_the_line(user).await;
         let opening = channel.open_thread_by_procedure(&ctx, ThreadSpec::new(origin));
         let thread = opening.await.expect("opened");
         let kept = async {

@@ -721,3 +721,18 @@ With the maintainer on 2026-12-03, as step 5d was planned:
   store asks, and a frontend does not keep one beyond the act it was fetched for (step 9l); the
   `SessionController`'s setters become `pub(crate)`, so that none passes by the hold of
   `procedure::session::Update` (step 9e).
+- **2026-12-04** — Step 9k committed. Taken back with the maintainer: the `SessionController`'s
+  setters stay public - `Update`'s closure calls them from the routes of `caelumora-rest-server`,
+  and the agents' tests call them on a session that runs. Outside the kernel a session's
+  controller is had of a session this process runs and holds (`SessionLoop::controller`), of a
+  test's runtime, and in `Update`'s closure, under the procedure's hold; the closure could keep it
+  beyond, which nothing does. The controller of a session that does not run,
+  `ControllerManager::session_controller`, is the kernel's. Step 9e implemented, not committed
+  yet: tests only - two routes that change an attribute of a session are tested through REST on
+  one that does not run: the language, which is changed without starting it, and the approval
+  rules' `400 invalid_rule`; the tests open threads at the line by `ChannelLoop::at_the_line`
+  instead of building the origin each; a tuple binding of two values that do not belong together
+  is split; and the test of reclassifying a channel and its messages is split into one for the
+  messages and one for the channel. Decided with the maintainer for step 9l: `InSession` and
+  `SessionAt` become `pub(crate)`, and `Update` says that its closure keeps no controller beyond
+  itself.

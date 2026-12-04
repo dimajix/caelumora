@@ -1282,13 +1282,12 @@ mod tests {
     /// nowhere.
     #[tokio::test]
     async fn a_thread_is_listed_followed_and_left_for_the_line() {
-        use caelumora_domain::channel::ThreadOrigin;
         use caelumora_kernel::channel::ThreadSpec;
         let (mut talk, session_loop, running) = talking().await;
         let channel = session_loop.channels().into_iter().next().expect("its first channel");
         let ActorId::User(user) = running.owner.caller_id else { unreachable!("a user") };
         let line = ThreadId::line(channel.id());
-        let origin = ThreadOrigin { thread: line, message: channel.said_by(user, line).await };
+        let origin = channel.at_the_line(user).await;
         let opening = channel.open_thread_by_procedure(&running.owner, ThreadSpec::new(origin));
         let thread = opening.await.expect("opened");
         channel.said_by(user, thread).await;

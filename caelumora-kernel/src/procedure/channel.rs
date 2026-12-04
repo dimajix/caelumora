@@ -748,6 +748,7 @@ pub(crate) async fn reclassify(
 mod tests {
     use super::{Create, Delete, Reclassify, Restore};
     use crate::channel::ChannelLoop;
+    use crate::kernel::Kernel;
     use crate::procedure::testing::{waits_for, Held};
     use crate::procedure::Key;
     use crate::session::testing::{create, history_of, owned_kernel, rejection, spec, test_kernel};
@@ -757,13 +758,17 @@ mod tests {
     use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::chain::Position;
     use caelumora_domain::channel::{ChannelState, Participant, ThreadId};
-    use caelumora_domain::confidentiality::{Classification, Confidentiality};
+    use caelumora_domain::confidentiality::{
+        Classification, Compartment, Compartments, Confidentiality,
+    };
     use caelumora_domain::history::HistoryEntry;
     use caelumora_domain::message::{Message, MessageId};
     use caelumora_domain::security::{Grant, Subject};
     use caelumora_domain::session::testing::make_session;
+    use caelumora_domain::session::SessionId;
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::UserId;
+    use caelumora_security::confidentiality::ConfidentialityRules;
     use caelumora_security::SecurityContext;
     use caelumora_store::testing::{record_users, stored_agent};
     use std::collections::BTreeSet;
@@ -885,68 +890,27 @@ mod tests {
         assert!(!restored.participant_ids().contains(&agent), "not run");
     }
 
+    /// The author of a message reclassifies it, nobody else - told so -, and one not there is not
+    /// found (issues 239, 304, 567).
     #[tokio::test]
-    async fn a_channel_and_its_messages_are_reclassified_by_who_may() {
-        use caelumora_domain::confidentiality::{Compartment, Compartments};
-        use caelumora_security::confidentiality::ConfidentialityRules;
-
-        let compartments = Compartments::new([
-            (Compartment::new("hr"), vec![]),
-            (Compartment::new("finance"), vec![]),
-        ])
-        .unwrap();
-        let kernel = owned_kernel(ConfidentialityRules::new(compartments));
-        let (alice, bob) = (make_user("alice"), make_user("bob"));
-        let (alice_id, bob_id) = (ActorId::User(alice.id), ActorId::User(bob.id));
-        let alice_ctx = SecurityContext::new(alice_id, Default::default(), Default::default());
-        let bob_ctx = SecurityContext::new(bob_id, Default::default(), Default::default());
-        let mut session = make_session("hers", alice.id);
-        session.security_attributes =
-            session.security_attributes.clone().granting(Subject::Actor(bob_id), Grant::Read);
-        session.participants = record_users(kernel.entity_stores(), &[&alice, &bob]).await;
-        let session = create(&kernel, &alice_ctx, session).await.unwrap();
-
-        let classified = |level, compartments: &[&str]| {
-            Classification::new(level, compartments.iter().map(|c| Compartment::new(*c))).unwrap()
-        };
-        let spec = ChannelSpec {
-            classification: classified(Confidentiality::Confidential, &["hr"]),
-            ..spec("hr", vec![bob_id])
-        };
-        let hr = session.create_channel(&alice_ctx, spec).await.unwrap();
-        hr.user_actor(bob.id)
-            .unwrap()
-            .send_message(None, Some("from bob".to_string()), None, Vec::new())
-            .await
-            .unwrap();
-        hr.user_actor(alice.id)
-            .unwrap()
-            .send_message(None, Some("from alice".to_string()), None, Vec::new())
-            .await
-            .unwrap();
-        let history = history_of(&hr, 2).await;
-        // Two users' messages arrive in either order.
-        let id_of = |history: &[Message], text: &str| {
-            history.iter().find(|m| m.content.as_deref() == Some(text)).map(|m| m.id).unwrap()
-        };
-        let (bobs, alices) = (id_of(&history, "from bob"), id_of(&history, "from alice"));
-
-        // A change to what was said, through the actor of whoever makes it
-        // (issue 239).
-        let (as_alice, as_bob) = (hr.user_actor(alice.id).unwrap(), hr.user_actor(bob.id).unwrap());
+    async fn a_message_is_reclassified_by_its_author() {
+        let hr = Hr::with_a_message_of_each().await;
+        let as_alice = hr.channel.user_actor(hr.alice).unwrap();
+        let as_bob = hr.channel.user_actor(hr.bob).unwrap();
         let released = classified(Confidentiality::Internal, &["hr", "finance"]);
+
         as_bob
-            .reclassify_message(bobs, released.clone())
+            .reclassify_message(hr.bobs, released.clone())
             .await
             .expect("the author releases their message");
         let mut bobs_events = as_bob.watch();
         as_bob
-            .reclassify_message(alices, released.clone())
+            .reclassify_message(hr.alices, released.clone())
             .await
             .expect("sent: the channel decides");
         assert_eq!(
             rejection(&mut bobs_events).await,
-            (Some(alices), Rejection::Forbidden),
+            (Some(hr.alices), Rejection::Forbidden),
             "not another's, and he is told (issue 304)"
         );
         let mut alices_events = as_alice.watch();
@@ -960,26 +924,114 @@ mod tests {
             (Some(missing), Rejection::MessageNotFound),
             "no such message, and she is told (issue 567)"
         );
-        classified_as(&hr, bobs, &released).await;
+        classified_as(&hr.channel, hr.bobs, &released).await;
+        hr.stop().await;
+    }
+
+    /// The owner of a channel reclassifies it, nobody else: what was said in it is released with
+    /// it, but for what was released already.
+    #[tokio::test]
+    async fn a_channel_is_reclassified_by_its_owner() {
+        let hr = Hr::with_a_message_of_each().await;
+        let released = classified(Confidentiality::Internal, &["hr", "finance"]);
+        let as_bob = hr.channel.user_actor(hr.bob).unwrap();
+        as_bob.reclassify_message(hr.bobs, released.clone()).await.expect("his own");
+        classified_as(&hr.channel, hr.bobs, &released).await;
 
         let lowered = classified(Confidentiality::Internal, &["hr"]);
+        let bob =
+            SecurityContext::new(ActorId::User(hr.bob), Default::default(), Default::default());
         assert!(
-            hr.reclassify_by_procedure(&bob_ctx, lowered.clone()).await.is_err(),
+            hr.channel.reclassify_by_procedure(&bob, lowered.clone()).await.is_err(),
             "only the owner reclassifies the channel"
         );
-        hr.reclassify_by_procedure(&alice_ctx, lowered.clone()).await.expect("the owner lowers it");
-        assert_eq!(hr.classification(), lowered);
-        assert_eq!(
-            kernel.entity_stores().channels.get(&alice_ctx, hr.id()).await.unwrap().classification,
-            lowered,
-            "stored"
-        );
-        let history = hr.history().await;
+        let alice =
+            SecurityContext::new(ActorId::User(hr.alice), Default::default(), Default::default());
+        hr.channel
+            .reclassify_by_procedure(&alice, lowered.clone())
+            .await
+            .expect("the owner lowers it");
+        assert_eq!(hr.channel.classification(), lowered);
+        let stored = hr.kernel.entity_stores().channels.get(&alice, hr.channel.id()).await.unwrap();
+        assert_eq!(stored.classification, lowered, "stored");
+        let history = hr.channel.history().await;
         let classification_of =
             |id| history.iter().find(|m| m.id == id).map(|m| m.classification.clone()).unwrap();
-        assert_eq!(classification_of(bobs), released, "what was released stays released");
-        assert_eq!(classification_of(alices), lowered, "the rest is released with the channel");
-        kernel.stop_session(&SecurityContext::system(), session.id()).await.unwrap();
+        assert_eq!(classification_of(hr.bobs), released, "what was released stays released");
+        assert_eq!(classification_of(hr.alices), lowered, "the rest is released with the channel");
+        hr.stop().await;
+    }
+
+    /// Channel "hr" of alice's session, confidential in compartment "hr", with bob in it and a
+    /// message said by each: what reclassifying is tried on.
+    struct Hr {
+        kernel: Arc<Kernel>,
+        session: SessionId,
+        channel: Arc<ChannelLoop>,
+        alice: UserId,
+        bob: UserId,
+        bobs: MessageId,
+        alices: MessageId,
+    }
+
+    impl Hr {
+        /// The channel, once both messages are in its history.
+        async fn with_a_message_of_each() -> Self {
+            let compartments = Compartments::new([
+                (Compartment::new("hr"), vec![]),
+                (Compartment::new("finance"), vec![]),
+            ])
+            .unwrap();
+            let kernel = owned_kernel(ConfidentialityRules::new(compartments));
+            let (alice, bob) = (make_user("alice"), make_user("bob"));
+            let bob_id = ActorId::User(bob.id);
+            let alice_ctx = SecurityContext::new(
+                ActorId::User(alice.id),
+                Default::default(),
+                Default::default(),
+            );
+            let mut session = make_session("hers", alice.id);
+            session.security_attributes =
+                session.security_attributes.clone().granting(Subject::Actor(bob_id), Grant::Read);
+            session.participants = record_users(kernel.entity_stores(), &[&alice, &bob]).await;
+            let session = create(&kernel, &alice_ctx, session).await.unwrap();
+            let spec = ChannelSpec {
+                classification: classified(Confidentiality::Confidential, &["hr"]),
+                ..spec("hr", vec![bob_id])
+            };
+            let channel = session.create_channel(&alice_ctx, spec).await.unwrap();
+            for (user, text) in [(bob.id, "from bob"), (alice.id, "from alice")] {
+                let actor = channel.user_actor(user).unwrap();
+                let said = actor.send_message(None, Some(text.to_string()), None, Vec::new());
+                said.await.unwrap();
+            }
+            let history = history_of(&channel, 2).await;
+            // Two users' messages arrive in either order.
+            let id_of = |history: &[Message], text: &str| {
+                history.iter().find(|m| m.content.as_deref() == Some(text)).map(|m| m.id).unwrap()
+            };
+            let bobs = id_of(&history, "from bob");
+            let alices = id_of(&history, "from alice");
+            Self {
+                kernel,
+                session: session.id(),
+                channel,
+                alice: alice.id,
+                bob: bob.id,
+                bobs,
+                alices,
+            }
+        }
+
+        /// Stops the session.
+        async fn stop(&self) {
+            self.kernel.stop_session(&SecurityContext::system(), self.session).await.unwrap();
+        }
+    }
+
+    /// `level` with `compartments`.
+    fn classified(level: Confidentiality, compartments: &[&str]) -> Classification {
+        Classification::new(level, compartments.iter().map(|c| Compartment::new(*c))).unwrap()
     }
 
     /// Waits until the message `id` of `channel` is classified `classification`.
