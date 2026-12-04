@@ -333,9 +333,10 @@ mod tests {
     async fn a_channel_whose_history_cannot_be_read_is_left_out_as_its_session_opens() {
         use crate::channel::ThreadSpec;
         use crate::procedure::participant::LetGo;
-        use crate::procedure::thread;
+        use crate::procedure::{channel, thread};
         use crate::testing::World;
         use caelumora_domain::channel::{ThreadId, ThreadOrigin};
+        use caelumora_domain::confidentiality::{Classification, Confidentiality};
         use caelumora_domain::message::MessageId;
         use caelumora_domain::store::state::State;
         use caelumora_store::StateWrite;
@@ -397,6 +398,22 @@ mod tests {
         let channels = &world.kernel.entity_stores().channels;
         let stored = channels.get(&SecurityContext::system(), main).await.unwrap();
         assert!(!stored.lists(hers), "and its channel's document");
+
+        let internal = Classification::general(Confidentiality::Internal);
+        let reclassifying = channel::Reclassify::new(&alice, id, main, internal);
+        let refused = world.kernel.procedures().run(reclassifying).await.expect_err("taken over");
+        let refused = refused.untyped();
+        let unavailable =
+            matches!(refused.downcast_ref(), Some(SessionError::ChannelUnavailable { .. }));
+        assert!(unavailable, "not reclassified: {refused}");
+        let deleting = channel::Delete::new(&alice, id, main);
+        let deleted = world.kernel.procedures().run(deleting).await.expect("nothing taken over");
+        assert!(deleted, "deleted all the same, as a running session deletes it");
+        let sessions = &world.kernel.entity_stores().sessions;
+        let listed = sessions.get(&alice, id).await.unwrap().channels.contains(&main);
+        assert!(!listed, "no longer listed");
+        assert!(channels.get_deleted(&alice, main).await.is_ok(), "marked deleted");
+        assert!(!world.kernel.stop_session(&alice, id).await.unwrap(), "not started");
     }
 
     #[tokio::test]

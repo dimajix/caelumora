@@ -97,9 +97,10 @@ impl SessionAt {
     ///
     /// # Errors
     /// `SessionError::ChannelNotFound` if the session lists no such channel, and equally if
-    /// `context` may not read it; `ChannelUnavailable` for one that does not run in a session that
-    /// runs (issue 463), and for one whose history cannot be read in one that does not (issue
-    /// 659); whatever reading or taking it over reports.
+    /// `context` may not read it, or - the session not running - it is gone from the store;
+    /// `ChannelUnavailable` for one that does not run in a session that runs (issue 463), and for
+    /// one whose history cannot be read in one that does not (issue 659); whatever else reading
+    /// or taking it over reports.
     pub(crate) async fn channel_for(
         &self,
         kernel: &Kernel,
@@ -121,16 +122,40 @@ impl SessionAt {
         };
         let session = controller.load();
         let not_found = || SessionError::ChannelNotFound { session: session.id, channel: id };
-        if !session.channels.contains(&id) {
-            return Err(not_found());
-        }
-        let channel = kernel.entity_stores().channels.get(&SecurityContext::system(), id).await?;
+        let channel = listed_stored(kernel, &session, id).await?.ok_or_else(not_found)?;
         let reading = matches!(by, Reaching::Reading);
         if reading && !reaches(kernel.policies(), context, &session, &channel).await {
             return Err(not_found());
         }
         let controller = kernel.controller_manager().channel_controller(channel).await;
         ChannelAt::stopped(kernel, controller).await
+    }
+
+    /// Its channel `id` as `context` reaches it as the views reach it - asked as `channel_for` asks
+    /// it -, running or not, and also one that cannot run (issue 463): its document alone, nothing
+    /// taken over - one whose history cannot be read is found so too. `None` if the session lists
+    /// no such channel, and equally if `context` may not read it, or - the session not running -
+    /// it is gone from the store.
+    ///
+    /// # Errors
+    /// Whatever reading it reports but that it is gone.
+    pub(crate) async fn listed_channel_for(
+        &self,
+        kernel: &Kernel,
+        context: &SecurityContext,
+        id: ChannelId,
+    ) -> Result<Option<Arc<Channel>>, SessionError> {
+        let controller = match self {
+            SessionAt::Running(running) => {
+                let listed = running.listed_channel_for(context, id).await;
+                return Ok(listed.map(|(channel, _)| channel));
+            }
+            SessionAt::Stopped(controller) => controller,
+        };
+        let session = controller.load();
+        let Some(channel) = listed_stored(kernel, &session, id).await? else { return Ok(None) };
+        let reached = reaches(kernel.policies(), context, &session, &channel).await;
+        Ok(reached.then(|| Arc::new(channel)))
     }
 
     /// The documents of the channels it lists: as the running session holds them, or read in the
@@ -181,6 +206,23 @@ impl SessionAt {
         started.follow_agents(None).await;
         Ok(started)
     }
+}
+
+/// Channel `id` as `session`, a session that does not run, lists it, read in the kernel's name;
+/// `None` if it lists no such channel, or it is gone.
+///
+/// # Errors
+/// Whatever reading it reports but that it is gone.
+async fn listed_stored(
+    kernel: &Kernel,
+    session: &Session,
+    id: ChannelId,
+) -> Result<Option<Channel>, SessionError> {
+    if !session.channels.contains(&id) {
+        return Ok(None);
+    }
+    let system = SecurityContext::system();
+    Ok(kernel.entity_stores().channels.get(&system, id).await.optional()?)
 }
 
 /// Who acts on which session in a procedure within it, and how they reach it (`InSession`).

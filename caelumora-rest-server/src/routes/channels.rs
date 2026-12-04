@@ -79,9 +79,9 @@ pub(super) async fn list_channels(
     Ok(Json(channels).into_response())
 }
 
-/// Restores a channel deleted from the session (issue 164), starts it again
-/// and answers it as `GET` does. Only who may change the session and
-/// restore the channel may.
+/// Restores a channel deleted from the session (issue 164) - starting it again where the session
+/// runs - and answers it as `GET` does. Only who may change the session and restore the channel
+/// may.
 pub(super) async fn restore_channel(
     State(state): State<Arc<AppState>>,
     Path((session_id, channel_id)): Path<(SessionId, ChannelId)>,
@@ -93,7 +93,7 @@ pub(super) async fn restore_channel(
     Ok(Json(channel_response(&state, &user, session_id, channel_id).await?))
 }
 
-/// Creates a channel in the session and starts it (issue 09). Only who may
+/// Creates a channel in the session (issue 09), running it where the session runs. Only who may
 /// change the session may do it.
 pub(super) async fn create_channel(
     State(state): State<Arc<AppState>>,
@@ -123,7 +123,8 @@ pub(super) async fn create_channel(
     Ok(Json(channel_response(&state, &user, session_id, channel_id).await?))
 }
 
-/// Stops and deletes a channel of the session, with its history (issue 09).
+/// Deletes a channel of the session, with its history (issue 09), stopping it where the session
+/// runs.
 pub(super) async fn delete_channel(
     State(state): State<Arc<AppState>>,
     Path((session_id, channel_id)): Path<(SessionId, ChannelId)>,

@@ -599,3 +599,23 @@ With the maintainer on 2026-12-03, as step 5d was planned:
   cannot be resolved - an agent whose personality is gone, which nothing but an edit of the store
   outside the kernel brings about - now fails it, as it fails creating and restoring a channel,
   where it was passed over as left out.
+- **2026-12-04** — Step 6b committed. Step 6c implemented, not committed yet: creating, deleting,
+  restoring and reclassifying a channel no longer start its session. What they ask reads the
+  session's document of its controller; a channel created in a session that does not run is
+  found with its new state (`ChannelAt::stopped`), its founders' joins recorded at once; one
+  deleted is found as the views find it, its document alone, nothing taken over - one whose
+  history cannot be read is deleted so too (`SessionAt::listed_channel_for`); one restored is
+  listed again and built as the session starts. Where the session runs, the channel is built or
+  stopped as before. Finding a listed channel of a session that does not run, one listed but
+  gone from the store is no longer found (`ChannelNotFound`), where reading it failed
+  (`StoreError::NotFound`). Opening a session is now the one procedure that starts one
+  (`SessionAt::started`). Where the session does not run, nothing of a channel created or restored
+  is built until it starts, as of one taken in (decided on 2026-12-02): a channel whose components
+  cannot be built in its owner's name is created or restored all the same and left out as the
+  session starts (issue 463), and a founder whose actor cannot run is recorded as joined and left
+  out as the channel starts - where a running session fails and takes the channel back. Decided
+  with the maintainer: a channel deleted while its session does not run ends nothing of its
+  actors, which stopped with the session keeping their turns and an external agent's remote
+  tasks, as a session deleted while it does not run ends nothing of its actors; that the deletion
+  reaches them as they start again, for a channel and a session alike, goes into an issue of its
+  own.

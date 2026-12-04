@@ -3883,6 +3883,46 @@ async fn reclassifying_a_channel_asks_the_clearance_of_one_whose_actor_does_not_
     world.kernel.stop_session(&alice, session_id).await.unwrap();
 }
 
+/// Issue 659: creating a channel with its founders, reclassifying, deleting and restoring it ask
+/// in a session that does not run what they ask in one that runs, and start it not.
+#[tokio::test]
+async fn the_procedures_of_a_channel_ask_the_same_in_a_session_that_does_not_run() {
+    let world = World::new().await;
+    let session = world.shared_session(&[], &[]).await;
+    let id = session.id();
+    drop(session);
+    let alice = World::as_user(world.alice);
+    let bob = ActorId::User(world.bob);
+    let procedures = world.kernel.procedures();
+    let internal = Classification::general(Confidentiality::Internal);
+    let in_turn = async |name: &str| {
+        let spec = ChannelSpec { participants: vec![bob], ..ChannelSpec::new(name) };
+        let creating = channel::Create::new(&alice, id, spec);
+        let (created, asked) = world.asked(procedures.run(creating)).await;
+        let channel = created.expect("created");
+        let mut each = vec![asked.lines()];
+        let reclassifying = channel::Reclassify::new(&alice, id, channel, internal.clone());
+        let (reclassified, asked) = world.asked(procedures.run(reclassifying)).await;
+        reclassified.expect("reclassified");
+        each.push(asked.lines());
+        let (deleted, asked) =
+            world.asked(procedures.run(channel::Delete::new(&alice, id, channel))).await;
+        assert!(deleted.expect("deleted"));
+        each.push(asked.lines());
+        let (restored, asked) =
+            world.asked(procedures.run(channel::Restore::new(&alice, id, channel))).await;
+        restored.expect("restored");
+        each.push(asked.lines());
+        each
+    };
+    let running = in_turn("running").await;
+    assert!(running.iter().all(|asked| !asked.is_empty()), "each asks something: {running:#?}");
+    assert!(world.kernel.stop_session(&alice, id).await.unwrap());
+    let stopped = in_turn("stopped").await;
+    assert_eq!(stopped, running, "asked the same");
+    assert!(!world.kernel.stop_session(&alice, id).await.unwrap(), "not started");
+}
+
 /// Restoring a deleted session: reading it as deleted and restoring it - its owner's alone, not a
 /// contributor's; for whoever may not read what was deleted, there is nothing to restore (issue
 /// 164). Restoring reads it first, as whoever restores it (issue 304), and the store asks again

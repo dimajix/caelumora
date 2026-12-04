@@ -94,28 +94,29 @@ place, and one zone in a session keeps the times read from another of its channe
 
 ### Creating and deleting channels
 
-Channels can be created in, deleted from and restored to a session, which is started where it does
-not run (`procedure::channel::Create`, `Delete`, `Restore`). Each asks first, in the order of issue
-304 - creating what the request asks for, then `CreateChannel`, then the founders' admission;
-deleting whether the caller reaches the channel, then `DeleteChannel`; restoring `ReadDeleted`, then
-`Restore`, then whether its participants may take part again -, then carries the change out one step
-after the other - by the stores, the session's controller (`SessionLoop::controller`) and the
-session's loop, which runs the channels (`add_channel`, `remove_channel`) -, each that can be set
-back undone by its compensation if a later one fails - not what deleting a channel deleted of its
-scope, nor whom restoring it let go. Each is stored first, and only then is the running session
-changed and the change announced:
+Channels can be created in, deleted from and restored to a session, running or not, which is not
+started for it (`procedure::channel::Create`, `Delete`, `Restore`, issue 659). Each asks first, in
+the order of issue 304 - creating what the request asks for, then `CreateChannel`, then the
+founders' admission; deleting whether the caller reaches the channel, then `DeleteChannel`;
+restoring `ReadDeleted`, then `Restore`, then whether its participants may take part again -, then
+carries the change out one step after the other - by the stores, the session's controller
+(`SessionAt::controller`) and, where the session runs, its loop, which runs the channels
+(`add_channel`, `remove_channel`) -, each that can be set back undone by its compensation if a later
+one fails - not what deleting a channel deleted of its scope, nor whom restoring it let go. Each is
+stored first, and only then is the running session changed and the change announced:
 
 *   **Creating** stores the channel (`CreateChannel`) and adds it to the session, which asks
     `UpdateSession`, so that only the owner may. A channel's name is unique in its session: the
     store refuses one the session has, when a channel is created, renamed or restored.
 *   **Deleting** takes the channel out of the session and marks it deleted (`DeleteChannel`); the
     channel and its state are kept. What lies in its scope is deleted with it, as with a session:
-    if something is left the caller may not delete, the channel is put back and runs on.
+    if something is left the caller may not delete, the channel is put back, and runs on where it
+    ran.
 *   **Restoring** reads the channel as deleted (`ReadDeleted`), as the session lists its deleted
     channels, asks to restore it (`Restore`) before its participants' clearance, as creating does
-    (issue 312), lists the channel again - the store asks `UpdateSession` - and starts it from its
-    stored state. What was deleted with it comes back, but for one whose name was taken meanwhile or
-    that the caller may not restore.
+    (issue 312), lists the channel again - the store asks `UpdateSession` - and, where the session
+    runs, starts it from its stored state; else it starts with the session. What was deleted with
+    it comes back, but for one whose name was taken meanwhile or that the caller may not restore.
 *   **Purging** is not a channel's: a deleted channel is removed for good with its session.
 
 A deleted channel has its actors leave before its task is aborted: every actor is told to `end`

@@ -5,8 +5,8 @@
 //! Each locks the channels it changes exclusively (`Key::Channel`) and the participants it takes in
 //! or lets go; each but building again, which opens no session, is a procedure within its session
 //! (`InSession`), which reaches it for its caller and locks it - shared where it runs, exclusively
-//! where it does not -, and each starts it where it does not run. Each carries the change out by
-//! the services of the kernel, the session's controller and the session's loop, which runs the
+//! where it does not -, and none starts it (issue 659). Each carries the change out by the services
+//! of the kernel, the session's controller and, where the session runs, its loop, which runs the
 //! channels: asked first, in the order of issue 304, then one step after the other, each that can
 //! be set back undone by its compensation if a later one fails - not what deleting a channel
 //! deleted of its scope, nor whom restoring it let go. Whoever takes someone into a channel or lets
@@ -46,11 +46,13 @@ use std::slice;
 use std::sync::Arc;
 use tracing::{debug, info, warn};
 
-/// Creates a channel in a session on behalf of `context`, starting the session where it does not
-/// run, with its founders - its participants, the creator first if in the session -, who join it by
-/// the one way in once it is started (`participant::take_in`); taken back if one cannot. Holds the
-/// channel, its id chosen before it is built, until it is complete, so that nobody takes someone
-/// into it before its founders.
+/// Creates a channel in a session on behalf of `context`, running or not, with its founders - its
+/// participants, the creator first if in the session -, who join it by the one way in once it is
+/// listed (`participant::take_in`); taken back if one cannot. Holds the channel, its id chosen
+/// before it is built, until it is complete, so that nobody takes someone into it before its
+/// founders. Where the session does not run, the channel is built as it starts, as one taken in
+/// there starts then: one whose components or founder cannot be built is left out then (issue
+/// 463), where building it in a session that runs fails and takes it back (issue 659).
 pub struct Create {
     context: SecurityContext,
     session: SessionId,
@@ -95,16 +97,18 @@ impl InSession for Create {
     /// the kernel's name (issue 348) - first, so that whoever it lets read the channel hears it
     /// created -, the channel stored (`CreateChannel`, asked by the store) and announced as created
     /// (`SessionManager::channel_lifecycle`), listed in the session last - which asks whether
-    /// `context` may change it (`UpdateSession`) - and run, each step taken back by `log`, the last
-    /// first, if a later one fails: stopped, taken off the session's list, marked deleted and
-    /// announced so, and purged with its group, in the kernel's name, its creation being
-    /// permitted. Its founders join it by the one way in once it runs (`participant::take_in`,
-    /// issue 420), so that its history records them as anyone who joins later.
+    /// `context` may change it (`UpdateSession`) - and, where the session runs, run, each step
+    /// taken back by `log`, the last first, if a later one fails: stopped, taken off the session's
+    /// list, marked deleted and announced so, and purged with its group, in the kernel's name, its
+    /// creation being permitted. Its founders join it by the one way in once it is listed
+    /// (`participant::take_in`, issue 420) - where the session does not run, its state taken over
+    /// as it is found (`ChannelAt::stopped`) -, so that its history records them as anyone who
+    /// joins later.
     ///
     /// # Errors
     /// As `asked_for`; `StoreError::NameTaken` if the session has a channel of that name (issue
     /// 250), `StoreError::PermissionDenied` if `context` may not create it or change the session;
-    /// whatever building it and taking a founder in report.
+    /// whatever taking a founder in and, where the session runs, building it report.
     async fn carry_out(
         self,
         (): (),
@@ -112,10 +116,9 @@ impl InSession for Create {
         session: SessionAt,
         log: &mut Compensation,
     ) -> Result<ChannelId, SessionError> {
-        let session = session.started(kernel).await?;
-        let Self { context, id, spec, .. } = self;
+        let Self { context, session: session_id, id, spec } = self;
         let sessions = kernel.session_manager();
-        let of = session.session();
+        let of = Arc::clone(&session.controller().load());
         let (mut document, founders) = asked_for(kernel, &of, &context, id, spec).await?;
         // Its group first, so that whoever it lets read the channel hears it created.
         let groups = kernel.group_manager();
@@ -132,27 +135,31 @@ impl InSession for Create {
         }
         session.controller().add_channel(&context, id).await?;
         {
-            let session = Arc::clone(&session);
+            let session = Arc::clone(session.controller());
             log.record("listing a channel", async move {
-                Ok(session.controller().remove_channel(&SecurityContext::system(), id).await?)
+                Ok(session.remove_channel(&SecurityContext::system(), id).await?)
             });
         }
-        let channel = session.add_channel(&document).await?;
-        {
-            let session = Arc::clone(&session);
-            log.record("starting a channel", async move {
-                session.remove_channel(id).await;
-                Ok(())
-            });
-        }
-        // Both run: the session was started, and the channel with it.
-        let in_session = SessionAt::Running(Arc::clone(&session));
-        let in_channel = ChannelAt::Running(Arc::clone(&channel));
-        let into = Some((&in_channel, HistoryAccess::None, ThreadId::line(id)));
+        let channel = match &session {
+            SessionAt::Running(running) => {
+                let channel = running.add_channel(&document).await?;
+                let running = Arc::clone(running);
+                log.record("starting a channel", async move {
+                    running.remove_channel(id).await;
+                    Ok(())
+                });
+                ChannelAt::Running(channel)
+            }
+            SessionAt::Stopped(_) => {
+                let controller = kernel.controller_manager().channel_controller(document.clone());
+                ChannelAt::stopped(kernel, controller.await).await?
+            }
+        };
+        let into = Some((&channel, HistoryAccess::None, ThreadId::line(id)));
         for founder in founders {
-            take_in(log, kernel, &in_session, &context, founder, Entry::Founding, into).await?;
+            take_in(log, kernel, &session, &context, founder, Entry::Founding, into).await?;
         }
-        info!("Channel {}/{} created in session {}", document.name, id, session.id());
+        info!("Channel {}/{} created in session {}", document.name, id, session_id);
         Ok(id)
     }
 }
@@ -242,8 +249,8 @@ async fn asked_for(
     Ok((channel, participants.iter().map(Participant::actor_id).collect()))
 }
 
-/// Deletes a channel of a session on behalf of `context`, starting the session where it does not
-/// run: it is marked, its actors leave, its task ends.
+/// Deletes a channel of a session on behalf of `context`, running or not: it is marked, and where
+/// it runs, its actors leave and its task ends.
 pub struct Delete {
     context: SecurityContext,
     session: SessionId,
@@ -276,17 +283,18 @@ impl InSession for Delete {
     }
 
     /// Asked first, in the order of issue 304, whether `context` reaches it as the views reach it
-    /// (`SessionLoop::listed_channel_for`) - also one that does not run (issue 463), which its
-    /// owner removes so -, then whether they may delete it (`DeleteChannel`); then taken off the
+    /// (`SessionAt::listed_channel_for`) - also one that cannot run (issue 463), which its owner
+    /// removes so -, then whether they may delete it (`DeleteChannel`); then taken off the
     /// session's list - which asks whether `context` may change it (`UpdateSession`), so that a
-    /// refused deletion leaves the channel running and listed -, marked (`mark_deleted`), what lies
-    /// in its scope deleted as far as `context` may (issue 320) - not put back if a later step
-    /// fails -, and the group of its participants, in the kernel's name (issue 348); all of it
-    /// carries the channel's mark and comes back with it (issues 178, 469). If any of it fails, the
-    /// channel is marked no more and listed again, in the kernel's name - without what was deleted
-    /// of its scope, but with its group -, and runs on. Its deletion is announced as it is marked,
-    /// and as it is taken back its restoring. Then it is stopped. `false` if there is no channel
-    /// the caller reaches, as every deletion answers (issue 513).
+    /// refused deletion leaves the channel listed, and running where it ran -, marked
+    /// (`mark_deleted`), what lies in its scope deleted as far as `context` may (issue 320) - not
+    /// put back if a later step fails -, and the group of its participants, in the kernel's name
+    /// (issue 348); all of it carries the channel's mark and comes back with it (issues 178, 469).
+    /// If any of it fails, the channel is marked no more and listed again, in the kernel's name -
+    /// without what was deleted of its scope, but with its group -, and runs on where it ran. Its
+    /// deletion is announced as it is marked, and as it is taken back its restoring. Then it is
+    /// stopped, where it runs. `false` if there is no channel the caller reaches, as every deletion
+    /// answers (issue 513).
     ///
     /// # Errors
     /// As `mark_deleted`; `StoreError::PermissionDenied` if `context` may not delete the channel or
@@ -299,10 +307,9 @@ impl InSession for Delete {
         session: SessionAt,
         log: &mut Compensation,
     ) -> Result<bool, SessionError> {
-        let session = session.started(kernel).await?;
-        let Self { context, channel: id, .. } = self;
+        let Self { context, session: session_id, channel: id } = self;
         let sessions = kernel.session_manager();
-        let Some((channel, _)) = session.listed_channel_for(&context, id).await else {
+        let Some(channel) = session.listed_channel_for(kernel, &context, id).await? else {
             return Ok(false);
         };
         let deleting = ActionType::delete(Channel::KIND, &channel.security_attributes);
@@ -310,9 +317,9 @@ impl InSession for Delete {
         session.controller().remove_channel(&context, id).await?;
         {
             // Its deletion was permitted: put back in the kernel's name.
-            let session = Arc::clone(&session);
+            let session = Arc::clone(session.controller());
             log.record("taking a channel off its session's list", async move {
-                Ok(session.controller().add_channel(&SecurityContext::system(), id).await?)
+                Ok(session.add_channel(&SecurityContext::system(), id).await?)
             });
         }
         let removal = Removal::now(context.caller_id);
@@ -324,18 +331,17 @@ impl InSession for Delete {
                 Ok(sessions.channel_lifecycle().restore(&system, id).await.map(drop)?)
             });
         }
-        let scope = Scope::ChannelScope { session_id: session.id(), channel_id: id };
+        let scope = Scope::ChannelScope { session_id, channel_id: id };
         let holders = slice::from_ref(&scope);
         let left = kernel.scoped_entities().delete_lying_in(&context, holders, &removal).await?;
         ScopeNotEmpty::require_empty(&scope, left)?;
         kernel.group_manager().delete_participants(holders, &removal).await?;
-        session.remove_channel(id).await;
+        if let SessionAt::Running(running) = &session {
+            running.remove_channel(id).await;
+        }
         info!(
             "Channel {}/{} deleted from session {} by {}",
-            channel.name,
-            id,
-            session.id(),
-            context.caller_id
+            channel.name, id, session_id, context.caller_id
         );
         Ok(true)
     }
@@ -365,8 +371,8 @@ async fn mark_deleted(
     Ok(())
 }
 
-/// Restores a deleted channel of a session on behalf of `context`, starting the session where it
-/// does not run, and starts the channel, letting go whom the session let go meanwhile. Holds its
+/// Restores a deleted channel of a session on behalf of `context`, running or not, letting go whom
+/// the session let go meanwhile, and starts the channel where the session runs. Holds its
 /// participants, so that nobody takes one in or lets one go while it is listed again.
 pub struct Restore {
     context: SecurityContext,
@@ -392,8 +398,8 @@ impl InSession for Restore {
     }
 
     /// Its participants as the deleted channel lists them, read in the kernel's name, in a session
-    /// that runs - none for one that is no deleted channel of the session; one it starts it holds
-    /// exclusively, the participants with it.
+    /// that runs - none for one that is no deleted channel of the session; one that does not run
+    /// it holds exclusively, the session and the participants with it.
     async fn enumerate(
         &self,
         kernel: &Kernel,
@@ -422,15 +428,17 @@ impl InSession for Restore {
     /// (`Restore`, asked by the store) and announced (`SessionManager::channel_lifecycle`), who was
     /// let go from the session while it was deleted (issue 590) let go from it, in the kernel's
     /// name and removed by it, before it is built, listed in the session again - which asks whether
-    /// `context` may change it - and run from its stored state. If any of that fails, it is deleted
-    /// again with its group, marked as it was, in the kernel's name, so that it is neither half
-    /// back nor lost, and a restoring tried again finds what went with it. What was deleted with it
-    /// comes back last (issue 178) - what cannot is logged, and the channel stays restored.
+    /// `context` may change it - and, where the session runs, run from its stored state, else as
+    /// the session starts. If any of that fails, it is deleted again with its group, marked as it
+    /// was, in the kernel's name, so that it is neither half back nor lost, and a restoring tried
+    /// again finds what went with it. What was deleted with it comes back last (issue 178) - what
+    /// cannot is logged, and the channel stays restored.
     ///
     /// # Errors
     /// As `to_restore`; `StoreError::NameTaken` if its name was taken since (issue 250),
     /// `StoreError::PermissionDenied` if `context` may not restore it or change the session;
-    /// whatever building it reports.
+    /// whatever building it reports where the session runs - where it does not, one that cannot be
+    /// built is left out as it starts (issue 463).
     async fn carry_out(
         self,
         read: Result<(), SessionError>,
@@ -438,15 +446,14 @@ impl InSession for Restore {
         session: SessionAt,
         log: &mut Compensation,
     ) -> Result<(), SessionError> {
-        let session = session.started(kernel).await?;
         read?;
-        let Self { context, channel: id, .. } = self;
+        let Self { context, session: session_id, channel: id } = self;
         let sessions = kernel.session_manager();
-        let of = session.session();
+        let of = Arc::clone(&session.controller().load());
         let (Deleted { removal, .. }, gone) = to_restore(kernel, &of, &context, id).await?;
         // Its group first, so that whoever it lets read the channel hears it restored; its
         // restoring was permitted: deleted again in the kernel's name.
-        let scope = Scope::ChannelScope { session_id: session.id(), channel_id: id };
+        let scope = Scope::ChannelScope { session_id, channel_id: id };
         let groups = kernel.group_manager();
         groups.restore_participants(slice::from_ref(&scope), &removal).await?;
         {
@@ -468,28 +475,25 @@ impl InSession for Restore {
         let document = let_go_where_not_running(kernel, document, &gone, &system).await?;
         session.controller().add_channel(&context, id).await?;
         {
-            let session = Arc::clone(&session);
+            let session = Arc::clone(session.controller());
             log.record("listing a channel", async move {
-                Ok(session.controller().remove_channel(&SecurityContext::system(), id).await?)
+                Ok(session.remove_channel(&SecurityContext::system(), id).await?)
             });
         }
-        session.add_channel(&document).await?;
+        if let SessionAt::Running(running) = &session {
+            running.add_channel(&document).await?;
+        }
         let holders = slice::from_ref(&scope);
         if let Err(e) = kernel.scoped_entities().restore_lying_in(&context, holders, &removal).await
         {
             warn!(
                 "Channel {} of session {} was restored, but not what lies in its scope: {}",
-                id,
-                session.id(),
-                e
+                id, session_id, e
             );
         }
         info!(
             "Channel {}/{} restored in session {} by {}",
-            document.name,
-            id,
-            session.id(),
-            context.caller_id
+            document.name, id, session_id, context.caller_id
         );
         Ok(())
     }
@@ -609,10 +613,9 @@ impl Procedure for Start {
     }
 }
 
-/// Gives a channel of a session another classification on behalf of `context`, starting the
-/// session where it does not run (`reclassify`): who takes someone in is asked whether they are
-/// cleared for the classification, and raising it whether every participant is - holding the
-/// channel, neither crosses the other.
+/// Gives a channel of a session another classification on behalf of `context`, running or not
+/// (`reclassify`): who takes someone in is asked whether they are cleared for the classification,
+/// and raising it whether every participant is - holding the channel, neither crosses the other.
 pub struct Reclassify {
     context: SecurityContext,
     session: SessionId,
@@ -659,7 +662,6 @@ impl InSession for Reclassify {
         session: SessionAt,
         _: &mut Compensation,
     ) -> Result<(), SessionError> {
-        let session = SessionAt::Running(session.started(kernel).await?);
         let Self { context, channel, classification, .. } = self;
         let channel = session.channel_for(kernel, &context, channel, Reaching::Reading).await?;
         reclassify(kernel, &channel, &context, classification).await
@@ -743,8 +745,10 @@ mod tests {
     use crate::testing::World;
     use caelumora_domain::actor::{ActorId, Rejection};
     use caelumora_domain::agent::testing::make_personality;
-    use caelumora_domain::channel::Participant;
+    use caelumora_domain::chain::Position;
+    use caelumora_domain::channel::{ChannelState, Participant, ThreadId};
     use caelumora_domain::confidentiality::{Classification, Confidentiality};
+    use caelumora_domain::history::HistoryEntry;
     use caelumora_domain::message::{Message, MessageId};
     use caelumora_domain::security::{Grant, Subject};
     use caelumora_domain::session::testing::make_session;
@@ -752,6 +756,7 @@ mod tests {
     use caelumora_domain::user::UserId;
     use caelumora_security::SecurityContext;
     use caelumora_store::testing::{record_users, stored_agent};
+    use std::collections::BTreeSet;
     use std::sync::Arc;
     use std::time::Duration;
     use tokio::time;
@@ -789,6 +794,61 @@ mod tests {
         let held = Held::key(&executor, Key::Participant(id, bob), true).await;
         let creating = Create::new(&alice, id, spec("side", vec![bob]));
         waits_for(held, &executor, creating).await.expect("created once its founder is let go");
+        world.kernel.stop_session(&alice, id).await.unwrap();
+    }
+
+    /// Issue 659: a channel is created with its founders, reclassified, deleted and restored in a
+    /// session that does not run, without starting it - its founders' joins and its fitting
+    /// recorded in its history at once -, and runs as the session opens again.
+    #[tokio::test]
+    async fn a_channel_is_created_deleted_and_restored_in_a_session_that_does_not_run() {
+        let world = World::new().await;
+        let alice = World::as_user(world.alice);
+        let session = world.session_of(&[world.bob], &[], &[]).await;
+        let id = session.id();
+        drop(session);
+        assert!(world.kernel.stop_session(&alice, id).await.unwrap());
+        let procedures = world.kernel.procedures();
+        let not_started = async || !world.kernel.stop_session(&alice, id).await.unwrap();
+        let listed = async |channel| {
+            let sessions = &world.kernel.entity_stores().sessions;
+            sessions.get(&alice, id).await.unwrap().channels.contains(&channel)
+        };
+        let (hers, his) = (ActorId::User(world.alice), ActorId::User(world.bob));
+
+        let creating = Create::new(&alice, id, spec("side", vec![his]));
+        let side = procedures.run(creating).await.expect("created");
+        assert!(not_started().await, "not started to create it");
+        assert!(listed(side).await, "listed in the session");
+        let history = world.kernel.history_store();
+        let attending = history.attending(side).await.unwrap();
+        let line = BTreeSet::from([ThreadId::line(side)]);
+        assert_eq!(attending.get(&hers), Some(&line), "she founds it");
+        assert_eq!(attending.get(&his), Some(&line), "and bob");
+
+        let internal = Classification::general(Confidentiality::Internal);
+        procedures.run(Reclassify::new(&alice, id, side, internal)).await.expect("raised");
+        let public = Classification::general(Confidentiality::Public);
+        procedures.run(Reclassify::new(&alice, id, side, public.clone())).await.expect("lowered");
+        assert!(not_started().await, "nor to reclassify it");
+        let channels = &world.kernel.entity_stores().channels;
+        assert_eq!(channels.get(&alice, side).await.unwrap().classification, public, "stored");
+        let stored = world.kernel.state_store().get::<ChannelState>(side).await.unwrap().unwrap();
+        let fitted = stored.history().from(Position::START).any(|node| {
+            matches!(node.entry.as_ref(), HistoryEntry::Fitted { channel } if *channel == public)
+        });
+        assert!(fitted, "its history fitted into it, stored");
+
+        assert!(procedures.run(Delete::new(&alice, id, side)).await.expect("deleted"));
+        assert!(not_started().await, "nor to delete it");
+        assert!(!listed(side).await, "no longer listed");
+        assert!(channels.get_deleted(&alice, side).await.is_ok(), "marked deleted");
+
+        procedures.run(Restore::new(&alice, id, side)).await.expect("restored");
+        assert!(not_started().await, "nor to restore it");
+        assert!(listed(side).await, "listed again");
+        let session = world.kernel.open_session(&alice, id).await.unwrap();
+        assert!(session.channel(side).is_some(), "run as the session opens");
         world.kernel.stop_session(&alice, id).await.unwrap();
     }
 

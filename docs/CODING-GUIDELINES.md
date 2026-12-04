@@ -298,7 +298,7 @@ The verbs on one entity, found by its id, answer what is not there - or not the 
 alike: `delete` and `purge` answer `false`, since for whoever wants it gone it is gone (how a REST
 handler answers that is in [REST-SERVER.md](REST-SERVER.md#errors)); `restore` fails with the
 `NotFound` of its kind, since it needs what it restores. This holds for whoever offers a kind's
-lifecycle, the running session for its channels too (`procedure::channel::Delete`) - but for a
+lifecycle, a session for its channels too, running or not (`procedure::channel::Delete`) - but for a
 channel the caller reached whose mark the store no longer finds, which fails with
 `SessionError::ChannelNotFound` so that the compensation of taking it off the session's list runs
 (issue 593).
