@@ -4,7 +4,6 @@ use super::check_restricting;
 use super::document::LiveDocument;
 use crate::group::keep_participants;
 use crate::lifecycle::Lifecycle;
-use arc_swap::Guard;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::AgentId;
 use caelumora_domain::approval::ApprovalRule;
@@ -57,7 +56,9 @@ impl ChannelController {
         self.channel.take_over(channel).await;
     }
 
-    pub(crate) fn load(&self) -> Guard<Arc<Channel>> {
+    /// The channel as it is now: a snapshot, to be read or handed on to an operation - not to be
+    /// kept, since it does not follow later changes.
+    pub(crate) fn load(&self) -> Arc<Channel> {
         self.channel.load()
     }
 
@@ -67,6 +68,12 @@ impl ChannelController {
 
     pub(crate) fn name(&self) -> Name {
         self.channel.load().name.clone()
+    }
+
+    /// The classification of the channel's contents (issue 133), as `update_classification` sets
+    /// it.
+    pub(crate) fn classification(&self) -> Classification {
+        self.channel.load().classification.clone()
     }
 
     /// Renames the channel on behalf of `ctx` (`UpdateChannel`).

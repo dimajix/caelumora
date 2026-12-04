@@ -5599,7 +5599,7 @@ async fn an_entry_naming_a_group_that_is_gone_is_dropped_as_the_list_is_stored()
 
     groups.purge(&system, project.id).await.unwrap();
     controller.update_name(&alice, "docs").await.unwrap();
-    let renamed = Arc::clone(&controller.load());
+    let renamed = controller.load();
     assert_eq!(
         named(&renamed),
         both[1..],
@@ -5610,7 +5610,7 @@ async fn an_entry_naming_a_group_that_is_gone_is_dropped_as_the_list_is_stored()
     assert!(world.kernel.delete_session(&alice, session_id).await.unwrap());
     assert!(world.kernel.purge_session(&system, session_id).await.unwrap());
     controller.update_access(&alice, renamed.security_attributes.acl.clone()).await.unwrap();
-    let kept = Arc::clone(&controller.load());
+    let kept = controller.load();
     assert!(
         named(&kept).is_empty(),
         "the participants of a session purged too, also as the list is written: {:?}",

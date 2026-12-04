@@ -2,7 +2,7 @@
 
 use super::document::log_changed;
 use super::follower::SharedController;
-use arc_swap::{ArcSwap, Guard};
+use arc_swap::ArcSwap;
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::approval::{ApprovalRule, ApprovalRuleId};
@@ -67,8 +67,10 @@ impl UserController {
         }
     }
 
-    pub fn load(&self) -> Guard<Arc<User>> {
-        self.user.load()
+    /// The user as it is now: a snapshot, to be read or handed on to an operation - not to be
+    /// kept, since it does not follow later changes.
+    pub fn load(&self) -> Arc<User> {
+        self.user.load_full()
     }
 
     /// The user's profile as it stands - an empty one of theirs while they never wrote one. Handed

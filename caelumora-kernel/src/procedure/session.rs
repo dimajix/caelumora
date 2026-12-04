@@ -1170,7 +1170,7 @@ pub(crate) async fn move_to(
     };
     let controllers = kernel.controller_manager();
     let system = SecurityContext::system();
-    let lying_in = session.load().project;
+    let lying_in = session.project();
     let left = kernel.entity_stores().projects.get(&system, lying_in).await.optional()?;
     let left = left.filter(|left| !left.is_own());
     match &mut target {
@@ -1363,7 +1363,7 @@ async fn attach(
         SessionAt::Running(running) => Some(running),
         SessionAt::Stopped(_) => None,
     };
-    let document = Arc::clone(&session.load());
+    let document = session.load();
     let changing = ActionType::update(Session::KIND, &document.security_attributes);
     kernel.access_policy().require(context, changing, StoreError::PermissionDenied).await?;
     if let Some(workspace) = workspace {
@@ -1433,7 +1433,7 @@ async fn project_to_move_to(
     context: &SecurityContext,
     project: Option<ProjectId>,
 ) -> Result<Option<MoveTarget>> {
-    let document = Arc::clone(&session.load());
+    let document = session.load();
     let changing = ActionType::update(Session::KIND, &document.security_attributes);
     kernel.access_policy().require(context, changing, StoreError::PermissionDenied).await?;
     let stores = kernel.entity_stores();

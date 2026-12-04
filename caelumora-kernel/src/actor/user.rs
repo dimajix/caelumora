@@ -178,7 +178,7 @@ impl UserActor {
         participant_runtime: ParticipantRuntime,
     ) -> Result<Self> {
         let channel_controller = Arc::clone(participant_runtime.channel_controller());
-        let channel = Arc::clone(&channel_controller.load());
+        let channel = channel_controller.load();
         let user_id = user.id();
 
         let (utx, urx) = mpsc::channel(100);

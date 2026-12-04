@@ -118,7 +118,7 @@ impl InSession for Create {
     ) -> Result<ChannelId, SessionError> {
         let Self { context, session: session_id, id, spec } = self;
         let sessions = kernel.session_manager();
-        let of = Arc::clone(&session.controller().load());
+        let of = session.controller().load();
         let (mut document, founders) = asked_for(kernel, &of, &context, id, spec).await?;
         // Its group first, so that whoever it lets read the channel hears it created.
         let groups = kernel.group_manager();
@@ -453,7 +453,7 @@ impl InSession for Restore {
         read?;
         let Self { context, session: session_id, channel: id } = self;
         let sessions = kernel.session_manager();
-        let of = Arc::clone(&session.controller().load());
+        let of = session.controller().load();
         let (Deleted { removal, .. }, gone) = to_restore(kernel, &of, &context, id).await?;
         // Its group first, so that whoever it lets read the channel hears it restored; its
         // restoring was permitted: deleted again in the kernel's name.
@@ -723,7 +723,7 @@ pub(crate) async fn reclassify(
     context: &SecurityContext,
     classification: Classification,
 ) -> Result<(), SessionError> {
-    let document = Arc::clone(&channel.controller().load());
+    let document = channel.controller().load();
     let id = document.id;
     let attributes = &document.security_attributes;
     let reclassifying = ActionType::Reclassify(Reclassified::Channel { attributes });

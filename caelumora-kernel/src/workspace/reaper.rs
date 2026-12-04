@@ -184,10 +184,9 @@ impl ProcessReaper {
                 Participant::Agent(agent) => {
                     match self.controllers.agent_controller(*agent).await.optional()? {
                         Some(agent) => {
-                            let personality_id = agent.load().personality_id;
                             let personality = self
                                 .controllers
-                                .live_personality(personality_id)
+                                .live_personality(agent.personality_id())
                                 .await
                                 .optional()?;
                             let personality = personality.as_ref().map(|p| p.load());

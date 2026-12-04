@@ -689,3 +689,18 @@ With the maintainer on 2026-12-03, as step 5d was planned:
   nothing measured asked for, and it put the burden of not holding it across an await on every
   caller -; and 9h takes the running channel's leave in the kernel's name too, which still builds
   that voice by `ControllerManager::answering`.
+- **2026-12-04** — Step 9c committed. Step 9j implemented, not committed yet: the controllers of
+  agents, users, sessions, channels, workspaces and projects, and a personality's
+  `LivePersonality`, hand out their document as an `Arc` (`load()`, by `ArcSwap::load_full`), no
+  longer as a guard of their `ArcSwap`, as the loops hand out their snapshots; the 38 places that
+  cloned the `Arc` out of the guard read it as it comes. Decided with the maintainer: one method,
+  not a second handing out a guard, until something measured asks for it; and a controller, which
+  wraps its document so that every change is stored and announced, covers reading it too - a
+  getter of the same name beside each setter, and one of a field that never changes, added as a
+  caller needs it (STORAGE.md, "Controllers"): `SessionController::project`,
+  `ChannelController::classification` and `AgentController::personality_id` now, read so where
+  their callers read the document's field. With the maintainer, a step more: (9k) a controller's
+  permissions, one rule throughout - reading through it is free, whoever holds it may read; every
+  setter enforces all its own document's change asks, the verb of its kind asked by the store and
+  one of its own, as `Reclassify`, by itself, a procedure asking ahead where it must; what concerns
+  other objects a procedure asks.

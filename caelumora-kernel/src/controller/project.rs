@@ -5,7 +5,6 @@ use super::follower::SharedController;
 use crate::group::{keep_participants, require_nameable};
 use crate::lifecycle::Lifecycle;
 use crate::project::{ProjectError, ProjectResult};
-use arc_swap::Guard;
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::event::{EventPublisher, GlobalEvent};
@@ -65,7 +64,9 @@ impl ProjectController {
         }
     }
 
-    pub fn load(&self) -> Guard<Arc<Project>> {
+    /// The project as it is now: a snapshot, to be read or handed on to an operation - not to be
+    /// kept, since it does not follow later changes.
+    pub fn load(&self) -> Arc<Project> {
         self.project.load()
     }
 

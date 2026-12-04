@@ -109,7 +109,7 @@ impl ChannelStateController {
         F: Future<Output = String>,
     {
         self.take_stored().await?;
-        let channel = Arc::clone(&self.channel.load());
+        let channel = self.channel.load();
         let missed = self.read(|state| state.missed_leaves(&channel)).await;
         let system = self.in_systems_name();
         for participant in missed {
@@ -551,7 +551,7 @@ impl ChannelStateController {
     /// # Errors
     /// Whatever the store reports; the history stays fitted, and is stored with the next change.
     pub(crate) async fn reclassify(&self, classification: &Classification) -> StoreResult<()> {
-        let channel = Arc::clone(&self.channel.load());
+        let channel = self.channel.load();
         let own = EventContext::new(channel.session_id, channel.id, ActorId::None, String::new());
         let mut state = self.state.write().await;
         state.fit_into(&own, classification);
@@ -1001,7 +1001,7 @@ mod tests {
         let in_line = BTreeSet::from([line]);
         let joined = state.join(alice, "alice".into(), &in_line, None, &announcing).await;
         assert!(joined.stored.is_ok(), "her membership open, as her leave was missed");
-        let channel = Arc::clone(&document.load());
+        let channel = document.load();
         let missed = async || state.read(|state| state.missed_leaves(&channel)).await;
         assert_eq!(missed().await, [alice]);
 

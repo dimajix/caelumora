@@ -11,8 +11,8 @@ allow-print-in-tests = true
 absolute-paths-max-segments = 2
 
 # No guard of an `ArcSwap` held across an await: it pins the value it guards and a slot of its
-# thread while the task waits; a value kept on is cloned out (`Arc::clone(&….load())`,
+# thread while the task waits; a value kept on is taken as an `Arc` (`….load_full()`,
 # CODING-GUIDELINES.md, issue 659).
 await-holding-invalid-types = [
-    { path = "arc_swap::Guard", reason = "clone the Arc out (`Arc::clone(&….load())`) before the await" },
+    { path = "arc_swap::Guard", reason = "take it as an Arc (`….load_full()`) before the await" },
 ]

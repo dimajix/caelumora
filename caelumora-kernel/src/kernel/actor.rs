@@ -121,7 +121,7 @@ impl ParticipantRuntime {
     /// channel is gone (issue 374): what its classification is read from, and what an operation in
     /// the channel is given as the channel's properties (`AttachmentManager::copy`).
     pub(crate) fn channel(&self) -> Arc<Channel> {
-        Arc::clone(&self.channel_controller().load())
+        self.channel_controller().load()
     }
 
     /// The channel the actor is in, or `None` while the channel is still being built or once it

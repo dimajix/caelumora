@@ -851,14 +851,20 @@ effect of the `EntityStore`.
 
 The live state of the entities of a running session is held by controllers
 (`caelumora_kernel::controller`): `SessionController`, `ChannelController`, `AgentController`,
-`UserController` and `WorkspaceController`, made by the `ControllerManager`, which keeps a
-personality's `LivePersonality` too, and the controllers of a channel's state and of a user's in a
-channel (below). The domain only defines the documents; keeping them live, writing them and
-announcing changes is the kernel's. What a controller changes and what its entity's manager does is
-in [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers). The first four points are about the
-controllers of documents.
+`UserController`, `WorkspaceController` and `ProjectController`, made by the `ControllerManager`,
+which keeps a personality's `LivePersonality` too, and the controllers of a channel's state and of
+a user's in a channel (below). The domain only defines the documents; keeping them live, writing
+them and announcing changes is the kernel's. What a controller changes and what its entity's manager
+does is in [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers). The first five points are
+about the controllers of documents.
 
 *   **Live state.** A controller holds its entity for atomic, lock-free reads of the current value.
+*   **The document's access.** A controller wraps its document so that every change of it is
+    stored and announced, and covers reading it as well: what it lets change by an `update_…` it
+    lets read by a getter of the same name (`name` to `update_name`), beside its id - added as a
+    caller needs it, as one of a field that never changes (`AgentController::personality_id`).
+    `load()` hands out the whole document as a snapshot, an `Arc`, for what no getter covers
+    (issue 659).
 *   **One writer.** A controller is the one writer of its document. It holds a write lock while it
     changes the document, stores the change first - which is where the permission is checked - and
     only then takes it over live and announces it. Every change of a `LiveDocument` goes through

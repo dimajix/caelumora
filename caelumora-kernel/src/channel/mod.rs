@@ -456,7 +456,7 @@ impl ChannelLoop {
     /// it once it exists.
     pub async fn new(runtime: ChannelRuntime) -> Result<Arc<Self>> {
         let channel_controller = Arc::clone(runtime.channel_controller());
-        let channel = Arc::clone(&channel_controller.load());
+        let channel = channel_controller.load();
         let id = channel.id;
         let session_id = channel.session_id;
         let history_store = Arc::clone(runtime.history_store());
@@ -571,7 +571,7 @@ impl ChannelLoop {
     /// owner's context reports.
     async fn moderator(&self) -> Result<ComponentImpl<dyn Moderator>> {
         let runtime = &self.runtime;
-        let channel = Arc::clone(&self.channel.load());
+        let channel = self.channel.load();
         let security_context = runtime
             .controller_manager()
             .owner_context(channel.security_attributes.owner_id, channel.session_id, channel.id)
@@ -770,7 +770,7 @@ impl ChannelLoop {
     /// The channel as it is now: a snapshot, to be read or handed on to an operation - not to be
     /// kept, since it does not follow later changes.
     pub fn channel(&self) -> Arc<Channel> {
-        Arc::clone(&self.channel.load())
+        self.channel.load()
     }
 
     /// `action` on the channel, as its attributes are now, refused as a
@@ -796,7 +796,7 @@ impl ChannelLoop {
 
     /// The classification of the channel's contents (issue 133).
     pub fn classification(&self) -> Classification {
-        self.channel.load().classification.clone()
+        self.channel.classification()
     }
 
     pub(crate) fn actor(&self, actor_id: ActorId) -> Option<Arc<dyn Actor>> {

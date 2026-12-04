@@ -119,7 +119,7 @@ impl SessionAt {
             }
             (SessionAt::Stopped(controller), _) => controller,
         };
-        let session = Arc::clone(&controller.load());
+        let session = controller.load();
         let not_found = || SessionError::ChannelNotFound { session: session.id, channel: id };
         let channel = listed_stored(kernel, &session, id).await?.ok_or_else(not_found)?;
         let reading = matches!(by, Reaching::Reading);
@@ -151,7 +151,7 @@ impl SessionAt {
             }
             SessionAt::Stopped(controller) => controller,
         };
-        let session = Arc::clone(&controller.load());
+        let session = controller.load();
         let Some(channel) = listed_stored(kernel, &session, id).await? else { return Ok(None) };
         let reached = reaches(kernel.policies(), context, &session, &channel).await;
         Ok(reached.then(|| Arc::new(channel)))

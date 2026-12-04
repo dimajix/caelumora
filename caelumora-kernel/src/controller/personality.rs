@@ -1,7 +1,7 @@
 //! `LivePersonality`: a personality as this instance holds it, shared by the running agents of it
 //! (issue 406).
 
-use arc_swap::{ArcSwap, Guard};
+use arc_swap::ArcSwap;
 use caelumora_domain::agent::Personality;
 use std::sync::Arc;
 
@@ -31,9 +31,10 @@ impl LivePersonality {
         Self { personality: ArcSwap::from_pointee(personality) }
     }
 
-    /// The personality as it stands.
-    pub fn load(&self) -> Guard<Arc<Personality>> {
-        self.personality.load()
+    /// The personality as it is now: a snapshot, to be read or handed on to an operation - not to
+    /// be kept, since it does not follow later changes.
+    pub fn load(&self) -> Arc<Personality> {
+        self.personality.load_full()
     }
 
     /// Takes over `personality`, as it was read from the store.

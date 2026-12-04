@@ -139,14 +139,14 @@ pub async fn open(
     spec: &ThreadSpec,
 ) -> Result<(), SessionError> {
     let channel = session.channel_for(kernel, context, channel, Reaching::Reading).await?;
-    let listed = Arc::clone(&channel.controller().load());
+    let listed = channel.controller().load();
     let open = channel.state().read(|state| state.is_open(spec.origin.thread)).await;
     let access = kernel.access_policy();
     require_opening(access.as_ref(), context, &listed, spec.origin, open).await?;
     require_origin(kernel.history_store().as_ref(), listed.id, context, spec.origin).await?;
     // What a thread owns, it lets go and deletes as it is closed (issue 598): no agent that takes
     // part in the session already.
-    let in_session = Arc::clone(&session.controller().load());
+    let in_session = session.controller().load();
     let owned = spec.owned().into_iter().map(ActorId::Agent);
     if let Some(there) = owned.into_iter().find(|owned| in_session.takes_part(*owned)) {
         let id = in_session.id;
@@ -229,7 +229,7 @@ async fn draw_in_author(
     context: &SecurityContext,
     thread: ThreadId,
 ) {
-    let channel = Arc::clone(&controller.load());
+    let channel = controller.load();
     let drawn = async {
         let origin = state.read(|state| state.opening(thread).map(|opening| opening.origin)).await;
         let Some(origin) = origin else { return Ok(None) };
@@ -385,7 +385,7 @@ async fn require_closing(
     };
     let opening = state.read(|state| state.opening(thread).cloned()).await;
     let attending = state.read(|state| state.attendance().attending()).await;
-    let channel = Arc::clone(&controller.load());
+    let channel = controller.load();
     let access = kernel.access_policy();
     let asking = channel::require_closing(
         access.as_ref(),
@@ -420,7 +420,7 @@ async fn close(
     if !require_closing(kernel, channel, context, thread, &[]).await? {
         return Ok(false);
     }
-    let listed = Arc::clone(&controller.load());
+    let listed = controller.load();
     let line = ThreadId::line(listed.id);
     let announcing = kernel.controller_manager().answering(&listed, context, line).await;
     let closed = state.close(thread, &announcing).await;

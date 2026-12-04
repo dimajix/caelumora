@@ -410,7 +410,7 @@ impl SessionLoop {
     /// The session as it is now: a snapshot, to be read or handed on to an operation - not to be
     /// kept, since it does not follow later changes.
     pub fn session(&self) -> Arc<Session> {
-        Arc::clone(&self.session_controller.load())
+        self.session_controller.load()
     }
 
     /// The session as privacy sees it now (issue 134).

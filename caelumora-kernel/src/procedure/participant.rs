@@ -128,7 +128,7 @@ impl InSession for TakeIn {
         let reaching = coming_in.reaching();
         let (entry, into) = match coming_in {
             ComingIn::Added(into) => {
-                let document = Arc::clone(&session.controller().load());
+                let document = session.controller().load();
                 if into.is_none() || !document.takes_part(participant) {
                     let changing = ActionType::update(Session::KIND, &document.security_attributes);
                     access.require(&context, changing, StoreError::PermissionDenied).await?;
@@ -346,7 +346,7 @@ impl InSession for TakeIntoThread {
     ) -> Result<(), SessionError> {
         let Self { context, channel, thread, participant, entry, .. } = self;
         let channel = session.channel_for(kernel, &context, channel, Reaching::Reading).await?;
-        let document = Arc::clone(&channel.controller().load());
+        let document = channel.controller().load();
         let resolved =
             require_thread_entry(kernel, &document, &context, participant, entry).await?;
         take_into_thread(log, kernel, &channel, &context, resolved, thread).await
@@ -524,8 +524,8 @@ pub(crate) async fn take_into_session(
     entry: Entry,
     channel: Option<&ChannelAt>,
 ) -> Result<ResolvedParticipant, SessionError> {
-    let document = Arc::clone(&session.controller().load());
-    let classified = channel.map(|channel| Arc::clone(&channel.controller().load()));
+    let document = session.controller().load();
+    let classified = channel.map(|channel| channel.controller().load());
     let classified = classified.as_deref();
     let resolved = newcomer(kernel, session, context, participant, classified, entry).await?;
     match classified {
@@ -577,7 +577,7 @@ async fn newcomer(
     channel: Option<&Channel>,
     entry: Entry,
 ) -> Result<ResolvedParticipant> {
-    let document = Arc::clone(&session.controller().load());
+    let document = session.controller().load();
     let listed = document.participants.iter().find(|p| p.actor_id() == actor).cloned();
     if listed.is_some() && channel.is_none() {
         let id = document.id;
@@ -692,7 +692,7 @@ pub(crate) async fn take_into_channel(
     (channel, history, thread): (&ChannelAt, HistoryAccess, ThreadId),
 ) -> Result<(), SessionError> {
     let participant = resolved.actor_id();
-    let document = Arc::clone(&channel.controller().load());
+    let document = channel.controller().load();
     let id = document.id;
     let refusal = |error: ChannelError| SessionError::from(Error::from(error));
     let taking_part = match channel {
@@ -703,7 +703,7 @@ pub(crate) async fn take_into_channel(
     if taking_part {
         return Err(refusal(ChannelError::AlreadyParticipant { participant, channel: id }));
     }
-    let in_session = Arc::clone(&session.controller().load());
+    let in_session = session.controller().load();
     let listed = in_session.participants.iter().find(|p| p.actor_id() == participant).cloned();
     let Some(listed) = listed else {
         return Err(refusal(ChannelError::NotInSession { participant, channel: id }));
@@ -846,7 +846,7 @@ pub(crate) async fn let_go_from_session(
     participant: ActorId,
     exit: Exit,
 ) -> Result<(), SessionError> {
-    let document = Arc::clone(&session.controller().load());
+    let document = session.controller().load();
     if exit == Exit::Removed {
         let changing = ActionType::update(Session::KIND, &document.security_attributes);
         kernel.access_policy().require(context, changing, StoreError::PermissionDenied).await?;
@@ -962,7 +962,7 @@ pub(crate) async fn let_go_from_channel(
     participant: ActorId,
     exit: Exit,
 ) -> Result<(), SessionError> {
-    let document = Arc::clone(&channel.controller().load());
+    let document = channel.controller().load();
     require_exit_from_channel(kernel, &document, context, participant, exit).await?;
     let_go_out_of(kernel, channel, context, &exit.storing(context), participant).await
 }
@@ -1025,7 +1025,7 @@ pub(crate) async fn let_go_out_of(
     match channel {
         ChannelAt::Running(running) => running.remove_actor(participant, context).await,
         ChannelAt::Stopped(controller, state) => {
-            let channel = Arc::clone(&controller.load());
+            let channel = controller.load();
             let controllers = kernel.controller_manager();
             let name = controllers.named(participant).await;
             let line = ThreadId::line(channel.id);
@@ -1147,7 +1147,7 @@ pub(crate) async fn take_into_thread(
         }
         ChannelAt::Stopped(controller, state) => (controller, Arc::clone(state)),
     };
-    let channel = Arc::clone(&controller.load());
+    let channel = controller.load();
     let controllers = kernel.controller_manager();
     let several = resolved.takes_part_in_several_threads(kernel.agent_kinds());
     let name = controllers.named(participant).await;
@@ -1253,7 +1253,7 @@ pub(crate) async fn let_go_from_thread(
     thread: ThreadId,
     exit: Exit,
 ) -> Result<(), SessionError> {
-    let document = Arc::clone(&channel.controller().load());
+    let document = channel.controller().load();
     if exit == Exit::Removed {
         let changing = ActionType::update(Channel::KIND, &document.security_attributes);
         kernel.access_policy().require(context, changing, StoreError::PermissionDenied).await?;

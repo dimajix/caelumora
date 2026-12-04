@@ -215,11 +215,11 @@ impl ActorRuntime for AgentRuntime {
     }
 
     fn agent(&self) -> Arc<Agent> {
-        Arc::clone(&self.agent.load())
+        self.agent.load()
     }
 
     fn personality(&self) -> Arc<Personality> {
-        Arc::clone(&self.personality.load())
+        self.personality.load()
     }
 
     fn channel_classification(&self) -> Classification {

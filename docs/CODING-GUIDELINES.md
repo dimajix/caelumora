@@ -401,9 +401,11 @@ holds (`Session`, `Channel`) share their work by three rules:
     running object cannot disagree about it.
 *   **A running object answers about its own entity, not about the one above.** A loop may have
     getters for attributes of its own entity that callers need often; they return owned values. Its
-    snapshot - `channel()`, `session()` - is an `Arc`, not an `arc_swap::Guard`: what a caller is
+    snapshot - `channel()`, `session()` - is an `Arc`, not an `arc_swap::Guard` - as is a
+    controller's document (`load()`, see [STORAGE.md](STORAGE.md#controllers)): what a caller is
     given it may hand on to an operation and hold across an `await`, which a `Guard` should not be
-    (each thread has few slots for them), and the interface says nothing of how the loop keeps it.
+    (each thread has few slots for them), and the interface says nothing of how the loop or the
+    controller keeps it.
     Everything else is read from its snapshot. The entity above is reached through the parent -
     `channel.session_loop()` - never through a forwarder such as a `session_privacy()` on the
     channel's loop. What holds when the parent is missing is the caller's to decide.
@@ -601,8 +603,8 @@ the server answers every error with problem details, as described in
 *   Caelumora makes heavy use of `async`/`await`.
 *   Prefer `tokio` for async primitives (`Mutex`, `RwLock`, `mpsc`, ...).
 *   No `arc_swap::Guard` is held across an `await` - bound to a name, or as a temporary of a
-    `match` or a `for` that awaits: what is kept on is cloned out first (`Arc::clone(&….load())`),
-    or the value needed read out of it. Clippy checks a guard held by itself
+    `match` or a `for` that awaits: what is kept on is taken as an `Arc` first (`….load_full()`), or
+    the value needed read out of it. Clippy checks a guard held by itself
     (`await_holding_invalid_type`, set in `clippy.toml`, issue 659) - not one inside an `Option` or
     a tuple, which this rule forbids all the same.
 *   Traits with async methods use `#[async_trait]` if they need to be object-safe, or if the
