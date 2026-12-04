@@ -5,7 +5,7 @@
 //! is the one flag `lowered`, and the transcript is one list of every thread's entries rather than
 //! a tree of branches.
 
-use crate::course::{CallResult, Course, LoopStep};
+use crate::course::{Call, CallResult, Course, LoopStep};
 use std::collections::BTreeMap;
 
 /// A thread of the channel.
@@ -77,12 +77,14 @@ pub enum TurnKind {
 }
 
 /// How an answering turn ends, once decided.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ending {
     /// Its answer is done; the agent lands as `then` says.
     Done { then: Landing },
     /// It was cancelled: taken over without its answer.
     Cancelled,
+    /// It is given up: nothing of it is taken over (issue 145).
+    GivenUp(GivenUp),
 }
 
 /// Where the agent lands after a turn: awake, or asleep (the `stop` tool).
@@ -114,8 +116,9 @@ pub enum Entry {
     Heard(String),
     /// What the agent said, internal if it is a step of a plan, with the calls it made.
     Said { text: String, internal: bool, calls: Vec<CallId> },
-    /// The result of a call, written as the call ends, internal as the message that made it.
-    ToolResult { call: CallId, result: CallResult, internal: bool },
+    /// The results of the calls of a tool step, internal as the message that made them: written
+    /// once the step ends, in the order the calls were made.
+    ToolResults { results: Vec<(CallId, CallResult)>, internal: bool },
     /// An instruction placed for the model.
     Prompt(String),
     /// Something the agent is told rather than hears, or given to read.
@@ -180,7 +183,28 @@ impl AgentState {
     }
 }
 
+/// What a tool's call reads of its turn, given to it as it starts - and shared by the calls that
+/// start with it -, so that the machine writes the turn while they run: what the turn staged, the
+/// steps of its plan, and the calls of its step as they stood.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TurnView {
+    pub staged: Vec<String>,
+    pub plan_steps: usize,
+    pub calls: Vec<Call>,
+}
+
 impl Turn {
+    /// What a call reads of it, as it stands now.
+    pub fn view(&self) -> TurnView {
+        let course = self.course();
+        let calls = match course.map(|course| &course.active().step) {
+            Some(LoopStep::Tools(step)) => step.calls.clone(),
+            _ => Vec::new(),
+        };
+        let plan_steps = course.map_or(0, Course::plan_steps);
+        TurnView { staged: self.staged.clone(), plan_steps, calls }
+    }
+
     /// Its course, if it answers.
     pub fn course(&self) -> Option<&Course> {
         match &self.kind {
@@ -200,7 +224,7 @@ impl Turn {
     /// How it ends, if that is decided.
     pub fn ending(&self) -> Option<Ending> {
         match &self.kind {
-            TurnKind::Answer { ending, .. } => *ending,
+            TurnKind::Answer { ending, .. } => ending.clone(),
             TurnKind::Command { .. } => None,
         }
     }

@@ -73,6 +73,9 @@ pub struct Call {
     pub tool: String,
     pub args: Args,
     pub status: CallStatus,
+    /// Whether its tool lets it run beside other calls of its step, as its description says: one
+    /// that does not runs alone, after every call before it.
+    pub concurrent: bool,
 }
 
 /// The arguments of a call, as far as the prototype reads them.
@@ -291,10 +294,18 @@ impl ToolStep {
         self.calls.iter().any(|call| call.status == CallStatus::Ready)
     }
 
-    /// The calls that may run, in order.
-    pub fn ready(&self) -> Vec<CallId> {
-        let ready = self.calls.iter().filter(|call| call.status == CallStatus::Ready);
-        ready.map(|call| call.id).collect()
+    /// The calls to start together, in the order the model made them: of those that may run, the
+    /// first alone if its tool lets it run beside no other, else it and the concurrent ones after
+    /// it up to one that does not. What the model asks for in one answer cannot depend on another
+    /// call's result, but may count on the order of their effects.
+    pub fn batch(&self) -> Vec<Call> {
+        let mut ready = self.calls.iter().filter(|call| call.status == CallStatus::Ready);
+        let Some(first) = ready.next() else { return Vec::new() };
+        let mut batch = vec![first.clone()];
+        if first.concurrent {
+            batch.extend(ready.take_while(|call| call.concurrent).cloned());
+        }
+        batch
     }
 
     /// The call `call` begins to run.
@@ -307,6 +318,13 @@ impl ToolStep {
     /// Whether every call of it has its result.
     pub fn finished(&self) -> bool {
         self.calls.iter().all(Call::is_finished)
+    }
+
+    /// Every call with its result - one without answered as `Call::unanswered` says -, for the
+    /// step's tool message.
+    pub fn results(&self) -> Vec<(CallId, CallResult)> {
+        let result = |call: &Call| call.result().cloned().or_else(|| call.unanswered());
+        self.calls.iter().filter_map(|call| result(call).map(|result| (call.id, result))).collect()
     }
 
     /// Records `result` for the call `call`.

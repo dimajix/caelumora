@@ -2,20 +2,21 @@
 //! and what reaches it, without awaiting anything - what takes long is a step that it asks its
 //! shell to run, whose end comes back to it.
 //!
-//! What it holds itself reaches it while a step runs: its life, whether it sleeps, what it does,
-//! the turns under way and what `cancel` and `retry` asked of them. The agent's stored state is
-//! lent to the step that runs, and given to the machine between steps alone - with what reaches
-//! it through the channel (`on_event`), the end of a step (`on_step_end`), and to go on
-//! (`advance`). A signal (`on_signal`) comes at any time and is decided from what the machine
-//! holds. What the machine wants done it writes, in order, as `Act`s; it stores nothing itself -
-//! its shell stores after every move (`Act::Stored`).
+//! The machine always holds the agent's stored state: a step is given its input as data - a model
+//! call its context, a tool's call what it reads of its turn (`TurnView`) - and brings its output
+//! as data, which the machine writes as it takes the step's end. So several calls of a step run at
+//! once while the machine writes the result of each that ends, and a signal (`on_signal`) is
+//! decided on the state as it is. Of its own the machine holds only its life, what it does, and
+//! where it last told it stands. What it wants done it writes, in order, as `Act`s; it stores
+//! nothing itself - its shell stores after every move (`Act::Stored`).
 
 use crate::course::{Call, CallResult, CallStatus, LoopStep, Outcome, Progress, ToolStep};
 use crate::state::{
-    ActorId, AgentState, CallId, Ending, Entry, GivenUp, Landing, ThreadId, Turn, TurnId, TurnKind,
+    ActorId, AgentState, CallId, Ending, Entry, GivenUp, Landing, ThreadId, ThreadPart, Turn,
+    TurnId, TurnKind, TurnView,
 };
-use std::collections::BTreeMap;
 use std::mem;
+use std::sync::Arc;
 
 /// What the model is told before a call after what was said while it worked (issue 431).
 pub const HEARD_WHILE_WORKING: &str = "you heard more while you worked: go on, and answer it too";
@@ -75,7 +76,7 @@ pub enum Signal {
     Cancel(Option<ThreadId>),
     /// Give a turn up, its answer asked for again (issue 235).
     Retry(TurnId),
-    /// Interrupt one call of a turn alone (issue 276).
+    /// Interrupt one call of the turn under way alone (issue 276).
     InterruptCall(TurnId, CallId),
     /// The channel stops: end the run, every turn kept where it stands (issue 377).
     Stop,
@@ -100,8 +101,8 @@ pub enum StepEnd {
         replacement: Vec<Entry>,
     },
     /// A call ran, with its result and what it asks to change: what it staged for system services,
-    /// committed with the turn (issue 518), and what it gives the agent to read (issue 389). Taken
-    /// as its result is; a call broken off brings no changes.
+    /// committed with the turn (issue 518), and what it gives the agent to read (issue 389). A call
+    /// broken off brings no changes.
     CallDone {
         call: CallId,
         result: CallResult,
@@ -120,7 +121,7 @@ pub enum StepEnd {
 pub enum Interruption {
     TurnEnded,
     Stopped,
-    /// A user interrupted the call that runs alone (issue 276): the turn goes on.
+    /// A user interrupted the call alone (issue 276): the turn goes on.
     ByUser,
 }
 
@@ -128,7 +129,7 @@ pub enum Interruption {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Act {
     /// The agent's state as it was stored: by the shell, after every move of the machine - after
-    /// what the move committed, before what it tells and the step it runs (issues 65, 85, 405).
+    /// what the move committed, before what it tells and the steps it starts (issues 65, 85, 405).
     Stored(AgentState),
     Announced(Announced),
     /// Commit what a turn staged (issue 518).
@@ -136,25 +137,31 @@ pub enum Act {
         turn: TurnId,
         staged: Vec<String>,
     },
-    /// Run a step of the turn in `thread`, lending it the agent's state.
+    /// Ask the model, for the turn in `thread`, with `context`.
     RunModel {
         thread: ThreadId,
+        context: Vec<Entry>,
     },
+    /// Carry out `activity` on `context`, the branch of the turn's thread.
     RunActivity {
         thread: ThreadId,
         activity: String,
+        context: Vec<Entry>,
     },
-    /// Run the call `call` of the tool step of the turn in `thread`.
+    /// Run `call`, which reads `view` of its turn - shared by the calls that start with it.
     RunCall {
         thread: ThreadId,
-        call: CallId,
+        call: Call,
+        view: Arc<TurnView>,
     },
     CarryOut {
         thread: ThreadId,
         command: String,
     },
-    /// Break off the step that runs.
+    /// Break off every step of the turn that runs.
     Abort(Interruption),
+    /// Break off the call `call` alone, for a user (issue 276).
+    AbortCall(CallId),
     /// The run has ended.
     Exit,
 }
@@ -166,7 +173,7 @@ pub enum Announced {
     Message { turn: TurnId, text: String, internal: bool },
     ApprovalRequested { turn: TurnId, call: CallId },
     ApprovalWithdrawn { turn: TurnId, call: CallId },
-    ToolResult { turn: TurnId, call: CallId, internal: bool },
+    ToolResults { turn: TurnId, internal: bool },
     PlanStepStarted { turn: TurnId, index: usize, total: usize },
     PlanStepFinished { turn: TurnId, index: usize, total: usize },
     ActivityStarted { turn: TurnId, activity: String },
@@ -197,28 +204,9 @@ pub enum Standing {
 pub struct AgentMachine {
     config: Config,
     life: Life,
-    asleep: bool,
     doing: Doing,
-    /// The answering turns under way - running, waiting or to end -, by the thread they are in.
-    open: BTreeMap<TurnId, ThreadId>,
-    /// What `cancel` or `retry` asked of a turn under way - the first wins -, taken up between
-    /// steps.
-    asked: BTreeMap<TurnId, TurnEnd>,
     /// Where it last told that it stands (issue 243).
     published: Option<Standing>,
-    /// The calls of the tool step under way that a user may interrupt alone (issue 276).
-    calls: StepCalls,
-}
-
-/// The calls of the tool step under way that a user may interrupt alone (issue 276): the one that
-/// runs, those still to run, and those of them a user interrupted - answered as skipped once the
-/// call that runs has ended. Held by the machine, since an interrupt comes while the call holds
-/// the stored state.
-#[derive(Debug, Default)]
-struct StepCalls {
-    running: Option<CallId>,
-    waiting: Vec<CallId>,
-    skipped: Vec<CallId>,
 }
 
 /// Whether the run goes on, is to end, or has ended; a later one wins over an earlier.
@@ -233,21 +221,24 @@ enum Life {
 }
 
 /// What the agent does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Doing {
     /// It waits for what reaches it.
     Nothing,
-    /// It works on the turn `turn` of `thread`, a step of it running or not.
-    Turn { thread: ThreadId, turn: TurnId, stepping: bool },
+    /// It works on the turn `turn` of `thread`, which runs the steps `running`.
+    Turn { thread: ThreadId, turn: TurnId, running: Running },
     /// It carries out a command, which always runs.
     Command { thread: ThreadId },
 }
 
-/// What `cancel` or `retry` asked of a turn.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum TurnEnd {
-    Cancel,
-    Retry,
+/// The steps of the turn worked on that run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Running {
+    Nothing,
+    Model,
+    Activity,
+    /// The calls of a batch that have not ended yet.
+    Calls(Vec<CallId>),
 }
 
 /// The next thing to do with the turn worked on.
@@ -256,7 +247,7 @@ enum Next {
     GiveUp(GivenUp),
     CallModel,
     Activity,
-    RunCall,
+    RunCalls,
     Collect,
     Wait,
 }
@@ -268,46 +259,33 @@ impl AgentMachine {
     /// the turns wait for are asked for again (issue 172). It does nothing until it is told to go
     /// on (`advance`).
     pub fn resume(config: Config, state: &mut AgentState, out: &mut Vec<Act>) -> Self {
-        let mut open = BTreeMap::new();
-        for (thread, part) in &mut state.threads {
+        for part in state.threads.values_mut() {
             if part.turn.as_ref().is_some_and(|turn| turn.course().is_none()) {
                 part.turn = None;
             }
             let Some(turn) = part.turn.as_mut() else { continue };
             let id = turn.id;
-            open.insert(id, *thread);
             let Some(course) = turn.course_mut() else { continue };
-            let internal = course.internal();
             let LoopStep::Tools(step) = &mut course.active_mut().step else { continue };
             for call in &mut step.calls {
                 if call.status == CallStatus::AwaitsPerson {
                     let requested = Announced::ApprovalRequested { turn: id, call: call.id };
                     out.push(Act::Announced(requested));
-                    continue;
+                } else if let Some(result) = call.unanswered() {
+                    call.status = CallStatus::Finished(result);
                 }
-                let Some(result) = call.unanswered() else { continue };
-                call.status = CallStatus::Finished(result.clone());
-                let entry = Entry::ToolResult { call: call.id, result, internal };
-                state.transcript.push((*thread, entry));
-                let told = Announced::ToolResult { turn: id, call: call.id, internal };
-                out.push(Act::Announced(told));
             }
         }
-        Self {
-            config,
-            life: Life::Running,
-            asleep: state.asleep,
-            doing: Doing::Nothing,
-            open,
-            asked: BTreeMap::new(),
-            published: None,
-            calls: StepCalls::default(),
-        }
+        Self { config, life: Life::Running, doing: Doing::Nothing, published: None }
     }
 
-    /// Whether a step runs: the agent's state is lent to it.
+    /// Whether a step runs.
     pub fn is_stepping(&self) -> bool {
-        matches!(self.doing, Doing::Turn { stepping: true, .. } | Doing::Command { .. })
+        match &self.doing {
+            Doing::Nothing => false,
+            Doing::Turn { running, .. } => *running != Running::Nothing,
+            Doing::Command { .. } => true,
+        }
     }
 
     /// Whether the run has ended.
@@ -317,28 +295,27 @@ impl AgentMachine {
 
     /// Whether it takes `event` now; what it does not take waits. Between turns everything - but
     /// what happens in the thread of a turn that waits for a person, of which only what settles it
-    /// (issue 602), and nothing while a turn goes on by itself or one was asked to end, which come
-    /// first. During a turn, what is said in its thread, before a model call (issue 431).
+    /// (issue 602), and nothing while a turn goes on by itself or is to end, which come first.
+    /// During a turn, what is said in its thread, before a model call (issue 431).
     pub fn takes(&self, state: &AgentState, event: &Event) -> bool {
-        if self.life != Life::Running || !self.asked.is_empty() {
+        if self.life != Life::Running || self.is_stepping() {
             return false;
         }
-        match self.doing {
-            Doing::Command { .. } | Doing::Turn { stepping: true, .. } => false,
+        match &self.doing {
             Doing::Turn { thread, .. } => {
-                let before_call = matches!(self.next(state, thread), Next::CallModel);
-                before_call && matches!(event, Event::Said { thread: of, .. } if *of == thread)
+                let before_call = matches!(self.next(state, *thread), Next::CallModel);
+                before_call && matches!(event, Event::Said { thread: of, .. } if of == thread)
             }
             Doing::Nothing => {
                 self.runnable(state).is_none()
                     && state.turn(event.thread()).is_none_or(|turn| settles(turn, event))
             }
+            Doing::Command { .. } => false,
         }
     }
 
     /// Takes `event`, which it takes (`takes`).
     pub fn on_event(&mut self, state: &mut AgentState, event: Event, out: &mut Vec<Act>) {
-        state.asleep = self.asleep;
         if let Doing::Turn { thread, .. } = self.doing {
             if let Event::Said { text, .. } = event {
                 state.note(thread, Entry::Heard(text));
@@ -355,7 +332,7 @@ impl AgentMachine {
             Event::Said { text, .. } => state.note(thread, Entry::Heard(text)),
             Event::Request { from, .. } => {
                 let answered = answered_by.is_some_and(|(_, initiator)| initiator == from);
-                if !self.asleep && !answered {
+                if !state.asleep && !answered {
                     self.begin_answer(state, thread, from);
                 }
             }
@@ -370,46 +347,42 @@ impl AgentMachine {
             Event::Command { from, command, .. } => {
                 self.begin_command(state, thread, from, command, out)
             }
-            Event::Decided { call, approved, .. } => decide(state, thread, call, approved),
+            Event::Decided { call, approved, .. } => approve(state, thread, call, approved),
         }
     }
 
-    /// Takes `signal`, at once, from what it holds itself, and answers whether it reached what it
-    /// is about: a turn under way to end, a call that runs or is still to run, a sleep to end. Stop
-    /// and leaving always reach it.
-    pub fn on_signal(&mut self, signal: Signal, out: &mut Vec<Act>) -> bool {
+    /// Takes `signal`, at once, and answers whether it reached what it is about: for a cancel, a
+    /// turn under way whose end is not decided yet; for a retry, the turn under way; a call of the
+    /// turn under way that runs or is still to run; a sleep. Stop and leaving always reach it.
+    /// What it decides of a turn is carried out once no step of the turn runs - the steps that run
+    /// are broken off.
+    pub fn on_signal(
+        &mut self,
+        state: &mut AgentState,
+        signal: Signal,
+        out: &mut Vec<Act>,
+    ) -> bool {
         match signal {
             Signal::Cancel(thread) => {
                 let there = |of: &ThreadId| thread.is_none_or(|thread| thread == *of);
-                let turns: Vec<TurnId> =
-                    self.open.iter().filter(|(_, of)| there(of)).map(|(turn, _)| *turn).collect();
-                for turn in &turns {
-                    self.ask(*turn, TurnEnd::Cancel, out);
+                let threads: Vec<ThreadId> = state.threads.keys().copied().filter(there).collect();
+                let mut reached = false;
+                for thread in threads {
+                    reached |= self.decide(state, thread, Ending::Cancelled, out);
                 }
-                !turns.is_empty()
+                reached
             }
             Signal::Retry(turn) => {
-                let open = self.open.contains_key(&turn);
-                if open {
-                    self.ask(turn, TurnEnd::Retry, out);
-                }
-                open
-            }
-            Signal::InterruptCall(turn, call) => {
-                if self.stepping_turn() != Some(turn) {
-                    return false;
-                }
-                if self.calls.running == Some(call) {
-                    out.push(Act::Abort(Interruption::ByUser));
-                    return true;
-                }
-                let Some(at) = self.calls.waiting.iter().position(|of| *of == call) else {
-                    return false;
+                let of_turn = |(thread, part): (&ThreadId, &ThreadPart)| {
+                    part.turn.as_ref().filter(|of| of.id == turn).map(|_| *thread)
                 };
-                self.calls.waiting.remove(at);
-                self.calls.skipped.push(call);
+                let Some(thread) = state.threads.iter().find_map(of_turn) else { return false };
+                // Under way all the same if a cancel decided its end first: the request on its way
+                // is delivered, and refused.
+                self.decide(state, thread, Ending::GivenUp(GivenUp::Retried), out);
                 true
             }
+            Signal::InterruptCall(turn, call) => self.interrupt_call(state, turn, call, out),
             Signal::Stop => {
                 self.end_life(Life::Stopping, Interruption::Stopped, out);
                 true
@@ -418,32 +391,37 @@ impl AgentMachine {
                 self.end_life(Life::Leaving, Interruption::TurnEnded, out);
                 true
             }
-            Signal::Wakeup => mem::replace(&mut self.asleep, false),
+            Signal::Wakeup => mem::replace(&mut state.asleep, false),
         }
     }
 
-    /// Takes the end of the step that ran, the agent's state given back.
+    /// Takes the end of a step that ran.
     pub fn on_step_end(&mut self, state: &mut AgentState, end: StepEnd, out: &mut Vec<Act>) {
-        state.asleep = self.asleep;
-        match self.doing {
+        match self.doing.clone() {
             Doing::Command { thread } => self.command_done(state, thread, end, out),
-            Doing::Turn { thread, turn, stepping: true } => {
-                self.doing = Doing::Turn { thread, turn, stepping: false };
+            Doing::Turn { thread, turn, running } if running != Running::Nothing => {
+                let running = match (running, &end) {
+                    (Running::Calls(mut calls), StepEnd::CallDone { call, .. }) => {
+                        calls.retain(|of| of != call);
+                        if calls.is_empty() { Running::Nothing } else { Running::Calls(calls) }
+                    }
+                    _ => Running::Nothing,
+                };
+                self.doing = Doing::Turn { thread, turn, running };
                 self.step_done(state, thread, end, out);
             }
-            Doing::Nothing | Doing::Turn { stepping: false, .. } => {}
+            Doing::Nothing | Doing::Turn { .. } => {}
         }
     }
 
     /// Goes on by one move without what reaches it, and returns whether it moved - not while a
-    /// step runs, nor once it waits. The run's end comes first, then what was asked of a turn, then
-    /// the turn worked on, then a turn that goes on by itself. One move at a time, so that its
-    /// shell offers what it takes in between: what was said before a model call (issue 431).
+    /// step runs, nor once it waits. The run's end comes first, then the turn worked on, then a
+    /// turn that goes on by itself. One move at a time, so that its shell offers what it takes in
+    /// between: what was said before a model call (issue 431).
     pub fn advance(&mut self, state: &mut AgentState, out: &mut Vec<Act>) -> bool {
         if self.is_stepping() {
             return false;
         }
-        state.asleep = self.asleep;
         match self.life {
             Life::Ended => return false,
             Life::Leaving => {
@@ -456,9 +434,6 @@ impl AgentMachine {
             }
             Life::Running => {}
         }
-        if self.take_up_asked(state, out) {
-            return true;
-        }
         match self.doing {
             Doing::Turn { thread, .. } => {
                 self.work_on(state, thread, out);
@@ -466,11 +441,11 @@ impl AgentMachine {
             }
             Doing::Nothing => match self.runnable(state) {
                 Some((thread, turn)) => {
-                    self.doing = Doing::Turn { thread, turn, stepping: false };
+                    self.doing = Doing::Turn { thread, turn, running: Running::Nothing };
                     true
                 }
                 None => {
-                    self.publish_between(out);
+                    self.publish_between(state, out);
                     false
                 }
             },
@@ -478,30 +453,65 @@ impl AgentMachine {
         }
     }
 
-    fn stepping_turn(&self) -> Option<TurnId> {
-        match self.doing {
-            Doing::Turn { turn, stepping: true, .. } => Some(turn),
+    /// The turn whose steps run, if any.
+    fn running_turn(&self) -> Option<TurnId> {
+        match &self.doing {
+            Doing::Turn { turn, running, .. } if *running != Running::Nothing => Some(*turn),
             Doing::Nothing | Doing::Turn { .. } | Doing::Command { .. } => None,
         }
     }
 
-    /// Asks `how` of the turn `turn`, unless something was asked of it first, and breaks off its
-    /// step if it runs.
-    fn ask(&mut self, turn: TurnId, how: TurnEnd, out: &mut Vec<Act>) {
-        self.asked.entry(turn).or_insert(how);
-        if self.stepping_turn() == Some(turn) {
+    /// Decides that the answering turn in `thread` ends as `ending` says, unless its end is decided
+    /// already - the first wins -, and breaks its steps off if they run; whether it decided.
+    fn decide(
+        &mut self,
+        state: &mut AgentState,
+        thread: ThreadId,
+        ending: Ending,
+        out: &mut Vec<Act>,
+    ) -> bool {
+        let Some(turn) = state.turn(thread).map(|turn| turn.id) else { return false };
+        let decided = decide_ending(state, thread, ending);
+        if decided && self.running_turn() == Some(turn) {
             out.push(Act::Abort(Interruption::TurnEnded));
         }
+        decided
     }
 
-    /// The run is to end as `life` says, unless a later end was asked already; a turn's step that
-    /// runs is broken off. A command is carried out to its end.
+    /// Interrupts the call `call` of the turn `turn` alone, if it is the turn under way (issue
+    /// 276): breaks it off if it runs, answers it as skipped if it is still to run; whether it was
+    /// either.
+    fn interrupt_call(
+        &mut self,
+        state: &mut AgentState,
+        turn: TurnId,
+        call: CallId,
+        out: &mut Vec<Act>,
+    ) -> bool {
+        let Doing::Turn { thread, turn: of, running } = &self.doing else { return false };
+        if *of != turn {
+            return false;
+        }
+        if matches!(running, Running::Calls(calls) if calls.contains(&call)) {
+            out.push(Act::AbortCall(call));
+            return true;
+        }
+        let Some(step) = tool_step(state, *thread) else { return false };
+        let to_run = step.calls.iter().any(|of| of.id == call && of.status == CallStatus::Ready);
+        if to_run {
+            step.record(call, CallResult::of(Outcome::NotExecuted, "a user skipped it"));
+        }
+        to_run
+    }
+
+    /// The run is to end as `life` says, unless a later end was asked already; a turn's steps that
+    /// run are broken off. A command is carried out to its end.
     fn end_life(&mut self, life: Life, why: Interruption, out: &mut Vec<Act>) {
         if self.life >= life {
             return;
         }
         self.life = life;
-        if self.stepping_turn().is_some() {
+        if self.running_turn().is_some() {
             out.push(Act::Abort(why));
         }
     }
@@ -509,7 +519,7 @@ impl AgentMachine {
     /// The first answering turn that goes on by itself - asleep, only one whose end is decided:
     /// taking it over is no work the agent takes up.
     fn runnable(&self, state: &AgentState) -> Option<(ThreadId, TurnId)> {
-        let goes_on = |turn: &Turn| match self.asleep {
+        let goes_on = |turn: &Turn| match state.asleep {
             true => turn.ending().is_some(),
             false => turn.runnable(),
         };
@@ -524,8 +534,7 @@ impl AgentMachine {
         part.given_up_for = None;
         let kind = TurnKind::Answer { course: Default::default(), ending: None };
         part.turn = Some(Turn { id, initiator, staged: Vec::new(), kind });
-        self.open.insert(id, thread);
-        self.doing = Doing::Turn { thread, turn: id, stepping: false };
+        self.doing = Doing::Turn { thread, turn: id, running: Running::Nothing };
     }
 
     /// Begins carrying out `command` in a turn of its own (issue 269), asleep or not.
@@ -541,7 +550,7 @@ impl AgentMachine {
         let kind = TurnKind::Command { command: command.clone() };
         state.part(thread).turn = Some(Turn { id, initiator, staged: Vec::new(), kind });
         self.doing = Doing::Command { thread };
-        let standing = if self.asleep { Standing::Sleeping } else { Standing::CarryingOutCommand };
+        let standing = if state.asleep { Standing::Sleeping } else { Standing::CarryingOutCommand };
         self.publish(standing, out);
         out.push(Act::CarryOut { thread, command });
     }
@@ -564,7 +573,7 @@ impl AgentMachine {
         }
     }
 
-    /// Takes in what a step of the turn in `thread` brought.
+    /// Writes what a step of the turn in `thread` brought.
     fn step_done(
         &mut self,
         state: &mut AgentState,
@@ -588,17 +597,12 @@ impl AgentMachine {
                 out.push(Act::Announced(finished));
             }
             StepEnd::CallDone { call, result, staged, given } => {
-                let calls = mem::take(&mut self.calls);
                 if let Some(turn) = state.turn_mut(thread) {
                     turn.staged.extend(staged);
                 }
                 if let Some(step) = tool_step(state, thread) {
                     step.after_step.extend(given);
-                }
-                answer_call(state, thread, call, result, out);
-                for skipped in calls.skipped {
-                    let result = CallResult::of(Outcome::NotExecuted, "a user skipped it");
-                    answer_call(state, thread, skipped, result, out);
+                    step.record(call, result);
                 }
             }
         }
@@ -653,23 +657,11 @@ impl AgentMachine {
                     let finished = Announced::PlanStepFinished { turn, index, total };
                     out.push(Act::Announced(finished));
                 }
-                Progress::Done { then } => decide_ending(state, thread, Ending::Done { then }),
+                Progress::Done { then } => {
+                    decide_ending(state, thread, Ending::Done { then });
+                }
             }
         }
-    }
-
-    /// Takes up the first thing `cancel` or `retry` asked of a turn under way; whether there was
-    /// one.
-    fn take_up_asked(&mut self, state: &mut AgentState, out: &mut Vec<Act>) -> bool {
-        let Some((&turn, &how)) = self.asked.iter().next() else { return false };
-        self.asked.remove(&turn);
-        if let Some(&thread) = self.open.get(&turn) {
-            match how {
-                TurnEnd::Retry => self.give_up(state, thread, GivenUp::Retried, out),
-                TurnEnd::Cancel => decide_ending(state, thread, Ending::Cancelled),
-            }
-        }
-        true
     }
 
     /// Does the next thing with the turn in `thread`, which it works on.
@@ -679,7 +671,7 @@ impl AgentMachine {
             Next::GiveUp(reason) => self.give_up(state, thread, reason, out),
             Next::CallModel => self.call_model(state, thread, out),
             Next::Activity => self.carry_out_activity(state, thread, out),
-            Next::RunCall => self.run_call(state, thread, out),
+            Next::RunCalls => self.run_calls(state, thread, out),
             Next::Collect => self.collect(state, thread, out),
             // It waits for a person (issue 602): the agent goes on between turns.
             Next::Wait => self.doing = Doing::Nothing,
@@ -705,7 +697,7 @@ impl AgentMachine {
             }
             LoopStep::CallModel => Next::CallModel,
             LoopStep::Activity => Next::Activity,
-            LoopStep::Tools(step) if step.runs() => Next::RunCall,
+            LoopStep::Tools(step) if step.runs() => Next::RunCalls,
             LoopStep::Tools(step) if step.finished() => Next::Collect,
             LoopStep::Tools(_) => Next::Wait,
         }
@@ -727,7 +719,9 @@ impl AgentMachine {
             state.transcript.push((thread, Entry::Prompt(HEARD_WHILE_WORKING.to_string())));
         }
         self.publish(Standing::Planning, out);
-        self.run(Act::RunModel { thread }, out);
+        let context = state.entries(thread).cloned().collect();
+        self.run(Running::Model);
+        out.push(Act::RunModel { thread, context });
     }
 
     /// Carries out the activity due before the model call of the turn in `thread`; with none due
@@ -743,7 +737,9 @@ impl AgentMachine {
         self.publish(Standing::Busy, out);
         let started = Announced::ActivityStarted { turn, activity: activity.clone() };
         out.push(Act::Announced(started));
-        self.run(Act::RunActivity { thread, activity }, out);
+        let context = state.entries(thread).cloned().collect();
+        self.run(Running::Activity);
+        out.push(Act::RunActivity { thread, activity, context });
     }
 
     /// The first activity due before the next model call of the turn in `thread` that it did not
@@ -757,31 +753,40 @@ impl AgentMachine {
         due.map(|activity| activity.id.clone())
     }
 
-    /// Runs the first call of the tool step of the turn in `thread` that may run: stored as running
-    /// before it starts (issue 20).
-    fn run_call(&mut self, state: &mut AgentState, thread: ThreadId, out: &mut Vec<Act>) {
+    /// Starts the next batch of calls of the tool step of the turn in `thread` (`ToolStep::batch`),
+    /// each stored as running before it starts (issue 20), all reading one view of the turn.
+    fn run_calls(&mut self, state: &mut AgentState, thread: ThreadId, out: &mut Vec<Act>) {
+        let Some(view) = state.turn(thread).map(Turn::view) else { return };
+        let view = Arc::new(view);
         let Some(step) = tool_step(state, thread) else { return };
-        let ready = step.ready();
-        let Some((&call, waiting)) = ready.split_first() else { return };
-        step.start(call);
-        self.calls =
-            StepCalls { running: Some(call), waiting: waiting.to_vec(), skipped: Vec::new() };
+        let batch = step.batch();
+        for call in &batch {
+            step.start(call.id);
+        }
         self.publish(Standing::ExecutingTools, out);
-        self.run(Act::RunCall { thread, call }, out);
+        self.run(Running::Calls(batch.iter().map(|call| call.id).collect()));
+        for call in batch {
+            out.push(Act::RunCall { thread, call, view: Arc::clone(&view) });
+        }
     }
 
-    /// Collects the tool step of the turn in `thread`, every call of which has its result, written
-    /// as it ended: what came while the calls ran, then how the course goes on.
+    /// Collects the tool step of the turn in `thread`, every call of which has its result: the
+    /// tool message, then what came while the calls ran, then how the course goes on.
     fn collect(&mut self, state: &mut AgentState, thread: ThreadId, out: &mut Vec<Act>) {
+        let Some(turn) = state.turn(thread).map(|turn| turn.id) else { return };
         let Some(course) = state.course_mut(thread) else { return };
+        let internal = course.internal();
         let Some(step) = course.active_mut().take_tools() else { return };
         let progress = course.collected(&step);
+        let results = step.results();
+        state.transcript.push((thread, Entry::ToolResults { results, internal }));
         state.transcript.extend(step.after_step.into_iter().map(|entry| (thread, entry)));
+        out.push(Act::Announced(Announced::ToolResults { turn, internal }));
         self.progress(state, thread, progress, out);
     }
 
-    /// Ends the turn in `thread` as `ending` says: takes it over - given up instead if it no longer
-    /// flows into its channel (issue 141) -, stored before its end is announced (issue 65).
+    /// Ends the turn in `thread` as `ending` says: gives it up, or takes it over, before its end
+    /// is announced (issue 65).
     fn end_turn(
         &mut self,
         state: &mut AgentState,
@@ -789,14 +794,19 @@ impl AgentMachine {
         ending: Ending,
         out: &mut Vec<Act>,
     ) {
+        let cancelled = match ending {
+            Ending::GivenUp(reason) => return self.give_up(state, thread, reason, out),
+            Ending::Done { then } => {
+                state.asleep |= then == Landing::Asleep;
+                false
+            }
+            Ending::Cancelled => true,
+        };
         let Some(turn) = state.part(thread).turn.take() else { return };
         self.close_calls(state, thread, &turn, out);
         out.push(Act::Committed { turn: turn.id, staged: turn.staged.clone() });
-        let cancelled = ending == Ending::Cancelled;
         state.transcript.push((thread, Entry::TakenOver { turn: turn.id, cancelled }));
-        if let Ending::Done { then } = ending {
-            self.asleep |= then == Landing::Asleep;
-            state.asleep = self.asleep;
+        if !cancelled {
             state.part(thread).answered_by = Some((turn.id, turn.initiator));
         }
         self.forget(turn.id);
@@ -824,8 +834,8 @@ impl AgentMachine {
         out.push(Act::Announced(Announced::TurnGivenUp { turn: turn.id, reason }));
     }
 
-    /// Closes the tool step `turn` stood in as it ends: every call without its result answered as
-    /// not executed, and the approvals still asked for withdrawn (issue 148).
+    /// Closes the tool step `turn` stood in as it ends: its tool message, every call without its
+    /// result answered as not executed, and the approvals still asked for withdrawn (issue 148).
     fn close_calls(
         &self,
         state: &mut AgentState,
@@ -839,18 +849,13 @@ impl AgentMachine {
             let withdrawn = Announced::ApprovalWithdrawn { turn: turn.id, call: call.id };
             out.push(Act::Announced(withdrawn));
         }
-        let internal = course.internal();
-        for call in &step.calls {
-            let Some(result) = call.unanswered() else { continue };
-            state.transcript.push((thread, Entry::ToolResult { call: call.id, result, internal }));
-        }
+        let entry = Entry::ToolResults { results: step.results(), internal: course.internal() };
+        state.transcript.push((thread, entry));
         state.transcript.extend(step.after_step.iter().map(|entry| (thread, entry.clone())));
     }
 
     /// The turn `turn` is no longer under way.
     fn forget(&mut self, turn: TurnId) {
-        self.open.remove(&turn);
-        self.asked.remove(&turn);
         if matches!(self.doing, Doing::Turn { turn: of, .. } if of == turn) {
             self.doing = Doing::Nothing;
         }
@@ -858,8 +863,11 @@ impl AgentMachine {
 
     /// Leaving: every turn under way is given up, then the run ends.
     fn leave(&mut self, state: &mut AgentState, out: &mut Vec<Act>) {
-        let open: Vec<ThreadId> = self.open.values().copied().collect();
-        for thread in open {
+        let answering = |(thread, part): (&ThreadId, &ThreadPart)| {
+            part.turn.as_ref().and_then(Turn::course).map(|_| *thread)
+        };
+        let threads: Vec<ThreadId> = state.threads.iter().filter_map(answering).collect();
+        for thread in threads {
             self.give_up(state, thread, GivenUp::Left, out);
         }
         self.end_run(out);
@@ -871,19 +879,20 @@ impl AgentMachine {
         self.life = Life::Ended;
     }
 
-    /// Runs a step of the turn worked on.
-    fn run(&mut self, step: Act, out: &mut Vec<Act>) {
+    /// The turn worked on runs `running`.
+    fn run(&mut self, running: Running) {
         if let Doing::Turn { thread, turn, .. } = self.doing {
-            self.doing = Doing::Turn { thread, turn, stepping: true };
+            self.doing = Doing::Turn { thread, turn, running };
         }
-        out.push(step);
     }
 
     /// Tells where it stands between turns: asleep, waiting for a person, or idle.
-    fn publish_between(&mut self, out: &mut Vec<Act>) {
-        let standing = if self.asleep {
+    fn publish_between(&mut self, state: &AgentState, out: &mut Vec<Act>) {
+        let answering =
+            state.threads.values().any(|part| part.turn.as_ref().and_then(Turn::course).is_some());
+        let standing = if state.asleep {
             Standing::Sleeping
-        } else if !self.open.is_empty() {
+        } else if answering {
             Standing::WaitingForUser
         } else {
             Standing::Idle
@@ -929,38 +938,23 @@ fn tool_step(state: &mut AgentState, thread: ThreadId) -> Option<&mut ToolStep> 
     }
 }
 
-/// The call `call` of the turn in `thread` has its result: recorded, written into the transcript
-/// at once - what it did is what the model is told, whatever becomes of the turn -, and told.
-fn answer_call(
-    state: &mut AgentState,
-    thread: ThreadId,
-    call: CallId,
-    result: CallResult,
-    out: &mut Vec<Act>,
-) {
-    let Some(turn) = state.turn(thread).map(|turn| turn.id) else { return };
-    let internal = state.turn(thread).and_then(Turn::course).is_some_and(|c| c.internal());
-    let Some(step) = tool_step(state, thread) else { return };
-    step.record(call, result.clone());
-    state.transcript.push((thread, Entry::ToolResult { call, result, internal }));
-    out.push(Act::Announced(Announced::ToolResult { turn, call, internal }));
-}
-
-/// Decides that the answering turn in `thread` ends as `ending` says: stored so, it is taken over
-/// by the next move, also after a cut-off (issue 85).
-fn decide_ending(state: &mut AgentState, thread: ThreadId, ending: Ending) {
-    if let Some(Turn { kind: TurnKind::Answer { ending: decided, .. }, .. }) =
-        state.turn_mut(thread)
-    {
-        *decided = Some(ending);
+/// Decides that the answering turn in `thread` ends as `ending` says, unless its end is decided
+/// already - the first wins; whether it decided. Stored so, it is ended by the move that next
+/// comes to it, also after a cut-off (issue 85).
+fn decide_ending(state: &mut AgentState, thread: ThreadId, ending: Ending) -> bool {
+    match state.turn_mut(thread) {
+        Some(Turn { kind: TurnKind::Answer { ending: decided @ None, .. }, .. }) => {
+            *decided = Some(ending);
+            true
+        }
+        _ => false,
     }
 }
 
 /// Records a person's decision on the call `call` of the turn in `thread`: it may run, or it is
 /// answered as denied.
-fn decide(state: &mut AgentState, thread: ThreadId, call: CallId, approved: bool) {
-    let Some(course) = state.course_mut(thread) else { return };
-    let LoopStep::Tools(step) = &mut course.active_mut().step else { return };
+fn approve(state: &mut AgentState, thread: ThreadId, call: CallId, approved: bool) {
+    let Some(step) = tool_step(state, thread) else { return };
     let Some(of) = step.calls.iter_mut().find(|of| of.id == call) else { return };
     of.status = if approved {
         CallStatus::Ready
