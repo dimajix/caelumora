@@ -49,7 +49,7 @@ use caelumora_store::directories::StoreDirectories;
 use caelumora_store::documents::{Document, DocumentOf, DocumentStorage};
 use caelumora_store::memberships::StoreMemberships;
 use caelumora_store::memory::MemoryStore;
-use caelumora_store::sessions::{SessionHold, SessionLocks};
+use caelumora_store::sessions::{SessionLease, SessionLocks};
 use caelumora_store::testing::record_users;
 use caelumora_store::Persistence;
 use caelumora_store::{PersistenceBackend, Presence, StateStore};
@@ -281,12 +281,12 @@ impl SharedLocks {
 }
 
 impl SessionLocks for SharedLocks {
-    fn try_hold(&self, id: SessionId) -> StoreResult<Option<SessionHold>> {
+    fn try_lease(&self, id: SessionId) -> StoreResult<Option<SessionLease>> {
         self.tried.lock().unwrap().push(id);
         if self.elsewhere.lock().unwrap().contains(&id) || !self.here.lock().unwrap().insert(id) {
             return Ok(None);
         }
-        Ok(Some(SessionHold::new(HeldHere { here: Arc::clone(&self.here), id })))
+        Ok(Some(SessionLease::new(HeldHere { here: Arc::clone(&self.here), id })))
     }
 
     fn forget(&self, id: SessionId) -> StoreResult<()> {

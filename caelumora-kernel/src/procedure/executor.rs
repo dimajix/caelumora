@@ -1,7 +1,7 @@
 //! `ProcedureExecutor`: carries procedures out, each in a task of its own, while it holds the
 //! objects it changes.
 
-use super::locks::{Holder, Locks, ProcedureId, Table, Unlocked};
+use super::locks::{Locker, Locks, ProcedureId, Table, Unlocked};
 use super::{Procedure, ProcedureError};
 use crate::compensation::{all_or_nothing, Compensation};
 use crate::kernel::Kernel;
@@ -126,7 +126,7 @@ async fn carry_out<P: Procedure>(
     procedure: P,
 ) -> Result<P::Output, P::Error> {
     let name = any::type_name::<P>();
-    let mut locks = Locks::new(table, kernel.session_manager().holds(), Holder { id, name });
+    let mut locks = Locks::new(table, kernel.session_register().leases(), Locker { id, name });
     let plan = loop {
         let enumerated = procedure.enumerate(kernel, &mut locks).await;
         match locks.checked(enumerated) {

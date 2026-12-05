@@ -9,7 +9,7 @@ use super::participant::Follow;
 use super::thread::Close;
 use super::{Procedure, ProcedureExecutor};
 use crate::kernel::Kernel;
-use crate::session::{SessionError, SessionLoop, SessionManager};
+use crate::session::{SessionError, SessionLoop, SessionRegister};
 use caelumora_domain::agent::Agent;
 use caelumora_domain::channel::{self, Channel, ChannelId, ThreadId};
 use caelumora_domain::event::{EntityChange, GlobalEvent};
@@ -33,10 +33,10 @@ pub struct SessionFollower {
 }
 
 impl SessionFollower {
-    /// Follows the sessions `kernel` runs, from now on: holding its session manager and its
+    /// Follows the sessions `kernel` runs, from now on: holding its register of sessions and its
     /// executor, which know the kernel weakly, so that it keeps no kernel alive.
     pub fn spawn(kernel: &Arc<Kernel>) -> Self {
-        let sessions = Arc::clone(kernel.session_manager());
+        let sessions = Arc::clone(kernel.session_register());
         let procedures = Arc::clone(kernel.procedures());
         let mut events = kernel.event_bus().subscribe_all().into_receiver();
         let following = tokio::spawn(async move {
@@ -59,7 +59,7 @@ impl SessionFollower {
 
 /// Carries out by `procedures` what `event` asks to be followed in the sessions `sessions` runs,
 /// if anything: an agent deleted or restored, a delegation let go in a running session.
-fn follow(sessions: &SessionManager, procedures: &Arc<ProcedureExecutor>, event: &GlobalEvent) {
+fn follow(sessions: &SessionRegister, procedures: &Arc<ProcedureExecutor>, event: &GlobalEvent) {
     if let Some((agent, EntityChange::Deleted | EntityChange::Restored)) = event.about::<Agent>() {
         carry_out(procedures, Follow::agent(agent), format!("following agent {agent}"));
     }
@@ -73,7 +73,7 @@ fn follow(sessions: &SessionManager, procedures: &Arc<ProcedureExecutor>, event:
 
 /// Follows by `procedures` every running session of `sessions` again, as after events were lost:
 /// its agents, and each thread of its running channels whose delegation is let go.
-async fn follow_again(sessions: Arc<SessionManager>, procedures: Arc<ProcedureExecutor>) {
+async fn follow_again(sessions: Arc<SessionRegister>, procedures: Arc<ProcedureExecutor>) {
     for session in sessions.running_ids() {
         carry_out(&procedures, Follow::session(session), format!("following session {session}"));
         let Some(running) = sessions.running(session) else { continue };

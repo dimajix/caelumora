@@ -1145,7 +1145,7 @@ impl Procedure for Built {
         log: &mut Compensation,
     ) -> Result<Arc<SessionLoop>, SessionError> {
         let Self { context, mut session, mut channels } = self;
-        record_creation(log, &kernel.session_manager().kernel()?, session.id);
+        record_creation(log, &kernel.session_register().kernel()?, session.id);
         let creating = ActionType::create(Session::KIND, &session.security_attributes);
         kernel.access_policy().require(&context, creating, StoreError::PermissionDenied).await?;
         // In a project of its own, made with it.

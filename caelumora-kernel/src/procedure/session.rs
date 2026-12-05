@@ -7,11 +7,12 @@
 //! locks nothing of a session there is none of. Opening and changing it, as every procedure within
 //! a session, read it as its caller before they lock anything; the others, refused as they lock one
 //! another process holds, tell so only to a caller who may read the session (`refused`). Each asks
-//! what the change asks and carries it out by the `SessionManager` - which starts and stops the
-//! sessions that run here and holds the lifecycles of sessions and their channels (`Lifecycle`),
-//! each change announced as it is stored -, by the `ProjectManager`, which holds the lifecycle of
-//! their own projects, by the session's loop and controller, and by the services of the kernel: the
-//! groups of the participants, what lies in a scope, the processes, the state of the channels.
+//! what the change asks and carries it out by the `SessionRegister`, which starts and stops the
+//! sessions that run here, by the `SessionManager`, which holds the lifecycles of sessions and
+//! their channels (`Lifecycle`), each change announced as it is stored, by the cascade of a holder
+//! (`procedure::holder`), by the `ProjectManager`, which holds the lifecycle of their own projects,
+//! by the session's loop and controller, and by the services of the kernel: the groups of the
+//! participants, what lies in a scope, the processes, the state of the channels.
 
 use super::follower::close_delegations_let_go;
 use super::holder::{self, Cascaded};
@@ -24,7 +25,7 @@ use crate::kernel::Kernel;
 use crate::lifecycle::Lifecycle;
 use crate::project::ProjectError;
 use crate::session::{
-    require_attachable, require_classification, Found, SessionError, SessionLoop, SessionManager,
+    require_attachable, require_classification, Found, SessionError, SessionLoop, SessionRegister,
     SessionSpec,
 };
 use crate::template::{
@@ -36,9 +37,8 @@ use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::channel::Channel;
 use caelumora_domain::group::GroupId;
 use caelumora_domain::project::{Project, ProjectId};
-use caelumora_domain::query::Query;
 use caelumora_domain::removal::Removal;
-use caelumora_domain::scope::{Holder, LiesIn};
+use caelumora_domain::scope::Holder;
 use caelumora_domain::security::{Grant, Subject};
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::state::State;
@@ -110,7 +110,7 @@ impl Procedure for Create {
         log: &mut Compensation,
     ) -> Result<Arc<SessionLoop>, SessionError> {
         let Self { context, id, template_id, spec } = self;
-        record_creation(log, &kernel.session_manager().kernel()?, id);
+        record_creation(log, &kernel.session_register().kernel()?, id);
         make_from_template(log, kernel, &context, id, template_id, spec).await
     }
 }
@@ -139,7 +139,7 @@ async fn roll_back_creation(kernel: &Kernel, id: SessionId) -> Result<()> {
     })
     .await?;
     if !purge(kernel, &system, id).await? {
-        kernel.session_manager().holds().forget(id)?;
+        kernel.session_register().leases().forget(id)?;
     }
     Ok(())
 }
@@ -290,7 +290,7 @@ async fn complete(
 /// creation `context` was asked for (`CreateSession`) before anything was found or made for it, for
 /// a procedure that holds it - and so holds it for this process before anything is stored, so that
 /// what cannot hold it leaves nothing behind (issue 554) -: stored (`persist`), which announces
-/// each as it is made, then started (`SessionManager::start`). The channels are empty (issue 420):
+/// each as it is made, then started (`SessionRegister::start`). The channels are empty (issue 420):
 /// their founders join once the session runs, each admitted as they join
 /// (`procedure::participant::take_in`).
 ///
@@ -303,7 +303,7 @@ pub(crate) async fn establish(
     mut channels: Vec<Channel>,
 ) -> Result<Arc<SessionLoop>, SessionError> {
     persist(kernel, context, &mut session, &mut channels).await?;
-    Ok(kernel.session_manager().start(session, channels).await?)
+    Ok(kernel.session_register().start(session, channels).await?)
 }
 
 /// Stores the brand-new `session` with its `channels`, whose creation `context` was asked for
@@ -398,14 +398,15 @@ impl InSession for Open {
     }
 }
 
-/// `session` running, started where it does not run (`SessionManager::start`), as `Open` opens it -
-/// the one procedure that starts a session that exists (issue 659) -, its channels loaded in the
-/// kernel's name: starting a session the caller reached follows from an action already permitted,
-/// and it must not fail because the caller is not in one of its channels. What the follower missed
-/// while its channels were built, as the session ran nowhere yet, it follows as it starts: an agent
-/// deleted or restored, its channels following their agents (`SessionLoop::follow_agents`), and a
-/// delegation let go - as a missed leave of its giver was recorded, or announced again as its
-/// channel started (issue 598) -, its thread closed (`follower::close_delegations_let_go`).
+/// `session` running, started where it does not run (`SessionRegister::start`) - as `Open` opens
+/// it, the one procedure that starts a session that exists (issue 659) -, its channels loaded in
+/// the kernel's name: starting a session the caller reached follows from an action already
+/// permitted, and it must not fail because the caller is not in one of its channels. What the
+/// follower missed while its channels were built, as the session ran nowhere yet, it follows as it
+/// starts: an agent deleted or restored, its channels following their agents
+/// (`SessionLoop::follow_agents`), and a delegation let go - as a missed leave of its giver was
+/// recorded, or announced again as its channel started (issue 598) -, its thread closed
+/// (`follower::close_delegations_let_go`).
 ///
 /// # Errors
 /// Whatever loading or starting it reports.
@@ -417,7 +418,7 @@ async fn started(kernel: &Kernel, session: SessionAt) -> Result<Arc<SessionLoop>
     let session = Session::clone(&controller.load());
     let channels = SessionAt::Stopped(controller).channels(kernel).await?;
     let channels = channels.into_iter().map(|channel| Channel::clone(&channel)).collect();
-    let started = kernel.session_manager().start(session, channels).await?;
+    let started = kernel.session_register().start(session, channels).await?;
     started.follow_agents(None).await;
     close_delegations_let_go(kernel.procedures(), &started).await;
     Ok(started)
@@ -448,7 +449,7 @@ pub struct Update {
 impl Update {
     /// Changes session `id` on behalf of `context` as `change` changes its controller, which
     /// `change` keeps nothing of beyond itself: the controller of a session that does not run,
-    /// kept, would write without the hold it is handed under.
+    /// kept, would write without the lease it is handed under.
     pub fn new(
         context: &SecurityContext,
         id: SessionId,
@@ -515,7 +516,7 @@ pub(crate) async fn refused(
 /// Whether `context` may read session `id`, live or deleted.
 pub(crate) async fn sees(kernel: &Kernel, context: &SecurityContext, id: SessionId) -> bool {
     let sessions = &kernel.entity_stores().sessions;
-    kernel.session_manager().find(context, id).await.is_ok()
+    kernel.session_register().find(context, id).await.is_ok()
         || sessions.get_deleted(context, id).await.is_ok()
 }
 
@@ -562,7 +563,7 @@ impl Procedure for Stop {
             return Err(SessionError::NotFound(self.id));
         }
         let Self { context, id } = self;
-        let sessions = kernel.session_manager();
+        let sessions = kernel.session_register();
         let found = sessions.find(&context, id).await?;
         let stopping = ActionType::StopSession(&found.attributes());
         kernel.access_policy().require(&context, stopping, StoreError::PermissionDenied).await?;
@@ -708,7 +709,7 @@ pub(crate) async fn delete(
     id: SessionId,
     removal: &Removal,
 ) -> Result<bool, SessionError> {
-    let sessions = kernel.session_manager();
+    let sessions = kernel.session_register();
     let Some(session) = to_delete(kernel, sessions, context, id).await? else {
         return Ok(false);
     };
@@ -731,7 +732,7 @@ pub(crate) async fn delete(
 /// `StoreError::PermissionDenied` if they may read but not delete it; whatever the store reports.
 async fn to_delete(
     kernel: &Kernel,
-    sessions: &SessionManager,
+    sessions: &SessionRegister,
     context: &SecurityContext,
     id: SessionId,
 ) -> Result<Option<Session>, SessionError> {
@@ -804,9 +805,7 @@ async fn to_restore(
     let lifecycle = kernel.session_manager().session_lifecycle();
     let deleted = lifecycle.deleted(context, id).await?;
     let (session, removal) = (&deleted.entity, &deleted.removal);
-    let lying_in = Query::filtered(Project::lying_in(session));
-    let own = stores.projects.list_deleted_with(&system, removal.id, &lying_in).await?;
-    let own = own.items.into_iter().last();
+    let own = kernel.project_manager().own_projects().deleted_with(session, removal).await?;
     let lies_in_own = own.as_ref().is_some_and(|own| own.id == session.project);
     if !lies_in_own && stores.projects.get(&system, session.project).await.optional()?.is_none() {
         return Err(SessionError::ProjectDeleted(session.project));
@@ -882,10 +881,10 @@ pub(crate) async fn purge(
     context: &SecurityContext,
     id: SessionId,
 ) -> Result<bool, SessionError> {
-    let sessions = kernel.session_manager();
+    let sessions = kernel.session_register();
     let purged = holder::purge::<Session>(kernel, context, id).await?;
     if purged {
-        if let Err(e) = sessions.holds().forget(id) {
+        if let Err(e) = sessions.leases().forget(id) {
             warn!(session = %id, "What held a session purged is left: {e}");
         }
         info!(session = %id, by = %context.caller_id, "Session purged");
@@ -920,7 +919,7 @@ async fn lock_with_its_project(
 /// # Errors
 /// Whatever the store reports but that there is none.
 async fn project_of(kernel: &Kernel, id: SessionId) -> Result<Option<ProjectId>, SessionError> {
-    if let Some(running) = kernel.session_manager().running(id) {
+    if let Some(running) = kernel.session_register().running(id) {
         return Ok(Some(running.session().project));
     }
     let system = SecurityContext::system();
@@ -988,7 +987,7 @@ impl Procedure for Move {
         Ok(true)
     }
 
-    /// Found as `context` may read it, running or not (`SessionManager::find`).
+    /// Found as `context` may read it, running or not (`SessionRegister::find`).
     ///
     /// # Errors
     /// `SessionError::NotFound` if there is no such session or `context` may not read it; as
@@ -1197,7 +1196,7 @@ async fn lock_if_there(
 /// Attaches `workspace` to session `id` on behalf of `context`, or with `None` takes the one
 /// attached away (issue 253), for `AttachWorkspace` and `DetachWorkspace`, which hold it
 /// exclusively - `there` whether it was there as they locked it. Found as `context` may read it,
-/// running or not (`SessionManager::find`). Whoever may change the session asks first
+/// running or not (`SessionRegister::find`). Whoever may change the session asks first
 /// (`UpdateSession`); to attach one, it must be theirs to share and lie where this session may use
 /// it (`require_attachable`); taking it away shares nothing and asks no more. Then stored by the
 /// session's controller, and where the session runs here, held by its loop
@@ -1319,7 +1318,7 @@ async fn project_to_move_to(
                 shared => MoveTarget::Shared(shared),
             }
         }
-        None => match kernel.project_manager().load_own(&document).await? {
+        None => match kernel.project_manager().own_projects().find(&document).await? {
             Some(own) => MoveTarget::Own(own),
             None => MoveTarget::NewOwn(document.new_own_project()),
         },
@@ -1347,7 +1346,7 @@ impl Procedure for ShutDown {
         kernel: &Kernel,
         locks: &mut Locks<'_>,
     ) -> Result<Vec<SessionId>, Conflict> {
-        let sessions = kernel.session_manager();
+        let sessions = kernel.session_register();
         let ids = sessions.running_ids();
         for id in &ids {
             locks.exclusive(Key::Session(*id))?;
@@ -1361,7 +1360,7 @@ impl Procedure for ShutDown {
         kernel: &Kernel,
         _: &mut Compensation,
     ) -> Result<(), SessionError> {
-        let sessions = kernel.session_manager();
+        let sessions = kernel.session_register();
         join_all(ids.into_iter().map(|id| sessions.stop_running(id, Ending::Stop))).await;
         kernel.process_reaper().shutdown().await;
         Ok(())
@@ -1589,7 +1588,7 @@ mod tests {
     #[tokio::test]
     async fn create_session_emits_created_then_started() {
         let kernel = test_kernel();
-        let manager = kernel.session_manager();
+        let register = kernel.session_register();
         let mut rx = kernel.event_bus().subscribe_all();
         let ctx = SecurityContext::default();
 
@@ -1629,7 +1628,7 @@ mod tests {
 
         // It is now persisted and running.
         assert!(kernel.entity_stores().sessions.get(&ctx, session_id).await.is_ok());
-        assert!(manager.running(session_id).is_some());
+        assert!(register.running(session_id).is_some());
 
         kernel.stop_session(&SecurityContext::system(), session_id).await.unwrap();
     }
@@ -1639,7 +1638,7 @@ mod tests {
     #[tokio::test]
     async fn delete_session_emits_deleted_then_stopped() {
         let kernel = test_kernel();
-        let manager = kernel.session_manager();
+        let register = kernel.session_register();
         let ctx = SecurityContext::default();
 
         let session = make_session("s2", UserId::new());
@@ -1671,7 +1670,7 @@ mod tests {
         assert!(deleted < stopped, "wrong order: {:?}", events);
 
         assert!(kernel.entity_stores().sessions.get(&ctx, session_id).await.is_err());
-        assert!(!manager.running(session_id).is_some());
+        assert!(!register.running(session_id).is_some());
     }
 
     /// Issue 593: a session's stop announces every channel it started stopped, as it announced it
@@ -1840,13 +1839,13 @@ mod tests {
 
             async fn carry_out(self, (): (), kernel: &Kernel, _: &mut Compensation) -> Result<()> {
                 self.go.acquire().await?.forget();
-                kernel.session_manager().start(self.session, self.channels).await?;
+                kernel.session_register().start(self.session, self.channels).await?;
                 Ok(())
             }
         }
 
         let kernel = test_kernel();
-        let manager = kernel.session_manager();
+        let register = kernel.session_register();
         let ctx = SecurityContext::default();
         let session = make_session("stopped", UserId::new());
         let session_id = session.id;
@@ -1874,7 +1873,7 @@ mod tests {
         go.add_permits(1);
         starting.await.unwrap();
         assert!(stopping.await.unwrap(), "the stop stopped what the start started");
-        assert!(!manager.running(session_id).is_some());
+        assert!(!register.running(session_id).is_some());
     }
 
     #[tokio::test]
@@ -2731,10 +2730,10 @@ mod tests {
 
         kernel.move_session(&ctx, id, Some(project.id)).await.unwrap();
         assert_eq!(stored().await.project, project.id, "it lies in the project");
-        assert!(kernel.session_manager().running(id).is_none(), "and was not started");
+        assert!(kernel.session_register().running(id).is_none(), "and was not started");
         kernel.move_session(&ctx, id, None).await.unwrap();
         assert_ne!(stored().await.project, project.id, "taken out again");
-        assert!(kernel.session_manager().running(id).is_none(), "still not started");
+        assert!(kernel.session_register().running(id).is_none(), "still not started");
     }
 
     /// Issue 659: the attributes of a session that does not run are changed by its controller
@@ -2750,7 +2749,7 @@ mod tests {
         let id = session.id;
         persist(&kernel, &ctx, session.clone(), &mut [main_channel(&session)]).await;
         let stored = async || kernel.entity_stores().sessions.get(&ctx, id).await.unwrap();
-        let not_started = || kernel.session_manager().running(id).is_none();
+        let not_started = || kernel.session_register().running(id).is_none();
         let renaming = |name: &'static str| {
             Update::new(&ctx, id, move |session, context| {
                 Box::pin(async move { session.update_name(&context, name).await })
@@ -2800,7 +2799,7 @@ mod tests {
         drop(session);
         assert!(world.kernel.stop_session(&alice, id).await.unwrap());
         let procedures = world.kernel.procedures();
-        let not_started = || world.kernel.session_manager().running(id).is_none();
+        let not_started = || world.kernel.session_register().running(id).is_none();
         let stores = world.kernel.entity_stores();
         let attached = async || stores.sessions.get(&alice, id).await.unwrap().workspace;
 
@@ -2876,8 +2875,13 @@ mod tests {
             .unwrap();
         kernel.move_session(&ctx, session.id(), Some(project.id)).await.unwrap();
         // Its own gone, as lifting it takes it out of the session's scope.
-        let own =
-            kernel.project_manager().load_own(&session.session()).await.unwrap().expect("its own");
+        let own = kernel
+            .project_manager()
+            .own_projects()
+            .find(&session.session())
+            .await
+            .unwrap()
+            .expect("its own");
         kernel.project_manager().lifecycle().purge_for_good(own.id).await.unwrap();
 
         events.drain().await;
@@ -2887,7 +2891,7 @@ mod tests {
             .await
             .expect_err("the session cannot be stored");
         assert_eq!(session.session().project, project.id, "it lies where it lay");
-        let made = kernel.project_manager().load_own(&session.session()).await.unwrap();
+        let made = kernel.project_manager().own_projects().find(&session.session()).await.unwrap();
         assert!(made.is_none(), "the own made for it is purged: {made:?}");
         // Announced as made, and as taken back, as it happened (issue 593).
         let changes: Vec<_> = events
@@ -3233,7 +3237,7 @@ mod tests {
 
         let kernel = owned_kernel(Default::default());
 
-        let manager = kernel.session_manager();
+        let register = kernel.session_register();
 
         let as_user =
             |id| SecurityContext::new(ActorId::User(id), Default::default(), Default::default());
@@ -3260,7 +3264,7 @@ mod tests {
             .expect_err("a contributor may not delete it");
         assert!(is_forbidden(&refused), "{refused}");
         assert!(
-            manager.running(id).is_some(),
+            register.running(id).is_some(),
             "a refused deletion must not stop the session on the way"
         );
 
@@ -3275,12 +3279,12 @@ mod tests {
             .await
             .expect_err("a contributor may not stop it");
         assert!(is_forbidden(&refused), "{refused}");
-        assert!(manager.running(id).is_some(), "it runs on");
+        assert!(register.running(id).is_some(), "it runs on");
         assert!(kernel.stop_session(&as_user(alice), id).await.unwrap(), "the owner stops it");
         assert!(!kernel.stop_session(&as_user(alice), id).await.unwrap(), "stopped already");
 
         assert!(kernel.delete_session(&as_user(alice), id).await.expect("the owner deletes it"));
-        assert!(!manager.running(id).is_some());
+        assert!(!register.running(id).is_some());
     }
 
     /// A running session of alice and an agent of hers that hangs in its
@@ -3377,7 +3381,7 @@ mod tests {
     #[tokio::test]
     async fn a_shutdown_stops_every_session_keeping_its_turns_and_starts_none_after() {
         let (kernel, alice, session, agent, mut events) = with_a_hanging_answer().await;
-        let manager = kernel.session_manager();
+        let register = kernel.session_register();
         let stored =
             create(&kernel, &alice, make_session("idle", alice.caller_id.as_user_id().unwrap()))
                 .await
@@ -3391,7 +3395,7 @@ mod tests {
         kernel.shut_down_sessions().await;
         assert!(shutting.elapsed() < SHUTDOWN_BOUND, "the actors ended by themselves");
         assert!(
-            manager.running(session.id()).is_none() && manager.running(other).is_none(),
+            register.running(session.id()).is_none() && register.running(other).is_none(),
             "every session stopped"
         );
         assert_eq!(
@@ -3421,7 +3425,7 @@ mod tests {
     #[tokio::test]
     async fn a_restart_starts_again_the_sessions_with_work_under_way_and_no_other() {
         let kernel = test_kernel();
-        let manager = kernel.session_manager();
+        let register = kernel.session_register();
         let ctx = SecurityContext::default();
         let sessions = ["interrupted", "waiting", "idle", "deleted"]
             .map(|name| make_session(name, UserId::new()));
@@ -3464,11 +3468,11 @@ mod tests {
             "one session, though two of its agents had work under way"
         );
         assert!(
-            manager.running(interrupted.0).is_some(),
+            register.running(interrupted.0).is_some(),
             "the session with work under way runs again"
         );
         for (id, _) in [waiting, idle, deleted] {
-            assert!(manager.running(id).is_none(), "no other");
+            assert!(register.running(id).is_none(), "no other");
         }
 
         kernel.shut_down_sessions().await;
@@ -3532,8 +3536,8 @@ mod tests {
         locks.elsewhere.lock().unwrap().insert(held);
 
         assert_eq!(kernel.resume_interrupted_sessions().await, 4, "all but the one held elsewhere");
-        let manager = kernel.session_manager();
-        assert!(manager.running(held).is_none(), "left to the other process");
+        let register = kernel.session_register();
+        assert!(register.running(held).is_none(), "left to the other process");
     }
 
     /// A session deleted (issue 377) has its actors leave, as a deleted

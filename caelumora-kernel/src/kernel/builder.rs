@@ -26,7 +26,7 @@ use crate::project::{OwnProject, ProjectManager};
 use crate::registration::{Origin, Registrations};
 use crate::scoped::{ScopeHolders, ScopedEntities, ScopedKind};
 use crate::seed::SeedSection;
-use crate::session::SessionManager;
+use crate::session::{SessionManager, SessionRegister};
 use crate::user::{UserBackend, UserManager};
 use crate::view::SessionView;
 use crate::workspace::reaper::ProcessReaper;
@@ -745,11 +745,11 @@ impl KernelBuilder {
     }
 
     /// The lifecycle of sessions, with their channels behind them (`channels`), and as their
-    /// companions the groups of their participants and their own projects (`projects`, issue 639).
+    /// companions the groups of their participants and their own projects (`own`, issue 639).
     fn session_lifecycle(
         &self,
         channels: &Arc<Lifecycle<Channel>>,
-        projects: &Arc<Lifecycle<Project>>,
+        own: &Arc<OwnProject>,
     ) -> Arc<Lifecycle<Session>> {
         let channels_behind: Arc<dyn KeptBehind<Session>> =
             Arc::<Lifecycle<Channel>>::clone(channels);
@@ -757,7 +757,7 @@ impl KernelBuilder {
         let lifecycle = self
             .lifecycle(&self.entity_stores.sessions, vec![channels_behind])
             .with_companion(Arc::new(participants))
-            .with_companion(Arc::new(OwnProject::new(projects)));
+            .with_companion(Arc::<OwnProject>::clone(own));
         Arc::new(lifecycle)
     }
 
@@ -877,10 +877,11 @@ impl KernelBuilder {
             [states, Arc::<AttachmentManager>::clone(&self.attachments)];
         let channel_lifecycle = self.channel_lifecycle(self.kept_behind(behind_channels));
         let project_lifecycle = self.project_lifecycle();
-        let session_lifecycle = self.session_lifecycle(&channel_lifecycle, &project_lifecycle);
+        let own_projects = Arc::new(OwnProject::new(&project_lifecycle));
+        let session_lifecycle = self.session_lifecycle(&channel_lifecycle, &own_projects);
         let scoped = Arc::new(ScopedEntities::new(self.scoped_kinds(agent_lifecycle)));
         let participation = Arc::new(Participation::new(&self.policies));
-        let projects = Arc::new(ProjectManager::new(project_lifecycle));
+        let projects = Arc::new(ProjectManager::new(project_lifecycle, own_projects));
         let component_builder = Arc::new(ComponentBuilder::new(
             Arc::new(self.component_registry),
             Arc::clone(&self.entity_stores.component_bundles),
@@ -891,14 +892,14 @@ impl KernelBuilder {
             services.insert_erased(service);
         }
         Ok(Arc::new_cyclic(|kernel| {
-            let sessions = Arc::new(SessionManager::new(
+            let register = Arc::new(SessionRegister::new(
                 Weak::clone(kernel),
                 self.session_locks,
                 &self.policies,
                 Arc::clone(&self.event_bus),
-                session_lifecycle,
-                channel_lifecycle,
+                Arc::clone(&self.entity_stores.sessions),
             ));
+            let sessions = Arc::new(SessionManager::new(session_lifecycle, channel_lifecycle));
             Kernel {
                 policies: self.policies,
                 state_store: self.persistence.state_store(),
@@ -927,6 +928,7 @@ impl KernelBuilder {
                 prompts,
                 seed_sections: self.seed_sections.into_iter().collect(),
                 procedures: Arc::new(ProcedureExecutor::new(Weak::clone(kernel))),
+                register,
                 sessions,
             }
         }))

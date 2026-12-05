@@ -1,16 +1,15 @@
 //! `ProjectManager`: making shared projects (issue 467), and the lifecycle by which every project
 //! is made, deleted, restored and purged - with the group of its members, its companion (issue
 //! 639) -, the latter three by the procedures of a project (`procedure::project`, issue 593); the
-//! own project of a session goes with the session, as its companion (`OwnProject`).
+//! own project of a session goes with the session, as its companion, and is found by it
+//! (`OwnProject`).
 
-use super::{ProjectError, ProjectResult, ProjectSpec};
+use super::{OwnProject, ProjectError, ProjectResult, ProjectSpec};
 use crate::lifecycle::Lifecycle;
 use crate::scoped::found_or_made;
 use caelumora_domain::project::Project;
-use caelumora_domain::query::Query;
-use caelumora_domain::scope::{LiesIn, Scope};
-use caelumora_domain::session::Session;
-use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt};
+use caelumora_domain::scope::Scope;
+use caelumora_domain::store::{StoreError, StoreResultExt};
 use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::value::text::Description;
 use caelumora_security::SecurityContext;
@@ -19,13 +18,15 @@ use std::sync::Arc;
 use tracing::info;
 
 /// The one that makes shared projects and holds the lifecycle of every project, by which the
-/// procedures of a project delete, restore and purge them, and a session its own. The kernel's
-/// (`Kernel::project_manager`).
+/// procedures of a project delete, restore and purge them, and a session its own, which is found by
+/// the `OwnProject` it holds as well. The kernel's (`Kernel::project_manager`).
 pub struct ProjectManager {
     /// The lifecycle of projects: each made, deleted, restored and purged by it with the group of
     /// its members (issues 348, 639), announced as each is but a purge (issue 593). Shared with the
     /// lifecycle of sessions, whose companion a session's own project is.
     projects: Arc<Lifecycle<Project>>,
+    /// The finder of the sessions' own projects, a companion of the lifecycle of sessions.
+    own_projects: Arc<OwnProject>,
 }
 
 impl fmt::Debug for ProjectManager {
@@ -36,8 +37,8 @@ impl fmt::Debug for ProjectManager {
 
 impl ProjectManager {
     /// The manager of the projects `projects` keeps.
-    pub(crate) fn new(projects: Arc<Lifecycle<Project>>) -> Self {
-        Self { projects }
+    pub(crate) fn new(projects: Arc<Lifecycle<Project>>, own_projects: Arc<OwnProject>) -> Self {
+        Self { projects, own_projects }
     }
 
     /// Makes the shared project `spec` asks for, of the user `ctx` acts for - in the global scope
@@ -83,16 +84,10 @@ impl ProjectManager {
         .await
     }
 
-    /// The own project of `session`, if it is there: the one that lies in its scope
-    /// (`LiesIn<Session> for Project`), read in the kernel's name - none once it was lifted (issue
-    /// 467).
-    ///
-    /// # Errors
-    /// Whatever the store reports.
-    pub(crate) async fn load_own(&self, session: &Session) -> StoreResult<Option<Project>> {
-        let system = SecurityContext::system();
-        let lying_in = Query::filtered(Project::lying_in(session));
-        Ok(self.projects.store().list(&system, &lying_in).await?.items.into_iter().next())
+    /// The own projects of sessions (`OwnProject`): where a procedure finds the own project of a
+    /// session, as the lifecycle of sessions finds it as its companion.
+    pub(crate) fn own_projects(&self) -> &OwnProject {
+        &self.own_projects
     }
 
     /// The lifecycle of projects, shared ones and the own projects of sessions, by which the

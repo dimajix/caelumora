@@ -30,7 +30,7 @@
 //! long - fair for each key, not across keys.
 //!
 //! What a procedure locks under a session holds that session against the other processes that share
-//! the stores, until the procedure is done (`SessionHolds`, issue 659): one that another process
+//! the stores, until the procedure is done (`SessionLeases`, issue 659): one that another process
 //! holds refuses the procedure as it locks it (`ProcedureError::RunsElsewhere`), which ends without
 //! waiting - that process may hold it as long as the session runs there. Whether it does is told
 //! only to whoever may read the session: a procedure within a session reads it as its caller before

@@ -3,16 +3,16 @@
 //!
 //! The participants of a session or a channel are a group an access list names - the session's and
 //! the channel's own, a workspace attached to the session, an artifact published in the channel.
-//! Its one writer is what changes the participants: the `SessionManager` and `SessionLoop` as they
-//! make a session or a channel, the `ChannelController` as someone joins or leaves. The group is
-//! written in the kernel's name after the change of the participants it follows, which is the act
-//! that was permitted; it is derived anew from the participants each time, so that a write that
-//! failed is corrected by the next. The group goes and comes back with its session or channel, not
-//! with what lies in its scope (issue 348): it is a companion of the session's or the channel's
-//! lifecycle (`ParticipantGroups`, issue 639), made, deleted, restored and purged with it in the
-//! kernel's name and announced as a team, so that a session or channel that is there has its group
-//! there, too. The members of a project are a group kept the same way, with the project (issue
-//! 467).
+//! Its one writer is what changes the participants: the lifecycles of sessions and channels as they
+//! make one (`ParticipantGroups`, their companion, issue 639), their controllers as someone joins
+//! or leaves (`keep_participants`). The group is written in the kernel's name after the change of
+//! the participants it follows, which is the act that was permitted; it is derived anew from the
+//! participants each time, so that a write that failed is corrected by the next. The group goes and
+//! comes back with its session or channel, not with what lies in its scope (issue 348): it is a
+//! companion of the session's or the channel's lifecycle (`ParticipantGroups`, issue 639), made,
+//! deleted, restored and purged with it in the kernel's name and announced as a team, so that a
+//! session or channel that is there has its group there, too. The members of a project are a group
+//! kept the same way, with the project (issue 467).
 //!
 //! A team is made and changed by the `GroupManager`, its one writer, which
 //! leaves the permissions to the store - who reads, changes and deletes a

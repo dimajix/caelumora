@@ -499,30 +499,40 @@ Details: [STORAGE.md](STORAGE.md).
 
 What changes an entity is split by what it changes:
 
-*   **Its lifecycle is its manager's** - making it, deleting, restoring and purging it, with what
-    lies in its scope: the `AgentManager`'s, `GroupManager`'s and `WorkspaceManager`'s for their
-    kinds, and those of the plugins (`SkillManager`, `ArtifactManager`). The lifecycles of
-    sessions, their channels and shared projects, whose changes hold objects against each other,
-    are procedures (below), carried out by the building blocks of what they touch: the
-    `SessionManager`, the
-    kernel's, the register of the sessions that run, which it starts and stops - each owned by the
-    task it runs in, which the register only finds, so that the kernel holding the manager and a
-    running session holding the kernel make no cycle (issue 601); the session's loop, which runs
-    its channels; the controllers of sessions, channels and projects; and the `ProjectManager`, the
-    kernel's, which makes shared projects and holds the lifecycle of every project. A session's own
-    project is its companion, made, deleted, restored and purged with the session.
-    Making a document, marking it deleted, taking its mark away and purging it are one `Lifecycle`
-    for each kind, which its manager holds - the `SessionManager` one for sessions and one for their
-    channels, the `ProjectManager` one for every project, the `GroupManager` one for groups, which
-    the controllers of sessions, channels and projects are given as well, so that the groups of
-    participants follow them, and the `AgentManager`, the `WorkspaceManager` and the plugins'
-    managers one for their kinds, by which what lies in a scope goes with its holder too (issues
-    593, 639) -, all of them made by the builder (`KernelBuilder::scoped_lifecycle`); each
-    change but a purge is announced at the document's
-    address (`Stored::address`). The group of a document's participants or members is its
-    companion, as a session's own project is the session's (issue 639): made or restored before
-    the document - asked ahead whether the caller may -, so that they hear it made or restored,
-    deleted at once after its mark, and purged after what lies behind it.
+*   **Its lifecycle is its manager's** - making it, deleting, restoring and purging it: the
+    `AgentManager`'s, `GroupManager`'s and `WorkspaceManager`'s for their kinds, and those of the
+    plugins (`SkillManager`, `ArtifactManager`). A manager says only what its kind adds - making a
+    document from its spec, the rules of its kind on the verbs, its error type -; the rest is the
+    kind's `Lifecycle`, which it holds, complete: the document stored and each change but a purge
+    announced at its address (`Stored::address`), asked ahead, the holder of its scope guarded, what
+    is kept behind it removed as it is purged (`KeptBehind`), its companions with it (issues 593,
+    639). All of them are made by the builder (`KernelBuilder::lifecycle`, `scoped_lifecycle`).
+    The lifecycles of sessions, their channels and shared projects, whose changes hold objects
+    against each other, are procedures (below), carried out by the `Lifecycle` that the
+    `SessionManager` holds for sessions and for their channels and the `ProjectManager` for every
+    project, and by the building blocks of what else they touch: the session's loop, which runs its
+    channels, and the controllers of sessions, channels and projects. The sessions that run are the
+    `SessionRegister`'s, which starts, finds and stops them - each owned by the task it
+    runs in, which the register only finds, so that the kernel holding the register and a running
+    session holding the kernel make no cycle (issue 601); it is a register, no manager: it makes and
+    deletes nothing.
+    A kind goes with the holder of its scope - a session, a channel, a project - by three relations
+    (issue 639): what lies in it, deleted and restored with it as far as the caller may - what lies
+    in the scopes it holds, which the domain says (`LiesIn`), through `ScopedEntities`, and a
+    project's sessions -; its companions, kept in step with it by its `Lifecycle` - the group of
+    its participants or members, a session's own project -, made or restored before it - asked
+    ahead whether the caller may -, so that they hear it made or restored, deleted at once after its
+    mark, and purged after what is kept behind it; and what is kept behind it (`KeptBehind`). The
+    cascade of a holder through them is written once, in the procedures (`procedure::holder`).
+    Where `Lifecycle` ends and a procedure begins: what goes with a document unconditionally, in
+    the kernel's name, is its `Lifecycle`'s - its companions wholly, of what is kept behind it the
+    removing alone, since whoever keeps it makes it as it needs it; what depends on the caller's
+    rights to other objects, has to hold objects against other such changes, or touches what runs
+    is a procedure's - the cascade among it, since what lies in a holder's scopes are documents of
+    their own kinds and owners, which go only as far as the caller may. Each change of a
+    `Lifecycle` is whole or nothing by itself, its companions with it (`all_or_nothing`); a
+    procedure records the counterpart of each step, as it records a controller's. The guard of the
+    holder of a scope (below) is the one check of another object in `Lifecycle`.
 *   **Whoever makes a change announces it**, in the method that makes it: a manager what it
     makes, deletes and restores (`Lifecycle`), a controller what it writes, a running session or
     channel what it starts, stops and lets in. No procedure announces anything. An undo is a
@@ -556,8 +566,8 @@ deletion or restoring and of a delegation let go (`procedure::follower::SessionF
 program starts with its kernel) - makes it, as what it asks for, and the kernel's
 `ProcedureExecutor` carries it out in a task of its own; who reaches the session from within it
 finds the executor there (`SessionLoop::procedures`). The procedures reach the running sessions by
-the kernel's `SessionManager` (`Kernel::session_manager`). The executor holds the kernel weakly,
-made with it, as the `SessionManager` does (issue 601), and hands it to the procedure it carries
+the kernel's `SessionRegister` (`Kernel::session_register`). The executor holds the kernel weakly,
+made with it, as the `SessionRegister` does (issue 601), and hands it to the procedure it carries
 out: a procedure holds only what it was asked for, and reaches the services of the kernel as it is
 carried out. It locks what it finds from the top down, by a key that names the object's path
 (`Key`), each key's parents shared with it: exclusively what it changes, shared what has to stay as
@@ -582,7 +592,7 @@ A plugin writes procedures of its own, of the kernel's building blocks, as the s
 
 Where several processes share the stores, what a procedure locks under a session holds the session
 against the others as well, until the procedure is done, and the session's run for as long as it
-runs here - one hold of the process, shared by both (`SessionHolds`, issues 554 and 659). A
+runs here - one lease of the process, shared by both (`SessionLeases`, issues 554 and 659). A
 procedure on a session another process holds is refused as it locks it
 (`ProcedureError::RunsElsewhere`), which names the session only to a caller who may read it -
 a procedure within a session locks nothing of one its caller does not reach, the others answer
@@ -591,7 +601,7 @@ held of a session there is none of, but by the procedure that creates it.
 
 Beside the procedures, guards stay where no procedure reaches. The managers of a kind put what they
 make or restore into a scope without a procedure, though that conflicts with deleting the holder of
-the scope - a guarded structural change that stays beside the procedures, held by the `Lifecycle`
+the scope - the one guarded structural change kept beside the procedures, held by the `Lifecycle`
 of every kind a manager makes in a scope (issue
 [639](../issues/639-a-kinds-lifecycle-is-assembled-from-five-pieces.md)): it asks the holder of
 the scope before something is made and once it is written, and once it is restored (`ScopeHolders`,

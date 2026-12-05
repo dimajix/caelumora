@@ -47,7 +47,7 @@ use crate::procedure::ProcedureExecutor;
 use crate::project::ProjectManager;
 use crate::scoped::ScopedEntities;
 use crate::seed::{self, SeedSection};
-use crate::session::SessionManager;
+use crate::session::{SessionManager, SessionRegister};
 use crate::user::UserManager;
 use crate::view::{Viewer, Views};
 use crate::workspace::reaper::ProcessReaper;
@@ -129,7 +129,10 @@ pub struct Kernel {
     seed_sections: BTreeMap<String, Arc<dyn SeedSection>>,
     /// What carries out the procedures (issue 593).
     procedures: Arc<ProcedureExecutor>,
-    /// The sessions of the process, which knows the kernel weakly, made with it (issue 601).
+    /// The register of the sessions that run in this process, which knows the kernel weakly, made
+    /// with it (issue 601).
+    register: Arc<SessionRegister>,
+    /// The lifecycles of sessions and their channels (issue 639).
     sessions: Arc<SessionManager>,
 }
 
@@ -271,16 +274,22 @@ impl Kernel {
         &self.procedures
     }
 
-    /// The sessions of the process: the register of those that run here and their lifecycles, by
-    /// which the procedures reach the running sessions as they are carried out (issues 593, 601).
+    /// The lifecycles of sessions and their channels, by which the procedures make, delete,
+    /// restore and purge them (issues 593, 639).
     pub(crate) fn session_manager(&self) -> &Arc<SessionManager> {
         &self.sessions
+    }
+
+    /// The sessions that run in this process, by which the procedures reach them as they are
+    /// carried out (issues 593, 601).
+    pub(crate) fn session_register(&self) -> &Arc<SessionRegister> {
+        &self.register
     }
 
     /// The root of the views (issue 163) for `viewer`: every session it may read, and from there
     /// their channels and participants, running or not.
     pub fn views(&self, viewer: Viewer) -> Views {
-        Views::new(self, Arc::<SessionManager>::clone(&self.sessions), viewer)
+        Views::new(self, Arc::<SessionRegister>::clone(&self.register), viewer)
     }
 
     /// What ends the processes nobody may run any longer (issues 254, 344).

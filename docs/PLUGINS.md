@@ -28,8 +28,8 @@ its libraries after (see [What a library is](#what-a-library-is)):
     component kinds (`KernelBuilder::new`), with the backends the configuration names; then each
     plugin registers the rest of what it brings (`register`). Once the libraries registered too,
     `build` makes the kernel, and with it what goes with what the plugins registered: the
-    `AgentManager` with what they keep behind an agent, the `SessionManager` with what they keep
-    behind a channel, and the members of a scope.
+    lifecycle of agents with what they keep behind an agent, the lifecycle of channels with what
+    they keep behind a channel (`KeptBehind`), and the lifecycles of the kinds that lie in scopes.
 
 What the kernel, a plugin or a library registers - a backend of a service, a component kind or a
 single, a service, an extension and what commits a kind of staged change, a section of the

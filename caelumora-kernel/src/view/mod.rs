@@ -53,7 +53,7 @@ use crate::channel::Participation;
 use crate::component::ComponentRegistry;
 use crate::controller::ControllerManager;
 use crate::kernel::Kernel;
-use crate::session::{Found, SessionLoop, SessionManager};
+use crate::session::{Found, SessionLoop, SessionRegister};
 use crate::workspace::WorkspaceManager;
 use caelumora_api::component::Services;
 use caelumora_api::reader::{ViewError, ViewResult};
@@ -119,15 +119,15 @@ impl Viewer {
 }
 
 /// Where the running sessions are: a root of views reaches a session
-/// through its loop if it runs. The `SessionManager` knows them all; the
+/// through its loop if it runs. The `SessionRegister` knows them all; the
 /// views of one session alone know that one.
 pub(crate) trait RunningSessions: Send + Sync {
     fn running(&self, id: SessionId) -> Option<Arc<SessionLoop>>;
 }
 
-impl RunningSessions for SessionManager {
+impl RunningSessions for SessionRegister {
     fn running(&self, id: SessionId) -> Option<Arc<SessionLoop>> {
-        SessionManager::running(self, id)
+        SessionRegister::running(self, id)
     }
 }
 
@@ -1214,7 +1214,7 @@ mod tests {
     #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
     async fn the_views_show_what_their_viewer_may_read_and_do_whether_the_session_runs_or_not() {
         let kernel = owned_kernel(Default::default());
-        let manager = kernel.session_manager();
+        let register = kernel.session_register();
         let stores = kernel.entity_stores();
         let (alice, bob, carol) = (make_user("alice"), make_user("bob"), make_user("carol"));
         let helper = an_agent_of(stores, ActorId::User(alice.id)).await;
@@ -1334,7 +1334,7 @@ mod tests {
         check("running").await;
         assert!(kernel.stop_session(&SecurityContext::system(), id).await.unwrap(), "it ran");
         check("stopped").await;
-        assert!(manager.running(id).is_none(), "reaching a session does not start it");
+        assert!(register.running(id).is_none(), "reaching a session does not start it");
     }
 
     /// A channel is reached by its coordinates as its session and the session's channel are: not
@@ -2152,7 +2152,7 @@ mod tests {
 
         let kernel = owned_kernel(Default::default());
 
-        let manager = kernel.session_manager();
+        let register = kernel.session_register();
         let stores = kernel.entity_stores();
         let alice = make_user("alice");
         let helper = an_agent_of(stores, ActorId::User(alice.id)).await;
@@ -2182,7 +2182,7 @@ mod tests {
             ),
             (waiting.expect("the call waits"), helper.id, channel.id, Some("call delete"))
         );
-        assert!(manager.running(session.id).is_none(), "read without starting the session");
+        assert!(register.running(session.id).is_none(), "read without starting the session");
     }
 
     #[tokio::test]

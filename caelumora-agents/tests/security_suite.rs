@@ -2,7 +2,7 @@
 //! their tool calls, commands, readings and the answers of agents that run elsewhere - tested in
 //! the world of the kernel's suite with the agents' library (`caelumora_agents::testing`). As the
 //! kernel's part: users with different permissions doing different things, through the whole
-//! kernel - the stores checking with the ownership policy, the `SessionManager`, running channels
+//! kernel - the stores checking with the ownership policy, the `SessionRegister`, running channels
 //! and the views - as a frontend would. What the system starts from is put into the store as the
 //! system, as a setup would; everything a user does goes through the public API, in that user's
 //! name.

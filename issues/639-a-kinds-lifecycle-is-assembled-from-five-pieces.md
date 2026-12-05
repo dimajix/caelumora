@@ -161,7 +161,7 @@ kept as the steps are done - their state below -, so that the work can be taken 
 - [x] 4. The companions, and asking ahead, in `Lifecycle`
 - [x] 5. What lies in a holder is the domain's to say
 - [x] 6. The cascade of a holder once
-- [ ] 7. The register of running sessions apart; the documents
+- [x] 7. The register of running sessions apart; the documents
 
 ### Where the pieces are, as planned
 
@@ -466,7 +466,29 @@ the lifecycle and answer the kind's error type. `find_or_create` stays. No manag
    keeps the lifecycles of sessions and their channels; `ProjectManager::lifecycle` and
    `load_own` go where nothing needs them, and the own project is listed in one place; what
    `procedure::participant` undoes by hand (`taken_back`, `roll_back_at_once`) goes to
-   `Compensation`. Then the documents, as *Done when* names them.
+   `Compensation`. Then the documents, as *Done when* names them. Decided with the maintainer on
+   2026-12-05, one commit for code and documents:
+   *   `SessionRegister` (`session/register.rs`, `Kernel::session_register`): `start`, `find`,
+       `running`, `running_ids`, `stop_running`, `leases`, `kernel`; `find` is the register's, as
+       it answers where a session is - running here, or stored. The `SessionManager` keeps
+       `session_lifecycle` and `channel_lifecycle`.
+   *   `SessionHolds` becomes `SessionLeases` (`lease`, `release`, `forget`), the store's
+       `SessionHold` `SessionLease` (`SessionLocks` stays), `procedure::locks::Holder` `Locker`.
+   *   `OwnProject` is the one finder of a session's own project (`find`, `deleted_with`, `of`),
+       held by the `ProjectManager` (`own_projects`) and given to the session lifecycle as its
+       companion; `load_own` and the listing in `procedure::session::to_restore` go.
+   *   `procedure::participant` takes the document back by `all_or_nothing` where the one step
+       of taking someone in - the document, then the actor or the join - fails, and
+       `roll_back_at_once` goes. As built: not recorded in `log` apart, as the plan had it, since
+       the document is to be stored back before the actor leaves or the leave is recorded (issue
+       603), which two records would undo the other way round.
+   *   Changed in behaviour: a take-back that fails is logged by the name of its step, without the
+       participant and the channel; `OwnProject` deletes and restores the one own project it
+       finds, where it went through all - at most one lies in a session's scope.
+   *   Left, as found in the review: `procedure::session::move_to` still makes and discards a new
+       own project by the lifecycle of projects, and decides by hand whether a project is the
+       session's own, past `OwnProject`; the `SessionManager` holds two lifecycles and no verb of
+       its own; `SessionRegister::kernel` hands the kernel out for the undo of a creation.
 
 A prototype in `work/` checks the bounds before step 3: the guard and the companion over
 `Lifecycle<T: Stored>` with the channel as holder (`Within = Session`; `Session` is not
@@ -579,3 +601,9 @@ domain.
   purged; a holder restored is read once (`Lifecycle::deleted`, `restore_deleted`); a workspace's
   place and a workspace made for a session from a template are taken back by `Compensation`.
   Changed: the differences named in step 6.
+- **2026-12-05** — Step 7 done: the register of running sessions apart (`SessionRegister`), the
+  `SessionManager` keeping the lifecycles of sessions and channels; `SessionLeases`, `SessionLease`
+  and `Locker` renamed so; the own project found by `OwnProject` alone; what
+  `procedure::participant` undid by hand by `all_or_nothing`; the documents sharpened
+  (ARCHITECTURE, CODING-GUIDELINES, PATTERNS, CHANNELS, PROJECTS, STORAGE, SECURITY, PLUGINS,
+  PERMISSION-CHECKS).

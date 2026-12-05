@@ -302,13 +302,15 @@ asked by the one `CheckedStore` over a backend's storage - no backend asks a pol
     taken there - not by what, nor whose. For a name space of the caller's own that is nothing new;
     in the global scope it tells a little more than they may read, which is accepted.
 
-### How the SessionManager checks
+### How sessions are checked
 
-What is not a store call asks first and acts afterwards. The `SessionManager` finds a session for a
+What is not a store call asks first and acts afterwards. The `SessionRegister` finds a session for a
 caller in one place and checks a running session like a stored one - `GetSession`, answering "not
 found" alike whether it runs or not. Stopping and deleting check before they stop anything, in the
 procedures of a session (`procedure::session::Stop`, `delete`, issue 593); restoring and purging
-reach only what was deleted and leave `Restore` and `Purge` to the store. A rename is stored first -
+reach only what was deleted: restoring asks `Restore` ahead by the session's lifecycle, since its
+companions come back before it (issue 639), and the store asks again; purging leaves `Purge` to the
+store. A rename is stored first -
 which is where it is checked - and changes the live entity only then.
 
 ### Access lists

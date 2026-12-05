@@ -1,6 +1,6 @@
 //! The table of what each procedure holds and which waits where, and `Locks`, through which a
 //! procedure enumerating its objects locks them - and holds the sessions they lie in against the
-//! other processes that share the stores (`SessionHolds`, issue 659).
+//! other processes that share the stores (`SessionLeases`, issue 659).
 //!
 //! A key is held shared by any number of procedures or exclusively by one. A lock is never waited
 //! for while anything is held: a conflict defers the procedure (`Deferred`), which lets go of
@@ -11,9 +11,9 @@
 
 use super::{Key, ProcedureError};
 use crate::channel::LEAVE_GRACE;
-use crate::session::SessionHolds;
+use crate::session::SessionLeases;
 use caelumora_domain::session::SessionId;
-use caelumora_store::sessions::SessionHold;
+use caelumora_store::sessions::SessionLease;
 use std::collections::hash_map::Entry as MapEntry;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::pin::pin;
@@ -36,7 +36,7 @@ pub(super) enum Mode {
 
 /// A procedure, as the table names it in the log: its id and the name of its type.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Holder {
+pub(super) struct Locker {
     pub(super) id: ProcedureId,
     pub(super) name: &'static str,
 }
@@ -44,14 +44,14 @@ pub(super) struct Holder {
 /// Who holds a key and how, and who waits for it, in order.
 #[derive(Debug, Default)]
 struct Entry {
-    holders: HashMap<ProcedureId, (Mode, &'static str)>,
+    lockers: HashMap<ProcedureId, (Mode, &'static str)>,
     waiting: VecDeque<ProcedureId>,
 }
 
 impl Entry {
     /// Whether `id` may hold the key as `mode` asks besides those who hold it now.
     fn admits(&self, id: ProcedureId, mode: Mode) -> bool {
-        let mut others = self.holders.iter().filter(|(holder, _)| **holder != id);
+        let mut others = self.lockers.iter().filter(|(locker, _)| **locker != id);
         match mode {
             Mode::Exclusive => others.next().is_none(),
             Mode::Shared => others.all(|(_, (held, _))| *held == Mode::Shared),
@@ -60,7 +60,7 @@ impl Entry {
 
     /// Whether it is neither held nor waited for, and leaves the table.
     fn is_unused(&self) -> bool {
-        self.holders.is_empty() && self.waiting.is_empty()
+        self.lockers.is_empty() && self.waiting.is_empty()
     }
 }
 
@@ -77,22 +77,22 @@ impl Table {
         self.entries.lock().unwrap_or_else(sync::PoisonError::into_inner)
     }
 
-    /// Locks `key` for `holder` as `mode` asks, if it admits it now; whether it did. One it holds
+    /// Locks `key` for `locker` as `mode` asks, if it admits it now; whether it did. One it holds
     /// already is held as the stronger of both modes.
-    fn try_lock(&self, holder: Holder, key: Key, mode: Mode) -> bool {
+    fn try_lock(&self, locker: Locker, key: Key, mode: Mode) -> bool {
         let mut entries = self.entries();
         let entry = entries.entry(key).or_default();
-        if entry.holders.get(&holder.id).is_some_and(|(held, _)| *held >= mode) {
+        if entry.lockers.get(&locker.id).is_some_and(|(held, _)| *held >= mode) {
             return true;
         }
         let first = entry.waiting.front().copied();
-        if first.is_some_and(|waiter| waiter != holder.id) || !entry.admits(holder.id, mode) {
+        if first.is_some_and(|waiter| waiter != locker.id) || !entry.admits(locker.id, mode) {
             return false;
         }
-        if first == Some(holder.id) {
+        if first == Some(locker.id) {
             entry.waiting.pop_front();
         }
-        let held = entry.holders.entry(holder.id).or_insert((mode, holder.name));
+        let held = entry.lockers.entry(locker.id).or_insert((mode, locker.name));
         held.0 = held.0.max(mode);
         true
     }
@@ -102,7 +102,7 @@ impl Table {
         let mut entries = self.entries();
         for key in keys {
             if let MapEntry::Occupied(mut entry) = entries.entry(key) {
-                entry.get_mut().holders.remove(&id);
+                entry.get_mut().lockers.remove(&id);
                 if entry.get().is_unused() {
                     entry.remove();
                 }
@@ -125,22 +125,22 @@ impl Table {
         self.changed.notify_waiters();
     }
 
-    /// Waits, holding nothing, until `holder` is the first in the queue of `key` and the key admits
+    /// Waits, holding nothing, until `locker` is the first in the queue of `key` and the key admits
     /// it as `mode` asks; it keeps its place there. Logs a wait longer than `LEAVE_GRACE`, with
     /// whoever holds the key: what a procedure waits for must not wait for a procedure itself.
-    async fn wait(&self, holder: Holder, key: Key, mode: Mode) {
+    async fn wait(&self, locker: Locker, key: Key, mode: Mode) {
         {
             let mut entries = self.entries();
             let entry = entries.entry(key).or_default();
-            if !entry.waiting.contains(&holder.id) {
-                entry.waiting.push_back(holder.id);
+            if !entry.waiting.contains(&locker.id) {
+                entry.waiting.push_back(locker.id);
             }
         }
         let mut warned = false;
         loop {
             let mut changed = pin!(self.changed.notified());
             changed.as_mut().enable();
-            if self.is_turn_of(holder.id, key, mode) {
+            if self.is_turn_of(locker.id, key, mode) {
                 return;
             }
             if warned {
@@ -149,10 +149,10 @@ impl Table {
                 warned = true;
                 warn!(
                     "{} waits for {} longer than {:?}, held by {}",
-                    holder.name,
+                    locker.name,
                     key,
                     LEAVE_GRACE,
-                    self.holders_of(key).join(", ")
+                    self.lockers_of(key).join(", ")
                 );
             }
         }
@@ -166,10 +166,10 @@ impl Table {
     }
 
     /// The names of the procedures that hold `key`, for the log.
-    fn holders_of(&self, key: Key) -> Vec<&'static str> {
+    fn lockers_of(&self, key: Key) -> Vec<&'static str> {
         self.entries()
             .get(&key)
-            .map(|entry| entry.holders.values().map(|(_, name)| *name).collect())
+            .map(|entry| entry.lockers.values().map(|(_, name)| *name).collect())
             .unwrap_or_default()
     }
 
@@ -210,11 +210,11 @@ pub(super) enum Unlocked {
 #[derive(Debug)]
 pub struct Locks<'t> {
     table: &'t Table,
-    holds: &'t SessionHolds,
-    holder: Holder,
+    leases: &'t SessionLeases,
+    locker: Locker,
     held: HashSet<Key>,
-    /// The holds of the sessions it locked a key under; `None` where none is needed.
-    sessions: HashMap<SessionId, Option<Arc<SessionHold>>>,
+    /// The leases of the sessions it locked a key under; `None` where none is needed.
+    sessions: HashMap<SessionId, Option<Arc<SessionLease>>>,
     /// The key at which it waited, where it keeps its place until it locks it.
     queued: Option<Key>,
     /// What deferred it, once a lock conflicted: it locks nothing more until it enumerates again.
@@ -224,12 +224,13 @@ pub struct Locks<'t> {
 }
 
 impl<'t> Locks<'t> {
-    /// The locks of `holder` in `table`, holding the sessions they lock by `holds`, none held yet.
-    pub(super) fn new(table: &'t Table, holds: &'t SessionHolds, holder: Holder) -> Self {
+    /// The locks of `locker` in `table`, leasing the sessions they lock by `leases`, none locked
+    /// yet.
+    pub(super) fn new(table: &'t Table, leases: &'t SessionLeases, locker: Locker) -> Self {
         Self {
             table,
-            holds,
-            holder,
+            leases,
+            locker,
             held: HashSet::new(),
             sessions: HashMap::new(),
             queued: None,
@@ -266,26 +267,26 @@ impl<'t> Locks<'t> {
         let last = path.len() - 1;
         for (at, step) in path.into_iter().enumerate() {
             let mode = if at == last { mode } else { Mode::Shared };
-            if !self.table.try_lock(self.holder, step, mode) {
+            if !self.table.try_lock(self.locker, step, mode) {
                 self.deferred = Some(Deferred { key: step, mode });
                 return Err(Conflict(()));
             }
             self.held.insert(step);
             if let Key::Session(id) = step {
-                self.hold(id)?;
+                self.lease(id)?;
             }
         }
         Ok(())
     }
 
-    /// Holds session `id` against the other processes, unless it does already.
-    fn hold(&mut self, id: SessionId) -> Result<(), Conflict> {
+    /// Leases session `id` against the other processes, unless it does already.
+    fn lease(&mut self, id: SessionId) -> Result<(), Conflict> {
         if self.sessions.contains_key(&id) {
             return Ok(());
         }
-        match self.holds.hold(id) {
-            Ok(hold) => {
-                self.sessions.insert(id, hold);
+        match self.leases.lease(id) {
+            Ok(lease) => {
+                self.sessions.insert(id, lease);
                 Ok(())
             }
             Err(refusal) => {
@@ -306,7 +307,7 @@ impl<'t> Locks<'t> {
         }
         // Every conflict is recorded as it is made, so none is left here.
         enumerated.map_err(|_| {
-            warn!("{} passed on a conflict its locks did not record", self.holder.name);
+            warn!("{} passed on a conflict its locks did not record", self.locker.name);
             Unlocked::Refused(ProcedureError::Ended)
         })
     }
@@ -318,23 +319,23 @@ impl<'t> Locks<'t> {
         self.release();
         let Deferred { key, mode } = deferred;
         if let Some(queued) = self.queued.replace(key).filter(|queued| *queued != key) {
-            self.table.leave_queue(self.holder.id, queued);
+            self.table.leave_queue(self.locker.id, queued);
         }
-        self.table.wait(self.holder, key, mode).await;
+        self.table.wait(self.locker, key, mode).await;
     }
 
     /// Gives up the place it kept in a queue, once it enumerated without locking that key.
     pub(super) fn settle(&mut self) {
         if let Some(queued) = self.queued.take() {
-            self.table.leave_queue(self.holder.id, queued);
+            self.table.leave_queue(self.locker.id, queued);
         }
     }
 
-    /// Lets go of every key it holds, and of the holds of their sessions first: whoever the keys
-    /// admit next finds the sessions let go, and holds them again.
+    /// Lets go of every key it holds, and releases the leases of their sessions first: whoever the
+    /// keys admit next finds the sessions released, and leases them again.
     fn release(&mut self) {
-        self.holds.let_go(self.sessions.drain().filter_map(|(_, hold)| hold));
-        self.table.release(self.holder.id, self.held.drain());
+        self.leases.release(self.sessions.drain().filter_map(|(_, lease)| lease));
+        self.table.release(self.locker.id, self.held.drain());
     }
 }
 
@@ -347,9 +348,9 @@ impl Drop for Locks<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Holder, Locks, Table, Unlocked};
+    use super::{Locker, Locks, Table, Unlocked};
     use crate::procedure::Key;
-    use crate::session::SessionHolds;
+    use crate::session::SessionLeases;
     use caelumora_domain::session::SessionId;
     use std::time::Duration;
     use tokio::time;
@@ -359,11 +360,11 @@ mod tests {
     #[tokio::test]
     async fn a_wait_given_up_leaves_the_queue() {
         let table = Table::default();
-        let holds = SessionHolds::new(None);
+        let leases = SessionLeases::new(None);
         let key = Key::Session(SessionId::new());
-        let mut holding = Locks::new(&table, &holds, Holder { id: 1, name: "holding" });
+        let mut holding = Locks::new(&table, &leases, Locker { id: 1, name: "holding" });
         holding.exclusive(key).expect("free");
-        let mut waiting = Locks::new(&table, &holds, Holder { id: 2, name: "waiting" });
+        let mut waiting = Locks::new(&table, &leases, Locker { id: 2, name: "waiting" });
         let conflict = waiting.exclusive(key).expect_err("held by the other");
         let Err(Unlocked::Deferred(deferred)) = waiting.checked::<()>(Err(conflict)) else {
             panic!("deferred");
@@ -373,7 +374,7 @@ mod tests {
         drop(waiting);
         drop(holding);
         assert!(!table.knows(key), "nobody holds or waits for it");
-        let mut next = Locks::new(&table, &holds, Holder { id: 3, name: "next" });
+        let mut next = Locks::new(&table, &leases, Locker { id: 3, name: "next" });
         next.exclusive(key).expect("admitted");
     }
 }

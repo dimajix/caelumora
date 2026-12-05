@@ -526,7 +526,7 @@ impl Procedure for Start {
     type Error = SessionError;
 
     async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<bool, Conflict> {
-        let Some(running) = kernel.session_manager().running(self.session) else {
+        let Some(running) = kernel.session_register().running(self.session) else {
             return Ok(false);
         };
         let left_out: Vec<ChannelId> = running
@@ -551,7 +551,7 @@ impl Procedure for Start {
         kernel: &Kernel,
         _: &mut Compensation,
     ) -> Result<(), SessionError> {
-        let running = kernel.session_manager().running(self.session);
+        let running = kernel.session_register().running(self.session);
         let (true, Some(running)) = (any, running) else { return Ok(()) };
         let session = running.id();
         for (channel, run) in running.listed_channels() {

@@ -70,12 +70,15 @@ carry what changed.
 
 ### Manager
 
-The one owner of a kind's lifecycle - `create`, `delete`, `restore`, `purge`, and for what runs
-`start` -, stored and announced by the kind's `Lifecycle`, which it holds. Where its changes hold
-objects against each other - sessions, their channels, shared projects -, each verb is a procedure
-carried out by that `Lifecycle`. An entity without a controller has its attributes changed by its
-manager too.
-**Not:** verbs named with the kind (`delete_agent`); a kind's lifecycle changed past its manager.
+The one owner of a kind's lifecycle - `create`, `delete`, `restore`, `purge` -, carried out by the
+kind's `Lifecycle`, which it holds: stored and announced, asked ahead, the holder of the scope
+guarded, what is kept behind removed, the companions with it. Where its changes hold objects
+against each other - sessions, their channels, shared projects -, each verb is a procedure carried
+out by that `Lifecycle`, a holder's by the one cascade (`procedure::holder`). An entity without a
+controller has its attributes changed by its manager too.
+**Not:** verbs named with the kind (`delete_agent`); a kind's lifecycle changed past its manager;
+companions, holders or what is kept behind ordered by hand; a register of what runs in a manager -
+the sessions that run are the `SessionRegister`'s.
 [CODING-GUIDELINES.md](CODING-GUIDELINES.md#a-modules-manager)
 
 ### Deleting is an event
@@ -199,9 +202,12 @@ procedure's locks.
 
 ### Building block
 
-A method of one object that a procedure carries a step out by: it enforces what it does itself and
-knows nothing of locking or of the other objects.
-**Not:** a building block that locks, undoes, or announces across objects.
+A method of one object that a procedure carries a step out by - a controller's, a `Lifecycle`'s, a
+running loop's: it enforces what it does itself and knows nothing of locking or of the other
+objects - but a `Lifecycle`'s of what goes with its document unconditionally: its companions, made,
+announced and taken back with it, and the holder of its scope, asked before and after, which locks
+nothing.
+**Not:** a building block that locks, undoes, or announces across objects beyond that.
 [CODING-GUIDELINES.md](CODING-GUIDELINES.md#rules-for-every-change)
 
 ## Reading

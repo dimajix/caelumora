@@ -473,9 +473,11 @@ whether the caller is cleared for it, the deleted alike (issue 322, see
 its `AccessPolicy`.
 
 Purging only what is still marked keeps a purge from removing what was restored meanwhile. Where
-something lies behind an entity - an agent's states in its channels and its memory, a workspace's
-place, an artifact's content, a session's channels with their states and attachments, a project's
-sessions -, its purge is begun first (`begin_purge`, issue
+something goes with an entity as it is purged - what is kept behind it (`KeptBehind`): an agent's
+states in its channels and its memory, a workspace's place, an artifact's content, a session's
+channels with their states and attachments; or, for a holder, what lies in it: a project's
+sessions, what lies in its scopes (see [CHANNELS.md](CHANNELS.md), `procedure::holder`) -, its purge
+is begun first (`begin_purge`, issue
 [492](../issues/492-a-document-is-written-under-two-locks.md)): the entity records it, apart from
 the mark of its deletion (`StoreRecord::purging`) - deleting and purging are two acts, each with a
 permission of its own -, and no restoring takes it back from then on; then what lies behind it is
@@ -488,7 +490,7 @@ purge begun keeps its channels too; and nothing that lies in a project - its ses
 its scope - is restored while the project is deleted, so the project's purge begun keeps them.
 Deleting, restoring and purging a session are procedures that hold it exclusively, as starting it
 does (`procedure::session`, issue 593), so that a purge never meets it half deleted or half
-restored - within one process, and against the others that share the store by the session's hold
+restored - within one process, and against the others that share the store by the session's lease
 (`SessionLocks`, see [Several instances](#several-instances)). Deleting, restoring and purging a
 project hold the project and the sessions that lie in it exclusively (`procedure::project`), since
 each goes through the project's sessions, its scope and its group; lifting a session's own holds the
@@ -816,7 +818,7 @@ This holds because a session starts only once, however many requests ask for it 
 starting, stopping, deleting, restoring and purging a session are procedures that hold it
 exclusively (`procedure::session`, issue 593), so a stop cannot miss a start under way, and a
 deleted session cannot be started again meanwhile. Where
-several processes share the store, the session's hold keeps it so between them (`SessionLocks`, see
+several processes share the store, the session's lease keeps it so between them (`SessionLocks`, see
 [Several instances](#several-instances)).
 
 Entities have no such rule: two requests may change one at the same time, and the second is refused
@@ -1005,8 +1007,8 @@ The kernel is cut so that this stays possible:
     [554](../issues/554-the-terminal-program-keeps-its-data-like-a-server.md)) -, the store holds a
     session for the process that runs it (`SessionLocks`, a backend made beside the entity store's
     with its configuration, where its type has one): a procedure holds it as it locks something
-    of the session, and the session's run as long as it runs here, sharing the one hold of the
-    process (`SessionHolds`, issue 659); a procedure on a session another process holds is
+    of the session, and the session's run as long as it runs here, sharing the one lease of the
+    process (`SessionLeases`, issue 659); a procedure on a session another process holds is
     refused (`ProcedureError::RunsElsewhere`). The
     backend `home` holds a session by the lock of a file of the file system, which the end of a
     process lets go of; `json` and `postgres` hold none, though `json` keeps its writes apart

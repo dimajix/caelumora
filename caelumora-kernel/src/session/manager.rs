@@ -1,57 +1,20 @@
-//! `SessionManager`: the sessions of the process - the register of those that run here, which it
-//! starts, holds against the other processes that share the stores and stops, and the lifecycles
-//! of sessions and their channels, by which the procedures of a session make, delete, restore and
-//! purge them (`procedure::session`, issue 593).
+//! `SessionManager`: the lifecycles of sessions and their channels, by which the procedures of a
+//! session and of a channel make, delete, restore and purge them (`procedure::session`,
+//! `procedure::channel`, issues 593, 639).
 
-use super::{SessionError, SessionHolds, SessionLoop};
-use crate::channel::Ending;
-use crate::event::EventBus;
-use crate::kernel::Kernel;
 use crate::lifecycle::Lifecycle;
-use crate::procedure::ProcedureError;
-use anyhow::Result;
 use caelumora_domain::channel::Channel;
-use caelumora_domain::event::{Announcing, GlobalEvent};
-use caelumora_domain::security::SecurityAttributes;
-use caelumora_domain::session;
-use caelumora_domain::session::{Session, SessionId};
-use caelumora_domain::store::Stored;
-use caelumora_security::{ActionType, Enforcement, Policies, SecurityContext};
-use caelumora_store::sessions::{SessionHold, SessionLocks};
-use dashmap::DashMap;
-use futures::future::{self, FutureExt};
+use caelumora_domain::session::Session;
 use std::fmt;
-use std::panic::AssertUnwindSafe;
-use std::sync::{Arc, Weak};
-use tokio::task::JoinHandle;
+use std::sync::Arc;
 
-/// The sessions of the process: the register of those that run here, which it starts, finds, holds
-/// against the other processes that share the stores and stops, and the lifecycles of sessions and
-/// their channels.
+/// The lifecycles of sessions and their channels, as the `ProjectManager` keeps the projects'.
 pub(crate) struct SessionManager {
-    /// The sessions that run here, each owned by the task it runs in, which holds its loop
-    /// (`start`): found here as long as it runs (issue 601). Unlike the registers of the
-    /// controllers, it prunes no entry whose loop is gone, which only the end of the runtime
-    /// leaves: it is removed by `stop_running`, with its handle and its hold.
-    sessions: DashMap<SessionId, Weak<SessionLoop>>,
-    handles: DashMap<SessionId, JoinHandle<()>>,
-    /// The holds of this process on sessions against the others that share the stores (issue
-    /// 554), if any do - shared with the procedures that lock them (issue 659) -; and those the
-    /// sessions that run here keep, let go as they stop.
-    holds: SessionHolds,
-    running_holds: DashMap<SessionId, Arc<SessionHold>>,
-    /// The kernel it starts its sessions in, which holds it - known weakly, made with it, as the
-    /// kernel's `ProcedureExecutor` knows it (issue 601).
-    kernel: Weak<Kernel>,
-    /// The services it works with, given as it is made (issue 229).
-    policies: Policies,
-    events: Arc<EventBus>,
-    /// The lifecycles of what it is the manager of, by which its sessions and their channels are
-    /// made, deleted, restored and purged - by it, or by the procedures through it -, each change
-    /// but a purge announced as it is stored (issue 593), a channel purged with what is kept behind
-    /// it (issue 607).
+    /// By which its sessions are made, deleted, restored and purged by the procedures, each change
+    /// but a purge announced as it is stored (issue 593).
     session_lifecycle: Arc<Lifecycle<Session>>,
-    /// Shared with the lifecycle of sessions, behind which their channels lie.
+    /// Shared with the lifecycle of sessions, behind which their channels lie, each purged with
+    /// what is kept behind it (issue 607).
     channel_lifecycle: Arc<Lifecycle<Channel>>,
 }
 
@@ -61,189 +24,13 @@ impl fmt::Debug for SessionManager {
     }
 }
 
-/// A session as [`SessionManager::find`] found it for a context that may
-/// read it: running or not, each asked about alike.
-#[expect(clippy::large_enum_variant, reason = "a value returned once and taken apart at once")]
-pub(crate) enum Found {
-    /// It runs: its loop.
-    Running(Arc<SessionLoop>),
-    /// It does not run: its document, from the store.
-    Stored(Session),
-}
-
-impl Found {
-    /// The session as it is now.
-    pub(crate) fn session(&self) -> Session {
-        match self {
-            Found::Running(session_loop) => (*session_loop.session()).clone(),
-            Found::Stored(session) => session.clone(),
-        }
-    }
-
-    /// The session's attributes as they are now, without the rest of it.
-    pub(crate) fn attributes(&self) -> SecurityAttributes {
-        match self {
-            Found::Running(session_loop) => session_loop.session().security_attributes.clone(),
-            Found::Stored(session) => session.security_attributes.clone(),
-        }
-    }
-}
-
 impl SessionManager {
-    /// The session manager of the kernel `kernel` - made with it, which holds it -, of the
-    /// sessions and channels `session_lifecycle` and `channel_lifecycle` keep, held against the
-    /// other processes that share them by `locks`, if any do, asked by `policies` and announced on
-    /// `events`.
+    /// The manager of the sessions and channels `session_lifecycle` and `channel_lifecycle` keep.
     pub(crate) fn new(
-        kernel: Weak<Kernel>,
-        locks: Option<Arc<dyn SessionLocks>>,
-        policies: &Policies,
-        events: Arc<EventBus>,
         session_lifecycle: Arc<Lifecycle<Session>>,
         channel_lifecycle: Arc<Lifecycle<Channel>>,
     ) -> Self {
-        Self {
-            sessions: DashMap::new(),
-            handles: DashMap::new(),
-            holds: SessionHolds::new(locks),
-            running_holds: DashMap::new(),
-            policies: policies.clone(),
-            events,
-            session_lifecycle,
-            channel_lifecycle,
-            kernel,
-        }
-    }
-
-    /// Starts `session`, stored already, with `channels` here, for a procedure that holds it
-    /// exclusively: its loop built, registered and run in a task of its own, and announced as
-    /// `session::STARTED`; held for this process where others share the stores (issue 554) as long
-    /// as it runs - by the hold the procedure's locks keep (`SessionHolds`, issue 659).
-    ///
-    /// The task owns the loop, the register only finds it (issue 601): it holds it until it is
-    /// stopped, also once its `run` failed or panicked - the session stays registered as running
-    /// then, as `SessionLoop::run` says -, or until the runtime it runs in ends.
-    ///
-    /// # Errors
-    /// `ProcedureError::Gone` once its kernel is gone, as the process ends;
-    /// `ProcedureError::RunsElsewhere` if another process holds it, which a procedure that locked
-    /// it rules out; whatever building the loop fails with (`SessionLoop::new`).
-    pub(crate) async fn start(
-        &self,
-        session: Session,
-        channels: Vec<Channel>,
-    ) -> Result<Arc<SessionLoop>> {
-        let id = session.id;
-        let hold = self.holds.hold(id)?;
-        let session_loop = SessionLoop::new(session, channels, self.kernel()?).await?;
-        self.sessions.insert(id, Arc::downgrade(&session_loop));
-        if let Some(hold) = hold {
-            self.running_holds.insert(id, hold);
-        }
-
-        let loop_for_task = Arc::clone(&session_loop);
-        let handle = tokio::spawn(async move {
-            // A panic caught, so that the loop is not dropped with what unwinds.
-            match AssertUnwindSafe(loop_for_task.run()).catch_unwind().await {
-                Ok(Err(e)) => tracing::error!("Session loop for {} failed: {}", id, e),
-                Err(_) => tracing::error!("Session loop for {} panicked", id),
-            }
-            // Held until it is stopped, which aborts this.
-            future::pending::<()>().await;
-        });
-        self.handles.insert(id, handle);
-
-        self.events.announce(
-            GlobalEvent::custom::<Session>(&id, session::STARTED, &()),
-            &*session_loop.session(),
-        );
-        Ok(session_loop)
-    }
-
-    /// The holds of this process on sessions against the others that share the stores (issue 554),
-    /// which the procedures' locks share with the sessions that run here (issue 659).
-    pub(crate) fn holds(&self) -> &SessionHolds {
-        &self.holds
-    }
-
-    /// Session `id` as `context` may read it: its loop if it runs, its
-    /// document from the store if not. A running session is asked about
-    /// like a stored one - `GetSession` with its attributes - so that it
-    /// being in memory is no way around the policy (issue 11).
-    ///
-    /// # Errors
-    /// `SessionError::NotFound` if there is no such session or `context`
-    /// may not read it, alike whether it runs.
-    pub(crate) async fn find(&self, context: &SecurityContext, id: SessionId) -> Result<Found> {
-        match self.running(id) {
-            Some(session_loop) => {
-                let attributes = session_loop.session().security_attributes.clone();
-                self.policies
-                    .access_policy()
-                    .require(context, ActionType::get(Session::KIND, &attributes), |_| {
-                        SessionError::NotFound(id)
-                    })
-                    .await?;
-                Ok(Found::Running(session_loop))
-            }
-            None => {
-                let stored = self.session_lifecycle.store().get(context, id).await;
-                Ok(Found::Stored(stored.map_err(SessionError::from)?))
-            }
-        }
-    }
-
-    /// The sessions that run: not one whose task ended with the runtime it ran in.
-    pub(crate) fn running_ids(&self) -> Vec<SessionId> {
-        self.sessions
-            .iter()
-            .filter(|entry| entry.value().strong_count() > 0)
-            .map(|entry| *entry.key())
-            .collect()
-    }
-
-    /// Stops session `id` if it runs, for a procedure that holds it exclusively. Its actors are
-    /// ended first as `ending` says - told to stop, to be resumed when it runs again, or to leave
-    /// for good (`SessionLoop::end_actors`) - and given `STOP_GRACE` to end by themselves, whoever
-    /// did not aborted then, before the session's task is aborted (issue 377); once it has ended,
-    /// and every channel's task is aborted with it, every channel it started is announced stopped,
-    /// then the session (issue 593), and its hold for this process is let go. Nobody finds it
-    /// running meanwhile. What runs in its channels besides - the commands - is the caller's to
-    /// end.
-    pub(crate) async fn stop_running(
-        &self,
-        id: SessionId,
-        ending: Ending,
-    ) -> Option<Arc<SessionLoop>> {
-        let handle = self.handles.remove(&id).map(|(_, handle)| handle);
-        let removed = self.sessions.remove(&id).and_then(|(_, s)| s.upgrade());
-        if let Some(session_loop) = &removed {
-            session_loop.end_actors(ending).await;
-        }
-        if let Some(handle) = handle {
-            handle.abort();
-            // Ended, so that no channel starts after it is announced stopped.
-            let _ = handle.await;
-        }
-        if let Some((_, hold)) = self.running_holds.remove(&id) {
-            self.holds.let_go([hold]);
-        }
-        if let Some(session_loop) = &removed {
-            session_loop.announce_channels_stopped();
-            let session = session_loop.session();
-            self.events
-                .announce(GlobalEvent::custom::<Session>(&id, session::STOPPED, &()), &*session);
-        }
-        removed
-    }
-
-    /// The kernel it starts its sessions in - for an undo that repeats procedures, and so holds it
-    /// (`procedure::session::record_creation`).
-    ///
-    /// # Errors
-    /// `ProcedureError::Gone` once it is gone, as the process ends.
-    pub(crate) fn kernel(&self) -> Result<Arc<Kernel>, ProcedureError> {
-        self.kernel.upgrade().ok_or(ProcedureError::Gone)
+        Self { session_lifecycle, channel_lifecycle }
     }
 
     /// The lifecycle of its sessions: each made, deleted, restored and purged by the procedures of
@@ -257,55 +44,5 @@ impl SessionManager {
     /// purged with its session (`procedure::session`).
     pub(crate) fn channel_lifecycle(&self) -> &Arc<Lifecycle<Channel>> {
         &self.channel_lifecycle
-    }
-
-    /// The loop of session `id`, if it runs: not if its task ended with the runtime it ran in.
-    pub(crate) fn running(&self, id: SessionId) -> Option<Arc<SessionLoop>> {
-        self.sessions.get(&id).and_then(|entry| entry.upgrade())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::channel::Ending;
-    use crate::session::testing::{running_session_of_a_user, test_kernel};
-    use std::sync::Arc;
-    use tokio::runtime::Runtime;
-
-    /// Issue 601: the task of a running session owns it, the register only finds it - a session
-    /// whose task ended with the runtime it ran in is found running no longer, nor listed among
-    /// the running ones; stopping it finds no loop to stop.
-    #[test]
-    fn a_session_whose_task_ended_is_not_found_running() {
-        let runtime = Runtime::new().expect("a runtime");
-        let kernel = runtime.block_on(async { test_kernel() });
-        let manager = kernel.session_manager();
-        let id = runtime.block_on(async {
-            let (session, _, _) = running_session_of_a_user(&kernel).await;
-            assert!(manager.running(session.id()).is_some(), "found while it runs");
-            session.id()
-        });
-
-        drop(runtime);
-        assert!(manager.running(id).is_none(), "not found once its task ended");
-        assert!(manager.running_ids().is_empty(), "not listed once its task ended");
-        let stopping = manager.stop_running(id, Ending::Stop);
-        let stopped = Runtime::new().expect("a runtime").block_on(stopping);
-        assert!(stopped.is_none(), "no loop to stop");
-    }
-
-    /// Issue 601: the kernel holds its session manager, and a running session holds the kernel -
-    /// no cycle: once the runtime that runs its sessions ends, nothing keeps the kernel.
-    #[test]
-    fn a_kernel_whose_sessions_run_is_let_go_once_their_runtime_ends() {
-        let runtime = Runtime::new().expect("a runtime");
-        let kernel = runtime.block_on(async {
-            let kernel = test_kernel();
-            running_session_of_a_user(&kernel).await;
-            Arc::downgrade(&kernel)
-        });
-
-        drop(runtime);
-        assert!(kernel.upgrade().is_none(), "let go with its sessions");
     }
 }

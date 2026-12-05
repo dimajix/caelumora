@@ -90,7 +90,10 @@ deleting one does (`procedure::session::delete`) and what lies in its scope thro
 keeps the project (`ScopeNotEmpty`), and what they could delete stays deleted. Restoring brings back
 what went with it, as far as the restorer may; a session in a deleted project is not restored alone.
 Purging purges all of it, the artifacts' content included. A session's own project goes with its
-session alone.
+session alone. Each of them goes by the one cascade of a holder (`procedure::holder`), the
+sessions of a project as what lies within it (`procedure::project::SessionsOf`); a session's own
+project is found where its lifecycle keeps it as its companion (`OwnProject`,
+`ProjectManager::own_projects`), as the one that lies in the session's scope.
 
 ## Not done yet
 

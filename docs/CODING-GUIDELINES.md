@@ -273,8 +273,14 @@ it the Rust files a commit adds or changes.
 
 A manager is the one owner of the lifecycle of a kind - it makes, deletes, restores and purges it:
 `AgentManager`, `WorkspaceManager`, `GroupManager`, `ControllerManager`, `UserManager`; of a
-lifecycle that is procedures', the `ProjectManager` and the `SessionManager` keep what makes and
-what runs, and the lifecycles the procedures carry the change out by (below). It lives in its
+lifecycle that is procedures', the `ProjectManager` and the `SessionManager` keep the lifecycles
+the procedures carry the change out by (below), and the `ProjectManager` what makes a shared
+project. The kind's `Lifecycle<T>` is the manager's tool, and complete: it stores and announces,
+asks ahead, guards the holder of the scope, removes what is kept behind (`KeptBehind`) and keeps
+the companions in step (issue 639); the manager says only what its kind adds - the document made
+from its spec with the services of its kind, the rules of its kind on the verbs, its error type -
+and orders none of that by hand. What runs is no manager's: the sessions that run are the
+`SessionRegister`'s, a register, which makes and deletes nothing. The manager lives in its
 module's `manager.rs`, declared `mod manager;` and exported from `mod.rs` with `pub use
 manager::XyzManager;`, so that it is imported by its module's path
 (`crate::workspace::WorkspaceManager`). `mod.rs` holds the module's description, its error type,
@@ -285,16 +291,17 @@ type makes the store's `NotFound` of an entity of its kind its own `NotFound(id)
 `?` answers it; a `NotFound` of another kind, or of a lookup by name, stays the store's (issue 638).
 
 Its methods are named by the verbs of the lifecycle, without the kind - the manager names it:
-`create`, `delete`, `restore` and `purge`, and for what runs, `start` (`AgentManager::delete`,
-`SessionManager::start`; issue 354). A lifecycle whose changes hold objects against each other - a
-session's, a shared project's - is a procedure's (issue 593): each verb a type named so in the
-module `procedure`
-of the kind (`procedure::session::Open`, `procedure::project::Delete`), which an entry point makes
-and the kernel's `ProcedureExecutor` carries out. The procedures carry the change out themselves,
-by the `Lifecycle` the manager holds (`ProjectManager::lifecycle`,
+`create`, `delete`, `restore` and `purge` (`AgentManager::delete`; issue 354), as a register's are
+for what runs: `start` (`SessionRegister::start`). A lifecycle whose changes hold objects against
+each other - a session's, a shared project's - is a procedure's (issue 593): each verb a type named
+so in the module `procedure` of the kind (`procedure::session::Open`, `procedure::project::Delete`),
+which an entry point makes and the kernel's `ProcedureExecutor` carries out. The procedures carry
+the change out themselves, by the `Lifecycle` the manager holds (`ProjectManager::lifecycle`,
 `SessionManager::session_lifecycle`), which knows nothing of what holds the objects: that is the
-executor's. The manager keeps what makes the kind and what runs (`ProjectManager::create`,
-`SessionManager::start`).
+executor's. A holder - a session, a channel, a project - goes with what lies in it, its companions
+and what is kept behind it by one cascade (`procedure::holder`), which its procedures carry the
+change out by. The manager keeps what makes the kind (`ProjectManager::create`), the register what
+runs (`SessionRegister::start`).
 
 The verbs on one entity, found by its id, answer what is not there - or not the caller's to see -
 alike: `delete` and `purge` answer `false`, since for whoever wants it gone it is gone (how a REST
@@ -740,7 +747,7 @@ a cut is wrong: it is a [finding](../AGENTS.md#findings), and the visibility is 
     stores a session's document alone - a controller's, a step of `create_from_template` -, which
     says why where it makes or stores it. Outside `caelumora-kernel`, a session is started by the
     kernel's helpers alone (`Kernel::create_session`, `open_session`): `SessionLoop::new` and the
-    `SessionManager` are the crate's.
+    `SessionRegister` are the crate's.
 *   **Agents in the kernel's tests:** a test of what a channel, a session or the views do with an
     agent among their participants runs a scripted agent (`testing::ScriptedAgents`, issue 370),
     which begins, ends or hangs in its answers as told; a test of what an agent does runs the

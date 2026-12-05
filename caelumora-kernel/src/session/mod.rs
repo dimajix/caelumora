@@ -1,16 +1,20 @@
-//! A running session: `SessionLoop`, how it is built, runs its channels and holds its workspace.
+//! Sessions in the kernel: the running session (`SessionLoop`) - how it is built, runs its channels
+//! and holds its workspace -, the register of those that run here with their leases against the
+//! other processes (`SessionRegister`, `SessionLeases`), and the lifecycles of sessions and their
+//! channels (`SessionManager`).
 
 mod channels;
-mod holds;
+mod leases;
 mod manager;
+mod register;
 mod spec;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 
 pub(crate) use channels::{reaches, unavailable};
-pub(crate) use holds::SessionHolds;
-pub(crate) use manager::Found;
+pub(crate) use leases::SessionLeases;
 pub(crate) use manager::SessionManager;
+pub(crate) use register::{Found, SessionRegister};
 pub use spec::{ChannelSpec, SessionSpec};
 
 use crate::channel::ChannelLoop;
@@ -205,7 +209,7 @@ struct ChannelTask {
 
 impl ChannelTask {
     /// Aborts the task and waits until it has ended - the channel's `run` dropped, and with it the
-    /// tasks of its actors aborted -, as `SessionManager::stop_running` waits for the session's,
+    /// tasks of its actors aborted -, as `SessionRegister::stop_running` waits for the session's,
     /// so that nothing of it writes after its removal goes on (`SessionLoop::remove_channel`).
     async fn abort(self) {
         self.abort.abort();

@@ -51,6 +51,15 @@ holds, which announces each deletion and restoring as the manager announces its 
 workspace's place, an artifact's content - is removed before the entity is purged. Personalities,
 session templates and component bundles, which have none, go by a lifecycle that announces nothing.
 
+What lies in a holder is the domain's to say (`LiesIn`, issue 639): what lies in the scope it holds,
+for every kind with a scope, and what lies in it by a value of its own - a session in its project,
+a channel in its session. A session, a channel and a project go with what lies in them, their
+companions and what is kept behind them by one cascade (`procedure::holder`), the same for each:
+marked with its companions, then what lies within it - a project's sessions - and what lies in the
+scopes it holds - its own and its companions', a session's own project's -; restored with its
+companions first, what lay in it last; purged after what is kept behind it, what lies within and in
+its scopes, then its companions.
+
 The groups of the participants of a session and of its channels lie in its scope as well, but are
 not among what lies there: they belong to the session or channel itself, and its participants reach
 it by them (issue 348). They are its companions (`ParticipantGroups`, issue 639), as a session's own
@@ -63,7 +72,7 @@ made or restored, and deleted at once after its mark, before what lies in its sc
 through: if something of the scope is left, the mark is taken away again with them. If they cannot
 come back, the session or channel stays deleted as it was - with them, so that a restoring tried
 again finds all of it -, and the restoring fails. So a session or channel that is there always has
-the group of its participants there, too. Purging purges them after what lies behind it.
+the group of its participants there, too. Purging purges them after what is kept behind it.
 
 That holds because what lies in a session's or a channel's scope is used only within it
 (`Scope::admits`): an agent of it takes part only in that session's channels, or in that channel,

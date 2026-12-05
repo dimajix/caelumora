@@ -1,9 +1,10 @@
-//! `OwnProject`: a session's own project as a companion of the session's lifecycle (issues 467,
-//! 639) - made with the session, of the id it names, deleted with its mark, restored before it and
-//! purged after what lies behind it, in the kernel's name, each by the lifecycle of projects, which
-//! keeps the group of its members with it. The own project is the one lying in the session's scope
-//! (`LiesIn<Session> for Project`), under its fixed name (`Project::own_name`); once lifted into a
-//! shared one, it is the session's no longer.
+//! `OwnProject`: a session's own project, found and kept in step with the session (issues 467,
+//! 639). It is the one that lies in the session's scope (`LiesIn<Session> for Project`), under its
+//! fixed name (`Project::own_name`); once lifted into a shared one, it is the session's no longer.
+//! The procedures find it here, and the lifecycle of sessions keeps it as its companion: made with
+//! the session, of the id it names, deleted with its mark, restored before it and purged after what
+//! lies behind it, in the kernel's name, each by the lifecycle of projects, which keeps the group
+//! of its members with it.
 
 use crate::lifecycle::{Companion, Lifecycle};
 use async_trait::async_trait;
@@ -24,6 +25,33 @@ impl OwnProject {
     /// The own projects of sessions, kept by `projects`.
     pub(crate) fn new(projects: &Arc<Lifecycle<Project>>) -> Self {
         Self(Arc::clone(projects))
+    }
+
+    /// The own project of `session`, if it is there - none once it was lifted (issue 467) -, read
+    /// in the kernel's name.
+    ///
+    /// # Errors
+    /// Whatever the store reports.
+    pub(crate) async fn find(&self, session: &Session) -> StoreResult<Option<Project>> {
+        let system = SecurityContext::system();
+        let lying_in = Query::filtered(Project::lying_in(session));
+        Ok(self.0.store().list(&system, &lying_in).await?.items.into_iter().next())
+    }
+
+    /// The own project of `session` deleted with it - carrying `removal` -, read in the kernel's
+    /// name.
+    ///
+    /// # Errors
+    /// Whatever the store reports.
+    pub(crate) async fn deleted_with(
+        &self,
+        session: &Session,
+        removal: &Removal,
+    ) -> StoreResult<Option<Project>> {
+        let system = SecurityContext::system();
+        let lying_in = Query::filtered(Project::lying_in(session));
+        let deleted = self.0.store().list_deleted_with(&system, removal.id, &lying_in).await?;
+        Ok(deleted.items.into_iter().next())
     }
 
     /// The own projects of `session`, live and deleted, as they lie in its scope.
@@ -50,10 +78,8 @@ impl Companion<Session> for OwnProject {
 
     /// Marks the own project of `session` deleted with `removal`, with the group of its members.
     async fn delete(&self, session: &Session, removal: &Removal) -> StoreResult<()> {
-        let system = SecurityContext::system();
-        let lying_in = Query::filtered(Project::lying_in(session));
-        for own in self.0.store().list(&system, &lying_in).await?.items {
-            self.0.delete(&system, &own, removal).await?;
+        if let Some(own) = self.find(session).await? {
+            self.0.delete(&SecurityContext::system(), &own, removal).await?;
         }
         Ok(())
     }
@@ -61,11 +87,8 @@ impl Companion<Session> for OwnProject {
     /// Restores the own project of `session` that was deleted with it - carrying `removal` -, with
     /// the group of its members.
     async fn restore(&self, session: &Session, removal: &Removal) -> StoreResult<()> {
-        let system = SecurityContext::system();
-        let store = self.0.store();
-        let lying_in = Query::filtered(Project::lying_in(session));
-        for own in store.list_deleted_with(&system, removal.id, &lying_in).await?.items {
-            self.0.restore(&system, own.id).await?;
+        if let Some(own) = self.deleted_with(session, removal).await? {
+            self.0.restore(&SecurityContext::system(), own.id).await?;
         }
         Ok(())
     }
