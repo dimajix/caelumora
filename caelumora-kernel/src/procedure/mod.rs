@@ -184,11 +184,11 @@ pub enum ProcedureError {
     /// Its task ended without an answer; the log tells why.
     #[error("The procedure ended without an answer")]
     Ended,
-    /// A session it would lock runs in another process that shares the stores, or is held there
+    /// A session it would lock runs in another process that shares the stores, or is leased there
     /// (issue 554): nothing of it is changed here meanwhile.
     #[error("The session {0} runs in another process")]
     RunsElsewhere(SessionId),
-    /// Whether another process holds a session it would lock cannot be asked (issue 554).
-    #[error("The session {0} cannot be held against the other processes")]
-    Unheld(SessionId, #[source] StoreError),
+    /// Whether another process leased a session it would lock cannot be asked (issue 554).
+    #[error("The session {0} cannot be leased against the other processes")]
+    Unleased(SessionId, #[source] StoreError),
 }

@@ -37,7 +37,7 @@ impl SessionLeases {
     /// where no other process shares the stores.
     ///
     /// # Errors
-    /// `ProcedureError::RunsElsewhere` if another process holds it, `ProcedureError::Unheld` if
+    /// `ProcedureError::RunsElsewhere` if another process holds it, `ProcedureError::Unleased` if
     /// that cannot be asked.
     pub(crate) fn lease(&self, id: SessionId) -> Result<Option<Arc<SessionLease>>, ProcedureError> {
         let Some(locks) = &self.locks else { return Ok(None) };
@@ -53,7 +53,7 @@ impl SessionLeases {
                 Ok(Some(lease))
             }
             Ok(None) => Err(ProcedureError::RunsElsewhere(id)),
-            Err(error) => Err(ProcedureError::Unheld(id, error)),
+            Err(error) => Err(ProcedureError::Unleased(id, error)),
         }
     }
 

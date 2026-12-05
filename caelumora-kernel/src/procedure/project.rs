@@ -442,7 +442,7 @@ async fn refused(
     refusal: ProcedureError,
 ) -> ProjectError {
     let session = match &refusal {
-        ProcedureError::RunsElsewhere(session) | ProcedureError::Unheld(session, _) => *session,
+        ProcedureError::RunsElsewhere(session) | ProcedureError::Unleased(session, _) => *session,
         _ => return refusal.into(),
     };
     if session::sees(kernel, context, session).await {

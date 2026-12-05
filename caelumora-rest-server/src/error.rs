@@ -419,7 +419,7 @@ impl From<ProcedureError> for ApiError {
                 Self::unavailable("shutting_down", detail)
             }
             ProcedureError::RunsElsewhere(_) => Self::conflict("session_runs_elsewhere", detail),
-            ProcedureError::Nested | ProcedureError::Ended | ProcedureError::Unheld(..) => {
+            ProcedureError::Nested | ProcedureError::Ended | ProcedureError::Unleased(..) => {
                 Self::internal("internal_error", "the request", &error.into())
             }
         }

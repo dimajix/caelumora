@@ -1434,7 +1434,7 @@ mod tests {
     use crate::session::testing::*;
     use crate::session::ChannelSpec;
     use crate::session::{SessionError, SessionLoop};
-    use crate::testing::{attributes, Script, ScriptedAgents, World};
+    use crate::testing::{attributes, Script, ScriptedAgents, TestKernel, World};
     use crate::view::Viewer;
     use anyhow::Error;
     use caelumora_domain::actor::ActorId;
@@ -1456,8 +1456,10 @@ mod tests {
     use caelumora_domain::user::{User, UserId};
     use caelumora_domain::value::name::ScopedName;
     use caelumora_security::SecurityContext;
+    use caelumora_store::memory::MemoryStore;
     use caelumora_store::testing::record_users;
     use caelumora_store::testing::stored_agent;
+    use caelumora_store::Persistence;
     use serde_json::json;
     use std::collections::BTreeSet;
     use std::sync::Arc;
@@ -2146,6 +2148,38 @@ mod tests {
         };
         assert!(events.drain().await.iter().any(left), "announced");
         world.kernel.stop_session(&alice, session.id()).await.unwrap();
+    }
+
+    /// Issue 639: one taken into a channel of a session that does not run, whose join the channel's
+    /// state cannot record, is taken back out of the channel's document at once - the one step of
+    /// taking them in, all or nothing - and out of the session by the procedure's compensation.
+    #[tokio::test]
+    async fn one_whose_join_cannot_be_recorded_is_taken_back_out_of_a_channel_that_does_not_run() {
+        let states = FailingStates::over(&Arc::new(MemoryStore::new()));
+        let entities = Arc::new(MemoryStore::new());
+        let store = Persistence::new(entities, Arc::<FailingStates>::clone(&states)).unwrap();
+        let kernel = owned(TestKernel { store, ..Default::default() });
+        let stores = kernel.entity_stores();
+        let (alice, bob) = (make_user("alice"), make_user("bob"));
+        let mut session = make_session("hers", alice.id);
+        session.participants = record_users(stores, &[&alice]).await;
+        record_users(stores, &[&bob]).await;
+        let hers = as_user(&alice);
+        let session = create(&kernel, &hers, session).await.unwrap();
+        let (id, main) = (session.id(), session.channels()[0].id());
+        kernel.stop_session(&hers, id).await.unwrap();
+
+        states.fail(true);
+        let bob_id = ActorId::User(bob.id);
+        let adding = TakeIn::added(&hers, id, bob_id, Some((main, HistoryAccess::All)));
+        kernel.procedures().run(adding).await.expect_err("his join cannot be recorded");
+        states.fail(false);
+
+        let system = SecurityContext::system();
+        let channel = stores.channels.get(&system, main).await.unwrap();
+        assert!(!channel.lists(bob_id), "taken back out of the channel");
+        let session = stores.sessions.get(&system, id).await.unwrap();
+        assert!(!session.takes_part(bob_id), "and out of the session");
     }
 
     /// Issue 590: a session hears none of its own announcements - its controller holds every

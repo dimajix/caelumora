@@ -1,6 +1,6 @@
 # 639 — A kind's lifecycle is assembled by hand from five pieces at every manager and procedure
 
-**Status:** in progress
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -529,8 +529,8 @@ domain.
 ## Done when
 
 - A kind's lifecycle is complete in its `Lifecycle`; no manager or procedure orders companions,
-  holders or what lies behind by hand; the cascade of a holder is written once; `SessionManager`
-  is the register of running sessions.
+  holders or what lies behind by hand; the cascade of a holder is written once; the register of
+  running sessions is an object of its own, apart from the lifecycles (*Decided*).
 - Discarding what was made for a procedure that failed (`Lifecycle::discard`) removes what lies
   behind it, as purging it does.
 - The documents state the cut, sharpened where they describe it otherwise: what a manager is and
@@ -607,3 +607,16 @@ domain.
   `procedure::participant` undid by hand by `all_or_nothing`; the documents sharpened
   (ARCHITECTURE, CODING-GUIDELINES, PATTERNS, CHANNELS, PROJECTS, STORAGE, SECURITY, PLUGINS,
   PERMISSION-CHECKS).
+- **2026-12-05** — Done. The findings to open as issues of their own and those left in steps 6
+  and 7 are opened:
+  [677](677-a-kind-without-a-controller-has-its-attributes-written-by-its-manager.md) (kinds
+  without a controller), [678](678-manager-names-several-roles.md) (the roles "Manager"
+  names), [679](679-the-groups-of-participants-are-a-copy-of-the-participants.md) (the groups of
+  participants as a copy), [680](680-documents-are-made-past-their-lifecycle.md) (an artifact
+  made past `Lifecycle::create`, a new own project made past `OwnProject` - what *Done when* is
+  not met in for), [681](681-managers-answer-questions-that-are-not-the-makers.md) (managers
+  answering what is not the maker's), [682](682-what-is-left-of-the-session-manager.md) (the
+  `SessionManager`, the register's kernel, an undo's log). *Done when* worded as decided: the
+  register apart from the lifecycles. `ProcedureError::Unheld` renamed `Unleased`, with the
+  leases; the take-back of someone whose join a channel that does not run cannot record is held
+  by a test (`FailingStates`, from the tests of `ChannelStateController`).
