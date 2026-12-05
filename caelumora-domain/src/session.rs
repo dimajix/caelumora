@@ -9,6 +9,7 @@ use crate::group::GroupId;
 use crate::privacy::PrivacyConfig;
 use crate::project::{Project, ProjectId};
 use crate::query::{Field, Filter};
+use crate::scope::{Holder, LiesIn, Scope};
 use crate::security::{AclEntry, Grant, Secured, SecuredMut, SecurityAttributes, Subject};
 use crate::store::{EntityKind, NoEntity, StoreRecord, Stored, Updatable};
 use crate::value::language::Language;
@@ -200,9 +201,16 @@ impl Session {
         }
     }
 
+    /// The own project the session is made with (issue 467), the one it lies in (`project`): its
+    /// owner's, in its scope, read by its participants (`Project::own_of`). Stores nothing: the
+    /// session's lifecycle makes it with the session.
+    pub fn own_project(&self) -> Project {
+        Project::own_as(self.project, self.id, self.security_attributes.owner_id)
+    }
+
     /// A new own project of the session (issue 467): its owner's, in its scope, read by its
     /// participants (`Project::own_of`). Each call makes another, with an id of its own, and
-    /// stores nothing: the one stored is found by its name (`Project::own_name`).
+    /// stores nothing: the one stored is found as it lies in its scope (`LiesIn<Session>`).
     pub fn new_own_project(&self) -> Project {
         Project::own_of(self.id, self.security_attributes.owner_id)
     }
@@ -287,6 +295,22 @@ impl Field for SessionField {
             SessionField::Participant => &[],
             SessionField::Project => &["project"],
         }
+    }
+}
+
+/// What lies in its scope goes with the session: its agents, workspaces, its channels' scopes, its
+/// own project and the groups of its participants.
+impl Holder for Session {
+    fn holds(&self) -> Scope {
+        Scope::SessionScope { session_id: self.id }
+    }
+}
+
+/// A session lies in the project it names - a value of its document, since it is moved between
+/// projects (issue 467).
+impl LiesIn<Project> for Session {
+    fn lying_in(project: &Project) -> Filter<SessionField> {
+        Filter::in_project(project.id)
     }
 }
 
@@ -517,6 +541,19 @@ mod tests {
             }),
             "read by its participants"
         );
+    }
+
+    /// Issue 639: the own project a session is made with is the one it names, and is read by the
+    /// group of its members under that id, as every project is by its own.
+    #[test]
+    fn the_own_project_a_session_is_made_with_is_the_one_it_names() {
+        let session = session_of(UserId::new(), Vec::new(), &[]);
+        let own = session.own_project();
+        assert_eq!(own.id, session.project, "the one it lies in");
+        assert_eq!(own.name, Project::own_name(session.id));
+        let members =
+            AclEntry { subject: Subject::Group(GroupId::of_project(own.id)), grant: Grant::Read };
+        assert!(own.security_attributes.acl.contains(&members), "read by its members");
     }
 
     /// Issue 467: the condition of the sessions of a project meets those

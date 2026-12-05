@@ -12,11 +12,13 @@ use super::{
 use crate::actor::ChannelAnswering;
 use crate::backend::NamedBackends;
 use crate::event::EventBus;
+use crate::lifecycle::Lifecycle;
 use crate::workspace::storage::WorkspaceStorage;
 use caelumora_api::actor::Answering;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{AgentId, PersonalityId};
 use caelumora_domain::channel::{Channel, ChannelId, ChannelState, ThreadId};
+use caelumora_domain::group::Group;
 use caelumora_domain::project::ProjectId;
 use caelumora_domain::security::Secured;
 use caelumora_domain::session::{Session, SessionId};
@@ -55,6 +57,9 @@ use tracing::warn;
 #[derive(Debug)]
 pub struct ControllerManager {
     stores: EntityStores,
+    /// The one lifecycle of groups (`GroupManager`), which the controllers of sessions, channels
+    /// and projects keep the groups of their participants by.
+    groups: Arc<Lifecycle<Group>>,
     event_bus: Arc<EventBus>,
     /// Who may do what, and what may flow where: a workspace's controller
     /// asks who may change its files, and of a new classification (issue
@@ -96,8 +101,10 @@ impl ControllerManager {
         storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
         states: Arc<dyn StateStore>,
         histories: Arc<dyn HistoryStore>,
+        groups: Arc<Lifecycle<Group>>,
     ) -> Self {
         Self {
+            groups,
             stores,
             event_bus,
             policies: policies.clone(),
@@ -126,7 +133,12 @@ impl ControllerManager {
     pub(crate) async fn session_controller(&self, session: Session) -> Arc<SessionController> {
         let made = || async {
             let event_bus = Arc::<EventBus>::clone(&self.event_bus);
-            Ok::<_, Infallible>(SessionController::new(session.clone(), event_bus, &self.stores))
+            Ok::<_, Infallible>(SessionController::new(
+                session.clone(),
+                event_bus,
+                &self.stores,
+                &self.groups,
+            ))
         };
         let Ok(controller) = self.sessions.get_or_load(session.id, made).await;
         controller.take_over(session).await;
@@ -139,7 +151,13 @@ impl ControllerManager {
         let made = || async {
             let event_bus = Arc::<EventBus>::clone(&self.event_bus);
             let policies = &self.policies;
-            let made = ChannelController::new(channel.clone(), event_bus, &self.stores, policies);
+            let made = ChannelController::new(
+                channel.clone(),
+                event_bus,
+                &self.stores,
+                policies,
+                &self.groups,
+            );
             Ok::<_, Infallible>(made)
         };
         let Ok(controller) = self.channels.get_or_load(channel.id, made).await;
@@ -397,6 +415,7 @@ impl ControllerManager {
                     Arc::<EventBus>::clone(&self.event_bus),
                     &self.stores,
                     Arc::clone(self.policies.access_policy()),
+                    &self.groups,
                 ))
             })
             .await?;
@@ -510,13 +529,17 @@ mod tests {
     fn manager_with(policies: &Policies) -> (Persistence, Arc<EventBus>, ControllerManager) {
         let store = Persistence::in_memory();
         let bus = Arc::new(EventBus::new(policies));
+        let stores = EntityStores::open(&store, policies).unwrap();
+        let events = Arc::<EventBus>::clone(&bus);
+        let groups = Lifecycle::new(&stores.groups, events, Arc::clone(policies.access_policy()));
         let manager = ControllerManager::new(
-            EntityStores::open(&store, policies).unwrap(),
+            stores,
             Arc::clone(&bus),
             policies,
             Default::default(),
             store.state_store(),
             store.history_store(),
+            Arc::new(groups),
         );
         (store, bus, manager)
     }

@@ -9,7 +9,7 @@ use crate::channel::{Channel, ChannelId, InternalActor, Participant};
 use crate::component::ComponentConfig;
 use crate::confidentiality::Classification;
 use crate::privacy::PrivacyConfig;
-use crate::project::Project;
+use crate::project::ProjectId;
 use crate::scope::Scope::{GlobalScope, SessionScope, UserScope};
 use crate::scope::{Scope, ScopeField, Scoped};
 use crate::security::{AclEntry, Secured, SecurityAttributes};
@@ -338,8 +338,9 @@ impl Scoped for SessionTemplate {
 impl SessionTemplate {
     /// Builds the session `id` of `owner`, named `name` and held in
     /// `language` and `time_zone` where the request names them, else in the
-    /// template's (issues 424, 425), its own project, which its results go
-    /// to (issue 467), and its channels -
+    /// template's (issues 424, 425), lying in its own project, which its
+    /// results go to (issue 467) and which is made with it
+    /// (`Session::own_project`), and its channels -
     /// documents of their own, which the session lists by id (issue 70),
     /// built empty (issue 420). `participants` are the template's users as
     /// found for it (`ParticipantTemplate::request`), each with its name in
@@ -360,7 +361,7 @@ impl SessionTemplate {
         language: Option<Language>,
         time_zone: Option<TimeZone>,
         participants: Vec<(String, Participant)>,
-    ) -> TemplateResult<(Session, Project, Vec<Channel>)> {
+    ) -> TemplateResult<(Session, Vec<Channel>)> {
         let known: Vec<&str> = self.participants.iter().map(ParticipantTemplate::name).collect();
         let channels = self
             .channels
@@ -370,7 +371,6 @@ impl SessionTemplate {
         let participants: Vec<Participant> =
             participants.into_iter().map(|(_, participant)| participant).collect();
         let security_attributes = Session::attributes_of(id, owner, &self.access);
-        let own = Project::own_of(id, owner);
         let now = Utc::now();
         let session = Session {
             id,
@@ -385,13 +385,13 @@ impl SessionTemplate {
             privacy: self.privacy,
             approval_rules: self.approval_rules.clone(),
             workspace: None,
-            project: own.id,
+            project: ProjectId::new(),
             created_at: now,
             updated_at: now,
             security_attributes,
             record: StoreRecord::default(),
         };
-        Ok((session, own, channels))
+        Ok((session, channels))
     }
 
     /// Of `channels` - those of a session `build` made, as it lists them, in
@@ -564,7 +564,7 @@ mod tests {
         id: SessionId,
         owner: UserId,
         language: Option<Language>,
-    ) -> TemplateResult<(Session, Project, Vec<Channel>)> {
+    ) -> TemplateResult<(Session, Vec<Channel>)> {
         let participants = resolved(template, id, owner);
         let name = Name::new("s").unwrap();
         template.build(id, ActorId::User(owner), name, language, None, participants)
@@ -596,7 +596,7 @@ mod tests {
         template.briefing = Some(Briefing::new("Review before you merge.").unwrap());
         template.channels[0].summary = Some(Summary::new("Where the pairing happens").unwrap());
         let (id, owner) = (SessionId::new(), UserId::new());
-        let (session, _, channels) = built(&template, id, owner, None).unwrap();
+        let (session, channels) = built(&template, id, owner, None).unwrap();
         assert_eq!(
             (
                 session.summary.as_ref().map(Summary::as_str),
@@ -625,7 +625,7 @@ mod tests {
         let mut template = template();
         template.channels[0].language = Some(Language::new("de").unwrap());
         let (id, owner) = (SessionId::new(), UserId::new());
-        let (_, _, channels) = built(&template, id, owner, None).unwrap();
+        let (_, channels) = built(&template, id, owner, None).unwrap();
         assert_eq!(
             channels[0].language.as_ref().map(Language::as_str),
             Some("de"),
@@ -655,12 +655,12 @@ mod tests {
         let mut template = template();
         let (id, owner) = (SessionId::new(), UserId::new());
         let language = |tag: &str| Some(Language::new(tag).unwrap());
-        let (session, _, _) = built(&template, id, owner, None).unwrap();
+        let (session, _) = built(&template, id, owner, None).unwrap();
         assert_eq!(session.language, None, "neither names one: none in particular");
         template.language = language("de");
-        let (session, _, _) = built(&template, id, owner, None).unwrap();
+        let (session, _) = built(&template, id, owner, None).unwrap();
         assert_eq!(session.language, language("de"), "the template's");
-        let (session, _, _) = built(&template, id, owner, language("fr")).unwrap();
+        let (session, _) = built(&template, id, owner, language("fr")).unwrap();
         assert_eq!(session.language, language("fr"), "the one asked for before the template's");
 
         let named: SessionTemplate = serde_json::from_value(serde_json::json!({"id": Uuid::new_v4(), "name": "s", "language": "de", "participants": [], "channels": []})).unwrap();
@@ -672,12 +672,12 @@ mod tests {
         let mut template = template();
         let (id, owner) = (SessionId::new(), UserId::new());
         let zone = |name: &str| Some(TimeZone::new(name).unwrap());
-        let (session, _, _) = built(&template, id, owner, None).unwrap();
+        let (session, _) = built(&template, id, owner, None).unwrap();
         assert_eq!(session.time_zone, None, "neither names one: UTC");
         template.time_zone = zone("Europe/Berlin");
-        let (session, _, _) = built(&template, id, owner, None).unwrap();
+        let (session, _) = built(&template, id, owner, None).unwrap();
         assert_eq!(session.time_zone, zone("Europe/Berlin"), "the template's");
-        let (session, _, _) = template
+        let (session, _) = template
             .build(
                 id,
                 ActorId::User(owner),
@@ -764,7 +764,8 @@ mod tests {
         let template = template();
         let (id, owner) = (SessionId::new(), UserId::new());
 
-        let (session, own, channels) = built(&template, id, owner, None).unwrap();
+        let (session, channels) = built(&template, id, owner, None).unwrap();
+        let own = session.own_project();
         assert_eq!(
             session.channels,
             channels.iter().map(|c| c.id).collect::<Vec<_>>(),
@@ -824,7 +825,7 @@ mod tests {
             "private unless the template says otherwise"
         );
         let shared = SessionTemplate { privacy: PrivacyConfig::SharedAudience, ..template.clone() };
-        let (session, _, _) = built(&shared, id, owner, None).unwrap();
+        let (session, _) = built(&shared, id, owner, None).unwrap();
         assert_eq!(session.privacy, PrivacyConfig::SharedAudience, "the template's policy");
 
         // A channel naming someone the template does not have.

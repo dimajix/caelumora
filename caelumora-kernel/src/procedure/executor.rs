@@ -1,9 +1,9 @@
 //! `ProcedureExecutor`: carries procedures out, each in a task of its own, while it holds the
 //! objects it changes.
 
-use super::compensation::{all_or_nothing, Compensation};
-use super::locks::{Holder, Locks, ProcedureId, Table, Unlocked};
+use super::locks::{Locker, Locks, ProcedureId, Table, Unlocked};
 use super::{Procedure, ProcedureError};
+use crate::compensation::{all_or_nothing, Compensation};
 use crate::kernel::Kernel;
 use std::any;
 use std::sync;
@@ -126,7 +126,7 @@ async fn carry_out<P: Procedure>(
     procedure: P,
 ) -> Result<P::Output, P::Error> {
     let name = any::type_name::<P>();
-    let mut locks = Locks::new(table, kernel.session_manager().holds(), Holder { id, name });
+    let mut locks = Locks::new(table, kernel.session_register().leases(), Locker { id, name });
     let plan = loop {
         let enumerated = procedure.enumerate(kernel, &mut locks).await;
         match locks.checked(enumerated) {
@@ -150,10 +150,9 @@ async fn carry_out<P: Procedure>(
 #[cfg(test)]
 mod tests {
     use super::ProcedureExecutor;
+    use crate::compensation::{all_or_nothing, Compensation};
     use crate::kernel::Kernel;
-    use crate::procedure::{
-        all_or_nothing, Compensation, Conflict, Key, Locks, Procedure, ProcedureError,
-    };
+    use crate::procedure::{Conflict, Key, Locks, Procedure, ProcedureError};
     use crate::session::testing::{shared_kernel, test_kernel};
     use anyhow::anyhow;
     use async_trait::async_trait;

@@ -28,8 +28,10 @@ impl Plugin for NotesPlugin {
 
     fn register(&self, kernel: &mut KernelBuilder) -> Result<()> {
         let notes = kernel.entity_store::<AgentNotes>()?;
+        let lifecycle = kernel.lifecycle(&notes, Vec::new());
         let agents = &kernel.entity_stores().agents;
-        let manager = Arc::new(NotesManager::new(&notes, agents, Arc::clone(kernel.event_bus())));
+        let manager =
+            Arc::new(NotesManager::new(lifecycle, agents, Arc::clone(kernel.event_bus())));
         kernel.provide(Arc::clone(&manager))?;
         kernel.keeps_behind::<Agent>(Arc::<NotesManager>::clone(&manager));
         kernel.keeps_behind::<Channel>(Arc::<NotesManager>::clone(&manager));

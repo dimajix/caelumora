@@ -28,8 +28,8 @@ its libraries after (see [What a library is](#what-a-library-is)):
     component kinds (`KernelBuilder::new`), with the backends the configuration names; then each
     plugin registers the rest of what it brings (`register`). Once the libraries registered too,
     `build` makes the kernel, and with it what goes with what the plugins registered: the
-    `AgentManager` with what they keep behind an agent, the `SessionManager` with what they keep
-    behind a channel, and the members of a scope.
+    lifecycle of agents with what they keep behind an agent, the lifecycle of channels with what
+    they keep behind a channel (`KeptBehind`), and the lifecycles of the kinds that lie in scopes.
 
 What the kernel, a plugin or a library registers - a backend of a service, a component kind or a
 single, a service, an extension and what commits a kind of staged change, a section of the
@@ -92,17 +92,17 @@ it registers, a plugin
     (`make_named`, issue 520) - the models of `caelumora-model`, served by the backend `ollama` of
     `caelumora-model-ollama`, the backend `comfyui` of `caelumora-model-comfyui` (issue 525) and the
     backend `systemone` of `caelumora-model-systemone` (issue 551);
-*   makes its kind go with what holds the scope it lies in (`scope_member`, a `ScopeMember`, which
-    says only what its kind adds - the `Lifecycle` of its kind, which announces what it makes,
-    deletes and restores, and what lies behind an entity), and
-    puts it into a scope only by the holders of scopes (`scope_holders`, a `ScopeHolders`): asked
-    before it writes (`require`) and once it has written (`keep_made`, `restore`), so that
-    nothing is left in the scope of a holder deleted meanwhile (issue 458);
+*   has the `Lifecycle` of its kind made by the builder (`lifecycle`), which announces what it
+    makes, deletes and restores, and removes what the keepers it is given keep behind an entity -
+    an artifact's content by the storage it lies in - as it is purged or discarded; for a kind
+    that lies in scopes (`scoped_lifecycle`), the lifecycle goes with what holds the scope a
+    document lies in, and puts it there only while the holder is there: asked before it writes
+    (`require_creatable`, `require_holder`) and once it has written (`create`, `keep_made`,
+    `restore`), so that nothing is left in the scope of a holder deleted meanwhile (issue 458);
 *   makes what it keeps behind an agent or a channel go with it (`keeps_behind`, a `KeptBehind` of
-    the kind, which `KeepsBehind`): removed when the entity is purged, after the kernel's own state
-    of it - an agent's by the `AgentManager`, whether the agent is purged alone or with its scope, a
-    channel's by the `SessionManager` as its session is purged -, for good by the `Lifecycle` of
-    its kind (`purge_for_good`), as the agent's memory goes;
+    the kind, which `KeepsBehind`): removed by the `Lifecycle` of the kind when the entity is purged
+    or discarded, after what the kernel keeps behind it - an agent's whether it is purged alone or
+    with its scope, a channel's as its session is purged -, as the agent's memory goes;
 *   claims its section of the configuration (`config::<C>(name)`), read as `C`, under `plugins`, and
     of the seed files (`seed_section`, a `SeedSection`), at their top level - the seed holds what
     the plugins keep, and no library claims a section of it, so that it has nothing to keep apart;
@@ -307,7 +307,7 @@ rather than reached around (issue 325).
 
 ## Errors: a plugin answers the kernel in the kernel's types
 
-Where the kernel calls a plugin - a facet of its component, a `ScopeMember`, a `KeptBehind` - the
+Where the kernel calls a plugin - a facet of its component, a `KeptBehind` - the
 plugin answers with an error type of the kernel, never with one of its own inside an `anyhow` (issue
 336). The kernel decides what a person is told of an error by the types it knows -
 `caelumora_kernel::error::user_message` for the user of a command and the TUI, and
@@ -333,10 +333,9 @@ answers - deciding there what may be shown, what is a refusal and what is a fail
 *   a prompt provider and a context provider answer `prompt::ContextError`, a message processor
     `message::ProcessingError` - each with `Failed`, a failure in words that may be shown, and the
     view's and the store's errors, judged as those are;
-*   a `ScopeMember` answers `StoreResult` for what lies behind an entity (`remove_behind`) - a
-    workspace's place, an artifact's content -, which is its storage too: a failure to remove it is
-    a `StoreError::Backend`; a `KeptBehind` answers so for what it keeps behind an agent or a
-    channel;
+*   a `KeptBehind` answers `StoreResult` for what it keeps behind an entity (`remove_behind`) - an
+    artifact's content, an agent's memory -: a failure to remove what is no document of the store -
+    a storage gone or failing - is a `StoreError::Backend`;
 *   a responder policy answers `moderator::Undecided` when it could not choose, in words for the
     log alone, without anything that was said.
 

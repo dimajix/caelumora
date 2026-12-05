@@ -1,35 +1,32 @@
-//! `ProjectManager`: making projects (issue 467) - shared ones, and the own projects of sessions -
-//! and the lifecycle by which they are made, deleted, restored and purged, the latter three by the
-//! procedures of a project and of a session (`procedure::project`, `procedure::session`, issue
-//! 593).
+//! `ProjectManager`: making shared projects (issue 467), and the lifecycle by which every project
+//! is made, deleted, restored and purged - with the group of its members, its companion (issue
+//! 639) -, the latter three by the procedures of a project (`procedure::project`, issue 593); the
+//! own project of a session goes with the session, as its companion, and is found by it
+//! (`OwnProject`).
 
-use super::{ProjectError, ProjectResult, ProjectSpec};
-use crate::event::EventBus;
-use crate::group::GroupManager;
+use super::{OwnProject, ProjectError, ProjectResult, ProjectSpec};
 use crate::lifecycle::Lifecycle;
 use crate::scoped::found_or_made;
-use caelumora_domain::group::{Group, GroupId};
-use caelumora_domain::project::{Project, ProjectId};
+use caelumora_domain::project::Project;
 use caelumora_domain::scope::Scope;
-use caelumora_domain::session::SessionId;
-use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt};
+use caelumora_domain::store::{StoreError, StoreResultExt};
 use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::value::text::Description;
 use caelumora_security::SecurityContext;
-use caelumora_store::EntityStores;
 use std::fmt;
 use std::sync::Arc;
-use tracing::{info, warn};
+use tracing::info;
 
-/// The one that makes projects, each with the group of its members - shared ones, and the own
-/// projects of sessions -, and holds their lifecycle, by which the procedures of a project and of
-/// a session delete, restore and purge them. The kernel's (`Kernel::project_manager`).
+/// The one that makes shared projects and holds the lifecycle of every project, by which the
+/// procedures of a project delete, restore and purge them, and a session its own, which is found by
+/// the `OwnProject` it holds as well. The kernel's (`Kernel::project_manager`).
 pub struct ProjectManager {
-    /// The lifecycle of projects: each made, deleted, restored and purged by it, announced as each
-    /// is but a purge (issue 593).
-    projects: Lifecycle<Project>,
-    /// What makes and purges the group of a project's members with it (issue 348).
-    groups: Arc<GroupManager>,
+    /// The lifecycle of projects: each made, deleted, restored and purged by it with the group of
+    /// its members (issues 348, 639), announced as each is but a purge (issue 593). Shared with the
+    /// lifecycle of sessions, whose companion a session's own project is.
+    projects: Arc<Lifecycle<Project>>,
+    /// The finder of the sessions' own projects, a companion of the lifecycle of sessions.
+    own_projects: Arc<OwnProject>,
 }
 
 impl fmt::Debug for ProjectManager {
@@ -39,21 +36,15 @@ impl fmt::Debug for ProjectManager {
 }
 
 impl ProjectManager {
-    /// The manager of the projects in `stores`, announced on `events`, each with the group of its
-    /// members made by `groups`.
-    pub(crate) fn new(
-        stores: &EntityStores,
-        events: Arc<EventBus>,
-        groups: Arc<GroupManager>,
-    ) -> Self {
-        Self { projects: Lifecycle::new(&stores.projects, events), groups }
+    /// The manager of the projects `projects` keeps.
+    pub(crate) fn new(projects: Arc<Lifecycle<Project>>, own_projects: Arc<OwnProject>) -> Self {
+        Self { projects, own_projects }
     }
 
     /// Makes the shared project `spec` asks for, of the user `ctx` acts for - in the global scope
-    /// or their own -, with nobody among its members yet (`CreateProject`, asked by the store),
-    /// announced as it is stored (`Lifecycle`), then the group of its members in the kernel's name:
-    /// asked first what the caller may, as nobody hears of it by the group yet. If the group cannot
-    /// be made, the project is marked deleted again, announced so, and purged.
+    /// or their own -, with nobody among its members yet (`CreateProject`, asked by its lifecycle
+    /// and by the store), the group of its members made before it in the kernel's name, both or
+    /// neither (`Lifecycle::create`), announced as it is stored.
     ///
     /// # Errors
     /// `InvalidScope` for another scope, `Invalid` for a name or a description that does not fit,
@@ -66,12 +57,6 @@ impl ProjectManager {
         let mut project = Project::new(ScopedName::new(&name, scope)?, owner);
         project.description = Description::optional(description.as_deref())?;
         self.projects.create(ctx, &mut project).await?;
-        if let Err(e) = self.groups.keep_participants(Group::of_project(&project)).await {
-            if let Err(cleanup) = self.projects.discard(&project).await {
-                warn!(project = %project.id, "A project whose group could not be made is left: {cleanup}");
-            }
-            return Err(e.into());
-        }
         info!(project = %project.id, by = %ctx.caller_id, "Project created");
         Ok(project)
     }
@@ -99,64 +84,16 @@ impl ProjectManager {
         .await
     }
 
-    /// The own project of session `id`, if it is there: the one in its scope, found by its name
-    /// (`Project::own_name`) in the kernel's name - none once it was lifted (issue 467).
-    ///
-    /// # Errors
-    /// Whatever the store reports.
-    pub(crate) async fn load_own(&self, id: SessionId) -> StoreResult<Option<Project>> {
-        let system = SecurityContext::system();
-        self.projects.store().find_by_name(&system, &Project::own_name(id)).await.optional()
-    }
-
-    /// Makes `own`, a session's own project, with the group of its members, in the kernel's name
-    /// (issue 467), each announced as it is made - the group first, so that its members hear of
-    /// the project, and both, or, if the project cannot be made, neither -: as a session is made,
-    /// and for a procedure that moves a session into a new own (`procedure::session::move_to`);
-    /// taken back by `discard_own`.
-    ///
-    /// # Errors
-    /// Whatever the store reports.
-    pub(crate) async fn make_own(&self, own: &mut Project) -> StoreResult<()> {
-        self.groups.keep_participants(Group::of_project(own)).await?;
-        if let Err(error) = self.projects.create(&SecurityContext::system(), own).await {
-            let group = GroupId::of_project(own.id);
-            if let Err(undo) = self.groups.discard_participants(group).await {
-                warn!(project = %own.id, "The group of a session's own project that could not be made is left: {undo}");
-            }
-            return Err(error);
-        }
-        Ok(())
-    }
-
-    /// Takes `own`, made as a session's own project and not to be kept, back, in the kernel's name:
-    /// marked deleted and announced so, as its making was announced, and purged
-    /// (`Lifecycle::discard`), the group of its members with it - as making a session fails, and
-    /// for the compensation of moving a session into it.
-    ///
-    /// # Errors
-    /// Whatever the store reports.
-    pub(crate) async fn discard_own(&self, own: &Project) -> StoreResult<()> {
-        self.projects.discard(own).await?;
-        self.groups.discard_participants(GroupId::of_project(own.id)).await
-    }
-
-    /// Removes `own`, the own project of a session, for good with the group of its members, in the
-    /// kernel's name - marked deleted first if it is not -: as the session is purged. What lay in
-    /// its scope is the caller's to have purged. Announces nothing.
-    ///
-    /// # Errors
-    /// Whatever the store reports.
-    pub(crate) async fn purge_own(&self, own: ProjectId) -> StoreResult<()> {
-        self.groups.purge_participants(GroupId::of_project(own)).await?;
-        self.projects.purge_for_good(own).await?;
-        Ok(())
+    /// The own projects of sessions (`OwnProject`): where a procedure finds the own project of a
+    /// session, as the lifecycle of sessions finds it as its companion.
+    pub(crate) fn own_projects(&self) -> &OwnProject {
+        &self.own_projects
     }
 
     /// The lifecycle of projects, shared ones and the own projects of sessions, by which the
-    /// procedures of a project and of a session delete, restore and purge them
-    /// (`procedure::project`, `procedure::session`).
-    pub(crate) fn lifecycle(&self) -> &Lifecycle<Project> {
+    /// procedures of a project delete, restore and purge them (`procedure::project`), and a
+    /// session is given a new own once its own was lifted (`procedure::session::move_to`).
+    pub(crate) fn lifecycle(&self) -> &Arc<Lifecycle<Project>> {
         &self.projects
     }
 }

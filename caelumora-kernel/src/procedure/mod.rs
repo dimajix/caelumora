@@ -30,7 +30,7 @@
 //! long - fair for each key, not across keys.
 //!
 //! What a procedure locks under a session holds that session against the other processes that share
-//! the stores, until the procedure is done (`SessionHolds`, issue 659): one that another process
+//! the stores, until the procedure is done (`SessionLeases`, issue 659): one that another process
 //! holds refuses the procedure as it locks it (`ProcedureError::RunsElsewhere`), which ends without
 //! waiting - that process may hold it as long as the session runs there. Whether it does is told
 //! only to whoever may read the session: a procedure within a session reads it as its caller before
@@ -45,9 +45,9 @@
 //! signatures.
 
 pub mod channel;
-mod compensation;
 mod executor;
 pub mod follower;
+mod holder;
 pub(crate) mod in_session;
 mod locks;
 pub mod participant;
@@ -57,12 +57,11 @@ pub mod session;
 pub(crate) mod testing;
 pub mod thread;
 
-pub(crate) use compensation::all_or_nothing;
-pub use compensation::Compensation;
 pub use executor::ProcedureExecutor;
 pub use in_session::SessionAt;
 pub use locks::{Conflict, Locks};
 
+use crate::compensation::Compensation;
 use crate::kernel::Kernel;
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
@@ -185,11 +184,11 @@ pub enum ProcedureError {
     /// Its task ended without an answer; the log tells why.
     #[error("The procedure ended without an answer")]
     Ended,
-    /// A session it would lock runs in another process that shares the stores, or is held there
+    /// A session it would lock runs in another process that shares the stores, or is leased there
     /// (issue 554): nothing of it is changed here meanwhile.
     #[error("The session {0} runs in another process")]
     RunsElsewhere(SessionId),
-    /// Whether another process holds a session it would lock cannot be asked (issue 554).
-    #[error("The session {0} cannot be held against the other processes")]
-    Unheld(SessionId, #[source] StoreError),
+    /// Whether another process leased a session it would lock cannot be asked (issue 554).
+    #[error("The session {0} cannot be leased against the other processes")]
+    Unleased(SessionId, #[source] StoreError),
 }

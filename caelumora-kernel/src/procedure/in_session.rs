@@ -4,8 +4,9 @@
 //! (`SessionAt`), and a channel of it (`ChannelAt`). `SessionAt` and `ChannelAt` decide and record
 //! nothing of their own: what a change asks is the procedure's, what it records the controllers'.
 
-use super::{Compensation, Conflict, Key, Locks, Procedure};
+use super::{Conflict, Key, Locks, Procedure};
 use crate::channel::ChannelLoop;
+use crate::compensation::Compensation;
 use crate::controller::{ChannelController, ChannelStateController, SessionController};
 use crate::kernel::Kernel;
 use crate::session::{reaches, Found, SessionError, SessionLoop, Unavailable};
@@ -24,7 +25,7 @@ use std::sync::Arc;
 /// `Conflict` if it is held otherwise.
 fn lock_session(kernel: &Kernel, locks: &mut Locks<'_>, id: SessionId) -> Result<(), Conflict> {
     let key = Key::Session(id);
-    let runs = || kernel.session_manager().running(id).is_some();
+    let runs = || kernel.session_register().running(id).is_some();
     if runs() {
         locks.shared(key)?;
         if runs() {
@@ -241,7 +242,7 @@ impl<P: InSession> Procedure for P {
             return Ok(Err(error));
         }
         lock_session(kernel, locks, session)?;
-        let running = kernel.session_manager().running(session);
+        let running = kernel.session_register().running(session);
         Ok(Ok(InSession::enumerate(self, kernel, running.as_deref(), locks).await?))
     }
 
@@ -274,12 +275,12 @@ async fn reached(
 ) -> Result<(), SessionError> {
     match by {
         Reaching::Reading => {
-            kernel.session_manager().find(context, id).await?;
+            kernel.session_register().find(context, id).await?;
             Ok(())
         }
         Reaching::Joining => {
             let system = SecurityContext::system();
-            let found = kernel.session_manager().find(&system, id).await;
+            let found = kernel.session_register().find(&system, id).await;
             let found = found.map_err(|_| SessionError::NotFound(id))?;
             let attributes = found.attributes();
             let access = kernel.access_policy();
@@ -362,7 +363,7 @@ pub(crate) async fn found(
     context: &SecurityContext,
     id: SessionId,
 ) -> Result<SessionAt, SessionError> {
-    Ok(match kernel.session_manager().find(context, id).await? {
+    Ok(match kernel.session_register().find(context, id).await? {
         Found::Running(running) => SessionAt::Running(running),
         Found::Stored(stored) => {
             SessionAt::Stopped(kernel.controller_manager().session_controller(stored).await)

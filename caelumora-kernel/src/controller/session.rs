@@ -26,7 +26,7 @@ use tracing::error;
 pub struct SessionController {
     session: LiveDocument<Session>,
     /// The lifecycle of groups, by which the group of its participants follows them.
-    groups: Lifecycle<Group>,
+    groups: Arc<Lifecycle<Group>>,
 }
 
 impl SessionController {
@@ -34,6 +34,7 @@ impl SessionController {
         session: Session,
         event_publisher: Arc<dyn EventPublisher>,
         stores: &EntityStores,
+        groups: &Arc<Lifecycle<Group>>,
     ) -> Self {
         Self {
             session: LiveDocument::new(
@@ -43,7 +44,7 @@ impl SessionController {
                 Arc::clone(&stores.groups),
                 Arc::clone(&event_publisher),
             ),
-            groups: Lifecycle::new(&stores.groups, event_publisher),
+            groups: Arc::clone(groups),
         }
     }
 
@@ -371,7 +372,7 @@ mod tests {
     use caelumora_domain::session::testing::bare_session;
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::ValueError;
-    use caelumora_security::Policies;
+    use caelumora_security::{AllowAllPolicy, Policies};
     use caelumora_store::Persistence;
     use chrono::{Duration, Utc};
 
@@ -382,6 +383,18 @@ mod tests {
         bare_session(SessionId::new())
     }
 
+    /// The controller of `session` in `stores`, announcing on `events`, the groups of its
+    /// participants kept by a lifecycle of its own.
+    fn controller(
+        session: Session,
+        events: Arc<dyn EventPublisher>,
+        stores: &EntityStores,
+    ) -> SessionController {
+        let policy = Arc::new(AllowAllPolicy::new());
+        let groups = Arc::new(Lifecycle::new(&stores.groups, Arc::clone(&events), policy));
+        SessionController::new(session, events, stores, &groups)
+    }
+
     #[tokio::test]
     async fn a_renamed_session_is_stored_first() {
         let mut session = session();
@@ -389,7 +402,7 @@ mod tests {
         let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
         let ctx = SecurityContext::default();
         stores.sessions.create(&ctx, &mut session).await.unwrap();
-        let controller = SessionController::new(session.clone(), Arc::new(()), &stores);
+        let controller = controller(session.clone(), Arc::new(()), &stores);
 
         controller.update_name(&ctx, "renamed").await.unwrap();
 
@@ -406,7 +419,7 @@ mod tests {
         let ctx = SecurityContext::default();
         let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
         stores.sessions.create(&ctx, &mut session).await.unwrap();
-        let controller = SessionController::new(session.clone(), Arc::new(()), &stores);
+        let controller = controller(session.clone(), Arc::new(()), &stores);
         let mut renamed = session.clone();
         renamed.name = Name::new("renamed").unwrap();
         stores.sessions.update(&ctx, &mut renamed).await.unwrap();
@@ -430,7 +443,7 @@ mod tests {
         let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
         let ctx = SecurityContext::default();
         stores.sessions.create(&ctx, &mut session).await.unwrap();
-        let controller = SessionController::new(session.clone(), Arc::new(()), &stores);
+        let controller = controller(session.clone(), Arc::new(()), &stores);
         let stored = || async { stores.sessions.get(&ctx, session.id).await.unwrap().updated_at };
 
         controller.update_name(&ctx, "renamed").await.unwrap();
@@ -451,8 +464,7 @@ mod tests {
         let ctx = SecurityContext::default();
         stores.sessions.create(&ctx, &mut session).await.unwrap();
         let announced = Arc::new(Announced::default());
-        let controller =
-            SessionController::new(session.clone(), Arc::<Announced>::clone(&announced), &stores);
+        let controller = controller(session.clone(), Arc::<Announced>::clone(&announced), &stores);
         let bob = UserId::new();
 
         controller.add_participant(&ctx, Participant::User(bob)).await.expect("taken in");
@@ -484,8 +496,7 @@ mod tests {
         let ctx = SecurityContext::default();
         stores.sessions.create(&ctx, &mut session).await.unwrap();
         let announced = Arc::new(Announced::default());
-        let controller =
-            SessionController::new(session.clone(), Arc::<Announced>::clone(&announced), &stores);
+        let controller = controller(session.clone(), Arc::<Announced>::clone(&announced), &stores);
 
         controller.update_description(&ctx, Some("Release 2.0"), Some("")).await.unwrap();
         let stored = stores.sessions.get(&ctx, session.id).await.unwrap();

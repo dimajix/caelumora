@@ -219,10 +219,12 @@ impl ChannelRuntime {
         let command_executor = Arc::new(CommandExecutor::empty(Arc::clone(kernel.access_policy())));
         let stores = kernel.entity_stores();
         let event_bus = kernel.event_bus();
-        let session = SessionController::new(session, Arc::<EventBus>::clone(event_bus), stores);
+        let groups = kernel.group_manager().lifecycle();
+        let events = Arc::<EventBus>::clone(event_bus);
+        let session = SessionController::new(session, events, stores, groups);
         let policies = kernel.policies();
-        let channel =
-            ChannelController::new(channel, Arc::<EventBus>::clone(event_bus), stores, policies);
+        let events = Arc::<EventBus>::clone(event_bus);
+        let channel = ChannelController::new(channel, events, stores, policies, groups);
         Self::new(kernel, command_executor, Arc::new(session), Arc::new(channel), Weak::new())
     }
 

@@ -31,10 +31,12 @@ use crate::actor::user::ChannelWatch;
 use crate::agent::AgentError;
 use crate::backend::Backends;
 use crate::channel::ChannelLoop;
+use crate::compensation::Compensation;
 use crate::component::ComponentRegistry;
 use crate::controller::WorkspaceController;
 use crate::error::refusal;
 use crate::kernel::{Kernel, KernelBuilder, ParticipantRuntime};
+use crate::lifecycle::Lifecycle;
 use crate::plugin::Plugin;
 use crate::procedure::follower::SessionFollower;
 use crate::procedure::in_session::{ChannelAt, SessionAt};
@@ -43,7 +45,7 @@ use crate::procedure::session::{
     establish, record_creation, resume_interrupted, shut_down, Create, Delete, Move, Open, Purge,
     Restore, Stop,
 };
-use crate::procedure::{channel, project, Compensation, Conflict, Key, Locks, Procedure};
+use crate::procedure::{channel, project, Conflict, Key, Locks, Procedure};
 use crate::project::{ProjectError, ProjectResult};
 use crate::registration::Origin;
 use crate::session::testing::{SharedLocks, SharedStore};
@@ -73,7 +75,7 @@ use caelumora_domain::confidentiality::{
 };
 use caelumora_domain::config::AppConfig;
 use caelumora_domain::config::{BackendConfig, ContentConfig, WorkspacesConfig};
-use caelumora_domain::event::GlobalEvent;
+use caelumora_domain::event::{EventPublisher, GlobalEvent};
 use caelumora_domain::privacy::SessionPrivacy;
 use caelumora_domain::project::{Project, ProjectId};
 use caelumora_domain::query::Query;
@@ -920,6 +922,17 @@ impl EventSender for Discard {
     }
 }
 
+/// What the tests of other crates do with a lifecycle past the builder
+/// (`KernelBuilder::lifecycle`): make one of a store they opened themselves, for a manager of
+/// theirs they make without a kernel.
+impl<T: Stored> Lifecycle<T> {
+    /// The lifecycle of the documents in `store`, announced through `events`, its policy permitting
+    /// all - which only `require_creatable` asks -, with nothing kept behind them.
+    pub fn permitting(store: &Arc<dyn EntityStore<T>>, events: Arc<dyn EventPublisher>) -> Self {
+        Lifecycle::new(store, events, Arc::new(AllowAllPolicy::new()))
+    }
+}
+
 /// What the tests do with sessions and projects as the entry points do (issues 593, 601, 633): each
 /// a procedure, carried out by the kernel's executor (`Kernel::procedures`), under the verb the
 /// entry points ask for and the kind it acts on - the managers themselves keep what makes and what
@@ -1132,16 +1145,16 @@ impl Procedure for Built {
         log: &mut Compensation,
     ) -> Result<Arc<SessionLoop>, SessionError> {
         let Self { context, mut session, mut channels } = self;
-        record_creation(log, &kernel.session_manager().kernel()?, session.id);
+        record_creation(log, &kernel.session_register().kernel()?, session.id);
         let creating = ActionType::create(Session::KIND, &session.security_attributes);
         kernel.access_policy().require(&context, creating, StoreError::PermissionDenied).await?;
-        let own = session.new_own_project();
-        session.project = own.id;
+        // In a project of its own, made with it.
+        session.project = ProjectId::new();
         let founders: Vec<(ChannelId, Vec<Participant>)> = channels
             .iter_mut()
             .map(|channel| (channel.id, mem::take(&mut channel.participants)))
             .collect();
-        let session_loop = establish(kernel, &context, session, own, channels).await?;
+        let session_loop = establish(kernel, &context, session, channels).await?;
         let in_session = SessionAt::Running(Arc::clone(&session_loop));
         for (channel, participants) in founders {
             let channel = session_loop

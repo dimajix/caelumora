@@ -18,7 +18,7 @@
 //! A workspace lies in a scope as an agent does (issue 251, decision 13):
 //! what lies in a session's scope is used within that session only
 //! (`Scope::admits`), and is deleted, restored and purged with it
-//! (`scoped`, the `WorkspaceManager` its `ScopeMember`) - its place removed
+//! (`scoped`, by the lifecycle the `WorkspaceManager` holds) - its place removed
 //! before it is purged.
 //!
 //! The processes run in workspaces are ended by the `ProcessReaper` (`reaper`) once nobody may run

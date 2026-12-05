@@ -18,7 +18,7 @@ pub use definitions::{
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::{EntityKind, StoreResult, Stored};
 use caelumora_store::documents::{DocumentOf, DocumentStorage};
-use caelumora_store::sessions::{SessionHold, SessionLocks};
+use caelumora_store::sessions::{SessionLease, SessionLocks};
 use caelumora_store::{PersistenceBackend, StateStore};
 use caelumora_store_json::{
     lock_file, to_backend_error, FileDocuments, JsonFormat, JsonStates, DEFAULT_JOURNAL_FLOOR,
@@ -183,10 +183,10 @@ impl HomeLocks {
 /// every program over the same data directory asks, and the end of the process lets go of - also
 /// one that crashed. The file stays until the session is purged.
 impl SessionLocks for HomeLocks {
-    fn try_hold(&self, id: SessionId) -> StoreResult<Option<SessionHold>> {
+    fn try_lease(&self, id: SessionId) -> StoreResult<Option<SessionLease>> {
         let file = lock_file(&self.places.session_lock(id)).map_err(to_backend_error)?;
         match file.try_lock() {
-            Ok(()) => Ok(Some(SessionHold::new(file))),
+            Ok(()) => Ok(Some(SessionLease::new(file))),
             Err(TryLockError::WouldBlock) => Ok(None),
             Err(TryLockError::Error(e)) => Err(to_backend_error(e)),
         }
@@ -1037,19 +1037,19 @@ mod tests {
         assert!(restored.contains(&format!("id: {id}")), "{restored}");
     }
 
-    /// Issue 554: a session is held by one process - here, by one hold, as a second process asks
-    /// with a file of its own -, let go as the hold is dropped; what held a session purged goes.
+    /// Issue 554: a session is leased by one process - here, by one lease, as a second process asks
+    /// with a file of its own -, let go as the lease is dropped; what leased a session purged goes.
     #[test]
     fn a_session_is_held_once_until_it_is_let_go() {
         let dir = tempfile::tempdir().unwrap();
         let locks = HomeLocks::new(&config(dir.path())).unwrap();
         let (one, other) = (SessionId::new(), SessionId::new());
 
-        let held = locks.try_hold(one).unwrap().expect("held");
-        assert!(locks.try_hold(one).unwrap().is_none(), "not twice");
-        let beside = locks.try_hold(other).unwrap().expect("another session beside it");
+        let held = locks.try_lease(one).unwrap().expect("held");
+        assert!(locks.try_lease(one).unwrap().is_none(), "not twice");
+        let beside = locks.try_lease(other).unwrap().expect("another session beside it");
         drop(held);
-        let again = locks.try_hold(one).unwrap().expect("held again once let go");
+        let again = locks.try_lease(one).unwrap().expect("held again once let go");
 
         let file = dir.path().join("locks/sessions").join(one.to_string());
         assert!(file.is_file(), "{}", file.display());

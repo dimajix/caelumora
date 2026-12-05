@@ -8,8 +8,8 @@
 //! - a **team**, which a user makes and keeps: users only, in the global
 //!   scope or its owner's;
 //! - the **participants** of a session or a channel: users and agents, kept
-//!   by that session or channel alone (`ChannelController`, the
-//!   `SessionManager`), lying in its scope and gone with it;
+//!   by that session or channel alone (`SessionController`,
+//!   `ChannelController`), lying in its scope and gone with it;
 //! - the **members** of a project (issue 467): users, kept by the project
 //!   alone, lying in its scope and gone with it.
 //!

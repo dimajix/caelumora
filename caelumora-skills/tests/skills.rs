@@ -1084,6 +1084,27 @@ async fn a_skill_of_a_sessions_scope_is_deleted_and_restored_with_it() {
     assert!(store(&world).get(&World::system(), made.id).await.is_ok(), "restored with it");
 }
 
+/// Issues 312, 639: making a skill in a session's scope is asked before the session is read, by
+/// the skills' lifecycle (`require_creatable`), and by the store again.
+#[tokio::test]
+async fn making_a_skill_is_asked_before_its_session_is_read() {
+    let world = world().await;
+    let (session, _) = with_an_agent(&world).await;
+    let alice = World::as_user(world.alice);
+    let in_session = Scope::SessionScope { session_id: session.id() };
+    let internal = Classification::general(Confidentiality::Internal);
+    let skills = manager(&world);
+    let making = skills.create(&alice, "deploy", in_session, "How", "1.", internal);
+    let (made, asked) = world.asked(making).await;
+    made.expect("hers, in her session");
+    let asked = asked.lines();
+    let first = |what: &str| asked.iter().position(|line| line.contains(what));
+    let (making, reading) = (first("CreateSkill"), first("GetSession"));
+    assert!(making.is_some() && making < reading, "made asked first: {asked:?}");
+    let makings = asked.iter().filter(|line| line.contains("CreateSkill")).count();
+    assert_eq!(makings, 2, "and by the store again: {asked:?}");
+}
+
 /// Issue 492: a skill is changed once more, as it is now, when it was written meanwhile.
 #[tokio::test]
 async fn a_skill_is_changed_once_more_when_it_was_written_meanwhile() {

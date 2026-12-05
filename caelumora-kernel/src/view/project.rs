@@ -6,7 +6,9 @@ use super::{SessionView, Views};
 use caelumora_api::reader::ViewResult;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::project::{Project, ProjectId};
-use caelumora_domain::query::{Filter, Query};
+use caelumora_domain::query::Query;
+use caelumora_domain::scope::LiesIn;
+use caelumora_domain::session::Session;
 use caelumora_domain::snapshot::ProjectSnapshot;
 use caelumora_security::AccessQuestions;
 
@@ -36,7 +38,7 @@ impl ProjectView {
     /// # Errors
     /// `Failed` if the store cannot list them.
     pub async fn sessions(&self) -> ViewResult<Vec<SessionView>> {
-        self.views.sessions_of(&Query::filtered(Filter::in_project(self.project.id))).await
+        self.views.sessions_of(&Query::filtered(Session::lying_in(&self.project))).await
     }
 
     /// Whether the viewer may change it (`UpdateProject`): its owner.

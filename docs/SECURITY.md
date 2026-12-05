@@ -255,7 +255,9 @@ themselves, an agent its owner (see [In whose name an agent acts](#in-whose-name
     the kernel's name.
 *   The groups of the participants of a session and its channels are not among it: they go and come
     back with the session or channel in the kernel's name, as they are made and changed (issue 348,
-    see [Groups](#groups)), whatever whoever deletes or restores it may do with groups.
+    see [Groups](#groups)), whatever whoever deletes or restores it may do with groups. They are
+    deleted at once after its mark, before what lies in its scope is deleted in the caller's name
+    (issue 639): a policy that granted deleting by a group would no longer find that group there.
 *   The kernel acting on its own uses `SecurityContext::system()`, which may do everything. This is
     deliberate and never a default: an empty context has no rights.
 *   Only the system itself acts in the system's name (issue
@@ -300,13 +302,15 @@ asked by the one `CheckedStore` over a backend's storage - no backend asks a pol
     taken there - not by what, nor whose. For a name space of the caller's own that is nothing new;
     in the global scope it tells a little more than they may read, which is accepted.
 
-### How the SessionManager checks
+### How sessions are checked
 
-What is not a store call asks first and acts afterwards. The `SessionManager` finds a session for a
+What is not a store call asks first and acts afterwards. The `SessionRegister` finds a session for a
 caller in one place and checks a running session like a stored one - `GetSession`, answering "not
 found" alike whether it runs or not. Stopping and deleting check before they stop anything, in the
 procedures of a session (`procedure::session::Stop`, `delete`, issue 593); restoring and purging
-reach only what was deleted and leave `Restore` and `Purge` to the store. A rename is stored first -
+reach only what was deleted: restoring asks `Restore` ahead by the session's lifecycle, since its
+companions come back before it (issue 639), and the store asks again; purging leaves `Purge` to the
+store. A rename is stored first -
 which is where it is checked - and changes the live entity only then.
 
 ### Access lists

@@ -32,16 +32,18 @@ mod processes;
 
 pub use processes::{Process, ProcessKey, Processes};
 
-use crate::backend::Backends;
+use crate::backend::{Backends, NamedBackends};
+use crate::behind::KeptBehind;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentError, ComponentResult};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::workspace::files::WorkspaceFiles;
 use caelumora_api::workspace::shell::Shell;
-use caelumora_api::workspace::StorageResult;
+use caelumora_api::workspace::{StorageResult, WorkspaceError};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::config::DEFAULT_MAX_FILE_BYTES;
-use caelumora_domain::workspace::WorkspaceId;
+use caelumora_domain::store::{StoreError, StoreResult};
+use caelumora_domain::workspace::{Workspace, WorkspaceId};
 use std::fmt::Debug;
 use std::sync::Arc;
 
@@ -146,4 +148,24 @@ pub fn check_max_run_secs(secs: u64) -> ComponentResult<()> {
 /// `RegisteredTwice` if what it registers is registered already.
 pub(crate) fn register_backends(backends: &mut Backends) -> Result<(), RegisteredTwice> {
     local::register_backends(backends)
+}
+
+/// The place of a workspace goes with it: removed by the storage it lies in, as the workspace is
+/// purged or discarded.
+#[async_trait]
+impl KeptBehind<Workspace> for NamedBackends<dyn WorkspaceStorage> {
+    /// # Errors
+    /// As `StoreError::Backend`, a storage no longer configured or one that cannot remove it.
+    async fn remove_behind(&self, workspace: &Workspace) -> StoreResult<()> {
+        let removed = async {
+            self.kept_in(&workspace.storage)?.remove(workspace.id).await?;
+            Ok::<_, WorkspaceError>(())
+        };
+        removed.await.map_err(|e| {
+            StoreError::Backend(format!(
+                "the place of workspace {} cannot be removed: {e}",
+                workspace.id
+            ))
+        })
+    }
 }

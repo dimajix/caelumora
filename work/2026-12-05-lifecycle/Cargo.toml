@@ -1,0 +1,16 @@
+[package]
+name = "lifecycle-prototype"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "A prototype of a kind's complete lifecycle and the cascade of a holder (issue 639), apart from the code base"
+
+# A workspace of its own: the prototype is no member of Caelumora's workspace.
+[workspace]
+
+[dependencies]
+async-trait = "0.1"
+futures = { version = "0.3", default-features = false, features = ["executor", "std"] }
+
+[lints.rust]
+unreachable_pub = "warn"

@@ -17,8 +17,9 @@
 //! so that nobody takes the same participant in or lets them go meanwhile.
 
 use super::in_session::{ChannelAt, InSession, Reach, Reaching, SessionAt};
-use super::{Compensation, Conflict, Key, Locks, Procedure};
+use super::{Conflict, Key, Locks, Procedure};
 use crate::channel::{history_start, ChannelError, ChannelLoop, ResolvedParticipant};
+use crate::compensation::{all_or_nothing, Compensation};
 use crate::controller::ChannelController;
 use crate::kernel::Kernel;
 use crate::session::{ChannelRun, SessionError, SessionLoop, Unavailable};
@@ -675,7 +676,7 @@ async fn require_entry(
 /// leave is recorded - stored first, as letting someone go stores first (`let_go_out_of`), so that
 /// whoever follows the participants by the leave the channel tells, the approver among them, reads
 /// them gone (issue 603). An actor that cannot be started, or a join that cannot be recorded, takes
-/// the channel back at once.
+/// the channel back at once (`all_or_nothing`).
 ///
 /// # Errors
 /// As `history_start`, `ChannelLoop::add_actor` and `ChannelStateController::join`;
@@ -719,22 +720,29 @@ pub(crate) async fn take_into_channel(
         true => None,
         false => history_start(kernel.history_store().as_ref(), id, history).await?,
     };
-    let controller = Arc::clone(channel.controller());
-    let before = controller.add_participant(&entry.storing(context), listed).await?;
-    let taken_back = {
-        let controller = Arc::clone(&controller);
-        async move { controller.roll_back_participant_addition(participant, &before).await }
+    let controller = channel.controller();
+    // Listed, and the channel as it was stored again by `step` if their actor cannot start, or
+    // their join cannot be recorded - the one step of taking them in, all or nothing -; once it is
+    // done, by `log`, before the actor leaves or the leave is recorded (issue 603).
+    let list = async |step: &mut Compensation| -> Result<Channel, SessionError> {
+        let before = controller.add_participant(&entry.storing(context), listed).await?;
+        let undo = taking_back(controller, participant, before.clone());
+        step.record("listing someone in a channel", async move { Ok(undo.await?) });
+        Ok(before)
     };
     match channel {
         ChannelAt::Running(running) => {
             let threads = BTreeSet::from([thread]);
-            let started = match running.add_actor(resolved, threads, from, Some(context)).await {
-                Ok(started) => started,
-                Err(e) => return Err(roll_back_at_once(taken_back, participant, id, e).await),
-            };
+            let taking = all_or_nothing("taking someone into a channel", async |step| {
+                let before = list(step).await?;
+                let started = running.add_actor(resolved, threads, from, Some(context)).await;
+                Ok::<_, SessionError>((before, started?))
+            });
+            let (before, started) = taking.await?;
             let running = Arc::clone(running);
+            let undo = taking_back(controller, participant, before);
             log.record("taking someone into a channel", async move {
-                let undone = taken_back.await;
+                let undone = undo.await;
                 running.remove_actor(participant, &SecurityContext::system()).await;
                 Ok(undone?)
             });
@@ -751,14 +759,18 @@ pub(crate) async fn take_into_channel(
             let line = ThreadId::line(id);
             let announcing = controllers.answering(&document, context, line).await;
             let threads = BTreeSet::from([thread]);
-            let joined = state.join(participant, name.clone(), &threads, from, &announcing).await;
-            if let Err(e) = joined.stored {
-                return Err(roll_back_at_once(taken_back, participant, id, e).await);
-            }
+            let before = all_or_nothing("taking someone into a channel", async |step| {
+                let before = list(step).await?;
+                let joined = state.join(participant, name.clone(), &threads, from, &announcing);
+                joined.await.stored?;
+                Ok::<_, SessionError>(before)
+            })
+            .await?;
             let system = state.in_systems_name();
             let state = Arc::clone(state);
+            let undo = taking_back(controller, participant, before);
             log.record("taking someone into a channel", async move {
-                let undone = taken_back.await;
+                let undone = undo.await;
                 let end = state.read(|state| state.history().end()).await;
                 let left = state.leave(participant, name, end, &system).await.stored;
                 // Both failing, the leave's error is answered; the document's is logged.
@@ -775,6 +787,17 @@ pub(crate) async fn take_into_channel(
     }
     info!("{} joined channel {}", participant, id);
     Ok(())
+}
+
+/// Stores `channel`, which `participant` was added to, back as it was `before`, in the kernel's
+/// name - as taking them in is taken back.
+fn taking_back(
+    channel: &Arc<ChannelController>,
+    participant: ActorId,
+    before: Channel,
+) -> impl Future<Output = StoreResult<()>> + Send + 'static {
+    let channel = Arc::clone(channel);
+    async move { channel.roll_back_participant_addition(participant, &before).await }
 }
 
 /// Starts again the actor of `resolved`, a member of the running channel `channel` whose actor does
@@ -800,21 +823,6 @@ async fn start_again(
     }
     info!("{} takes part in channel {} again", participant, channel.id());
     Ok(())
-}
-
-/// Takes the addition of `participant` to channel `channel` back at once, as `taken_back` does,
-/// where starting them there failed with `error`, which it answers: what cannot be taken back is
-/// logged.
-async fn roll_back_at_once(
-    taken_back: impl Future<Output = StoreResult<()>>,
-    participant: ActorId,
-    channel: ChannelId,
-    error: impl Into<SessionError>,
-) -> SessionError {
-    if let Err(undone) = taken_back.await {
-        warn!("Taking {} into channel {} cannot be undone: {}", participant, channel, undone);
-    }
-    error.into()
 }
 
 /// Lets `participant` go from `session` and every channel of it on behalf of `context`, by the way
@@ -1355,7 +1363,7 @@ impl Procedure for Follow {
         kernel: &Kernel,
         locks: &mut Locks<'_>,
     ) -> Result<Self::Plan, Conflict> {
-        let sessions = kernel.session_manager();
+        let sessions = kernel.session_register();
         let ids = match self.followed {
             Followed::Session(session) => vec![session],
             Followed::Agent(_) => sessions.running_ids(),
@@ -1401,7 +1409,7 @@ impl Procedure for Follow {
         kernel: &Kernel,
         _: &mut Compensation,
     ) -> Result<(), SessionError> {
-        let sessions = kernel.session_manager();
+        let sessions = kernel.session_register();
         for (id, agents) in followed {
             if let Some(running) = sessions.running(id) {
                 running.follow_agents(Some(&agents)).await;
@@ -1426,7 +1434,7 @@ mod tests {
     use crate::session::testing::*;
     use crate::session::ChannelSpec;
     use crate::session::{SessionError, SessionLoop};
-    use crate::testing::{attributes, Script, ScriptedAgents, World};
+    use crate::testing::{attributes, Script, ScriptedAgents, TestKernel, World};
     use crate::view::Viewer;
     use anyhow::Error;
     use caelumora_domain::actor::ActorId;
@@ -1448,8 +1456,10 @@ mod tests {
     use caelumora_domain::user::{User, UserId};
     use caelumora_domain::value::name::ScopedName;
     use caelumora_security::SecurityContext;
+    use caelumora_store::memory::MemoryStore;
     use caelumora_store::testing::record_users;
     use caelumora_store::testing::stored_agent;
+    use caelumora_store::Persistence;
     use serde_json::json;
     use std::collections::BTreeSet;
     use std::sync::Arc;
@@ -2138,6 +2148,38 @@ mod tests {
         };
         assert!(events.drain().await.iter().any(left), "announced");
         world.kernel.stop_session(&alice, session.id()).await.unwrap();
+    }
+
+    /// Issue 639: one taken into a channel of a session that does not run, whose join the channel's
+    /// state cannot record, is taken back out of the channel's document at once - the one step of
+    /// taking them in, all or nothing - and out of the session by the procedure's compensation.
+    #[tokio::test]
+    async fn one_whose_join_cannot_be_recorded_is_taken_back_out_of_a_channel_that_does_not_run() {
+        let states = FailingStates::over(&Arc::new(MemoryStore::new()));
+        let entities = Arc::new(MemoryStore::new());
+        let store = Persistence::new(entities, Arc::<FailingStates>::clone(&states)).unwrap();
+        let kernel = owned(TestKernel { store, ..Default::default() });
+        let stores = kernel.entity_stores();
+        let (alice, bob) = (make_user("alice"), make_user("bob"));
+        let mut session = make_session("hers", alice.id);
+        session.participants = record_users(stores, &[&alice]).await;
+        record_users(stores, &[&bob]).await;
+        let hers = as_user(&alice);
+        let session = create(&kernel, &hers, session).await.unwrap();
+        let (id, main) = (session.id(), session.channels()[0].id());
+        kernel.stop_session(&hers, id).await.unwrap();
+
+        states.fail(true);
+        let bob_id = ActorId::User(bob.id);
+        let adding = TakeIn::added(&hers, id, bob_id, Some((main, HistoryAccess::All)));
+        kernel.procedures().run(adding).await.expect_err("his join cannot be recorded");
+        states.fail(false);
+
+        let system = SecurityContext::system();
+        let channel = stores.channels.get(&system, main).await.unwrap();
+        assert!(!channel.lists(bob_id), "taken back out of the channel");
+        let session = stores.sessions.get(&system, id).await.unwrap();
+        assert!(!session.takes_part(bob_id), "and out of the session");
     }
 
     /// Issue 590: a session hears none of its own announcements - its controller holds every

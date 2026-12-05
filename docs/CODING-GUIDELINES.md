@@ -70,7 +70,7 @@ against this list, rule by rule, before it is reported (the self-review of
     dash; `scripts/wrapping.sh` finds the lines of a change that break either
     ([Comments and documentation](#comments-and-documentation)).
 *   A condition a kind offers for lists is a constructor of `Filter` beside its fields, never a
-    function of the entity's type
+    function of the entity's type - but what lies in a holder (`LiesIn`)
     ([Conditions are made by `Filter`](#conditions-are-made-by-filter)).
 *   An operation of a manager or a controller takes a channel by its coordinates or its document,
     never by a view or a loop; a loop acts on no other resource for its callers
@@ -273,8 +273,14 @@ it the Rust files a commit adds or changes.
 
 A manager is the one owner of the lifecycle of a kind - it makes, deletes, restores and purges it:
 `AgentManager`, `WorkspaceManager`, `GroupManager`, `ControllerManager`, `UserManager`; of a
-lifecycle that is procedures', the `ProjectManager` and the `SessionManager` keep what makes and
-what runs, and the lifecycles the procedures carry the change out by (below). It lives in its
+lifecycle that is procedures', the `ProjectManager` and the `SessionManager` keep the lifecycles
+the procedures carry the change out by (below), and the `ProjectManager` what makes a shared
+project. The kind's `Lifecycle<T>` is the manager's tool, and complete: it stores and announces,
+asks ahead, guards the holder of the scope, removes what is kept behind (`KeptBehind`) and keeps
+the companions in step (issue 639); the manager says only what its kind adds - the document made
+from its spec with the services of its kind, the rules of its kind on the verbs, its error type -
+and orders none of that by hand. What runs is no manager's: the sessions that run are the
+`SessionRegister`'s, a register, which makes and deletes nothing. The manager lives in its
 module's `manager.rs`, declared `mod manager;` and exported from `mod.rs` with `pub use
 manager::XyzManager;`, so that it is imported by its module's path
 (`crate::workspace::WorkspaceManager`). `mod.rs` holds the module's description, its error type,
@@ -285,16 +291,17 @@ type makes the store's `NotFound` of an entity of its kind its own `NotFound(id)
 `?` answers it; a `NotFound` of another kind, or of a lookup by name, stays the store's (issue 638).
 
 Its methods are named by the verbs of the lifecycle, without the kind - the manager names it:
-`create`, `delete`, `restore` and `purge`, and for what runs, `start` (`AgentManager::delete`,
-`SessionManager::start`; issue 354). A lifecycle whose changes hold objects against each other - a
-session's, a shared project's - is a procedure's (issue 593): each verb a type named so in the
-module `procedure`
-of the kind (`procedure::session::Open`, `procedure::project::Delete`), which an entry point makes
-and the kernel's `ProcedureExecutor` carries out. The procedures carry the change out themselves,
-by the `Lifecycle` the manager holds (`ProjectManager::lifecycle`,
+`create`, `delete`, `restore` and `purge` (`AgentManager::delete`; issue 354), as a register's are
+for what runs: `start` (`SessionRegister::start`). A lifecycle whose changes hold objects against
+each other - a session's, a shared project's - is a procedure's (issue 593): each verb a type named
+so in the module `procedure` of the kind (`procedure::session::Open`, `procedure::project::Delete`),
+which an entry point makes and the kernel's `ProcedureExecutor` carries out. The procedures carry
+the change out themselves, by the `Lifecycle` the manager holds (`ProjectManager::lifecycle`,
 `SessionManager::session_lifecycle`), which knows nothing of what holds the objects: that is the
-executor's. The manager keeps what makes the kind and what runs (`ProjectManager::create`,
-`SessionManager::start`).
+executor's. A holder - a session, a channel, a project - goes with what lies in it, its companions
+and what is kept behind it by one cascade (`procedure::holder`), which its procedures carry the
+change out by. The manager keeps what makes the kind (`ProjectManager::create`), the register what
+runs (`SessionRegister::start`).
 
 The verbs on one entity, found by its id, answer what is not there - or not the caller's to see -
 alike: `delete` and `purge` answer `false`, since for whoever wants it gone it is gone (how a REST
@@ -327,8 +334,8 @@ more than two parts, or its parts have the same type and could be swapped unnoti
 
 One exception: what builds several new documents at once for its one caller to store returns
 them as a tuple, also from another crate and with more than two parts - `SessionTemplate::build`
-returns the session, its own project and its channels. The parts have types of their own, are
-taken apart at once and go no further; a type for them would only name the call.
+returns the session and its channels. The parts have types of their own, are taken apart at once
+and go no further; a type for them would only name the call.
 
 A tuple made on the spot to be taken apart again binds values that belong together: of one kind
 in one role (`let (alice, bob) = (UserId::new(), UserId::new());`), the parts of one thing (a
@@ -388,6 +395,12 @@ caller. Since the conditions of every kind share the names of `Filter`, a name s
 about (`lying_within`, beside the range of a number, `within`). A predicate that judges one entity
 the same way stays with the entity and returns `bool` (`Group::has_member`, `Scope::contains`); the
 condition's doc comment names it, and a test holds both together.
+
+One condition is a function of the kind: what of a kind lies in a holder - a session, a channel, a
+project - is `LiesIn::lying_in` (issue 639), so that what goes with a holder is found by one
+generic call, whatever the kind, and said in one place - by its scope for every kind with one, by a
+constructor of `Filter` for a kind whose place is a value of its own (`Filter::in_project`,
+`Filter::in_session`).
 
 ### Running objects and their entities
 
@@ -560,7 +573,8 @@ set back to how it was before - in the kernel's name, since the operation was pe
 caller gets the error. A procedure records how to undo each step in its `Compensation`, which the
 executor undoes, the last first, once a later step fails (`procedure::session::Create`, issue
 593); a part of a procedure that is kept or undone as a whole, whatever becomes of the rest, is
-carried out with a compensation of its own (`procedure::all_or_nothing`). Elsewhere, a step that
+carried out with a compensation of its own (`compensation::all_or_nothing`), as a building block's
+change of several steps is - a lifecycle's with its companions (issue 639). Elsewhere, a step that
 does so is named `roll_back_…` after what it rolls back (`AttachmentManager::roll_back_content`).
 It is no transaction: what cannot be set back is logged and stays (issue 354). One exception: who
 is let go from a session stays let go when one of its channels fails to let them go, since taking
@@ -733,7 +747,7 @@ a cut is wrong: it is a [finding](../AGENTS.md#findings), and the visibility is 
     stores a session's document alone - a controller's, a step of `create_from_template` -, which
     says why where it makes or stores it. Outside `caelumora-kernel`, a session is started by the
     kernel's helpers alone (`Kernel::create_session`, `open_session`): `SessionLoop::new` and the
-    `SessionManager` are the crate's.
+    `SessionRegister` are the crate's.
 *   **Agents in the kernel's tests:** a test of what a channel, a session or the views do with an
     agent among their participants runs a scripted agent (`testing::ScriptedAgents`, issue 370),
     which begins, ends or hangs in its answers as told; a test of what an agent does runs the

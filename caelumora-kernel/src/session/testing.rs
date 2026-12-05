@@ -28,15 +28,19 @@ use caelumora_api::component::NoParams;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::actor::{ActorEvent, Rejection};
+use caelumora_domain::chain::Position;
 use caelumora_domain::channel::testing::main_channel;
 use caelumora_domain::channel::{Channel, ChannelId, HistoryAccess, ThreadId};
 use caelumora_domain::config::{AppConfig, BackendConfig};
+use caelumora_domain::digest::Digest;
 use caelumora_domain::message::{Message, MessageId};
+use caelumora_domain::project::ProjectId;
 use caelumora_domain::query::{FieldPath, Filter};
 use caelumora_domain::scope::Scope;
 use caelumora_domain::security::Grant;
 use caelumora_domain::session::testing::make_session;
 use caelumora_domain::session::{Session, SessionId};
+use caelumora_domain::store::state::{ChainReader, Fold, PartKey, StateKey, StateKind};
 use caelumora_domain::store::{EntityKind, Revision, StoreError, StoreResult};
 use caelumora_domain::user::testing::make_user;
 use caelumora_domain::value::name::ScopedName;
@@ -48,14 +52,16 @@ use caelumora_store::directories::StoreDirectories;
 use caelumora_store::documents::{Document, DocumentOf, DocumentStorage};
 use caelumora_store::memberships::StoreMemberships;
 use caelumora_store::memory::MemoryStore;
-use caelumora_store::sessions::{SessionHold, SessionLocks};
+use caelumora_store::sessions::{SessionLease, SessionLocks};
 use caelumora_store::testing::record_users;
 use caelumora_store::Persistence;
+use caelumora_store::{FoldedDocument, StateWrite, StoredDocument};
 use caelumora_store::{PersistenceBackend, Presence, StateStore};
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::time;
@@ -126,9 +132,9 @@ pub async fn persist(
     session: Session,
     channels: &mut [Channel],
 ) -> Session {
-    let mut own = session.new_own_project();
-    let mut session = Session { project: own.id, ..session };
-    let storing = persist_new(kernel, ctx, &mut session, &mut own, channels);
+    // In a project of its own, made with it.
+    let mut session = Session { project: ProjectId::new(), ..session };
+    let storing = persist_new(kernel, ctx, &mut session, channels);
     storing.await.expect("the session is stored");
     session
 }
@@ -280,12 +286,12 @@ impl SharedLocks {
 }
 
 impl SessionLocks for SharedLocks {
-    fn try_hold(&self, id: SessionId) -> StoreResult<Option<SessionHold>> {
+    fn try_lease(&self, id: SessionId) -> StoreResult<Option<SessionLease>> {
         self.tried.lock().unwrap().push(id);
         if self.elsewhere.lock().unwrap().contains(&id) || !self.here.lock().unwrap().insert(id) {
             return Ok(None);
         }
-        Ok(Some(SessionHold::new(HeldHere { here: Arc::clone(&self.here), id })))
+        Ok(Some(SessionLease::new(HeldHere { here: Arc::clone(&self.here), id })))
     }
 
     fn forget(&self, id: SessionId) -> StoreResult<()> {
@@ -392,6 +398,109 @@ impl DocumentStorage for FailingDocuments {
     }
     async fn remove(&self, id: Uuid, read: Revision) -> StoreResult<bool> {
         self.inner.remove(id, read).await
+    }
+}
+
+/// A store of the states over `store` whose writes fail while it is told to fail (`fail`): for
+/// tests of what a step sets back when what it records of a channel's state cannot be stored - as a
+/// kernel's store of the states, too (`PersistenceBackend`).
+#[derive(Debug)]
+pub struct FailingStates {
+    store: Arc<MemoryStore>,
+    failing: AtomicBool,
+}
+
+impl FailingStates {
+    /// The store of the states over `store`, failing nothing yet.
+    pub fn over(store: &Arc<MemoryStore>) -> Arc<Self> {
+        Arc::new(Self { store: Arc::clone(store), failing: AtomicBool::new(false) })
+    }
+
+    /// Lets its writes fail from now on, or no longer.
+    pub fn fail(&self, failing: bool) {
+        self.failing.store(failing, Ordering::SeqCst);
+    }
+}
+
+impl PersistenceBackend for FailingStates {
+    fn documents(
+        &self,
+        kind: EntityKind,
+        document_of: DocumentOf,
+    ) -> StoreResult<Arc<dyn DocumentStorage>> {
+        self.store.documents(kind, document_of)
+    }
+
+    fn state_store(self: Arc<Self>) -> StoreResult<Arc<dyn StateStore>> {
+        Ok(self)
+    }
+}
+
+#[async_trait]
+impl StateStore for FailingStates {
+    async fn document(
+        &self,
+        kind: StateKind,
+        key: StateKey,
+    ) -> StoreResult<Option<StoredDocument>> {
+        self.store.document(kind, key).await
+    }
+
+    async fn write(&self, kind: StateKind, key: StateKey, write: StateWrite) -> StoreResult<()> {
+        if self.failing.load(Ordering::SeqCst) {
+            return Err(StoreError::Backend("the store fails".to_string()));
+        }
+        self.store.write(kind, key, write).await
+    }
+
+    fn chain(&self, chain: PartKey) -> Box<dyn ChainReader + '_> {
+        self.store.chain(chain)
+    }
+
+    async fn kept(
+        &self,
+        part: PartKey,
+        digests: &[Digest],
+    ) -> StoreResult<BTreeMap<Digest, Value>> {
+        self.store.kept(part, digests).await
+    }
+
+    async fn items(
+        &self,
+        chain: PartKey,
+        about: Option<&[MessageId]>,
+    ) -> StoreResult<Vec<(Position, Value)>> {
+        self.store.items(chain, about).await
+    }
+
+    async fn items_before(
+        &self,
+        chain: PartKey,
+        range: Range<Position>,
+        filter: Option<&Filter<FieldPath>>,
+        limit: usize,
+    ) -> StoreResult<Vec<(Position, Value)>> {
+        self.store.items_before(chain, range, filter, limit).await
+    }
+
+    async fn folded(&self, chain: PartKey) -> StoreResult<Option<FoldedDocument>> {
+        self.store.folded(chain).await
+    }
+
+    async fn refold(&self, chain: PartKey, fold: &dyn Fold) -> StoreResult<()> {
+        self.store.refold(chain, fold).await
+    }
+
+    async fn under_way(&self, kind: StateKind) -> StoreResult<Vec<ChannelId>> {
+        self.store.under_way(kind).await
+    }
+
+    async fn delete_channel(&self, channel: ChannelId) -> StoreResult<()> {
+        self.store.delete_channel(channel).await
+    }
+
+    async fn delete_held_by(&self, holder: ActorId) -> StoreResult<()> {
+        self.store.delete_held_by(holder).await
     }
 }
 

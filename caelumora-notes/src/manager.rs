@@ -90,16 +90,11 @@ impl NotesManager {
     /// The keeper of the notes `notes` holds, of the agents `agents` holds, announcing what it
     /// stores on `events`.
     pub(crate) fn new(
-        notes: &Arc<dyn EntityStore<AgentNotes>>,
+        notes: Lifecycle<AgentNotes>,
         agents: &Arc<dyn EntityStore<Agent>>,
         events: Arc<EventBus>,
     ) -> Self {
-        Self {
-            notes: Lifecycle::new(notes, Arc::<EventBus>::clone(&events)),
-            events,
-            kept: Mutex::new(HashMap::new()),
-            agents: Arc::clone(agents),
-        }
+        Self { notes, events, kept: Mutex::new(HashMap::new()), agents: Arc::clone(agents) }
     }
 
     /// The notes of `agent` in `channel` as they are stored, read in `context`; while it notes
@@ -250,7 +245,7 @@ impl NotesManager {
             self.notes.purge_for_good(notes.id).await?;
         }
         for deleted in store.list_deleted(&system, &query).await?.items {
-            store.purge(&system, deleted.entity.id).await?;
+            self.notes.purge(&system, deleted.entity.id).await?;
         }
         Ok(())
     }
@@ -274,17 +269,17 @@ impl NotesManager {
 /// purged.
 #[async_trait]
 impl KeptBehind<Agent> for NotesManager {
-    async fn remove_behind(&self, agent: AgentId) -> StoreResult<()> {
-        self.purge_all(Filter::eq(NotesField::Agent, agent)).await
+    async fn remove_behind(&self, agent: &Agent) -> StoreResult<()> {
+        self.purge_all(Filter::eq(NotesField::Agent, agent.id)).await
     }
 }
 
 /// The notes noted in a channel go with it: removed, in the kernel's name, of every agent, when
-/// the channel is purged with its session.
+/// the channel is purged with its session, or taken back as it is made.
 #[async_trait]
 impl KeptBehind<Channel> for NotesManager {
-    async fn remove_behind(&self, channel: ChannelId) -> StoreResult<()> {
-        self.purge_all(Filter::eq(NotesField::Channel, channel)).await
+    async fn remove_behind(&self, channel: &Channel) -> StoreResult<()> {
+        self.purge_all(Filter::eq(NotesField::Channel, channel.id)).await
     }
 }
 
@@ -307,6 +302,17 @@ mod tests {
     use serde_json::Value;
     use std::future;
     use std::sync::Mutex as StdMutex;
+
+    /// The keeper of the notes `notes` holds, of the agents `agents` holds, announcing on `events`,
+    /// by a lifecycle of its own.
+    fn keeper(
+        notes: &Arc<dyn EntityStore<AgentNotes>>,
+        agents: &Arc<dyn EntityStore<Agent>>,
+        events: Arc<EventBus>,
+    ) -> NotesManager {
+        let lifecycle = Lifecycle::permitting(notes, Arc::<EventBus>::clone(&events));
+        NotesManager::new(lifecycle, agents, events)
+    }
 
     /// The change that notes `text` publicly as note `id`.
     fn note(id: u32, text: &str) -> NoteChange {
@@ -352,8 +358,8 @@ mod tests {
         let (notes, agents, agent) = with_agent_of(owner, &policies).await;
         let events = Arc::new(EventBus::new(&policies));
         // Two processes, each with a keeper of its own, on one store.
-        let here = NotesManager::new(&notes, &agents, Arc::clone(&events));
-        let there = NotesManager::new(&notes, &agents, events);
+        let here = keeper(&notes, &agents, Arc::clone(&events));
+        let there = keeper(&notes, &agents, events);
         let channel = bare_channel(SessionId::new());
         let context = work_of(agent, owner);
         let at = (agent, channel.id);
@@ -410,7 +416,7 @@ mod tests {
         let policies = Policies::by_default_rules(Arc::new(Unreadable));
         let owner = ActorId::User(UserId::new());
         let (notes, agents, agent) = with_agent_of(owner, &policies).await;
-        let manager = NotesManager::new(&notes, &agents, Arc::new(EventBus::new(&policies)));
+        let manager = keeper(&notes, &agents, Arc::new(EventBus::new(&policies)));
         let channel = bare_channel(SessionId::new());
         let at = (agent, channel.id);
         let first = judged(vec![note(1, "first")]);
@@ -429,7 +435,7 @@ mod tests {
         let policies = Policies::new(access_policy, Arc::new(ConfidentialityRules::default()));
         let (alice, bob) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
         let (notes, agents, agent) = with_agent_of(alice, &policies).await;
-        let manager = NotesManager::new(&notes, &agents, Arc::new(EventBus::new(&policies)));
+        let manager = keeper(&notes, &agents, Arc::new(EventBus::new(&policies)));
         let channel = bare_channel(SessionId::new());
         let at = (agent, channel.id);
         let hers = judged(vec![note(1, "hers")]);
@@ -450,7 +456,7 @@ mod tests {
         let (alice, bob) = (UserId::new(), UserId::new());
         let (notes, agents, agent) = with_agent_of(ActorId::User(alice), &policies).await;
         let events = Arc::new(EventBus::new(&policies));
-        let manager = NotesManager::new(&notes, &agents, Arc::clone(&events));
+        let manager = keeper(&notes, &agents, Arc::clone(&events));
         let channel = bare_channel(SessionId::new());
         let as_user = |user| {
             SecurityContext::new(ActorId::User(user), Default::default(), Default::default())

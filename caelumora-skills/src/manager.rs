@@ -1,7 +1,7 @@
 //! The one writer of skills (issue 22): it makes, changes, deletes,
 //! restores and purges them - stored first, then announced. Reading them is
 //! the views' (`view::SkillViews`). Those of a session's scope go with the
-//! session (`scoped`), with the manager as their `ScopeMember`.
+//! session (`scoped`), by the lifecycle the manager holds.
 //!
 //! A skill belongs to whoever it is made for - the principal of the context
 //! it is made in, a user, or the system for the seed's - and lies in the
@@ -22,7 +22,6 @@ use caelumora_domain::value::name::{Name, Named, ScopedName};
 use caelumora_domain::value::text::{Described, Description};
 use caelumora_kernel::event::EventBus;
 use caelumora_kernel::lifecycle::Lifecycle;
-use caelumora_kernel::scoped::{ScopeHolders, ScopeMember};
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityQuestions};
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
@@ -32,10 +31,9 @@ use tracing::info;
 
 pub struct SkillManager {
     /// The lifecycle of skills: each made, deleted and restored by it, announced as each is (issue
-    /// 593).
-    skills: Lifecycle<Skill>,
-    /// Asked whether a skill may be put into a scope (issue 458).
-    holders: Arc<ScopeHolders>,
+    /// 593), put into a scope only while its holder is there (issue 458), and going with the
+    /// holders of their scopes (`KernelBuilder::scoped_lifecycle`).
+    skills: Arc<Lifecycle<Skill>>,
     events: Arc<EventBus>,
     /// What may flow where, and who is cleared for what (issue 304).
     confidentiality: Arc<dyn ConfidentialityPolicy>,
@@ -48,17 +46,15 @@ impl fmt::Debug for SkillManager {
 }
 
 impl SkillManager {
-    /// Who may do what is asked by `skills`, the store every write goes
-    /// through - the clearance for a skill reached included (issue 322);
-    /// the manager asks the flow alone (issue 304).
+    /// Who may do what is asked by the store of `skills`, which every write goes through - the
+    /// clearance for a skill reached included (issue 322); the manager asks the flow alone (issue
+    /// 304), announcing on `events`.
     pub fn new(
-        skills: Arc<dyn EntityStore<Skill>>,
-        holders: Arc<ScopeHolders>,
+        skills: Arc<Lifecycle<Skill>>,
         events: Arc<EventBus>,
         confidentiality: Arc<dyn ConfidentialityPolicy>,
     ) -> Self {
-        let skills = Lifecycle::new(&skills, Arc::<EventBus>::clone(&events));
-        Self { skills, holders, events, confidentiality }
+        Self { skills, events, confidentiality }
     }
 
     /// The store of skills, which the views read (`SkillViews`).
@@ -80,7 +76,8 @@ impl SkillManager {
 
     /// Makes a skill of the one `ctx` acts for - a user, or the system - of
     /// `name` in `scope`, for what `description` says, telling `body`,
-    /// classified `classification` (`CreateSkill`, asked by the store).
+    /// classified `classification` (`CreateSkill`, asked by its lifecycle before the holder of its
+    /// scope is read, and by the store again).
     ///
     /// # Errors
     /// `Invalid` for a name, description or body that does not fit, `ClassificationRefused`,
@@ -107,12 +104,10 @@ impl SkillManager {
         self.confidentiality
             .require_classifiable(&skill.classification, || SkillError::ClassificationRefused)?;
         self.require_flow(ctx, &skill.classification)?;
-        // Asked before the store asks `CreateSkill`, which is the first act asked here: the
-        // session is read in the caller's name, who learns nothing they could not read.
-        self.holders.require(ctx, &skill.name.scope).await?;
-
+        // Making it asked before the session is read, in the caller's name, who learns nothing
+        // they could not read; the store asks again.
+        self.skills.require_creatable(ctx, &skill).await?;
         self.skills.create(ctx, &mut skill).await?;
-        self.holders.keep_made(self, &skill).await?;
         info!(skill = %skill.id, by = %ctx.caller_id, "Skill created");
         Ok(skill)
     }
@@ -257,34 +252,23 @@ impl SkillManager {
     /// purge is begun (issue 492), or if what holds its scope is gone, or
     /// whatever else the store reports - `NameTaken` among it.
     pub async fn restore(&self, ctx: &SecurityContext, id: SkillId) -> SkillResult<Skill> {
-        let skill = self.holders.restore(self, ctx, id).await?;
+        let skill = self.skills.restore(ctx, id).await?;
         info!(skill = %id, by = %ctx.caller_id, "Skill restored");
         Ok(skill)
     }
 
-    /// Removes the deleted skill `id` for good (`Purge`, asked by the store:
-    /// nothing is done before, issue 304). Announces nothing, as no purge
-    /// does. `false` if there was nothing deleted the caller could see.
+    /// Removes the deleted skill `id` for good by its lifecycle (`Purge`, asked by the store:
+    /// nothing is done before, issue 304). Announces nothing, as no purge does. `false` if there
+    /// was nothing deleted the caller could see.
     ///
     /// # Errors
     /// `PermissionDenied`, or whatever the store reports.
     pub async fn purge(&self, ctx: &SecurityContext, id: SkillId) -> SkillResult<bool> {
-        // Nothing lies behind a skill: purged at once, its purge not begun first.
-        let purged = self.skills.store().purge(ctx, id).await?;
+        let purged = self.skills.purge(ctx, id).await?;
         if purged {
             info!(skill = %id, by = %ctx.caller_id, "Skill purged");
         }
         Ok(purged)
-    }
-}
-
-/// Skills go with what holds the scope they lie in, announced as `delete` and `restore` announce
-/// them (`scoped`).
-impl ScopeMember for SkillManager {
-    type Entity = Skill;
-
-    fn lifecycle(&self) -> &Lifecycle<Skill> {
-        &self.skills
     }
 }
 

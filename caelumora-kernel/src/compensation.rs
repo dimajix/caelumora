@@ -1,6 +1,6 @@
-//! `Compensation`: what a procedure leaves to settle when it is done - the steps it did, undone the
-//! last first if a later one fails -, a whole procedure's by the executor, a part's at once
-//! (`all_or_nothing`).
+//! `Compensation`: what a change of several steps leaves to settle when it is done - the steps it
+//! did, undone the last first if a later one fails -, a whole procedure's by the executor, a part's
+//! or a building block's at once (`all_or_nothing`): a lifecycle's with its companions (issue 639).
 //!
 //! It is no rollback: an event announced or an actor started can be balanced, not taken back, and
 //! what is no procedure sees the states in between. What cannot be undone is logged and stays.
@@ -10,8 +10,8 @@ use std::future::Future;
 use std::ops::AsyncFnOnce;
 use tracing::warn;
 
-/// What a procedure leaves to settle when it is done: the steps it did, undone the last first if a
-/// later one fails.
+/// What a change of several steps leaves to settle when it is done - a procedure's, or a building
+/// block's in `all_or_nothing`: the steps it did, undone the last first if a later one fails.
 #[derive(Default)]
 pub struct Compensation {
     steps: Vec<(&'static str, BoxFuture<'static, anyhow::Result<()>>)>,

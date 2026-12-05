@@ -637,29 +637,18 @@ fn taking_part_in(state: &ChannelState, participant: ActorId) -> BTreeSet<Thread
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::session::testing::test_kernel;
-    use async_trait::async_trait;
+    use crate::session::testing::{test_kernel, FailingStates};
     use caelumora_domain::chain::Position;
     use caelumora_domain::channel::testing::make_channel;
-    use caelumora_domain::channel::ChannelId;
     use caelumora_domain::channel::{Circle, ThreadOrigin, Word};
     use caelumora_domain::confidentiality::{Classification, Confidentiality};
-    use caelumora_domain::digest::Digest;
     use caelumora_domain::history::Attended;
     use caelumora_domain::message::MessageId;
-    use caelumora_domain::query::{FieldPath, Filter};
     use caelumora_domain::session::SessionId;
-    use caelumora_domain::store::state::{ChainReader, Fold, PartKey, StateKey, StateKind};
-    use caelumora_domain::store::StoreError;
     use caelumora_domain::user::UserId;
     use caelumora_store::history::{Histories, HistoryStore};
     use caelumora_store::memory::MemoryStore;
-    use caelumora_store::{FoldedDocument, StateWrite, StoredDocument};
-    use serde_json::Value;
-    use std::collections::BTreeMap;
     use std::collections::VecDeque;
-    use std::ops::Range;
-    use std::sync::atomic::{AtomicBool, Ordering};
 
     /// Issue 658: the state of a channel has one writer in the instance - whoever asks for it while
     /// one lives is given that one -, and a thread opened, delegated into or closed is stored with
@@ -710,86 +699,6 @@ mod tests {
         assert!(closed.closed && closed.delegation.is_none(), "closed, its delegation dropped");
     }
 
-    /// A state store over `store` whose writes fail while `failing` is set.
-    #[derive(Debug)]
-    struct FailingWrites {
-        store: Arc<MemoryStore>,
-        failing: AtomicBool,
-    }
-
-    #[async_trait]
-    impl StateStore for FailingWrites {
-        async fn document(
-            &self,
-            kind: StateKind,
-            key: StateKey,
-        ) -> StoreResult<Option<StoredDocument>> {
-            self.store.document(kind, key).await
-        }
-
-        async fn write(
-            &self,
-            kind: StateKind,
-            key: StateKey,
-            write: StateWrite,
-        ) -> StoreResult<()> {
-            if self.failing.load(Ordering::SeqCst) {
-                return Err(StoreError::Backend("the store fails".to_string()));
-            }
-            self.store.write(kind, key, write).await
-        }
-
-        fn chain(&self, chain: PartKey) -> Box<dyn ChainReader + '_> {
-            self.store.chain(chain)
-        }
-
-        async fn kept(
-            &self,
-            part: PartKey,
-            digests: &[Digest],
-        ) -> StoreResult<BTreeMap<Digest, Value>> {
-            self.store.kept(part, digests).await
-        }
-
-        async fn items(
-            &self,
-            chain: PartKey,
-            about: Option<&[MessageId]>,
-        ) -> StoreResult<Vec<(Position, Value)>> {
-            self.store.items(chain, about).await
-        }
-
-        async fn items_before(
-            &self,
-            chain: PartKey,
-            range: Range<Position>,
-            filter: Option<&Filter<FieldPath>>,
-            limit: usize,
-        ) -> StoreResult<Vec<(Position, Value)>> {
-            self.store.items_before(chain, range, filter, limit).await
-        }
-
-        async fn folded(&self, chain: PartKey) -> StoreResult<Option<FoldedDocument>> {
-            self.store.folded(chain).await
-        }
-
-        async fn refold(&self, chain: PartKey, fold: &dyn Fold) -> StoreResult<()> {
-            self.store.refold(chain, fold).await
-        }
-
-        async fn under_way(&self, kind: StateKind) -> StoreResult<Vec<ChannelId>> {
-            self.store.under_way(kind).await
-        }
-
-        async fn delete_channel(&self, channel: ChannelId) -> StoreResult<()> {
-            self.store.delete_channel(channel).await
-        }
-
-        async fn delete_held_by(&self, holder: ActorId) -> StoreResult<()> {
-            self.store.delete_held_by(holder).await
-        }
-    }
-
     /// Issue 659: the attendance a channel's state holds is the one its history's fold keeps once
     /// stored - also after a fitting, a node the attendance takes in without a change, and after a
     /// put that failed and the next that did not -, and it comes with the state as it is loaded.
@@ -802,9 +711,8 @@ mod tests {
         let (session, id) = (channel.session_id, channel.id);
         let document = kernel.controller_manager().channel_controller(channel).await;
         let memory = Arc::new(MemoryStore::new());
-        let failing = AtomicBool::new(false);
-        let store = Arc::new(FailingWrites { store: Arc::clone(&memory), failing });
-        let states: Arc<dyn StateStore> = Arc::<FailingWrites>::clone(&store);
+        let store = FailingStates::over(&memory);
+        let states: Arc<dyn StateStore> = Arc::<FailingStates>::clone(&store);
         let state = ChannelStateController::load(states, Arc::clone(&document)).await.unwrap();
         let histories = Histories::over(Arc::<MemoryStore>::clone(&memory));
         let line = ThreadId::line(id);
@@ -843,12 +751,12 @@ mod tests {
         state.reclassify(&lowered).await.unwrap();
         assert_eq!(held(&state).await, stored().await, "after a fitting, folded anew whole");
 
-        store.failing.store(true, Ordering::SeqCst);
+        store.fail(true);
         let end = state.read(|state| state.history().end()).await;
         let left = state.leave(bob, "bob".into(), end, &announcing);
         assert!(left.await.stored.is_err(), "the put fails");
         assert!(!held(&state).await.0.contains_key(&bob), "left as the state holds it");
-        store.failing.store(false, Ordering::SeqCst);
+        store.fail(false);
         let joined = state.join(carol, "carol".into(), &in_line, None, &announcing);
         assert!(joined.await.stored.is_ok(), "stored with what failed before");
         assert_eq!(held(&state).await, stored().await, "after a put that failed and the next");
@@ -1082,9 +990,8 @@ mod tests {
         let (session, id) = (channel.session_id, channel.id);
         let document = kernel.controller_manager().channel_controller(channel).await;
         let memory = Arc::new(MemoryStore::new());
-        let failing = AtomicBool::new(false);
-        let store = Arc::new(FailingWrites { store: Arc::clone(&memory), failing });
-        let states: Arc<dyn StateStore> = Arc::<FailingWrites>::clone(&store);
+        let store = FailingStates::over(&memory);
+        let states: Arc<dyn StateStore> = Arc::<FailingStates>::clone(&store);
         let state = ChannelStateController::load(states, Arc::clone(&document)).await.unwrap();
         let histories = Histories::over(Arc::<MemoryStore>::clone(&memory));
         let line = ThreadId::line(id);
@@ -1094,7 +1001,7 @@ mod tests {
         let joined = state.join(alice, "alice".into(), &in_line, None, &announcing).await;
         assert!(joined.stored.is_ok(), "her membership open, as her leave was missed");
 
-        store.failing.store(true, Ordering::SeqCst);
+        store.fail(true);
         let named = |participant| async move { format!("named {participant}") };
         state.reconcile_stored(named).await.expect("taken over, though the leave is not stored");
         let channel = document.load();
@@ -1103,7 +1010,7 @@ mod tests {
         let attending = async || histories.attending(id).await.unwrap();
         assert!(attending().await.contains_key(&alice), "not stored yet");
 
-        store.failing.store(false, Ordering::SeqCst);
+        store.fail(false);
         let bob = ActorId::User(UserId::new());
         let joined = state.join(bob, "bob".into(), &in_line, None, &announcing).await;
         assert!(joined.stored.is_ok(), "the next change stored");

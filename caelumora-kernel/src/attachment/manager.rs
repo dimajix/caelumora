@@ -5,7 +5,9 @@
 
 use super::cache::ContentCache;
 use crate::backend::NamedBackends;
+use crate::behind::KeptBehind;
 use crate::content::{keep_digested, ContentStorage};
+use async_trait::async_trait;
 use bytes::{Bytes, BytesMut};
 use caelumora_api::component::{ComponentError, ComponentResult};
 use caelumora_api::content::ByteStream;
@@ -19,6 +21,7 @@ use caelumora_domain::content::{self, ContentId, ContentRef};
 use caelumora_domain::context::ModelProfile;
 use caelumora_domain::digest;
 use caelumora_domain::message::Message;
+use caelumora_domain::store::{StoreError, StoreResult};
 use caelumora_domain::tool::ToolContent;
 use caelumora_domain::value::text::FileName;
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityQuestions};
@@ -544,29 +547,6 @@ impl AttachmentManager {
         Ok(content)
     }
 
-    /// Removes every attachment of the channel `channel` for good (issue 282), with the history
-    /// that carries them: from every storage, since one configured before may hold some, and the
-    /// uploads that wait for a message there and the files remembered for it.
-    ///
-    /// # Errors
-    /// `Content` if a storage cannot remove them.
-    pub(crate) async fn purge(&self, channel: ChannelId) -> AttachmentResult<()> {
-        let prefix = channel_key(channel);
-        self.uploads
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .retain(|_, upload| upload.channel != channel);
-        self.kept
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .retain(|_, kept| kept.channel != channel);
-        self.cache.forget_under(&format!("{prefix}/"));
-        for (_, storage) in self.storages.iter() {
-            storage.remove_under(&prefix).await?;
-        }
-        Ok(())
-    }
-
     /// Removes the uploads that waited longer than configured for their message with their content,
     /// and forgets the files remembered as long, whose content stays. Logged where removing fails:
     /// the content lies in its channel's key space until the channel is purged.
@@ -593,6 +573,36 @@ impl AttachmentManager {
                 warn!(attachment = %content.id, "An upload no message claimed stays: {e}");
             }
         }
+    }
+}
+
+/// The attachments of a channel go with it (issue 282): removed for good as the channel is
+/// purged, with the history that carries them - from every storage, since one configured before
+/// may hold some -, and the uploads that wait for a message there and the files remembered for it.
+#[async_trait]
+impl KeptBehind<Channel> for AttachmentManager {
+    /// # Errors
+    /// As `StoreError::Backend`, a storage that cannot remove them.
+    async fn remove_behind(&self, channel: &Channel) -> StoreResult<()> {
+        let prefix = channel_key(channel.id);
+        self.uploads
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|_, upload| upload.channel != channel.id);
+        self.kept
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|_, kept| kept.channel != channel.id);
+        self.cache.forget_under(&format!("{prefix}/"));
+        for (_, storage) in self.storages.iter() {
+            storage.remove_under(&prefix).await.map_err(|e| {
+                StoreError::Backend(format!(
+                    "the attachments of channel {} cannot be removed: {e}",
+                    channel.id
+                ))
+            })?;
+        }
+        Ok(())
     }
 }
 
@@ -1051,7 +1061,7 @@ mod tests {
             attachments.load(main.id, &mut messages(), &sighted).await.is_ok(),
             "held: not read again"
         );
-        attachments.purge(main.id).await.unwrap();
+        attachments.remove_behind(&main).await.unwrap();
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(&file, b"another image").unwrap();
         let changed = attachments.load(main.id, &mut messages(), &sighted).await;
@@ -1118,7 +1128,7 @@ mod tests {
         assert!(attachments.claim(alice, main.id, slice::from_ref(&claimed), &[]));
         let waiting = attachments.create(&hers, &main, "c.txt", None, bytes(b"c")).await.unwrap();
 
-        attachments.purge(main.id).await.unwrap();
+        attachments.remove_behind(&main).await.unwrap();
         assert!(
             matches!(attachments.content_of(&claimed).await, Err(AttachmentError::NotFound(_))),
             "gone with its channel"

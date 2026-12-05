@@ -1,5 +1,5 @@
 //! The security suite (issue 198): users with different permissions doing different things, through
-//! the whole kernel - the stores checking with the ownership policy, the `SessionManager`, running
+//! the whole kernel - the stores checking with the ownership policy, the `SessionRegister`, running
 //! channels and the views - as a frontend would. What the system starts from is put into the store
 //! as the system, as a setup would; everything a user does goes through the public API, in that
 //! user's name.
@@ -34,7 +34,7 @@ use caelumora_domain::project::{Project, ProjectId, ProjectUpdateEvent};
 use caelumora_domain::query::Query;
 use caelumora_domain::removal::Removal;
 use caelumora_domain::role::RoleId;
-use caelumora_domain::scope::Scope;
+use caelumora_domain::scope::{Holder, Scope};
 use caelumora_domain::security::{AclEntry, Grant, SecurityAttributes, Subject};
 use caelumora_domain::session::testing::make_session;
 use caelumora_domain::session::{Session, SessionId};
@@ -3006,10 +3006,20 @@ async fn a_project_is_its_owners_and_read_by_its_members() {
     assert!(!world.kernel.purge_project(&carol, project.id).await.unwrap(), "or to purge");
     let (restored, asked) = world.asked(world.kernel.restore_project(&alice, project.id)).await;
     restored.expect("she restores it");
-    // Hers alone: who hears it restored is asked as the bus delivers it, whenever that is.
-    let needed = asked.permissions();
+    // Hers alone: who hears it restored is asked as the bus delivers it, whenever that is. Read
+    // once, by its lifecycle (`Lifecycle::deleted`), asked ahead as its members' group comes back
+    // before it (issue 639), and by the store again.
+    let needed = asked.lines();
     let hers: Vec<&String> = needed.iter().filter(|line| line.starts_with("alice:")).collect();
-    assert_eq!(hers, ["alice: RestoreProject(alice's) yes"]);
+    assert_eq!(
+        hers,
+        [
+            "alice: ReadDeletedProject(alice's) yes",
+            "alice: RestoreProject(alice's) yes",
+            "alice: ReadDeletedProject(alice's) yes",
+            "alice: RestoreProject(alice's) yes",
+        ]
+    );
 }
 
 /// A project is found by its name or made (`ProjectManager::find_or_create`) as the caller reads
@@ -3566,6 +3576,8 @@ async fn creating_a_channel_needs_owning_its_session() {
             "alice: CreateChannel(alice's) yes",
             "alice: Cleared(alice) yes",
             "alice: Cleared(bob) yes",
+            // Asked ahead by its lifecycle before its group is made, and by the store (issue 639).
+            "alice: CreateChannel(alice's) yes",
             "alice: CreateChannel(alice's) yes",
             "alice: GetSession(alice's) yes",
             "alice: UpdateSession(alice's) yes",
@@ -3676,6 +3688,8 @@ async fn the_components_a_new_channel_names_are_read_in_its_creators_name() {
         "alice: GetComponentBundle(bob's) yes",
         "alice: CreateChannel(alice's) yes",
         "alice: Cleared(alice) yes",
+        // Asked ahead by its lifecycle before its group is made, and by the store (issue 639).
+        "alice: CreateChannel(alice's) yes",
         "alice: CreateChannel(alice's) yes",
         "alice: GetSession(alice's) yes",
         "alice: UpdateSession(alice's) yes",
@@ -4075,8 +4089,9 @@ async fn restoring_a_session_needs_owning_it() {
     assert_eq!(
         asked.lines(),
         lines(&[
+            // Read by its lifecycle, once (`Lifecycle::deleted`), and asked ahead, as its
+            // companions come back before it (issue 639).
             "alice: ReadDeletedSession(alice's) yes",
-            // Asked ahead, as the groups of its participants come back before it (issue 593).
             "alice: RestoreSession(alice's) yes",
             "alice: ReadDeletedSession(alice's) yes",
             "alice: RestoreSession(alice's) yes",
@@ -4101,9 +4116,9 @@ async fn purging_a_session_is_not_its_owners() {
         world.asked(world.kernel.purge_session(&World::as_user(world.alice), session.id())).await;
     assert!(refused.is_err());
     assert_eq!(
-        asked.permissions(),
-        permissions(&["alice: PurgeSession(alice's) no"]),
-        "refused as the store begins the purge, before anything goes"
+        asked.lines(),
+        lines(&["alice: ReadDeletedSession(alice's) yes", "alice: PurgeSession(alice's) no"]),
+        "read once, by the store, and refused as it begins the purge, before anything goes"
     );
 }
 
@@ -4292,6 +4307,9 @@ async fn restoring_a_channel_needs_owning_its_session() {
             "alice: RestoreChannel(alice's) yes",
             "alice: Cleared(alice) yes",
             "alice: Cleared(bob) yes",
+            // Asked ahead by its lifecycle, as its group comes back before it (issue 639), and by
+            // the store again.
+            "alice: RestoreChannel(alice's) yes",
             "alice: ReadDeletedChannel(alice's) yes",
             "alice: Cleared(alice) yes",
             "alice: RestoreChannel(alice's) yes",
@@ -4693,11 +4711,13 @@ async fn a_storage_holds_no_workspace_above_its_destination() {
         ))
         .await;
     let docs = made.expect("up to it");
+    // Making it asked ahead by its lifecycle, and by the store again (issue 639).
     assert_eq!(
         asked.lines(),
         lines(&[
             "alice: Publish yes",
             "alice: Cleared(alice) yes",
+            "alice: CreateWorkspace(alice's) yes",
             "alice: CreateWorkspace(alice's) yes"
         ])
     );
