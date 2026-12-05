@@ -48,7 +48,7 @@ pub enum ChannelUpdateEvent {
     /// Its rules on tool calls changed (issue 13), as they now stand.
     ApprovalRulesChanged(Vec<ApprovalRule>),
     /// What it is for changed (issue 245), as it now stands.
-    DescriptionChanged { summary: Option<String>, briefing: Option<String> },
+    PurposeChanged { summary: Option<String>, briefing: Option<String> },
     /// Whether it uses the workspace of its session (issue 251).
     UsesWorkspaceChanged(bool),
 }
@@ -224,8 +224,8 @@ impl Updatable for Channel {
                 self.language = Language::optional(language.as_deref())?
             }
             ChannelUpdateEvent::ApprovalRulesChanged(rules) => self.approval_rules = rules.clone(),
-            ChannelUpdateEvent::DescriptionChanged { summary, briefing } => {
-                self.describe(summary.as_deref(), briefing.as_deref())?
+            ChannelUpdateEvent::PurposeChanged { summary, briefing } => {
+                self.set_purpose(summary.as_deref(), briefing.as_deref())?
             }
             ChannelUpdateEvent::UsesWorkspaceChanged(uses) => self.uses_workspace = *uses,
         }
@@ -425,7 +425,7 @@ impl Channel {
     /// # Errors
     /// `ValueError` for the first that does not fit; the channel is then
     /// unchanged.
-    pub fn describe(
+    pub fn set_purpose(
         &mut self,
         summary: Option<&str>,
         briefing: Option<&str>,

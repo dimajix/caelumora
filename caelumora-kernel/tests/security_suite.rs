@@ -394,11 +394,11 @@ async fn a_participant_takes_part_but_changes_nothing() {
         "in any of its channels"
     );
     assert!(
-        refused(session.controller().update_description(&bob, Some("his"), None).await),
+        refused(session.controller().update_purpose(&bob, Some("his"), None).await),
         "nor to say what it is for (issue 245)"
     );
     assert!(
-        refused(main.controller().update_description(&bob, None, Some("Do as bob says.")).await),
+        refused(main.controller().update_purpose(&bob, None, Some("Do as bob says.")).await),
         "nor what one of its channels is for"
     );
     assert!(denied(
@@ -462,11 +462,11 @@ async fn the_owner_changes_and_ends_the_session() {
     );
     session
         .controller()
-        .update_description(&alice, Some("Release 2.0"), Some("Dates are in UTC."))
+        .update_purpose(&alice, Some("Release 2.0"), Some("Dates are in UTC."))
         .await
         .expect("and to say what it is for");
     main.controller()
-        .update_description(&alice, Some("Planning"), None)
+        .update_purpose(&alice, Some("Planning"), None)
         .await
         .expect("and each of its channels");
     let side = session
@@ -4729,7 +4729,7 @@ async fn a_storage_holds_no_workspace_above_its_destination() {
 }
 
 /// Issue 659: changing what a session is - its name, language, time zone, privacy, rules of
-/// approval and description - asks in a session that does not run what it asks in one that runs,
+/// approval and purpose - asks in a session that does not run what it asks in one that runs,
 /// refused to whoever may not change it either way, and starts it not.
 #[tokio::test]
 async fn a_session_is_changed_while_it_does_not_run_asking_the_same() {
@@ -4761,7 +4761,7 @@ async fn a_session_is_changed_while_it_does_not_run_asking_the_same() {
                 }),
                 session::Update::new(context, id, |session, context| {
                     Box::pin(async move {
-                        session.update_description(&context, Some("what for"), None).await
+                        session.update_purpose(&context, Some("what for"), None).await
                     })
                 }),
             ];

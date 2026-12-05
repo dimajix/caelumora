@@ -517,7 +517,7 @@ lowering it may have changed.
 
 The panel beside the chat is the channel panel. At its top stand the channel's summary and its
 briefing, rendered as Markdown; who may change the channel changes both, and the dialog says who
-reads them. A session's description is opened from its menu in the sidebar, read-only for whoever
+reads them. A session's purpose is opened from its menu in the sidebar, read-only for whoever
 may not change the session, and says that everybody in the session and every agent in its channels
 reads it, external ones too. The session is fetched before it is changed: the list holds no
 briefing, and saving without it would remove it.

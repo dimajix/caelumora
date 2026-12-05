@@ -20,7 +20,7 @@ use caelumora_rest_api::actor::ActorPath;
 use caelumora_rest_api::deleted::{DeletedResponse, ListOptions};
 use caelumora_rest_api::session::{
     AddSessionParticipantRequest, CandidateResponse, CandidatesQuery, CreateSessionRequest,
-    DescriptionRequest, JoinSessionRequest, RenameSessionRequest, SessionPrivacyRequest,
+    JoinSessionRequest, PurposeRequest, RenameSessionRequest, SessionPrivacyRequest,
     SessionResponse, SessionSnapshot,
 };
 use std::sync::Arc;
@@ -227,16 +227,16 @@ pub(super) async fn update_session_approval_rules(
 /// `null` or empty to remove one - whoever may change the session. They are
 /// public to everybody in it. Answers `400 invalid_value` for one that does
 /// not fit, and otherwise the session as the user sees it now.
-pub(super) async fn update_session_description(
+pub(super) async fn update_session_purpose(
     State(state): State<Arc<AppState>>,
     Path(session_id): Path<SessionId>,
     user: AuthenticatedUser,
-    Json(payload): Json<DescriptionRequest>,
+    Json(payload): Json<PurposeRequest>,
 ) -> Result<Json<SessionSnapshot>, ApiError> {
-    let DescriptionRequest { summary, briefing } = payload;
+    let PurposeRequest { summary, briefing } = payload;
     let changing = Update::new(&user.security_context(), session_id, move |session, context| {
         Box::pin(async move {
-            session.update_description(&context, summary.as_deref(), briefing.as_deref()).await
+            session.update_purpose(&context, summary.as_deref(), briefing.as_deref()).await
         })
     });
     state.kernel.procedures().run(changing).await?;

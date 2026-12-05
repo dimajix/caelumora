@@ -195,7 +195,7 @@ Each document has one writer, which holds a lock while it changes and stores it:
 say - is stored first, where it may still be refused, and only then taken over and announced. The
 running session and channel hand their controllers out (`SessionLoop::controller`,
 `ChannelLoop::controller`), through which their attributes are changed - name, language, time zone,
-privacy, rules of approval, description, whether a channel uses the workspace; what changes the
+privacy, rules of approval, purpose, whether a channel uses the workspace; what changes the
 channels of a session, its participants, its project or its workspace is the kernel's alone, written
 by the procedures and the session (issue 593). The controllers are described in
 [STORAGE.md](STORAGE.md#controllers).
@@ -440,14 +440,15 @@ translated.
 
 ### What it is for
 
-A session and a channel may say what they are for: a `summary`, one line seen at a glance, and a
-`briefing`, what an agent should know before it works there - conventions, context, what to do and
-what not, like an `AGENTS.md`. Both come from the template and are changed by whoever may change the
-place. Their types bound them (`caelumora_domain::value::text`): a briefing is in the context of
-every agent there on every turn. They are kept exactly as written; trimming is the input's.
+A session and a channel may say what they are for - their purpose: a `summary`, one line seen at a
+glance, and a `briefing`, what an agent should know before it works there - conventions, context,
+what to do and what not, like an `AGENTS.md`. Both come from the template and are changed by whoever
+may change the place. Their types bound them (`caelumora_domain::value::text`): a briefing is in the
+context of every agent there on every turn. They are kept exactly as written; trimming is the
+input's.
 
-A session's descriptions are public, as its name is: everybody in the session reads them, and every
-agent in each of its channels, external ones too. A channel's are part of the channel and classified
+A session's purpose is public, as its name is: everybody in the session reads it, and every
+agent in each of its channels, external ones too. A channel's is part of the channel and classified
 as it is now. Agents are told both by a prompt part (see
 [AGENT-TURN.md](AGENT-TURN.md#the-session-and-channel)), with their names.
 

@@ -6,29 +6,29 @@
 
 import React, {useState} from 'react';
 import {X} from 'lucide-react';
-import type {Description} from '../types';
+import type {Purpose} from '../types';
 import {reportUnlessRefused} from '../errors';
 import {MarkdownMessage} from './MarkdownMessage';
 import {Refusal} from './Refusal';
 
-interface DescriptionDialogProps {
+interface PurposeDialogProps {
   title: string;
   place: 'session' | 'channel';
   summary?: string;
   briefing?: string;
   /** Whether the user may change it; otherwise it is only shown. */
   canChange: boolean;
-  onSubmit: (description: Description) => Promise<void>;
+  onSubmit: (purpose: Purpose) => Promise<void>;
   onClose: () => void;
 }
 
 /** Who reads what is written here - the place's owner should know before they write it. */
 const READERS = {
-  session: 'Everybody in the session reads this, and every agent in each of its channels - external ones too. Keep what is confidential to a channel\'s description.',
+  session: 'Everybody in the session reads this, and every agent in each of its channels - external ones too. Keep what is confidential to a channel\'s purpose.',
   channel: 'Everybody in the channel reads this, and its agents are told it from their next answer on, classified as the channel.',
 };
 
-export const DescriptionDialog: React.FC<DescriptionDialogProps> = ({title, place, summary, briefing, canChange, onSubmit, onClose}) => {
+export const PurposeDialog: React.FC<PurposeDialogProps> = ({title, place, summary, briefing, canChange, onSubmit, onClose}) => {
   const [nextSummary, setNextSummary] = useState(summary ?? '');
   const [nextBriefing, setNextBriefing] = useState(briefing ?? '');
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -46,7 +46,7 @@ export const DescriptionDialog: React.FC<DescriptionDialogProps> = ({title, plac
     } catch (error) {
       // What the server says about the request - too long, say - is shown
       // here; anything else as usual.
-      reportUnlessRefused('Failed to change the description', error, setRefusal);
+      reportUnlessRefused('Failed to change the purpose', error, setRefusal);
     } finally {
       setIsSaving(false);
     }
@@ -63,11 +63,11 @@ export const DescriptionDialog: React.FC<DescriptionDialogProps> = ({title, plac
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
-        aria-labelledby="description-title"
+        aria-labelledby="purpose-title"
         className="w-full max-w-2xl max-h-full flex flex-col rounded-lg border border-gray-700 bg-gray-900 text-gray-100 shadow-xl"
       >
         <div className="flex items-center gap-2 border-b border-gray-800 p-4">
-          <h2 id="description-title" className="flex-1 font-semibold text-sm truncate">{title}</h2>
+          <h2 id="purpose-title" className="flex-1 font-semibold text-sm truncate">{title}</h2>
           <button type="button" onClick={onClose} className="p-1 hover:bg-gray-800 rounded-md" title="Close">
             <X size={16} />
           </button>

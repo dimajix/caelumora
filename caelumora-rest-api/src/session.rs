@@ -292,7 +292,7 @@ pub struct RenameSessionRequest {
 /// What a session or channel is for (issue 245), replacing what it said:
 /// `null` or empty removes one.
 #[derive(Debug, Deserialize)]
-pub struct DescriptionRequest {
+pub struct PurposeRequest {
     #[serde(default)]
     pub summary: Option<String>,
     #[serde(default)]

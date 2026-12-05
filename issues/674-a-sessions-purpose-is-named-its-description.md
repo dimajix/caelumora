@@ -1,6 +1,6 @@
 # 674 — A session's and a channel's purpose is named their description
 
-**Status:** open
+**Status:** done
 **Type:** refactoring
 **Priority:** low
 **Area:** Code structure
@@ -48,3 +48,11 @@ session and `Described` on a project takes them for one thing, and a later chang
 
 - **2026-12-05** — Opened from the plan of issue 638, step 5c, with the maintainer: the generic
   description leaves the purpose of sessions and channels theirs, and its names are to say so.
+- **2026-12-05** — Done as the considerations propose: `PurposeChanged { summary, briefing }` of
+  sessions and channels, `Session::set_purpose` and `Channel::set_purpose`,
+  `SessionController::update_purpose` and `ChannelController::update_purpose`, `PurposeRequest`
+  and the routes `PUT /sessions/{id}/purpose` and `PUT /sessions/{id}/channels/{cid}/purpose`; in
+  the web UI the type `Purpose`, `setSessionPurpose`, `setChannelPurpose`,
+  `purposeChangedChannel`, `PurposeDialog`, `ChannelPurpose` and the session menu's entry
+  "Purpose". `set_purpose` rather than a verb: none says it, `repurpose` means something else. The
+  command `/channel describe` keeps its name: it tells more of a channel than its purpose.

@@ -45,7 +45,7 @@ use caelumora_rest_api::context::{
 };
 use caelumora_rest_api::deleted::{DeletedResponse, ListOptions};
 use caelumora_rest_api::history::{HistoryMessageResponse, HistoryPageResponse, HistoryQuery};
-use caelumora_rest_api::session::DescriptionRequest;
+use caelumora_rest_api::session::PurposeRequest;
 use caelumora_rest_api::stream::StreamOptions;
 use futures::stream::{self, Stream, StreamExt};
 use std::convert::Infallible;
@@ -754,16 +754,16 @@ pub(super) async fn update_channel_approval_rules(
 /// `null` or empty to remove one - whoever may change the channel. Its
 /// agents are told from their next turn on. Answers `400 invalid_value` for
 /// one that does not fit, and otherwise the channel as the user sees it now.
-pub(super) async fn update_channel_description(
+pub(super) async fn update_channel_purpose(
     State(state): State<Arc<AppState>>,
     Path((session_id, channel_id)): Path<(SessionId, ChannelId)>,
     user: AuthenticatedUser,
-    Json(payload): Json<DescriptionRequest>,
+    Json(payload): Json<PurposeRequest>,
 ) -> Result<Json<ChannelResponse>, ApiError> {
     let (_, channel) = open_channel(&state, &user, session_id, channel_id).await?;
     channel
         .controller()
-        .update_description(
+        .update_purpose(
             &user.security_context(),
             payload.summary.as_deref(),
             payload.briefing.as_deref(),

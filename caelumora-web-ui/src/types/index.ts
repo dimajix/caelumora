@@ -65,7 +65,7 @@ export interface SessionResponse {
 }
 
 /** What a session or channel is for (issue 245), as it is set: `null` removes one. */
-export interface Description {
+export interface Purpose {
   summary: string | null;
   briefing: string | null;
 }

@@ -38,7 +38,7 @@ impl Command for BriefingCommand {
 #[async_trait]
 impl ChannelCommand for BriefingCommand {
     /// Runs `/channel briefing` with `args`: the briefing of the channel the command is issued in,
-    /// its summary kept (`ChannelController::update_description`, which asks `UpdateChannel`); an
+    /// its summary kept (`ChannelController::update_purpose`, which asks `UpdateChannel`); an
     /// empty `args` removes it. Its agents are told from their next turn on. Only the issuer is
     /// answered.
     async fn execute(
@@ -58,7 +58,7 @@ impl ChannelCommand for BriefingCommand {
         context
             .channel
             .controller()
-            .update_description(&context.issuer.security_context(), summary, briefing)
+            .update_purpose(&context.issuer.security_context(), summary, briefing)
             .await
             .map_err(|e| command_error(BRIEFING_COMMAND_NAME, &e.into()))?;
         Ok(CommandOutput::private(match briefing {

@@ -311,7 +311,7 @@ fn session_routes() -> Router<Arc<AppState>> {
             "/sessions/{id}/approval-rules",
             routing::put(sessions::update_session_approval_rules),
         )
-        .route("/sessions/{id}/description", routing::put(sessions::update_session_description))
+        .route("/sessions/{id}/purpose", routing::put(sessions::update_session_purpose))
         .route("/sessions/{id}/restore", post(sessions::restore_session))
         .route("/sessions/{id}/purge", post(sessions::purge_session))
         .route(
@@ -350,8 +350,8 @@ fn session_routes() -> Router<Arc<AppState>> {
             routing::put(channels::update_channel_approval_rules),
         )
         .route(
-            "/sessions/{id}/channels/{cid}/description",
-            routing::put(channels::update_channel_description),
+            "/sessions/{id}/channels/{cid}/purpose",
+            routing::put(channels::update_channel_purpose),
         )
         .route("/sessions/{id}/channels/{cid}/restore", post(channels::restore_channel))
         .route(

@@ -11,7 +11,7 @@ import type {
   GroupResponse,
   CreateProjectRequest,
   ProjectResponse,
-  Description,
+  Purpose,
   AgentToolsResponse,
   AgentResponse,
   CreateAgentRequest,
@@ -427,13 +427,13 @@ export const api = {
   },
 
   /** Says what the channel is for (issue 245): `null` or blank removes one. */
-  async setChannelDescription(sessionId: string, channelId: string, description: Description): Promise<ChannelResponse> {
-    const res = await request(`/sessions/${sessionId}/channels/${channelId}/description`, {
+  async setChannelPurpose(sessionId: string, channelId: string, purpose: Purpose): Promise<ChannelResponse> {
+    const res = await request(`/sessions/${sessionId}/channels/${channelId}/purpose`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(description),
+      body: JSON.stringify(purpose),
     });
-    await ensureOk(res, 'Failed to change the description');
+    await ensureOk(res, 'Failed to change the purpose');
     return res.json();
   },
 
@@ -807,13 +807,13 @@ export const api = {
   },
 
   /** Says what the session is for (issue 245): `null` or blank removes one. */
-  async setSessionDescription(sessionId: string, description: Description): Promise<SessionSnapshot> {
-    const res = await request(`/sessions/${sessionId}/description`, {
+  async setSessionPurpose(sessionId: string, purpose: Purpose): Promise<SessionSnapshot> {
+    const res = await request(`/sessions/${sessionId}/purpose`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(description),
+      body: JSON.stringify(purpose),
     });
-    await ensureOk(res, 'Failed to change the description');
+    await ensureOk(res, 'Failed to change the purpose');
     return res.json();
   },
 
