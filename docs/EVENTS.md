@@ -17,6 +17,16 @@ entity's id as text, `within` the id of the entity it lies in, and `change` an `
 *   `Updated(value)` - what changed, in the form of the kind's update event (`SkillUpdateEvent`,
     `ArtifactUpdateEvent`, …); a profile comes as it now stands, an agent's memory with nothing,
     since what it holds is its owner's to fetch;
+*   `Renamed(name)` - renamed, the same for every kind that has a name of its own - a session, a
+    channel, an agent, a user, a workspace, a project, a group, a skill (issue 638) -, with its new
+    name;
+*   `Described(description)` - described anew, the same for every kind that has a description of
+    its own - a workspace, a project, an artifact, a skill (issue 638) -, with what it now says,
+    `null` for none;
+*   `AccessChanged` - its access list changed, the same for every kind that keeps one - a
+    workspace, a project, an artifact (issue 638) -, without the list, which only its owner sees;
+    with `Updated`, `Renamed` and `Described`, what `EntityChange::changes_attributes` names a
+    change of what the entity is;
 *   `Custom { name, data }` - something particular to the kind, under a name its module defines:
     `session::STARTED` and `STOPPED`, a channel's `STARTED`, `STOPPED` - as its session stops,
     before the session's, or as it is deleted or taken back as its founders cannot join, since a
@@ -46,17 +56,20 @@ entity that entity's id and its own (`Address<T>`): `GlobalEvent::created::<Skil
 `custom::<Channel>(&(session_id, channel_id), channel::JOINED, &actor)`. It is read the same way:
 `event.about::<Agent>()` answers the agent's id and the change, `event.about::<Channel>()` the
 session's id and the channel's together with the change, or `None` for an event about another
-kind; `change.update::<AgentUpdateEvent>()` answers what an update says, and
+kind; `change.update::<SessionUpdateEvent>()` answers what an update says, and
 `change.data::<ActorId>(channel::JOINED)` what a custom change says. Who asks about any kind - the
 event bus, which kind of entity a receiver must be allowed to read - takes the fields themselves.
 What an update does to its entity is the entity's own rule: `Session::apply`, `Channel::apply` and
-`Agent::apply` make what it says into the entity's values (issues 248, 353), where it is made. A
+`Project::apply` make what it says into the entity's values (issues 248, 353), where it is made;
+what every kind keeps alike - its name, its description, its access list - is changed alike for
+every kind (issue 638). A
 change made elsewhere is read anew as stored, not made of its event (`SharedController`, see
 [STORAGE.md](STORAGE.md#following-changes)).
 
 Written as JSON, an event is an object of these fields, `within` absent for a kind that lies in
-nothing, a change of its life written as its name alone (`"change": "Deleted"`), an update as
-`{"Updated": …}`:
+nothing, a change without data written as its name alone (`"change": "Deleted"`,
+`"AccessChanged"`), a rename as `{"Renamed": "<name>"}`, a description as
+`{"Described": "<description>"}` or `{"Described": null}`, an update as `{"Updated": …}`:
 
 ```json
 {"kind": "channel", "id": "<channel id>", "within": "<session id>", "change": {"Custom": {"name": "joined", "data": {"User": "<user id>"}}}}

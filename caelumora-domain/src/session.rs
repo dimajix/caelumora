@@ -13,7 +13,7 @@ use crate::security::{AclEntry, Grant, Secured, SecuredMut, SecurityAttributes, 
 use crate::store::{EntityKind, NoEntity, StoreRecord, Stored, Updatable};
 use crate::user::UserId;
 use crate::value::language::Language;
-use crate::value::name::Name;
+use crate::value::name::{Name, Named};
 use crate::value::text::{Briefing, Summary};
 use crate::value::time_zone::TimeZone;
 use crate::value::ValueError;
@@ -23,12 +23,9 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum SessionUpdateEvent {
-    /// Renamed, as it was asked: the name is made from it as the change is
-    /// applied (issue 248), as a description is.
-    NameChanged(String),
     /// Its channels are to be held in another language, or in none in
     /// particular, where they hold none of their own (issue 425); made into
-    /// a language as the change is applied, as a name is.
+    /// a language as the change is applied.
     LanguageChanged(Option<String>),
     /// It is to be held in another time zone, or with `None` in UTC (issue
     /// 424); made into a time zone as the change is applied.
@@ -143,6 +140,12 @@ impl Stored for Session {
     }
 }
 
+impl Named for Session {
+    fn rename(&mut self, name: Name) {
+        self.name = name;
+    }
+}
+
 /// What a change of the session says is made into its values here (issue
 /// 248).
 impl Updatable for Session {
@@ -150,7 +153,6 @@ impl Updatable for Session {
 
     fn apply(&mut self, event: &SessionUpdateEvent) -> Result<(), ValueError> {
         match event {
-            SessionUpdateEvent::NameChanged(name) => self.name = Name::new(name)?,
             SessionUpdateEvent::LanguageChanged(language) => {
                 self.language = Language::optional(language.as_deref())?
             }
@@ -536,7 +538,7 @@ mod tests {
     fn a_change_is_made_into_the_session_s_values_or_leaves_it_as_it_was() {
         let alice = UserId::new();
         let mut session = session_of(alice, vec![Participant::User(alice)], &[]);
-        session.apply(&SessionUpdateEvent::NameChanged("planning".to_string())).unwrap();
+        session.rename(Name::new("planning").unwrap());
         session
             .apply(&SessionUpdateEvent::DescriptionChanged {
                 summary: Some("What we plan".to_string()),
@@ -577,8 +579,5 @@ mod tests {
             "no time zone"
         );
         assert_eq!(session.effective_time_zone().as_str(), "Europe/Berlin", "unchanged");
-
-        assert!(session.apply(&SessionUpdateEvent::NameChanged(String::new())).is_err(), "no name");
-        assert_eq!(session.name.as_str(), "planning", "unchanged");
     }
 }

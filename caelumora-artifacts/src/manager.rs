@@ -31,7 +31,7 @@ use caelumora_domain::scope::Scope;
 use caelumora_domain::security::{AclEntry, SecuredMut, SecurityAttributes, Subject};
 use caelumora_domain::store::{Address, StoreError, StoreResult, StoreResultExt, Stored};
 use caelumora_domain::value::name::ScopedName;
-use caelumora_domain::value::text::Description;
+use caelumora_domain::value::text::{Described, Description};
 use caelumora_kernel::backend::NamedBackends;
 use caelumora_kernel::content::{keep_digested, ContentStorage};
 use caelumora_kernel::event::EventBus;
@@ -479,16 +479,13 @@ impl ArtifactManager {
                 Ok::<_, ArtifactError>(((), artifact))
             })
             .await?;
-        self.events.announce(
-            GlobalEvent::updated::<Artifact>(&id, &ArtifactUpdateEvent::AccessChanged),
-            &artifact,
-        );
+        self.events.announce(GlobalEvent::access_changed::<Artifact>(&id), &artifact);
         info!(artifact = %id, by = %ctx.caller_id, "Artifact's access changed");
         Ok(artifact)
     }
 
-    /// Says what artifact `id` is; `None` or empty takes it away
-    /// (`UpdateArtifact`, its owner's act, asked by the store).
+    /// Says what artifact `id` is; `None` or empty takes it away (`UpdateArtifact`, its owner's
+    /// act, asked by the store), announced as every kind's description is (issue 638).
     ///
     /// # Errors
     /// `NotFound`, `Invalid` for a description that does not fit, or
@@ -502,19 +499,13 @@ impl ArtifactManager {
         let description = &Description::optional(description)?;
         let ((), artifact) = self
             .change(ctx, id, |mut artifact: Artifact| async move {
-                artifact.description = description.clone();
+                artifact.describe(description.clone())?;
                 Ok::<_, ArtifactError>(((), artifact))
             })
             .await?;
-        self.events.announce(
-            GlobalEvent::updated::<Artifact>(
-                &id,
-                &ArtifactUpdateEvent::DescriptionChanged(
-                    artifact.description.as_ref().map(ToString::to_string),
-                ),
-            ),
-            &artifact,
-        );
+        self.events
+            .announce(GlobalEvent::described::<Artifact>(&id, description.as_ref()), &artifact);
+        info!(artifact = %id, by = %ctx.caller_id, "Artifact described");
         Ok(artifact)
     }
 

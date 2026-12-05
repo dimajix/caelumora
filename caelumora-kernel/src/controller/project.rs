@@ -2,7 +2,7 @@
 
 use super::document::LiveDocument;
 use super::follower::SharedController;
-use crate::group::{keep_participants, require_nameable};
+use crate::group::keep_participants;
 use crate::lifecycle::Lifecycle;
 use crate::project::{ProjectError, ProjectResult};
 use async_trait::async_trait;
@@ -16,7 +16,6 @@ use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt, Stored};
 use caelumora_domain::user::{User, UserId};
 use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext};
 use caelumora_store::{EntityStore, EntityStores};
-use std::slice;
 use std::sync::Arc;
 use tracing::error;
 
@@ -74,25 +73,30 @@ impl ProjectController {
         *self.project.address()
     }
 
-    /// Renames the project where it lies, on behalf of `ctx`.
+    /// Renames the project where it lies, on behalf of `ctx` (`UpdateProject`, asked by the store),
+    /// as every kind is renamed (`Writing::rename`, issue 638).
     ///
     /// # Errors
-    /// As [`Self::update`].
+    /// `NotFound` if the caller does not reach it, `StoreError::Invalid` if the name is no name,
+    /// `NameTaken` if another of its kind has it in its scope, otherwise whatever the store
+    /// reports, `PermissionDenied` included; it is then unchanged.
     pub async fn update_name(&self, ctx: &SecurityContext, name: &str) -> ProjectResult<()> {
-        self.update(ctx, ProjectUpdateEvent::NameChanged(name.to_string())).await
+        Ok(self.project.write().await.rename(ctx, name).await?)
     }
 
-    /// Says what the project is for; `None` or empty takes it away.
+    /// Says what the project is for, on behalf of `ctx` (`UpdateProject`, asked by the store), as
+    /// every kind is described (`Writing::describe`, issue 638); `None` or empty takes it away.
     ///
     /// # Errors
-    /// As [`Self::update`].
+    /// `NotFound` if the caller does not reach it, `StoreError::Invalid` if the description does
+    /// not fit, otherwise whatever the store reports, `PermissionDenied` included; it is then
+    /// unchanged.
     pub async fn update_description(
         &self,
         ctx: &SecurityContext,
         description: Option<&str>,
     ) -> ProjectResult<()> {
-        self.update(ctx, ProjectUpdateEvent::DescriptionChanged(description.map(String::from)))
-            .await
+        Ok(self.project.write().await.describe(ctx, description).await?)
     }
 
     /// Makes `members` the users who work on the project, on behalf of `ctx`: reached, then asked
@@ -102,7 +106,8 @@ impl ProjectController {
     ///
     /// # Errors
     /// `UnknownMember` for a user that does not exist; `StoreError::Validation` for a session's own
-    /// project, which has none; otherwise as [`Self::update`].
+    /// project, which has none; `NotFound` if the caller does not reach it, otherwise whatever the
+    /// store reports.
     pub async fn update_members(
         &self,
         ctx: &SecurityContext,
@@ -160,13 +165,7 @@ impl ProjectController {
         ctx: &SecurityContext,
         acl: Vec<AclEntry>,
     ) -> ProjectResult<()> {
-        let mut writing = self.project.write().await;
-        let project = writing.reached(ctx).await?;
-        require_nameable(self.groups.store(), ctx, &project.security_attributes.acl, &acl).await?;
-        writing
-            .change_access(ctx, &ProjectUpdateEvent::AccessChanged, |list| *list = acl.clone())
-            .await
-            .map_err(ProjectError::from)
+        Ok(self.project.write().await.set_access(ctx, acl).await?)
     }
 
     /// Lets `subject` reach the project as far as `grant` reaches, on behalf of `ctx`: an entry
@@ -182,21 +181,7 @@ impl ProjectController {
         subject: Subject,
         grant: Grant,
     ) -> ProjectResult<()> {
-        let mut writing = self.project.write().await;
-        let project = writing.reached(ctx).await?;
-        let acl = &project.security_attributes.acl;
-        if acl.iter().any(|entry| entry.subject == subject && entry.grant.covers(grant)) {
-            return Ok(());
-        }
-        let entry = AclEntry { subject, grant };
-        require_nameable(self.groups.store(), ctx, acl, slice::from_ref(&entry)).await?;
-        writing
-            .change_access(ctx, &ProjectUpdateEvent::AccessChanged, |list| {
-                list.retain(|entry| entry.subject != subject);
-                list.push(entry);
-            })
-            .await
-            .map_err(ProjectError::from)
+        Ok(self.project.write().await.share(ctx, subject, grant).await?)
     }
 
     /// Takes away the entry of `subject` from the project's access list, on behalf of `ctx`, if
@@ -205,17 +190,7 @@ impl ProjectController {
     /// # Errors
     /// As [`Self::update_access`].
     pub async fn unshare(&self, ctx: &SecurityContext, subject: Subject) -> ProjectResult<()> {
-        let mut writing = self.project.write().await;
-        let project = writing.reached(ctx).await?;
-        if !project.security_attributes.acl.iter().any(|entry| entry.subject == subject) {
-            return Ok(());
-        }
-        writing
-            .change_access(ctx, &ProjectUpdateEvent::AccessChanged, |list| {
-                list.retain(|entry| entry.subject != subject)
-            })
-            .await
-            .map_err(ProjectError::from)
+        Ok(self.project.write().await.unshare(ctx, subject).await?)
     }
 
     /// Lifts a session's own project into `scope` - its owner's or the global one - under `name`,
@@ -228,9 +203,10 @@ impl ProjectController {
     ///
     /// # Errors
     /// `NotFound` if the caller does not reach it; `InvalidScope` for a project that is shared
-    /// already or a scope a shared project does not lie in; otherwise as [`Self::update`] -
-    /// `StoreError::Validation` for the name `own` or another user's scope, `NameTaken` where the
-    /// name is taken.
+    /// already or a scope a shared project does not lie in; `StoreError::Invalid` for a name that
+    /// is none;
+    /// otherwise whatever the store reports - `StoreError::Validation` for the name `own` or
+    /// another user's scope, `NameTaken` where the name is taken.
     pub(crate) async fn lift(
         &self,
         ctx: &SecurityContext,
@@ -243,21 +219,6 @@ impl ProjectController {
             return Err(ProjectError::InvalidScope);
         }
         let event = ProjectUpdateEvent::Lifted { name: name.to_string(), scope };
-        let project = writing.apply(ctx, &event).await?;
-        writing.announce_update(&event, &project);
-        Ok(())
-    }
-
-    /// Applies `event` to the project on behalf of `ctx`: reached as the views reach it, stored,
-    /// which is where the permission is checked (`UpdateProject`), then taken over live and
-    /// announced.
-    ///
-    /// # Errors
-    /// `NotFound` if the caller does not reach it, `Invalid` if what `event` says does not fit, or
-    /// whatever the store reports.
-    async fn update(&self, ctx: &SecurityContext, event: ProjectUpdateEvent) -> ProjectResult<()> {
-        let mut writing = self.project.write().await;
-        writing.reached(ctx).await?;
         let project = writing.apply(ctx, &event).await?;
         writing.announce_update(&event, &project);
         Ok(())

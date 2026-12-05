@@ -72,12 +72,15 @@ impl SessionController {
         self.session.load().project
     }
 
-    /// Renames the session on behalf of `ctx`, as [`Self::update`] does.
+    /// Renames the session on behalf of `ctx` (`UpdateSession`, asked by the store), as every kind
+    /// is renamed (`Writing::rename`, issue 638).
     ///
     /// # Errors
-    /// See [`Self::update`].
+    /// `StoreError::Invalid` if the name is no name, `NameTaken` if another of its kind has it in
+    /// its scope, otherwise whatever the store reports, `PermissionDenied` included; it is then
+    /// unchanged.
     pub async fn update_name(&self, ctx: &SecurityContext, new_name: &str) -> StoreResult<()> {
-        self.update(ctx, SessionUpdateEvent::NameChanged(new_name.to_string())).await
+        self.session.write().await.rename(ctx, new_name).await
     }
 
     /// Has the channels of the session that hold no language of their own

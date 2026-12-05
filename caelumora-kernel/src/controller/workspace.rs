@@ -2,7 +2,6 @@
 
 use super::document::LiveDocument;
 use super::follower::SharedController;
-use crate::group::require_nameable;
 use crate::view::{channel_reading, ReadingBasis};
 use crate::workspace::reaper::scope_of;
 use crate::workspace::storage::WorkspaceStorage;
@@ -16,7 +15,6 @@ use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::Channel;
 use caelumora_domain::confidentiality::{Classification, Place};
 use caelumora_domain::event::EventPublisher;
-use caelumora_domain::group::Group;
 use caelumora_domain::privacy::SessionPrivacy;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::security::{AclEntry, Grant, Subject};
@@ -24,8 +22,7 @@ use caelumora_domain::session::Session;
 use caelumora_domain::store::{StoreResult, StoreResultExt};
 use caelumora_domain::workspace::{Workspace, WorkspaceId, WorkspaceUpdateEvent};
 use caelumora_security::{AccessQuestions, Policies, SecurityContext};
-use caelumora_store::{EntityStore, EntityStores};
-use std::slice;
+use caelumora_store::EntityStores;
 use std::sync::Arc;
 use tracing::warn;
 
@@ -52,7 +49,6 @@ pub struct WorkspaceController {
     /// The storage the workspace's files lie in; none if it is no longer
     /// configured.
     storage: Option<Arc<dyn WorkspaceStorage>>,
-    groups: Arc<dyn EntityStore<Group>>,
     /// Who may change its files (`WriteWorkspace`, issue 23), and what may flow where and who is
     /// cleared for what (issue 304).
     policies: Policies,
@@ -77,7 +73,6 @@ impl WorkspaceController {
                 event_publisher,
             ),
             storage,
-            groups: Arc::clone(&stores.groups),
             policies: policies.clone(),
         }
     }
@@ -271,39 +266,61 @@ impl WorkspaceController {
         Ok(workspace)
     }
 
-    /// Renames the workspace on behalf of `ctx` (`UpdateWorkspace`).
+    /// Renames the workspace on behalf of `ctx` (`UpdateWorkspace`, asked by the store), as every
+    /// kind is renamed (`Writing::rename`, issue 638).
     ///
     /// # Errors
-    /// As [`Self::update`].
+    /// `NotFound` if the caller does not reach it, `StoreError::Invalid` if the name is no name,
+    /// `NameTaken` if another of its kind has it in its scope, otherwise whatever the store
+    /// reports, `PermissionDenied` included; it is then unchanged.
     pub async fn update_name(&self, ctx: &SecurityContext, name: &str) -> WorkspaceResult<()> {
-        self.update(ctx, WorkspaceUpdateEvent::NameChanged(name.to_string())).await
+        Ok(self.workspace.write().await.rename(ctx, name).await?)
     }
 
-    /// Says what the workspace holds; `None` or empty takes it away.
+    /// Says what the workspace holds, on behalf of `ctx` (`UpdateWorkspace`, asked by the store),
+    /// as every kind is described (`Writing::describe`, issue 638); `None` or empty takes it away.
     ///
     /// # Errors
-    /// As [`Self::update`].
+    /// `NotFound` if the caller does not reach it, `StoreError::Invalid` if the description does
+    /// not fit, otherwise whatever the store reports, `PermissionDenied` included; it is then
+    /// unchanged.
     pub async fn update_description(
         &self,
         ctx: &SecurityContext,
         description: Option<&str>,
     ) -> WorkspaceResult<()> {
-        self.update(ctx, WorkspaceUpdateEvent::DescriptionChanged(description.map(String::from)))
-            .await
+        Ok(self.workspace.write().await.describe(ctx, description).await?)
     }
 
-    /// Reclassifies the workspace as a whole: lowering releases every file
-    /// in it. Its owner must be cleared for the new classification; which
-    /// channels may use it follows at their next use.
+    /// Reclassifies the workspace as a whole on behalf of `ctx`: lowering releases every file in
+    /// it. Reached as the views reach it, the classification validated and its flow asked - which
+    /// tells the caller nothing of others (issue 312) -, then stored, which is where the permission
+    /// is checked (`UpdateWorkspace`), taken over live and announced. Its owner must be cleared for
+    /// the new classification; which channels may use it follows at their next use.
     ///
     /// # Errors
-    /// As [`Self::update`].
+    /// `NotFound` if the caller does not reach it, `StorageGone` if its storage is no longer
+    /// configured, `ClassificationRefused`, `StorageNotCleared` or `NotCleared`, or whatever the
+    /// store reports.
     pub async fn update_classification(
         &self,
         ctx: &SecurityContext,
         classification: Classification,
     ) -> WorkspaceResult<()> {
-        self.update(ctx, WorkspaceUpdateEvent::ClassificationChanged(classification)).await
+        let mut writing = self.workspace.write().await;
+        let workspace = writing.reached(ctx).await?;
+        let storage = self.storage(&workspace)?;
+        require_classification(
+            self.policies.confidentiality().as_ref(),
+            ctx,
+            &workspace.storage,
+            storage.as_ref(),
+            &classification,
+        )?;
+        let event = WorkspaceUpdateEvent::ClassificationChanged(classification);
+        let workspace = writing.apply(ctx, &event).await?;
+        writing.announce_update(&event, &workspace);
+        Ok(())
     }
 
     /// Gives the workspace the access list `acl` (issue 23) on behalf of
@@ -323,14 +340,7 @@ impl WorkspaceController {
         ctx: &SecurityContext,
         acl: Vec<AclEntry>,
     ) -> WorkspaceResult<()> {
-        let mut writing = self.workspace.write().await;
-        let workspace = writing.reached(ctx).await?;
-        require_nameable(self.groups.as_ref(), ctx, &workspace.security_attributes.acl, &acl)
-            .await?;
-        writing
-            .change_access(ctx, &WorkspaceUpdateEvent::AccessChanged, |list| *list = acl.clone())
-            .await
-            .map_err(WorkspaceError::from)
+        Ok(self.workspace.write().await.set_access(ctx, acl).await?)
     }
 
     /// Shares the workspace with `subject` as far as `grant` reaches, on
@@ -345,21 +355,7 @@ impl WorkspaceController {
         subject: Subject,
         grant: Grant,
     ) -> WorkspaceResult<()> {
-        let mut writing = self.workspace.write().await;
-        let workspace = writing.reached(ctx).await?;
-        let acl = &workspace.security_attributes.acl;
-        if acl.iter().any(|entry| entry.subject == subject && entry.grant.covers(grant)) {
-            return Ok(());
-        }
-        let entry = AclEntry { subject, grant };
-        require_nameable(self.groups.as_ref(), ctx, acl, slice::from_ref(&entry)).await?;
-        writing
-            .change_access(ctx, &WorkspaceUpdateEvent::AccessChanged, |list| {
-                list.retain(|entry| entry.subject != subject);
-                list.push(entry);
-            })
-            .await
-            .map_err(WorkspaceError::from)
+        Ok(self.workspace.write().await.share(ctx, subject, grant).await?)
     }
 
     /// The workspace as `ctx` reaches it, as stored now: read and cleared
@@ -378,38 +374,6 @@ impl WorkspaceController {
     /// `StorageGone` if it is no longer configured.
     fn storage(&self, workspace: &Workspace) -> WorkspaceResult<&Arc<dyn WorkspaceStorage>> {
         Ok(self.storage.as_ref().ok_or_else(|| StorageGone(workspace.storage.clone()))?)
-    }
-
-    /// Applies `event` to the workspace on behalf of `ctx`: reached as the
-    /// views reach it, stored, which is where the permission is checked
-    /// (`UpdateWorkspace`), then taken over live and announced. A new
-    /// classification is validated and its flow asked before: it tells the
-    /// caller nothing of others (issue 312).
-    ///
-    /// # Errors
-    /// `NotFound` if the caller does not reach it, `Invalid` if what `event` says does not fit,
-    /// `StorageGone` if its storage is no longer configured, `ClassificationRefused`,
-    /// `StorageNotCleared` or `NotCleared` for a classification, or whatever the store reports.
-    async fn update(
-        &self,
-        ctx: &SecurityContext,
-        event: WorkspaceUpdateEvent,
-    ) -> WorkspaceResult<()> {
-        let mut writing = self.workspace.write().await;
-        let workspace = writing.reached(ctx).await?;
-        if let WorkspaceUpdateEvent::ClassificationChanged(classification) = &event {
-            let storage = self.storage(&workspace)?;
-            require_classification(
-                self.policies.confidentiality().as_ref(),
-                ctx,
-                &workspace.storage,
-                storage.as_ref(),
-                classification,
-            )?;
-        }
-        let workspace = writing.apply(ctx, &event).await?;
-        writing.announce_update(&event, &workspace);
-        Ok(())
     }
 }
 

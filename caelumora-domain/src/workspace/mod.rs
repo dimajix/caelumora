@@ -19,8 +19,8 @@ use crate::scope::{Scope, ScopeField, Scoped};
 use crate::security::{Grant, Secured, SecuredMut, SecurityAttributes, Subject};
 use crate::store::{EntityKind, NoEntity, StoreRecord, Stored, Updatable};
 use crate::user::UserId;
-use crate::value::name::ScopedName;
-use crate::value::text::Description;
+use crate::value::name::{Name, Named, ScopedName};
+use crate::value::text::{Described, Description};
 use crate::value::ValueError;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -31,17 +31,9 @@ define_id!(WorkspaceId);
 /// workspace's values as it is applied (issue 248).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum WorkspaceUpdateEvent {
-    /// Renamed.
-    NameChanged(String),
-    /// What it holds, as its owner describes it, as it now stands; `None`
-    /// takes the description away.
-    DescriptionChanged(Option<String>),
     /// Reclassified as a whole: lowering releases every file in it, raising
     /// retracts nothing already read.
     ClassificationChanged(Classification),
-    /// Its access list changed (issue 23). Without the list: only its owner
-    /// sees it, while everybody who may read the workspace hears of this.
-    AccessChanged,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -166,6 +158,19 @@ impl Stored for Workspace {
     }
 }
 
+impl Named for Workspace {
+    fn rename(&mut self, name: Name) {
+        self.name.name = name;
+    }
+}
+
+impl Described for Workspace {
+    fn describe(&mut self, description: Option<Description>) -> Result<(), ValueError> {
+        self.description = description;
+        Ok(())
+    }
+}
+
 /// What a change of the workspace says is made into its values here (issue 248). Whether a
 /// classification may be given is the kernel's to ask before - of its storage and its owner's
 /// clearance -, and a new access list is never announced: whoever takes the change over reads it as
@@ -175,16 +180,9 @@ impl Updatable for Workspace {
 
     fn apply(&mut self, event: &WorkspaceUpdateEvent) -> Result<(), ValueError> {
         match event {
-            WorkspaceUpdateEvent::NameChanged(name) => {
-                self.name = ScopedName::new(name, self.name.scope.clone())?
-            }
-            WorkspaceUpdateEvent::DescriptionChanged(description) => {
-                self.description = Description::optional(description.as_deref())?
-            }
             WorkspaceUpdateEvent::ClassificationChanged(classification) => {
                 self.classification = classification.clone()
             }
-            WorkspaceUpdateEvent::AccessChanged => {}
         }
         Ok(())
     }
@@ -342,30 +340,20 @@ mod tests {
             Classification::CHANNEL_DEFAULT,
             UserId::new(),
         );
-        workspace.apply(&WorkspaceUpdateEvent::NameChanged("Notes".to_string())).unwrap();
+        workspace.rename(Name::new("Notes").unwrap());
         assert_eq!(
             workspace.scoped_name(),
             ScopedName::new("Notes", Scope::SessionScope { session_id }).unwrap(),
             "renamed in its scope"
         );
-        workspace
-            .apply(&WorkspaceUpdateEvent::DescriptionChanged(Some("What we found".to_string())))
-            .unwrap();
-        workspace.apply(&WorkspaceUpdateEvent::DescriptionChanged(Some(String::new()))).unwrap();
-        assert_eq!(workspace.description, None, "empty is none");
+        workspace.describe(Some(Description::new("What we found").unwrap())).unwrap();
+        assert_eq!(workspace.description.as_ref().map(Description::as_str), Some("What we found"));
+        workspace.describe(None).unwrap();
+        assert_eq!(workspace.description, None, "taken away");
         workspace
             .apply(&WorkspaceUpdateEvent::ClassificationChanged(Classification::PUBLIC))
             .unwrap();
         assert_eq!(workspace.classification, Classification::PUBLIC);
-        assert!(
-            workspace.apply(&WorkspaceUpdateEvent::NameChanged(" ".to_string())).is_err(),
-            "no name"
-        );
-        assert_eq!(
-            workspace.scoped_name().name.as_str(),
-            "Notes",
-            "unchanged by what does not fit"
-        );
     }
 
     #[test]

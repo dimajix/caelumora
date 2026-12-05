@@ -22,7 +22,8 @@ use caelumora_domain::snapshot::AccessSnapshot;
 use caelumora_domain::store::{EntityKind, NoEntity, StoreRecord, Stored};
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::ScopedName;
-use caelumora_domain::value::text::Description;
+use caelumora_domain::value::text::{Described, Description};
+use caelumora_domain::value::ValueError;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -30,16 +31,13 @@ use std::iter;
 
 define_id!(ArtifactId);
 
-/// A change of an artifact other than its first version, which makes it.
+/// A change of an artifact of its own kind: a version after the first, which makes it. What every
+/// kind keeps alike - its description, its access list - is announced as a change of its own
+/// (`EntityChange`, issue 638).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ArtifactUpdateEvent {
     /// A version after the first was published.
     VersionPublished(u32),
-    /// Its access list changed. Without the list: only its owner sees it.
-    AccessChanged,
-    /// What it is, as its owner describes it, as it now stands; `None`
-    /// takes the description away.
-    DescriptionChanged(Option<String>),
 }
 
 /// What a query of artifacts may name (issue 293), each where it lies in
@@ -315,6 +313,13 @@ impl SecuredMut for Artifact {
     fn access_lists_mut(&mut self) -> impl Iterator<Item = &mut Vec<AclEntry>> {
         iter::once(&mut self.security_attributes.acl)
             .chain(self.versions.iter_mut().map(|version| &mut version.acl))
+    }
+}
+
+impl Described for Artifact {
+    fn describe(&mut self, description: Option<Description>) -> Result<(), ValueError> {
+        self.description = description;
+        Ok(())
     }
 }
 

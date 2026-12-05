@@ -4,7 +4,7 @@ use super::document::LiveDocument;
 use super::follower::SharedController;
 use super::UserController;
 use async_trait::async_trait;
-use caelumora_domain::agent::{Agent, AgentId, AgentUpdateEvent, PersonalityId};
+use caelumora_domain::agent::{Agent, AgentId, PersonalityId};
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::event::EventPublisher;
 use caelumora_domain::role::RoleId;
@@ -86,15 +86,15 @@ impl AgentController {
             .with_roles(roles, limiting_roles.map(<[_]>::to_vec))
     }
 
-    /// Renames the agent on behalf of `ctx` (`LiveDocument::update`):
-    /// stored first - which is where the permission is checked (issue 11) -
-    /// and only then changed live and announced.
+    /// Renames the agent on behalf of `ctx` (`UpdateAgent`, asked by the store), as every kind is
+    /// renamed (`Writing::rename`, issue 638).
     ///
     /// # Errors
-    /// `StoreError::Invalid` if `new_name` is no name, otherwise whatever
-    /// the store reports; the agent is then unchanged.
+    /// `StoreError::Invalid` if the name is no name, `NameTaken` if another of its kind has it in
+    /// its scope, otherwise whatever the store reports, `PermissionDenied` included; it is then
+    /// unchanged.
     pub async fn update_name(&self, ctx: &SecurityContext, new_name: &str) -> StoreResult<()> {
-        self.agent.update(ctx, &AgentUpdateEvent::NameChanged(new_name.to_string())).await.map(drop)
+        self.agent.write().await.rename(ctx, new_name).await
     }
 }
 

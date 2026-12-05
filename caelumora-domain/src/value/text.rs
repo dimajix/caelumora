@@ -6,8 +6,9 @@
 //! How long it may be and whether it is one line is its rule `R`; the rules
 //! are kept here together, since several owners share them: a session's,
 //! a channel's and their templates' `Summary` and `Briefing`, a user's and
-//! a personality's `Introduction`, a personality's and a session template's
-//! `Description`, an attachment's `FileName`.
+//! a personality's `Introduction`, the `Description` of a personality, a
+//! session template, a workspace, a project, an artifact and a skill, an
+//! attachment's `FileName`.
 
 use super::ValueError;
 use std::hash::{Hash, Hasher};
@@ -142,7 +143,8 @@ impl TextRule for IntroductionRule {
 pub type Introduction = Text<IntroductionRule>;
 
 /// What a personality or a session template is, for whoever chooses one: a
-/// catalogue line; what a workspace holds, as its owner describes it.
+/// catalogue line; what a workspace, a project, an artifact or a skill is, as
+/// its owner describes it (`Described`).
 pub enum DescriptionRule {}
 
 impl TextRule for DescriptionRule {
@@ -152,6 +154,16 @@ impl TextRule for DescriptionRule {
 }
 
 pub type Description = Text<DescriptionRule>;
+
+/// What has a description of its own, which a change of it replaces (issue 638): a workspace, a
+/// project, an artifact, a skill.
+pub trait Described {
+    /// Gives it `description`; `None` takes it away.
+    ///
+    /// # Errors
+    /// `ValueError` if it cannot be without one - a skill -; it is then unchanged.
+    fn describe(&mut self, description: Option<Description>) -> Result<(), ValueError>;
+}
 
 /// The name of a file as whoever handed it over gave it - an attachment's
 /// (issue 282): shown with it and offered as its name when it is

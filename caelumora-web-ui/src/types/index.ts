@@ -756,13 +756,18 @@ export interface GlobalSnapshot {
 
 /**
  * What happened to an entity: one of the four of its life, the same for
- * every kind, or something particular to its kind under a name of its own -
- * a session `started`, an agent's `state_changed`.
+ * every kind; it renamed, described anew or its access list changed, the
+ * same for every kind that has one (issue 638); or something particular to
+ * its kind under a name of its own - a session `started`, an agent's
+ * `state_changed`.
  */
 export type EntityChange =
   | 'Created'
   | 'Deleted'
   | 'Restored'
+  | 'AccessChanged'
+  | {Renamed: string}
+  | {Described: string | null}
   | {Updated: unknown}
   | {Custom: {name: string; data: unknown}};
 
@@ -770,7 +775,7 @@ export type EntityChange =
  * An event of the global stream (`globalEvents.ts`), about an entity named by
  * its kind and its own id, and for a kind that lies in an entity by that
  * entity's id as well (issue 335): `{"kind": "session", "id": "<id>",
- * "change": {"Updated": {"NameChanged": "new name"}}}`, `{"kind": "channel",
+ * "change": {"Renamed": "new name"}}`, `{"kind": "channel",
  * "id": "<channel id>", "within": "<session id>", "change": "Deleted"}`.
  */
 export interface GlobalEvent {

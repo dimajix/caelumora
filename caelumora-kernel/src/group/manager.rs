@@ -15,7 +15,7 @@ use caelumora_domain::scope::Scope;
 use caelumora_domain::security::Subject;
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt, Stored};
 use caelumora_domain::user::{User, UserId};
-use caelumora_domain::value::name::ScopedName;
+use caelumora_domain::value::name::{Name, Named, ScopedName};
 use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext};
 use caelumora_store::{Deleted, EntityStore, EntityStores};
 use std::fmt;
@@ -71,17 +71,18 @@ impl GroupManager {
         Ok(group)
     }
 
-    /// Renames team `id` on behalf of `ctx` (`UpdateGroup`).
+    /// Renames team `id` on behalf of `ctx` (`UpdateGroup`), announced as every kind's rename is
+    /// (`EntityChange::Renamed`, issue 638).
     ///
     /// # Errors
-    /// As [`Self::update`].
+    /// `Invalid` if `name` is no name, otherwise as [`Self::update`] - `NameTaken` among it.
     pub async fn rename(
         &self,
         ctx: &SecurityContext,
         id: GroupId,
         name: &str,
     ) -> GroupResult<Group> {
-        self.update(ctx, id, GroupUpdateEvent::NameChanged(name.to_string()), None).await
+        self.update(ctx, id, TeamChange::Renamed(Name::new(name)?)).await
     }
 
     /// Makes `members` the members of team `id`, on behalf of `ctx`
@@ -97,29 +98,26 @@ impl GroupManager {
         id: GroupId,
         members: Vec<UserId>,
     ) -> GroupResult<Group> {
-        self.update(ctx, id, GroupUpdateEvent::MembersChanged, Some(members)).await
+        self.update(ctx, id, TeamChange::Members(members)).await
     }
 
-    /// Applies `event` to team `id` on behalf of `ctx` - with `members` for its new members:
-    /// stored, which is where the permission is checked (`UpdateGroup`), then announced to whoever
-    /// reads it, before and after. Whether the new members exist is asked of others, in the
+    /// Applies `change` to team `id` on behalf of `ctx` - its new name, or its new members: stored,
+    /// which is where the permission is checked (`UpdateGroup`), then announced to whoever reads
+    /// it, before and after. Whether the new members exist is asked of others, in the
     /// kernel's name, so changing the team is asked before (issue 312): who may not change it
     /// learns nothing of who exists. Written meanwhile elsewhere, the team is read again and
     /// changed once more (issue 492).
     ///
     /// # Errors
-    /// `NotFound` if there is none the caller may read, `NotATeam` for a
-    /// group that is no team, `Invalid` if a name does
-    /// not fit, `UnknownMember` for a user that does not exist, or whatever
-    /// the store reports.
+    /// `NotFound` if there is none the caller may read, `NotATeam` for a group that is no team,
+    /// `UnknownMember` for a user that does not exist, or whatever the store reports.
     async fn update(
         &self,
         ctx: &SecurityContext,
         id: GroupId,
-        event: GroupUpdateEvent,
-        members: Option<Vec<UserId>>,
+        change: TeamChange,
     ) -> GroupResult<Group> {
-        let (event, members) = (&event, members.as_deref());
+        let change = &change;
         let (mut told, group) = self
             .groups
             .store()
@@ -128,42 +126,41 @@ impl GroupManager {
                     return Err(GroupError::NotATeam(id));
                 }
                 let told: Vec<ActorId> = group.members.clone();
-                match event {
-                    GroupUpdateEvent::NameChanged(name) => {
-                        group.name = ScopedName::new(name, group.name.scope.clone())?
-                    }
-                    GroupUpdateEvent::MembersChanged => {}
-                }
-                if let Some(members) = members {
-                    self.access_policy
-                        .require(
-                            ctx,
-                            ActionType::update(Group::KIND, &group.security_attributes),
-                            StoreError::PermissionDenied,
-                        )
-                        .await?;
-                    let system = SecurityContext::system();
-                    let mut actors = Vec::with_capacity(members.len());
-                    for user in members {
-                        if self.users.get(&system, *user).await.optional()?.is_none() {
-                            return Err(GroupError::UnknownMember(*user));
+                match change {
+                    TeamChange::Renamed(name) => group.rename(name.clone()),
+                    TeamChange::Members(members) => {
+                        self.access_policy
+                            .require(
+                                ctx,
+                                ActionType::update(Group::KIND, &group.security_attributes),
+                                StoreError::PermissionDenied,
+                            )
+                            .await?;
+                        let system = SecurityContext::system();
+                        let mut actors = Vec::with_capacity(members.len());
+                        for user in members {
+                            if self.users.get(&system, *user).await.optional()?.is_none() {
+                                return Err(GroupError::UnknownMember(*user));
+                            }
+                            if !actors.contains(&ActorId::User(*user)) {
+                                actors.push(ActorId::User(*user));
+                            }
                         }
-                        if !actors.contains(&ActorId::User(*user)) {
-                            actors.push(ActorId::User(*user));
-                        }
+                        group.members = actors;
                     }
-                    group.members = actors;
                 }
                 Ok((told, group))
             })
             .await?;
         // Who left is told too: they read it no longer once it is stored.
         told.retain(|actor| !group.has_member(*actor));
-        self.events.announce_also_to(
-            GlobalEvent::updated::<Group>(&id, event),
-            &group,
-            told.into_iter().map(Subject::Actor),
-        );
+        let event = match change {
+            TeamChange::Renamed(name) => GlobalEvent::renamed::<Group>(&id, name),
+            TeamChange::Members(_) => {
+                GlobalEvent::updated::<Group>(&id, &GroupUpdateEvent::MembersChanged)
+            }
+        };
+        self.events.announce_also_to(event, &group, told.into_iter().map(Subject::Actor));
         info!(group = %id, by = %ctx.caller_id, "Group changed");
         Ok(group)
     }
@@ -350,4 +347,10 @@ impl GroupManager {
 /// What lies in one of `holders` or within it.
 fn lying_in(holders: &[Scope]) -> Query<GroupField> {
     Query::filtered(Filter::any_of(holders.iter().map(Filter::lying_within)))
+}
+
+/// What a change of a team is (`GroupManager::update`): its new name, or its new members.
+enum TeamChange {
+    Renamed(Name),
+    Members(Vec<UserId>),
 }

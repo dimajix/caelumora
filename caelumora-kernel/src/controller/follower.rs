@@ -4,7 +4,6 @@
 
 use super::registry::LiveRegistry;
 use async_trait::async_trait;
-use caelumora_domain::event::EntityChange;
 use caelumora_domain::event::GlobalEvent;
 use caelumora_domain::store::{NoEntity, StoreResult, Stored};
 use std::sync::Arc;
@@ -29,7 +28,7 @@ pub(super) trait SharedController: Send + Sync + 'static {
     fn changed(event: &GlobalEvent) -> Option<IdOf<Self>> {
         event
             .about::<Self::Document>()
-            .filter(|(_, change)| matches!(change, EntityChange::Updated(_)))
+            .filter(|(_, change)| change.changes_attributes())
             .map(|(id, _)| id)
     }
 

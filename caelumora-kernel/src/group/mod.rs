@@ -203,6 +203,7 @@ mod tests {
     use async_trait::async_trait;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::channel::ChannelId;
+    use caelumora_domain::event::EntityChange;
     use caelumora_domain::group::GroupField;
     use caelumora_domain::project::Project;
     use caelumora_domain::query::{Page, Query};
@@ -401,6 +402,7 @@ mod tests {
         let (stores, refusals) = ContendedStore::stores(Group::KIND);
         let stores = EntityStores::open(&stores, &Policies::permitting_all()).unwrap();
         let events = Arc::new(EventBus::new(&Policies::permitting_all()));
+        let mut heard = events.subscribe_all();
         let manager = GroupManager::new(&stores, events, Arc::new(AllowAllPolicy::new()));
         let alice = UserId::new();
         let hers =
@@ -415,6 +417,17 @@ mod tests {
         assert_eq!(renamed.name.name, "Experts");
         assert_eq!(refusals.load(Ordering::SeqCst), 0, "refused once");
         assert_eq!(stores.groups.get(&hers, team.id).await.unwrap().name.name, "Experts");
+        let changes: Vec<EntityChange> = heard
+            .drain()
+            .await
+            .iter()
+            .filter_map(|event| event.about::<Group>().map(|(_, change)| change.clone()))
+            .collect();
+        assert_eq!(
+            changes,
+            [EntityChange::Created, EntityChange::Renamed("Experts".to_string())],
+            "renamed as every kind is (issue 638)"
+        );
     }
 
     /// Issue 348: the groups of the participants of a session and its channel, and of the members

@@ -1,6 +1,6 @@
 # 638 — Name, description and access list are changed by copies per kind
 
-**Status:** in progress
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Persistence
@@ -149,3 +149,73 @@ seven methods again.
 - **2026-11-30** — Steps 3c and 2b committed. `updated_at` stays as it is, a field of the six kinds
   that keep it, noted by the store as it writes, though nothing but tests reads it today; neither
   moved into `StoreRecord` nor removed. Step 5 waits for 659, as planned.
+- **2026-12-04** — 659 done; step 5 planned with the maintainer: what every kind that has it keeps
+  alike - its access list, its name, its one description - is changed by one implementation and
+  announced as a change of its own in `EntityChange`, the same for every kind, no longer as a
+  variant of each kind's update event; a session's and a channel's purpose (`summary`, `briefing`,
+  issue 245), another concept, stays theirs; the controllers keep their setters, symmetric to their
+  getters, each a call of the one implementation. In three steps: 5a the access list, 5b the name,
+  5c the description. Step 5a implemented, not committed yet: `SecurityAttributes::share` and
+  `unshare` hold the rule of an entry widened or taken away, answering whether anything changed;
+  `Writing::set_access`, `share` and `unshare` reach the document, read the groups newly named
+  (`require_nameable`), change it and announce `EntityChange::AccessChanged` - in place of the
+  copies of `ProjectController` and `WorkspaceController`, whose setters are each one call of them
+  now, and of `Writing::change_access`. The variants `AccessChanged` of the workspaces', the
+  projects' and the artifacts' update events are gone; the artifact announces the generic change.
+  `EntityChange::changes_attributes` names a change of what an entity is - its kind's update, or
+  the change of an access list -, which the follower of the shared controllers, the
+  `UserController` and the reaper of processes now ask, so that a new list is followed as before.
+  EVENTS.md and the web UI's type of a change name the new one; no reader of the web UI read the
+  old variant. After its review, with the maintainer: `share` and `unshare` are of the list alone -
+  the entry is the subject's own, so that `unshare` takes back what `share` gave, whatever else
+  lets the subject reach the entity, which is the policy's to decide -, which their docs now say;
+  `is_update` is `changes_attributes`, as "update" named the kind's own update besides; the names
+  `update_access` of the controllers and `set_access` of `Writing` and the artifacts stay.
+- **2026-12-04** — Step 5a committed. Step 5b implemented, not committed yet: a name is changed by
+  one implementation. The domain's `Named` gives a kind its name in the scope it lies in -
+  sessions, channels, agents, workspaces, projects, groups and skills, not a user, whose name its
+  backend gives and the `UserManager` stores -, and `EntityChange::Renamed`, with the new name, is
+  announced alike for every kind (`GlobalEvent::renamed`), in place of the variants `NameChanged`
+  of eight update events. `Writing::rename` renames a controller's document - the store asking its
+  owner's act and whether the name is taken - and the controllers' `update_name` are each one call
+  of it; the managers of groups and skills rename by `Named` in their store's change, and say a
+  team's or a skill's change by a private type of their own, since a rename is no update event of
+  theirs any more. The agent, whose only update was its name, has no update event and is no
+  `Updatable`: `LiveDocument` and `Writing` ask `Stored` alone, `Updatable` only where an update
+  event is applied. The running session follows a participant's rename by `Renamed`, the web UI
+  renames a session in its list by it, `changes_attributes` names it a change. EVENTS.md,
+  STORAGE.md and the web UI's type of a change say so; tests hold the event, the scope kept, and a
+  name that is none refused unchanged. After its review: a channel renamed has the web UI's session
+  list fetch the session again, as before (`renamedTo`, with a test); `Writing::rename` answers
+  nothing, as the access list's changes do; the doc comments that described a kind's update event
+  stand again at its `impl Updatable`, and those of the renames say their own steps and errors;
+  EVENTS.md names the rename's JSON; tests hold that a project, a team and a skill announce
+  `Renamed`. A skill is `Updatable`, as the maintainer decided: what its update event says is
+  made into its values by the skill itself (`Skill::apply`), as for the other kinds, and its
+  manager only asks a classification before, stores and announces. That a name that is none is
+  now refused (`Invalid`) before the store is asked whether the caller reaches the entity
+  (`NotFound`) stays, as the maintainer decided: the answer tells nothing of the entity.
+- **2026-12-05** — Step 5b committed. Step 5c implemented, not committed yet, and with it the
+  issue done: a description is changed by one implementation. The domain's `Described` gives a
+  kind its description - workspaces, projects, artifacts and skills; a skill, which cannot be
+  without one, refuses none -, and `EntityChange::Described`, with what it now says, is announced
+  alike for every kind (`GlobalEvent::described`), in place of the variants `DescriptionChanged`
+  of four update events. `Writing::describe` describes a controller's document, and the
+  `update_description` of projects and workspaces are each one call of it; the managers of
+  artifacts and skills describe by `Described` in their store's change. Personalities and
+  templates have a description too, which nothing changes, and are no `Described`. A session's
+  and a channel's summary and briefing stay theirs (issue 245); that they are named a description
+  nonetheless is issue [674](674-a-sessions-purpose-is-named-its-description.md). As decided with
+  the maintainer: `ProjectController::update`, whose last caller was the description, is gone,
+  and with it its asking whether the caller reaches the project, which the store asks as it
+  writes; `WorkspaceController::update`, left with the classification alone, is
+  `update_classification`. EVENTS.md, STORAGE.md, PERMISSION-CHECKS.md and the web UI's type of a
+  change say so; tests hold the event, an empty description taking it away, one that does not fit
+  refused unchanged, and a skill left with its own. After its review: the security suite holds
+  that a description, as a name, is refused as not found to who does not reach the project or the
+  workspace - its owner no longer cleared included -, denied to a reader, asks `UpdateProject` or
+  `UpdateWorkspace` alone and is heard by who reads it; the doc comments of `Writing`, of the
+  renames and descriptions of projects and workspaces, of `Description` and of the artifact's
+  update event say what they now do. As decided with the maintainer, beside the change: an
+  artifact described is logged, as every other change is; PERMISSION-CHECKS.md names all the
+  errors of a workspace changed - `Invalid`, `NameTaken`, `StorageGone` were missing.

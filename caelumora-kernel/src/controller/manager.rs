@@ -480,11 +480,11 @@ mod tests {
     use caelumora_api::error::StorageGone;
     use caelumora_api::workspace::WorkspaceError;
     use caelumora_domain::agent::testing::make_personality;
-    use caelumora_domain::agent::{Agent, AgentUpdateEvent, Personality, PersonalityId};
+    use caelumora_domain::agent::{Agent, Personality, PersonalityId};
     use caelumora_domain::approval::ApproverId;
     use caelumora_domain::channel::testing::make_channel;
     use caelumora_domain::event::GlobalEvent;
-    use caelumora_domain::project::{Project, ProjectUpdateEvent};
+    use caelumora_domain::project::Project;
     use caelumora_domain::removal::Removal;
     use caelumora_domain::role::RoleId;
     use caelumora_domain::scope::Scope;
@@ -492,10 +492,10 @@ mod tests {
     use caelumora_domain::session::testing::bare_session;
     use caelumora_domain::store::StoreError;
     use caelumora_domain::user::testing::make_user;
-    use caelumora_domain::user::{User, UserProfile, UserUpdateEvent};
+    use caelumora_domain::user::{User, UserProfile};
     use caelumora_domain::value::language::Language;
     use caelumora_domain::value::name::{Name, ScopedName};
-    use caelumora_domain::workspace::{Workspace, WorkspaceUpdateEvent};
+    use caelumora_domain::workspace::Workspace;
     use caelumora_security::Policies;
     use caelumora_store::testing::stored_agent;
     use caelumora_store::Persistence;
@@ -892,18 +892,14 @@ mod tests {
         let mut renamed = User::clone(&users_controller.load());
         renamed.username = Name::new("alice b.").unwrap();
         stores.users.update(&system, &mut renamed).await.unwrap();
+        let elsewhere = Name::new("from elsewhere").unwrap();
         bus.publish(
-            GlobalEvent::updated::<Agent>(
-                &agent.id,
-                &AgentUpdateEvent::NameChanged("from elsewhere".to_string()),
-            ),
+            GlobalEvent::renamed::<Agent>(&agent.id, &elsewhere),
             SecurityAttributes::systems(),
         );
+        let alice_b = Name::new("alice b.").unwrap();
         bus.publish(
-            GlobalEvent::updated::<User>(
-                &user.id,
-                &UserUpdateEvent::NameChanged("alice b.".to_string()),
-            ),
+            GlobalEvent::renamed::<User>(&user.id, &alice_b),
             SecurityAttributes::systems(),
         );
         eventually(|| {
@@ -962,7 +958,7 @@ mod tests {
             .await
             .unwrap();
         bus.publish(
-            GlobalEvent::updated::<Workspace>(&workspace.id, &WorkspaceUpdateEvent::AccessChanged),
+            GlobalEvent::access_changed::<Workspace>(&workspace.id),
             SecurityAttributes::systems(),
         );
 
@@ -1008,7 +1004,7 @@ mod tests {
             .await
             .unwrap();
         bus.publish(
-            GlobalEvent::updated::<Project>(&project.id, &ProjectUpdateEvent::AccessChanged),
+            GlobalEvent::access_changed::<Project>(&project.id),
             SecurityAttributes::systems(),
         );
 

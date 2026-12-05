@@ -33,16 +33,13 @@ use crate::security::{Grant, Secured, SecuredMut, SecurityAttributes, Subject};
 use crate::session::{Session, SessionId};
 use crate::store::{EntityKind, StoreRecord, Stored, Updatable};
 use crate::value::language::Language;
-use crate::value::name::{Name, ScopedName};
+use crate::value::name::{Name, Named, ScopedName};
 use crate::value::text::{Briefing, Summary};
 use crate::value::ValueError;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ChannelUpdateEvent {
-    /// Renamed, as it was asked: the name is made from it as the change is
-    /// applied (issue 248), and so is a language.
-    NameChanged(String),
     /// Reclassified (issue 133).
     ClassificationChanged(Classification),
     /// Its conversation is to be held in another language, or with `None`
@@ -207,6 +204,12 @@ impl Stored for Channel {
     }
 }
 
+impl Named for Channel {
+    fn rename(&mut self, name: Name) {
+        self.name = name;
+    }
+}
+
 /// What a change of the channel says is made into its values here (issue
 /// 248).
 impl Updatable for Channel {
@@ -214,7 +217,6 @@ impl Updatable for Channel {
 
     fn apply(&mut self, event: &ChannelUpdateEvent) -> Result<(), ValueError> {
         match event {
-            ChannelUpdateEvent::NameChanged(name) => self.name = Name::new(name)?,
             ChannelUpdateEvent::ClassificationChanged(classification) => {
                 self.classification = classification.clone()
             }
@@ -424,7 +426,7 @@ mod tests {
     #[test]
     fn a_change_is_made_into_the_channel_s_values_or_leaves_it_as_it_was() {
         let mut channel = make_channel(SessionId::new(), "main");
-        channel.apply(&ChannelUpdateEvent::NameChanged("planning".to_string())).unwrap();
+        channel.rename(Name::new("planning").unwrap());
         channel.apply(&ChannelUpdateEvent::LanguageChanged(Some("de".to_string()))).unwrap();
         channel.apply(&ChannelUpdateEvent::UsesWorkspaceChanged(false)).unwrap();
         assert_eq!(

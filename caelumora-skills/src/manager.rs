@@ -18,9 +18,9 @@ use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::event::GlobalEvent;
 use caelumora_domain::removal::Removal;
 use caelumora_domain::scope::Scope;
-use caelumora_domain::store::StoreResultExt;
-use caelumora_domain::value::name::ScopedName;
-use caelumora_domain::value::text::Description;
+use caelumora_domain::store::{StoreResultExt, Updatable};
+use caelumora_domain::value::name::{Name, Named, ScopedName};
+use caelumora_domain::value::text::{Described, Description};
 use caelumora_kernel::event::EventBus;
 use caelumora_kernel::lifecycle::Lifecycle;
 use caelumora_kernel::scoped::{ScopeHolders, ScopeMember};
@@ -131,10 +131,10 @@ impl SkillManager {
         id: SkillId,
         name: &str,
     ) -> SkillResult<Skill> {
-        self.update(ctx, id, SkillUpdateEvent::NameChanged(name.to_string())).await
+        self.update(ctx, id, SkillChange::Renamed(Name::new(name)?)).await
     }
 
-    /// Says anew what skill `id` is for.
+    /// Says anew what skill `id` is for, which it cannot be without (`Skill::describe`).
     ///
     /// # Errors
     /// As [`Self::update`].
@@ -144,7 +144,8 @@ impl SkillManager {
         id: SkillId,
         description: &str,
     ) -> SkillResult<Skill> {
-        self.update(ctx, id, SkillUpdateEvent::DescriptionChanged(description.to_string())).await
+        let description = Description::optional(Some(description))?;
+        self.update(ctx, id, SkillChange::Described(description)).await
     }
 
     /// Writes anew what skill `id` tells the model. A turn that loaded it
@@ -158,7 +159,8 @@ impl SkillManager {
         id: SkillId,
         body: &str,
     ) -> SkillResult<Skill> {
-        self.update(ctx, id, SkillUpdateEvent::BodyChanged(body.to_string())).await
+        self.update(ctx, id, SkillChange::Update(SkillUpdateEvent::BodyChanged(body.to_string())))
+            .await
     }
 
     /// Reclassifies skill `id` as a whole; the one `ctx` acts for must be
@@ -172,10 +174,15 @@ impl SkillManager {
         id: SkillId,
         classification: Classification,
     ) -> SkillResult<Skill> {
-        self.update(ctx, id, SkillUpdateEvent::ClassificationChanged(classification)).await
+        self.update(
+            ctx,
+            id,
+            SkillChange::Update(SkillUpdateEvent::ClassificationChanged(classification)),
+        )
+        .await
     }
 
-    /// Applies `event` to skill `id` on behalf of `ctx`: reached by the
+    /// Applies `change` to skill `id` on behalf of `ctx`: reached by the
     /// store, stored, which is where the permission is checked
     /// (`UpdateSkill`), then announced. A new classification is validated
     /// and its flow asked before. Written meanwhile elsewhere, the skill is
@@ -183,20 +190,22 @@ impl SkillManager {
     ///
     /// # Errors
     /// `NotFound` if there is none the caller may read or is cleared for,
-    /// `Invalid` if what `event` says does not fit, `ClassificationRefused`
+    /// `Invalid` if what `change` says does not fit, `ClassificationRefused`
     /// or `NotCleared` for a classification, or whatever the store reports.
     async fn update(
         &self,
         ctx: &SecurityContext,
         id: SkillId,
-        event: SkillUpdateEvent,
+        change: SkillChange,
     ) -> SkillResult<Skill> {
-        if let SkillUpdateEvent::ClassificationChanged(classification) = &event {
+        if let SkillChange::Update(SkillUpdateEvent::ClassificationChanged(classification)) =
+            &change
+        {
             self.confidentiality
                 .require_classifiable(classification, || SkillError::ClassificationRefused)?;
             self.require_flow(ctx, classification)?;
         }
-        let event = &event;
+        let change = &change;
         let (had, skill) = self
             .skills
             .store()
@@ -204,23 +213,23 @@ impl SkillManager {
                 // Announced to who reaches it as it was, too: who no longer does
                 // learns so (issue 312).
                 let had = skill.classification.clone();
-                match event {
-                    SkillUpdateEvent::NameChanged(name) => {
-                        skill.name = ScopedName::new(name, skill.name.scope.clone())?
-                    }
-                    SkillUpdateEvent::DescriptionChanged(description) => {
-                        skill.description = Description::new(description)?
-                    }
-                    SkillUpdateEvent::BodyChanged(body) => skill.body = SkillBody::new(body)?,
-                    SkillUpdateEvent::ClassificationChanged(classification) => {
-                        skill.classification = classification.clone();
-                    }
+                match change {
+                    SkillChange::Renamed(name) => skill.rename(name.clone()),
+                    SkillChange::Described(description) => skill.describe(description.clone())?,
+                    SkillChange::Update(update) => skill.apply(update)?,
                 }
                 Ok::<_, SkillError>((had, skill))
             })
             .await?;
+        let event = match change {
+            SkillChange::Renamed(name) => GlobalEvent::renamed::<Skill>(&id, name),
+            SkillChange::Described(description) => {
+                GlobalEvent::described::<Skill>(&id, description.as_ref())
+            }
+            SkillChange::Update(update) => GlobalEvent::updated::<Skill>(&id, update),
+        };
         self.events.publish_classified(
-            GlobalEvent::updated::<Skill>(&id, event),
+            event,
             skill.security_attributes.clone(),
             &[had, skill.classification.clone()],
         );
@@ -281,4 +290,12 @@ impl ScopeMember for SkillManager {
     fn lifecycle(&self) -> &Lifecycle<Skill> {
         &self.skills
     }
+}
+
+/// What a change of a skill is (`SkillManager::update`): its new name or its description, alike
+/// for every kind (issue 638), or what its update event says.
+enum SkillChange {
+    Renamed(Name),
+    Described(Option<Description>),
+    Update(SkillUpdateEvent),
 }
