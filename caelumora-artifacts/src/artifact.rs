@@ -20,7 +20,6 @@ use caelumora_domain::security::{
 use caelumora_domain::session::SessionId;
 use caelumora_domain::snapshot::AccessSnapshot;
 use caelumora_domain::store::{EntityKind, NoEntity, StoreRecord, Stored};
-use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::value::text::{Described, Description};
 use caelumora_domain::value::ValueError;
@@ -161,7 +160,7 @@ impl Artifact {
         name: ScopedName,
         storage: impl Into<String>,
         classification: Classification,
-        owner: UserId,
+        owner: ActorId,
         mut first: ArtifactVersion,
     ) -> Self {
         let now = Utc::now();
@@ -173,7 +172,7 @@ impl Artifact {
             description: None,
             classification,
             versions: vec![first],
-            security_attributes: SecurityAttributes::owned_by(ActorId::User(owner)),
+            security_attributes: SecurityAttributes::owned_by(owner),
             created_at: now,
             updated_at: now,
             record: StoreRecord::default(),
@@ -369,6 +368,7 @@ mod tests {
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::digest;
     use caelumora_domain::group::GroupId;
+    use caelumora_domain::user::UserId;
 
     /// A version of `content`, published in a channel of `session_id`.
     fn version(content: &[u8], session_id: SessionId) -> ArtifactVersion {
@@ -393,7 +393,7 @@ mod tests {
             ScopedName::new("report.csv", scope).unwrap(),
             "files",
             Classification::CHANNEL_DEFAULT,
-            owner,
+            ActorId::User(owner),
             version(b"a,b", SessionId::new()),
         )
     }

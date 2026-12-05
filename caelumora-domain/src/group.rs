@@ -29,7 +29,6 @@ use crate::scope::{Scope, Scoped, ScopedField};
 use crate::security::{Grant, Secured, SecurityAttributes, Subject};
 use crate::session::{Session, SessionId};
 use crate::store::{EntityKind, NoEntity, StoreRecord, Stored};
-use crate::user::UserId;
 use crate::value::name::{Name, Named, ScopedName};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -152,8 +151,8 @@ impl Group {
 
     /// A new team of `owner`, of `name` where it lies, with nobody in it
     /// yet; read by its owner and its members.
-    pub fn team(name: ScopedName, owner: UserId) -> Self {
-        Self::new(GroupId::new(), name, ActorId::User(owner), Vec::new())
+    pub fn team(name: ScopedName, owner: ActorId) -> Self {
+        Self::new(GroupId::new(), name, owner, Vec::new())
     }
 
     /// The group of the participants of `session`, as they are now: its
@@ -340,9 +339,10 @@ mod tests {
     use crate::agent::AgentId;
     use crate::approval::{ApprovalStrategy, Approver};
     use crate::channel::InternalActor;
+    use crate::user::UserId;
 
     fn team(scope: Scope, owner: UserId) -> Group {
-        Group::team(ScopedName::new("project", scope).unwrap(), owner)
+        Group::team(ScopedName::new("project", scope).unwrap(), ActorId::User(owner))
     }
 
     #[test]
@@ -394,7 +394,7 @@ mod tests {
         };
         let members = Group::of_project(&Project::new(
             ScopedName::new("report", Scope::GlobalScope).unwrap(),
-            alice,
+            ActorId::User(alice),
         ));
         for group in [
             team(Scope::GlobalScope, alice),
@@ -519,7 +519,10 @@ mod tests {
         let (alice, bob) = (UserId::new(), UserId::new());
         let project = Project {
             members: vec![bob],
-            ..Project::new(ScopedName::new("report", Scope::GlobalScope).unwrap(), alice)
+            ..Project::new(
+                ScopedName::new("report", Scope::GlobalScope).unwrap(),
+                ActorId::User(alice),
+            )
         };
         let group = Group::of_project(&project);
         assert_eq!(

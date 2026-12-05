@@ -11,7 +11,6 @@ use crate::project::{Project, ProjectId};
 use crate::query::{Field, Filter};
 use crate::security::{AclEntry, Grant, Secured, SecuredMut, SecurityAttributes, Subject};
 use crate::store::{EntityKind, NoEntity, StoreRecord, Stored, Updatable};
-use crate::user::UserId;
 use crate::value::language::Language;
 use crate::value::name::{Name, Named};
 use crate::value::text::{Briefing, Summary};
@@ -192,8 +191,8 @@ impl Session {
     /// members, whoever they are at the time (issue 23) - the group of its
     /// participants, stored with it (`Group::of_session`) -, and granting
     /// what `access` grants besides, such as whom it lets join (issue 221).
-    pub fn attributes_of(id: SessionId, owner: UserId, access: &[AclEntry]) -> SecurityAttributes {
-        let attributes = SecurityAttributes::owned_by(ActorId::User(owner))
+    pub fn attributes_of(id: SessionId, owner: ActorId, access: &[AclEntry]) -> SecurityAttributes {
+        let attributes = SecurityAttributes::owned_by(owner)
             .granting(Subject::Group(GroupId::of_session(id)), Grant::Read);
         SecurityAttributes {
             acl: attributes.acl.into_iter().chain(access.iter().copied()).collect(),
@@ -206,7 +205,7 @@ impl Session {
     /// with an id of its own, and stores nothing: the one stored is found by its name
     /// (`Project::own_name`).
     pub fn new_own_project(&self) -> Option<Project> {
-        self.owner().map(|owner| Project::own_of(self.id, owner))
+        self.owner().map(|owner| Project::own_of(self.id, ActorId::User(owner)))
     }
 
     /// Says what the session is for (issue 245): `summary` and `briefing`
@@ -322,6 +321,7 @@ impl SecuredMut for Session {
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing {
     use super::*;
+    use crate::user::UserId;
 
     /// A session of `owner` named `name`, as a template builds one (`SessionTemplate::build`): read
     /// by its members (`Session::attributes_of`), the group of its participants (issue 23), whom
@@ -336,7 +336,7 @@ pub mod testing {
         Session {
             name: Name::new(name).expect("a test's name of a session is one"),
             channels: vec![ChannelId::new()],
-            security_attributes: Session::attributes_of(id, owner, &[]),
+            security_attributes: Session::attributes_of(id, ActorId::User(owner), &[]),
             ..bare_session(id)
         }
     }
@@ -376,13 +376,14 @@ mod tests {
     use crate::agent::AgentId;
     use crate::group::Group;
     use crate::session::testing::bare_session;
+    use crate::user::UserId;
 
     /// A new session of `owner` with `participants`, granting what `access` grants besides.
     fn session_of(owner: UserId, participants: Vec<Participant>, access: &[AclEntry]) -> Session {
         let id = SessionId::new();
         Session {
             participants,
-            security_attributes: Session::attributes_of(id, owner, access),
+            security_attributes: Session::attributes_of(id, ActorId::User(owner), access),
             ..bare_session(id)
         }
     }

@@ -131,7 +131,7 @@ impl ChannelTemplate {
     pub fn instantiate(
         &self,
         session_id: SessionId,
-        owner: UserId,
+        owner: ActorId,
         known: &[&str],
     ) -> TemplateResult<Channel> {
         if let Some(stray) = self.participants.iter().find(|name| !known.contains(&name.as_str())) {
@@ -140,7 +140,7 @@ impl ChannelTemplate {
         let channel = Channel::build(
             ChannelId::new(),
             session_id,
-            ActorId::User(owner),
+            owner,
             self.name.clone(),
             self.components.clone(),
             self.classification.clone(),
@@ -348,7 +348,7 @@ impl SessionTemplate {
     pub fn build(
         &self,
         id: SessionId,
-        owner: UserId,
+        owner: ActorId,
         name: Name,
         language: Option<Language>,
         time_zone: Option<TimeZone>,
@@ -549,6 +549,18 @@ mod tests {
         }
     }
 
+    /// The session `id` of `owner` that `template` builds, in `language` if one is asked for.
+    fn built(
+        template: &SessionTemplate,
+        id: SessionId,
+        owner: UserId,
+        language: Option<Language>,
+    ) -> TemplateResult<(Session, Project, Vec<Channel>)> {
+        let participants = resolved(template, id, owner);
+        let name = Name::new("s").unwrap();
+        template.build(id, ActorId::User(owner), name, language, None, participants)
+    }
+
     /// The users as the kernel would resolve the requests; the agents join later.
     fn resolved(
         template: &SessionTemplate,
@@ -575,9 +587,7 @@ mod tests {
         template.briefing = Some(Briefing::new("Review before you merge.").unwrap());
         template.channels[0].summary = Some(Summary::new("Where the pairing happens").unwrap());
         let (id, owner) = (SessionId::new(), UserId::new());
-        let (session, _, channels) = template
-            .build(id, owner, Name::new("s").unwrap(), None, None, resolved(&template, id, owner))
-            .unwrap();
+        let (session, _, channels) = built(&template, id, owner, None).unwrap();
         assert_eq!(
             (
                 session.summary.as_ref().map(Summary::as_str),
@@ -606,9 +616,7 @@ mod tests {
         let mut template = template();
         template.channels[0].language = Some(Language::new("de").unwrap());
         let (id, owner) = (SessionId::new(), UserId::new());
-        let (_, _, channels) = template
-            .build(id, owner, Name::new("s").unwrap(), None, None, resolved(&template, id, owner))
-            .unwrap();
+        let (_, _, channels) = built(&template, id, owner, None).unwrap();
         assert_eq!(
             channels[0].language.as_ref().map(Language::as_str),
             Some("de"),
@@ -638,25 +646,12 @@ mod tests {
         let mut template = template();
         let (id, owner) = (SessionId::new(), UserId::new());
         let language = |tag: &str| Some(Language::new(tag).unwrap());
-        let (session, _, _) = template
-            .build(id, owner, Name::new("s").unwrap(), None, None, resolved(&template, id, owner))
-            .unwrap();
+        let (session, _, _) = built(&template, id, owner, None).unwrap();
         assert_eq!(session.language, None, "neither names one: none in particular");
         template.language = language("de");
-        let (session, _, _) = template
-            .build(id, owner, Name::new("s").unwrap(), None, None, resolved(&template, id, owner))
-            .unwrap();
+        let (session, _, _) = built(&template, id, owner, None).unwrap();
         assert_eq!(session.language, language("de"), "the template's");
-        let (session, _, _) = template
-            .build(
-                id,
-                owner,
-                Name::new("s").unwrap(),
-                language("fr"),
-                None,
-                resolved(&template, id, owner),
-            )
-            .unwrap();
+        let (session, _, _) = built(&template, id, owner, language("fr")).unwrap();
         assert_eq!(session.language, language("fr"), "the one asked for before the template's");
 
         let named: SessionTemplate = serde_json::from_value(serde_json::json!({"id": Uuid::new_v4(), "name": "s", "language": "de", "participants": [], "channels": []})).unwrap();
@@ -668,19 +663,15 @@ mod tests {
         let mut template = template();
         let (id, owner) = (SessionId::new(), UserId::new());
         let zone = |name: &str| Some(TimeZone::new(name).unwrap());
-        let (session, _, _) = template
-            .build(id, owner, Name::new("s").unwrap(), None, None, resolved(&template, id, owner))
-            .unwrap();
+        let (session, _, _) = built(&template, id, owner, None).unwrap();
         assert_eq!(session.time_zone, None, "neither names one: UTC");
         template.time_zone = zone("Europe/Berlin");
-        let (session, _, _) = template
-            .build(id, owner, Name::new("s").unwrap(), None, None, resolved(&template, id, owner))
-            .unwrap();
+        let (session, _, _) = built(&template, id, owner, None).unwrap();
         assert_eq!(session.time_zone, zone("Europe/Berlin"), "the template's");
         let (session, _, _) = template
             .build(
                 id,
-                owner,
+                ActorId::User(owner),
                 Name::new("s").unwrap(),
                 None,
                 zone("Asia/Tokyo"),
@@ -737,9 +728,7 @@ mod tests {
         let template = template();
         let (id, owner) = (SessionId::new(), UserId::new());
 
-        let (session, own, channels) = template
-            .build(id, owner, Name::new("s").unwrap(), None, None, resolved(&template, id, owner))
-            .unwrap();
+        let (session, own, channels) = built(&template, id, owner, None).unwrap();
         assert_eq!(
             session.channels,
             channels.iter().map(|c| c.id).collect::<Vec<_>>(),
@@ -799,23 +788,14 @@ mod tests {
             "private unless the template says otherwise"
         );
         let shared = SessionTemplate { privacy: PrivacyConfig::SharedAudience, ..template.clone() };
-        let (session, _, _) = shared
-            .build(id, owner, Name::new("s").unwrap(), None, None, resolved(&shared, id, owner))
-            .unwrap();
+        let (session, _, _) = built(&shared, id, owner, None).unwrap();
         assert_eq!(session.privacy, PrivacyConfig::SharedAudience, "the template's policy");
 
         // A channel naming someone the template does not have.
         let mut stray = template.clone();
         stray.channels[1].participants.push("ghost".to_string());
         assert!(matches!(
-            stray.build(
-                id,
-                owner,
-                Name::new("x").unwrap(),
-                None,
-                None,
-                resolved(&stray, id, owner)
-            ),
+            built(&stray, id, owner, None),
             Err(TemplateError::ParticipantNotFound(_))
         ));
 

@@ -634,7 +634,7 @@ mod tests {
             ScopedName::new("docs", Scope::UserScope { user_id: owner }).unwrap(),
             storage,
             Default::default(),
-            owner,
+            ActorId::User(owner),
         );
         EntityStores::open(store, &Policies::permitting_all())
             .unwrap()
@@ -650,7 +650,7 @@ mod tests {
         let owner = UserId::new();
         let mut project = Project::new(
             ScopedName::new("report", Scope::UserScope { user_id: owner }).unwrap(),
-            owner,
+            ActorId::User(owner),
         );
         EntityStores::open(store, &Policies::permitting_all())
             .unwrap()

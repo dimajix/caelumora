@@ -468,7 +468,7 @@ mod tests {
         flattened(&make_personality("analyst"));
         flattened(&make_user("alice"));
         let name = ScopedName::new("friends", Scope::GlobalScope).unwrap();
-        flattened(&Group::team(name, UserId::new()));
+        flattened(&Group::team(name, ActorId::User(UserId::new())));
     }
 
     /// A kind's own error tells by the store's which of its entities is not there - only one of

@@ -322,7 +322,7 @@ mod tests {
             ScopedName { name: Name::new("notes").unwrap(), scope: Scope::default() },
             "local",
             Classification::PUBLIC,
-            owner,
+            ActorId::User(owner),
         );
         let profile = UserProfile::new(owner, None);
         let published = Published::default();

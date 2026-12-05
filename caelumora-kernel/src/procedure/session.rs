@@ -34,6 +34,7 @@ use crate::template::{
 };
 use anyhow::{Error, Result};
 use async_trait::async_trait;
+use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::channel::{Channel, ChannelField, ChannelId};
 use caelumora_domain::group::{Group, GroupId};
@@ -195,7 +196,7 @@ async fn make_from_template(
             Some(id) => SessionError::TemplateNotFound(id),
             None => SessionError::Store(e),
         })?;
-    let attributes = Session::attributes_of(id, owner, &template.access);
+    let attributes = Session::attributes_of(id, ActorId::User(owner), &template.access);
     let creating = ActionType::create(Session::KIND, &attributes);
     kernel.access_policy().require(context, creating, StoreError::PermissionDenied).await?;
     let workspaces = kernel.workspace_manager();
@@ -208,7 +209,7 @@ async fn make_from_template(
     };
     let (users, agents) = resolve_participants(stores, context, &template, id, owner).await?;
     let name = name.unwrap_or_else(|| template.name.name.clone());
-    let built = template.build(id, owner, name, language, time_zone, users.clone());
+    let built = template.build(id, ActorId::User(owner), name, language, time_zone, users.clone());
     let (mut session, own, channels) = built.map_err(Error::from)?;
     session.workspace = existing;
     let session_loop = establish(kernel, context, session, own, channels).await?;
@@ -2428,7 +2429,7 @@ mod tests {
             ScopedName::new("docs", Scope::UserScope { user_id: owner }).unwrap(),
             "dev",
             Classification::default(),
-            owner,
+            ActorId::User(owner),
         );
         stores.workspaces.create(&system, &mut docs).await.unwrap();
 

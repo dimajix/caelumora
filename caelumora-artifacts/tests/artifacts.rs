@@ -379,7 +379,7 @@ async fn kept_in(store: Persistence) -> Kept {
     let alice = SecurityContext::new(ActorId::User(owner), SessionId::new(), ChannelId::new());
     let mut project = Project::new(
         ScopedName::new("report", Scope::UserScope { user_id: owner }).unwrap(),
-        owner,
+        ActorId::User(owner),
     );
     kernel.entity_stores().projects.create(&SecurityContext::system(), &mut project).await.unwrap();
     let name = ScopedName::new("r.csv", project.holds()).unwrap();

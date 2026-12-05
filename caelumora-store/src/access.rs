@@ -361,7 +361,7 @@ mod tests {
             ScopedName::new("docs", Scope::UserScope { user_id: owner }).unwrap(),
             "main",
             Classification::general(Confidentiality::Internal),
-            owner,
+            ActorId::User(owner),
         );
         store.create(&cleared, &mut workspace).await.unwrap();
 

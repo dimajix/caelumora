@@ -18,7 +18,6 @@ use crate::group::GroupId;
 use crate::scope::{Scope, ScopeField, Scoped};
 use crate::security::{Grant, Secured, SecuredMut, SecurityAttributes, Subject};
 use crate::store::{EntityKind, NoEntity, StoreRecord, Stored, Updatable};
-use crate::user::UserId;
 use crate::value::name::{Name, Named, ScopedName};
 use crate::value::text::{Described, Description};
 use crate::value::ValueError;
@@ -79,10 +78,10 @@ impl Workspace {
         name: ScopedName,
         storage: impl Into<String>,
         classification: Classification,
-        owner: UserId,
+        owner: ActorId,
     ) -> Self {
         let now = Utc::now();
-        let owned = SecurityAttributes::owned_by(ActorId::User(owner));
+        let owned = SecurityAttributes::owned_by(owner);
         let security_attributes = match name.scope {
             Scope::SessionScope { session_id } => {
                 owned.granting(Subject::Group(GroupId::of_session(session_id)), Grant::Write)
@@ -247,6 +246,7 @@ mod tests {
     use crate::scope::Scope;
     use crate::security::AclEntry;
     use crate::session::SessionId;
+    use crate::user::UserId;
     use Stored;
 
     fn named(scope: Scope) -> ScopedName {
@@ -266,7 +266,7 @@ mod tests {
                 named(scope.clone()),
                 "main",
                 Classification::CHANNEL_DEFAULT,
-                alice,
+                ActorId::User(alice),
             );
             assert_eq!(workspace.scoped_name().scope, scope);
             assert!(workspace.validate().is_ok(), "{scope:?}");
@@ -281,7 +281,7 @@ mod tests {
                     named(scope.clone()),
                     "main",
                     Classification::CHANNEL_DEFAULT,
-                    alice
+                    ActorId::User(alice)
                 )
                 .validate()
                 .is_err(),
@@ -297,7 +297,7 @@ mod tests {
             named(Scope::GlobalScope),
             "main",
             Classification::CHANNEL_DEFAULT,
-            alice,
+            ActorId::User(alice),
         );
         assert_eq!(workspace.owner(), Some(alice));
         assert!(
@@ -309,7 +309,7 @@ mod tests {
             named(Scope::SessionScope { session_id }),
             "main",
             Classification::CHANNEL_DEFAULT,
-            alice,
+            ActorId::User(alice),
         );
         assert_eq!(
             sessions.security_attributes.acl,
@@ -338,7 +338,7 @@ mod tests {
             named(Scope::SessionScope { session_id }),
             "main",
             Classification::CHANNEL_DEFAULT,
-            UserId::new(),
+            ActorId::User(UserId::new()),
         );
         workspace.rename(Name::new("Notes").unwrap());
         assert_eq!(
@@ -362,7 +362,7 @@ mod tests {
             named(Scope::GlobalScope),
             "main",
             Classification::CHANNEL_DEFAULT,
-            UserId::new(),
+            ActorId::User(UserId::new()),
         );
         let written = serde_json::to_value(&workspace).unwrap();
         assert!(

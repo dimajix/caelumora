@@ -130,6 +130,7 @@ mod tests {
     use super::*;
     use crate::{HomeStore, HomeStoreConfig};
     use bytes::Bytes;
+    use caelumora_domain::actor::ActorId;
     use caelumora_domain::channel::testing::make_channel;
     use caelumora_domain::project::Project;
     use caelumora_domain::session::SessionId;
@@ -206,7 +207,7 @@ mod tests {
     async fn an_artifact_lies_with_its_project() {
         let dir = tempdir().unwrap();
         let session = SessionId::new();
-        let mut own = Project::own_of(session, UserId::new());
+        let mut own = Project::own_of(session, ActorId::User(UserId::new()));
         stores(dir.path()).projects.create(&SecurityContext::system(), &mut own).await.unwrap();
         let content = content(dir.path());
         let artifact = Uuid::new_v4();

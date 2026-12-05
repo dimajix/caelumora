@@ -515,7 +515,7 @@ mod tests {
         let alice = UserId::new();
         let mut team = Group::team(
             ScopedName::new("team", Scope::UserScope { user_id: alice }).unwrap(),
-            alice,
+            ActorId::User(alice),
         );
         groups.create(&system, &mut team).await.unwrap();
 
@@ -552,7 +552,7 @@ mod tests {
             Group::team(
                 ScopedName::new(format!("team {index}"), Scope::UserScope { user_id: owner })
                     .unwrap(),
-                owner,
+                ActorId::User(owner),
             )
         };
         let mut hers = Vec::new();

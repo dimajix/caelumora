@@ -876,8 +876,7 @@ mod tests {
     #[tokio::test]
     async fn a_group_is_read_by_its_owner_and_its_members_and_changed_by_its_owner() {
         let (alice, bob, carol) = (user(), user(), user());
-        let ActorId::User(alice_id) = alice else { unreachable!() };
-        let team = Group::team(ScopedName::new("project", Scope::GlobalScope).unwrap(), alice_id);
+        let team = Group::team(ScopedName::new("project", Scope::GlobalScope).unwrap(), alice);
         let access_policy = knowing(Known { members: vec![(bob, team.id)], ..Known::default() });
         let theirs = &team.security_attributes;
         assert!(

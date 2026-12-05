@@ -163,10 +163,10 @@ fn project_named(name: ScopedName) -> Project {
 
 /// The user whose scope `scope` is, else another: who owns what is made
 /// there.
-fn owner_where(scope: &Scope) -> UserId {
+fn owner_where(scope: &Scope) -> ActorId {
     match scope {
-        Scope::UserScope { user_id } => *user_id,
-        _ => UserId::new(),
+        Scope::UserScope { user_id } => ActorId::User(*user_id),
+        _ => ActorId::User(UserId::new()),
     }
 }
 
@@ -793,7 +793,7 @@ pub async fn entity_store_behaves(stores: &EntityStores) {
         find_by_name
     );
     let session_id = SessionId::new();
-    let mut own = Project::own_of(session_id, UserId::new());
+    let mut own = Project::own_of(session_id, ActorId::User(UserId::new()));
     stores.projects.create(&ctx, &mut own).await.expect("project: a session's own");
     let found = stores
         .projects
@@ -808,7 +808,7 @@ pub async fn entity_store_behaves(stores: &EntityStores) {
         },
         Project {
             members: vec![UserId::new()],
-            ..Project::own_of(SessionId::new(), UserId::new())
+            ..Project::own_of(SessionId::new(), ActorId::User(UserId::new()))
         },
         Project { security_attributes: SecurityAttributes::systems(), ..project(UserId::new()) },
     ];
@@ -2718,7 +2718,7 @@ pub async fn lists_admit_what_check_decides(
     let (role, limit) = (RoleId::new(), RoleId::new());
     let group = |name: &str, member: ActorId| Group {
         members: vec![member],
-        ..Group::team(scoped(name), alice)
+        ..Group::team(scoped(name), hers)
     };
     let (mut team, mut gone) = (group("team", his), group("gone", his));
     // The participants of a channel, among them an agent.

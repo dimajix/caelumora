@@ -1,6 +1,6 @@
 # 641 — Who may own what is made is decided in twelve places, which disagree
 
-**Status:** open
+**Status:** in progress
 **Type:** refactoring
 **Priority:** high
 **Area:** Identity and access management
@@ -64,3 +64,22 @@ With the maintainer on 2026-11-29 (answer 1 of the architecture review):
 - **2026-11-29** — Opened from the architecture review of the core
   ([work/2026-11-29-architecture-review.md](../work/2026-11-29-architecture-review.md), T9.8),
   found while answering its question 1, with the maintainer's answer.
+- **2026-12-05** — Planned with the maintainer in three steps. The rule is a question of the
+  `AccessPolicy`, `owner_of_new(context, kind)`, answered by default as decided - the principal
+  where it is a person, the system for a kind of configuration, which the kind says itself
+  (`EntityKind::configuration`) -, asked ahead by the managers through their store
+  (`EntityStore::owner_of_new`) and asked again by the store, whose `Create` the policy decides by
+  it, so that the two cannot come apart; who may make none is refused as `PermissionDenied`, in
+  place of six `OwnerNotAUser`. The domain checks structure alone: an owner is someone, an agent
+  among them - issue 491 named an agent a possible owner of a subagent, which nothing uses; the
+  policy refuses it now, and SECURITY.md is to say so. The store refuses a change of an owner,
+  which nothing does today and nothing checked. Whom a right may be granted is a second question,
+  `AccessPolicy::grantable(actor)`, asked by the store for an access list's entries, by the
+  policy for whom `Everyone` admits and by the views; a team's and a project's members stay typed
+  as users. Besides, as the maintainer asked: an agent's memory and notes belong to the agent's
+  owner, derived as other owners are, and the check that new members exist is written once.
+  Step 1, without a change of behaviour, implemented, not committed yet: the constructors take
+  the owner as an `ActorId` - `Project::new`, `own_of`, `Workspace::new`, `Group::team`,
+  `Artifact::new`, `Session::attributes_of`, `SessionTemplate::build`,
+  `ChannelTemplate::instantiate` -, as those of agents, channels and skills do; the rules of
+  owners stay where they are until step 2.

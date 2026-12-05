@@ -65,7 +65,7 @@ impl GroupManager {
     pub async fn create(&self, ctx: &SecurityContext, spec: GroupSpec) -> GroupResult<Group> {
         let ActorId::User(owner) = ctx.principal_id else { return Err(GroupError::OwnerNotAUser) };
         let GroupSpec { name, scope } = spec;
-        let mut group = Group::team(ScopedName::new(&name, scope)?, owner);
+        let mut group = Group::team(ScopedName::new(&name, scope)?, ActorId::User(owner));
         self.groups.create(ctx, &mut group).await?;
         info!(group = %group.id, by = %ctx.caller_id, "Group created");
         Ok(group)

@@ -66,7 +66,7 @@ impl ProjectManager {
             return Err(ProjectError::OwnerNotAUser);
         };
         require_shared(&scope)?;
-        let mut project = Project::new(ScopedName::new(&name, scope)?, owner);
+        let mut project = Project::new(ScopedName::new(&name, scope)?, ActorId::User(owner));
         project.description = Description::optional(description.as_deref())?;
         self.projects.create(ctx, &mut project).await?;
         if let Err(e) = self.groups.keep_participants(Group::of_project(&project)).await {

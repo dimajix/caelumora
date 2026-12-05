@@ -319,7 +319,7 @@ mod tests {
             .unwrap()
             .groups;
         let system = SecurityContext::system();
-        let owner = UserId::new();
+        let owner = ActorId::User(UserId::new());
         let bob = ActorId::User(UserId::new());
         let session = SessionId::new();
         let name =
@@ -354,8 +354,10 @@ mod tests {
         let session = SessionId::new();
         let name =
             ScopedName::new("participants", Scope::SessionScope { session_id: session }).unwrap();
-        let participants =
-            Group { id: GroupId::of_session(session), ..Group::team(name, UserId::new()) };
+        let participants = Group {
+            id: GroupId::of_session(session),
+            ..Group::team(name, ActorId::User(UserId::new()))
+        };
         keep_participants(&Lifecycle::new(&groups, Arc::new(())), participants.clone())
             .await
             .expect("made");
@@ -385,7 +387,7 @@ mod tests {
         let participants = Group {
             id: GroupId::of_session(session),
             members: vec![bob],
-            ..Group::team(name, UserId::new())
+            ..Group::team(name, ActorId::User(UserId::new()))
         };
 
         refusals.store(1, Ordering::SeqCst);
@@ -449,7 +451,7 @@ mod tests {
             Arc::new(AllowAllPolicy::new()),
         );
         let system = SecurityContext::system();
-        let owner = UserId::new();
+        let owner = ActorId::User(UserId::new());
         let session_id = SessionId::new();
         let channel_id = ChannelId::new();
         let participants = |id: GroupId, scope: Scope| Group {
@@ -480,7 +482,7 @@ mod tests {
             count
         };
 
-        let removal = Removal::now(ActorId::User(owner));
+        let removal = Removal::now(owner);
         failing.passing.store(2, Ordering::SeqCst);
         manager.delete_participants(&holders, &removal).await.expect_err("the third fails");
         assert_eq!(how_many_there().await, 3, "none is deleted: those before are restored again");
@@ -508,7 +510,10 @@ mod tests {
         let system = SecurityContext::system();
         let owner = UserId::new();
         let team = |name: &str| {
-            Group::team(ScopedName::new(name, Scope::UserScope { user_id: owner }).unwrap(), owner)
+            Group::team(
+                ScopedName::new(name, Scope::UserScope { user_id: owner }).unwrap(),
+                ActorId::User(owner),
+            )
         };
         let mut there = team("there");
         let mut deleted = team("deleted");

@@ -100,8 +100,12 @@ impl WorkspaceManager {
             .storages
             .get(&storage_name)
             .ok_or_else(|| WorkspaceError::UnknownStorage(storage_name.clone()))?;
-        let mut workspace =
-            Workspace::new(ScopedName::new(&name, scope)?, &storage_name, classification, owner);
+        let mut workspace = Workspace::new(
+            ScopedName::new(&name, scope)?,
+            &storage_name,
+            classification,
+            ActorId::User(owner),
+        );
         workspace.description = Description::optional(description.as_deref())?;
         require_classification(
             self.policies.confidentiality().as_ref(),

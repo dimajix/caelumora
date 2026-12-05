@@ -211,7 +211,10 @@ async fn backends_of_one_schema_keep_one_store() {
     let there_stores = EntityStores::open(&there, &Policies::permitting_all()).unwrap();
     let owner = UserId::new();
     let team = |name: &str| {
-        Group::team(ScopedName::new(name, Scope::UserScope { user_id: owner }).unwrap(), owner)
+        Group::team(
+            ScopedName::new(name, Scope::UserScope { user_id: owner }).unwrap(),
+            ActorId::User(owner),
+        )
     };
     let system = SecurityContext::system();
     let mut ours = team("Ours");
@@ -537,7 +540,7 @@ async fn a_scan_hands_out_what_its_admission_admits() {
     let role = RoleId::new();
     let group = |name: &str, members: Vec<ActorId>| Group {
         members,
-        ..Group::team(ScopedName::new(name, Scope::GlobalScope).unwrap(), alice)
+        ..Group::team(ScopedName::new(name, Scope::GlobalScope).unwrap(), hers)
     };
     let team = group("team", vec![his]);
     let gone = group("gone", vec![his]);
@@ -855,8 +858,10 @@ async fn a_kernel_keeps_its_entities_and_its_states_in_postgres() {
         "the kernel's kinds, made at start: {kinds:?}"
     );
     let owner = UserId::new();
-    let mut team =
-        Group::team(ScopedName::new("Ours", Scope::UserScope { user_id: owner }).unwrap(), owner);
+    let mut team = Group::team(
+        ScopedName::new("Ours", Scope::UserScope { user_id: owner }).unwrap(),
+        ActorId::User(owner),
+    );
     kernel.entity_stores().groups.create(&SecurityContext::system(), &mut team).await.unwrap();
     let kept: i64 =
         sqlx::query_scalar("SELECT count(*) FROM entity_group").fetch_one(pool).await.unwrap();

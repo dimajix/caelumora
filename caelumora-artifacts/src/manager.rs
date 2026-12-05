@@ -292,7 +292,7 @@ impl ArtifactManager {
                     name.clone(),
                     storage_name,
                     classification.clone(),
-                    owner,
+                    ActorId::User(owner),
                     version,
                 );
                 artifact.grant_reading(participants);

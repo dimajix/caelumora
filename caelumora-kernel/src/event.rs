@@ -928,7 +928,7 @@ mod tests {
             ScopedName::new("docs", Scope::UserScope { user_id: alice }).unwrap(),
             "main",
             Default::default(),
-            alice,
+            ActorId::User(alice),
         );
         workspace
             .security_attributes
@@ -973,7 +973,7 @@ mod tests {
                 Some(Group {
                     id,
                     members: self.members.clone(),
-                    ..Group::team(name, UserId::new())
+                    ..Group::team(name, ActorId::User(UserId::new()))
                 })
             }
         }
