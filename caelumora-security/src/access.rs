@@ -4,6 +4,7 @@
 
 use crate::{ActionType, Admission, SecurityContext, Verb, WRITE};
 use async_trait::async_trait;
+use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::Agent;
 use caelumora_domain::channel::Channel;
 use caelumora_domain::group::Group;
@@ -42,6 +43,21 @@ pub trait AccessPolicy: Debug + Sync + Send {
         _verb: Verb,
     ) -> Option<Admission> {
         None
+    }
+
+    /// Who owns an entity of `kind` that `context` makes (issue 641): whoever answers for
+    /// something is a person, so the principal where it is one - not the caller, whose agent would
+    /// own, nor the initiator, to whom what is made with the principal's rights would pass -, and
+    /// the system for a kind of configuration the system itself makes; `None` where `context` may
+    /// make none. A policy that decides `Create` by it admits that owner alone - to whoever but the
+    /// system itself, which may do anything, and gives what the kernel makes in its own name the
+    /// owner it derives from what was made under this rule.
+    fn owner_of_new(&self, context: &SecurityContext, kind: EntityKind) -> Option<ActorId> {
+        match context.principal_id {
+            principal @ ActorId::User(_) => Some(principal),
+            _ if context.is_system() && kind.is_configuration() => Some(ActorId::System),
+            _ => None,
+        }
     }
 }
 

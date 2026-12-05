@@ -132,16 +132,14 @@ impl Stored for Workspace {
         self.updated_at = at;
     }
 
-    /// A workspace is a user's - the system's everybody could use - and
-    /// lies in a session's scope, its owner's or the global one: not in a
-    /// channel's, since a session's channels share one.
+    /// A workspace lies in a session's scope, its owner's or the global one: not in a channel's,
+    /// since a session's channels share one. Whose it is, is the policy's to say
+    /// (`AccessPolicy::owner_of_new`, issue 641).
     fn validate(&self) -> Result<(), String> {
-        let Some(owner) = self.owner() else {
-            return Err("a workspace belongs to a user".to_string());
-        };
+        let owner = self.security_attributes.owner_id;
         match &self.name.scope {
             Scope::SessionScope { .. } | Scope::GlobalScope => Ok(()),
-            Scope::UserScope { user_id } if *user_id == owner => Ok(()),
+            Scope::UserScope { user_id } if ActorId::User(*user_id) == owner => Ok(()),
             Scope::UserScope { .. } => {
                 Err("a workspace lies in no other user's scope than its owner's".to_string())
             }
@@ -327,8 +325,6 @@ mod tests {
             ..workspace.clone()
         };
         assert!(shared.validate().is_ok(), "shared with someone");
-        let systems = Workspace { security_attributes: SecurityAttributes::systems(), ..workspace };
-        assert!(systems.validate().is_err(), "nor the system's");
     }
 
     #[test]

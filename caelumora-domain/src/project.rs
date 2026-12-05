@@ -153,22 +153,20 @@ impl Stored for Project {
         self.updated_at = at;
     }
 
-    /// A project is a user's and lies in the global scope or its owner's -
-    /// or, as a session's own, in that session's scope, named `OWN` and
-    /// without members; never in a channel's, a group's - not yet a place
-    /// anything is found from - or another project's. `OWN` is the name of a
-    /// session's own alone, so that a lifted one is named anew.
+    /// A project lies in the global scope or its owner's - or, as a session's own, in that
+    /// session's scope, named `OWN` and without members; never in a channel's, a group's - not
+    /// yet a place anything is found from - or another project's. `OWN` is the name of a
+    /// session's own alone, so that a lifted one is named anew. Whose it is, is the policy's to
+    /// say (`AccessPolicy::owner_of_new`, issue 641).
     fn validate(&self) -> Result<(), String> {
-        let Some(owner) = self.owner() else {
-            return Err("a project belongs to a user".to_string());
-        };
+        let owner = self.security_attributes.owner_id;
         let own = self.name.name == Name::fixed(Self::OWN);
         match &self.name.scope {
             Scope::GlobalScope | Scope::UserScope { .. } if own => {
                 Err(format!("'{}' is the name of a session's own project", Self::OWN))
             }
             Scope::GlobalScope => Ok(()),
-            Scope::UserScope { user_id } if *user_id == owner => Ok(()),
+            Scope::UserScope { user_id } if ActorId::User(*user_id) == owner => Ok(()),
             Scope::UserScope { .. } => {
                 Err("a project lies in no other user's scope than its owner's".to_string())
             }
@@ -309,9 +307,6 @@ mod tests {
             ActorId::User(alice),
         );
         assert!(named_own.validate().is_err(), "'own' is a session's own's name alone");
-        let mut nobodys = shared(Scope::GlobalScope, alice);
-        nobodys.security_attributes.owner_id = ActorId::System;
-        assert!(nobodys.validate().is_err(), "a user's");
     }
 
     #[test]

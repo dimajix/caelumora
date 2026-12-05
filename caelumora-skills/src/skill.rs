@@ -106,7 +106,7 @@ impl Skill {
 }
 
 impl Stored for Skill {
-    const KIND: EntityKind = EntityKind::new("skill");
+    const KIND: EntityKind = EntityKind::configuration("skill");
     type Id = SkillId;
     type Within = NoEntity;
     type Field = ScopeField;
@@ -135,9 +135,9 @@ impl Stored for Skill {
         self.updated_at = at;
     }
 
-    /// A skill belongs to a user or to the system. A user's lies in the
-    /// global scope, a session's or their own; the system's - the seed's -
-    /// in the global scope alone, where everybody finds it.
+    /// A user's skill lies in the global scope, a session's or their own; one of no user - the
+    /// system's, the seed's - in the global scope alone, where everybody finds it. Whose it is,
+    /// is the policy's to say (`AccessPolicy::owner_of_new`, issue 641).
     fn validate(&self) -> Result<(), String> {
         match (self.security_attributes.owner_id, &self.name.scope) {
             (ActorId::User(_), Scope::GlobalScope | Scope::SessionScope { .. }) => Ok(()),
@@ -149,11 +149,8 @@ impl Stored for Skill {
                 ActorId::User(_),
                 Scope::ChannelScope { .. } | Scope::GroupScope { .. } | Scope::ProjectScope { .. },
             ) => Err("a skill lies in the global scope, a session's or its owner's".to_string()),
-            (ActorId::System, Scope::GlobalScope) => Ok(()),
-            (ActorId::System, _) => {
-                Err("a skill of the system lies in the global scope".to_string())
-            }
-            _ => Err("a skill belongs to a user or to the system".to_string()),
+            (_, Scope::GlobalScope) => Ok(()),
+            _ => Err("a skill of no user lies in the global scope".to_string()),
         }
     }
 
@@ -244,7 +241,6 @@ pub struct SkillSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::ChannelId;
     use caelumora_domain::session::SessionId;
     use caelumora_domain::user::UserId;
@@ -278,16 +274,15 @@ mod tests {
         }
     }
 
+    /// A skill of no user - the system's - lies in the global scope alone; whose it may be is the
+    /// policy's to say (issue 641), and that it is somebody's the attributes'.
     #[test]
-    fn a_skill_of_the_system_lies_in_the_global_scope_and_nobody_elses_is_stored() {
+    fn a_skill_of_no_user_lies_in_the_global_scope() {
         assert!(skill(Scope::GlobalScope, ActorId::System).validate().is_ok());
         assert!(skill(Scope::SessionScope { session_id: SessionId::new() }, ActorId::System)
             .validate()
             .is_err());
-        assert!(skill(Scope::GlobalScope, ActorId::None).validate().is_err(), "nobody's");
-        assert!(
-            skill(Scope::GlobalScope, ActorId::Agent(AgentId::new())).validate().is_err(),
-            "an agent's: its owner's"
-        );
+        let nobodys = skill(Scope::GlobalScope, ActorId::None);
+        assert!(nobodys.security_attributes.validate().is_err(), "nobody's");
     }
 }

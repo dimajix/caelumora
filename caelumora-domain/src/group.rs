@@ -268,10 +268,10 @@ impl Stored for Group {
 
     /// The participants of a session or channel lie in its scope, with its
     /// id, and hold users and agents; the members of a project lie in its
-    /// scope, with its id, and hold users alone; a team belongs to a user,
-    /// lies in the global scope or its owner's, and holds users alone
-    /// (issue 255: an agent is reached through its owner). No group holds
-    /// the system or nobody.
+    /// scope, with its id, and hold users alone; a team lies in the global scope or its owner's,
+    /// and holds users alone (issue 255: an agent is reached through its owner) - whose it is, is
+    /// the policy's to say (`AccessPolicy::owner_of_new`, issue 641). No group holds the system or
+    /// nobody.
     fn validate(&self) -> Result<(), String> {
         if self.members.iter().any(|m| !matches!(m, ActorId::User(_) | ActorId::Agent(_))) {
             return Err("a group holds users and agents alone".to_string());
@@ -299,7 +299,6 @@ impl Stored for Group {
                 Err("a project's members are users".to_string())
             }
             Scope::ProjectScope { .. } => Ok(()),
-            _ if !matches!(owner, ActorId::User(_)) => Err("a team belongs to a user".to_string()),
             _ if self.members.iter().any(|m| matches!(m, ActorId::Agent(_))) => {
                 Err("a team holds users alone".to_string())
             }

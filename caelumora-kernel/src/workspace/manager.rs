@@ -10,7 +10,6 @@ use crate::scoped::{found_or_made, ScopeHolders, ScopeMember};
 use crate::workspace::storage::WorkspaceStorage;
 use async_trait::async_trait;
 use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
-use caelumora_domain::actor::ActorId;
 use caelumora_domain::removal::Removal;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt, Stored};
@@ -81,11 +80,12 @@ impl WorkspaceManager {
     /// before anything of others.
     ///
     /// # Errors
-    /// `OwnerNotAUser`, `UnknownStorage`, `Invalid` for a name or description that does not fit,
-    /// `ClassificationRefused`, `NotCleared`, a `StoreError` - `PermissionDenied` if they may not
-    /// make it, `NotFound` if there is no such session, channel or project they may read,
-    /// `NameTaken`, and `Validation` for a scope a workspace does not lie in - a channel's or a
-    /// project's they may read - or a `StorageError` of making the place.
+    /// `UnknownStorage`, `Invalid` for a name or description that does not fit,
+    /// `ClassificationRefused`, `NotCleared`, a `StoreError` - `PermissionDenied` if they may make
+    /// none (`owner_of_new`, issue 641) or not this one, `NotFound` if there is no such session,
+    /// channel or project they may read, `NameTaken`, and `Validation` for a scope a workspace does
+    /// not lie in - a channel's or a project's they may read - or a `StorageError` of making the
+    /// place.
     pub async fn create(
         &self,
         ctx: &SecurityContext,
@@ -93,19 +93,13 @@ impl WorkspaceManager {
     ) -> WorkspaceResult<Workspace> {
         let WorkspaceSpec { name, scope, storage: storage_name, description, classification } =
             spec;
-        let ActorId::User(owner) = ctx.principal_id else {
-            return Err(WorkspaceError::OwnerNotAUser);
-        };
+        let owner = self.workspaces.store().owner_of_new(ctx)?;
         let storage = self
             .storages
             .get(&storage_name)
             .ok_or_else(|| WorkspaceError::UnknownStorage(storage_name.clone()))?;
-        let mut workspace = Workspace::new(
-            ScopedName::new(&name, scope)?,
-            &storage_name,
-            classification,
-            ActorId::User(owner),
-        );
+        let mut workspace =
+            Workspace::new(ScopedName::new(&name, scope)?, &storage_name, classification, owner);
         workspace.description = Description::optional(description.as_deref())?;
         require_classification(
             self.policies.confidentiality().as_ref(),

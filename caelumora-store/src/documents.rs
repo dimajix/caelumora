@@ -11,6 +11,7 @@
 use crate::access::Access;
 use crate::{Deleted, EntityStore, Presence};
 use async_trait::async_trait;
+use caelumora_domain::actor::ActorId;
 use caelumora_domain::query::{Cursor, FieldPath, Filter, Page, Query};
 use caelumora_domain::removal::{Removal, RemovalId};
 use caelumora_domain::security::SecurityAttributes;
@@ -310,6 +311,14 @@ impl<T: Stored> CheckedStore<T> {
 impl<T: Stored> EntityStore<T> for CheckedStore<T> {
     async fn create(&self, ctx: &SecurityContext, value: &mut T) -> StoreResult<()> {
         CheckedStore::create(self, ctx, value).await
+    }
+
+    /// Refused as creating one of the principal's would be.
+    fn owner_of_new(&self, ctx: &SecurityContext) -> StoreResult<ActorId> {
+        self.policies.access_policy().owner_of_new(ctx, T::KIND).ok_or_else(|| {
+            let theirs = SecurityAttributes::owned_by(ctx.principal_id);
+            StoreError::PermissionDenied(ActionType::create(T::KIND, &theirs).refused())
+        })
     }
 
     async fn get(&self, ctx: &SecurityContext, id: T::Id) -> StoreResult<T> {

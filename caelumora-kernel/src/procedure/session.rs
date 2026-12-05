@@ -34,7 +34,6 @@ use crate::template::{
 };
 use anyhow::{Error, Result};
 use async_trait::async_trait;
-use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::channel::{Channel, ChannelField, ChannelId};
 use caelumora_domain::group::{Group, GroupId};
@@ -165,8 +164,9 @@ async fn roll_back_creation(kernel: &Kernel, id: SessionId) -> Result<()> {
 /// rolled back - is deleted here if completing it fails.
 ///
 /// # Errors
-/// `SessionError::OwnerNotAUser` if `context` acts for no user; a `StoreError` if the template, a
-/// user or a personality it names does not exist or may not be read; a `ValueError` if the name
+/// A `StoreError` - `PermissionDenied` if `context` may make no session (`owner_of_new`, issue
+/// 641) -, also if the template, a user or a personality it names does not exist or may not be
+/// read; a `ValueError` if the name
 /// `spec` asks for is no name, its language no language tag or its time zone no time zone; a
 /// `TemplateError` if the template cannot be made into a session; what attaching an existing
 /// workspace, making one or sharing one reports; `SessionError::ChannelUnavailable` if the
@@ -180,15 +180,12 @@ async fn make_from_template(
     template_id: SessionTemplateId,
     spec: SessionSpec,
 ) -> Result<Arc<SessionLoop>, SessionError> {
-    let owner = context
-        .principal_id
-        .as_user_id()
-        .ok_or(SessionError::OwnerNotAUser(context.principal_id))?;
+    let stores = kernel.entity_stores();
+    let owner = stores.sessions.owner_of_new(context)?;
     // Before anything is found or made for it.
     let name = Name::optional(spec.name.as_deref()).map_err(Error::from)?;
     let language = Language::optional(spec.language.as_deref()).map_err(Error::from)?;
     let time_zone = TimeZone::optional(spec.time_zone.as_deref()).map_err(Error::from)?;
-    let stores = kernel.entity_stores();
     let template =
         stores.session_templates.get(context, template_id).await.map_err(|e| match e
             .not_found::<SessionTemplate>()
@@ -196,7 +193,7 @@ async fn make_from_template(
             Some(id) => SessionError::TemplateNotFound(id),
             None => SessionError::Store(e),
         })?;
-    let attributes = Session::attributes_of(id, ActorId::User(owner), &template.access);
+    let attributes = Session::attributes_of(id, owner, &template.access);
     let creating = ActionType::create(Session::KIND, &attributes);
     kernel.access_policy().require(context, creating, StoreError::PermissionDenied).await?;
     let workspaces = kernel.workspace_manager();
@@ -209,7 +206,7 @@ async fn make_from_template(
     };
     let (users, agents) = resolve_participants(stores, context, &template, id, owner).await?;
     let name = name.unwrap_or_else(|| template.name.name.clone());
-    let built = template.build(id, ActorId::User(owner), name, language, time_zone, users.clone());
+    let built = template.build(id, owner, name, language, time_zone, users.clone());
     let (mut session, own, channels) = built.map_err(Error::from)?;
     session.workspace = existing;
     let session_loop = establish(kernel, context, session, own, channels).await?;
@@ -1433,8 +1430,7 @@ impl MoveTarget {
 /// # Errors
 /// `StoreError::PermissionDenied` if `context` may not change the session,
 /// `ProjectError::NotFound` if there is no project they may read,
-/// `SessionError::ProjectOutOfScope` for another session's own, `SessionError::OwnerNotAUser` if a
-/// new own is needed and the session is no user's; whatever reading reports.
+/// `SessionError::ProjectOutOfScope` for another session's own; whatever reading reports.
 async fn project_to_move_to(
     kernel: &Kernel,
     session: &SessionController,
@@ -1459,11 +1455,7 @@ async fn project_to_move_to(
         }
         None => match kernel.project_manager().load_own(session.id()).await? {
             Some(own) => MoveTarget::Own(own),
-            None => MoveTarget::NewOwn(
-                document
-                    .new_own_project()
-                    .ok_or(SessionError::OwnerNotAUser(document.security_attributes.owner_id))?,
-            ),
+            None => MoveTarget::NewOwn(document.new_own_project()),
         },
     };
     Ok((target.project().id != document.project).then_some(target))
@@ -2303,8 +2295,8 @@ mod tests {
             .expect_err("the system owns no session");
         assert!(
             matches!(
-                not_a_user.downcast_ref::<SessionError>(),
-                Some(SessionError::OwnerNotAUser(_))
+                not_a_user.downcast_ref::<StoreError>(),
+                Some(StoreError::PermissionDenied(_))
             ),
             "{not_a_user}"
         );

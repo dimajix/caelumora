@@ -2395,9 +2395,42 @@ async fn making_an_agent_needs_creating_it_then_its_personality() {
     );
 }
 
+/// Issue 641: the system makes nothing but configuration of its own - no project, workspace or
+/// team -, refused as making is, before anything is asked or made.
+#[tokio::test]
+async fn the_system_makes_no_project_workspace_or_team() {
+    let world = World::new().await;
+    let system = World::system();
+    let (project, asked) = world
+        .asked(
+            world
+                .kernel
+                .project_manager()
+                .create(&system, ProjectSpec::new("x", Scope::GlobalScope)),
+        )
+        .await;
+    assert!(
+        matches!(project, Err(ProjectError::Store(StoreError::PermissionDenied(_)))),
+        "{project:?}"
+    );
+    assert_eq!(asked.permissions(), permissions(&[]), "nothing asked of anyone");
+    let workspace = world
+        .kernel
+        .workspace_manager()
+        .create(&system, WorkspaceSpec::new("x", Scope::GlobalScope, "main"))
+        .await;
+    assert!(
+        matches!(workspace, Err(WorkspaceError::Store(StoreError::PermissionDenied(_)))),
+        "{workspace:?}"
+    );
+    let team =
+        world.kernel.group_manager().create(&system, GroupSpec::new("x", Scope::GlobalScope)).await;
+    assert!(matches!(team, Err(GroupError::Store(StoreError::PermissionDenied(_)))), "{team:?}");
+}
+
 /// No agent is made in the system's name (issue 477): it would act with all
-/// the system's rights. The system itself may make anything, so the store
-/// refuses it.
+/// the system's rights. Whom what is made belongs to is the policy's to say, and it gives the
+/// system kinds of configuration alone (issue 641).
 #[tokio::test]
 async fn no_agent_is_made_in_the_systems_name() {
     let world = World::new().await;
@@ -2406,7 +2439,7 @@ async fn no_agent_is_made_in_the_systems_name() {
     let made = agents
         .create(&World::system(), AgentSpec::new("helper", Scope::GlobalScope, plain.id))
         .await;
-    assert!(matches!(made, Err(AgentError::Store(StoreError::Validation(_)))), "{made:?}");
+    assert!(matches!(made, Err(AgentError::Store(StoreError::PermissionDenied(_)))), "{made:?}");
 }
 
 /// Making an agent in a session's or a channel's scope (issue 227): who may

@@ -262,7 +262,7 @@ impl Personality {
 }
 
 impl Stored for Personality {
-    const KIND: EntityKind = EntityKind::new("personality");
+    const KIND: EntityKind = EntityKind::configuration("personality");
     type Id = PersonalityId;
     type Within = NoEntity;
     type Field = ScopeField;

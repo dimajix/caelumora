@@ -201,11 +201,10 @@ impl Session {
     }
 
     /// A new own project of the session (issue 467): its owner's, in its scope, read by its
-    /// participants (`Project::own_of`) - `None` if its owner is no user. Each call makes another,
-    /// with an id of its own, and stores nothing: the one stored is found by its name
-    /// (`Project::own_name`).
-    pub fn new_own_project(&self) -> Option<Project> {
-        self.owner().map(|owner| Project::own_of(self.id, ActorId::User(owner)))
+    /// participants (`Project::own_of`). Each call makes another, with an id of its own, and
+    /// stores nothing: the one stored is found by its name (`Project::own_name`).
+    pub fn new_own_project(&self) -> Project {
+        Project::own_of(self.id, self.security_attributes.owner_id)
     }
 
     /// Says what the session is for (issue 245): `summary` and `briefing`
@@ -502,14 +501,13 @@ mod tests {
         }
     }
 
-    /// Issue 485: a session's new own project is its owner's and lies in its scope; a session of
-    /// no user has none.
+    /// Issue 485: a session's new own project is its owner's and lies in its scope.
     #[test]
     fn a_new_own_project_is_the_owner_s_in_the_session_s_scope() {
         let alice = UserId::new();
-        let mut session = session_of(alice, Vec::new(), &[]);
+        let session = session_of(alice, Vec::new(), &[]);
         let id = session.id;
-        let own = session.new_own_project().expect("a session of a user");
+        let own = session.new_own_project();
         assert_eq!(own.name, Project::own_name(id));
         assert_eq!(own.owner(), Some(alice));
         assert!(
@@ -519,8 +517,6 @@ mod tests {
             }),
             "read by its participants"
         );
-        session.security_attributes.owner_id = ActorId::Agent(AgentId::new());
-        assert!(session.new_own_project().is_none(), "a session of no user");
     }
 
     /// Issue 467: the condition of the sessions of a project meets those

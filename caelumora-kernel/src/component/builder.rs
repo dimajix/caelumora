@@ -607,6 +607,9 @@ mod tests {
         async fn create(&self, _: &SecurityContext, _: &mut ComponentBundle) -> StoreResult<()> {
             Self::failed()
         }
+        fn owner_of_new(&self, _: &SecurityContext) -> StoreResult<ActorId> {
+            Self::failed()
+        }
         async fn get(
             &self,
             _: &SecurityContext,

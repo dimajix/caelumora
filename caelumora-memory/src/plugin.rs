@@ -25,7 +25,9 @@ impl Plugin for MemoryPlugin {
 
     fn register(&self, kernel: &mut KernelBuilder) -> Result<()> {
         let memories = kernel.entity_store::<AgentMemory>()?;
-        let manager = Arc::new(MemoryManager::new(&memories, Arc::clone(kernel.event_bus())));
+        let agents = &kernel.entity_stores().agents;
+        let manager =
+            Arc::new(MemoryManager::new(&memories, agents, Arc::clone(kernel.event_bus())));
         kernel.keeps_behind::<Agent>(Arc::<MemoryManager>::clone(&manager));
         let reading = Arc::clone(&manager);
         kernel.extend_readers::<dyn MemoryReader, _, _>(move |session| {

@@ -49,8 +49,6 @@ pub enum GroupError {
     /// nothing can be probed.
     #[error("there is no group {0}")]
     NotFound(GroupId),
-    #[error("a team belongs to a user")]
-    OwnerNotAUser,
     /// A group that is no team - the participants of a session or a channel,
     /// the members of a project - changes with what it belongs to, not by
     /// hand.
@@ -245,6 +243,9 @@ mod tests {
     impl EntityStore<Group> for Failing {
         async fn create(&self, ctx: &SecurityContext, value: &mut Group) -> StoreResult<()> {
             self.inner.create(ctx, value).await
+        }
+        fn owner_of_new(&self, ctx: &SecurityContext) -> StoreResult<ActorId> {
+            self.inner.owner_of_new(ctx)
         }
         async fn get(&self, ctx: &SecurityContext, id: GroupId) -> StoreResult<Group> {
             self.inner.get(ctx, id).await

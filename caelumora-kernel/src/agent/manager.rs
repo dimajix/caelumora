@@ -89,12 +89,13 @@ impl AgentManager {
     /// it or not read the personality, `NotFound` if there is no such
     /// session, channel, project or personality they may read, `NameTaken`
     /// if an agent of its name lies in its scope already (issue 250),
-    /// `Validation` for a scope no agent lies in - a project's they may
-    /// read -, or for the system as its owner (issue 477).
+    /// `PermissionDenied` also for who may make none - the system among them
+    /// (`owner_of_new`, issues 477, 641) -, `Validation` for a scope no agent lies in - a
+    /// project's they may read.
     pub async fn create(&self, context: &SecurityContext, spec: AgentSpec) -> AgentResult<Agent> {
         let AgentSpec { name, scope, personality_id } = spec;
-        let mut agent =
-            Agent::new(ScopedName::new(&name, scope)?, personality_id, context.principal_id);
+        let owner = self.agents.store().owner_of_new(context)?;
+        let mut agent = Agent::new(ScopedName::new(&name, scope)?, personality_id, owner);
         self.access_policy
             .require(
                 context,

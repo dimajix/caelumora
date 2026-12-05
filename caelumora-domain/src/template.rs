@@ -39,6 +39,10 @@ pub enum TemplateError {
     /// A scope that cannot be made yet.
     #[error("the scope '{0}' is not supported yet")]
     UnsupportedScope(&'static str),
+    /// The session's owner is no user: who fills the template's "user", and whose scope a user's
+    /// scope is (issue 641).
+    #[error("the session's owner is no user, whom the template's \"user\" and a user's scope ask")]
+    OwnerNotAUser,
 }
 
 pub type TemplateResult<T> = Result<T, TemplateError>;
@@ -60,11 +64,14 @@ impl ScopeTemplate {
     ///
     /// # Errors
     /// `TemplateError::UnsupportedScope` for a group scope: there are no
-    /// groups yet.
-    pub fn instantiate(&self, session_id: SessionId, owner: UserId) -> TemplateResult<Scope> {
+    /// groups yet; `OwnerNotAUser` for a user's scope of an owner who is no user.
+    pub fn instantiate(&self, session_id: SessionId, owner: ActorId) -> TemplateResult<Scope> {
         match self {
             ScopeTemplate::SessionScope => Ok(SessionScope { session_id }),
-            ScopeTemplate::UserScope => Ok(UserScope { user_id: owner }),
+            ScopeTemplate::UserScope => owner
+                .as_user_id()
+                .map(|user_id| UserScope { user_id })
+                .ok_or(TemplateError::OwnerNotAUser),
             ScopeTemplate::GroupScope => Err(TemplateError::UnsupportedScope("group")),
             ScopeTemplate::GlobalScope => Ok(GlobalScope),
         }
@@ -275,7 +282,7 @@ pub struct WorkspaceTemplate {
 /// session's or a channel's scope would make sessions that can never lie
 /// in it, so it is not stored.
 impl Stored for SessionTemplate {
-    const KIND: EntityKind = EntityKind::new("session_template");
+    const KIND: EntityKind = EntityKind::configuration("session_template");
     type Id = SessionTemplateId;
     type Within = NoEntity;
     type Field = ScopeField;
@@ -433,16 +440,17 @@ impl ParticipantTemplate {
     /// What this participant is in the session `session_id` of `owner`.
     ///
     /// # Errors
-    /// `TemplateError::UnboundUser` for a user other than "user";
-    /// `UnsupportedScope` for an agent of a scope that cannot be made.
+    /// `TemplateError::UnboundUser` for a user other than "user"; `OwnerNotAUser` for "user", or
+    /// an agent of a user's scope, where the owner is no user; `UnsupportedScope` for an agent of
+    /// a scope that cannot be made.
     pub fn request(
         &self,
         session_id: SessionId,
-        owner: UserId,
+        owner: ActorId,
     ) -> TemplateResult<ParticipantRequest> {
         match self {
             ParticipantTemplate::User { name } if name == OWNER => {
-                Ok(ParticipantRequest::User(owner))
+                owner.as_user_id().map(ParticipantRequest::User).ok_or(TemplateError::OwnerNotAUser)
             }
             ParticipantTemplate::User { name } => Err(TemplateError::UnboundUser(name.clone())),
             ParticipantTemplate::Agent { name, scope, personality } => {
@@ -520,6 +528,7 @@ pub mod testing {
 mod tests {
     use super::testing::{make_channel_template, make_template};
     use super::*;
+    use crate::agent::AgentId;
     use crate::command::default_commands;
     use crate::confidentiality::Confidentiality;
     use uuid::Uuid;
@@ -571,7 +580,7 @@ mod tests {
             .participants
             .iter()
             .filter_map(|p| {
-                let participant = match p.request(session, owner).unwrap() {
+                let participant = match p.request(session, ActorId::User(owner)).unwrap() {
                     ParticipantRequest::User(id) => Participant::User(id),
                     ParticipantRequest::Agent { .. } => return None,
                 };
@@ -692,8 +701,11 @@ mod tests {
     fn the_requests_name_the_owner_and_the_agents_scope() {
         let template = template();
         let (session, owner) = (SessionId::new(), UserId::new());
-        let requests: Vec<_> =
-            template.participants.iter().map(|p| p.request(session, owner).unwrap()).collect();
+        let requests: Vec<_> = template
+            .participants
+            .iter()
+            .map(|p| p.request(session, ActorId::User(owner)).unwrap())
+            .collect();
 
         assert!(
             matches!(requests[0], ParticipantRequest::User(id) if id == owner),
@@ -709,7 +721,10 @@ mod tests {
 
         let other = ParticipantTemplate::User { name: "guest".to_string() };
         assert!(
-            matches!(other.request(session, owner), Err(TemplateError::UnboundUser(_))),
+            matches!(
+                other.request(session, ActorId::User(owner)),
+                Err(TemplateError::UnboundUser(_))
+            ),
             "only the owner fills a user"
         );
         let group = ParticipantTemplate::Agent {
@@ -718,9 +733,30 @@ mod tests {
             personality: ScopedName::new("plain", Scope::GlobalScope).unwrap(),
         };
         assert!(
-            matches!(group.request(session, owner), Err(TemplateError::UnsupportedScope("group"))),
+            matches!(
+                group.request(session, ActorId::User(owner)),
+                Err(TemplateError::UnsupportedScope("group"))
+            ),
             "an error, not a panic"
         );
+    }
+
+    /// Issue 641: a template's "user" and a user's scope ask the session's owner to be a user.
+    #[test]
+    fn an_owner_who_is_no_user_fills_no_user_and_has_no_scope() {
+        let template = template();
+        let session = SessionId::new();
+        let agents = ActorId::Agent(AgentId::new());
+        for participant in &template.participants[..2] {
+            assert!(
+                matches!(participant.request(session, agents), Err(TemplateError::OwnerNotAUser)),
+                "{participant:?}"
+            );
+        }
+        let refused = ScopeTemplate::UserScope.instantiate(session, agents);
+        assert!(matches!(refused, Err(TemplateError::OwnerNotAUser)), "{refused:?}");
+        let theirs = ScopeTemplate::SessionScope.instantiate(session, agents).unwrap();
+        assert_eq!(theirs, Scope::SessionScope { session_id: session }, "a session's they have");
     }
 
     #[test]

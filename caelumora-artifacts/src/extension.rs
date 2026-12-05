@@ -46,8 +46,6 @@ pub enum ArtifactError {
     VersionNotFound { artifact: ArtifactId, version: u32 },
     #[error("no storage of content is configured for artifacts")]
     NotConfigured,
-    #[error("an artifact is published by a user, or for one")]
-    OwnerNotAUser,
     /// What is so classified may not be put into the storage.
     #[error("the storage of content '{0}' may not hold what is so classified")]
     StorageNotCleared(String),

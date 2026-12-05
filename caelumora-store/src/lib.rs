@@ -152,7 +152,8 @@ impl<T: Stored> Deleted<T> {
 /// Deleting marks (issue 164): `delete` sets the mark it is given - which deletion, who, when - and
 /// keeps the entity. A deletion makes its mark once and gives it to everything that goes with what
 /// it deletes (issue 469); the mark names the caller, another only if the caller is the system
-/// (`Validation`). What is marked is not there for `get`, `list`, `update` and `delete`, also not
+/// (`Validation`); `update` keeps the owner, but the system's (`Validation`, issue 641). What is
+/// marked is not there for `get`, `list`, `update` and `delete`, also not
 /// for the system, and its id is not free for `create`; nothing new or changed may carry the mark
 /// (`Validation`). What was deleted is reached by operations of its own: `get_deleted` and
 /// `list_deleted` read it (`ReadDeleted`), each with its mark (`Deleted`), and `list_deleted_with`
@@ -211,6 +212,13 @@ pub trait EntityStore<T: Stored>: Debug + Send + Sync {
     /// The one of `name`, in exactly that scope, among what the caller may
     /// read (issue 178).
     async fn find_by_name(&self, ctx: &SecurityContext, name: &ScopedName) -> StoreResult<T>;
+    /// Who owns what `ctx` makes of this kind (`AccessPolicy::owner_of_new`, issue 641): asked
+    /// ahead by whoever makes one, and again by `create` where the policy decides `Create` by it -
+    /// for whoever but the system itself.
+    ///
+    /// # Errors
+    /// `StoreError::PermissionDenied` if `ctx` may make none.
+    fn owner_of_new(&self, ctx: &SecurityContext) -> StoreResult<ActorId>;
 }
 
 impl<T: Stored> dyn EntityStore<T> + '_ {

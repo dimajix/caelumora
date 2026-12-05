@@ -59,13 +59,13 @@ impl GroupManager {
     /// own -, with nobody in it yet (`CreateGroup`).
     ///
     /// # Errors
-    /// `OwnerNotAUser`, `Invalid` for a name that does not fit, or a
-    /// `StoreError` - `NameTaken` among them, and `Validation` for a scope a
-    /// team does not lie in.
+    /// `Invalid` for a name that does not fit, or a `StoreError` - `PermissionDenied` for who may
+    /// make none (`owner_of_new`, issue 641), `NameTaken`, and `Validation` for a scope a team does
+    /// not lie in.
     pub async fn create(&self, ctx: &SecurityContext, spec: GroupSpec) -> GroupResult<Group> {
-        let ActorId::User(owner) = ctx.principal_id else { return Err(GroupError::OwnerNotAUser) };
+        let owner = self.groups.store().owner_of_new(ctx)?;
         let GroupSpec { name, scope } = spec;
-        let mut group = Group::team(ScopedName::new(&name, scope)?, ActorId::User(owner));
+        let mut group = Group::team(ScopedName::new(&name, scope)?, owner);
         self.groups.create(ctx, &mut group).await?;
         info!(group = %group.id, by = %ctx.caller_id, "Group created");
         Ok(group)

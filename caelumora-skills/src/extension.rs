@@ -83,8 +83,6 @@ pub enum SkillError {
     /// nothing can be probed.
     #[error("there is no skill {0}")]
     NotFound(SkillId),
-    #[error("a skill belongs to a user or to the system")]
-    OwnerNotAUser,
     #[error("the classification may not be given")]
     ClassificationRefused,
     #[error("you are not cleared for the classification of the skill")]

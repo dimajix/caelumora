@@ -30,7 +30,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 ///   everything else it does, it does as its owner.
 /// - Being told of a deletion is allowed to whom reading it was until then;
 ///   a deleted group grants nothing else.
-/// - Creating is allowed only with oneself as owner.
+/// - Creating is allowed only with the owner whoever makes it gives what they make
+///   (`AccessPolicy::owner_of_new`, issue 641): a person themselves, or what their agent makes;
+///   the system only a kind of configuration.
 /// - Changing, deleting and stopping are the owner's alone, and so is reading what an
 ///   agent saw: its context holds more than the conversation - its system
 ///   prompt, internal steps, tool results.
@@ -112,9 +114,9 @@ impl OwnershipPolicy {
             .await
     }
 
-    /// The admission for `verb` of a context other than the system's, which
-    /// may do everything.
-    fn admission_for(context: &SecurityContext, verb: Verb) -> Admission {
+    /// The admission for `verb` on an entity of `kind` of a context other than the system's,
+    /// which may do everything.
+    fn admission_for(&self, context: &SecurityContext, kind: EntityKind, verb: Verb) -> Admission {
         match verb {
             // Reading: what the principal may read, or the caller itself - an agent what it takes
             // part in (issue 264).
@@ -124,9 +126,13 @@ impl OwnershipPolicy {
             Verb::HearDeleted => {
                 Admission { deleted_groups: true, ..Self::granting_as_caller(context, Grant::Read) }
             }
-            // Creating is only allowed with oneself as owner; changing,
-            // deleting, and what was deleted, only for the owner.
-            Verb::Create | Verb::Update | Verb::Delete | Verb::ReadDeleted | Verb::Restore => {
+            // Creating only with the owner whoever makes it gives what they make (issue 641);
+            // changing, deleting, and what was deleted, only for the owner.
+            Verb::Create => Admission {
+                actors: self.owner_of_new(context, kind).into_iter().collect(),
+                ..Admission::default()
+            },
+            Verb::Update | Verb::Delete | Verb::ReadDeleted | Verb::Restore => {
                 Self::owning(context)
             }
             // Until there is an administrator (issue 125): the system
@@ -197,8 +203,8 @@ impl AccessPolicy for OwnershipPolicy {
             return true;
         }
         match action {
-            ActionType::Entity { verb, attributes: a, .. } => {
-                Self::admission_for(context, verb).admits(a, self.memberships.as_ref()).await
+            ActionType::Entity { kind, verb, attributes: a } => {
+                self.admission_for(context, kind, verb).admits(a, self.memberships.as_ref()).await
             }
             ActionType::List(_) => true,
             ActionType::CancelChannel(a)
@@ -264,7 +270,7 @@ impl AccessPolicy for OwnershipPolicy {
     /// many contexts ask (issue 503). Any other action is asked context by
     /// context.
     async fn check_each(&self, contexts: &[SecurityContext], action: ActionType<'_>) -> Vec<bool> {
-        let ActionType::Entity { verb, attributes, .. } = action else {
+        let ActionType::Entity { kind, verb, attributes } = action else {
             return check_one_by_one(self, contexts, action).await;
         };
         let memberships = ReadOnce::new(self.memberships.as_ref());
@@ -272,7 +278,10 @@ impl AccessPolicy for OwnershipPolicy {
         for context in contexts {
             allowed.push(
                 context.is_system()
-                    || Self::admission_for(context, verb).admits(attributes, &memberships).await,
+                    || self
+                        .admission_for(context, kind, verb)
+                        .admits(attributes, &memberships)
+                        .await,
             );
         }
         allowed
@@ -283,10 +292,10 @@ impl AccessPolicy for OwnershipPolicy {
     fn admission(
         &self,
         context: &SecurityContext,
-        _kind: EntityKind,
+        kind: EntityKind,
         verb: Verb,
     ) -> Option<Admission> {
-        (!context.is_system()).then(|| Self::admission_for(context, verb))
+        (!context.is_system()).then(|| self.admission_for(context, kind, verb))
     }
 }
 
@@ -699,6 +708,35 @@ mod tests {
             )
             .await
         );
+    }
+
+    /// Issue 641: what is made is its principal's where that is a person - what an agent makes,
+    /// its owner's -, the system's for a kind of configuration the system makes, and nobody's
+    /// else; making admits that owner alone.
+    #[tokio::test]
+    async fn what_is_made_is_a_persons_or_the_systems_configuration() {
+        let policy = OwnershipPolicy::new();
+        let alice = user();
+        let her_agent = context(alice).next(ActorId::Agent(AgentId::new()), alice, alice);
+        let system = SecurityContext::system();
+        assert_eq!(policy.owner_of_new(&context(alice), Workspace::KIND), Some(alice));
+        assert_eq!(policy.owner_of_new(&her_agent, Workspace::KIND), Some(alice), "its owner's");
+        assert_eq!(
+            policy.owner_of_new(&system, SessionTemplate::KIND),
+            Some(ActorId::System),
+            "configuration"
+        );
+        assert_eq!(policy.owner_of_new(&system, Workspace::KIND), None, "nothing else");
+        let agents = context(ActorId::Agent(AgentId::new()));
+        assert_eq!(policy.owner_of_new(&agents, Workspace::KIND), None, "an agent owns nothing");
+        assert_eq!(policy.owner_of_new(&context(ActorId::None), Workspace::KIND), None);
+        let systems = SecurityAttributes::systems();
+        assert!(
+            !allows(alice, ActionType::create(SessionTemplate::KIND, &systems)).await,
+            "a person makes nothing the system's"
+        );
+        let hers = SecurityAttributes::owned_by(alice);
+        assert!(allows(alice, ActionType::create(SessionTemplate::KIND, &hers)).await);
     }
 
     #[tokio::test]

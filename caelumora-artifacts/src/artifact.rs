@@ -250,13 +250,11 @@ impl Stored for Artifact {
         self.updated_at = at;
     }
 
-    /// An artifact is a user's and lies in a project's scope (issue 467), and has its versions
+    /// An artifact lies in a project's scope (issue 467) - whose it is, is the policy's to say
+    /// (`AccessPolicy::owner_of_new`, issue 641) -, and has its versions
     /// numbered from 1 without gaps; a version's list names whom an artifact's may (issue 23) and
     /// grants reading alone - reading the version, of those who read the artifact (issue 316).
     fn validate(&self) -> Result<(), String> {
-        if self.owner().is_none() {
-            return Err("an artifact belongs to a user".to_string());
-        }
         if !matches!(self.name.scope, Scope::ProjectScope { .. }) {
             return Err("an artifact lies in a project's scope".to_string());
         }
@@ -398,9 +396,10 @@ mod tests {
         )
     }
 
-    /// Issue 467: an artifact lies in a project's scope and nowhere else, and belongs to a user.
+    /// Issue 467: an artifact lies in a project's scope and nowhere else - whose it is, is the
+    /// policy's to say (issue 641).
     #[test]
-    fn an_artifact_lies_in_a_project_and_belongs_to_a_user() {
+    fn an_artifact_lies_in_a_project_and_nowhere_else() {
         let alice = UserId::new();
         let session_id = SessionId::new();
         let project_id = ProjectId::new();
@@ -419,11 +418,6 @@ mod tests {
         ] {
             assert!(artifact(scope.clone(), alice).validate().is_err(), "not in {scope:?}");
         }
-        let systems = Artifact {
-            security_attributes: SecurityAttributes::systems(),
-            ..artifact(project, alice)
-        };
-        assert!(systems.validate().is_err(), "nobody's");
     }
 
     #[test]

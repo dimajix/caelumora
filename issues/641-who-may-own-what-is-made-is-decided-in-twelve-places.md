@@ -83,3 +83,34 @@ With the maintainer on 2026-11-29 (answer 1 of the architecture review):
   `Artifact::new`, `Session::attributes_of`, `SessionTemplate::build`,
   `ChannelTemplate::instantiate` -, as those of agents, channels and skills do; the rules of
   owners stay where they are until step 2.
+- **2026-12-05** — Step 1 committed. Step 2 implemented, not committed yet: who owns what is made
+  is decided in one place. A kind says itself whether it is of configuration
+  (`EntityKind::configuration`: personalities, session templates, component bundles, skills); a
+  kind is one by its name alone, and one read back from its name does not know it.
+  `AccessPolicy::owner_of_new(context, kind)` answers by default the principal where it is a user,
+  the system for a kind of configuration it makes, and nobody else; `OwnershipPolicy` admits
+  `Create` for that owner alone, and `EntityStore::owner_of_new` asks it for the managers, refused
+  `PermissionDenied`. The managers of projects, workspaces, teams, skills, artifacts and agents
+  and the making of a session ask it in place of their own rules; the six `OwnerNotAUser` are
+  gone, and the REST API answers 403 where it answered 500. The domain keeps where a kind lies:
+  the rules that a project, a workspace, an artifact or a team is a user's are gone, a user's
+  scope is still its owner's; a template's "user" and a user's scope ask a user themselves
+  (`ParticipantTemplate::request`, `ScopeTemplate::instantiate`), and a session's own project can
+  no longer fail to be made (`Session::new_own_project`). `Agent::validate` still refuses the
+  system as an agent's owner: it would act in the system's name (issue 477), which is more than
+  owning. The store refuses a change of an owner but the system's. An agent's memory and notes
+  are made their agent's owner's, read in the kernel's name, whoever's work makes them: whose work
+  is another's is refused as it makes them (`PermissionDenied`), where before it was taken for a
+  conflict. SECURITY.md states the invariant and corrects that an agent may own; PERMISSION-CHECKS
+  names the rule of `Create`. Tests hold the policy's answers, the store's refusals and that the
+  system makes no project, workspace or team. After its review: the system is given configuration
+  as itself alone (`is_system`), not where a context names it its principal; `Skill::validate` no
+  longer refuses an owner, only where a skill of no user lies; a template whose owner is no user
+  says so (`TemplateError::OwnerNotAUser`); the owner of an agent's memory and notes is derived
+  once, as the empty document is read - nobody's for an agent that is gone, which nobody makes -,
+  and tests store their agents as the others do (`stored_agent`) and hold the conflict of a
+  document that may be made but not read; SECURITY.md says that what the kernel makes in its own
+  name gets the owner it derives and is not asked again, and that an agent is never the system's;
+  PERMISSION-CHECKS.md, CHANNELS.md and the store's docs say what changed. Decided with the
+  maintainer: what the kernel makes in its own name is not asked again, with no backstop in the
+  domain, and `Agent::validate` keeps the system from owning an agent.

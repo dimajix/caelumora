@@ -76,8 +76,8 @@ project as it keeps the group of its participants: made with it, in the kernel's
 with it (`ProjectManager`); deleted and restored with its mark (`procedure::session`), the project
 after the groups, all of them or none; and purged with it. What lies in the project's scope goes
 with the session as what lies in the session's does, and what is left of it keeps the session as
-well (`ScopeNotEmpty`). A session is a user's, so that its project has an owner. How a session is
-put into a project, and how its own is kept, is in [PROJECTS.md](PROJECTS.md).
+well (`ScopeNotEmpty`). Its own project is the session's owner's, a user's (issue 641). How a
+session is put into a project, and how its own is kept, is in [PROJECTS.md](PROJECTS.md).
 
 Every session has a privacy policy: whom it lets read what was said in it from other sessions. It is
 taken over from its template (private unless the template says otherwise), changed only by the

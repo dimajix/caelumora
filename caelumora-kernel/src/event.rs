@@ -755,7 +755,8 @@ mod tests {
         #[async_trait::async_trait]
         impl AccessPolicy for ChannelsOnly {
             async fn check(&self, _context: &SecurityContext, action: ActionType<'_>) -> bool {
-                matches!(action, ActionType::Entity { kind: Channel::KIND, verb: Verb::Get, .. })
+                let ActionType::Entity { kind, verb, .. } = action else { return false };
+                kind == Channel::KIND && verb == Verb::Get
             }
         }
 

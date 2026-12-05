@@ -34,8 +34,6 @@ pub enum WorkspaceError {
     /// The storage a workspace lies in, since removed from the configuration.
     #[error(transparent)]
     StorageGone(#[from] StorageGone),
-    #[error("a workspace belongs to a user")]
-    OwnerNotAUser,
     #[error("the classification may not be given")]
     ClassificationRefused,
     #[error("you are not cleared for the classification of the workspace")]

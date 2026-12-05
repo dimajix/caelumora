@@ -162,10 +162,26 @@ list. This is the one place ownership and access are recorded; see [Access lists
     it, and its members read it by an entry of its own list that names it. The group of the
     participants of a session or channel is owned by the session's owner and changed only by the
     kernel, as someone joins or leaves.
-*   Every entity has an owner - a user, an agent or the system -, who answers for it (issue
-    [491](../issues/491-every-entity-has-an-owner.md)): the store refuses one owned by nobody
-    (`SecurityAttributes::validate`). Initial data belongs to the system: what a seed file leaves
-    without attributes is the system's (`SecurityAttributes::systems`).
+*   Every entity has an owner, who answers for it (issue
+    [491](../issues/491-every-entity-has-an-owner.md)): the store refuses one owned by nobody, an
+    approver or a delegate (`SecurityAttributes::validate`). Initial data belongs to the system:
+    what a seed file leaves without attributes is the system's (`SecurityAttributes::systems`).
+*   **Whoever answers for something is a person** (issue
+    [641](../issues/641-who-may-own-what-is-made-is-decided-in-twelve-places.md)): what is made
+    belongs to the principal where it is a person - not to the caller, whose agent would own it,
+    nor to the initiator, to whom what is made with the principal's rights would pass -, and to the
+    system for a kind of configuration the system itself makes: personalities, templates, bundles,
+    skills (`EntityKind::configuration`); nothing else may be made by anyone. An agent owns
+    nothing - issue 491 allowed it to own a subagent, which nothing used. The rule is the policy's,
+    `AccessPolicy::owner_of_new`: the manager of a kind asks it as it makes something
+    (`EntityStore::owner_of_new`), and the store asks it again by `Create`, which admits that owner
+    alone. The system itself may do anything: what the kernel makes in its own name - a session's
+    own project and its channels, the groups of participants, a `User` record - gets the owner it
+    derives from what was made under the rule, and is not asked again. The domain's kinds say
+    where what they are may lie, and one thing more: an agent is never the system's, so that no
+    context of an agent acts in the system's name (`Agent::validate`, issue 477). Whom something
+    belongs to does not change: the store refuses a change of its owner, but the system's. An
+    agent's memory and notes are its owner's, whoever's work makes them.
 *   A `User` record belongs to the system, too: only the `UserManager` writes it, so that nobody can
     grant themselves roles. What a user writes about themselves - how they introduce themselves, the
     language they prefer - lives in a `UserProfile` of its own, whose owner is derived from the user
@@ -200,7 +216,8 @@ themselves, an agent its owner (see [In whose name an agent acts](#in-whose-name
 *   An agent reads (`Get`) what its owner may read, and what it takes part in itself - as the
     caller, a participant of the channel or session. Everything else it does, it does as its owner:
     changing, deleting, cancelling and the rest are the principal's.
-*   Creating is only allowed with oneself as owner; changing and deleting only for the owner.
+*   Creating is only allowed with the owner `owner_of_new` names (see [Ownership](#ownership));
+    changing and deleting only for the owner.
 *   What was deleted is the owner's to read (`ReadDeleted`) and to restore (`Restore`). Removing it
     for good (`Purge`) is the system's alone - the retention policy's - until there is an
     administrator. Being told of a deletion (`HearDeleted`) is allowed to whom reading it was
