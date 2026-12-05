@@ -50,7 +50,7 @@ pub(crate) struct SessionManager {
     /// made, deleted, restored and purged - by it, or by the procedures through it -, each change
     /// but a purge announced as it is stored (issue 593), a channel purged with what is kept behind
     /// it (issue 607).
-    session_lifecycle: Lifecycle<Session>,
+    session_lifecycle: Arc<Lifecycle<Session>>,
     /// Shared with the lifecycle of sessions, behind which their channels lie.
     channel_lifecycle: Arc<Lifecycle<Channel>>,
 }
@@ -99,7 +99,7 @@ impl SessionManager {
         locks: Option<Arc<dyn SessionLocks>>,
         policies: &Policies,
         events: Arc<EventBus>,
-        session_lifecycle: Lifecycle<Session>,
+        session_lifecycle: Arc<Lifecycle<Session>>,
         channel_lifecycle: Arc<Lifecycle<Channel>>,
     ) -> Self {
         Self {
@@ -248,14 +248,14 @@ impl SessionManager {
 
     /// The lifecycle of its sessions: each made, deleted, restored and purged by the procedures of
     /// a session through it, and announced as it is (`procedure::session`).
-    pub(crate) fn session_lifecycle(&self) -> &Lifecycle<Session> {
+    pub(crate) fn session_lifecycle(&self) -> &Arc<Lifecycle<Session>> {
         &self.session_lifecycle
     }
 
     /// The lifecycle of the channels of its sessions: each made, deleted and restored by the
     /// procedures of a channel through it, and announced as it is (`procedure::channel`), and
     /// purged with its session (`procedure::session`).
-    pub(crate) fn channel_lifecycle(&self) -> &Lifecycle<Channel> {
+    pub(crate) fn channel_lifecycle(&self) -> &Arc<Lifecycle<Channel>> {
         &self.channel_lifecycle
     }
 

@@ -13,16 +13,16 @@
 //! them go holds it shared (`participant`), so that neither crosses a channel being made, deleted,
 //! restored, built again or reclassified.
 
+use super::holder::{self, Cascaded};
 use super::in_session::{ChannelAt, InSession, Reach, Reaching, SessionAt};
 use super::participant::{let_go_out_of, let_go_out_of_stopped, take_in, Entry};
 use super::{Conflict, Key, Locks, Procedure};
 use crate::channel::{ChannelLoop, ResolvedParticipant};
 use crate::compensation::Compensation;
 use crate::kernel::Kernel;
-use crate::scoped::ScopeNotEmpty;
+use crate::lifecycle::Lifecycle;
 use crate::session::{
     require_classification, unavailable, ChannelRun, ChannelSpec, SessionError, SessionLoop,
-    SessionManager,
 };
 use anyhow::Result;
 use async_trait::async_trait;
@@ -31,7 +31,6 @@ use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::{Channel, ChannelId, HistoryAccess, Participant, ThreadId};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::removal::Removal;
-use caelumora_domain::scope::Scope;
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::{StoreError, StoreResultExt, Stored};
 use caelumora_domain::template::InternalActorTemplate;
@@ -40,9 +39,8 @@ use caelumora_domain::value::name::Name;
 use caelumora_security::{ActionType, Enforcement, SecurityContext};
 use caelumora_store::Deleted;
 use std::iter;
-use std::slice;
 use std::sync::Arc;
-use tracing::{debug, info, warn};
+use tracing::{debug, info};
 
 /// Creates a channel in a session on behalf of `context`, running or not, with its founders - its
 /// participants, the creator first if in the session -, who join it by the one way in once it is
@@ -285,11 +283,11 @@ impl InSession for Delete {
     /// (`SessionAt::listed_channel_for`) - also one that cannot run (issue 463), which its owner
     /// removes so -, then whether they may delete it (`DeleteChannel`); then taken off the
     /// session's list - which asks whether `context` may change it (`UpdateSession`), so that a
-    /// refused deletion leaves the channel listed, and running where it ran -, marked
-    /// (`mark_deleted`) with the group of its participants, its companion, in the kernel's name
-    /// (issues 348, 639), then what lies in its scope deleted as far as `context` may (issue 320) -
-    /// not put back if a later step fails -; all of it carries the channel's mark and comes back
-    /// with it (issues 178, 469).
+    /// refused deletion leaves the channel listed, and running where it ran -, then deleted with
+    /// what lies in it (`holder::delete`): marked with the group of its participants, its
+    /// companion, in the kernel's name (issues 348, 639), then what lies in its scope deleted as
+    /// far as `context` may (issue 320) - not put back if a later step fails -; all of it carries
+    /// the channel's mark and comes back with it (issues 178, 469).
     /// If any of it fails, the channel is marked no more and listed again, in the kernel's name -
     /// without what was deleted of its scope, but with its group -, and runs on where it ran. Its
     /// deletion is announced as it is marked, and as it is taken back its restoring. Then it is
@@ -297,7 +295,8 @@ impl InSession for Delete {
     /// answers (issue 513).
     ///
     /// # Errors
-    /// As `mark_deleted`; `StoreError::PermissionDenied` if `context` may not delete the channel or
+    /// `SessionError::ChannelNotFound` if there is nothing to mark - gone meanwhile, by another
+    /// process; `StoreError::PermissionDenied` if `context` may not delete the channel or
     /// change the session; `SessionError::ScopeNotEmpty` if something of its scope is left that
     /// `context` may not delete; whatever else the stores report.
     async fn carry_out(
@@ -308,7 +307,6 @@ impl InSession for Delete {
         log: &mut Compensation,
     ) -> Result<bool, SessionError> {
         let Self { context, session: session_id, channel: id } = self;
-        let sessions = kernel.session_manager();
         let Some(channel) = session.listed_channel_for(kernel, &context, id).await? else {
             return Ok(false);
         };
@@ -322,19 +320,11 @@ impl InSession for Delete {
                 Ok(session.add_channel(&SecurityContext::system(), id).await?)
             });
         }
+        // Gone meanwhile, by another process, if there is nothing to mark.
         let removal = Removal::now(context.caller_id);
-        mark_deleted(sessions, &context, &channel, &removal).await?;
-        {
-            let sessions = Arc::clone(sessions);
-            log.record("marking a channel deleted", async move {
-                let system = SecurityContext::system();
-                Ok(sessions.channel_lifecycle().restore(&system, id).await.map(drop)?)
-            });
+        if !holder::delete(log, kernel, &context, channel.as_ref(), &removal).await? {
+            return Err(SessionError::ChannelNotFound { session: session_id, channel: id });
         }
-        let scope = Scope::ChannelScope { session_id, channel_id: id };
-        let holders = slice::from_ref(&scope);
-        let left = kernel.scoped_entities().delete_lying_in(&context, holders, &removal).await?;
-        ScopeNotEmpty::require_empty(&scope, left)?;
         if let SessionAt::Running(running) = &session {
             running.remove_channel(id).await;
         }
@@ -344,30 +334,6 @@ impl InSession for Delete {
         );
         Ok(true)
     }
-}
-
-/// Marks `channel` deleted on behalf of `context` (issue 164), kept as removed as `removal` says,
-/// and announced so (`SessionManager::channel_lifecycle`): it and its state stay stored - it can be
-/// restored - until it is purged with its session (`procedure::session::purge`). Marked before
-/// what lies in its scope, so that nothing of it goes unless the channel's deletion was granted,
-/// and nothing is put into its scope afterwards (`ScopeHolders`, issue 458) - as it is deleted, and
-/// for the compensation of restoring it.
-///
-/// # Errors
-/// `SessionError::ChannelNotFound` if the store finds nothing `context` could delete - gone
-/// meanwhile, by another process; `StoreError::PermissionDenied` if they may not delete it;
-/// whatever else the store reports.
-async fn mark_deleted(
-    sessions: &SessionManager,
-    context: &SecurityContext,
-    channel: &Channel,
-    removal: &Removal,
-) -> Result<(), SessionError> {
-    if !sessions.channel_lifecycle().delete(context, channel, removal).await? {
-        let (session, channel) = (channel.session_id, channel.id);
-        return Err(SessionError::ChannelNotFound { session, channel });
-    }
-    Ok(())
 }
 
 /// Restores a deleted channel of a session on behalf of `context`, running or not, letting go whom
@@ -421,21 +387,21 @@ impl InSession for Restore {
         Ok(Ok(()))
     }
 
-    /// Asked first (`to_restore`); then its mark taken away by its lifecycle with the group of its
-    /// participants, its companion, restored first in the kernel's name (issues 348, 639) - so that
-    /// whoever it lets read the channel hears it restored, and once it runs, its participants reach
-    /// it, whatever of its scope comes back -, asked again by the lifecycle and by the store
-    /// (`Restore`), and announced (`SessionManager::channel_lifecycle`), who was
-    /// let go from the session while it was deleted (issue 590) let go from it, in the kernel's
-    /// name and removed by it, before it is built - where the session does not run, as from a
-    /// channel of it (`let_go_out_of_stopped`): out of the document alone of one whose history
-    /// cannot be read, its leave recorded once it can be, so that such a channel is restored as it
-    /// is deleted (issue 659); where it runs, one whose history cannot be read is refused before
-    /// anything of it is stored -, listed in the session again - which asks whether
-    /// `context` may change it - and, where the session runs, run from its stored state, else as
-    /// the session starts. If any of that fails, it is deleted again with its group, marked as it
-    /// was, in the kernel's name, so that it is neither half back nor lost, and a restoring tried
-    /// again finds what went with it. What was deleted with it comes back last (issue 178) - what
+    /// Asked first (`to_restore`); then its mark taken away (`holder::restore`) with the group of
+    /// its participants, its companion, restored first in the kernel's name (issues 348, 639) - so
+    /// that whoever it lets read the channel hears it restored, and once it runs, its participants
+    /// reach it, whatever of its scope comes back -, asked again by the lifecycle and by the store
+    /// (`Restore`), and announced (`SessionManager::channel_lifecycle`), who was let go from the
+    /// session while it was deleted (issue 590) let go from it, in the kernel's name and removed by
+    /// it, before it is built - where the session does not run, as from a channel of it
+    /// (`let_go_out_of_stopped`): out of the document alone of one whose history cannot be read,
+    /// its leave recorded once it can be, so that such a channel is restored as it is deleted
+    /// (issue 659); where it runs, one whose history cannot be read is refused before anything of
+    /// it is stored -, listed in the session again - which asks whether `context` may change it -
+    /// and, where the session runs, run from its stored state, else as the session starts. If any
+    /// of that fails, it is deleted again with its group, marked as it was, in the kernel's name,
+    /// so that it is neither half back nor lost, and a restoring tried again finds what went with
+    /// it. What was deleted with it comes back last (issue 178, `holder::restore_lying_in`) - what
     /// cannot is logged, and the channel stays restored.
     ///
     /// # Errors
@@ -452,21 +418,12 @@ impl InSession for Restore {
     ) -> Result<(), SessionError> {
         read?;
         let Self { context, session: session_id, channel: id } = self;
-        let sessions = kernel.session_manager();
         let of = session.controller().load();
-        let (Deleted { removal, .. }, gone) = to_restore(kernel, &of, &context, id).await?;
+        let (deleted, gone) = to_restore(kernel, &of, &context, id).await?;
+        let removal = deleted.removal.clone();
         // With its group, restored first, so that whoever it lets read the channel hears it
         // restored; its restoring was permitted: deleted again in the kernel's name.
-        let scope = Scope::ChannelScope { session_id, channel_id: id };
-        let document = sessions.channel_lifecycle().restore(&context, id).await?;
-        {
-            let (sessions, restored) = (Arc::clone(sessions), document.clone());
-            let removal = removal.clone();
-            log.record("taking a channel's mark away", async move {
-                let system = SecurityContext::system();
-                Ok(mark_deleted(&sessions, &system, &restored, &removal).await?)
-            });
-        }
+        let document = holder::restore(log, kernel, &context, deleted).await?;
         // Letting them go was permitted as they left the session: stored in the kernel's name.
         let system = SecurityContext::system();
         let controller = kernel.controller_manager().channel_controller(document).await;
@@ -499,14 +456,7 @@ impl InSession for Restore {
         if let SessionAt::Running(running) = &session {
             running.add_channel(&document).await?;
         }
-        let holders = slice::from_ref(&scope);
-        if let Err(e) = kernel.scoped_entities().restore_lying_in(&context, holders, &removal).await
-        {
-            warn!(
-                "Channel {} of session {} was restored, but not what lies in its scope: {}",
-                id, session_id, e
-            );
-        }
+        holder::restore_lying_in(kernel, &context, &document, &removal).await;
         info!(
             "Channel {}/{} restored in session {} by {}",
             document.name, id, session_id, context.caller_id
@@ -523,8 +473,9 @@ impl InSession for Restore {
 /// (`Participation::require_admitted`); the store asks again as it restores it. Stores nothing.
 ///
 /// # Errors
-/// `SessionError::ChannelNotFound` if the session has no such deleted channel, or `context` may
-/// not read it; `StoreError::PermissionDenied` if they may not restore it;
+/// `SessionError::ChannelNotFound` if the session has no such deleted channel, `context` may not
+/// read it or its purge is begun (issue 496); `StoreError::PermissionDenied` if they may not
+/// restore it;
 /// `ChannelError::OutOfScope` or `NotCleared` for one who may no longer take part; whatever
 /// reading a participant reports.
 async fn to_restore(
@@ -533,14 +484,10 @@ async fn to_restore(
     context: &SecurityContext,
     id: ChannelId,
 ) -> Result<(Deleted<Channel>, Vec<ActorId>)> {
-    // What went with it carries its mark (issue 469).
-    let of_this = kernel
-        .entity_stores()
-        .channels
-        .get_deleted(context, id)
-        .await
-        .optional()?
-        .filter(|deleted| deleted.entity.session_id == session.id);
+    // What went with it carries its mark (issue 469); one whose purge is begun is none.
+    let lifecycle = kernel.session_manager().channel_lifecycle();
+    let of_this = lifecycle.deleted(context, id).await.optional()?;
+    let of_this = of_this.filter(|deleted| deleted.entity.session_id == session.id);
     let Some(deleted) = of_this else {
         return Err(SessionError::ChannelNotFound { session: session.id, channel: id }.into());
     };
@@ -735,6 +682,16 @@ pub(crate) async fn reclassify(
     channel.state().reclassify(&classification).await?;
     info!(channel = %id, %classification, lowered, by = %context.caller_id, "Channel reclassified");
     Ok(())
+}
+
+/// A channel is a holder the cascade goes through: what lies in its scope goes with it (issue
+/// 178). It is purged with its session, which holds its scope (`KeptBehind<Session>`).
+impl Cascaded for Channel {
+    type Error = SessionError;
+
+    fn lifecycle(kernel: &Kernel) -> &Arc<Lifecycle<Channel>> {
+        kernel.session_manager().channel_lifecycle()
+    }
 }
 
 #[cfg(test)]

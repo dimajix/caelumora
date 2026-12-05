@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use caelumora_domain::project::Project;
 use caelumora_domain::query::Query;
 use caelumora_domain::removal::Removal;
-use caelumora_domain::scope::LiesIn;
+use caelumora_domain::scope::{Holder, LiesIn, Scope};
 use caelumora_domain::session::Session;
 use caelumora_domain::store::{StoreResult, Stored};
 use caelumora_security::SecurityContext;
@@ -24,6 +24,16 @@ impl OwnProject {
     /// The own projects of sessions, kept by `projects`.
     pub(crate) fn new(projects: &Arc<Lifecycle<Project>>) -> Self {
         Self(Arc::clone(projects))
+    }
+
+    /// The own projects of `session`, live and deleted, as they lie in its scope.
+    async fn of(&self, session: &Session) -> StoreResult<Vec<Project>> {
+        let system = SecurityContext::system();
+        let lying_in = Query::filtered(Project::lying_in(session));
+        let mut owns = self.0.store().list(&system, &lying_in).await?.items;
+        let deleted = self.0.store().list_deleted(&system, &lying_in).await?.items;
+        owns.extend(deleted.into_iter().map(|Deleted { entity, .. }| entity));
+        Ok(owns)
     }
 }
 
@@ -65,14 +75,15 @@ impl Companion<Session> for OwnProject {
     /// the deleted own projects: a session is purged once it was deleted, its own project with it,
     /// or discarded as it was made, before anything was put there.
     async fn purge(&self, session: &Session) -> StoreResult<()> {
-        let system = SecurityContext::system();
-        let lying_in = Query::filtered(Project::lying_in(session));
-        let mut owns = self.0.store().list(&system, &lying_in).await?.items;
-        let deleted = self.0.store().list_deleted(&system, &lying_in).await?.items;
-        owns.extend(deleted.into_iter().map(|Deleted { entity, .. }| entity));
-        for own in owns {
+        for own in self.of(session).await? {
             self.0.purge_for_good(own.id()).await?;
         }
         Ok(())
+    }
+
+    /// The scope of the own project of `session`, live or deleted: what lies in it goes with the
+    /// session (issue 467).
+    async fn holds(&self, session: &Session) -> StoreResult<Vec<Scope>> {
+        Ok(self.of(session).await?.iter().map(Holder::holds).collect())
     }
 }

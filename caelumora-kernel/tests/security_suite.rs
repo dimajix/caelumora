@@ -3006,10 +3006,20 @@ async fn a_project_is_its_owners_and_read_by_its_members() {
     assert!(!world.kernel.purge_project(&carol, project.id).await.unwrap(), "or to purge");
     let (restored, asked) = world.asked(world.kernel.restore_project(&alice, project.id)).await;
     restored.expect("she restores it");
-    // Hers alone: who hears it restored is asked as the bus delivers it, whenever that is.
-    let needed = asked.permissions();
+    // Hers alone: who hears it restored is asked as the bus delivers it, whenever that is. Read
+    // once, by its lifecycle (`Lifecycle::deleted`), asked ahead as its members' group comes back
+    // before it (issue 639), and by the store again.
+    let needed = asked.lines();
     let hers: Vec<&String> = needed.iter().filter(|line| line.starts_with("alice:")).collect();
-    assert_eq!(hers, ["alice: RestoreProject(alice's) yes"]);
+    assert_eq!(
+        hers,
+        [
+            "alice: ReadDeletedProject(alice's) yes",
+            "alice: RestoreProject(alice's) yes",
+            "alice: ReadDeletedProject(alice's) yes",
+            "alice: RestoreProject(alice's) yes",
+        ]
+    );
 }
 
 /// A project is found by its name or made (`ProjectManager::find_or_create`) as the caller reads
@@ -4079,8 +4089,8 @@ async fn restoring_a_session_needs_owning_it() {
     assert_eq!(
         asked.lines(),
         lines(&[
-            "alice: ReadDeletedSession(alice's) yes",
-            // Asked ahead by its lifecycle, as its companions come back before it (issue 639).
+            // Read by its lifecycle, once (`Lifecycle::deleted`), and asked ahead, as its
+            // companions come back before it (issue 639).
             "alice: ReadDeletedSession(alice's) yes",
             "alice: RestoreSession(alice's) yes",
             "alice: ReadDeletedSession(alice's) yes",
@@ -4106,9 +4116,9 @@ async fn purging_a_session_is_not_its_owners() {
         world.asked(world.kernel.purge_session(&World::as_user(world.alice), session.id())).await;
     assert!(refused.is_err());
     assert_eq!(
-        asked.permissions(),
-        permissions(&["alice: PurgeSession(alice's) no"]),
-        "refused as the store begins the purge, before anything goes"
+        asked.lines(),
+        lines(&["alice: ReadDeletedSession(alice's) yes", "alice: PurgeSession(alice's) no"]),
+        "read once, by the store, and refused as it begins the purge, before anything goes"
     );
 }
 
@@ -4299,8 +4309,6 @@ async fn restoring_a_channel_needs_owning_its_session() {
             "alice: Cleared(bob) yes",
             // Asked ahead by its lifecycle, as its group comes back before it (issue 639), and by
             // the store again.
-            "alice: ReadDeletedChannel(alice's) yes",
-            "alice: Cleared(alice) yes",
             "alice: RestoreChannel(alice's) yes",
             "alice: ReadDeletedChannel(alice's) yes",
             "alice: Cleared(alice) yes",

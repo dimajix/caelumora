@@ -4,6 +4,7 @@
 
 use super::{require_classification, WorkspaceSpec};
 use crate::backend::NamedBackends;
+use crate::compensation::all_or_nothing;
 use crate::lifecycle::Lifecycle;
 use crate::scoped::found_or_made;
 use crate::workspace::storage::WorkspaceStorage;
@@ -16,7 +17,7 @@ use caelumora_domain::workspace::{Workspace, WorkspaceId};
 use caelumora_security::{ActionType, Enforcement, Policies, SecurityContext};
 use std::fmt;
 use std::sync::Arc;
-use tracing::{info, warn};
+use tracing::info;
 
 pub struct WorkspaceManager {
     /// The lifecycle of workspaces: each made, deleted, restored and purged by it, announced as
@@ -101,14 +102,14 @@ impl WorkspaceManager {
         self.workspaces.require_creatable(ctx, &workspace).await?;
         // The place before the document, so that whatever takes the document back - its own
         // taking back, made after its holder went, or its holder's purge - finds the place to
-        // remove with it.
-        storage.create(workspace.id).await?;
-        if let Err(e) = self.workspaces.create(ctx, &mut workspace).await {
-            if let Err(cleanup) = storage.remove(workspace.id).await {
-                warn!(workspace = %workspace.id, "The place of a workspace that could not be made is left: {cleanup}");
-            }
-            return Err(e.into());
-        }
+        // remove with it; both, or neither.
+        all_or_nothing("making a workspace", async |log| -> WorkspaceResult<()> {
+            storage.create(workspace.id).await?;
+            let (storage, id) = (Arc::clone(storage), workspace.id);
+            log.record("making a workspace's place", async move { Ok(storage.remove(id).await?) });
+            Ok(self.workspaces.create(ctx, &mut workspace).await?)
+        })
+        .await?;
         info!(workspace = %workspace.id, storage = storage_name, by = %ctx.caller_id, "Workspace created");
         Ok(workspace)
     }
@@ -233,7 +234,8 @@ impl WorkspaceManager {
 
 #[cfg(test)]
 mod tests {
-    use crate::testing::TestKernel;
+    use crate::testing::{TestKernel, World};
+    use crate::workspace::WorkspaceSpec;
     use caelumora_api::workspace::WorkspaceError;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::scope::Scope;
@@ -242,6 +244,8 @@ mod tests {
     use caelumora_domain::value::name::ScopedName;
     use caelumora_domain::workspace::Workspace;
     use caelumora_security::SecurityContext;
+    use std::collections::BTreeSet;
+    use std::fs;
 
     /// Issue 639: a workspace whose storage is no longer configured is not purged, alone as with
     /// what holds its scope - its place cannot be removed (`StoreError::Backend`) -, and stays
@@ -265,5 +269,28 @@ mod tests {
         );
         let left = stores.workspaces.get_deleted(&system, workspace.id).await;
         assert!(left.expect("it stays deleted").entity.record().purging(), "its purge begun");
+    }
+
+    /// Issue 639: a workspace whose document cannot be stored - its name taken - leaves no place
+    /// behind: the place made before it is removed again (`all_or_nothing`).
+    #[tokio::test]
+    async fn a_workspace_not_stored_leaves_no_place() {
+        let world = World::new().await;
+        let hers = World::as_user(world.alice);
+        let workspaces = world.kernel.workspace_manager();
+        let spec = WorkspaceSpec::new("docs", Scope::UserScope { user_id: world.alice }, "main");
+        workspaces.create(&hers, spec.clone()).await.expect("the first of its name");
+        let places = || {
+            let entries = fs::read_dir(world.files.path()).unwrap();
+            entries.map(|entry| entry.unwrap().path()).collect::<BTreeSet<_>>()
+        };
+        let before = places();
+
+        let refused = workspaces.create(&hers, spec).await;
+        assert!(
+            matches!(refused, Err(WorkspaceError::Store(StoreError::NameTaken { .. }))),
+            "its name is taken: {refused:?}"
+        );
+        assert_eq!(places(), before, "no place left of it");
     }
 }

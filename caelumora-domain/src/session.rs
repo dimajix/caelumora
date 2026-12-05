@@ -210,7 +210,7 @@ impl Session {
 
     /// A new own project of the session (issue 467): its owner's, in its scope, read by its
     /// participants (`Project::own_of`). Each call makes another, with an id of its own, and
-    /// stores nothing: the one stored is found by its name (`Project::own_name`).
+    /// stores nothing: the one stored is found as it lies in its scope (`LiesIn<Session>`).
     pub fn new_own_project(&self) -> Project {
         Project::own_of(self.id, self.security_attributes.owner_id)
     }

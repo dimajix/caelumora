@@ -750,13 +750,15 @@ impl KernelBuilder {
         &self,
         channels: &Arc<Lifecycle<Channel>>,
         projects: &Arc<Lifecycle<Project>>,
-    ) -> Lifecycle<Session> {
+    ) -> Arc<Lifecycle<Session>> {
         let channels_behind: Arc<dyn KeptBehind<Session>> =
             Arc::<Lifecycle<Channel>>::clone(channels);
         let participants = ParticipantGroups::new(&self.group_lifecycle, Group::of_session);
-        self.lifecycle(&self.entity_stores.sessions, vec![channels_behind])
+        let lifecycle = self
+            .lifecycle(&self.entity_stores.sessions, vec![channels_behind])
             .with_companion(Arc::new(participants))
-            .with_companion(Arc::new(OwnProject::new(projects)))
+            .with_companion(Arc::new(OwnProject::new(projects)));
+        Arc::new(lifecycle)
     }
 
     /// The lifecycles of the kinds that lie in scopes and go with their holders, in this order: the

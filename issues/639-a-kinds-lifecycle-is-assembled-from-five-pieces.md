@@ -160,7 +160,7 @@ kept as the steps are done - their state below -, so that the work can be taken 
 - [x] 3. The guard of the holder in `Lifecycle`
 - [x] 4. The companions, and asking ahead, in `Lifecycle`
 - [x] 5. What lies in a holder is the domain's to say
-- [ ] 6. The cascade of a holder once
+- [x] 6. The cascade of a holder once
 - [ ] 7. The register of running sessions apart; the documents
 
 ### Where the pieces are, as planned
@@ -430,15 +430,43 @@ the lifecycle and answer the kind's error type. `find_or_create` stays. No manag
    the scope of a channel built by hand in its procedures (`procedure::channel`).
 6. **The cascade of a holder once.** `procedure::holder`; the procedures of sessions, channels and
    projects delete, restore and purge by it, `Lifecycle::purge_with` the cascade's alone; what is
-   undone
-   by hand goes to `all_or_nothing`, `WorkspaceManager::create` and `make_from_template` among
-   it. Differences found between the three cascades written today are named in the step.
+   undone by hand goes to `all_or_nothing`, `WorkspaceManager::create` and `make_from_template`
+   among it. Differences found between the three cascades written today are named in the step.
+   As built, apart from the interfaces above: restoring is two calls, `holder::restore` and
+   `holder::restore_lying_in`, since a channel is listed and run again before what lay in its
+   scope comes back; `holder::restore` takes the deleted holder its procedure read by
+   `Lifecycle::deleted` - `ReadDeleted` asked once, its purge checked in one place, for channels
+   too -, and `Lifecycle::restore_deleted` restores it; `Cascaded::lifecycle` answers
+   `&Arc<Lifecycle<Self>>`, which a compensation holds beyond the call, `Cascaded::Error` the
+   holder's error, `Within::kind` what is counted as left; the sessions of a project are
+   `procedure::project::SessionsOf`. The own project is found by one condition, its scope
+   (`OwnProject`, `Companion::holds`, `ProjectManager::load_own`) - listed still in four places,
+   which step 7 brings together where `load_own` goes. Left for step 7, as decided with the
+   maintainer: `taken_back` and `roll_back_at_once` of `procedure::participant`, undone by hand
+   beside `Compensation`. `Cascaded::within` takes no kernel, which nothing within a holder needs.
+   Differences found:
+   *   a project's restoring read its sessions before it was restored, now after - a read that
+       fails is logged, and the project is back all the same, as for what lay in its scope; it
+       records the undoing of its mark now, though nothing after it can fail;
+   *   a session's purge read it as deleted before its lifecycle did, now only its lifecycle;
+       deleting a session reads its own project after its mark, not before;
+   *   restoring a channel whose purge is begun - left so as a channel taken back is discarded
+       and a keeper fails - is refused as `ChannelNotFound` before anything is asked, no longer
+       as `NotFound` by its lifecycle after `Restore` and its participants' admission;
+   *   the undoing of a channel's restoring finds nothing to mark again silently, where
+       `mark_deleted` logged it as not undone - only if another process purged it meanwhile;
+   *   the workspace made for a session from a template is taken back by the procedure's
+       compensation, after the undoing of `complete`'s steps, none of which needs it, and before
+       the session's creation is rolled back - by hand before, ahead of all of them;
+   *   what is undone is logged by the name of the step, without the id it logged by hand.
 7. **The register of running sessions apart; the documents.** The register becomes an object of
    its own (`SessionRegister`, its name decided in the step), and what holds sessions and locks is
    renamed where it meets `Holder` and `holds` (`procedure::locks::Holder`,
    `SessionManager::holds`, decided with the maintainer on 2026-12-05); the `SessionManager`
    keeps the lifecycles of sessions and their channels; `ProjectManager::lifecycle` and
-   `load_own` go where nothing needs them. Then the documents, as *Done when* names them.
+   `load_own` go where nothing needs them, and the own project is listed in one place; what
+   `procedure::participant` undoes by hand (`taken_back`, `roll_back_at_once`) goes to
+   `Compensation`. Then the documents, as *Done when* names them.
 
 A prototype in `work/` checks the bounds before step 3: the guard and the companion over
 `Lifecycle<T: Stored>` with the channel as holder (`Within = Session`; `Session` is not
@@ -546,3 +574,8 @@ domain.
   `Filter::in_session`), the conditions the kernel wrote by hand - in the procedures of sessions
   and projects, the companions, the channels kept behind a session and the views of sessions and
   projects - replaced by them; no change of behaviour.
+- **2026-12-05** — Step 6 done: the cascade of a holder once (`procedure::holder`, `Cascaded`,
+  `Within`, `Companion::holds`), by which sessions, channels and projects are deleted, restored and
+  purged; a holder restored is read once (`Lifecycle::deleted`, `restore_deleted`); a workspace's
+  place and a workspace made for a session from a template are taken back by `Compensation`.
+  Changed: the differences named in step 6.

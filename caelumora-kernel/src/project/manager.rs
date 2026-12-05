@@ -7,8 +7,9 @@ use super::{ProjectError, ProjectResult, ProjectSpec};
 use crate::lifecycle::Lifecycle;
 use crate::scoped::found_or_made;
 use caelumora_domain::project::Project;
-use caelumora_domain::scope::Scope;
-use caelumora_domain::session::SessionId;
+use caelumora_domain::query::Query;
+use caelumora_domain::scope::{LiesIn, Scope};
+use caelumora_domain::session::Session;
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt};
 use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::value::text::Description;
@@ -82,20 +83,22 @@ impl ProjectManager {
         .await
     }
 
-    /// The own project of session `id`, if it is there: the one in its scope, found by its name
-    /// (`Project::own_name`) in the kernel's name - none once it was lifted (issue 467).
+    /// The own project of `session`, if it is there: the one that lies in its scope
+    /// (`LiesIn<Session> for Project`), read in the kernel's name - none once it was lifted (issue
+    /// 467).
     ///
     /// # Errors
     /// Whatever the store reports.
-    pub(crate) async fn load_own(&self, id: SessionId) -> StoreResult<Option<Project>> {
+    pub(crate) async fn load_own(&self, session: &Session) -> StoreResult<Option<Project>> {
         let system = SecurityContext::system();
-        self.projects.store().find_by_name(&system, &Project::own_name(id)).await.optional()
+        let lying_in = Query::filtered(Project::lying_in(session));
+        Ok(self.projects.store().list(&system, &lying_in).await?.items.into_iter().next())
     }
 
     /// The lifecycle of projects, shared ones and the own projects of sessions, by which the
     /// procedures of a project delete, restore and purge them (`procedure::project`), and a
     /// session is given a new own once its own was lifted (`procedure::session::move_to`).
-    pub(crate) fn lifecycle(&self) -> &Lifecycle<Project> {
+    pub(crate) fn lifecycle(&self) -> &Arc<Lifecycle<Project>> {
         &self.projects
     }
 }

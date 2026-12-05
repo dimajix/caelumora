@@ -47,6 +47,7 @@
 pub mod channel;
 mod executor;
 pub mod follower;
+mod holder;
 pub(crate) mod in_session;
 mod locks;
 pub mod participant;

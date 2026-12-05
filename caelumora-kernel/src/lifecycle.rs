@@ -83,6 +83,15 @@ pub(crate) trait Companion<T: Stored>: Send + Sync {
     /// # Errors
     /// Whatever the store reports.
     async fn purge(&self, document: &T) -> StoreResult<()>;
+
+    /// The scopes it holds for `document`, whose content goes with `document` - a session's own
+    /// project's -, live or deleted; none by default.
+    ///
+    /// # Errors
+    /// Whatever the store reports.
+    async fn holds(&self, _document: &T) -> StoreResult<Vec<Scope>> {
+        Ok(Vec::new())
+    }
 }
 
 impl<T: Stored> fmt::Debug for Lifecycle<T> {
@@ -122,6 +131,20 @@ impl<T: Stored> Lifecycle<T> {
     #[must_use]
     pub(crate) fn keeping_behind(self, behind: Vec<Arc<dyn KeptBehind<T>>>) -> Self {
         Self { behind, ..self }
+    }
+
+    /// The scopes the companions of `document` hold, whose content goes with it
+    /// (`Companion::holds`): for the cascade of a holder, which goes through them beside the scope
+    /// it holds itself.
+    ///
+    /// # Errors
+    /// Whatever the store reports.
+    pub(crate) async fn companions_hold(&self, document: &T) -> StoreResult<Vec<Scope>> {
+        let mut scopes = Vec::new();
+        for companion in &self.companions {
+            scopes.extend(companion.holds(document).await?);
+        }
+        Ok(scopes)
     }
 
     /// The store of the kind, for what is read and changed of it apart from its lifecycle.
@@ -261,7 +284,7 @@ impl<T: Stored> Lifecycle<T> {
     /// Takes the mark of the deleted document `id` away on behalf of `ctx` (`Restore`, asked by
     /// the store), then announces it restored; answers it as stored. Where it has companions,
     /// those that carry its mark come back first, in the kernel's name - asked ahead whether `ctx`
-    /// may see and restore it (`deleted_to_restore`) -, all or none: if it cannot come back, they
+    /// may see (`deleted`) and restore it -, all or none: if it cannot come back, they
     /// are deleted again with its mark. A document of a kind with a scope is kept only if the
     /// holder of its scope is still there: otherwise it is marked deleted again with the mark it
     /// carried, announced so - read in the kernel's name before, since the mark is the kernel's to
@@ -274,7 +297,65 @@ impl<T: Stored> Lifecycle<T> {
     /// not restore it; `StoreError::NotFound` for it, too, if the holder of its scope went - what
     /// it restores is what it needs (CODING-GUIDELINES, *A module's manager*).
     pub async fn restore(&self, ctx: &SecurityContext, id: T::Id) -> StoreResult<T> {
-        let deleted = self.deleted_to_restore(ctx, id.clone()).await?;
+        let deleted = match (self.companions.is_empty(), &self.guard) {
+            (false, _) => Some(self.deleted(ctx, id.clone()).await?),
+            (true, Some(_)) => {
+                Some(self.store.get_deleted(&SecurityContext::system(), id.clone()).await?)
+            }
+            (true, None) => None,
+        };
+        self.restore_as_read(ctx, id, deleted).await
+    }
+
+    /// Takes the mark of `deleted` away on behalf of `ctx`, as `restore` does, for a procedure that
+    /// read it already (`deleted`) to ask what concerns it before.
+    ///
+    /// # Errors
+    /// As `restore`.
+    pub(crate) async fn restore_deleted(
+        &self,
+        ctx: &SecurityContext,
+        deleted: Deleted<T>,
+    ) -> StoreResult<T> {
+        self.restore_as_read(ctx, deleted.entity.id(), Some(deleted)).await
+    }
+
+    /// The deleted document `id` as `ctx` sees it (`ReadDeleted`), so that who may not see it
+    /// learns nothing more, to be restored (`restore_deleted`): refused if its purge is begun
+    /// (issue 496).
+    ///
+    /// # Errors
+    /// `StoreError::NotFound` for no such deleted document, one `ctx` may not see or whose purge
+    /// is begun; whatever else the store reports.
+    pub(crate) async fn deleted(
+        &self,
+        ctx: &SecurityContext,
+        id: T::Id,
+    ) -> StoreResult<Deleted<T>> {
+        let deleted = self.store.get_deleted(ctx, id.clone()).await?;
+        if deleted.entity.record().purging() {
+            return Err(StoreError::NotFound { entity: T::KIND.name(), id: id.to_string() });
+        }
+        Ok(deleted)
+    }
+
+    /// Takes the mark of the deleted document `id` away on behalf of `ctx`, with `deleted` as
+    /// read before - needed where it has companions or is guarded: where it has companions, asked
+    /// ahead whether `ctx` may restore it (`Restore`), so that its companions come back for nobody
+    /// else - the store asks again.
+    ///
+    /// # Errors
+    /// As `restore`.
+    async fn restore_as_read(
+        &self,
+        ctx: &SecurityContext,
+        id: T::Id,
+        deleted: Option<Deleted<T>>,
+    ) -> StoreResult<T> {
+        if let (false, Some(Deleted { entity, .. })) = (self.companions.is_empty(), &deleted) {
+            let restoring = ActionType::restore(T::KIND, entity.security_attributes());
+            self.policy.require(ctx, restoring, StoreError::PermissionDenied).await?;
+        }
         let document = all_or_nothing("restoring a document with its companions", async |log| {
             if let Some(Deleted { entity, removal }) = &deleted {
                 for companion in &self.companions {
@@ -300,36 +381,6 @@ impl<T: Stored> Lifecycle<T> {
         // Announced deleted again, as it was announced restored.
         self.delete(&SecurityContext::system(), &document, removal).await?;
         Err(StoreError::NotFound { entity: T::KIND.name(), id: document.id().to_string() })
-    }
-
-    /// The deleted document `id` with its mark, as `restore` needs it before its mark is taken
-    /// away: where it has companions, read on behalf of `ctx` (`ReadDeleted`), so that who may not
-    /// see it learns nothing more, refused if its purge is begun, and asked ahead whether `ctx` may
-    /// restore it (`Restore`), so that its companions come back for nobody else - the store asks
-    /// again; where it is guarded, read in the kernel's name, its mark the kernel's to give back if
-    /// the holder of its scope is gone; nothing otherwise.
-    ///
-    /// # Errors
-    /// `StoreError::NotFound` for no such deleted document, one `ctx` may not see or whose purge
-    /// is begun; `StoreError::PermissionDenied` if they may see but not restore it.
-    async fn deleted_to_restore(
-        &self,
-        ctx: &SecurityContext,
-        id: T::Id,
-    ) -> StoreResult<Option<Deleted<T>>> {
-        if !self.companions.is_empty() {
-            let deleted = self.store.get_deleted(ctx, id.clone()).await?;
-            if deleted.entity.record().purging() {
-                return Err(StoreError::NotFound { entity: T::KIND.name(), id: id.to_string() });
-            }
-            let restoring = ActionType::restore(T::KIND, deleted.entity.security_attributes());
-            self.policy.require(ctx, restoring, StoreError::PermissionDenied).await?;
-            return Ok(Some(deleted));
-        }
-        match &self.guard {
-            Some(_) => Ok(Some(self.store.get_deleted(&SecurityContext::system(), id).await?)),
-            None => Ok(None),
-        }
     }
 
     /// Takes `document`, made a moment ago and not to be kept, back in the kernel's name: marked

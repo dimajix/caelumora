@@ -8,6 +8,7 @@
 //! none comes in meanwhile. Lifting a session's own locks the session whose own it is instead,
 //! wherever that session lies, since moving it locks no project it leaves.
 
+use super::holder::{self, Cascaded, Within};
 use super::session::{
     self, delete as delete_session, purge as purge_session, restore as restore_session,
 };
@@ -15,19 +16,18 @@ use super::{Conflict, Key, Locks, Procedure, ProcedureError};
 use crate::compensation::{all_or_nothing, Compensation};
 use crate::error::is_forbidden;
 use crate::kernel::Kernel;
+use crate::lifecycle::Lifecycle;
 use crate::project::{ProjectError, ProjectResult};
-use crate::scoped::ScopeNotEmpty;
 use crate::session::SessionError;
 use async_trait::async_trait;
 use caelumora_domain::project::{Project, ProjectId};
 use caelumora_domain::query::{Filter, Query};
 use caelumora_domain::removal::Removal;
-use caelumora_domain::scope::{Holder, LiesIn, Scope};
+use caelumora_domain::scope::{LiesIn, Scope};
 use caelumora_domain::session::{Session, SessionField, SessionId};
-use caelumora_domain::store::{StoreResultExt, Stored};
+use caelumora_domain::store::{EntityKind, StoreResultExt, Stored};
 use caelumora_security::SecurityContext;
 use caelumora_store::Deleted;
-use std::slice;
 use std::sync::Arc;
 use tracing::{info, warn};
 
@@ -93,26 +93,9 @@ impl Procedure for Delete {
         // One mark for all that goes with it (issue 469); marked before its scope is gone through,
         // so that nothing is put into it afterwards (`ScopeHolders`, issue 458).
         let removal = Removal::now(context.caller_id);
-        if !projects.lifecycle().delete(&context, &project, &removal).await? {
+        if !holder::delete(log, kernel, &context, &project, &removal).await? {
             return Ok(false);
         }
-        {
-            let projects = Arc::clone(projects);
-            log.record("marking the project deleted", async move {
-                let system = SecurityContext::system();
-                Ok(projects.lifecycle().restore(&system, id).await.map(drop)?)
-            });
-        }
-        let holder = project.holds();
-        let mut left = Vec::new();
-        let sessions = sessions_in(kernel, Session::lying_in(&project)).await?;
-        let kept = delete_sessions(kernel, &context, &sessions, &removal).await?;
-        if kept > 0 {
-            left.push((Session::KIND, kept));
-        }
-        let scoped = kernel.scoped_entities();
-        left.extend(scoped.delete_lying_in(&context, slice::from_ref(&holder), &removal).await?);
-        ScopeNotEmpty::require_empty(&holder, left)?;
         info!(project = %id, by = %context.caller_id, "Project deleted");
         Ok(true)
     }
@@ -167,46 +150,24 @@ impl Procedure for Restore {
         self,
         read: ProjectResult<()>,
         kernel: &Kernel,
-        _: &mut Compensation,
+        log: &mut Compensation,
     ) -> ProjectResult<Project> {
         read?;
         let Self { context, id } = self;
         let projects = kernel.project_manager().lifecycle();
-        // What went with it carries its mark (issue 469).
-        let Deleted { entity: deleted, removal } =
-            projects.store().get_deleted(&context, id).await?;
-        // One whose purge is begun is the store's to refuse, as it would: refused before anything
-        // else is asked or restored.
-        if deleted.record().purging() {
-            return Err(ProjectError::NotFound(id));
-        }
-        if deleted.is_own() {
+        // What went with it carries its mark (issue 469); one whose purge is begun refused before
+        // anything else is asked or restored.
+        let deleted = projects.deleted(&context, id).await?;
+        if deleted.entity.is_own() {
             return Err(ProjectError::InvalidScope);
         }
-        // Read before anything is restored, so that restoring the project is the last step that
-        // can fail: what comes after it stays deleted if it cannot come back, and is logged.
-        let system = SecurityContext::system();
-        let sessions = &kernel.entity_stores().sessions;
-        let in_it = Query::filtered(Session::lying_in(&deleted));
-        let with_it = sessions.list_deleted_with(&system, removal.id, &in_it).await?;
-        let holder = deleted.holds();
+        let removal = deleted.removal.clone();
         // With the group of its members, restored first, so that they hear it restored - asked
         // ahead whether `context` may restore it -: both or neither, so that a restoring tried
-        // again finds what went with it.
-        let project = projects.restore(&context, id).await?;
-        for session in with_it.items {
-            let restored = all_or_nothing("restoring a session", async |log| {
-                restore_session(log, kernel, &context, session.id).await
-            });
-            if let Err(e) = restored.await {
-                info!(project = %id, session = %session.id, "A session of a restored project stays deleted: {e}");
-            }
-        }
-        let scoped = kernel.scoped_entities();
-        if let Err(e) = scoped.restore_lying_in(&context, slice::from_ref(&holder), &removal).await
-        {
-            warn!(project = %id, "The project was restored, but not what lies in its scope: {e}");
-        }
+        // again finds what went with it. The last step that can fail: what comes after it stays
+        // deleted if it cannot come back, and is logged.
+        let project = holder::restore(log, kernel, &context, deleted).await?;
+        holder::restore_lying_in(kernel, &context, &project, &removal).await;
         info!(project = %id, by = %context.caller_id, "Project restored");
         Ok(project)
     }
@@ -219,9 +180,9 @@ impl Procedure for Restore {
 /// Removes the deleted shared project `id` for good on behalf of `context`, with the sessions
 /// deleted that lie in it, in the order of every purge of what has something behind it
 /// (`Lifecycle::purge_with`): its purge begun (`Purge`, asked before anything is removed), then -
-/// in the kernel's name - what is kept behind it and what else lies behind it (`remove_behind`),
-/// then the project. A step
-/// that fails leaves it deleted, its purge begun, so that the next purge removes what is left
+/// in the kernel's name - what is kept behind it, the sessions deleted that lie in it and what lies
+/// in its scope (`holder::purge`), then the group of its members, its companion, and the project. A
+/// step that fails leaves it deleted, its purge begun, so that the next purge removes what is left
 /// (issue 496). Announces nothing, as no purge does. Answers `false` if there was nothing deleted
 /// the caller could see.
 pub struct Purge {
@@ -271,8 +232,7 @@ impl Procedure for Purge {
         if deleted.is_own() {
             return Err(ProjectError::InvalidScope);
         }
-        let removing = async |project: &Project| remove_behind(kernel, project).await;
-        let purged = projects.purge_with(&context, id, removing).await?;
+        let purged = holder::purge::<Project>(kernel, &context, id).await?;
         if purged {
             info!(project = %id, by = %context.caller_id, "Project purged");
         }
@@ -357,56 +317,108 @@ impl Procedure for Lift {
     }
 }
 
-/// Deletes `sessions` on behalf of `context`, each whole or not at all
-/// (`procedure::session::delete` as one part, `all_or_nothing`), as a project they lie in is
-/// deleted, marked with `removal`, its mark; answers how many are left - not the caller's to read
-/// or delete, or with something in their scope that is not.
-///
-/// # Errors
-/// `Session` if deleting one failed otherwise; what was deleted before stays deleted.
-async fn delete_sessions(
-    kernel: &Kernel,
-    context: &SecurityContext,
-    sessions: &[Session],
-    removal: &Removal,
-) -> ProjectResult<usize> {
-    let mut kept = 0;
-    for session in sessions {
-        let deleted = all_or_nothing("deleting a session", async |log| {
-            delete_session(log, kernel, context, session.id, removal).await
-        });
-        match deleted.await {
-            Ok(true) => {}
-            Ok(false) | Err(SessionError::ScopeNotEmpty(_)) => kept += 1,
-            Err(e) => {
-                let e = e.untyped();
-                if !is_forbidden(&e) {
-                    return Err(ProjectError::Session(e));
+/// A project is a holder the cascade goes through: what lies in its scope goes with it, and the
+/// sessions that lie in it (`SessionsOf`).
+impl Cascaded for Project {
+    type Error = ProjectError;
+
+    fn lifecycle(kernel: &Kernel) -> &Arc<Lifecycle<Project>> {
+        kernel.project_manager().lifecycle()
+    }
+
+    fn within() -> Vec<&'static dyn Within<Project>> {
+        vec![&SessionsOf]
+    }
+}
+
+/// The sessions that lie in a project (`LiesIn<Project> for Session`), each going with it whole or
+/// not at all, by its own cascade (`procedure::session`).
+struct SessionsOf;
+
+#[async_trait]
+impl Within<Project> for SessionsOf {
+    fn kind(&self) -> EntityKind {
+        Session::KIND
+    }
+
+    /// Each session that lies in `project` deleted on behalf of `ctx` as one part
+    /// (`procedure::session::delete`, `all_or_nothing`); left - counted - is one not the caller's
+    /// to read or delete, or with something in its scope that is not.
+    ///
+    /// # Errors
+    /// `Session` if deleting one failed otherwise; what was deleted before stays deleted.
+    async fn delete_within(
+        &self,
+        kernel: &Kernel,
+        ctx: &SecurityContext,
+        project: &Project,
+        removal: &Removal,
+    ) -> ProjectResult<usize> {
+        let mut kept = 0;
+        for session in sessions_in(kernel, Session::lying_in(project)).await? {
+            let deleted = all_or_nothing("deleting a session", async |log| {
+                delete_session(log, kernel, ctx, session.id, removal).await
+            });
+            match deleted.await {
+                Ok(true) => {}
+                Ok(false) | Err(SessionError::ScopeNotEmpty(_)) => kept += 1,
+                Err(e) => {
+                    let e = e.untyped();
+                    if !is_forbidden(&e) {
+                        return Err(ProjectError::Session(e));
+                    }
+                    kept += 1;
                 }
-                kept += 1;
+            }
+        }
+        Ok(kept)
+    }
+
+    /// Each session deleted with `project` - that carries `removal` - restored on behalf of `ctx`
+    /// as one part (`procedure::session::restore`, `all_or_nothing`); one that cannot be stays
+    /// deleted, and is logged.
+    async fn restore_within(
+        &self,
+        kernel: &Kernel,
+        ctx: &SecurityContext,
+        project: &Project,
+        removal: &Removal,
+    ) {
+        let system = SecurityContext::system();
+        let in_it = Query::filtered(Session::lying_in(project));
+        let sessions = &kernel.entity_stores().sessions;
+        let with_it = match sessions.list_deleted_with(&system, removal.id, &in_it).await {
+            Ok(with_it) => with_it.items,
+            Err(e) => {
+                warn!(project = %project.id, "The sessions deleted with a project stay deleted: {e}");
+                return;
+            }
+        };
+        for session in with_it {
+            let restored = all_or_nothing("restoring a session", async |log| {
+                restore_session(log, kernel, ctx, session.id).await
+            });
+            if let Err(e) = restored.await {
+                info!(project = %project.id, session = %session.id, "A session of a restored project stays deleted: {e}");
             }
         }
     }
-    Ok(kept)
-}
 
-/// Removes what lies behind `project` once its purge is begun, in the kernel's name: the sessions
-/// deleted that lie in it and what lies in its scope - the group of its members, its companion, is
-/// purged by its lifecycle after them. What a purge that failed before removed already, or another
-/// purged meanwhile, is passed over.
-///
-/// # Errors
-/// `Session` if purging a session failed, or whatever the store reports.
-async fn remove_behind(kernel: &Kernel, project: &Project) -> ProjectResult<()> {
-    let system = SecurityContext::system();
-    for Deleted { entity: session, .. } in
-        deleted_sessions_in(kernel, Session::lying_in(project)).await?
-    {
-        let purged = purge_session(kernel, &system, session.id).await;
-        purged.map_err(|e| ProjectError::Session(e.untyped()))?;
+    /// Each session deleted that lies in `project` purged, in the kernel's name. What a purge that
+    /// failed before removed already, or another purged meanwhile, is passed over.
+    ///
+    /// # Errors
+    /// `Session` if purging one failed.
+    async fn purge_within(&self, kernel: &Kernel, project: &Project) -> ProjectResult<()> {
+        let system = SecurityContext::system();
+        for Deleted { entity: session, .. } in
+            deleted_sessions_in(kernel, Session::lying_in(project)).await?
+        {
+            let purged = purge_session(kernel, &system, session.id).await;
+            purged.map_err(|e| ProjectError::Session(e.untyped()))?;
+        }
+        Ok(())
     }
-    kernel.scoped_entities().purge_lying_in(slice::from_ref(&project.holds())).await?;
-    Ok(())
 }
 
 /// How a procedure finds the project it acts on: live, or deleted.
