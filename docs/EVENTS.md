@@ -20,10 +20,13 @@ entity's id as text, `within` the id of the entity it lies in, and `change` an `
 *   `Renamed(name)` - renamed, the same for every kind that has a name of its own - a session, a
     channel, an agent, a user, a workspace, a project, a group, a skill (issue 638) -, with its new
     name;
+*   `Described(description)` - described anew, the same for every kind that has a description of
+    its own - a workspace, a project, an artifact, a skill (issue 638) -, with what it now says,
+    `null` for none;
 *   `AccessChanged` - its access list changed, the same for every kind that keeps one - a
     workspace, a project, an artifact (issue 638) -, without the list, which only its owner sees;
-    with `Updated` and `Renamed`, what `EntityChange::changes_attributes` names a change of what
-    the entity is;
+    with `Updated`, `Renamed` and `Described`, what `EntityChange::changes_attributes` names a
+    change of what the entity is;
 *   `Custom { name, data }` - something particular to the kind, under a name its module defines:
     `session::STARTED` and `STOPPED`, a channel's `STARTED`, `STOPPED` - as its session stops,
     before the session's, or as it is deleted or taken back as its founders cannot join, since a
@@ -58,14 +61,15 @@ kind; `change.update::<SessionUpdateEvent>()` answers what an update says, and
 event bus, which kind of entity a receiver must be allowed to read - takes the fields themselves.
 What an update does to its entity is the entity's own rule: `Session::apply`, `Channel::apply` and
 `Project::apply` make what it says into the entity's values (issues 248, 353), where it is made;
-what every kind keeps alike - its name, its access list - is changed alike for every kind (issue
-638). A
+what every kind keeps alike - its name, its description, its access list - is changed alike for
+every kind (issue 638). A
 change made elsewhere is read anew as stored, not made of its event (`SharedController`, see
 [STORAGE.md](STORAGE.md#following-changes)).
 
 Written as JSON, an event is an object of these fields, `within` absent for a kind that lies in
 nothing, a change without data written as its name alone (`"change": "Deleted"`,
-`"AccessChanged"`), a rename as `{"Renamed": "<name>"}`, an update as `{"Updated": …}`:
+`"AccessChanged"`), a rename as `{"Renamed": "<name>"}`, a description as
+`{"Described": "<description>"}` or `{"Described": null}`, an update as `{"Updated": …}`:
 
 ```json
 {"kind": "channel", "id": "<channel id>", "within": "<session id>", "change": {"Custom": {"name": "joined", "data": {"User": "<user id>"}}}}

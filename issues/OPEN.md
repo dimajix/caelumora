@@ -17,7 +17,6 @@ issue files by `issues/generate.sh`, like [INDEX.md](INDEX.md) - never edit it b
 
 | No. | Status | Priority | Type | Issue |
 |---|---|---|---|---|
-| [638](638-attributes-are-changed-by-copies-per-kind.md) | in progress | medium | refactoring | What every named, owned and shared entity has - a name in a scope, a description, an access list - is changed by methods and update variants written again for each kind, the registry of shared controllers is copied five times and the revision retry four times. Part of epic [632](632-epic-architecture-of-the-core.md). |
 | [669](669-a-deleted-agent-rests-in-its-channels.md) | open | medium | feature | Deleting an agent leaves it listed in every channel it took part in, resting, so that every place that meets it has to check whether it is still there - a running channel records its leave, a stopped one does not -, against the rule that deleting and restoring are events of an entity's lifecycle that stay visible as such, with all their consequences. Part of epic [632](632-epic-architecture-of-the-core.md). |
 
 ## Sessions and channels

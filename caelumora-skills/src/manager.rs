@@ -20,7 +20,7 @@ use caelumora_domain::removal::Removal;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::store::{StoreResultExt, Updatable};
 use caelumora_domain::value::name::{Name, Named, ScopedName};
-use caelumora_domain::value::text::Description;
+use caelumora_domain::value::text::{Described, Description};
 use caelumora_kernel::event::EventBus;
 use caelumora_kernel::lifecycle::Lifecycle;
 use caelumora_kernel::scoped::{ScopeHolders, ScopeMember};
@@ -134,7 +134,7 @@ impl SkillManager {
         self.update(ctx, id, SkillChange::Renamed(Name::new(name)?)).await
     }
 
-    /// Says anew what skill `id` is for.
+    /// Says anew what skill `id` is for, which it cannot be without (`Skill::describe`).
     ///
     /// # Errors
     /// As [`Self::update`].
@@ -144,12 +144,8 @@ impl SkillManager {
         id: SkillId,
         description: &str,
     ) -> SkillResult<Skill> {
-        self.update(
-            ctx,
-            id,
-            SkillChange::Update(SkillUpdateEvent::DescriptionChanged(description.to_string())),
-        )
-        .await
+        let description = Description::optional(Some(description))?;
+        self.update(ctx, id, SkillChange::Described(description)).await
     }
 
     /// Writes anew what skill `id` tells the model. A turn that loaded it
@@ -219,6 +215,7 @@ impl SkillManager {
                 let had = skill.classification.clone();
                 match change {
                     SkillChange::Renamed(name) => skill.rename(name.clone()),
+                    SkillChange::Described(description) => skill.describe(description.clone())?,
                     SkillChange::Update(update) => skill.apply(update)?,
                 }
                 Ok::<_, SkillError>((had, skill))
@@ -226,6 +223,9 @@ impl SkillManager {
             .await?;
         let event = match change {
             SkillChange::Renamed(name) => GlobalEvent::renamed::<Skill>(&id, name),
+            SkillChange::Described(description) => {
+                GlobalEvent::described::<Skill>(&id, description.as_ref())
+            }
             SkillChange::Update(update) => GlobalEvent::updated::<Skill>(&id, update),
         };
         self.events.publish_classified(
@@ -292,9 +292,10 @@ impl ScopeMember for SkillManager {
     }
 }
 
-/// What a change of a skill is (`SkillManager::update`): its new name, alike for every kind (issue
-/// 638), or what its update event says.
+/// What a change of a skill is (`SkillManager::update`): its new name or its description, alike
+/// for every kind (issue 638), or what its update event says.
 enum SkillChange {
     Renamed(Name),
+    Described(Option<Description>),
     Update(SkillUpdateEvent),
 }

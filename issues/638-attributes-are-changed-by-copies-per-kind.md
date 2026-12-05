@@ -1,6 +1,6 @@
 # 638 — Name, description and access list are changed by copies per kind
 
-**Status:** in progress
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Persistence
@@ -195,3 +195,27 @@ seven methods again.
   manager only asks a classification before, stores and announces. That a name that is none is
   now refused (`Invalid`) before the store is asked whether the caller reaches the entity
   (`NotFound`) stays, as the maintainer decided: the answer tells nothing of the entity.
+- **2026-12-05** — Step 5b committed. Step 5c implemented, not committed yet, and with it the
+  issue done: a description is changed by one implementation. The domain's `Described` gives a
+  kind its description - workspaces, projects, artifacts and skills; a skill, which cannot be
+  without one, refuses none -, and `EntityChange::Described`, with what it now says, is announced
+  alike for every kind (`GlobalEvent::described`), in place of the variants `DescriptionChanged`
+  of four update events. `Writing::describe` describes a controller's document, and the
+  `update_description` of projects and workspaces are each one call of it; the managers of
+  artifacts and skills describe by `Described` in their store's change. Personalities and
+  templates have a description too, which nothing changes, and are no `Described`. A session's
+  and a channel's summary and briefing stay theirs (issue 245); that they are named a description
+  nonetheless is issue [674](674-a-sessions-purpose-is-named-its-description.md). As decided with
+  the maintainer: `ProjectController::update`, whose last caller was the description, is gone,
+  and with it its asking whether the caller reaches the project, which the store asks as it
+  writes; `WorkspaceController::update`, left with the classification alone, is
+  `update_classification`. EVENTS.md, STORAGE.md, PERMISSION-CHECKS.md and the web UI's type of a
+  change say so; tests hold the event, an empty description taking it away, one that does not fit
+  refused unchanged, and a skill left with its own. After its review: the security suite holds
+  that a description, as a name, is refused as not found to who does not reach the project or the
+  workspace - its owner no longer cleared included -, denied to a reader, asks `UpdateProject` or
+  `UpdateWorkspace` alone and is heard by who reads it; the doc comments of `Writing`, of the
+  renames and descriptions of projects and workspaces, of `Description` and of the artifact's
+  update event say what they now do. As decided with the maintainer, beside the change: an
+  artifact described is logged, as every other change is; PERMISSION-CHECKS.md names all the
+  errors of a workspace changed - `Invalid`, `NameTaken`, `StorageGone` were missing.

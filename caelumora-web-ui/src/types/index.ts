@@ -756,9 +756,9 @@ export interface GlobalSnapshot {
 
 /**
  * What happened to an entity: one of the four of its life, the same for
- * every kind, it renamed or its access list changed, the same for every kind
- * that has a name or keeps one (issue 638), or something particular to its
- * kind under a name of its own - a session `started`, an agent's
+ * every kind; it renamed, described anew or its access list changed, the
+ * same for every kind that has one (issue 638); or something particular to
+ * its kind under a name of its own - a session `started`, an agent's
  * `state_changed`.
  */
 export type EntityChange =
@@ -767,6 +767,7 @@ export type EntityChange =
   | 'Restored'
   | 'AccessChanged'
   | {Renamed: string}
+  | {Described: string | null}
   | {Updated: unknown}
   | {Custom: {name: string; data: unknown}};
 

@@ -2885,6 +2885,8 @@ async fn a_project_is_its_owners_and_read_by_its_members() {
         matches!(refused, Err(ProjectError::NotFound(_))),
         "who does not read it does not find it: {refused:?}"
     );
+    let refused = controller.update_description(&bob, Some("Mine")).await;
+    assert!(matches!(refused, Err(ProjectError::NotFound(_))), "nor describes it: {refused:?}");
     let (made, asked) = world.asked(controller.update_members(&alice, vec![world.bob])).await;
     made.expect("she names its members");
     assert_eq!(
@@ -2952,6 +2954,15 @@ async fn a_project_is_its_owners_and_read_by_its_members() {
         matches!(refused, Err(ProjectError::Store(StoreError::PermissionDenied(_)))),
         "and changes nothing: {refused:?}"
     );
+    let (refused, asked) = world.asked(controller.update_description(&carol, Some("Mine"))).await;
+    assert!(
+        matches!(refused, Err(ProjectError::Store(StoreError::PermissionDenied(_)))),
+        "nor its description: {refused:?}"
+    );
+    assert_eq!(asked.permissions(), permissions(&["carol: UpdateProject(alice's) no"]));
+    controller.update_description(&alice, Some("The figures")).await.expect("hers to describe");
+    let figures = Description::new("The figures").unwrap();
+    hears(&mut carols, [GlobalEvent::described::<Project>(&project.id, Some(&figures))]).await;
 
     assert!(world.kernel.delete_project(&alice, project.id).await.unwrap());
     let refused = world.kernel.restore_project(&carol, project.id).await;
@@ -4355,6 +4366,44 @@ async fn kill(
     Ok(shell.kill(id, 0).await?)
 }
 
+/// Issue 638: a workspace is described as every kind is - by its owner, asked `UpdateWorkspace`
+/// alone, and heard so -, and by nobody who does not reach it.
+#[tokio::test]
+async fn a_workspace_is_described_by_its_owner_alone() {
+    let world = World::new().await;
+    let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
+    let docs = world
+        .kernel
+        .workspace_manager()
+        .create(
+            &alice,
+            WorkspaceSpec::new("docs", Scope::UserScope { user_id: world.alice }, "main"),
+        )
+        .await
+        .unwrap();
+
+    let described = workspace(&world, docs.id).await.update_description(&bob, Some("Mine")).await;
+    assert!(
+        matches!(described, Err(WorkspaceError::NotFound(_))),
+        "bob does not describe it: {described:?}"
+    );
+    let mut alices =
+        world.kernel.event_bus().subscribe(alice.clone(), vec![SubscriptionTopic::All]);
+    let (described, asked) = world
+        .asked(workspace(&world, docs.id).await.update_description(&alice, Some("Our notes")))
+        .await;
+    described.expect("alice does");
+    assert_eq!(
+        asked.permissions(),
+        permissions(&["alice: UpdateWorkspace(alice's) yes"]),
+        "changing it, as a rename does"
+    );
+    let description = Description::new("Our notes").unwrap();
+    hears(&mut alices, [GlobalEvent::described::<Workspace>(&docs.id, Some(&description))]).await;
+    workspace(&world, docs.id).await.update_description(&alice, None).await.unwrap();
+    hears(&mut alices, [GlobalEvent::described::<Workspace>(&docs.id, None)]).await;
+}
+
 /// A workspace is its owner's alone (issue 251, decision 12): made by a
 /// user cleared for its classification, read, changed, deleted and restored by them, by nobody
 /// else, each reached as the views reach it - and purged by the system,
@@ -4543,6 +4592,11 @@ async fn a_workspace_one_is_not_cleared_for_is_not_found() {
     let (renamed, asked) =
         world.asked(workspace(&world, docs.id).await.update_name(&uncleared, "mine")).await;
     assert!(matches!(renamed, Err(WorkspaceError::NotFound(_))), "{renamed:?}");
+    assert_eq!(asked.permissions(), permissions(&["alice: Cleared(alice) no"]));
+    let (described, asked) = world
+        .asked(workspace(&world, docs.id).await.update_description(&uncleared, Some("Mine")))
+        .await;
+    assert!(matches!(described, Err(WorkspaceError::NotFound(_))), "{described:?}");
     assert_eq!(asked.permissions(), permissions(&["alice: Cleared(alice) no"]));
     let shared = workspace(&world, docs.id)
         .await

@@ -9,6 +9,7 @@ use caelumora_domain::group::Group;
 use caelumora_domain::security::{AclEntry, Grant, SecuredMut, SecurityAttributes, Subject};
 use caelumora_domain::store::{Address, StoreResult, StoreResultExt, Stored, Updatable};
 use caelumora_domain::value::name::{Name, Named};
+use caelumora_domain::value::text::{Described, Description};
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
 use std::fmt::{self, Debug};
@@ -168,8 +169,9 @@ pub(super) fn log_changed<T: Stored>(ctx: &SecurityContext, document: &T) {
 
 /// A change of a `LiveDocument` under way, holding its lock: the document to change (`current`, or
 /// `reached` as stored), changed, stored and taken over (`change`, `apply`), then announced
-/// (`announce`, `announce_update`) - or both at once for what every kind keeps alike, its name and
-/// its access list (`rename`, `set_access`, `share`, `unshare`, issue 638).
+/// (`announce`, `announce_update`) - or both at once for what every kind keeps alike, its name, its
+/// description and its access list (`rename`, `describe`, `set_access`, `share`, `unshare`, issue
+/// 638).
 pub(super) struct Writing<'a, T: Stored> {
     document: &'a LiveDocument<T>,
     /// How the document was classified as the change began: announced to
@@ -270,6 +272,30 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
             })
             .await?;
         self.announce(GlobalEvent::renamed::<T>(&self.document.address, &name), &document);
+        Ok(())
+    }
+
+    /// Describes the document anew on behalf of `ctx` (issue 638), `None` or empty taking its
+    /// description away, as `change` changes it - which is where the store asks the kind's
+    /// permission to change it -, and announces it, alike for every kind
+    /// (`EntityChange::Described`).
+    ///
+    /// # Errors
+    /// `StoreError::Invalid` if `description` does not fit, or the kind cannot be without one,
+    /// otherwise as `change`, `PermissionDenied` among it; the document is then unchanged.
+    pub(super) async fn describe(
+        &mut self,
+        ctx: &SecurityContext,
+        description: Option<&str>,
+    ) -> StoreResult<()>
+    where
+        T: Described,
+    {
+        let description = Description::optional(description)?;
+        let ((), document) =
+            self.change(ctx, |document| Ok(document.describe(description.clone())?)).await?;
+        let described = GlobalEvent::described::<T>(&self.document.address, description.as_ref());
+        self.announce(described, &document);
         Ok(())
     }
 
@@ -409,7 +435,9 @@ mod tests {
     use caelumora_domain::agent::{Agent, PersonalityId};
     use caelumora_domain::event::EntityChange;
     use caelumora_domain::group::GroupId;
+    use caelumora_domain::project::Project;
     use caelumora_domain::scope::Scope;
+    use caelumora_domain::session::SessionId;
     use caelumora_domain::store::StoreError;
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::name::ScopedName;
@@ -516,6 +544,45 @@ mod tests {
         let changes: Vec<EntityChange> =
             heard.iter().filter_map(|e| e.about::<Agent>()).map(|(_, c)| c.clone()).collect();
         assert_eq!(changes, [EntityChange::Renamed("helper".to_string())], "announced once");
+    }
+
+    /// Issue 638: a description is announced as it now stands, empty taking it away, and nothing
+    /// for one that does not fit.
+    #[tokio::test]
+    async fn describing_announces_the_description_and_nothing_for_one_that_does_not_fit() {
+        let policies = Policies::permitting_all();
+        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let system = SecurityContext::system();
+        let mut project = Project::own_of(SessionId::new(), UserId::new());
+        stores.projects.create(&system, &mut project).await.unwrap();
+        let bus = Arc::new(EventBus::new(&policies));
+        let mut events = bus.subscribe_all();
+        let document = LiveDocument::new(
+            project.id,
+            project,
+            Arc::clone(&stores.projects),
+            stores.groups,
+            bus,
+        );
+
+        document.write().await.describe(&system, Some("The figures")).await.unwrap();
+        let refused = document.write().await.describe(&system, Some("two\nlines")).await;
+        assert!(matches!(refused, Err(StoreError::Invalid(_))), "{refused:?}");
+        let described = document.load().description.as_ref().map(ToString::to_string);
+        assert_eq!(described.as_deref(), Some("The figures"), "unchanged by what does not fit");
+        document.write().await.describe(&system, Some("")).await.unwrap();
+
+        assert_eq!(document.load().description, None, "taken away");
+        let heard = events.drain().await;
+        let changes: Vec<EntityChange> =
+            heard.iter().filter_map(|e| e.about::<Project>()).map(|(_, c)| c.clone()).collect();
+        assert_eq!(
+            changes,
+            [
+                EntityChange::Described(Some("The figures".to_string())),
+                EntityChange::Described(None)
+            ]
+        );
     }
 
     /// Issue 502: taking a document over as stored waits for a change under

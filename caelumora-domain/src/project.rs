@@ -19,7 +19,7 @@ use crate::session::SessionId;
 use crate::store::{EntityKind, NoEntity, StoreRecord, Stored, Updatable};
 use crate::user::UserId;
 use crate::value::name::{Name, Named, ScopedName};
-use crate::value::text::Description;
+use crate::value::text::{Described, Description};
 use crate::value::ValueError;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -30,9 +30,6 @@ define_id!(ProjectId);
 /// project's values as it is applied.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ProjectUpdateEvent {
-    /// What it is for, as its owner describes it, as it now stands; `None`
-    /// takes the description away.
-    DescriptionChanged(Option<String>),
     /// Who works on it, as it now stands; the group of its members follows.
     /// Told to who reads the project, who may read its members (unlike a
     /// team's, whose members only its readers see).
@@ -209,6 +206,13 @@ impl Named for Project {
     }
 }
 
+impl Described for Project {
+    fn describe(&mut self, description: Option<Description>) -> Result<(), ValueError> {
+        self.description = description;
+        Ok(())
+    }
+}
+
 /// What a change of the project says is made into its values here. Whether
 /// it may lie where it is lifted is the store's to say as it is stored
 /// (`Stored::validate`); a new access list is never announced: whoever takes
@@ -218,9 +222,6 @@ impl Updatable for Project {
 
     fn apply(&mut self, event: &ProjectUpdateEvent) -> Result<(), ValueError> {
         match event {
-            ProjectUpdateEvent::DescriptionChanged(description) => {
-                self.description = Description::optional(description.as_deref())?
-            }
             ProjectUpdateEvent::MembersChanged(members) => self.members.clone_from(members),
             ProjectUpdateEvent::Lifted { name, scope } => {
                 self.name = ScopedName::new(name, scope.clone())?
@@ -353,9 +354,7 @@ mod tests {
         let session_id = SessionId::new();
         let (alice, bob) = (UserId::new(), UserId::new());
         let mut project = Project::own_of(session_id, alice);
-        project
-            .apply(&ProjectUpdateEvent::DescriptionChanged(Some("The figures of Q3".to_string())))
-            .unwrap();
+        project.describe(Some(Description::new("The figures of Q3").unwrap())).unwrap();
         assert_eq!(
             project.description.as_ref().map(ToString::to_string).as_deref(),
             Some("The figures of Q3")

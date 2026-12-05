@@ -16,7 +16,7 @@ use caelumora_domain::session::SessionId;
 use caelumora_domain::snapshot::ScopeSnapshot;
 use caelumora_domain::store::{EntityKind, NoEntity, StoreRecord, Stored, Updatable};
 use caelumora_domain::value::name::{Name, Named, ScopedName};
-use caelumora_domain::value::text::{Description, Text, TextRule};
+use caelumora_domain::value::text::{Described, Description, Text, TextRule};
 use caelumora_domain::value::ValueError;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -27,8 +27,6 @@ define_id!(SkillId);
 /// skill's values as it is applied (issue 248).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum SkillUpdateEvent {
-    /// What it is for, in a line, as it now stands.
-    DescriptionChanged(String),
     /// What it tells the model, as it now stands.
     BodyChanged(String),
     /// Reclassified as a whole: lowering releases it, raising retracts
@@ -176,6 +174,14 @@ impl Named for Skill {
     }
 }
 
+/// A skill cannot be without a description: it is found by what it is for (issue 22).
+impl Described for Skill {
+    fn describe(&mut self, description: Option<Description>) -> Result<(), ValueError> {
+        self.description = description.ok_or(ValueError::Empty { field: Description::FIELD })?;
+        Ok(())
+    }
+}
+
 /// What a change of the skill says is made into its values here. A new classification is validated
 /// and its flow asked by the `SkillManager` before (issue 638).
 impl Updatable for Skill {
@@ -183,9 +189,6 @@ impl Updatable for Skill {
 
     fn apply(&mut self, event: &SkillUpdateEvent) -> Result<(), ValueError> {
         match event {
-            SkillUpdateEvent::DescriptionChanged(description) => {
-                self.description = Description::new(description)?
-            }
             SkillUpdateEvent::BodyChanged(body) => self.body = SkillBody::new(body)?,
             SkillUpdateEvent::ClassificationChanged(classification) => {
                 self.classification = classification.clone()

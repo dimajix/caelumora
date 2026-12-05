@@ -51,6 +51,7 @@ use caelumora_domain::session::SessionId;
 use caelumora_domain::store::{StoreError, Stored};
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::ScopedName;
+use caelumora_domain::value::text::Description;
 use caelumora_domain::workspace::Workspace;
 use caelumora_kernel::component::testing::{built, descriptor};
 use caelumora_kernel::event::{EventBus, EventSubscription, SubscriptionTopic};
@@ -1339,10 +1340,15 @@ async fn an_artifact_of_a_lifted_project_drops_its_channel_once_the_session_is_p
     world.kernel.stop_session(&alice, session_id).await.unwrap();
     assert!(world.kernel.delete_session(&alice, session_id).await.unwrap());
     assert!(world.kernel.purge_session(&World::system(), session_id).await.unwrap());
+    let mut alices =
+        world.kernel.event_bus().subscribe(alice.clone(), vec![SubscriptionTopic::All]);
     let described = manager(&world)
         .describe(&alice, artifact.id, Some("The report"))
         .await
         .expect("still hers, in the lifted project");
+    let description = Description::new("The report").unwrap();
+    hears(&mut alices, [GlobalEvent::described::<Artifact>(&artifact.id, Some(&description))])
+        .await;
     assert_eq!(
         (described.security_attributes.acl.as_slice(), described.versions[0].acl.as_slice()),
         ([members].as_slice(), [].as_slice()),
