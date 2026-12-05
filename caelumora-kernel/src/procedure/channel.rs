@@ -97,9 +97,10 @@ impl InSession for Create {
     /// created -, the channel stored (`CreateChannel`, asked by the store) and announced as created
     /// (`SessionManager::channel_lifecycle`), listed in the session last - which asks whether
     /// `context` may change it (`UpdateSession`) - and, where the session runs, run, each step
-    /// taken back by `log`, the last first, if a later one fails: stopped, its state deleted with
-    /// what its actors kept in it, taken off the session's list, marked deleted and announced so,
-    /// and purged with its group, in the kernel's name, its creation being permitted. Its founders
+    /// taken back by `log`, the last first, if a later one fails: stopped, taken off the session's
+    /// list, marked deleted and announced so, and purged with what is kept behind it - its state
+    /// with what its actors kept in it, its attachments, what the plugins keep - and its group, in
+    /// the kernel's name, its creation being permitted. Its founders
     /// join it by the one way in once it is listed (`participant::take_in`, issue 420) - where the
     /// session does not run, its state taken over as it is found (`ChannelAt::stopped`) -, so that
     /// its history records them as anyone who joins later.
@@ -126,7 +127,10 @@ impl InSession for Create {
         record_discarding_group(log, groups, GroupId::of_channel(id));
         sessions.channel_lifecycle().create(&context, &mut document).await?;
         {
-            // Announced as deleted, as it was announced created.
+            // Announced as deleted, as it was announced created, and purged with what is kept
+            // behind it - its state, made as it is built or taken over, with what its actors keep
+            // in it, its attachments, what the plugins keep -, once a channel that runs is stopped,
+            // which is recorded after it.
             let (sessions, made) = (Arc::clone(sessions), document.clone());
             log.record("storing a channel", async move {
                 Ok(sessions.channel_lifecycle().discard(&made).await?)
@@ -138,15 +142,6 @@ impl InSession for Create {
             log.record("listing a channel", async move {
                 Ok(session.remove_channel(&SecurityContext::system(), id).await?)
             });
-        }
-        {
-            // Its state, made as it is built or taken over, with what its actors keep in it - taken
-            // back after a channel that runs is stopped, which is recorded after it.
-            let states = Arc::clone(kernel.state_store());
-            log.record(
-                "keeping a channel's state",
-                async move { Ok(states.delete_channel(id).await?) },
-            );
         }
         let channel = match &session {
             SessionAt::Running(running) => {

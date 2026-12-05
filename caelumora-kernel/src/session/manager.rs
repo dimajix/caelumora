@@ -7,18 +7,16 @@ use super::{SessionError, SessionHolds, SessionLoop};
 use crate::behind::KeptBehind;
 use crate::channel::Ending;
 use crate::event::EventBus;
-use crate::group::GroupManager;
 use crate::kernel::Kernel;
 use crate::lifecycle::Lifecycle;
 use crate::procedure::ProcedureError;
 use anyhow::Result;
-use caelumora_domain::channel::{Channel, ChannelId};
+use caelumora_domain::channel::Channel;
 use caelumora_domain::event::{Announcing, EventPublisher, GlobalEvent};
-use caelumora_domain::group::GroupId;
 use caelumora_domain::security::SecurityAttributes;
 use caelumora_domain::session;
 use caelumora_domain::session::{Session, SessionId};
-use caelumora_domain::store::{StoreResult, Stored};
+use caelumora_domain::store::Stored;
 use caelumora_security::{ActionType, Enforcement, Policies, SecurityContext};
 use caelumora_store::sessions::{SessionHold, SessionLocks};
 use caelumora_store::EntityStores;
@@ -50,13 +48,10 @@ pub(crate) struct SessionManager {
     /// The services it works with, given as it is made (issue 229).
     policies: Policies,
     events: Arc<EventBus>,
-    /// What purges the group of the participants of a channel with it (issue 348).
-    groups: Arc<GroupManager>,
-    /// What the plugins keep behind a channel, removed as it is purged (issue 607).
-    kept_behind: Vec<Arc<dyn KeptBehind<Channel>>>,
     /// The lifecycles of what it is the manager of, by which its sessions and their channels are
     /// made, deleted, restored and purged - by it, or by the procedures through it -, each change
-    /// but a purge announced as it is stored (issue 593).
+    /// but a purge announced as it is stored (issue 593), a channel purged with what is kept behind
+    /// it (issue 607).
     session_lifecycle: Lifecycle<Session>,
     channel_lifecycle: Lifecycle<Channel>,
 }
@@ -98,16 +93,15 @@ impl Found {
 impl SessionManager {
     /// The session manager of the kernel `kernel` - made with it, which holds it -, of the
     /// sessions and channels in `stores`, held against the other processes that share them by
-    /// `locks`, if any do, asked by `policies` and announced on `events`, with the groups of their
-    /// participants purged by `groups` and what the plugins keep behind a channel by `kept_behind`.
+    /// `locks`, if any do, asked by `policies` and announced on `events`, a channel purged with
+    /// what `behind_channels` keep behind it - in their order.
     pub(crate) fn new(
         kernel: Weak<Kernel>,
         stores: &EntityStores,
         locks: Option<Arc<dyn SessionLocks>>,
         policies: &Policies,
         events: Arc<EventBus>,
-        groups: Arc<GroupManager>,
-        kept_behind: Vec<Arc<dyn KeptBehind<Channel>>>,
+        behind_channels: Vec<Arc<dyn KeptBehind<Channel>>>,
     ) -> Self {
         let publisher: Arc<dyn EventPublisher> = Arc::<EventBus>::clone(&events);
         Self {
@@ -117,10 +111,9 @@ impl SessionManager {
             running_holds: DashMap::new(),
             policies: policies.clone(),
             events,
-            groups,
-            kept_behind,
             session_lifecycle: Lifecycle::new(&stores.sessions, Arc::clone(&publisher)),
-            channel_lifecycle: Lifecycle::new(&stores.channels, publisher),
+            channel_lifecycle: Lifecycle::new(&stores.channels, publisher)
+                .keeping_behind(behind_channels),
             kernel,
         }
     }
@@ -247,23 +240,6 @@ impl SessionManager {
         removed
     }
 
-    /// Removes the document of channel `id` for good, with what the plugins keep behind it
-    /// (`KeptBehind`, issue 607) and the group of its participants, in the kernel's name - marked
-    /// deleted first if it is not: a channel of a session being purged, which is hidden with the
-    /// session, or one whose creation failed -, since only what was deleted is purged (issue 164).
-    /// What the plugins keep goes first, the first that fails ending it, so that the next purge
-    /// finds the channel again. Announces nothing. `false` if there was none.
-    ///
-    /// # Errors
-    /// Whatever the store or a plugin reports.
-    pub(crate) async fn purge_channel(&self, id: ChannelId) -> StoreResult<bool> {
-        for member in &self.kept_behind {
-            member.remove_behind(id).await?;
-        }
-        self.groups.purge_participants(GroupId::of_channel(id)).await?;
-        self.channel_lifecycle.purge_for_good(id).await
-    }
-
     /// The kernel it starts its sessions in - for an undo that repeats procedures, and so holds it
     /// (`procedure::session::record_creation`).
     ///
@@ -280,7 +256,8 @@ impl SessionManager {
     }
 
     /// The lifecycle of the channels of its sessions: each made, deleted and restored by the
-    /// procedures of a channel through it, and announced as it is (`procedure::channel`).
+    /// procedures of a channel through it, and announced as it is (`procedure::channel`), and
+    /// purged with its session (`procedure::session`).
     pub(crate) fn channel_lifecycle(&self) -> &Lifecycle<Channel> {
         &self.channel_lifecycle
     }

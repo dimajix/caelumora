@@ -213,9 +213,7 @@ impl GroupManager {
         if !deleted.is_team() {
             return Err(GroupError::NotATeam(id));
         }
-        // Nothing lies behind a team: purged at once, its purge not begun first
-        // (`Lifecycle::purge`).
-        let purged = self.groups.store().purge(ctx, id).await?;
+        let purged = self.groups.purge(ctx, id).await?;
         if purged {
             info!(group = %id, by = %ctx.caller_id, "Group purged");
         }

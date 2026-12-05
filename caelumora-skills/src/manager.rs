@@ -262,15 +262,14 @@ impl SkillManager {
         Ok(skill)
     }
 
-    /// Removes the deleted skill `id` for good (`Purge`, asked by the store:
-    /// nothing is done before, issue 304). Announces nothing, as no purge
-    /// does. `false` if there was nothing deleted the caller could see.
+    /// Removes the deleted skill `id` for good by its lifecycle (`Purge`, asked by the store:
+    /// nothing is done before, issue 304). Announces nothing, as no purge does. `false` if there
+    /// was nothing deleted the caller could see.
     ///
     /// # Errors
     /// `PermissionDenied`, or whatever the store reports.
     pub async fn purge(&self, ctx: &SecurityContext, id: SkillId) -> SkillResult<bool> {
-        // Nothing lies behind a skill: purged at once, its purge not begun first.
-        let purged = self.skills.store().purge(ctx, id).await?;
+        let purged = self.skills.purge(ctx, id).await?;
         if purged {
             info!(skill = %id, by = %ctx.caller_id, "Skill purged");
         }

@@ -955,8 +955,9 @@ impl Procedure for Purge {
 /// that holds it exclusively, as deleting and restoring it do, so that a purge never meets it half
 /// deleted or half restored - and the project it lies in, as purging a project purges the sessions
 /// in it (`procedure::project::Purge`). In the order of every purge of what has something behind it
-/// (`Lifecycle::purge`): its purge begun, then - in the kernel's name, since the purge was
-/// permitted - what lies behind it (`remove_behind`), then its document. Only what was deleted is
+/// (`Lifecycle::purge_with`): its purge begun, then - in the kernel's name, since the purge was
+/// permitted - what is kept behind it and what else lies behind it (`remove_behind`), then its
+/// document. Only what was deleted is
 /// purged; the store asks `Purge`. A step that fails leaves the session deleted, its purge begun,
 /// so that the next purge removes what is left (issue 496). `false` if there was nothing deleted
 /// the caller could see, as every purge answers (issue 510).
@@ -976,7 +977,7 @@ pub(crate) async fn purge(
         return Ok(false);
     }
     let removing = async |session: &Session| remove_behind(kernel, sessions, session).await;
-    let purged = sessions.session_lifecycle().purge(context, id, removing).await?;
+    let purged = sessions.session_lifecycle().purge_with(context, id, removing).await?;
     if purged {
         if let Err(e) = sessions.holds().forget(id) {
             warn!(session = %id, "What held a session purged is left: {e}");
@@ -986,10 +987,11 @@ pub(crate) async fn purge(
     Ok(purged)
 }
 
-/// Removes what lies behind `session` once its purge is begun, in the kernel's name: the state of
-/// its channels, those it lists and those deleted from it before, the content of their attachments
-/// (issue 282), what the plugins keep behind them (`KeptBehind`, issue 607) and then their
-/// documents; what lay in its scope and in its channels' (issue 178), the group of its participants
+/// Removes what lies behind `session` once its purge is begun and what is kept behind it is
+/// removed, in the kernel's name: its channels, those it lists and those deleted from it before,
+/// each with the group of the channel's participants and what is kept behind it - its state, the
+/// content of its attachments (issue 282), what the plugins keep (`KeptBehind`, issue 607); what
+/// lay in its scope and in its channels' (issue 178), the group of the session's participants
 /// (issue 348), and its own project with what lies in its scope (issue 467). What a purge that
 /// failed before removed already is passed over.
 ///
@@ -1007,13 +1009,12 @@ async fn remove_behind(
     let of_it = Query::filtered(Filter::eq(ChannelField::Session, id));
     let deleted = stores.channels.list_deleted(&system, &of_it).await?.items;
     channels.extend(deleted.into_iter().map(|channel| channel.entity.id));
-    // The state lives in the `StateStore`, which may be another store than the session's; the
-    // attachments its history carries go with it. Both before the document, which is what finds
-    // them.
+    // Its group, then what is kept behind it - its state, the attachments its history carries,
+    // what the plugins keep -, then the document, which is what finds them: so that a purge that
+    // fails finds what is left of the channel again.
     for channel in channels {
-        kernel.state_store().delete_channel(channel).await?;
-        kernel.attachment_manager().purge(channel).await?;
-        sessions.purge_channel(channel).await?;
+        kernel.group_manager().purge_participants(GroupId::of_channel(channel)).await?;
+        sessions.channel_lifecycle().purge_for_good(channel).await?;
     }
     let owns = stores.projects.list_deleted(&system, &lying_in(id)).await?.items;
     let owns: Vec<Project> = owns.into_iter().map(|own| own.entity).collect();
@@ -2527,12 +2528,12 @@ mod tests {
         }
         #[async_trait]
         impl KeptBehind<Channel> for Kept {
-            async fn remove_behind(&self, channel: ChannelId) -> StoreResult<()> {
+            async fn remove_behind(&self, channel: &Channel) -> StoreResult<()> {
                 if self.failing.load(Ordering::SeqCst) {
                     return Err(StoreError::Backend("not now".to_string()));
                 }
-                let gone = self.states.get::<ChannelState>(channel).await?.is_none();
-                self.removed.lock().unwrap().push((channel, gone));
+                let gone = self.states.get::<ChannelState>(channel.id).await?.is_none();
+                self.removed.lock().unwrap().push((channel.id, gone));
                 Ok(())
             }
         }
@@ -3013,8 +3014,8 @@ mod tests {
         assert!(left.entity.record().purging(), "its purge begun");
         assert!(stores.channels.get(&system, channel_id).await.is_ok(), "with its channel");
         assert!(
-            states.get::<ChannelState>(channel_id).await.unwrap().is_none(),
-            "whose state went before its document"
+            states.get::<ChannelState>(channel_id).await.unwrap().is_some(),
+            "and its state, which goes once the channel is marked, before its document (issue 639)"
         );
         assert!(kernel.restore_session(&ctx, id).await.is_err(), "not to be restored");
 
@@ -3022,6 +3023,8 @@ mod tests {
         assert!(kernel.purge_session(&ctx, id).await.expect("purged when tried again"));
         assert!(stores.sessions.get_deleted(&system, id).await.is_err(), "the session is gone");
         assert!(stores.channels.get(&system, channel_id).await.is_err(), "and its channel");
+        let state = states.get::<ChannelState>(channel_id).await.unwrap();
+        assert!(state.is_none(), "with its state");
     }
 
     #[tokio::test]
@@ -3057,6 +3060,36 @@ mod tests {
         assert!(
             matches!(attachments.content_of(&uploaded).await, Err(AttachmentError::NotFound(_))),
             "gone with its channel's state"
+        );
+    }
+
+    /// Issue 639: a channel taken back as it is made (`Lifecycle::discard`) takes what is kept
+    /// behind it along, as purging it does - its state, the attachments its history carries.
+    #[tokio::test]
+    async fn a_channel_taken_back_takes_its_state_and_attachments_along() {
+        use crate::testing::World;
+        use bytes::Bytes;
+        use caelumora_api::content::ByteStream;
+        use caelumora_api::error::AttachmentError;
+        use futures::stream;
+
+        let world = World::new().await;
+        let session = world.shared_session(&[], &[]).await;
+        let alice = World::as_user(world.alice);
+        let main = session.channels()[0].channel();
+        let attachments = world.kernel.attachment_manager();
+        let file: ByteStream = Box::pin(stream::iter([Ok(Bytes::from_static(b"a"))]));
+        let uploaded = attachments.create(&alice, &main, "a.txt", None, (1, file)).await.unwrap();
+        world.kernel.stop_session(&alice, session.id()).await.unwrap();
+        let states = world.kernel.state_store();
+        assert!(states.get::<ChannelState>(main.id).await.unwrap().is_some(), "it has a state");
+
+        let channels = world.kernel.session_manager().channel_lifecycle();
+        channels.discard(&main).await.expect("taken back");
+        assert!(states.get::<ChannelState>(main.id).await.unwrap().is_none(), "its state went");
+        assert!(
+            matches!(attachments.content_of(&uploaded).await, Err(AttachmentError::NotFound(_))),
+            "and its attachments"
         );
     }
 

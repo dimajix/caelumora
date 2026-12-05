@@ -134,8 +134,8 @@ kept as the steps are done - their state below -, so that the work can be taken 
 ### State of the steps
 
 - [ ] Prototype in `work/` (before step 3)
-- [ ] 1. What lies behind an entity is one concept
-- [ ] 2. Discarding and taking back are one purge with what lies behind
+- [x] 1. What lies behind an entity is one concept
+- [x] 2. Discarding and taking back are one purge with what lies behind (with step 1)
 - [ ] 3. The guard of the holder in `Lifecycle`
 - [ ] 4. The companions, and asking ahead, in `Lifecycle`
 - [ ] 5. What lies in a holder is the domain's to say
@@ -322,12 +322,17 @@ the lifecycle and answer the kind's error type. `find_or_create` stays. No manag
    channels of a session as a hook of `Lifecycle<Session>`. `ScopeMember::remove_behind`,
    `remove_place`, `remove_content` and `SessionManager::purge_channel` go; teams and skills are
    purged through their `Lifecycle`. Changes: a workspace or an artifact purged alone answers 500
-   for a storage gone or failing, not 503.
+   for a storage gone or failing, not 503. As built: `purge(ctx, id)` runs the keepers alone, and
+   the procedures of sessions and projects remove what else lies behind by `purge_with`, which
+   step 6 takes away; the channels of a session stay a loop of `procedure::session::remove_behind`
+   (each channel's group, then the channel by `purge_for_good`) until step 4 makes the group a
+   companion and the channels a keeper of `Lifecycle<Session>`.
 2. **Discarding and taking back are one purge with what lies behind.** `Lifecycle::discard`, and
    what `ScopeHolders::keep_made` takes back, run the hooks; `procedure::channel::Create`'s undo
    no longer deletes the channel's state by hand, and removes its attachments and what the
    plugins keep behind it too. Changes: a hook that fails leaves the document deleted, its purge
-   begun, instead of purged.
+   begun, instead of purged. As built: done with step 1 - `discard` purges by `purge_for_good`,
+   which the channels of a session needed with their keepers -, in one commit.
 3. **The guard of the holder in `Lifecycle`.** `Lifecycle::guarded`; `ScopedKind` implemented
    for `Lifecycle<T>`; `ScopeMember` and `Unowned` go; `KernelBuilder::lifecycle` and
    `scoped_lifecycle` make every lifecycle, `scope_member` and `scope_holders()` go; the managers
@@ -337,12 +342,12 @@ the lifecycle and answer the kind's error type. `find_or_create` stays. No manag
    scope of a session, a channel or a project, and a session's own project, as `Companion`s, in
    the one order of *Decided*; `require_creatable`. `GroupManager::{discard, purge, delete,
    restore}_participants`, `ProjectManager::{make_own, discard_own, purge_own}` and
-   `record_discarding_group` go; `keep_participants` stays for the controllers. Changes: the
-   order of *Decided*.
+   `record_discarding_group` go; `keep_participants` stays for the controllers; the channels of a
+   session become a keeper of `Lifecycle<Session>`. Changes: the order of *Decided*.
 5. **What lies in a holder is the domain's to say.** `Holder` and `LiesIn`, and the conditions
    written by hand in the kernel replaced by them. No change of behaviour.
 6. **The cascade of a holder once.** `procedure::holder`; the procedures of sessions, channels and
-   projects delete, restore and purge by it; `Lifecycle::purge` loses its closure; what is undone
+   projects delete, restore and purge by it; `Lifecycle::purge_with` goes; what is undone
    by hand goes to `all_or_nothing`, `WorkspaceManager::create` and `make_from_template` among
    it. Differences found between the three cascades written today are named in the step.
 7. **The register of running sessions apart; the documents.** The register becomes an object of
@@ -416,3 +421,11 @@ domain.
   (*Decided*). The plan written out with its interfaces, the places of today's pieces, the tests
   and the findings, and kept with the state of its steps (*Plan*), so that the work can be taken
   up from the issue.
+- **2026-12-05** — Steps 1 and 2 done, in one commit: what is kept behind an entity is one
+  concept (`KeptBehind<T>`, given the entity), held by `Lifecycle` and removed by its `purge`,
+  `purge_for_good` and `discard`; `ScopeMember::remove_behind`, `SessionManager::purge_channel`
+  and the hand-made removals of a place, a content and a channel's state go. Changed: a workspace
+  or an artifact purged alone answers `StoreError::Backend` for a storage gone or failing; a
+  channel taken back as it is made takes its attachments and what the plugins keep along; every
+  purge is begun before it, keepers or not; a channel of a session purged has its group purged
+  before its document, so that a purge that fails finds it again.

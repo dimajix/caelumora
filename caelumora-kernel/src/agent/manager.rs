@@ -5,8 +5,8 @@
 //! The `AgentManager` is the owner of an agent on its own - one of a
 //! user's or a group's scope, or a global one, that outlives every session
 //! it takes part in - and of those that lie in a session's or a channel's
-//! scope, which go with it (`scoped`): as their `ScopeMember`, it says how
-//! they are announced and what is purged with them.
+//! scope, which go with it (`scoped`): as their `ScopeMember`, it gives the
+//! lifecycle they are announced by and purged with what is kept behind them.
 //!
 //! A deleted agent rests in the channels it takes part in (issue 314): their
 //! documents keep it, and they follow its mark instead - a running channel
@@ -19,14 +19,12 @@ use crate::behind::KeptBehind;
 use crate::event::EventBus;
 use crate::lifecycle::Lifecycle;
 use crate::scoped::{found_or_made, ScopeHolders, ScopeMember};
-use async_trait::async_trait;
-use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{Agent, AgentId, Personality};
 use caelumora_domain::removal::Removal;
-use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt, Stored};
+use caelumora_domain::store::{StoreError, StoreResultExt, Stored};
 use caelumora_domain::value::name::ScopedName;
 use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext};
-use caelumora_store::{EntityStore, EntityStores, StateStore};
+use caelumora_store::{EntityStore, EntityStores};
 use std::fmt;
 use std::sync::Arc;
 use tracing::info;
@@ -34,14 +32,11 @@ use tracing::info;
 /// The one owner of agents' lifecycle (issue 314).
 pub struct AgentManager {
     /// The lifecycle of agents: each made, deleted, restored and purged by it, announced as each is
-    /// (issue 593).
+    /// (issue 593), and purged with what is kept behind it - its states, what the plugins keep.
     agents: Lifecycle<Agent>,
     personalities: Arc<dyn EntityStore<Personality>>,
     /// Asked whether an agent may be put into a scope.
     holders: Arc<ScopeHolders>,
-    states: Arc<dyn StateStore>,
-    /// What the plugins keep behind an agent, removed after its state as it is purged.
-    kept_behind: Vec<Arc<dyn KeptBehind<Agent>>>,
     access_policy: Arc<dyn AccessPolicy>,
 }
 
@@ -52,20 +47,20 @@ impl fmt::Debug for AgentManager {
 }
 
 impl AgentManager {
+    /// The manager of the agents in `stores`, put into a scope only by `holders`, purged with what
+    /// `behind` keep behind them - in their order -, announced on `events` and asked by
+    /// `access_policy`.
     pub(crate) fn new(
         stores: &EntityStores,
         holders: Arc<ScopeHolders>,
-        states: Arc<dyn StateStore>,
-        kept_behind: Vec<Arc<dyn KeptBehind<Agent>>>,
+        behind: Vec<Arc<dyn KeptBehind<Agent>>>,
         events: Arc<EventBus>,
         access_policy: Arc<dyn AccessPolicy>,
     ) -> Self {
         Self {
-            agents: Lifecycle::new(&stores.agents, events),
+            agents: Lifecycle::new(&stores.agents, events).keeping_behind(behind),
             personalities: Arc::clone(&stores.personalities),
             holders,
-            states,
-            kept_behind,
             access_policy,
         }
     }
@@ -194,21 +189,20 @@ impl AgentManager {
         Ok(agent)
     }
 
-    /// Removes the deleted agent `id` for good on behalf of `context` (issue 164), its states in
-    /// every channel and what the plugins keep behind it (`KeptBehind`, issue 518) first, in the
-    /// order of every purge of what has something behind it (`EntityStore::purge_behind`). Only
-    /// what was deleted is purged; the store asks `Purge`. What cannot be removed leaves the agent
-    /// deleted, its purge begun, so that the next purge tries again. Announces nothing, as no purge
-    /// does. What it said stays in the channels' histories, by an agent that no longer exists; the
-    /// channels it rested in show it as a former participant, without when it left. `false` if
-    /// there was nothing deleted the caller could see.
+    /// Removes the deleted agent `id` for good on behalf of `context` (issue 164), what is kept
+    /// behind it first - its states in every channel, what the plugins keep (`KeptBehind`, issue
+    /// 518) -, in the order of every purge of what has something behind it (`Lifecycle::purge`).
+    /// Only what was deleted is purged; the store asks `Purge`. What cannot be removed leaves the
+    /// agent deleted, its purge begun, so that the next purge tries again. Announces nothing, as no
+    /// purge does. What it said stays in the channels' histories, by an agent that no longer
+    /// exists; the channels it rested in show it as a former participant, without when it left.
+    /// `false` if there was nothing deleted the caller could see.
     ///
     /// # Errors
     /// `StoreError::PermissionDenied` if they may see it but not purge it, or whatever else the
     /// stores report.
     pub async fn purge(&self, context: &SecurityContext, id: AgentId) -> AgentResult<bool> {
-        let purged =
-            self.agents.purge(context, id, async |agent| self.remove_behind(agent).await).await?;
+        let purged = self.agents.purge(context, id).await?;
         if purged {
             info!(agent = %id, by = %context.caller_id, "Agent purged");
         }
@@ -217,26 +211,12 @@ impl AgentManager {
 }
 
 /// Agents go with what holds the scope they lie in, announced as `delete` and `restore` announce
-/// them, and purged with their state (`scoped`). They leave no channel as they go: they take part
-/// only within the scope they lie in (`Scope::admits`).
-#[async_trait]
+/// them, and purged with what is kept behind them (`scoped`). They leave no channel as they go:
+/// they take part only within the scope they lie in (`Scope::admits`).
 impl ScopeMember for AgentManager {
     type Entity = Agent;
 
     fn lifecycle(&self) -> &Lifecycle<Agent> {
         &self.agents
-    }
-
-    /// Removes the states of `agent` in every channel, and then what the plugins keep behind it
-    /// (`KeptBehind`), once its purge is begun; the first that fails ends it.
-    ///
-    /// # Errors
-    /// Whatever the state store or a plugin reports.
-    async fn remove_behind(&self, agent: &Agent) -> StoreResult<()> {
-        self.states.delete_held_by(ActorId::Agent(agent.id)).await?;
-        for member in &self.kept_behind {
-            member.remove_behind(agent.id).await?;
-        }
-        Ok(())
     }
 }

@@ -10,7 +10,7 @@ use crate::actor::OutboxManager;
 use crate::agent::AgentManager;
 use crate::attachment::AttachmentManager;
 use crate::backend::{Backends, NamedBackends};
-use crate::behind::{KeepsBehind, KeptBehind};
+use crate::behind::{KeepsBehind, KeptBehind, States};
 use crate::channel::{ChannelLoop, Participation};
 use crate::command::CommandExecutor;
 use crate::component::{ComponentBuilder, ComponentRegistry};
@@ -661,15 +661,20 @@ impl KernelBuilder {
         self.scope_members.push(member);
     }
 
-    /// Makes what `member` keeps behind the entities of kind `T` go with them (issues 518, 607):
-    /// removed when one is purged, after the kernel's own state of it.
-    pub fn keeps_behind<T: KeepsBehind>(&mut self, member: Arc<dyn KeptBehind<T>>) {
-        self.kept_behind.push(ErasedArc::of(member));
+    /// Makes what `keeper` keeps behind the entities of the kernel's kind `T` go with them (issues
+    /// 518, 607): removed when one is purged or discarded, after what the kernel keeps behind it.
+    pub fn keeps_behind<T: KeepsBehind>(&mut self, keeper: Arc<dyn KeptBehind<T>>) {
+        self.kept_behind.push(ErasedArc::of(keeper));
     }
 
-    /// What the plugins keep behind the entities of kind `T`, in the order they registered it.
-    fn kept_behind<T: KeepsBehind>(&self) -> Vec<Arc<dyn KeptBehind<T>>> {
-        self.kept_behind.iter().filter_map(ErasedArc::get::<dyn KeptBehind<T>>).cloned().collect()
+    /// What is kept behind the entities of kind `T`: what the kernel keeps, `kernels`, then what
+    /// the plugins keep, in the order they registered it.
+    fn kept_behind<T: KeepsBehind>(
+        &self,
+        kernels: impl IntoIterator<Item = Arc<dyn KeptBehind<T>>>,
+    ) -> Vec<Arc<dyn KeptBehind<T>>> {
+        let plugins = self.kept_behind.iter().filter_map(ErasedArc::get::<dyn KeptBehind<T>>);
+        kernels.into_iter().chain(plugins.cloned()).collect()
     }
 
     /// Claims the section `name` of the plugins in the configuration (`plugins`) and reads it as
@@ -754,16 +759,19 @@ impl KernelBuilder {
         }
         let prompts = Arc::new(mem::take(&mut self.prompts));
         self.provide(Arc::clone(&prompts))?;
+        let states = Arc::new(States(self.persistence.state_store()));
+        let behind_agents: [Arc<dyn KeptBehind<Agent>>; 1] = [Arc::<States>::clone(&states)];
         let agents = Arc::new(AgentManager::new(
             &self.entity_stores,
             Arc::clone(&self.scope_holders),
-            self.persistence.state_store(),
-            self.kept_behind::<Agent>(),
+            self.kept_behind(behind_agents),
             Arc::clone(&self.event_bus),
             Arc::clone(self.policies.access_policy()),
         ));
         self.provide(Arc::clone(&agents))?;
-        let behind_channels = self.kept_behind::<Channel>();
+        let behind_channels: [Arc<dyn KeptBehind<Channel>>; 2] =
+            [states, Arc::<AttachmentManager>::clone(&self.attachments)];
+        let behind_channels = self.kept_behind(behind_channels);
         let kernel_members: [Arc<dyn ScopedKind>; 5] = [
             Arc::new(Unowned::new(&self.entity_stores.personalities)),
             Arc::new(Unowned::new(&self.entity_stores.session_templates)),
@@ -795,7 +803,6 @@ impl KernelBuilder {
                 self.session_locks,
                 &self.policies,
                 Arc::clone(&self.event_bus),
-                Arc::clone(&self.groups),
                 behind_channels,
             ));
             Kernel {
@@ -1356,16 +1363,16 @@ mod tests {
         }
         #[async_trait::async_trait]
         impl KeptBehind<Agent> for Kept {
-            async fn remove_behind(&self, agent: AgentId) -> StoreResult<()> {
+            async fn remove_behind(&self, agent: &Agent) -> StoreResult<()> {
                 if self.failing.load(Ordering::SeqCst) {
                     return Err(StoreError::Backend("not now".to_string()));
                 }
                 let gone = self
                     .state_store
-                    .get::<AgentChannelState>((agent, self.channel))
+                    .get::<AgentChannelState>((agent.id, self.channel))
                     .await?
                     .is_none();
-                self.removed.lock().unwrap().push((agent, gone));
+                self.removed.lock().unwrap().push((agent.id, gone));
                 Ok(())
             }
         }

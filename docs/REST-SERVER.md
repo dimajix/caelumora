@@ -288,7 +288,9 @@ the plugin's own handlers; to the kernel, a plugin answers in the kernel's types
     where. A storage not configured depends on who named it: the client, for a workspace made in
     it, `400 unknown_storage`; what is kept - a workspace, an artifact's version, an attachment in
     a storage since removed from the configuration (`StorageGone`) -, `503 storage_unavailable`,
-    its name for the log alone.
+    its name for the log alone. Removing what is kept behind something as it is purged - a
+    workspace's place, an artifact's versions - is the store's: a storage gone or failing then is
+    `500 internal_error`, whether it is purged alone or with what holds its scope.
 *   **An `anyhow::Error`** is answered by an invalid value anywhere in its chain, then by its
     outermost error if that is of a type the kernel knows, then by a name taken or a refusal
     anywhere in the chain.

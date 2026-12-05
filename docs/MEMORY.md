@@ -48,8 +48,8 @@ and `private_notes` -, which a program lists as it lists the memory (issue 607).
 *   **Where they live.** The notes of an agent in a channel are one document of the plugin's kind
     (`notes`), kept under the agent and the channel (`AgentNotesId::of`) and owned by the agent's
     owner; it holds both chains, the public and the private one. Every entry records the message it
-    follows. It goes when its agent is purged, and when its channel is purged with its session
-    (`KeptBehind`, see [PLUGINS.md](PLUGINS.md#what-a-plugin-is)).
+    follows. It goes when its agent is purged, and when its channel is purged with its session or
+    taken back as it is made (`KeptBehind`, see [PLUGINS.md](PLUGINS.md#what-a-plugin-is)).
 *   **Reached as a system service.** A work reads its agent's chains in its channel, and what it
     may read of the notes elsewhere, through the `NotesReader` of its situation; a turn stages its
     changes (`Turn::stage`, a `NoteChange`), which the plugin commits when the turn completes

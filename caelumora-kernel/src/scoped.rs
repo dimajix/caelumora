@@ -12,12 +12,12 @@
 //! the order it was registered. What is done with what lies in a scope is the same for every kind
 //! and written once (`ScopedKind`, issue 461); a member says only what its kind adds. What has an
 //! owner of its own - agents, workspaces, skills and artifacts - is a member by its owner (issue
-//! 319): what is deleted and restored is announced as it announces its own deletions, and what
-//! lies behind an entity - an agent's state, a workspace's place, an artifact's content - is
-//! removed by it once the entity's purge is begun, before the entity is purged (issue 492): no
-//! restoring takes it back meanwhile. Personalities, session templates and component bundles,
-//! which have none, are members by a lifecycle of their own (`Unowned`), which marks them alone
-//! and announces nothing.
+//! 319): what is deleted and restored is announced as it announces its own deletions, and what is
+//! kept behind an entity - an agent's state, a workspace's place, an artifact's content - is
+//! removed by its keepers through the kind's `Lifecycle` once the entity's purge is begun, before
+//! the entity is purged (issues 492, 639): no restoring takes it back meanwhile. Personalities,
+//! session templates and component bundles, which have none, are members by a lifecycle of their
+//! own (`Unowned`), which marks them alone and announces nothing.
 //!
 //! Nothing is put into a scope whose holder is gone (issue 458): whoever puts something there asks
 //! `ScopeHolders` first that the holder is there and not deleted, and once it is written, asks
@@ -108,10 +108,9 @@ fn shown_left(left: &[(EntityKind, usize)]) -> String {
 
 /// A kind that may lie in a scope and goes with what holds it (issue 178): deleted, restored and
 /// purged with the session, channel or project whose scope it lies in. What is done with it there
-/// is the same for every kind (`ScopedKind`); a member says only what its kind adds. Implemented by
+/// is the same for every kind (`ScopedKind`); a member gives its kind's `Lifecycle`. Implemented by
 /// the owner of the kind, or by `Unowned` for a kind without one; a plugin's kind is registered as
 /// one (`KernelBuilder::scope_member`).
-#[async_trait]
 pub trait ScopeMember: Send + Sync {
     /// The kind of entity it is: one that lies in a scope, and in no other entity.
     type Entity: Stored<Within = NoEntity, Field: ScopedField> + Scoped;
@@ -119,18 +118,6 @@ pub trait ScopeMember: Send + Sync {
     /// The lifecycle of its kind (`Lifecycle`), by which what lies in a scope is deleted, restored
     /// and purged with what holds it - each but a purge announced as its owner announces its own.
     fn lifecycle(&self) -> &Lifecycle<Self::Entity>;
-
-    /// Removes what lies behind `entity` - an agent's state, a workspace's place, an artifact's
-    /// content -, whose purge is begun: `EntityStore::purge_behind` gives it the entity between
-    /// `EntityStore::begin_purge` and `EntityStore::purge`, so that if it fails, the entity stays
-    /// deleted and is purged when its holder is purged again. Nothing, by default.
-    ///
-    /// # Errors
-    /// Whatever the store reports; as `StoreError::Backend` a failure to remove what lies behind
-    /// it, which is its storage too.
-    async fn remove_behind(&self, _entity: &Self::Entity) -> StoreResult<()> {
-        Ok(())
-    }
 }
 
 /// A `ScopeMember` as `ScopedEntities` goes through it, whatever its kind: what of the kind lies in
@@ -169,12 +156,11 @@ pub(crate) trait ScopedKind: Send + Sync {
         removal: &Removal,
     ) -> StoreResult<()>;
 
-    /// Purges what of its kind lies in `holder` or within it and is deleted, each after what lies
-    /// behind it (`ScopeMember::remove_behind`), in the kernel's name
-    /// (`EntityStore::purge_behind`).
+    /// Purges what of its kind lies in `holder` or within it and is deleted, each after what is
+    /// kept behind it (`Lifecycle::purge`), in the kernel's name.
     ///
     /// # Errors
-    /// Whatever `remove_behind` and the store report; what was purged before stays purged.
+    /// Whatever a keeper and the store report; what was purged before stays purged.
     async fn purge_lying_in(&self, holder: &Scope) -> StoreResult<()>;
 }
 
@@ -241,9 +227,7 @@ impl<M: ScopeMember> ScopedKind for M {
             .await?
             .items
         {
-            lifecycle
-                .purge(&system, entity.id(), async |entity| self.remove_behind(entity).await)
-                .await?;
+            lifecycle.purge(&system, entity.id()).await?;
         }
         Ok(())
     }
@@ -327,7 +311,7 @@ impl ScopedEntities {
     ///
     /// # Errors
     /// Whatever the store reports, a place or a content that cannot be removed among it
-    /// (`ScopeMember::remove_behind`); what was purged before stays purged.
+    /// (`KeptBehind`); what was purged before stays purged.
     pub(crate) async fn purge_lying_in(&self, holders: &[Scope]) -> StoreResult<()> {
         for member in &self.members {
             for holder in holders {
@@ -435,9 +419,8 @@ impl ScopeHolders {
         let lifecycle = member.lifecycle();
         // Announced deleted, as it was announced made.
         lifecycle.delete(&system, entity, &Removal::now(ActorId::System)).await?;
-        let removed = async |made: &M::Entity| member.remove_behind(made).await;
-        if !lifecycle.purge(&system, entity.id(), removed).await? {
-            member.remove_behind(entity).await?;
+        if !lifecycle.purge(&system, entity.id()).await? {
+            lifecycle.remove_behind(entity).await?;
         }
         Err(gone)
     }

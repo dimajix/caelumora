@@ -227,8 +227,9 @@ impl Procedure for Restore {
 
 /// Removes the deleted shared project `id` for good on behalf of `context`, with the sessions
 /// deleted that lie in it, in the order of every purge of what has something behind it
-/// (`EntityStore::purge_behind`): its purge begun (`Purge`, asked before anything is removed),
-/// then - in the kernel's name - what lies behind it (`remove_behind`), then the project. A step
+/// (`Lifecycle::purge_with`): its purge begun (`Purge`, asked before anything is removed), then -
+/// in the kernel's name - what is kept behind it and what else lies behind it (`remove_behind`),
+/// then the project. A step
 /// that fails leaves it deleted, its purge begun, so that the next purge removes what is left
 /// (issue 496). Announces nothing, as no purge does. Answers `false` if there was nothing deleted
 /// the caller could see.
@@ -280,7 +281,7 @@ impl Procedure for Purge {
             return Err(ProjectError::InvalidScope);
         }
         let removing = async |project: &Project| remove_behind(kernel, project).await;
-        let purged = projects.purge(&context, id, removing).await?;
+        let purged = projects.purge_with(&context, id, removing).await?;
         if purged {
             info!(project = %id, by = %context.caller_id, "Project purged");
         }

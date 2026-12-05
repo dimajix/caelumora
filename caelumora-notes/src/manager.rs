@@ -250,7 +250,7 @@ impl NotesManager {
             self.notes.purge_for_good(notes.id).await?;
         }
         for deleted in store.list_deleted(&system, &query).await?.items {
-            store.purge(&system, deleted.entity.id).await?;
+            self.notes.purge(&system, deleted.entity.id).await?;
         }
         Ok(())
     }
@@ -274,17 +274,17 @@ impl NotesManager {
 /// purged.
 #[async_trait]
 impl KeptBehind<Agent> for NotesManager {
-    async fn remove_behind(&self, agent: AgentId) -> StoreResult<()> {
-        self.purge_all(Filter::eq(NotesField::Agent, agent)).await
+    async fn remove_behind(&self, agent: &Agent) -> StoreResult<()> {
+        self.purge_all(Filter::eq(NotesField::Agent, agent.id)).await
     }
 }
 
 /// The notes noted in a channel go with it: removed, in the kernel's name, of every agent, when
-/// the channel is purged with its session.
+/// the channel is purged with its session, or taken back as it is made.
 #[async_trait]
 impl KeptBehind<Channel> for NotesManager {
-    async fn remove_behind(&self, channel: ChannelId) -> StoreResult<()> {
-        self.purge_all(Filter::eq(NotesField::Channel, channel)).await
+    async fn remove_behind(&self, channel: &Channel) -> StoreResult<()> {
+        self.purge_all(Filter::eq(NotesField::Channel, channel.id)).await
     }
 }
 

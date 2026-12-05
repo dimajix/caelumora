@@ -206,9 +206,9 @@ impl MemoryManager {
 /// An agent's memory goes with it: removed, in the kernel's name, when the agent is purged.
 #[async_trait]
 impl KeptBehind<Agent> for MemoryManager {
-    async fn remove_behind(&self, agent: AgentId) -> StoreResult<()> {
-        self.kept.lock().await.remove(&agent);
-        self.memories.purge_for_good(AgentMemoryId::of(agent)).await?;
+    async fn remove_behind(&self, agent: &Agent) -> StoreResult<()> {
+        self.kept.lock().await.remove(&agent.id);
+        self.memories.purge_for_good(AgentMemoryId::of(agent.id)).await?;
         Ok(())
     }
 }

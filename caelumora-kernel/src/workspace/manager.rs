@@ -4,15 +4,15 @@
 
 use super::{require_classification, WorkspaceSpec};
 use crate::backend::NamedBackends;
+use crate::behind::KeptBehind;
 use crate::event::EventBus;
 use crate::lifecycle::Lifecycle;
 use crate::scoped::{found_or_made, ScopeHolders, ScopeMember};
 use crate::workspace::storage::WorkspaceStorage;
-use async_trait::async_trait;
 use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
 use caelumora_domain::removal::Removal;
 use caelumora_domain::scope::Scope;
-use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt, Stored};
+use caelumora_domain::store::{StoreError, StoreResultExt, Stored};
 use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::value::text::Description;
 use caelumora_domain::workspace::{Workspace, WorkspaceId};
@@ -31,8 +31,9 @@ pub struct WorkspaceManager {
     /// Who may make and change a workspace in a scope, and what may flow where and who is cleared
     /// for what (issue 304).
     policies: Policies,
-    /// The storages, by name, in which it makes and removes places; shared with the
-    /// `ControllerManager`, which gives a workspace's controller its own, and the `ProcessReaper`.
+    /// The storages, by name, in which it makes places - and which remove them, as what is kept
+    /// behind a workspace (`KeptBehind`) -; shared with the `ControllerManager`, which gives a
+    /// workspace's controller its own, and the `ProcessReaper`.
     storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
 }
 
@@ -53,8 +54,10 @@ impl WorkspaceManager {
         policies: &Policies,
         storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
     ) -> Self {
+        let places: Arc<dyn KeptBehind<Workspace>> =
+            Arc::<NamedBackends<dyn WorkspaceStorage>>::clone(&storages);
         Self {
-            workspaces: Lifecycle::new(&stores.workspaces, events),
+            workspaces: Lifecycle::new(&stores.workspaces, events).keeping_behind(vec![places]),
             holders,
             policies: policies.clone(),
             storages,
@@ -68,7 +71,8 @@ impl WorkspaceManager {
     }
 
     /// Makes the workspace `spec` asks for, of the user `ctx` acts for: the document, then its
-    /// place in its storage. A place that cannot be made leaves no document. What was asked for is
+    /// place in its storage. A place that cannot be made leaves no document - or, if what was made
+    /// of it cannot be removed either, a deleted one, its purge begun. What was asked for is
     /// validated, then its flow asked; creating it (`CreateWorkspace`) is the store's to ask, since
     /// nothing is changed and nothing of others asked before (issue 312).
     ///
@@ -200,33 +204,21 @@ impl WorkspaceManager {
         Ok(workspace)
     }
 
-    /// Removes the deleted workspace `id` for good, its place first, in the order of every purge of
-    /// what has something behind it (`EntityStore::purge_behind`); `Purge` is asked before anything
-    /// is removed. A place that cannot be removed leaves the workspace deleted, its purge begun, so
-    /// that the next purge tries again. Announces nothing, as no purge does. `false` if there was
-    /// nothing deleted the caller could see.
+    /// Removes the deleted workspace `id` for good, its place first, by the storage it lies in, in
+    /// the order of every purge of what has something behind it (`Lifecycle::purge`); `Purge` is
+    /// asked before anything is removed. A place that cannot be removed leaves the workspace
+    /// deleted, its purge begun, so that the next purge tries again. Announces nothing, as no purge
+    /// does. `false` if there was nothing deleted the caller could see.
     ///
     /// # Errors
-    /// `PermissionDenied`, `StorageGone` if its storage is no longer configured, a `StorageError`
-    /// of removing the place, or whatever the store reports.
+    /// `PermissionDenied`; `StoreError::Backend` if its storage is no longer configured or cannot
+    /// remove the place (issue 639); or whatever else the store reports.
     pub async fn purge(&self, ctx: &SecurityContext, id: WorkspaceId) -> WorkspaceResult<bool> {
-        let purged = self
-            .workspaces
-            .purge(ctx, id, async |workspace| self.remove_place(workspace).await)
-            .await?;
+        let purged = self.workspaces.purge(ctx, id).await?;
         if purged {
             info!(workspace = %id, by = %ctx.caller_id, "Workspace purged");
         }
         Ok(purged)
-    }
-
-    /// Removes the place of `workspace`, which is about to be purged.
-    ///
-    /// # Errors
-    /// `StorageGone` if its storage is no longer configured, or a `StorageError` of removing it.
-    async fn remove_place(&self, workspace: &Workspace) -> WorkspaceResult<()> {
-        self.storages.kept_in(&workspace.storage)?.remove(workspace.id).await?;
-        Ok(())
     }
 
     /// Workspace `id` as `ctx` reaches it, as the views reach it: by the
@@ -266,24 +258,47 @@ impl WorkspaceManager {
 
 /// Workspaces go with what holds the scope they lie in, their places kept while they are deleted,
 /// announced as `delete` and `restore` announce them, and purged with their places (`scoped`).
-#[async_trait]
 impl ScopeMember for WorkspaceManager {
     type Entity = Workspace;
 
     fn lifecycle(&self) -> &Lifecycle<Workspace> {
         &self.workspaces
     }
+}
 
-    /// Removes the place of `workspace`, as `purge` does; it is its storage too.
-    ///
-    /// # Errors
-    /// As `StoreError::Backend`, what `remove_place` reports.
-    async fn remove_behind(&self, workspace: &Workspace) -> StoreResult<()> {
-        self.remove_place(workspace).await.map_err(|e| {
-            StoreError::Backend(format!(
-                "the place of workspace {} cannot be removed: {e}",
-                workspace.id
-            ))
-        })
+#[cfg(test)]
+mod tests {
+    use crate::testing::TestKernel;
+    use caelumora_api::workspace::WorkspaceError;
+    use caelumora_domain::actor::ActorId;
+    use caelumora_domain::scope::Scope;
+    use caelumora_domain::store::{StoreError, Stored};
+    use caelumora_domain::user::UserId;
+    use caelumora_domain::value::name::ScopedName;
+    use caelumora_domain::workspace::Workspace;
+    use caelumora_security::SecurityContext;
+
+    /// Issue 639: a workspace whose storage is no longer configured is not purged, alone as with
+    /// what holds its scope - its place cannot be removed (`StoreError::Backend`) -, and stays
+    /// deleted, its purge begun, for a purge once the storage is back.
+    #[tokio::test]
+    async fn a_workspace_whose_storage_went_stays_deleted_as_it_is_purged() {
+        let kernel = TestKernel::default().build();
+        let owner = ActorId::User(UserId::new());
+        let name = ScopedName::new("docs", Scope::GlobalScope).unwrap();
+        let mut workspace = Workspace::new(name, "gone", Default::default(), owner);
+        let system = SecurityContext::system();
+        let stores = kernel.entity_stores();
+        stores.workspaces.create(&system, &mut workspace).await.unwrap();
+        let workspaces = kernel.workspace_manager();
+        assert!(workspaces.delete(&system, workspace.id).await.unwrap());
+
+        let refused = workspaces.purge(&system, workspace.id).await;
+        assert!(
+            matches!(refused, Err(WorkspaceError::Store(StoreError::Backend(_)))),
+            "its place cannot be removed: {refused:?}"
+        );
+        let left = stores.workspaces.get_deleted(&system, workspace.id).await;
+        assert!(left.expect("it stays deleted").entity.record().purging(), "its purge begun");
     }
 }

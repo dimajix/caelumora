@@ -32,6 +32,7 @@ use caelumora_domain::store::{Address, StoreError, StoreResult, StoreResultExt, 
 use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::value::text::{Described, Description};
 use caelumora_kernel::backend::NamedBackends;
+use caelumora_kernel::behind::KeptBehind;
 use caelumora_kernel::content::{keep_digested, ContentStorage};
 use caelumora_kernel::event::EventBus;
 use caelumora_kernel::group::{prune_gone_groups, require_nameable};
@@ -130,6 +131,8 @@ impl ArtifactManager {
         config: &ArtifactsConfig,
     ) -> ComponentResult<Self> {
         let storages = Arc::clone(kernel.content_storages());
+        let content: Arc<dyn KeptBehind<Artifact>> =
+            Arc::<NamedBackends<dyn ContentStorage>>::clone(&storages);
         let keep_in = storages
             .chosen(config.keep_in.as_deref())
             .map_err(|why| {
@@ -138,7 +141,8 @@ impl ArtifactManager {
             .map(|(name, storage)| (name.to_string(), Arc::clone(storage)));
         let events = Arc::clone(kernel.event_bus());
         Ok(Self {
-            artifacts: Lifecycle::new(&artifacts, Arc::<EventBus>::clone(&events)),
+            artifacts: Lifecycle::new(&artifacts, Arc::<EventBus>::clone(&events))
+                .keeping_behind(vec![content]),
             holders: Arc::clone(kernel.scope_holders()),
             groups: Arc::clone(&kernel.entity_stores().groups),
             events,
@@ -537,53 +541,48 @@ impl ArtifactManager {
         Ok(artifact)
     }
 
-    /// Removes the deleted artifact `id` for good, its content first, in the order of every purge
-    /// of what has something behind it (`EntityStore::purge_behind`); `Purge` is asked before
-    /// anything is removed. Content that cannot be removed leaves the artifact deleted, its purge
-    /// begun, so that the next purge tries again. `false` if there was nothing deleted the caller
-    /// could see.
+    /// Removes the deleted artifact `id` for good, its content first, by the storage it lies in,
+    /// in the order of every purge of what has something behind it (`Lifecycle::purge`); `Purge`
+    /// is asked before anything is removed. Content that cannot be removed leaves the artifact
+    /// deleted, its purge begun, so that the next purge tries again. `false` if there was nothing
+    /// deleted the caller could see.
     ///
     /// # Errors
-    /// `PermissionDenied`, `StorageGone`, `InvalidScope` for a document that could not be stored,
-    /// `Content`, or whatever the store reports.
+    /// `PermissionDenied`; `StoreError::Backend` if its storage is no longer configured or cannot
+    /// remove the content (issue 639); or whatever else the store reports.
     pub async fn purge(&self, ctx: &SecurityContext, id: ArtifactId) -> ArtifactResult<bool> {
-        let purged = self
-            .artifacts
-            .purge(ctx, id, async |artifact| self.remove_content(artifact).await)
-            .await?;
+        let purged = self.artifacts.purge(ctx, id).await?;
         if purged {
             info!(artifact = %id, by = %ctx.caller_id, "Artifact purged");
         }
         Ok(purged)
     }
-
-    /// Removes the content of `artifact`, every version of it, which is about to be purged.
-    ///
-    /// # Errors
-    /// `StorageGone` if its storage is no longer configured, `InvalidScope` for a document that
-    /// could not be stored, or `Content` if removing it failed.
-    async fn remove_content(&self, artifact: &Artifact) -> ArtifactResult<()> {
-        self.storages.kept_in(&artifact.storage)?.remove_under(&versions_key_of(artifact)?).await?;
-        Ok(())
-    }
 }
 
 /// Artifacts go with what holds the scope they lie in, their content kept while they are deleted,
 /// announced as `delete` and `restore` announce them, and purged with their content (`scoped`).
-#[async_trait]
 impl ScopeMember for ArtifactManager {
     type Entity = Artifact;
 
     fn lifecycle(&self) -> &Lifecycle<Artifact> {
         &self.artifacts
     }
+}
 
-    /// Removes the content of `artifact`, as `purge` does; it is its storage too.
-    ///
+/// The content of an artifact goes with it - every version of it -: removed by the storage it lies
+/// in, as the artifact is purged or discarded.
+#[async_trait]
+impl KeptBehind<Artifact> for NamedBackends<dyn ContentStorage> {
     /// # Errors
-    /// As `StoreError::Backend`, what `remove_content` reports.
+    /// As `StoreError::Backend`, a storage no longer configured or one that cannot remove it, or a
+    /// document that could not be stored.
     async fn remove_behind(&self, artifact: &Artifact) -> StoreResult<()> {
-        self.remove_content(artifact).await.map_err(|e| {
+        let removed = async {
+            let key = versions_key_of(artifact)?;
+            self.kept_in(&artifact.storage)?.remove_under(&key).await?;
+            Ok::<_, ArtifactError>(())
+        };
+        removed.await.map_err(|e| {
             StoreError::Backend(format!(
                 "the content of artifact {} cannot be removed: {e}",
                 artifact.id
