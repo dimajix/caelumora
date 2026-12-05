@@ -77,10 +77,37 @@ With the maintainer on 2026-12-05, as the plan was put before him:
 - **One `Lifecycle<Group>`**, owned by the `GroupManager`; the controllers and the companions are
   given it. The controllers' keeping the groups in step with the participants stays outside this
   issue.
-- Open: the order of the companions as they are made, deleted, restored and purged; whether
-  `Lifecycle` asks ahead itself (`require_creatable`, proposed for the managers, which ask before
-  anything else is read, issue 312); the registrations at the `KernelBuilder`; the error type of
-  what lies behind (`StoreError::Backend` for every hook).
+- **One order for every companion**: made and restored before what it goes with, deleted at once
+  after its mark - before what lies in its scope is gone through -, purged after what lies behind
+  it; `Lifecycle` does it in one call for each verb, and the cascade does not see the companions.
+  Today the groups are deleted after the cascade and a session's own project is made and restored
+  after the session, a shared project before its group. What changes: a refused deletion
+  (`ScopeNotEmpty`) announces the groups deleted and restored, as it announces their holder; under
+  the `OwnershipPolicy` no right changes - what lies in the scope is deleted in the caller's name,
+  and `Delete` is the owner's, not granted by a group -, and who is told of a deletion is admitted
+  by the groups deleted with it (`HearDeleted`). The order is written into SECURITY.md, for a
+  policy that grants deleting by a group.
+- **`Lifecycle` asks ahead itself** where its kind has a companion, which goes first: `Create` as
+  it makes, `ReadDeleted` and `Restore` as it restores; the store asks again. It offers what it
+  asks of a new document (`require_creatable` - `Create`, and the holder of its scope) to the
+  managers, which ask it before anything else is read (issue 312).
+- **The `KernelBuilder` makes every `Lifecycle`**, the kernel's and the plugins' alike, asked by
+  the kernel's policy and announced on its bus: `lifecycle(store, behind)`, and
+  `scoped_lifecycle(store, behind)` for a kind that lies in scopes, guarded by their holders and
+  going with them; `scope_holders()` and `scope_member` go. What a plugin keeps behind a kind of
+  the kernel's stays a registration of its own (`keeps_behind`): two relations - a kind going with
+  its holders, a hook at another's kind -, and a hook reaches only a kind whose `Lifecycle` is made
+  after the plugins registered, which `KeepsBehind` marks. One registration, as considered below,
+  would need the hooks bound late, for nothing that needs it. What lies behind an entity is
+  removed by whoever keeps it - an artifact's content by the storages that keep it, not by the
+  `ArtifactManager`, whose `Lifecycle` would otherwise hold it.
+- **What lies behind answers in the store's type**: every hook answers `StoreResult`, a failure to
+  remove what lies behind - a storage gone or failing - as `StoreError::Backend`, as purging with
+  the holder answers it today. A workspace or an artifact purged alone so answers 500
+  (`internal_error`) instead of 503 (`storage_unavailable`), as it does purged with its holder; no
+  client tells the two apart, and neither is shown to users. A variant of `StoreError` for what is
+  unreachable would answer 503 on both ways, for every store - once a client needs it. What a
+  workspace or an artifact answers as it is read or written stays as it is.
 
 ## Considerations
 
@@ -99,24 +126,255 @@ With the maintainer on 2026-12-05, as the plan was put before him:
 
 ## Plan
 
-Planned on 2026-12-05, each step reviewed and committed on its own, each naming the behaviour it
-changes:
+Planned with the maintainer on 2026-12-05 (*Decided*). This section is the working plan: it is
+kept as the steps are done - their state below -, so that the work can be taken up from it and
+*Decided* alone. Each step is reviewed and committed on its own, on the branch
+`issue-639-lifecycle`, and names the behaviour it changes, held by its tests.
 
-1. What lies behind an entity is one concept: `KeptBehind<T>::remove_behind(&T)` on `Lifecycle`,
-   implemented by whoever keeps it; `ScopeMember::remove_behind` and
-   `SessionManager::purge_channel` go.
-2. `Lifecycle::discard` and taking back what was put into the scope of a holder gone meanwhile
-   (`ScopeHolders::keep_made`) are one purge with what lies behind.
-3. The guard of the holder of a scope moves into `Lifecycle`; `ScopeMember` and `Unowned` go.
-4. The companions, and asking ahead, in `Lifecycle`; the groups' and the own project's lifecycle
-   pieces at the managers go.
-5. What lies in a holder is the domain's to say (`Holder`, `LiesIn`), without a change of
-   behaviour.
-6. The cascade of a holder once (`procedure::holder`), its undo by `all_or_nothing`.
-7. The register of running sessions is an object of its own; then the documents (see *Done when*).
+### State of the steps
 
-A prototype in `work/` checks the bounds of steps 3 to 6 before step 3: the guard and the
-companion over `Lifecycle<T: Stored>`, with the channel as holder, and `LiesIn`.
+- [ ] Prototype in `work/` (before step 3)
+- [ ] 1. What lies behind an entity is one concept
+- [ ] 2. Discarding and taking back are one purge with what lies behind
+- [ ] 3. The guard of the holder in `Lifecycle`
+- [ ] 4. The companions, and asking ahead, in `Lifecycle`
+- [ ] 5. What lies in a holder is the domain's to say
+- [ ] 6. The cascade of a holder once
+- [ ] 7. The register of running sessions apart; the documents
+
+### Where the pieces are, as planned
+
+- `Lifecycle` - `caelumora-kernel/src/lifecycle.rs`: `create`, `delete`, `restore` (crate),
+  `discard` (crate, purges the document alone), `purge(ctx, id, remove_behind)` with a closure,
+  `purge_for_good`.
+- `caelumora-kernel/src/scoped.rs`: `ScopeMember` (`lifecycle`, `remove_behind`), `ScopedKind`
+  with the three loops, `ScopedEntities`, `Unowned`, `ScopeHolders` (`require`, `keep_made`,
+  `restore`), `ScopeNotEmpty`, `found_or_made`.
+- `caelumora-kernel/src/behind.rs`: `KeepsBehind` (Agent, Channel), `KeptBehind<T>` with
+  `remove_behind(id)`.
+- Members of scopes: `AgentManager` (state store, plugins' `KeptBehind<Agent>`),
+  `WorkspaceManager` (`remove_place`), `SkillManager`, `ArtifactManager` (`remove_content`);
+  personalities, session templates and component bundles by `Unowned`, listed in
+  `KernelBuilder::build`.
+- Plugins: `caelumora-skills` and `caelumora-artifacts` take `scope_holders()` and call
+  `scope_member`; `caelumora-memory` and `caelumora-notes` call `keeps_behind` (`Agent`, and
+  `Channel` for the notes).
+- The groups of participants: `GroupManager::{keep, discard, purge, delete,
+  restore}_participants`, `group::keep_participants`, `procedure::session::record_discarding_group`;
+  a `Lifecycle<Group>` each in `GroupManager` and the controllers of sessions, channels and
+  projects, which keep the groups in step with the participants (14 of the 42 lines).
+- The own project: `ProjectManager::{make_own, discard_own, purge_own, load_own, lifecycle}`.
+- The cascades: `procedure/session.rs` (`delete`, `to_delete`, `restore`, `to_restore`, `purge`,
+  `remove_behind`, `held_by`, `lying_in`), `procedure/channel.rs` (`Delete`, `mark_deleted`,
+  `Restore`, `to_restore`, and `Create`'s undo, which deletes the channel's state by hand),
+  `procedure/project.rs` (`Delete`, `Restore`, `Purge`, `delete_sessions`, `remove_behind`,
+  `in_project`, which `Filter::in_project` already is).
+- `SessionManager` - `session/manager.rs`: the register (`start`, `find`, `stop_running`,
+  `running`, `running_ids`, `holds`, `kernel`), and `session_lifecycle`, `channel_lifecycle`,
+  `purge_channel`, `groups`, `kept_behind`.
+- Undone by hand beside `Compensation`: `WorkspaceManager::create` (its place),
+  `make_from_template` (a workspace made for it), `take_into_channel` (`taken_back`),
+  `GroupManager::{delete, restore}_participants`.
+
+### Interfaces
+
+What lies behind, and what goes with an entity (`caelumora-kernel`):
+
+```rust
+/// What a keeper keeps behind the entities of kind `T`: removed as one is purged or discarded.
+#[async_trait]
+pub trait KeptBehind<T: Stored>: Send + Sync {
+    /// Removes what it keeps behind `entity`, whose purge is begun or which is discarded;
+    /// nothing to remove is no error.
+    ///
+    /// # Errors
+    /// Whatever its store reports; `StoreError::Backend` for what else it keeps.
+    async fn remove_behind(&self, entity: &T) -> StoreResult<()>;
+}
+
+/// What goes and comes back with an entity, in the kernel's name, all or none: the groups of
+/// participants lying in its scope, a session's own project.
+#[async_trait]
+pub(crate) trait Companion<T: Stored>: Send + Sync {
+    /// Makes the companion of `entity`, before it is stored.
+    async fn make(&self, entity: &T) -> StoreResult<()>;
+    /// Marks the companion of `entity` deleted with `removal`, at once after it is marked.
+    async fn delete(&self, entity: &T, removal: &Removal) -> StoreResult<()>;
+    /// Restores the companion of `entity` that carries `removal`, before its mark goes.
+    async fn restore(&self, entity: &T, removal: &Removal) -> StoreResult<()>;
+    /// Removes the companion of `entity` for good, after what lies behind it.
+    async fn purge(&self, entity: &T) -> StoreResult<()>;
+}
+```
+
+`Lifecycle<T>`, the manager's tool, made by the builder:
+
+```rust
+impl<T: Stored> Lifecycle<T> {
+    /// The lifecycle of the documents in `store`, asked by `policy`, announced through `events`.
+    pub(crate) fn new(store: &Arc<dyn EntityStore<T>>, events: Arc<dyn EventPublisher>,
+        policy: Arc<dyn AccessPolicy>) -> Self;
+    /// The same, removing what `behind` keeps as a document is purged or discarded.
+    pub(crate) fn keeping_behind(self, behind: Vec<Arc<dyn KeptBehind<T>>>) -> Self;
+    /// The same, made, deleted, restored and purged with `companion`.
+    pub(crate) fn with_companion(self, companion: Arc<dyn Companion<T>>) -> Self;
+    /// The store of the kind, for what is read and changed apart from its lifecycle.
+    pub fn store(&self) -> &dyn EntityStore<T>;
+    /// Requires that `ctx` may make `document`: `Create`, and the holder of its scope there, as
+    /// `create` asks again - for a manager that asks before anything else is read (issue 312).
+    pub async fn require_creatable(&self, ctx: &SecurityContext, document: &T)
+        -> StoreResult<()>;
+    /// Stores `document` with its companions, kept only while the holder of its scope is there.
+    pub async fn create(&self, ctx: &SecurityContext, document: &mut T) -> StoreResult<()>;
+    /// Marks `document` and its companions deleted; `false` if there was nothing to mark.
+    pub async fn delete(&self, ctx: &SecurityContext, document: &T, removal: &Removal)
+        -> StoreResult<bool>;
+    /// Takes the mark of `id` and of its companions away, kept only while its holder is there.
+    pub async fn restore(&self, ctx: &SecurityContext, id: T::Id) -> StoreResult<T>;
+    /// Takes back what was made a moment ago, with its companions and what lies behind it.
+    pub async fn discard(&self, document: &T) -> StoreResult<()>;
+    /// Purges the deleted `id`: begun, what lies behind it, its companions, then it.
+    pub async fn purge(&self, ctx: &SecurityContext, id: T::Id) -> StoreResult<bool>;
+    /// Purges `id` in the kernel's name, deleted first if it is not.
+    pub async fn purge_for_good(&self, id: T::Id) -> StoreResult<bool>;
+}
+
+impl<T: Stored + Scoped> Lifecycle<T> {
+    /// The same, putting a document into a scope only while its holder is there.
+    pub(crate) fn guarded(self, holders: &Arc<ScopeHolders>) -> Self;
+}
+```
+
+`create`, `delete` and `restore` log what they did by `T::KIND`, so that a manager's verbs need
+not. Where the kind has a companion, `create` asks `Create` ahead and `restore` asks
+`ReadDeleted` and `Restore` ahead; the store asks again.
+
+The builder (`KernelBuilder`):
+
+```rust
+/// The lifecycle of the documents in `store`, asked by the kernel's policy and announced on its
+/// bus, removing what `behind` keeps as one is purged or discarded.
+pub fn lifecycle<T: Stored>(&self, store: &Arc<dyn EntityStore<T>>,
+    behind: Vec<Arc<dyn KeptBehind<T>>>) -> Lifecycle<T>;
+/// The same for a kind that lies in scopes: guarded by their holders, and going with them.
+pub fn scoped_lifecycle<T>(&mut self, store: &Arc<dyn EntityStore<T>>,
+    behind: Vec<Arc<dyn KeptBehind<T>>>) -> Arc<Lifecycle<T>>
+where T: Stored<Within = NoEntity, Field: ScopedField> + Scoped;
+/// Makes what `keeper` keeps behind the entities of the kernel's kind `T` go with them.
+pub fn keeps_behind<T: KeepsBehind>(&mut self, keeper: Arc<dyn KeptBehind<T>>);
+```
+
+What lies in a holder (`caelumora_domain::scope`):
+
+```rust
+/// A document that holds a scope - a session, a channel, a project -: what lies in it goes with
+/// it.
+pub trait Holder: Stored {
+    /// The scope it holds.
+    fn holds(&self) -> Scope;
+}
+
+/// A kind that lies in holders of kind `H`, found by a condition of its own.
+pub trait LiesIn<H: Holder>: Stored {
+    /// What of the kind lies in `holder`.
+    fn lying_in(holder: &H) -> Filter<Self::Field>;
+}
+```
+
+By its scope for every kind with one (`Filter::lying_within(&holder.holds())`), a session in a
+project by `Filter::in_project`. Whether one generic implementation for the kinds with a scope
+stands beside `LiesIn<Project> for Session`, or one per kind, the prototype settles.
+
+The cascade (`caelumora-kernel/src/procedure/holder.rs`), generic over the holder:
+
+```rust
+/// Deletes `holder` with what lies in it; refuses with `ScopeNotEmpty` what is left.
+pub(crate) async fn delete<H>(log: &mut Compensation, kernel: &Kernel, ctx: &SecurityContext,
+    holder: &H, removal: &Removal) -> Result<bool, H::Error>;
+/// Restores `id` and what was deleted with it, as far as `ctx` may.
+pub(crate) async fn restore<H>(log: &mut Compensation, kernel: &Kernel, ctx: &SecurityContext,
+    id: H::Id) -> Result<H, H::Error>;
+/// Purges the deleted `id` with what lies in it.
+pub(crate) async fn purge<H>(kernel: &Kernel, ctx: &SecurityContext, id: H::Id)
+    -> Result<bool, H::Error>;
+```
+
+What bounds `H` has - its lifecycle as the kernel's managers hold it, its error type - and how the
+cascade reaches what lies in a project that is a holder itself (its sessions, each deleted whole
+or not at all, `procedure::session::delete`) is settled by the prototype. What stays with each
+procedure: locking, reading and asking (`to_delete`, `to_restore`, `ProjectDeleted`), and what
+belongs to what runs - stopping a running session, the process reaper, a channel taken off its
+session's list and back, letting go whom the session let go, `holds().forget`.
+
+A typical manager afterwards, `AgentManager`: it holds `Arc<Lifecycle<Agent>>` and the
+personalities' store, nothing else (no `holders`, `states`, `kept_behind`, `access_policy`, no
+`ScopeMember`); `create` builds the agent from its spec, asks `require_creatable`, reads the
+personality, checks its scope and calls `Lifecycle::create`; `delete`, `restore` and `purge` call
+the lifecycle and answer the kind's error type. `find_or_create` stays. No manager offers `get`.
+
+### The steps
+
+1. **What lies behind an entity is one concept.** `KeptBehind<T>` takes the entity; `Lifecycle`
+   holds the hooks and runs them in `purge` - which keeps its closure for what the procedures
+   remove besides until step 6 - and in `purge_for_good`. The keepers implement it: the state
+   store (an agent's states, a channel's state), the `AttachmentManager` (a channel's
+   attachments), the storages of workspaces and of artifacts, the memory, the notes, and the
+   channels of a session as a hook of `Lifecycle<Session>`. `ScopeMember::remove_behind`,
+   `remove_place`, `remove_content` and `SessionManager::purge_channel` go; teams and skills are
+   purged through their `Lifecycle`. Changes: a workspace or an artifact purged alone answers 500
+   for a storage gone or failing, not 503.
+2. **Discarding and taking back are one purge with what lies behind.** `Lifecycle::discard`, and
+   what `ScopeHolders::keep_made` takes back, run the hooks; `procedure::channel::Create`'s undo
+   no longer deletes the channel's state by hand, and removes its attachments and what the
+   plugins keep behind it too. Changes: a hook that fails leaves the document deleted, its purge
+   begun, instead of purged.
+3. **The guard of the holder in `Lifecycle`.** `Lifecycle::guarded`; `ScopedKind` implemented
+   for `Lifecycle<T>`; `ScopeMember` and `Unowned` go; `KernelBuilder::lifecycle` and
+   `scoped_lifecycle` make every lifecycle, `scope_member` and `scope_holders()` go; the managers
+   hold `Arc<Lifecycle<T>>`, the `GroupManager` the one `Lifecycle<Group>`, which it gives the
+   controllers. No change of behaviour.
+4. **The companions, and asking ahead, in `Lifecycle`.** The groups of participants lying in the
+   scope of a session, a channel or a project, and a session's own project, as `Companion`s, in
+   the one order of *Decided*; `require_creatable`. `GroupManager::{discard, purge, delete,
+   restore}_participants`, `ProjectManager::{make_own, discard_own, purge_own}` and
+   `record_discarding_group` go; `keep_participants` stays for the controllers. Changes: the
+   order of *Decided*.
+5. **What lies in a holder is the domain's to say.** `Holder` and `LiesIn`, and the conditions
+   written by hand in the kernel replaced by them. No change of behaviour.
+6. **The cascade of a holder once.** `procedure::holder`; the procedures of sessions, channels and
+   projects delete, restore and purge by it; `Lifecycle::purge` loses its closure; what is undone
+   by hand goes to `all_or_nothing`, `WorkspaceManager::create` and `make_from_template` among
+   it. Differences found between the three cascades written today are named in the step.
+7. **The register of running sessions apart; the documents.** The register becomes an object of
+   its own (`SessionRegister`, its name decided in the step); the `SessionManager` keeps the
+   lifecycles of sessions and their channels; `ProjectManager::lifecycle` and `load_own` go
+   where nothing needs them. Then the documents, as *Done when* names them.
+
+A prototype in `work/` checks the bounds before step 3: the guard and the companion over
+`Lifecycle<T: Stored>` with the channel as holder (`Within = Session`; `Session` is not
+`Scoped`), `LiesIn`, and the bounds of the cascade.
+
+### Tests
+
+Those of `scoped.rs`, `procedure/{session,channel,project}.rs`, `kernel/builder.rs` and of the
+memory and notes hold what does not change. New: discarding a channel removes its state, its
+attachments and the notes kept behind it; a purge whose hook fails stays begun; a workspace purged
+alone whose storage is gone answers `StoreError::Backend`; the companions are announced in the
+one order; a creation refused leaves no group behind; what lies in a holder by `LiesIn`, in the
+domain.
+
+### Findings to open as issues of their own
+
+- Teams, skills, artifacts, the memory and the notes have no controller: their manager writes
+  their attributes, or is the writer of their document.
+- "Manager" names four roles: the maker and entry of a kind, a register of live objects
+  (`SessionManager`, `ControllerManager`), the writer of a document without a controller, the
+  authentication (`UserManager`) - review T10.
+- The groups of participants are a copy of the participants, kept in step by the controllers,
+  against *One holder per fact*.
+- `WorkspaceManager::reached_to_attach` is an access question, not the maker's; the `store()`
+  accessors of the `SkillManager` and the `ArtifactManager` let their views read past them;
+  `ArtifactManager::content_of` is a read.
 
 ## Done when
 
@@ -153,3 +411,8 @@ companion over `Lifecycle<T: Stored>`, with the channel as holder, and `LiesIn`.
   the end of the work (*Done when*). Counted again, the companion groups are ordered by hand in 42
   lines of 9 files outside `group/`, 14 of them the controllers keeping the groups in step with
   the participants, not 61.
+- **2026-12-05** — Decided with the maintainer: the one order of the companions, `Lifecycle`
+  asking ahead, the builder making every `Lifecycle`, and the store's type for what lies behind
+  (*Decided*). The plan written out with its interfaces, the places of today's pieces, the tests
+  and the findings, and kept with the state of its steps (*Plan*), so that the work can be taken
+  up from the issue.
