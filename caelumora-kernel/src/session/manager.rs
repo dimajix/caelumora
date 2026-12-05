@@ -51,7 +51,8 @@ pub(crate) struct SessionManager {
     /// but a purge announced as it is stored (issue 593), a channel purged with what is kept behind
     /// it (issue 607).
     session_lifecycle: Lifecycle<Session>,
-    channel_lifecycle: Lifecycle<Channel>,
+    /// Shared with the lifecycle of sessions, behind which their channels lie.
+    channel_lifecycle: Arc<Lifecycle<Channel>>,
 }
 
 impl fmt::Debug for SessionManager {
@@ -99,7 +100,7 @@ impl SessionManager {
         policies: &Policies,
         events: Arc<EventBus>,
         session_lifecycle: Lifecycle<Session>,
-        channel_lifecycle: Lifecycle<Channel>,
+        channel_lifecycle: Arc<Lifecycle<Channel>>,
     ) -> Self {
         Self {
             sessions: DashMap::new(),

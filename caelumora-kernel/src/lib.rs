@@ -5,6 +5,7 @@ pub mod backend;
 pub mod behind;
 pub mod channel;
 pub mod command;
+pub mod compensation;
 pub mod component;
 pub mod content;
 pub mod controller;

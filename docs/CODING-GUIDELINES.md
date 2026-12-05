@@ -327,8 +327,8 @@ more than two parts, or its parts have the same type and could be swapped unnoti
 
 One exception: what builds several new documents at once for its one caller to store returns
 them as a tuple, also from another crate and with more than two parts - `SessionTemplate::build`
-returns the session, its own project and its channels. The parts have types of their own, are
-taken apart at once and go no further; a type for them would only name the call.
+returns the session and its channels. The parts have types of their own, are taken apart at once
+and go no further; a type for them would only name the call.
 
 A tuple made on the spot to be taken apart again binds values that belong together: of one kind
 in one role (`let (alice, bob) = (UserId::new(), UserId::new());`), the parts of one thing (a
@@ -560,7 +560,8 @@ set back to how it was before - in the kernel's name, since the operation was pe
 caller gets the error. A procedure records how to undo each step in its `Compensation`, which the
 executor undoes, the last first, once a later step fails (`procedure::session::Create`, issue
 593); a part of a procedure that is kept or undone as a whole, whatever becomes of the rest, is
-carried out with a compensation of its own (`procedure::all_or_nothing`). Elsewhere, a step that
+carried out with a compensation of its own (`compensation::all_or_nothing`), as a building block's
+change of several steps is - a lifecycle's with its companions (issue 639). Elsewhere, a step that
 does so is named `roll_back_…` after what it rolls back (`AttachmentManager::roll_back_content`).
 It is no transaction: what cannot be set back is logged and stays (issue 354). One exception: who
 is let go from a session stays let go when one of its channels fails to let them go, since taking

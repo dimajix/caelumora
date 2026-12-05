@@ -20,12 +20,13 @@ use caelumora_domain::store::StoreError;
 use caelumora_domain::value::name::Name;
 use caelumora_kernel::agent::{AgentError, AgentManager, AgentSpec};
 use caelumora_kernel::channel::{ChannelError, ChannelLoop, ThreadSpec};
+use caelumora_kernel::compensation::Compensation;
 use caelumora_kernel::error::{refusal, user_message};
 use caelumora_kernel::kernel::Kernel;
 use caelumora_kernel::procedure::thread;
 use caelumora_kernel::procedure::SessionAt;
 use caelumora_kernel::procedure::{
-    Compensation, Conflict, Key, Locks, Procedure, ProcedureError, ProcedureExecutor,
+    Conflict, Key, Locks, Procedure, ProcedureError, ProcedureExecutor,
 };
 use caelumora_kernel::session::{SessionError, SessionLoop};
 use caelumora_kernel::view::SessionView;

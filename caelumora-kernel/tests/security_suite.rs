@@ -3566,6 +3566,8 @@ async fn creating_a_channel_needs_owning_its_session() {
             "alice: CreateChannel(alice's) yes",
             "alice: Cleared(alice) yes",
             "alice: Cleared(bob) yes",
+            // Asked ahead by its lifecycle before its group is made, and by the store (issue 639).
+            "alice: CreateChannel(alice's) yes",
             "alice: CreateChannel(alice's) yes",
             "alice: GetSession(alice's) yes",
             "alice: UpdateSession(alice's) yes",
@@ -3676,6 +3678,8 @@ async fn the_components_a_new_channel_names_are_read_in_its_creators_name() {
         "alice: GetComponentBundle(bob's) yes",
         "alice: CreateChannel(alice's) yes",
         "alice: Cleared(alice) yes",
+        // Asked ahead by its lifecycle before its group is made, and by the store (issue 639).
+        "alice: CreateChannel(alice's) yes",
         "alice: CreateChannel(alice's) yes",
         "alice: GetSession(alice's) yes",
         "alice: UpdateSession(alice's) yes",
@@ -4076,7 +4080,8 @@ async fn restoring_a_session_needs_owning_it() {
         asked.lines(),
         lines(&[
             "alice: ReadDeletedSession(alice's) yes",
-            // Asked ahead, as the groups of its participants come back before it (issue 593).
+            // Asked ahead by its lifecycle, as its companions come back before it (issue 639).
+            "alice: ReadDeletedSession(alice's) yes",
             "alice: RestoreSession(alice's) yes",
             "alice: ReadDeletedSession(alice's) yes",
             "alice: RestoreSession(alice's) yes",
@@ -4292,6 +4297,11 @@ async fn restoring_a_channel_needs_owning_its_session() {
             "alice: RestoreChannel(alice's) yes",
             "alice: Cleared(alice) yes",
             "alice: Cleared(bob) yes",
+            // Asked ahead by its lifecycle, as its group comes back before it (issue 639), and by
+            // the store again.
+            "alice: ReadDeletedChannel(alice's) yes",
+            "alice: Cleared(alice) yes",
+            "alice: RestoreChannel(alice's) yes",
             "alice: ReadDeletedChannel(alice's) yes",
             "alice: Cleared(alice) yes",
             "alice: RestoreChannel(alice's) yes",

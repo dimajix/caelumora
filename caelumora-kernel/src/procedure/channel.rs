@@ -15,9 +15,9 @@
 
 use super::in_session::{ChannelAt, InSession, Reach, Reaching, SessionAt};
 use super::participant::{let_go_out_of, let_go_out_of_stopped, take_in, Entry};
-use super::session::record_discarding_group;
-use super::{Compensation, Conflict, Key, Locks, Procedure};
+use super::{Conflict, Key, Locks, Procedure};
 use crate::channel::{ChannelLoop, ResolvedParticipant};
+use crate::compensation::Compensation;
 use crate::kernel::Kernel;
 use crate::scoped::ScopeNotEmpty;
 use crate::session::{
@@ -30,7 +30,6 @@ use caelumora_api::error::describe_chain;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::{Channel, ChannelId, HistoryAccess, Participant, ThreadId};
 use caelumora_domain::confidentiality::Classification;
-use caelumora_domain::group::{Group, GroupId};
 use caelumora_domain::removal::Removal;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::session::{Session, SessionId};
@@ -92,10 +91,11 @@ impl InSession for Create {
         Ok(())
     }
 
-    /// Asked before anything is stored (`asked_for`); then the group of its participants made in
-    /// the kernel's name (issue 348) - first, so that whoever it lets read the channel hears it
-    /// created -, the channel stored (`CreateChannel`, asked by the store) and announced as created
-    /// (`SessionManager::channel_lifecycle`), listed in the session last - which asks whether
+    /// Asked before anything is stored (`asked_for`); then the channel stored by its lifecycle
+    /// (`SessionManager::channel_lifecycle`) with the group of its participants, its companion,
+    /// made first in the kernel's name (issues 348, 639) so that whoever it lets read the channel
+    /// hears it created (`CreateChannel`, asked by the lifecycle and the store), and announced as
+    /// created, listed in the session last - which asks whether
     /// `context` may change it (`UpdateSession`) - and, where the session runs, run, each step
     /// taken back by `log`, the last first, if a later one fails: stopped, taken off the session's
     /// list, marked deleted and announced so, and purged with what is kept behind it - its state
@@ -120,11 +120,7 @@ impl InSession for Create {
         let sessions = kernel.session_manager();
         let of = session.controller().load();
         let (mut document, founders) = asked_for(kernel, &of, &context, id, spec).await?;
-        // Its group first, so that whoever it lets read the channel hears it created.
-        let groups = kernel.group_manager();
-        groups.keep_participants(Group::of_channel(&document)).await?;
-        // Its creation was permitted: taken back in the kernel's name.
-        record_discarding_group(log, groups, GroupId::of_channel(id));
+        // With its group, made first, so that whoever it lets read the channel hears it created.
         sessions.channel_lifecycle().create(&context, &mut document).await?;
         {
             // Announced as deleted, as it was announced created, and purged with what is kept
@@ -290,9 +286,10 @@ impl InSession for Delete {
     /// removes so -, then whether they may delete it (`DeleteChannel`); then taken off the
     /// session's list - which asks whether `context` may change it (`UpdateSession`), so that a
     /// refused deletion leaves the channel listed, and running where it ran -, marked
-    /// (`mark_deleted`), what lies in its scope deleted as far as `context` may (issue 320) - not
-    /// put back if a later step fails -, and the group of its participants, in the kernel's name
-    /// (issue 348); all of it carries the channel's mark and comes back with it (issues 178, 469).
+    /// (`mark_deleted`) with the group of its participants, its companion, in the kernel's name
+    /// (issues 348, 639), then what lies in its scope deleted as far as `context` may (issue 320) -
+    /// not put back if a later step fails -; all of it carries the channel's mark and comes back
+    /// with it (issues 178, 469).
     /// If any of it fails, the channel is marked no more and listed again, in the kernel's name -
     /// without what was deleted of its scope, but with its group -, and runs on where it ran. Its
     /// deletion is announced as it is marked, and as it is taken back its restoring. Then it is
@@ -338,7 +335,6 @@ impl InSession for Delete {
         let holders = slice::from_ref(&scope);
         let left = kernel.scoped_entities().delete_lying_in(&context, holders, &removal).await?;
         ScopeNotEmpty::require_empty(&scope, left)?;
-        kernel.group_manager().delete_participants(holders, &removal).await?;
         if let SessionAt::Running(running) = &session {
             running.remove_channel(id).await;
         }
@@ -425,10 +421,11 @@ impl InSession for Restore {
         Ok(Ok(()))
     }
 
-    /// Asked first (`to_restore`); then the group of its participants restored in the kernel's name
-    /// (issue 348) - first, so that whoever it lets read the channel hears it restored, and once it
-    /// runs, its participants reach it, whatever of its scope comes back -, its mark taken away
-    /// (`Restore`, asked by the store) and announced (`SessionManager::channel_lifecycle`), who was
+    /// Asked first (`to_restore`); then its mark taken away by its lifecycle with the group of its
+    /// participants, its companion, restored first in the kernel's name (issues 348, 639) - so that
+    /// whoever it lets read the channel hears it restored, and once it runs, its participants reach
+    /// it, whatever of its scope comes back -, asked again by the lifecycle and by the store
+    /// (`Restore`), and announced (`SessionManager::channel_lifecycle`), who was
     /// let go from the session while it was deleted (issue 590) let go from it, in the kernel's
     /// name and removed by it, before it is built - where the session does not run, as from a
     /// channel of it (`let_go_out_of_stopped`): out of the document alone of one whose history
@@ -458,17 +455,9 @@ impl InSession for Restore {
         let sessions = kernel.session_manager();
         let of = session.controller().load();
         let (Deleted { removal, .. }, gone) = to_restore(kernel, &of, &context, id).await?;
-        // Its group first, so that whoever it lets read the channel hears it restored; its
-        // restoring was permitted: deleted again in the kernel's name.
+        // With its group, restored first, so that whoever it lets read the channel hears it
+        // restored; its restoring was permitted: deleted again in the kernel's name.
         let scope = Scope::ChannelScope { session_id, channel_id: id };
-        let groups = kernel.group_manager();
-        groups.restore_participants(slice::from_ref(&scope), &removal).await?;
-        {
-            let (groups, scope, removal) = (Arc::clone(groups), scope.clone(), removal.clone());
-            log.record("restoring a channel's group", async move {
-                Ok(groups.delete_participants(slice::from_ref(&scope), &removal).await?)
-            });
-        }
         let document = sessions.channel_lifecycle().restore(&context, id).await?;
         {
             let (sessions, restored) = (Arc::clone(sessions), document.clone());

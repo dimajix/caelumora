@@ -11,33 +11,34 @@
 use super::session::{
     self, delete as delete_session, purge as purge_session, restore as restore_session,
 };
-use super::{all_or_nothing, Compensation, Conflict, Key, Locks, Procedure, ProcedureError};
+use super::{Conflict, Key, Locks, Procedure, ProcedureError};
+use crate::compensation::{all_or_nothing, Compensation};
 use crate::error::is_forbidden;
 use crate::kernel::Kernel;
 use crate::project::{ProjectError, ProjectResult};
 use crate::scoped::ScopeNotEmpty;
 use crate::session::SessionError;
 use async_trait::async_trait;
-use caelumora_domain::group::GroupId;
 use caelumora_domain::project::{Project, ProjectId};
 use caelumora_domain::query::{Filter, Query};
 use caelumora_domain::removal::Removal;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::session::{Session, SessionField, SessionId};
-use caelumora_domain::store::{StoreError, StoreResultExt, Stored};
-use caelumora_security::{ActionType, Enforcement, SecurityContext};
+use caelumora_domain::store::{StoreResultExt, Stored};
+use caelumora_security::SecurityContext;
 use caelumora_store::Deleted;
 use std::slice;
 use std::sync::Arc;
 use tracing::{info, warn};
 
-/// Deletes the shared project `id` on behalf of `context` (`DeleteProject`): marked first, then
-/// the sessions that lie in it - each deleted whole or not at all, in `context`'s name, with what
-/// lies in its scope -, then what lies in its scope (`ScopedEntities`), as far as `context` may
-/// delete it, then the group of its members in the kernel's name - all of it with the project's
-/// mark, by `context`'s caller (issue 469). If a session or something of its scope is left that
-/// `context` may not delete, the project is kept, its mark taken away again, and what they could
-/// delete stays deleted. Answers `false` if there was none the caller could see.
+/// Deletes the shared project `id` on behalf of `context` (`DeleteProject`): marked first, with
+/// the group of its members, its companion, in the kernel's name (issue 639), then the sessions
+/// that lie in it - each deleted whole or not at all, in `context`'s name, with what lies in its
+/// scope -, then what lies in its scope (`ScopedEntities`), as far as `context` may delete it - all
+/// of it with the project's mark, by `context`'s caller (issue 469). If a session or something of
+/// its scope is left that `context` may not delete, the project is kept, its mark taken away again
+/// with its group, and what they could delete stays deleted. Answers `false` if there was none the
+/// caller could see.
 pub struct Delete {
     context: SecurityContext,
     id: ProjectId,
@@ -111,7 +112,6 @@ impl Procedure for Delete {
         let scoped = kernel.scoped_entities();
         left.extend(scoped.delete_lying_in(&context, slice::from_ref(&holder), &removal).await?);
         ScopeNotEmpty::require_empty(&holder, left)?;
-        kernel.group_manager().delete_participants(slice::from_ref(&holder), &removal).await?;
         info!(project = %id, by = %context.caller_id, "Project deleted");
         Ok(true)
     }
@@ -124,10 +124,10 @@ impl Procedure for Delete {
     }
 }
 
-/// Restores the deleted shared project `id` on behalf of `context` (`Restore`, asked ahead and by
-/// the store again): the group of its members restored in the kernel's name - first, so that they
-/// hear it restored -, then its mark taken away, announced - both, or neither: the group goes again
-/// and the project keeps its mark, so that it can be tried again (issue 469) -, then the sessions
+/// Restores the deleted shared project `id` on behalf of `context` (`Restore`, asked ahead by its
+/// lifecycle and by the store again): its mark taken away with the group of its members, its
+/// companion, restored first in the kernel's name so that they hear it restored, announced - both,
+/// or neither, so that it can be tried again (issues 469, 639) -, then the sessions
 /// deleted with it and what lay in its scope - what carries its mark -, as far as `context` may
 /// restore them; what they may not stays deleted, and the project comes back all the same.
 pub struct Restore {
@@ -166,7 +166,7 @@ impl Procedure for Restore {
         self,
         read: ProjectResult<()>,
         kernel: &Kernel,
-        log: &mut Compensation,
+        _: &mut Compensation,
     ) -> ProjectResult<Project> {
         read?;
         let Self { context, id } = self;
@@ -182,26 +182,15 @@ impl Procedure for Restore {
         if deleted.is_own() {
             return Err(ProjectError::InvalidScope);
         }
-        // Asked ahead, as the store asks again as it restores it: the group of its members comes
-        // back first, so that they hear it restored, and not for whoever may not restore it.
-        let restoring = ActionType::restore(Project::KIND, &deleted.security_attributes);
-        kernel.access_policy().require(&context, restoring, StoreError::PermissionDenied).await?;
         // Read before anything is restored, so that restoring the project is the last step that
         // can fail: what comes after it stays deleted if it cannot come back, and is logged.
         let system = SecurityContext::system();
         let sessions = &kernel.entity_stores().sessions;
         let with_it = sessions.list_deleted_with(&system, removal.id, &in_project(id)).await?;
         let holder = deleted.holds();
-        let groups = kernel.group_manager();
-        groups.restore_participants(slice::from_ref(&holder), &removal).await?;
-        // If it cannot come back, its members' group goes again, so that a restoring tried again
-        // finds what went with it.
-        {
-            let (groups, holder, removal) = (Arc::clone(groups), holder.clone(), removal.clone());
-            log.record("restoring the group of the project's members", async move {
-                Ok(groups.delete_participants(slice::from_ref(&holder), &removal).await?)
-            });
-        }
+        // With the group of its members, restored first, so that they hear it restored - asked
+        // ahead whether `context` may restore it -: both or neither, so that a restoring tried
+        // again finds what went with it.
         let project = projects.restore(&context, id).await?;
         for session in with_it.items {
             let restored = all_or_nothing("restoring a session", async |log| {
@@ -400,8 +389,9 @@ async fn delete_sessions(
 }
 
 /// Removes what lies behind `project` once its purge is begun, in the kernel's name: the sessions
-/// deleted that lie in it, what lies in its scope and the group of its members. What a purge that
-/// failed before removed already, or another purged meanwhile, is passed over.
+/// deleted that lie in it and what lies in its scope - the group of its members, its companion, is
+/// purged by its lifecycle after them. What a purge that failed before removed already, or another
+/// purged meanwhile, is passed over.
 ///
 /// # Errors
 /// `Session` if purging a session failed, or whatever the store reports.
@@ -412,7 +402,6 @@ async fn remove_behind(kernel: &Kernel, project: &Project) -> ProjectResult<()> 
         purged.map_err(|e| ProjectError::Session(e.untyped()))?;
     }
     kernel.scoped_entities().purge_lying_in(slice::from_ref(&project.holds())).await?;
-    kernel.group_manager().purge_participants(GroupId::of_project(project.id)).await?;
     Ok(())
 }
 

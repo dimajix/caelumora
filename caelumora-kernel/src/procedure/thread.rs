@@ -16,8 +16,9 @@ use super::participant::{
     let_go_from_session, lock_letting_go, require_thread_entry, take_into_channel,
     take_into_session, take_into_thread, Entry, Exit, ThreadEntry,
 };
-use super::{Compensation, Conflict, Key, Locks};
+use super::{Conflict, Key, Locks};
 use crate::channel::{self, require_opening, require_origin, ResolvedParticipant, ThreadSpec};
+use crate::compensation::Compensation;
 use crate::controller::{ChannelController, ChannelStateController};
 use crate::kernel::Kernel;
 use crate::session::{SessionError, SessionLoop};

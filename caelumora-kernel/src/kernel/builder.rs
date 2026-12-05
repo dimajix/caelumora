@@ -17,12 +17,12 @@ use crate::component::{ComponentBuilder, ComponentRegistry};
 use crate::content::ContentStorage;
 use crate::controller::ControllerManager;
 use crate::event::EventBus;
-use crate::group::GroupManager;
+use crate::group::{GroupManager, ParticipantGroups};
 use crate::library::ForLibrary;
 use crate::lifecycle::Lifecycle;
 use crate::plugin::Plugin;
 use crate::procedure::ProcedureExecutor;
-use crate::project::ProjectManager;
+use crate::project::{OwnProject, ProjectManager};
 use crate::registration::{Origin, Registrations};
 use crate::scoped::{ScopeHolders, ScopedEntities, ScopedKind};
 use crate::seed::SeedSection;
@@ -46,10 +46,13 @@ use caelumora_domain::approval::ApprovalRule;
 use caelumora_domain::channel::Channel;
 use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::config::{AppConfig, BackendConfig};
+use caelumora_domain::group::Group;
+use caelumora_domain::project::Project;
 use caelumora_domain::prompt_catalogue::{
     PromptCatalogue, DEFAULT_VARIANT, KERNEL, KERNEL_PROMPTS,
 };
 use caelumora_domain::scope::{Scoped, ScopedField};
+use caelumora_domain::session::Session;
 use caelumora_domain::store::{NoEntity, StoreResult, Stored};
 use caelumora_domain::turn::StagedChange;
 use caelumora_domain::type_map::{ErasedArc, TypeKey};
@@ -118,6 +121,9 @@ pub struct KernelBuilder {
     scoped_lifecycles: Vec<Arc<dyn ScopedKind>>,
     /// The holders of scopes, which guard the lifecycles of the kinds with a scope (issue 458).
     scope_holders: Arc<ScopeHolders>,
+    /// The one lifecycle of groups, the `GroupManager`'s, whose groups of participants go with
+    /// sessions, channels and projects as their companions.
+    group_lifecycle: Arc<Lifecycle<Group>>,
     /// The services offered to the component kinds that use them, to the views and to the routes.
     services: Registrations<TypeKey, ErasedArc>,
     /// The services the libraries provide (`LibraryBuilder::provide`), which a library's kinds may
@@ -331,7 +337,7 @@ impl KernelBuilder {
             Arc::<EventBus>::clone(&event_bus),
         ));
         let groups = Arc::new(GroupManager::new(
-            group_lifecycle,
+            Arc::clone(&group_lifecycle),
             &entity_stores,
             Arc::clone(&event_bus),
             Arc::clone(&access_policy),
@@ -378,6 +384,7 @@ impl KernelBuilder {
             workspace_lifecycle,
             scoped_lifecycles: Vec::new(),
             scope_holders,
+            group_lifecycle,
             services,
             extensions,
             prompts,
@@ -719,6 +726,39 @@ impl KernelBuilder {
         kernels.into_iter().chain(plugins.cloned()).collect()
     }
 
+    /// The lifecycle of channels, with what `behind` keep behind them and the group of their
+    /// participants as their companion (issue 639).
+    fn channel_lifecycle(
+        &self,
+        behind: Vec<Arc<dyn KeptBehind<Channel>>>,
+    ) -> Arc<Lifecycle<Channel>> {
+        let participants = ParticipantGroups::new(&self.group_lifecycle, Group::of_channel);
+        let lifecycle = self.lifecycle(&self.entity_stores.channels, behind);
+        Arc::new(lifecycle.with_companion(Arc::new(participants)))
+    }
+
+    /// The lifecycle of projects, with the group of their members as their companion (issue 639).
+    fn project_lifecycle(&self) -> Arc<Lifecycle<Project>> {
+        let members = ParticipantGroups::new(&self.group_lifecycle, Group::of_project);
+        let lifecycle = self.lifecycle(&self.entity_stores.projects, Vec::new());
+        Arc::new(lifecycle.with_companion(Arc::new(members)))
+    }
+
+    /// The lifecycle of sessions, with their channels behind them (`channels`), and as their
+    /// companions the groups of their participants and their own projects (`projects`, issue 639).
+    fn session_lifecycle(
+        &self,
+        channels: &Arc<Lifecycle<Channel>>,
+        projects: &Arc<Lifecycle<Project>>,
+    ) -> Lifecycle<Session> {
+        let channels_behind: Arc<dyn KeptBehind<Session>> =
+            Arc::<Lifecycle<Channel>>::clone(channels);
+        let participants = ParticipantGroups::new(&self.group_lifecycle, Group::of_session);
+        self.lifecycle(&self.entity_stores.sessions, vec![channels_behind])
+            .with_companion(Arc::new(participants))
+            .with_companion(Arc::new(OwnProject::new(projects)))
+    }
+
     /// The lifecycles of the kinds that lie in scopes and go with their holders, in this order: the
     /// personalities, session templates and component bundles - by lifecycles that announce
     /// nothing, since nobody announces their lifecycle elsewhere either, and guard no holder, since
@@ -833,13 +873,12 @@ impl KernelBuilder {
         self.provide(Arc::clone(&agents))?;
         let behind_channels: [Arc<dyn KeptBehind<Channel>>; 2] =
             [states, Arc::<AttachmentManager>::clone(&self.attachments)];
-        let channel_lifecycle =
-            self.lifecycle(&self.entity_stores.channels, self.kept_behind(behind_channels));
-        let session_lifecycle = self.lifecycle(&self.entity_stores.sessions, Vec::new());
+        let channel_lifecycle = self.channel_lifecycle(self.kept_behind(behind_channels));
+        let project_lifecycle = self.project_lifecycle();
+        let session_lifecycle = self.session_lifecycle(&channel_lifecycle, &project_lifecycle);
         let scoped = Arc::new(ScopedEntities::new(self.scoped_kinds(agent_lifecycle)));
         let participation = Arc::new(Participation::new(&self.policies));
-        let project_lifecycle = self.lifecycle(&self.entity_stores.projects, Vec::new());
-        let projects = Arc::new(ProjectManager::new(project_lifecycle, Arc::clone(&self.groups)));
+        let projects = Arc::new(ProjectManager::new(project_lifecycle));
         let component_builder = Arc::new(ComponentBuilder::new(
             Arc::new(self.component_registry),
             Arc::clone(&self.entity_stores.component_bundles),

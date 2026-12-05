@@ -4,8 +4,9 @@
 //! (`SessionAt`), and a channel of it (`ChannelAt`). `SessionAt` and `ChannelAt` decide and record
 //! nothing of their own: what a change asks is the procedure's, what it records the controllers'.
 
-use super::{Compensation, Conflict, Key, Locks, Procedure};
+use super::{Conflict, Key, Locks, Procedure};
 use crate::channel::ChannelLoop;
+use crate::compensation::Compensation;
 use crate::controller::{ChannelController, ChannelStateController, SessionController};
 use crate::kernel::Kernel;
 use crate::session::{reaches, Found, SessionError, SessionLoop, Unavailable};

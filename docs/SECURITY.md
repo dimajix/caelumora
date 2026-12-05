@@ -255,7 +255,9 @@ themselves, an agent its owner (see [In whose name an agent acts](#in-whose-name
     the kernel's name.
 *   The groups of the participants of a session and its channels are not among it: they go and come
     back with the session or channel in the kernel's name, as they are made and changed (issue 348,
-    see [Groups](#groups)), whatever whoever deletes or restores it may do with groups.
+    see [Groups](#groups)), whatever whoever deletes or restores it may do with groups. They are
+    deleted at once after its mark, before what lies in its scope is deleted in the caller's name
+    (issue 639): a policy that granted deleting by a group would no longer find that group there.
 *   The kernel acting on its own uses `SecurityContext::system()`, which may do everything. This is
     deliberate and never a default: an empty context has no rights.
 *   Only the system itself acts in the system's name (issue

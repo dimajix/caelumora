@@ -45,7 +45,6 @@
 //! signatures.
 
 pub mod channel;
-mod compensation;
 mod executor;
 pub mod follower;
 pub(crate) mod in_session;
@@ -57,12 +56,11 @@ pub mod session;
 pub(crate) mod testing;
 pub mod thread;
 
-pub(crate) use compensation::all_or_nothing;
-pub use compensation::Compensation;
 pub use executor::ProcedureExecutor;
 pub use in_session::SessionAt;
 pub use locks::{Conflict, Locks};
 
+use crate::compensation::Compensation;
 use crate::kernel::Kernel;
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;

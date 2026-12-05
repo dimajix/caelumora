@@ -1,7 +1,8 @@
 //! What the tests of procedures share: a procedure that holds a key until it is let go, against
 //! which a test sees which keys another procedure locks, and how.
 
-use super::{Compensation, Conflict, Key, Locks, Procedure, ProcedureExecutor};
+use super::{Conflict, Key, Locks, Procedure, ProcedureExecutor};
+use crate::compensation::Compensation;
 use crate::kernel::Kernel;
 use async_trait::async_trait;
 use std::sync::Arc;

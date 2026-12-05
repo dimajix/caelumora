@@ -32,6 +32,7 @@ use caelumora_domain::channel::testing::main_channel;
 use caelumora_domain::channel::{Channel, ChannelId, HistoryAccess, ThreadId};
 use caelumora_domain::config::{AppConfig, BackendConfig};
 use caelumora_domain::message::{Message, MessageId};
+use caelumora_domain::project::ProjectId;
 use caelumora_domain::query::{FieldPath, Filter};
 use caelumora_domain::scope::Scope;
 use caelumora_domain::security::Grant;
@@ -126,9 +127,9 @@ pub async fn persist(
     session: Session,
     channels: &mut [Channel],
 ) -> Session {
-    let mut own = session.new_own_project();
-    let mut session = Session { project: own.id, ..session };
-    let storing = persist_new(kernel, ctx, &mut session, &mut own, channels);
+    // In a project of its own, made with it.
+    let mut session = Session { project: ProjectId::new(), ..session };
+    let storing = persist_new(kernel, ctx, &mut session, channels);
     storing.await.expect("the session is stored");
     session
 }

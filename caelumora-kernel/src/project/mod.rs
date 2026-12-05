@@ -9,9 +9,11 @@
 //! lifted.
 
 mod manager;
+mod own;
 mod spec;
 
 pub use manager::ProjectManager;
+pub(crate) use own::OwnProject;
 pub use spec::ProjectSpec;
 
 use crate::procedure::ProcedureError;

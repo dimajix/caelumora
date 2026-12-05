@@ -15,13 +15,10 @@
 
 use super::follower::close_delegations_let_go;
 use super::in_session::{found, InSession, Reach, Reaching, SessionAt};
-use super::{
-    all_or_nothing, Compensation, Conflict, Key, Locks, Procedure, ProcedureError,
-    ProcedureExecutor,
-};
+use super::{Conflict, Key, Locks, Procedure, ProcedureError, ProcedureExecutor};
 use crate::channel::Ending;
+use crate::compensation::{all_or_nothing, Compensation};
 use crate::controller::SessionController;
-use crate::group::GroupManager;
 use crate::kernel::Kernel;
 use crate::project::ProjectError;
 use crate::scoped::ScopeNotEmpty;
@@ -35,8 +32,8 @@ use crate::template::{
 use anyhow::{Error, Result};
 use async_trait::async_trait;
 use caelumora_domain::agent::AgentChannelState;
-use caelumora_domain::channel::{Channel, ChannelField, ChannelId};
-use caelumora_domain::group::{Group, GroupId};
+use caelumora_domain::channel::Channel;
+use caelumora_domain::group::GroupId;
 use caelumora_domain::project::{Project, ProjectId};
 use caelumora_domain::query::{Filter, Query};
 use caelumora_domain::removal::Removal;
@@ -207,9 +204,9 @@ async fn make_from_template(
     let (users, agents) = resolve_participants(stores, context, &template, id, owner).await?;
     let name = name.unwrap_or_else(|| template.name.name.clone());
     let built = template.build(id, owner, name, language, time_zone, users.clone());
-    let (mut session, own, channels) = built.map_err(Error::from)?;
+    let (mut session, channels) = built.map_err(Error::from)?;
     session.workspace = existing;
-    let session_loop = establish(kernel, context, session, own, channels).await?;
+    let session_loop = establish(kernel, context, session, channels).await?;
     for (channel, run) in session_loop.listed_channels() {
         session_loop.running(channel.id, run)?;
     }
@@ -295,7 +292,8 @@ async fn complete(
     Ok(())
 }
 
-/// Establishes the brand-new `session` with its own project `own` and its `channels`, whose
+/// Establishes the brand-new `session` with its `channels` - and its own project, which its
+/// lifecycle makes with it -, whose
 /// creation `context` was asked for (`CreateSession`) before anything was found or made for it, for
 /// a procedure that holds it - and so holds it for this process before anything is stored, so that
 /// what cannot hold it leaves nothing behind (issue 554) -: stored (`persist`), which announces
@@ -309,22 +307,22 @@ pub(crate) async fn establish(
     kernel: &Kernel,
     context: &SecurityContext,
     mut session: Session,
-    mut own: Project,
     mut channels: Vec<Channel>,
 ) -> Result<Arc<SessionLoop>, SessionError> {
-    persist(kernel, context, &mut session, &mut own, &mut channels).await?;
+    persist(kernel, context, &mut session, &mut channels).await?;
     Ok(kernel.session_manager().start(session, channels).await?)
 }
 
-/// Stores the brand-new `session` with its own project `own` and its `channels`, whose creation
-/// `context` was asked for (`CreateSession`), all of it or nothing (`all_or_nothing`): the channels
-/// as documents of their own (issue 70), the session and each channel with the group of its
-/// participants (issue 286), which it is read by, and the project with the group of its members, in
-/// the kernel's name, as the groups are (issue 467). The classifications are validated first; the
-/// store asks to create the session again and each channel as it stores them. Each is announced as
-/// it is made (`Lifecycle`), its group made before it, so that whoever the group lets read it hears
-/// of it. If a step fails, what was stored is taken back, the last first, in the kernel's name -
-/// the session's creation was permitted -: marked deleted again, announced so, and purged.
+/// Stores the brand-new `session` with its `channels`, whose creation `context` was asked for
+/// (`CreateSession`), all of it or nothing (`all_or_nothing`): the channels as documents of their
+/// own (issue 70). Each is stored by its lifecycle with its companions made before it, in the
+/// kernel's name (issue 639): the session with the group of its participants (issue 286), which it
+/// is read by, and its own project with the group of its members (issue 467), each channel with the
+/// group of its participants - so that whoever a group lets read it hears of it -, and each is
+/// announced as it is made. The classifications are validated first; the lifecycles ask to create
+/// the session and each channel again, and the store once more, as they store them. If a step
+/// fails, what was stored is taken back, the last first, in the kernel's name - the session's
+/// creation was permitted -: marked deleted again with its companions, announced so, and purged.
 ///
 /// # Errors
 /// `SessionError::ClassificationRefused` for a classification no channel may be given; whatever
@@ -333,18 +331,13 @@ pub(crate) async fn persist(
     kernel: &Kernel,
     context: &SecurityContext,
     session: &mut Session,
-    own: &mut Project,
     channels: &mut [Channel],
 ) -> Result<(), SessionError> {
     let sessions = kernel.session_manager();
     for channel in channels.iter() {
         require_classification(kernel.confidentiality().as_ref(), &channel.classification)?;
     }
-    let groups = kernel.group_manager();
     all_or_nothing("storing a new session with its project and channels", async |log| {
-        // Each group before what it lets be read, so that its members hear it made.
-        groups.keep_participants(Group::of_session(session)).await?;
-        record_discarding_group(log, groups, GroupId::of_session(session.id));
         sessions.session_lifecycle().create(context, session).await?;
         {
             let (sessions, made) = (Arc::clone(sessions), session.clone());
@@ -352,17 +345,7 @@ pub(crate) async fn persist(
                 Ok(sessions.session_lifecycle().discard(&made).await?)
             });
         }
-        let projects = kernel.project_manager();
-        projects.make_own(own).await?;
-        {
-            let (projects, made) = (Arc::clone(projects), own.clone());
-            log.record("making a session's own project", async move {
-                Ok(projects.discard_own(&made).await?)
-            });
-        }
         for channel in channels.iter_mut() {
-            groups.keep_participants(Group::of_channel(channel)).await?;
-            record_discarding_group(log, groups, GroupId::of_channel(channel.id));
             sessions.channel_lifecycle().create(context, channel).await?;
             let (sessions, made) = (Arc::clone(sessions), channel.clone());
             log.record("storing a session's channel", async move {
@@ -372,17 +355,6 @@ pub(crate) async fn persist(
         Ok(())
     })
     .await
-}
-
-/// Records in `log` how keeping the group `id` is taken back: discarded, announced so, as it was
-/// announced made (`GroupManager::discard_participants`).
-pub(super) fn record_discarding_group(
-    log: &mut Compensation,
-    groups: &Arc<GroupManager>,
-    id: GroupId,
-) {
-    let groups = Arc::clone(groups);
-    log.record("keeping a group", async move { Ok(groups.discard_participants(id).await?) });
 }
 
 /// Opens session `id` for `context`: the running one, or loaded from the store and started - which
@@ -722,17 +694,16 @@ impl Procedure for Restore {
 /// its channels and their state, hidden until it is restored or purged - a channel is reached only
 /// through its session, so they are not announced deleted. Marked before what lies in its scope, so
 /// that nothing of it goes unless its deletion was granted, and nothing is put into its scope
-/// afterwards (`ScopeHolders`, issue 458). Its own project is marked with it, in the kernel's name
-/// (issues 467, 458); then what lies in its scope and in its own project's is deleted, as far as
-/// `context` may (issue 320), and then the groups of its participants, its channels' and its
-/// project's members, in the kernel's (issue 348) - last, since its participants reach it by them
-/// while it is kept -, all of it with the session's mark, by `context`'s caller (issue 469). If
-/// something is left, or the project or the groups cannot go, `log` takes the marks away again, in
-/// the kernel's name - the deletion was permitted -, and the session runs on if it ran, without
-/// what was deleted. Once all of it went, its actors leave, as those of a deleted channel do (issue
+/// afterwards (`ScopeHolders`, issue 458) - with its companions, in the kernel's name (issue 639):
+/// the groups of its participants and its channels' (issue 348), its own project with the group of
+/// its members (issues 467, 458). Then what lies in its scope and in its own project's is deleted,
+/// as far as `context` may (issue 320), all of it with the session's mark, by `context`'s caller
+/// (issue 469). If something is left, `log` takes the marks away again with the companions, in the
+/// kernel's name - the deletion was permitted -, and the session runs on if it ran, without what
+/// was deleted. Once all of it went, its actors leave, as those of a deleted channel do (issue
 /// 377), and the processes of its channels end (issue 254). Each mark is announced as it is set or
-/// taken away (`SessionManager::session_lifecycle`, `ProjectManager::lifecycle`). `false` if there
-/// is no such session or `context` may not read it, as every deletion answers (issue 510).
+/// taken away (`SessionManager::session_lifecycle`). `false` if there is no such session or
+/// `context` may not read it, as every deletion answers (issue 510).
 ///
 /// # Errors
 /// As `to_delete`; `SessionError::ScopeNotEmpty` if something of its scope or its own project's is
@@ -748,6 +719,8 @@ pub(crate) async fn delete(
     let Some((session, own)) = to_delete(kernel, sessions, context, id).await? else {
         return Ok(false);
     };
+    // Marked with its companions - the groups of its participants and its channels', its own
+    // project with the group of its members -, before what lies in its scope is gone through.
     if !sessions.session_lifecycle().delete(context, &session, removal).await? {
         return Ok(false);
     }
@@ -758,19 +731,9 @@ pub(crate) async fn delete(
             Ok(sessions.session_lifecycle().restore(&system, id).await.map(drop)?)
         });
     }
-    if let Some(own) = &own {
-        let projects = kernel.project_manager();
-        projects.lifecycle().delete(&SecurityContext::system(), own, removal).await?;
-        let (projects, own) = (Arc::clone(projects), own.id);
-        log.record("marking the session's own project deleted", async move {
-            let system = SecurityContext::system();
-            Ok(projects.lifecycle().restore(&system, own).await.map(drop)?)
-        });
-    }
     let holders = held_by(id, own.as_ref());
     let left = kernel.scoped_entities().delete_lying_in(context, &holders, removal).await?;
     ScopeNotEmpty::require_empty(&Scope::SessionScope { session_id: id }, left)?;
-    kernel.group_manager().delete_participants(&holders, removal).await?;
     if let Some(stopped) = sessions.stop_running(id, Ending::Leave).await {
         kernel.process_reaper().end_processes_in(&stopped.session().channels).await;
     }
@@ -806,22 +769,21 @@ async fn to_delete(
 
 /// Restores the deleted session `id` on behalf of `context`, for a procedure that holds it
 /// exclusively, as deleting and purging it do: a purge never meets it half restored (`to_restore`,
-/// issue 164). The groups of its participants and theirs first, in the kernel's name (issues 348,
-/// 467), so that whoever they let read the session hears it restored; then its mark taken away, and
-/// its own project's, so that whatever fails later its participants reach it and its results have
-/// their place; if something cannot come back, `log` takes the groups away and marks the session
-/// again as it was, in the kernel's name, so that a restoring tried again finds what went with it
-/// (issue 469). Then what lay in its scope and its own project's comes back, as far as `context`
-/// may restore it; what cannot be is logged and stays deleted - the session comes back all the
-/// same. Each mark is announced as it is taken away or set again
-/// (`SessionManager::session_lifecycle`, `ProjectManager::lifecycle`). It is not started; opening
+/// issue 164). Its mark is taken away by its lifecycle with its companions first, in the kernel's
+/// name (issue 639) - the groups of its participants and theirs (issue 348), its own project (issue
+/// 467) -, so that whoever they let read the session hears it restored, and its results have their
+/// place, whatever fails later; if `log` undoes it, the session is marked again as it was with its
+/// companions, so that a restoring tried again finds what went with it (issue 469). Then what lay
+/// in its scope and its own project's comes back, as far as `context` may restore it; what cannot
+/// be is logged and stays deleted - the session comes back all the same. Each mark is announced as
+/// it is taken away or set again (`SessionManager::session_lifecycle`). It is not started; opening
 /// it starts it, as any stored session.
 ///
 /// # Errors
 /// As `to_restore`; `SessionError::NotFound` if there is no such deleted session or `context` may
 /// not see it as its mark is taken away, `StoreError::PermissionDenied` if they may see but not
-/// restore it; whatever the store reports as the groups of its participants or its own project are
-/// restored.
+/// restore it (asked by its lifecycle before its companions come back); whatever the store reports
+/// as its companions are restored.
 pub(crate) async fn restore(
     log: &mut Compensation,
     kernel: &Kernel,
@@ -830,17 +792,9 @@ pub(crate) async fn restore(
 ) -> Result<Session, SessionError> {
     let sessions = kernel.session_manager();
     let (removal, own) = to_restore(kernel, context, id).await?;
-    // The groups first, so that whoever they let read the session and its own project hears them
-    // restored.
     let holders = held_by(id, own.as_ref());
-    let groups = kernel.group_manager();
-    groups.restore_participants(&holders, &removal).await?;
-    {
-        let (groups, holders, again) = (Arc::clone(groups), holders.clone(), removal.clone());
-        log.record("restoring the groups of the session's participants", async move {
-            Ok(groups.delete_participants(&holders, &again).await?)
-        });
-    }
+    // Its companions first - the groups of its participants, its own project -, so that whoever
+    // they let read the session hears it restored; the last step that can fail.
     let restoring = sessions.session_lifecycle().restore(context, id);
     let session = restoring.await?;
     {
@@ -849,11 +803,6 @@ pub(crate) async fn restore(
             let system = SecurityContext::system();
             Ok(sessions.session_lifecycle().delete(&system, &restored, &again).await.map(drop)?)
         });
-    }
-    // The last step that can fail: nothing after it is undone.
-    if let Some(own) = &own {
-        let projects = kernel.project_manager().lifecycle();
-        projects.restore(&SecurityContext::system(), own.id).await?;
     }
     if let Err(e) = kernel.scoped_entities().restore_lying_in(context, &holders, &removal).await {
         warn!(
@@ -867,15 +816,15 @@ pub(crate) async fn restore(
 
 /// The deleted session `id`, to be restored on behalf of `context` (`restore`): its mark - what was
 /// deleted with it carries it and comes back with it (issues 178, 469) -, with its own project
-/// deleted with it, once `context` may restore it. A session that lies in a shared project is not
-/// restored while the project is deleted: it comes back with the project.
+/// deleted with it. A session that lies in a shared project is not restored while the project is
+/// deleted: it comes back with the project. Whether `context` may restore it is asked by its
+/// lifecycle, next (`Restore`, asked last).
 ///
 /// # Errors
 /// `SessionError::NotFound` if there is no such deleted session, `context` may not see it
 /// (`ReadDeleted`, asked first, issue 304) or its purge is begun (issue 496),
-/// `SessionError::ProjectDeleted` if the shared project it lies in is deleted,
-/// `StoreError::PermissionDenied` if they may see but not restore it (`Restore`, asked last);
-/// whatever else the store reports.
+/// `SessionError::ProjectDeleted` if the shared project it lies in is deleted; whatever else the
+/// store reports.
 async fn to_restore(
     kernel: &Kernel,
     context: &SecurityContext,
@@ -896,10 +845,7 @@ async fn to_restore(
     if !lies_in_own && stores.projects.get(&system, deleted.project).await.optional()?.is_none() {
         return Err(SessionError::ProjectDeleted(deleted.project));
     }
-    // Asked ahead, as the store asks again as it restores it: the groups of its participants come
-    // back before it, and are not to come back for whoever may not restore it.
-    let restoring = ActionType::restore(Session::KIND, &deleted.security_attributes);
-    kernel.access_policy().require(context, restoring, StoreError::PermissionDenied).await?;
+    // Whether they may restore it is asked by its lifecycle, before its companions come back.
     Ok((removal, own))
 }
 
@@ -976,7 +922,7 @@ pub(crate) async fn purge(
     if deleted.is_none() {
         return Ok(false);
     }
-    let removing = async |session: &Session| remove_behind(kernel, sessions, session).await;
+    let removing = async |session: &Session| remove_behind(kernel, session).await;
     let purged = sessions.session_lifecycle().purge_with(context, id, removing).await?;
     if purged {
         if let Err(e) = sessions.holds().forget(id) {
@@ -987,42 +933,19 @@ pub(crate) async fn purge(
     Ok(purged)
 }
 
-/// Removes what lies behind `session` once its purge is begun and what is kept behind it is
-/// removed, in the kernel's name: its channels, those it lists and those deleted from it before,
-/// each with the group of the channel's participants and what is kept behind it - its state, the
-/// content of its attachments (issue 282), what the plugins keep (`KeptBehind`, issue 607); what
-/// lay in its scope and in its channels' (issue 178), the group of the session's participants
-/// (issue 348), and its own project with what lies in its scope (issue 467). What a purge that
-/// failed before removed already is passed over.
+/// Removes what lies in the scopes of `session` once its purge is begun, after its channels with
+/// what is kept behind them (`KeptBehind`) and before its companions - the group of its
+/// participants, its own project with the group of its members -, which its lifecycle removes: what
+/// lay in its scope, its channels' and its own project's (issues 178, 467), in the kernel's name.
+/// What a purge that failed before removed already is passed over.
 ///
 /// # Errors
-/// Whatever the stores or a plugin report.
-async fn remove_behind(
-    kernel: &Kernel,
-    sessions: &SessionManager,
-    session: &Session,
-) -> Result<()> {
-    let id = session.id;
+/// Whatever the stores report.
+async fn remove_behind(kernel: &Kernel, session: &Session) -> Result<()> {
     let system = SecurityContext::system();
-    let stores = kernel.entity_stores();
-    let mut channels: Vec<ChannelId> = session.channels.clone();
-    let of_it = Query::filtered(Filter::eq(ChannelField::Session, id));
-    let deleted = stores.channels.list_deleted(&system, &of_it).await?.items;
-    channels.extend(deleted.into_iter().map(|channel| channel.entity.id));
-    // Its group, then what is kept behind it - its state, the attachments its history carries,
-    // what the plugins keep -, then the document, which is what finds them: so that a purge that
-    // fails finds what is left of the channel again.
-    for channel in channels {
-        kernel.group_manager().purge_participants(GroupId::of_channel(channel)).await?;
-        sessions.channel_lifecycle().purge_for_good(channel).await?;
-    }
-    let owns = stores.projects.list_deleted(&system, &lying_in(id)).await?.items;
-    let owns: Vec<Project> = owns.into_iter().map(|own| own.entity).collect();
-    kernel.scoped_entities().purge_lying_in(&held_by(id, &owns)).await?;
-    kernel.group_manager().purge_participants(GroupId::of_session(id)).await?;
-    for own in &owns {
-        kernel.project_manager().purge_own(own.id).await?;
-    }
+    let owns = kernel.entity_stores().projects.list_deleted(&system, &lying_in(session.id)).await?;
+    let owns: Vec<Project> = owns.items.into_iter().map(|own| own.entity).collect();
+    kernel.scoped_entities().purge_lying_in(&held_by(session.id, &owns)).await?;
     Ok(())
 }
 
@@ -1180,11 +1103,12 @@ pub(crate) async fn move_to(
     let left = left.filter(|left| !left.is_own());
     match &mut target {
         MoveTarget::NewOwn(own) => {
+            // With the group of its members, in the kernel's name.
             let projects = kernel.project_manager();
-            projects.make_own(own).await?;
+            projects.lifecycle().create(&SecurityContext::system(), own).await?;
             let (projects, own) = (Arc::clone(projects), own.clone());
             log.record("making a session's own project", async move {
-                Ok(projects.discard_own(&own).await?)
+                Ok(projects.lifecycle().discard(&own).await?)
             });
         }
         MoveTarget::Shared(shared) => {
@@ -1584,13 +1508,14 @@ mod tests {
     use crate::agent::AgentError;
     use crate::channel::STOP_GRACE;
     use crate::command::CommandExecutor;
+    use crate::compensation::Compensation;
     use crate::component::BUNDLE_REF_KIND;
     use crate::error::is_forbidden;
     use crate::kernel::Kernel;
     use crate::procedure::follower::SessionFollower;
     use crate::procedure::participant::Follow;
     use crate::procedure::testing::{waits_for, Held};
-    use crate::procedure::{Compensation, Conflict, Key, Locks, Procedure, ProcedureError};
+    use crate::procedure::{Conflict, Key, Locks, Procedure, ProcedureError};
     use crate::project::ProjectSpec;
     use crate::session::testing::*;
     use crate::session::SessionLoop;
@@ -1619,7 +1544,7 @@ mod tests {
     use caelumora_domain::group::{Group, GroupId};
     use caelumora_domain::project::Project;
     use caelumora_domain::project::ProjectId;
-    use caelumora_domain::query::Query;
+    use caelumora_domain::query::{Filter, Query};
     use caelumora_domain::removal::Removal;
     use caelumora_domain::scope::Scope;
     use caelumora_domain::security::{Grant, Secured, SecurityAttributes, Subject};
@@ -1841,6 +1766,42 @@ mod tests {
         });
         assert!(ch_stopped.is_some(), "expected the channel stopped, got {events:?}");
         assert!(ch_stopped < stopped, "the channel, then the session: {events:?}");
+    }
+
+    /// Issue 639: a session is made with its companions made first - the group of its
+    /// participants, its own project with the group of its members -, deleted with them at once
+    /// after its mark, and restored after them, each announced so.
+    #[tokio::test]
+    async fn a_session_and_its_companions_are_announced_in_the_one_order() {
+        let kernel = test_kernel();
+        let mut rx = kernel.event_bus().subscribe_all();
+        let session = make_session("ordered", UserId::new());
+        let id = session.id;
+        persist(&kernel, &SecurityContext::default(), session, &mut []).await;
+        let told = |events: Vec<GlobalEvent>| {
+            let told = |event: &GlobalEvent| {
+                let change = event
+                    .about::<Group>()
+                    .map(|(_, change)| (change.clone(), "group"))
+                    .or_else(|| event.about::<Project>().map(|(_, c)| (c.clone(), "project")))
+                    .or_else(|| event.about::<Session>().map(|(_, c)| (c.clone(), "session")))?;
+                Some(format!("{:?} {}", change.0, change.1))
+            };
+            events.iter().filter_map(told).collect::<Vec<_>>()
+        };
+
+        let made = ["Created group", "Created group", "Created project", "Created session"];
+        assert_eq!(told(rx.drain().await), made, "its companions first, the own's group first");
+        assert!(kernel.delete_session(&SecurityContext::system(), id).await.unwrap());
+        let deleted = ["Deleted session", "Deleted group", "Deleted project", "Deleted group"];
+        assert_eq!(told(rx.drain().await), deleted, "its companions at once after its mark");
+        kernel.restore_session(&SecurityContext::system(), id).await.unwrap();
+        let restored = ["Restored group", "Restored group", "Restored project", "Restored session"];
+        assert_eq!(
+            told(rx.drain().await),
+            restored,
+            "its companions before it, the own's group first"
+        );
     }
 
     #[tokio::test]
@@ -2931,7 +2892,7 @@ mod tests {
         kernel.move_session(&ctx, session.id(), Some(project.id)).await.unwrap();
         // Its own gone, as lifting it takes it out of the session's scope.
         let own = kernel.project_manager().load_own(session.id()).await.unwrap().expect("its own");
-        kernel.project_manager().purge_own(own.id).await.unwrap();
+        kernel.project_manager().lifecycle().purge_for_good(own.id).await.unwrap();
 
         events.drain().await;
         passing.store(0, Ordering::SeqCst);
@@ -3626,13 +3587,16 @@ mod tests {
         let stores = kernel.entity_stores();
         assert!(stores.sessions.get_deleted(&system, session.id).await.is_err(), "no session");
         assert!(stores.channels.get_deleted(&system, first.id).await.is_err(), "no channel");
-        assert!(
-            kernel.project_manager().load_own(session.id).await.unwrap().is_none(),
-            "no project of its own"
-        );
-        for group in [GroupId::of_session(session.id), GroupId::of_channel(first.id)] {
-            assert!(stores.groups.get_deleted(&system, group).await.is_err(), "no group");
-        }
+        // Taken back through its companions (issue 639): its own project with its members' group,
+        // the groups of its participants - neither left live nor deleted.
+        let in_its_scope =
+            Query::filtered(Filter::lying_within(&Scope::SessionScope { session_id: session.id }));
+        let owns = stores.projects.list(&system, &in_its_scope).await.unwrap().items;
+        let deleted_owns = stores.projects.list_deleted(&system, &in_its_scope).await.unwrap();
+        assert!(owns.is_empty() && deleted_owns.items.is_empty(), "no project of its own");
+        let groups = stores.groups.list(&system, &Query::all()).await.unwrap().items;
+        let deleted_groups = stores.groups.list_deleted(&system, &Query::all()).await.unwrap();
+        assert!(groups.is_empty() && deleted_groups.items.is_empty(), "no group: {groups:?}");
         let changes = |announced: &[GlobalEvent]| -> Vec<(&'static str, EntityChange)> {
             let of =
                 |event: &GlobalEvent| match (event.about::<Session>(), event.about::<Channel>()) {

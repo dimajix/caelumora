@@ -200,6 +200,13 @@ impl Session {
         }
     }
 
+    /// The own project the session is made with (issue 467), the one it lies in (`project`): its
+    /// owner's, in its scope, read by its participants (`Project::own_of`). Stores nothing: the
+    /// session's lifecycle makes it with the session.
+    pub fn own_project(&self) -> Project {
+        Project::own_as(self.project, self.id, self.security_attributes.owner_id)
+    }
+
     /// A new own project of the session (issue 467): its owner's, in its scope, read by its
     /// participants (`Project::own_of`). Each call makes another, with an id of its own, and
     /// stores nothing: the one stored is found by its name (`Project::own_name`).
@@ -517,6 +524,19 @@ mod tests {
             }),
             "read by its participants"
         );
+    }
+
+    /// Issue 639: the own project a session is made with is the one it names, and is read by the
+    /// group of its members under that id, as every project is by its own.
+    #[test]
+    fn the_own_project_a_session_is_made_with_is_the_one_it_names() {
+        let session = session_of(UserId::new(), Vec::new(), &[]);
+        let own = session.own_project();
+        assert_eq!(own.id, session.project, "the one it lies in");
+        assert_eq!(own.name, Project::own_name(session.id));
+        let members =
+            AclEntry { subject: Subject::Group(GroupId::of_project(own.id)), grant: Grant::Read };
+        assert!(own.security_attributes.acl.contains(&members), "read by its members");
     }
 
     /// Issue 467: the condition of the sessions of a project meets those

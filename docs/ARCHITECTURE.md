@@ -509,8 +509,8 @@ What changes an entity is split by what it changes:
     task it runs in, which the register only finds, so that the kernel holding the manager and a
     running session holding the kernel make no cycle (issue 601); the session's loop, which runs
     its channels; the controllers of sessions, channels and projects; and the `ProjectManager`, the
-    kernel's, which makes every project and finds, makes and purges the own projects of sessions. A
-    session's own project is made, deleted, restored and purged with the session.
+    kernel's, which makes shared projects and holds the lifecycle of every project. A session's own
+    project is its companion, made, deleted, restored and purged with the session.
     Making a document, marking it deleted, taking its mark away and purging it are one `Lifecycle`
     for each kind, which its manager holds - the `SessionManager` one for sessions and one for their
     channels, the `ProjectManager` one for every project, the `GroupManager` one for groups, which
@@ -519,9 +519,10 @@ What changes an entity is split by what it changes:
     managers one for their kinds, by which what lies in a scope goes with its holder too (issues
     593, 639) -, all of them made by the builder (`KernelBuilder::scoped_lifecycle`); each
     change but a purge is announced at the document's
-    address (`Stored::address`). The group of a document's participants or members is made or
-    restored before the document, so that they hear it made or restored - but for a new shared
-    project, which has no members yet, and whose creation is asked of first.
+    address (`Stored::address`). The group of a document's participants or members is its
+    companion, as a session's own project is the session's (issue 639): made or restored before
+    the document - asked ahead whether the caller may -, so that they hear it made or restored,
+    deleted at once after its mark, and purged after what lies behind it.
 *   **Whoever makes a change announces it**, in the method that makes it: a manager what it
     makes, deletes and restores (`Lifecycle`), a controller what it writes, a running session or
     channel what it starts, stops and lets in. No procedure announces anything. An undo is a

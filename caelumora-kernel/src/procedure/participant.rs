@@ -17,8 +17,9 @@
 //! so that nobody takes the same participant in or lets them go meanwhile.
 
 use super::in_session::{ChannelAt, InSession, Reach, Reaching, SessionAt};
-use super::{Compensation, Conflict, Key, Locks, Procedure};
+use super::{Conflict, Key, Locks, Procedure};
 use crate::channel::{history_start, ChannelError, ChannelLoop, ResolvedParticipant};
+use crate::compensation::Compensation;
 use crate::controller::ChannelController;
 use crate::kernel::Kernel;
 use crate::session::{ChannelRun, SessionError, SessionLoop, Unavailable};

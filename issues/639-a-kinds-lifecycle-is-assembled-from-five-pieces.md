@@ -158,7 +158,7 @@ kept as the steps are done - their state below -, so that the work can be taken 
 - [x] 1. What lies behind an entity is one concept
 - [x] 2. Discarding and taking back are one purge with what lies behind (with step 1)
 - [x] 3. The guard of the holder in `Lifecycle`
-- [ ] 4. The companions, and asking ahead, in `Lifecycle`
+- [x] 4. The companions, and asking ahead, in `Lifecycle`
 - [ ] 5. What lies in a holder is the domain's to say
 - [ ] 6. The cascade of a holder once
 - [ ] 7. The register of running sessions apart; the documents
@@ -402,7 +402,22 @@ the lifecycle and answer the kind's error type. `find_or_create` stays. No manag
    `record_discarding_group` go; `keep_participants` stays for the controllers; the channels of a
    session become a keeper of `Lifecycle<Session>`; `Compensation` and `all_or_nothing` move to a
    module of their own, which `Lifecycle` uses for its companions. Changes: the order of
-   *Decided*.
+   *Decided*. As built: the companions are `group::ParticipantGroups` (the groups lying in a
+   holder's scope) and `project::OwnProject`; the own project a session is made with is the
+   domain's to derive (`Session::own_project`, of the id the session names), so that
+   `SessionTemplate::build` returns the session and its channels alone; the `ProjectManager` no
+   longer holds the `GroupManager`; the asks of `Restore` that only stood before the groups were
+   restored by hand go from the procedures of sessions and projects, the lifecycle asking them
+   ahead now - a channel's restoring keeps its own, which stands before its participants'
+   admission; `Lifecycle::create` validates a document ahead (`Stored::validate`, its attributes)
+   where it makes companions, so that what the store would refuse makes no group - but a name
+   taken meanwhile, after which the group made is taken back, announced deleted. Left for steps 5
+   and 6: the own project is found three ways (`OwnProject`, `ProjectManager::load_own`,
+   `procedure::session::lying_in`), which `LiesIn` and `Companion::holds` replace; a procedure
+   restoring a holder reads it as deleted and checks its purge as its lifecycle does again, so
+   that `ReadDeleted` is asked twice ahead - the cascade takes both over; the companion of a
+   session's groups purges its own group alone, its channels' going with the channels, which are
+   kept behind it and purged first.
 5. **What lies in a holder is the domain's to say.** `Holder` and `LiesIn`, and the conditions
    written by hand in the kernel replaced by them. No change of behaviour.
 6. **The cascade of a holder once.** `procedure::holder`; the procedures of sessions, channels and
@@ -510,3 +525,10 @@ domain.
   (`lifecycle`, `scoped_lifecycle`), one `Lifecycle<Group>`, and `require_creatable` with it.
   Changed: a workspace and a skill are asked `Create` before the holder of their scope is read; a
   workspace's place is made before its document.
+- **2026-12-05** — Step 4 done: the companions in `Lifecycle` (`Companion`), the groups of
+  participants (`ParticipantGroups`) and a session's own project (`OwnProject`), in the one order
+  of *Decided*, asked and validated ahead, all or none by `all_or_nothing`, which moved with
+  `Compensation` into `crate::compensation`; a session's channels kept behind it. Changed: the
+  groups go at once after the mark, before what lies in the scope; a session's own project and a
+  shared project's group are made before them; the lifecycles ask `Create…`, `ReadDeleted` and
+  `Restore` ahead.

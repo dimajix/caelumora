@@ -3906,7 +3906,11 @@ async fn making_a_session_needs_the_template_the_personalities_and_creating_what
         // The personality it names, found by its name before anything is made.
         "alice: List(personality) yes",
         "alice: GetPersonality(bob's) yes",
+        // The session and its channel, each asked ahead by its lifecycle before its companions
+        // are made, and by the store again (issue 639).
         "alice: CreateSession(alice's) yes",
+        "alice: CreateSession(alice's) yes",
+        "alice: CreateChannel(alice's) yes",
         "alice: CreateChannel(alice's) yes",
         // Its agent, found or made once the session is.
         "alice: List(agent) yes",

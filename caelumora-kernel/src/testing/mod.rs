@@ -31,6 +31,7 @@ use crate::actor::user::ChannelWatch;
 use crate::agent::AgentError;
 use crate::backend::Backends;
 use crate::channel::ChannelLoop;
+use crate::compensation::Compensation;
 use crate::component::ComponentRegistry;
 use crate::controller::WorkspaceController;
 use crate::error::refusal;
@@ -44,7 +45,7 @@ use crate::procedure::session::{
     establish, record_creation, resume_interrupted, shut_down, Create, Delete, Move, Open, Purge,
     Restore, Stop,
 };
-use crate::procedure::{channel, project, Compensation, Conflict, Key, Locks, Procedure};
+use crate::procedure::{channel, project, Conflict, Key, Locks, Procedure};
 use crate::project::{ProjectError, ProjectResult};
 use crate::registration::Origin;
 use crate::session::testing::{SharedLocks, SharedStore};
@@ -1147,13 +1148,13 @@ impl Procedure for Built {
         record_creation(log, &kernel.session_manager().kernel()?, session.id);
         let creating = ActionType::create(Session::KIND, &session.security_attributes);
         kernel.access_policy().require(&context, creating, StoreError::PermissionDenied).await?;
-        let own = session.new_own_project();
-        session.project = own.id;
+        // In a project of its own, made with it.
+        session.project = ProjectId::new();
         let founders: Vec<(ChannelId, Vec<Participant>)> = channels
             .iter_mut()
             .map(|channel| (channel.id, mem::take(&mut channel.participants)))
             .collect();
-        let session_loop = establish(kernel, &context, session, own, channels).await?;
+        let session_loop = establish(kernel, &context, session, channels).await?;
         let in_session = SessionAt::Running(Arc::clone(&session_loop));
         for (channel, participants) in founders {
             let channel = session_loop

@@ -72,7 +72,7 @@ impl Project {
     /// A new shared project of `owner`, of `name` where it lies, without
     /// members or a description yet; read by the group of its members.
     pub fn new(name: ScopedName, owner: ActorId) -> Self {
-        Self::of(name, owner, &[])
+        Self::of(ProjectId::new(), name, owner, &[])
     }
 
     /// The own project of session `session_id` of `owner`: named `OWN` in
@@ -80,7 +80,14 @@ impl Project {
     /// the session read its results - and by the group of its members,
     /// none until it is lifted.
     pub fn own_of(session_id: SessionId, owner: ActorId) -> Self {
+        Self::own_as(ProjectId::new(), session_id, owner)
+    }
+
+    /// The own project `id` of session `session_id` of `owner`, as `own_of` makes one: for the one
+    /// a session is made with, whose id it names already (`Session::own_project`).
+    pub(crate) fn own_as(id: ProjectId, session_id: SessionId, owner: ActorId) -> Self {
         Self::of(
+            id,
             Self::own_name(session_id),
             owner,
             &[Subject::Group(GroupId::of_session(session_id))],
@@ -93,10 +100,10 @@ impl Project {
         ScopedName { name: Name::fixed(Self::OWN), scope: Scope::SessionScope { session_id } }
     }
 
-    /// A new project of `owner`, of `name`, read by the group of its members
+    /// A new project `id` of `owner`, of `name`, read by the group of its members
     /// and by `readers`.
-    fn of(name: ScopedName, owner: ActorId, readers: &[Subject]) -> Self {
-        let (id, now) = (ProjectId::new(), Utc::now());
+    fn of(id: ProjectId, name: ScopedName, owner: ActorId, readers: &[Subject]) -> Self {
+        let now = Utc::now();
         let members = SecurityAttributes::owned_by(owner)
             .granting(Subject::Group(GroupId::of_project(id)), Grant::Read);
         let security_attributes = members.granting_read(readers.iter().copied());

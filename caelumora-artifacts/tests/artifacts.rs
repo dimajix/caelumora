@@ -1029,6 +1029,12 @@ async fn an_artifact_goes_with_its_session_only_as_far_as_whoever_deletes_it_may
     let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
     let (session, hers, his) = session_with_artifacts(&world).await;
     let session_id = session.id();
+    // Read by her by name, not only by the groups of the session's participants, which go with
+    // its mark before what lies in its scope is gone through (issue 639).
+    let to_her =
+        AclEntry { subject: Subject::Actor(ActorId::User(world.alice)), grant: Grant::Read };
+    let acl = [his.security_attributes.acl.clone(), vec![to_her]].concat();
+    manager(&world).set_access(&bob, his.id, acl, true).await.expect("his to share");
 
     let (refused, asked) = world.asked(world.kernel.delete_session(&alice, session_id)).await;
     let refused = refused.expect_err("bob's artifact is left");
@@ -1044,8 +1050,8 @@ async fn an_artifact_goes_with_its_session_only_as_far_as_whoever_deletes_it_may
         refused.to_string().contains("1 artifact") && !refused.to_string().contains("his.csv"),
         "what is left, by kind, not by name: {refused}"
     );
-    // Each artifact deleted in her name: bob's she reads, by the list of its version published in
-    // the channel (issue 316), but may not delete.
+    // Each artifact deleted in her name: bob's she reads, as he shared it with her, but may not
+    // delete.
     assert_eq!(
         asked.permissions(),
         permissions(&[

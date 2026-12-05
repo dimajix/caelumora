@@ -8,12 +8,11 @@
 //! written in the kernel's name after the change of the participants it follows, which is the act
 //! that was permitted; it is derived anew from the participants each time, so that a write that
 //! failed is corrected by the next. The group goes and comes back with its session or channel, not
-//! with what lies in its scope (issue 348): what deletes, restores and purges the session or
-//! channel deletes, restores and purges the group with it, in the kernel's name as well - the
-//! `GroupManager` deletes and restores it, announcing it as a team (`…_participants`) -, so that a
-//! session or channel that is there has its group there, too. The members of a session's own
-//! project are a group kept the same way, made, deleted, restored and purged with the project by
-//! the `SessionManager` (issue 467).
+//! with what lies in its scope (issue 348): it is a companion of the session's or the channel's
+//! lifecycle (`ParticipantGroups`, issue 639), made, deleted, restored and purged with it in the
+//! kernel's name and announced as a team, so that a session or channel that is there has its group
+//! there, too. The members of a project are a group kept the same way, with the project (issue
+//! 467).
 //!
 //! A team is made and changed by the `GroupManager`, its one writer, which
 //! leaves the permissions to the store - who reads, changes and deletes a
@@ -28,9 +27,11 @@
 //! (`prune_gone_groups`, issue 347).
 
 mod manager;
+mod participants;
 mod spec;
 
 pub use manager::GroupManager;
+pub(crate) use participants::ParticipantGroups;
 pub use spec::GroupSpec;
 
 use crate::lifecycle::Lifecycle;
@@ -221,17 +222,18 @@ pub(crate) async fn keep_participants(
 mod tests {
     use super::*;
     use crate::event::EventBus;
+    use crate::lifecycle::Companion;
     use crate::lifecycle::Lifecycle;
     use async_trait::async_trait;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::channel::ChannelId;
     use caelumora_domain::event::EntityChange;
     use caelumora_domain::group::GroupField;
-    use caelumora_domain::project::Project;
     use caelumora_domain::query::{Page, Query};
     use caelumora_domain::removal::{Removal, RemovalId};
     use caelumora_domain::scope::Scope;
     use caelumora_domain::security::{Grant, SecurityAttributes};
+    use caelumora_domain::session::testing::bare_session;
     use caelumora_domain::session::SessionId;
     use caelumora_domain::store::Stored;
     use caelumora_domain::value::name::ScopedName;
@@ -464,10 +466,9 @@ mod tests {
         );
     }
 
-    /// Issue 348: the groups of the participants of a session and its channel, and of the members
-    /// of its own project (issue 467), go and come back with it all or none - one that fails takes
-    /// back those done before it -, so that a session still there, or left deleted, has them as it
-    /// has itself.
+    /// Issues 348, 639: the groups of the participants of a session and its channels go and come
+    /// back with it all or none, as its companion: one that fails takes back those done before it,
+    /// so that a session still there, or left deleted, has them as it has itself.
     #[tokio::test]
     async fn the_participants_go_and_come_back_all_or_none() {
         let stores =
@@ -476,31 +477,29 @@ mod tests {
             inner: Arc::clone(&stores.groups),
             passing: AtomicUsize::new(usize::MAX),
         });
-        let events = Arc::new(EventBus::new(&Policies::permitting_all()));
-        let failing_stores =
-            EntityStores { groups: Arc::<Failing>::clone(&failing), ..stores.clone() };
-        let manager = manager(&failing_stores, events);
+        let failing_groups: Arc<dyn EntityStore<Group>> = Arc::<Failing>::clone(&failing);
+        let companion = ParticipantGroups::new(&Arc::new(unannounced(&failing_groups)), |s| {
+            Group::of_session(s)
+        });
         let system = SecurityContext::system();
         let owner = ActorId::User(UserId::new());
-        let session_id = SessionId::new();
-        let channel_id = ChannelId::new();
+        let session = bare_session(SessionId::new());
+        let session_id = session.id;
         let participants = |id: GroupId, scope: Scope| Group {
             id,
             ..Group::team(ScopedName::new("participants", scope).unwrap(), owner)
         };
         let of_session =
             participants(GroupId::of_session(session_id), Scope::SessionScope { session_id });
-        let of_channel = participants(
-            GroupId::of_channel(channel_id),
-            Scope::ChannelScope { session_id, channel_id },
-        );
-        let own = Project::own_of(session_id, owner);
-        let of_project = Group::of_project(&own);
-        let groups = [&of_session, &of_channel, &of_project];
+        let of_channel = |channel_id: ChannelId| {
+            let scope = Scope::ChannelScope { session_id, channel_id };
+            participants(GroupId::of_channel(channel_id), scope)
+        };
+        let (main, side) = (of_channel(ChannelId::new()), of_channel(ChannelId::new()));
+        let groups = [&of_session, &main, &side];
         for group in groups {
             keep_participants(&unannounced(&stores.groups), group.clone()).await.unwrap();
         }
-        let holders = [Scope::SessionScope { session_id }, own.holds()];
         let there = async |id: GroupId| stores.groups.get(&system, id).await.is_ok();
         let how_many_there = async || {
             let mut count = 0;
@@ -512,21 +511,21 @@ mod tests {
 
         let removal = Removal::now(owner);
         failing.passing.store(2, Ordering::SeqCst);
-        manager.delete_participants(&holders, &removal).await.expect_err("the third fails");
+        companion.delete(&session, &removal).await.expect_err("the third fails");
         assert_eq!(how_many_there().await, 3, "none is deleted: those before are restored again");
 
         failing.passing.store(usize::MAX, Ordering::SeqCst);
-        manager.delete_participants(&holders, &removal).await.expect("all deleted");
+        companion.delete(&session, &removal).await.expect("all deleted");
         assert_eq!(how_many_there().await, 0);
         let marked = stores.groups.get_deleted(&system, of_session.id).await.unwrap().removal;
         assert_eq!(marked, removal, "with the mark of what holds them, in the kernel's name");
 
         failing.passing.store(2, Ordering::SeqCst);
-        manager.restore_participants(&holders, &removal).await.expect_err("the third fails");
+        companion.restore(&session, &removal).await.expect_err("the third fails");
         assert_eq!(how_many_there().await, 0, "none is restored: those before are deleted again");
 
         failing.passing.store(usize::MAX, Ordering::SeqCst);
-        manager.restore_participants(&holders, &removal).await.expect("all restored");
+        companion.restore(&session, &removal).await.expect("all restored");
         assert_eq!(how_many_there().await, 3);
     }
 

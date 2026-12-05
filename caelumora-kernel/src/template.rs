@@ -7,10 +7,10 @@
 //! or made once the session is, and taken into it as anyone is taken into a running session.
 
 use crate::agent::AgentSpec;
+use crate::compensation::Compensation;
 use crate::kernel::Kernel;
 use crate::procedure::in_session::{ChannelAt, SessionAt};
 use crate::procedure::participant::{take_in, Entry};
-use crate::procedure::Compensation;
 use crate::session::{SessionError, SessionLoop};
 use crate::workspace::{WorkspaceManager, WorkspaceSpec};
 use anyhow::Result;
