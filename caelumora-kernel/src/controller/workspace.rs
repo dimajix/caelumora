@@ -266,12 +266,15 @@ impl WorkspaceController {
         Ok(workspace)
     }
 
-    /// Renames the workspace on behalf of `ctx` (`UpdateWorkspace`).
+    /// Renames the workspace on behalf of `ctx` (`UpdateWorkspace`, asked by the store), as every
+    /// kind is renamed (`Writing::rename`, issue 638).
     ///
     /// # Errors
-    /// As [`Self::update`].
+    /// `Invalid` if the name is no name, `NameTaken` if another of its kind has it in
+    /// its scope, otherwise whatever the store reports, `PermissionDenied` included; it is then
+    /// unchanged.
     pub async fn update_name(&self, ctx: &SecurityContext, name: &str) -> WorkspaceResult<()> {
-        self.update(ctx, WorkspaceUpdateEvent::NameChanged(name.to_string())).await
+        Ok(self.workspace.write().await.rename(ctx, name).await?)
     }
 
     /// Says what the workspace holds; `None` or empty takes it away.

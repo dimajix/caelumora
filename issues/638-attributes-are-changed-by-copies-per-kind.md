@@ -171,3 +171,27 @@ seven methods again.
   lets the subject reach the entity, which is the policy's to decide -, which their docs now say;
   `is_update` is `changes_attributes`, as "update" named the kind's own update besides; the names
   `update_access` of the controllers and `set_access` of `Writing` and the artifacts stay.
+- **2026-12-04** — Step 5a committed. Step 5b implemented, not committed yet: a name is changed by
+  one implementation. The domain's `Named` gives a kind its name in the scope it lies in -
+  sessions, channels, agents, workspaces, projects, groups and skills, not a user, whose name its
+  backend gives and the `UserManager` stores -, and `EntityChange::Renamed`, with the new name, is
+  announced alike for every kind (`GlobalEvent::renamed`), in place of the variants `NameChanged`
+  of eight update events. `Writing::rename` renames a controller's document - the store asking its
+  owner's act and whether the name is taken - and the controllers' `update_name` are each one call
+  of it; the managers of groups and skills rename by `Named` in their store's change, and say a
+  team's or a skill's change by a private type of their own, since a rename is no update event of
+  theirs any more. The agent, whose only update was its name, has no update event and is no
+  `Updatable`: `LiveDocument` and `Writing` ask `Stored` alone, `Updatable` only where an update
+  event is applied. The running session follows a participant's rename by `Renamed`, the web UI
+  renames a session in its list by it, `changes_attributes` names it a change. EVENTS.md,
+  STORAGE.md and the web UI's type of a change say so; tests hold the event, the scope kept, and a
+  name that is none refused unchanged. After its review: a channel renamed has the web UI's session
+  list fetch the session again, as before (`renamedTo`, with a test); `Writing::rename` answers
+  nothing, as the access list's changes do; the doc comments that described a kind's update event
+  stand again at its `impl Updatable`, and those of the renames say their own steps and errors;
+  EVENTS.md names the rename's JSON; tests hold that a project, a team and a skill announce
+  `Renamed`. A skill is `Updatable`, as the maintainer decided: what its update event says is
+  made into its values by the skill itself (`Skill::apply`), as for the other kinds, and its
+  manager only asks a classification before, stores and announces. That a name that is none is
+  now refused (`Invalid`) before the store is asked whether the caller reaches the entity
+  (`NotFound`) stays, as the maintainer decided: the answer tells nothing of the entity.

@@ -2,6 +2,7 @@ use crate::confidentiality::Classification;
 use crate::intern::intern;
 use crate::security::{SecurityAttributes, Subject};
 use crate::store::{Address, Enclosing, EntityKind, Stored};
+use crate::value::name::Name;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
@@ -48,6 +49,8 @@ pub enum EntityChange {
     Created,
     /// Changed, as the kind's update event says - `SkillUpdateEvent`, …
     Updated(Value),
+    /// Renamed, the same for every kind that has a name of its own (issue 638): its new name.
+    Renamed(String),
     /// Its access list changed, the same for every kind that keeps one (issue 638) - said without
     /// the list, which only its owner sees.
     AccessChanged,
@@ -73,6 +76,7 @@ impl<'de> Deserialize<'de> for EntityChange {
         enum Written {
             Created,
             Updated(Value),
+            Renamed(String),
             AccessChanged,
             Deleted,
             Restored,
@@ -81,6 +85,7 @@ impl<'de> Deserialize<'de> for EntityChange {
         Ok(match Written::deserialize(deserializer)? {
             Written::Created => Self::Created,
             Written::Updated(update) => Self::Updated(update),
+            Written::Renamed(name) => Self::Renamed(name),
             Written::AccessChanged => Self::AccessChanged,
             Written::Deleted => Self::Deleted,
             Written::Restored => Self::Restored,
@@ -106,6 +111,11 @@ impl GlobalEvent {
     /// The entity of kind `T` at `address` was changed, as `update` says.
     pub fn updated<T: Stored>(address: &Address<T>, update: &impl Serialize) -> Self {
         Self::entity::<T>(address, EntityChange::Updated(value_of(T::KIND, update)))
+    }
+
+    /// The entity of kind `T` at `address` was renamed `name` (issue 638).
+    pub fn renamed<T: Stored>(address: &Address<T>, name: &Name) -> Self {
+        Self::entity::<T>(address, EntityChange::Renamed(name.to_string()))
     }
 
     /// The access list of the entity of kind `T` at `address` was changed (issue 638).
@@ -147,11 +157,11 @@ impl GlobalEvent {
 
 impl EntityChange {
     /// Whether it changes what the entity is, its attributes - as its kind's update says
-    /// (`update`), or as a change of what every kind keeps alike (issue 638): the change of an
-    /// access list. Not that it was made, deleted or restored, nor what is particular to its kind
+    /// (`update`), or as a change of what every kind keeps alike (issue 638): its name, its access
+    /// list. Not that it was made, deleted or restored, nor what is particular to its kind
     /// (`Custom`).
     pub fn changes_attributes(&self) -> bool {
-        matches!(self, Self::Updated(_) | Self::AccessChanged)
+        matches!(self, Self::Updated(_) | Self::Renamed(_) | Self::AccessChanged)
     }
 
     /// What an update says, in the form of the kind's update event `U`;
@@ -348,14 +358,14 @@ mod tests {
     #[test]
     fn an_event_is_read_back_as_it_was_written() {
         let id = SessionId::new();
-        let renamed = GlobalEvent::updated::<Session>(
+        let held_in = GlobalEvent::updated::<Session>(
             &id,
-            &SessionUpdateEvent::NameChanged("Release".to_string()),
+            &SessionUpdateEvent::LanguageChanged(Some("de".to_string())),
         );
-        let written = serde_json::to_value(&renamed).unwrap();
+        let written = serde_json::to_value(&held_in).unwrap();
         assert_eq!(
             written,
-            json!({"kind": "session", "id": id.to_string(), "change": {"Updated": {"NameChanged": "Release"}}})
+            json!({"kind": "session", "id": id.to_string(), "change": {"Updated": {"LanguageChanged": "de"}}})
         );
 
         let read: GlobalEvent = serde_json::from_value(written).unwrap();
@@ -363,7 +373,7 @@ mod tests {
         assert_eq!(read_id, id);
         assert!(matches!(
             change.update::<SessionUpdateEvent>(),
-            Some(SessionUpdateEvent::NameChanged(name)) if name == "Release"
+            Some(SessionUpdateEvent::LanguageChanged(Some(language))) if language == "de"
         ));
 
         let started = GlobalEvent::custom::<Session>(&id, session::STARTED, &());
@@ -393,8 +403,12 @@ mod tests {
         let (_, change) = read.about::<Workspace>().expect("about a workspace");
         assert_eq!(*change, EntityChange::AccessChanged);
         assert!(change.changes_attributes(), "a change of it");
-        let renamed = GlobalEvent::updated::<Session>(&SessionId::new(), &"renamed");
-        assert!(renamed.change.changes_attributes());
+        let renamed = GlobalEvent::renamed::<Session>(&SessionId::new(), &Name::new("x").unwrap());
+        let written = serde_json::to_value(&renamed).unwrap();
+        assert_eq!(written["change"], json!({"Renamed": "x"}), "its new name");
+        let read: GlobalEvent = serde_json::from_value(written).unwrap();
+        assert_eq!(read.change, EntityChange::Renamed("x".to_string()));
+        assert!(read.change.changes_attributes());
         for change in [EntityChange::Created, EntityChange::Deleted, EntityChange::Restored] {
             assert!(!change.changes_attributes(), "{change:?} is none");
         }

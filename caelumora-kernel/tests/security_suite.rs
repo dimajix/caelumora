@@ -2944,6 +2944,9 @@ async fn a_project_is_its_owners_and_read_by_its_members() {
         "whom its list names reads it"
     );
     hears(&mut carols, [GlobalEvent::access_changed::<Project>(&project.id)]).await;
+    controller.update_name(&alice, "figures").await.expect("hers to rename");
+    let figures = Name::new("figures").unwrap();
+    hears(&mut carols, [GlobalEvent::renamed::<Project>(&project.id, &figures)]).await;
     let refused = controller.update_name(&carol, "mine").await;
     assert!(
         matches!(refused, Err(ProjectError::Store(StoreError::PermissionDenied(_)))),

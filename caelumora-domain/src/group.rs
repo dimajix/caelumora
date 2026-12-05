@@ -30,7 +30,7 @@ use crate::security::{Grant, Secured, SecurityAttributes, Subject};
 use crate::session::{Session, SessionId};
 use crate::store::{EntityKind, NoEntity, StoreRecord, Stored};
 use crate::user::UserId;
-use crate::value::name::{Name, ScopedName};
+use crate::value::name::{Name, Named, ScopedName};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -114,8 +114,6 @@ impl Filter<GroupField> {
 /// A change of a group, as it was asked (issue 248).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum GroupUpdateEvent {
-    /// Renamed.
-    NameChanged(String),
     /// Someone joined or left it; who belongs to it is told only to who may
     /// read it.
     MembersChanged,
@@ -321,6 +319,12 @@ impl Stored for Group {
 impl Secured for Group {
     fn security_attributes(&self) -> &SecurityAttributes {
         &self.security_attributes
+    }
+}
+
+impl Named for Group {
+    fn rename(&mut self, name: Name) {
+        self.name.name = name;
     }
 }
 

@@ -73,12 +73,15 @@ impl ProjectController {
         *self.project.address()
     }
 
-    /// Renames the project where it lies, on behalf of `ctx`.
+    /// Renames the project where it lies, on behalf of `ctx` (`UpdateProject`, asked by the store),
+    /// as every kind is renamed (`Writing::rename`, issue 638).
     ///
     /// # Errors
-    /// As [`Self::update`].
+    /// `Invalid` if the name is no name, `NameTaken` if another of its kind has it in
+    /// its scope, otherwise whatever the store reports, `PermissionDenied` included; it is then
+    /// unchanged.
     pub async fn update_name(&self, ctx: &SecurityContext, name: &str) -> ProjectResult<()> {
-        self.update(ctx, ProjectUpdateEvent::NameChanged(name.to_string())).await
+        Ok(self.project.write().await.rename(ctx, name).await?)
     }
 
     /// Says what the project is for; `None` or empty takes it away.

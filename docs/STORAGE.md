@@ -905,9 +905,10 @@ about the controllers of documents.
     entries of its access lists
     naming a group that is gone (see [SECURITY.md](SECURITY.md#access-lists)), taken over,
     announced - to who reached the document as it was classified and as it is - and logged, once, by
-    the controller. A change of its access list is the `LiveDocument`'s own, alike for every kind
-    (`Writing::set_access`, `share`, `unshare`, issue 638), and announced as such
-    (`EntityChange::AccessChanged`), not as an event of its kind. What a controller does besides -
+    the controller. A change of its name or of its access list is the `LiveDocument`'s own, alike
+    for every kind (`Writing::rename`, `set_access`, `share`, `unshare`, issue 638), and announced
+    as such (`EntityChange::Renamed`, `AccessChanged`), not as an event of its kind - an agent,
+    whose changes are all of these, has no update event of its own. What a controller does besides -
     a group that follows the participants, an event of its own, the checks of a workspace, which is
     changed as stored rather than as live - it does between the steps of a `Writing`, the change
     under way. A running channel's and session's loop

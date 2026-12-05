@@ -14,9 +14,10 @@ use caelumora_domain::scope::{Scope, ScopeField, Scoped};
 use caelumora_domain::security::{Secured, SecurityAttributes};
 use caelumora_domain::session::SessionId;
 use caelumora_domain::snapshot::ScopeSnapshot;
-use caelumora_domain::store::{EntityKind, NoEntity, StoreRecord, Stored};
-use caelumora_domain::value::name::ScopedName;
+use caelumora_domain::store::{EntityKind, NoEntity, StoreRecord, Stored, Updatable};
+use caelumora_domain::value::name::{Name, Named, ScopedName};
 use caelumora_domain::value::text::{Description, Text, TextRule};
+use caelumora_domain::value::ValueError;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -26,8 +27,6 @@ define_id!(SkillId);
 /// skill's values as it is applied (issue 248).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum SkillUpdateEvent {
-    /// Renamed.
-    NameChanged(String),
     /// What it is for, in a line, as it now stands.
     DescriptionChanged(String),
     /// What it tells the model, as it now stands.
@@ -168,6 +167,31 @@ impl Stored for Skill {
 impl Secured for Skill {
     fn security_attributes(&self) -> &SecurityAttributes {
         &self.security_attributes
+    }
+}
+
+impl Named for Skill {
+    fn rename(&mut self, name: Name) {
+        self.name.name = name;
+    }
+}
+
+/// What a change of the skill says is made into its values here. A new classification is validated
+/// and its flow asked by the `SkillManager` before (issue 638).
+impl Updatable for Skill {
+    type Update = SkillUpdateEvent;
+
+    fn apply(&mut self, event: &SkillUpdateEvent) -> Result<(), ValueError> {
+        match event {
+            SkillUpdateEvent::DescriptionChanged(description) => {
+                self.description = Description::new(description)?
+            }
+            SkillUpdateEvent::BodyChanged(body) => self.body = SkillBody::new(body)?,
+            SkillUpdateEvent::ClassificationChanged(classification) => {
+                self.classification = classification.clone()
+            }
+        }
+        Ok(())
     }
 }
 

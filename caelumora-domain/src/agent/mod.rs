@@ -25,17 +25,9 @@ pub use thread_state::AgentThreadState;
 use crate::actor::ActorId;
 use crate::scope::{Scope, ScopeField, Scoped};
 use crate::security::{Secured, SecuredMut, SecurityAttributes};
-use crate::store::{EntityKind, NoEntity, StoreRecord, Stored, Updatable};
-use crate::value::name::{Name, ScopedName};
-use crate::value::ValueError;
+use crate::store::{EntityKind, NoEntity, StoreRecord, Stored};
+use crate::value::name::{Name, Named, ScopedName};
 use serde::{Deserialize, Serialize};
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum AgentUpdateEvent {
-    /// Renamed, as it was asked: the agent's name is made from it as the
-    /// change is applied (issue 248).
-    NameChanged(String),
-}
 
 define_id!(PersonalityId);
 
@@ -128,16 +120,9 @@ impl Stored for Agent {
     }
 }
 
-/// What a change of the agent says is made into its values here (issue
-/// 248).
-impl Updatable for Agent {
-    type Update = AgentUpdateEvent;
-
-    fn apply(&mut self, event: &AgentUpdateEvent) -> Result<(), ValueError> {
-        match event {
-            AgentUpdateEvent::NameChanged(name) => self.name.name = Name::new(name)?,
-        }
-        Ok(())
+impl Named for Agent {
+    fn rename(&mut self, name: Name) {
+        self.name.name = name;
     }
 }
 

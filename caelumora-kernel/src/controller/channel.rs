@@ -84,15 +84,15 @@ impl ChannelController {
         self.channel.load().classification.clone()
     }
 
-    /// Renames the channel on behalf of `ctx` (`UpdateChannel`).
+    /// Renames the channel on behalf of `ctx` (`UpdateChannel`, asked by the store), as every kind
+    /// is renamed (`Writing::rename`, issue 638).
     ///
     /// # Errors
-    /// `StoreError::Invalid` if `new_name` is no name, otherwise whatever
-    /// the store reports, `StoreError::PermissionDenied` included; the
-    /// channel is then unchanged.
+    /// `StoreError::Invalid` if the name is no name, `NameTaken` if another of its kind has it in
+    /// its scope, otherwise whatever the store reports, `PermissionDenied` included; it is then
+    /// unchanged.
     pub async fn update_name(&self, ctx: &SecurityContext, new_name: &str) -> StoreResult<()> {
-        let event = ChannelUpdateEvent::NameChanged(new_name.to_string());
-        self.update(ctx, &event).await
+        self.channel.write().await.rename(ctx, new_name).await
     }
 
     /// Nothing if the channel, as it stands, may be reclassified as `classification` on behalf of

@@ -36,6 +36,11 @@ export function updateOf(change: EntityChange): unknown {
   return typeof change === 'object' && 'Updated' in change ? change.Updated : undefined;
 }
 
+/** The new name a rename says; `undefined` for another change (issue 638). */
+function renamedTo(change: EntityChange): string | undefined {
+  return typeof change === 'object' && 'Renamed' in change ? change.Renamed : undefined;
+}
+
 /** What the custom change `name` says; `undefined` for another change. */
 function dataOf(change: EntityChange, name: string): unknown {
   return typeof change === 'object' && 'Custom' in change && change.Custom.name === name ? change.Custom.data : undefined;
@@ -60,7 +65,8 @@ export function sessionChange(event: GlobalEvent): SessionChange {
   const channel = channelEvent(event);
   if (channel) {
     const {sessionId, change} = channel;
-    const changesChannels = typeof change === 'string' || updateOf(change) !== undefined || joinsOrLeaves(change);
+    const changesChannels = typeof change === 'string' || updateOf(change) !== undefined
+      || renamedTo(change) !== undefined || joinsOrLeaves(change);
     return changesChannels ? {kind: 'refresh', sessionId} : {kind: 'ignore'};
   }
 
@@ -68,10 +74,9 @@ export function sessionChange(event: GlobalEvent): SessionChange {
   const {id: sessionId, change} = event;
   if (change === 'Deleted') return {kind: 'remove', sessionId};
   if (change === 'Created' || change === 'Restored') return {kind: 'refresh', sessionId};
-  const update = updateOf(change);
-  if (update === undefined) return {kind: 'ignore'};
-  const name = update && typeof update === 'object' ? (update as {NameChanged?: unknown}).NameChanged : undefined;
-  return typeof name === 'string' ? {kind: 'rename', sessionId, name} : {kind: 'refresh', sessionId};
+  const name = renamedTo(change);
+  if (name !== undefined) return {kind: 'rename', sessionId, name};
+  return updateOf(change) === undefined ? {kind: 'ignore'} : {kind: 'refresh', sessionId};
 }
 
 // The global stream is opened once, by the session list; other views hear its

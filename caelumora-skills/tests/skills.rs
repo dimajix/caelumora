@@ -28,6 +28,7 @@ use caelumora_domain::channel::{ChannelId, ChannelState};
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::{Classification, Confidentiality, Place};
 use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
+use caelumora_domain::event::EntityChange;
 use caelumora_domain::history::testing::{items_of, messages_of};
 use caelumora_domain::history::HistoryEntry;
 use caelumora_domain::message::testing::make_message;
@@ -1092,6 +1093,7 @@ async fn a_skill_is_changed_once_more_when_it_was_written_meanwhile() {
             .build();
     let manager = kernel.services().get::<SkillManager>().expect("a service of the plugin");
     let system = SecurityContext::system();
+    let mut heard = kernel.event_bus().subscribe_all();
     let skill = manager
         .create(
             &system,
@@ -1120,6 +1122,11 @@ async fn a_skill_is_changed_once_more_when_it_was_written_meanwhile() {
             .name,
         "release-notes"
     );
+    let renamed = heard.drain().await.into_iter().find_map(|event| match event.about::<Skill>() {
+        Some((_, EntityChange::Renamed(name))) => Some(name.clone()),
+        _ => None,
+    });
+    assert_eq!(renamed.as_deref(), Some("release-notes"), "renamed as every kind is (issue 638)");
 }
 
 /// Issue 516: the library brings the component, the plugin what it reaches skills by - the library

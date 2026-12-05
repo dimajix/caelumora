@@ -18,7 +18,7 @@ use crate::security::{Grant, Secured, SecuredMut, SecurityAttributes, Subject};
 use crate::session::SessionId;
 use crate::store::{EntityKind, NoEntity, StoreRecord, Stored, Updatable};
 use crate::user::UserId;
-use crate::value::name::{Name, ScopedName};
+use crate::value::name::{Name, Named, ScopedName};
 use crate::value::text::Description;
 use crate::value::ValueError;
 use chrono::{DateTime, Utc};
@@ -30,8 +30,6 @@ define_id!(ProjectId);
 /// project's values as it is applied.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ProjectUpdateEvent {
-    /// Renamed where it lies.
-    NameChanged(String),
     /// What it is for, as its owner describes it, as it now stands; `None`
     /// takes the description away.
     DescriptionChanged(Option<String>),
@@ -205,6 +203,12 @@ impl Filter<ScopeField> {
     }
 }
 
+impl Named for Project {
+    fn rename(&mut self, name: Name) {
+        self.name.name = name;
+    }
+}
+
 /// What a change of the project says is made into its values here. Whether
 /// it may lie where it is lifted is the store's to say as it is stored
 /// (`Stored::validate`); a new access list is never announced: whoever takes
@@ -214,9 +218,6 @@ impl Updatable for Project {
 
     fn apply(&mut self, event: &ProjectUpdateEvent) -> Result<(), ValueError> {
         match event {
-            ProjectUpdateEvent::NameChanged(name) => {
-                self.name = ScopedName::new(name, self.name.scope.clone())?
-            }
             ProjectUpdateEvent::DescriptionChanged(description) => {
                 self.description = Description::optional(description.as_deref())?
             }
@@ -359,7 +360,7 @@ mod tests {
             project.description.as_ref().map(ToString::to_string).as_deref(),
             Some("The figures of Q3")
         );
-        assert!(project.apply(&ProjectUpdateEvent::NameChanged("report".to_string())).is_ok());
+        project.rename(Name::new("report").unwrap());
         assert_eq!(project.name.scope, Scope::SessionScope { session_id }, "renamed where it lies");
         assert!(project.validate().is_err(), "a session's own keeps its name");
 

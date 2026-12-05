@@ -174,6 +174,14 @@ pub struct ScopedName {
     pub scope: Scope,
 }
 
+/// What has a name of its own, which a change of it replaces - in the scope it lies in, where it
+/// lies in one (issue 638): a session, a channel, an agent, a workspace, a project, a group, a
+/// skill. Whether the name is free there is the store's to answer (issue 250).
+pub trait Named {
+    /// Gives it `name`, in the scope it lies in.
+    fn rename(&mut self, name: Name);
+}
+
 impl ScopedName {
     /// `name` as a name in `scope`.
     ///

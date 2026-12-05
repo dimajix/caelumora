@@ -28,17 +28,17 @@ use caelumora_api::component::ComponentError;
 use caelumora_api::error::component_message;
 use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::agent::{Agent, AgentUpdateEvent};
+use caelumora_domain::agent::Agent;
 use caelumora_domain::channel::{self, Channel, ChannelId, Participant};
 use caelumora_domain::confidentiality::Classification;
-use caelumora_domain::event::{Announcing, GlobalEvent};
+use caelumora_domain::event::{Announcing, EntityChange, GlobalEvent};
 use caelumora_domain::privacy::SessionPrivacy;
 use caelumora_domain::project::ProjectId;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt};
 use caelumora_domain::template::SessionTemplateId;
-use caelumora_domain::user::{User, UserUpdateEvent};
+use caelumora_domain::user::User;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::workspace::WorkspaceId;
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityQuestions};
@@ -581,16 +581,11 @@ impl SessionLoop {
 /// The participant `global_event` announces renamed, with its new name (issue 585); `None` if it
 /// announces no rename, or one to a name that is none.
 fn renamed(global_event: &GlobalEvent) -> Option<(ActorId, Name)> {
-    let (participant, name) = if let Some((id, change)) = global_event.about::<Agent>() {
-        let AgentUpdateEvent::NameChanged(name) = change.update::<AgentUpdateEvent>()?;
-        (ActorId::Agent(id), name)
-    } else {
-        let (id, change) = global_event.about::<User>()?;
-        let Some(UserUpdateEvent::NameChanged(name)) = change.update::<UserUpdateEvent>() else {
-            return None;
-        };
-        (ActorId::User(id), name)
+    let (participant, change) = match global_event.about::<Agent>() {
+        Some((id, change)) => (ActorId::Agent(id), change),
+        None => global_event.about::<User>().map(|(id, change)| (ActorId::User(id), change))?,
     };
+    let EntityChange::Renamed(name) = change else { return None };
     Some((participant, Name::new(name).ok()?))
 }
 
@@ -603,7 +598,7 @@ mod tests {
     use caelumora_api::actor::Actor;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::testing::make_personality;
-    use caelumora_domain::agent::{Agent, AgentUpdateEvent};
+    use caelumora_domain::agent::Agent;
     use caelumora_domain::channel::HistoryAccess;
     use caelumora_domain::event::GlobalEvent;
     use caelumora_domain::security::SecurityAttributes;
@@ -612,7 +607,7 @@ mod tests {
     use caelumora_domain::session::{Session, SessionId};
     use caelumora_domain::store::{StoreError, Stored};
     use caelumora_domain::user::testing::make_user;
-    use caelumora_domain::user::{User, UserUpdateEvent};
+    use caelumora_domain::user::User;
     use caelumora_domain::value::name::Name;
     use caelumora_security::SecurityContext;
     use caelumora_store::testing::record_users;
@@ -631,14 +626,13 @@ mod tests {
                 let mut user = stores.users.get(&system, id).await.unwrap();
                 user.username = Name::new(name).unwrap();
                 stores.users.update(&system, &mut user).await.unwrap();
-                GlobalEvent::updated::<User>(&id, &UserUpdateEvent::NameChanged(name.to_string()))
+                GlobalEvent::renamed::<User>(&id, &user.username)
             }
             ActorId::Agent(id) => {
                 let mut agent = stores.agents.get(&system, id).await.unwrap();
                 agent.name.name = Name::new(name).unwrap();
                 stores.agents.update(&system, &mut agent).await.unwrap();
-                let update = AgentUpdateEvent::NameChanged(name.to_string());
-                GlobalEvent::updated::<Agent>(&id, &update)
+                GlobalEvent::renamed::<Agent>(&id, &agent.name.name)
             }
             other => panic!("{other} has no name of its own"),
         }

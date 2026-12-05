@@ -18,9 +18,10 @@ use std::sync::Arc;
 ///
 /// It is the one writer of user records (issue 306), which belong to the system (issue 94): what a
 /// backend answers at a login or on a renewal is compared with the record stored, stored in the
-/// system's name where it differs, and announced - a new user as created, a changed name or changed
-/// roles as a `UserUpdateEvent` -, so that every `UserController`, in every instance, holds them as
-/// they are. A user whose record was deleted is shut out (issue 500).
+/// system's name where it differs, and announced - a new user as created, a changed name as every
+/// kind's rename (`EntityChange::Renamed`), changed roles as a `UserUpdateEvent` -, so that every
+/// `UserController`, in every instance, holds them as they are. A user whose record was deleted is
+/// shut out (issue 500).
 #[derive(Debug)]
 pub struct UserManager {
     backends: Vec<Arc<dyn UserBackend>>,
@@ -147,13 +148,7 @@ impl UserManager {
             }
         };
         if renamed {
-            self.events.announce(
-                GlobalEvent::updated::<User>(
-                    &user.id,
-                    &UserUpdateEvent::NameChanged(user.username.to_string()),
-                ),
-                &user,
-            );
+            self.events.announce(GlobalEvent::renamed::<User>(&user.id, &user.username), &user);
         }
         if roles_changed {
             tracing::info!(user = %user.id, "The roles of the user changed");
