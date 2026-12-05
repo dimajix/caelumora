@@ -616,11 +616,11 @@ impl Views {
     }
 
     /// Whom an entry of an access list may name the viewer by (issues 293, 308, 221): themselves,
-    /// everyone if they are a user, their owner's roles and the teams they belong to - not those
-    /// they only own -, as the policy resolves an entry. What a kind lists as shared with them by
-    /// name asks the store for these; for a viewer limited to roles, an entry for one of the
-    /// owner's roles names more than the policy admits, which the store decides as it lists
-    /// (issue 605).
+    /// everyone if they may be granted a right (`AccessPolicy::grantable`), their owner's roles and
+    /// the teams they belong to - not those they only own -, as the policy resolves an entry. What
+    /// a kind lists as shared with them by name asks the store for these; for a viewer limited to
+    /// roles, an entry for one of the owner's roles names more than the policy admits, which the
+    /// store decides as it lists (issue 605).
     ///
     /// # Errors
     /// What the store reports.
@@ -633,8 +633,8 @@ impl Views {
             .into_iter()
             .filter(|team| team.has_member(principal))
             .map(|team| Subject::Group(team.id));
-        // Every user is named by an entry for everyone (issue 221).
-        let everyone = matches!(principal, ActorId::User(_)).then_some(Subject::Everyone);
+        // Everyone who may be granted a right is named by an entry for everyone (issues 221, 641).
+        let everyone = self.access_policy().grantable(principal).then_some(Subject::Everyone);
         Ok(iter::once(Subject::Actor(principal))
             .chain(everyone)
             .chain(context.roles.iter().copied().map(Subject::Role))

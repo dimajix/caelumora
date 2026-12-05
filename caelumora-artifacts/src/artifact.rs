@@ -299,6 +299,12 @@ impl Secured for Artifact {
     fn security_attributes(&self) -> &SecurityAttributes {
         &self.security_attributes
     }
+
+    /// Its access list and those of its versions (issue 316).
+    fn access_lists(&self) -> impl Iterator<Item = &[AclEntry]> {
+        iter::once(self.security_attributes.acl.as_slice())
+            .chain(self.versions.iter().map(|version| version.acl.as_slice()))
+    }
 }
 
 impl SecuredMut for Artifact {
@@ -366,7 +372,11 @@ mod tests {
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::digest;
     use caelumora_domain::group::GroupId;
+    use caelumora_domain::store::StoreError;
     use caelumora_domain::user::UserId;
+    use caelumora_security::{OwnershipPolicy, Policies, SecurityContext};
+    use caelumora_store::Persistence;
+    use std::sync::Arc;
 
     /// A version of `content`, published in a channel of `session_id`.
     fn version(content: &[u8], session_id: SessionId) -> ArtifactVersion {
@@ -484,12 +494,26 @@ mod tests {
         let mut written = shared.clone();
         written.versions[1].acl = vec![AclEntry { grant: Grant::Write, ..read_by(team) }];
         assert!(written.validate().is_err(), "a version's list grants reading alone");
-        let mut agent = shared;
-        agent.versions[1].acl = vec![AclEntry {
-            subject: Subject::Actor(ActorId::Agent(AgentId::new())),
-            grant: Grant::Read,
-        }];
-        assert!(agent.validate().is_err(), "and names no agent");
+        let lists: Vec<&[AclEntry]> = shared.access_lists().collect();
+        let own = shared.security_attributes.acl.as_slice();
+        assert_eq!(
+            lists,
+            [own, shared.versions[0].acl.as_slice(), shared.versions[1].acl.as_slice()],
+            "its own, then its versions': whose entries the store asks the policy of (issue 641)"
+        );
+    }
+
+    /// Issue 641: the store asks whom an entry may grant a right of a version's list too.
+    #[tokio::test]
+    async fn the_store_refuses_a_version_that_names_an_agent() {
+        let policies = Policies::by_default_rules(Arc::new(OwnershipPolicy::new()));
+        let store = Persistence::in_memory().entity_store::<Artifact>(&policies).unwrap();
+        let mut made =
+            artifact(Scope::ProjectScope { project_id: ProjectId::new() }, UserId::new());
+        let agents = Subject::Actor(ActorId::Agent(AgentId::new()));
+        made.versions[0].acl = vec![AclEntry { subject: agents, grant: Grant::Read }];
+        let refused = store.create(&SecurityContext::system(), &mut made).await;
+        assert!(matches!(refused, Err(StoreError::Validation(_))), "{refused:?}");
     }
 
     #[test]

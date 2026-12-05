@@ -39,7 +39,7 @@ is of configuration (issue 641); a kind's own verb by what it requires.
 
 | Actions | Rule | Concept |
 |---|---|---|
-| `Get` of every kind (`GetSession`, `GetSkill`, …); a kind's own verb requiring `Read` (`UseSkill`) | system-owned, or owned by the principal or the caller, or an entry grants `Read` to the principal or the caller (`Actor`, `Group`, `Role`) - the caller for an agent reading what it takes part in (issue 264) | 1 |
+| `Get` of every kind (`GetSession`, `GetSkill`, …); a kind's own verb requiring `Read` (`UseSkill`) | system-owned, or owned by the principal or the caller, or an entry grants `Read` to the principal or the caller (`Actor`, `Group`, `Role`), or to everyone where one of them may be granted a right (`grantable`, issue 641) - the caller for an agent reading what it takes part in (issue 264) | 1 |
 | `HearDeleted` of every kind | as reading, an entry for a deleted group counting as well | 1 |
 | a kind's own verb requiring `Write` (`WriteWorkspace`, `WriteArtifact`) | as reading, with `Write` | 1 |
 | a kind's own verb requiring an explicit `Read` (`UseSecret`, `Requirement::Explicit`) | as reading, but by the principal alone - an agent by its owner, not as the caller -, and what the system owns admits nobody but the system: a vault the configuration grants nobody (issue [310](../issues/310-secrets-have-no-owner.md)) | 1 |

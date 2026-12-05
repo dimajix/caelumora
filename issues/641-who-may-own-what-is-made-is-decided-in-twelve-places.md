@@ -1,6 +1,6 @@
 # 641 — Who may own what is made is decided in twelve places, which disagree
 
-**Status:** in progress
+**Status:** done
 **Type:** refactoring
 **Priority:** high
 **Area:** Identity and access management
@@ -114,3 +114,21 @@ With the maintainer on 2026-11-29 (answer 1 of the architecture review):
   PERMISSION-CHECKS.md, CHANNELS.md and the store's docs say what changed. Decided with the
   maintainer: what the kernel makes in its own name is not asked again, with no backstop in the
   domain, and `Agent::validate` keeps the system from owning an agent.
+- **2026-12-05** — Step 2 committed. Step 3 implemented, not committed yet: whom a right may be
+  granted is decided in one place. `AccessPolicy::grantable(actor)` answers by default whether the
+  actor is a user. The store asks it of every entry naming an actor in every access list it
+  stores - an artifact's versions' too (`Secured::access_lists`) -, whoever writes, in place of
+  the rule of `SecurityAttributes::validate`, which keeps that an owner and an entry name
+  someone; `OwnershipPolicy` admits by an entry for everyone whoever may be granted a right, and
+  the views name the viewer by one alike, in place of two copies of "a user". A team's and a
+  project's members stay typed as users; that each exists is asked once (`existing_users`), in
+  place of the two loops of `GroupManager::update` and `ProjectController::update_members`.
+  SECURITY.md says whose the rule is; tests hold the default and a policy that would grant agents.
+  After its review: `owner_of_new` takes the principal where it is `grantable`, so that "a
+  person" is written once; a test holds that the store refuses a version of an artifact naming an
+  agent, and the tests name the refusal they expect; the docs of `Subject`, the store's module,
+  `existing_users`, PERMISSION-CHECKS (who an entry for everyone admits) and the REST API's
+  entries say what is now the policy's. Step 3 committed, and with it the issue done: no manager
+  and no domain type decides who may own what is made or be granted a right, but the two rules
+  decided to stay - the system owns no agent, a team's and a project's members are users. The
+  access lists of templates and of vaults, which nobody checks, are new issues of their own.

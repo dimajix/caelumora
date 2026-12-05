@@ -331,7 +331,10 @@ lose theirs.
     caller:
     *   `Actor` - a user. Never an agent, the system or nobody: an agent acts with its owner's
         rights, and an entry for it would let it reach what the person responsible for it may not.
-        The stores refuse such an entry.
+        Whom an entry may grant a right is the policy's to say (`AccessPolicy::grantable`, issue
+        [641](../issues/641-who-may-own-what-is-made-is-decided-in-twelve-places.md)): the store
+        asks it of every entry of every list that grants access to what it stores, whoever writes,
+        and refuses the rest.
     *   `Role` - as the context carries it: a user's own roles; an agent's owner's, and its
         personality's limiting roles besides - the one way an agent may do less than its owner. A
         limit is asked beside the owner's roles, as for a clearance (issue
@@ -346,8 +349,8 @@ lose theirs.
         grants nothing - except that its members are told of a deletion (`HearDeleted`), since
         the participants' groups of a session go with it, before or after its deletion is
         heard of.
-    *   `Everyone` - every user, an agent by its owner: a session anybody may join, a workspace
-        anybody may read.
+    *   `Everyone` - whoever may be granted a right (`grantable`) - every user -, an agent by its
+        owner: a session anybody may join, a workspace anybody may read.
 *   **What the policy learns.** Who belongs to a group is a fact neither the attributes nor the
     context carry. The policy asks a `Memberships` source - the store of groups, read in the
     system's name (`StoreMemberships`) -, only where an entry names a group, and only about that

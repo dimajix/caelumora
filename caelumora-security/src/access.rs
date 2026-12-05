@@ -46,18 +46,31 @@ pub trait AccessPolicy: Debug + Sync + Send {
     }
 
     /// Who owns an entity of `kind` that `context` makes (issue 641): whoever answers for
-    /// something is a person, so the principal where it is one - not the caller, whose agent would
-    /// own, nor the initiator, to whom what is made with the principal's rights would pass -, and
+    /// something is a person, so the principal where it is one - one that may be granted a right
+    /// (`grantable`) -, not the caller, whose agent would own, nor the initiator, to whom what is
+    /// made with the principal's rights would pass; and
     /// the system for a kind of configuration the system itself makes; `None` where `context` may
     /// make none. A policy that decides `Create` by it admits that owner alone - to whoever but the
     /// system itself, which may do anything, and gives what the kernel makes in its own name the
     /// owner it derives from what was made under this rule.
     fn owner_of_new(&self, context: &SecurityContext, kind: EntityKind) -> Option<ActorId> {
-        match context.principal_id {
-            principal @ ActorId::User(_) => Some(principal),
-            _ if context.is_system() && kind.is_configuration() => Some(ActorId::System),
-            _ => None,
+        let principal = context.principal_id;
+        if self.grantable(principal) {
+            Some(principal)
+        } else if context.is_system() && kind.is_configuration() {
+            Some(ActorId::System)
+        } else {
+            None
         }
+    }
+
+    /// Whether `actor` is a person, who may be granted a right of its own and answer for what is
+    /// made (issue 641) - be named by an entry of an access list, be among everyone an entry for
+    /// everyone admits, own what they make: a user. Never an agent, which acts with its owner's
+    /// rights (issue 255) and would reach what the person who answers for it may not, nor the
+    /// system or nobody.
+    fn grantable(&self, actor: ActorId) -> bool {
+        matches!(actor, ActorId::User(_))
     }
 }
 

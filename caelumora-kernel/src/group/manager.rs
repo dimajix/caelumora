@@ -2,7 +2,7 @@
 //! restoring and purging the groups of participants and members with their session, channel or
 //! project (issues 286, 348, 467).
 
-use super::keep_participants;
+use super::{existing_users, keep_participants};
 use super::{GroupError, GroupResult, GroupSpec};
 use crate::event::EventBus;
 use crate::lifecycle::Lifecycle;
@@ -136,17 +136,10 @@ impl GroupManager {
                                 StoreError::PermissionDenied,
                             )
                             .await?;
-                        let system = SecurityContext::system();
-                        let mut actors = Vec::with_capacity(members.len());
-                        for user in members {
-                            if self.users.get(&system, *user).await.optional()?.is_none() {
-                                return Err(GroupError::UnknownMember(*user));
-                            }
-                            if !actors.contains(&ActorId::User(*user)) {
-                                actors.push(ActorId::User(*user));
-                            }
-                        }
-                        group.members = actors;
+                        let users = self.users.as_ref();
+                        let existing =
+                            existing_users(users, members, GroupError::UnknownMember).await?;
+                        group.members = existing.into_iter().map(ActorId::User).collect();
                     }
                 }
                 Ok((told, group))

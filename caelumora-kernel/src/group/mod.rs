@@ -37,7 +37,7 @@ use crate::lifecycle::Lifecycle;
 use caelumora_domain::group::{Group, GroupId};
 use caelumora_domain::security::{AclEntry, Subject};
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt};
-use caelumora_domain::user::UserId;
+use caelumora_domain::user::{User, UserId};
 use caelumora_domain::value::ValueError;
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
@@ -102,6 +102,30 @@ pub async fn require_nameable(
         }
     }
     Ok(())
+}
+
+/// `members`, each once in the order given, where each is a user who exists, read in the kernel's
+/// name. The caller asks first whether the change of what they become members of - a team, a
+/// project - is permitted (issue 312): who may not learns nothing of who exists.
+///
+/// # Errors
+/// `unknown` of the first who does not exist, or whatever the store reports.
+pub(crate) async fn existing_users<E: From<StoreError>>(
+    users: &dyn EntityStore<User>,
+    members: &[UserId],
+    unknown: impl FnOnce(UserId) -> E,
+) -> Result<Vec<UserId>, E> {
+    let system = SecurityContext::system();
+    let mut existing = Vec::with_capacity(members.len());
+    for member in members {
+        if users.get(&system, *member).await.optional()?.is_none() {
+            return Err(unknown(*member));
+        }
+        if !existing.contains(member) {
+            existing.push(*member);
+        }
+    }
+    Ok(existing)
 }
 
 /// Drops from `lists` - the access lists of one entity - the entries that name a group which is

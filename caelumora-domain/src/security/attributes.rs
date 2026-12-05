@@ -91,25 +91,19 @@ impl SecurityAttributes {
             .fold(self, |attributes, subject| attributes.granting(subject, Grant::Read))
     }
 
-    /// Nothing if the attributes may be stored as they are: the owner is
-    /// someone who answers for the entity - a user, an agent or the system,
-    /// never nobody, an approver or a delegate (issue 491) -, and an entry names a
-    /// person, never an agent - an agent acts with its owner's rights (issue
-    /// 255), and an entry for it would let it reach what the person
-    /// responsible for it may not - nor the system or nobody.
+    /// Nothing if the attributes may be stored as they are: the owner is someone who answers for
+    /// the entity, and an entry names someone - a user, an agent or the system, never nobody, an
+    /// approver or a delegate (issue 491). Whom something may belong to, and whom an entry may
+    /// grant a right, is the policy's to say (`AccessPolicy::owner_of_new`, `grantable`, issue
+    /// 641).
     pub fn validate(&self) -> Result<(), String> {
-        if !matches!(self.owner_id, ActorId::User(_) | ActorId::Agent(_) | ActorId::System) {
-            return Err(format!(
-                "an entity is owned by a user, an agent or the system, not {}",
-                self.owner_id
-            ));
+        if !is_someone(self.owner_id) {
+            return Err(format!("an entity is owned by someone, not {}", self.owner_id));
         }
         for entry in &self.acl {
             if let Subject::Actor(actor) = entry.subject {
-                if !matches!(actor, ActorId::User(_)) {
-                    return Err(format!(
-                        "an access list names users, roles and groups, not {actor}"
-                    ));
+                if !is_someone(actor) {
+                    return Err(format!("an access list names someone, not {actor}"));
                 }
             }
         }
@@ -139,7 +133,8 @@ impl AclEntry {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Subject {
-    /// A user.
+    /// An actor the policy lets be granted a right (`AccessPolicy::grantable`, issue 641) - by
+    /// default a user.
     Actor(ActorId),
     /// Whoever holds the role - an agent by its owner's roles, its personality's limiting roles
     /// asked beside them (issue 605).
@@ -149,8 +144,8 @@ pub enum Subject {
     /// its `Memberships`, while the group is there; once it is deleted, for
     /// being told of a deletion alone (`Verb::HearDeleted`).
     Group(GroupId),
-    /// Every user (issue 221) - an agent by its owner -, as for a session
-    /// or channel anybody may join.
+    /// Everyone who may be granted a right (`AccessPolicy::grantable`, issues 221, 641) - by
+    /// default every user, an agent by its owner -, as for a session or channel anybody may join.
     Everyone,
 }
 
@@ -202,9 +197,21 @@ impl Grant {
     }
 }
 
+/// Whether `actor` is someone who may answer for something or be named by an access list: a user,
+/// an agent or the system, not nobody, an approver or a delegate (issue 491).
+fn is_someone(actor: ActorId) -> bool {
+    matches!(actor, ActorId::User(_) | ActorId::Agent(_) | ActorId::System)
+}
+
 /// An entity that carries `SecurityAttributes`.
 pub trait Secured {
     fn security_attributes(&self) -> &SecurityAttributes;
+
+    /// Every access list it keeps - its own, and those of its parts that keep one (an artifact's
+    /// versions) -, as the store asks whom each entry may grant a right (issue 641).
+    fn access_lists(&self) -> impl Iterator<Item = &[AclEntry]> {
+        iter::once(self.security_attributes().acl.as_slice())
+    }
 
     /// The user it belongs to; `None` if its owner is no user - for a kind that must be a user's,
     /// only a document that could not be stored (`Stored::validate`).
@@ -252,8 +259,9 @@ mod tests {
         assert!(attributes.acl.is_empty());
     }
 
+    /// An entry names someone; whom it may grant a right is the policy's to say (issue 641).
     #[test]
-    fn an_access_list_names_people_roles_and_groups_never_an_agent() {
+    fn an_access_list_names_someone_roles_and_groups() {
         let alice = user();
         let agent = ActorId::Agent(AgentId::new());
         assert_eq!(shared(alice, &[user()]).validate(), Ok(()));
@@ -265,15 +273,14 @@ mod tests {
                 .validate(),
             Ok(())
         );
-        for nobody in [agent, ActorId::System, ActorId::None] {
-            assert!(
-                SecurityAttributes::owned_by(alice)
-                    .granting(Subject::Actor(nobody), Grant::Read)
-                    .validate()
-                    .is_err(),
-                "not {nobody}"
-            );
+        for someone in [agent, ActorId::System] {
+            let theirs =
+                SecurityAttributes::owned_by(alice).granting(Subject::Actor(someone), Grant::Read);
+            assert_eq!(theirs.validate(), Ok(()), "{someone}: the policy's to refuse");
         }
+        let nobodys = SecurityAttributes::owned_by(alice)
+            .granting(Subject::Actor(ActorId::None), Grant::Read);
+        assert!(nobodys.validate().is_err(), "not nobody");
         let written: SecurityAttributes =
             serde_json::from_value(serde_json::json!({"owner_id": alice})).unwrap();
         assert!(written.acl.is_empty(), "the list may be left out where it is written by hand");

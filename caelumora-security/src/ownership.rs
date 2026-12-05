@@ -109,7 +109,7 @@ impl OwnershipPolicy {
         needed: Grant,
         context: &SecurityContext,
     ) -> bool {
-        Self::granting(context, needed, &[context.principal_id])
+        self.granting(context, needed, &[context.principal_id])
             .admits(attributes, self.memberships.as_ref())
             .await
     }
@@ -120,11 +120,11 @@ impl OwnershipPolicy {
         match verb {
             // Reading: what the principal may read, or the caller itself - an agent what it takes
             // part in (issue 264).
-            Verb::Get => Self::granting_as_caller(context, Grant::Read),
+            Verb::Get => self.granting_as_caller(context, Grant::Read),
             // Told of a deletion: whom reading admitted until then, also by
             // the groups that went with it.
             Verb::HearDeleted => {
-                Admission { deleted_groups: true, ..Self::granting_as_caller(context, Grant::Read) }
+                Admission { deleted_groups: true, ..self.granting_as_caller(context, Grant::Read) }
             }
             // Creating only with the owner whoever makes it gives what they make (issue 641);
             // changing, deleting, and what was deleted, only for the owner.
@@ -144,12 +144,12 @@ impl OwnershipPolicy {
             // or adding an artifact's version as writing (issue 23); to
             // the principal, or an agent taking part itself.
             Verb::Custom(custom) => match custom.requires {
-                Requirement::Grant(grant) => Self::granting_as_caller(context, grant),
+                Requirement::Grant(grant) => self.granting_as_caller(context, grant),
                 // Using a secret (issue 310): what the system owns is not everyone's, and an
                 // agent is granted it by its owner alone, not as the caller.
                 Requirement::Explicit(grant) => Admission {
                     systems: false,
-                    ..Self::granting(context, grant, &[context.principal_id])
+                    ..self.granting(context, grant, &[context.principal_id])
                 },
                 Requirement::Owner => Self::owning(context),
             },
@@ -163,17 +163,17 @@ impl OwnershipPolicy {
 
     /// What grants `needed` to the principal or to the caller itself - an
     /// agent for what it takes part in (issue 264).
-    fn granting_as_caller(context: &SecurityContext, needed: Grant) -> Admission {
-        Self::granting(context, needed, &[context.principal_id, context.caller_id])
+    fn granting_as_caller(&self, context: &SecurityContext, needed: Grant) -> Admission {
+        self.granting(context, needed, &[context.principal_id, context.caller_id])
     }
 
     /// What is the system's, what one of `actors` owns, or what an entry of its access list grants
     /// `needed` - to one of them, by the owner's roles and the caller's limit (issue 605), and, if
-    /// one of them is a user, to everyone.
-    fn granting(context: &SecurityContext, needed: Grant, actors: &[ActorId]) -> Admission {
+    /// one of them may be granted a right (`grantable`, issue 641), to everyone.
+    fn granting(&self, context: &SecurityContext, needed: Grant, actors: &[ActorId]) -> Admission {
         let actors = Self::named(actors);
         Admission {
-            everyone: actors.iter().any(|actor| matches!(actor, ActorId::User(_))),
+            everyone: actors.iter().any(|actor| self.grantable(*actor)),
             actors,
             systems: true,
             grant: Some(needed),
@@ -737,6 +737,24 @@ mod tests {
         );
         let hers = SecurityAttributes::owned_by(alice);
         assert!(allows(alice, ActionType::create(SessionTemplate::KIND, &hers)).await);
+    }
+
+    /// Issue 641: a right of its own is granted to a person alone - and an entry for everyone
+    /// admits who may be granted one, an agent as its owner.
+    #[tokio::test]
+    async fn rights_are_granted_to_persons_alone() {
+        let policy = OwnershipPolicy::new();
+        let alice = user();
+        assert!(policy.grantable(alice));
+        for nobody in [ActorId::Agent(AgentId::new()), ActorId::System, ActorId::None] {
+            assert!(!policy.grantable(nobody), "{nobody}");
+        }
+        let everyones =
+            SecurityAttributes::owned_by(user()).granting(Subject::Everyone, Grant::Read);
+        let her_agent = context(alice).next(ActorId::Agent(AgentId::new()), alice, alice);
+        let reading = ActionType::get(Session::KIND, &everyones);
+        assert!(policy.check(&her_agent, reading).await, "as its owner");
+        assert!(!allows(ActorId::Agent(AgentId::new()), reading).await, "an agent of nobody's");
     }
 
     #[tokio::test]
