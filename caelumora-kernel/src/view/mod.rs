@@ -59,7 +59,7 @@ use caelumora_api::component::Services;
 use caelumora_api::reader::{ViewError, ViewResult};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{Agent, AgentId, Personality};
-use caelumora_domain::channel::ChannelId;
+use caelumora_domain::channel::{Channel, ChannelId};
 use caelumora_domain::confidentiality::{Place, Reading};
 use caelumora_domain::group::{Group, GroupId};
 use caelumora_domain::privacy::SessionPrivacy;
@@ -69,7 +69,7 @@ use caelumora_domain::query::{Filter, Query};
 use caelumora_domain::removal::Removal;
 use caelumora_domain::scope::{find_by_name, Scope, ScopeField};
 use caelumora_domain::security::{AclEntry, SecurityAttributes, Subject};
-use caelumora_domain::session::{SessionField, SessionId};
+use caelumora_domain::session::{Session, SessionField, SessionId};
 use caelumora_domain::snapshot::{
     AccessSnapshot, DeletedSnapshot, PersonalitySnapshot, ScopeSnapshot,
 };
@@ -77,7 +77,7 @@ use caelumora_domain::store::{StoreResult, StoreResultExt, Stored};
 use caelumora_domain::value::name::{Name, NameMatch};
 use caelumora_domain::workspace::WorkspaceId;
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityQuestions};
-use caelumora_security::{AccessPolicy, AccessQuestions, Policies, SecurityContext};
+use caelumora_security::{AccessPolicy, AccessQuestions, Policies, SecurityContext, Verb};
 use caelumora_store::history::HistoryStore;
 use caelumora_store::transcript::TranscriptStore;
 use caelumora_store::{Deleted, EntityStore, EntityStores, StateStore};
@@ -332,7 +332,7 @@ impl Views {
                 if !self
                     .policies
                     .access_policy()
-                    .may_read_session(self.viewer.context(), &attributes)
+                    .may::<Session>(self.viewer.context(), Verb::Get, &attributes)
                     .await
                 {
                     return Err(not_found());
@@ -416,7 +416,7 @@ impl Views {
                 if self
                     .policies
                     .access_policy()
-                    .may_read_session(self.viewer.context(), &session.security_attributes)
+                    .may::<Session>(self.viewer.context(), Verb::Get, &session.security_attributes)
                     .await =>
             {
                 Reached::Gone(removal)
@@ -836,13 +836,13 @@ impl Views {
                     && self
                         .policies
                         .access_policy()
-                        .may_restore(context, T::KIND, attributes)
+                        .may::<T>(context, Verb::Restore, attributes)
                         .await,
                 deleted: removal,
                 can_purge: self
                     .policies
                     .access_policy()
-                    .may_purge(context, T::KIND, attributes)
+                    .may::<T>(context, Verb::Purge, attributes)
                     .await,
             });
         }
@@ -978,7 +978,7 @@ pub(crate) async fn channel_reading(
     at: &Place,
     basis: ReadingBasis<'_>,
 ) -> Option<Reading> {
-    if !policies.access_policy().may_read_channel(context, channel).await {
+    if !policies.access_policy().may::<Channel>(context, Verb::Get, channel).await {
         return None;
     }
     match basis {

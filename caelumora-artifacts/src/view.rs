@@ -8,7 +8,6 @@
 //! they are read by as well (`Artifact::version_attributes`). Nothing of its content is reachable
 //! past it but through `content`, which hands out only a version it holds.
 
-use crate::access::ArtifactAccess;
 use crate::artifact::{
     Artifact, ArtifactField, ArtifactId, ArtifactSnapshot, ArtifactVersion, PublicationSnapshot,
 };
@@ -24,6 +23,7 @@ use caelumora_domain::snapshot::DeletedSnapshot;
 use caelumora_domain::store::{Address, StoreResultExt};
 use caelumora_domain::value::name::{Name, ScopedName};
 use caelumora_kernel::view::{ChannelView, ProjectView, Views};
+use caelumora_security::{AccessQuestions, Verb, WRITE};
 use std::collections::BTreeMap;
 use std::mem;
 use std::sync::Arc;
@@ -196,7 +196,7 @@ async fn readable_by(views: &Views, mut artifact: Artifact) -> ArtifactView {
     for version in mem::take(&mut artifact.versions) {
         if views
             .access_policy()
-            .may_read_artifact(context, &artifact.version_attributes(&version))
+            .may::<Artifact>(context, Verb::Get, &artifact.version_attributes(&version))
             .await
         {
             readable.push(version);
@@ -263,10 +263,12 @@ impl ArtifactView {
     ) -> ArtifactSnapshot {
         let context = self.views.context();
         let access_policy = self.views.access_policy();
-        let can_change =
-            access_policy.may_change_artifact(context, &self.artifact.security_attributes).await;
-        let can_write =
-            access_policy.may_write_artifact(context, &self.artifact.security_attributes).await;
+        let can_change = access_policy
+            .may::<Artifact>(context, Verb::Update, &self.artifact.security_attributes)
+            .await;
+        let can_write = access_policy
+            .may::<Artifact>(context, Verb::Custom(&WRITE), &self.artifact.security_attributes)
+            .await;
         let (mut access, mut version_access) = (Vec::new(), BTreeMap::new());
         if can_change {
             access = self.views.access_snapshots(&self.artifact.security_attributes.acl).await;

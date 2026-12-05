@@ -11,7 +11,7 @@ use caelumora_api::content::ByteStream;
 use caelumora_api::error::AttachmentError;
 use caelumora_api::reader::{ViewError, ViewResult};
 use caelumora_domain::actor::{ActorDescription, ActorId, ActorState};
-use caelumora_domain::agent::{AgentId, PersonalityKind};
+use caelumora_domain::agent::{Agent, AgentId, PersonalityKind};
 use caelumora_domain::approval::ApprovalRequest;
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::{Channel, ChannelId, ChannelState, Participant, ThreadId};
@@ -35,7 +35,7 @@ use caelumora_domain::value::name::Name;
 use caelumora_domain::value::text::{Briefing, Introduction, Summary};
 use caelumora_domain::work::TurnId;
 use caelumora_domain::workspace::WorkspaceId;
-use caelumora_security::{AccessQuestions, ActionType, Enforcement, SecurityContext};
+use caelumora_security::{AccessQuestions, ActionType, Enforcement, SecurityContext, Verb};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use tracing::warn;
@@ -234,7 +234,7 @@ impl ChannelView {
     pub async fn may_change(&self) -> bool {
         self.views()
             .access_policy()
-            .may_change_channel(self.views().context(), &self.channel.security_attributes)
+            .may::<Channel>(self.views().context(), Verb::Update, &self.channel.security_attributes)
             .await
     }
 
@@ -1029,7 +1029,7 @@ impl ParticipantView {
             (Some(_), Some(attributes)) => {
                 self.views()
                     .access_policy()
-                    .may_delete_agent(self.views().context(), attributes)
+                    .may::<Agent>(self.views().context(), Verb::Delete, attributes)
                     .await
             }
             _ => false,

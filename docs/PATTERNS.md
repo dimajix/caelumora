@@ -253,8 +253,8 @@ asks again as it acts. That pair is the rule, not a double.
 
 ### Offering is not permitting
 
-Views, flags, filters and command lists ask to decide what to show (`may_*`); the act asks again to
-permit (`Enforcement::require`, `require_*`).
+Views, flags, filters and command lists ask to decide what to show (`may`, `may_*`); the act asks
+again to permit (`Enforcement::require`, `require_*`).
 **Not:** an act that relies on having been offered.
 [SECURITY.md](SECURITY.md#where-permission-checks-go)
 
@@ -296,8 +296,9 @@ writer, each bound by the plugin per work.
 
 ### A plugin extends
 
-A plugin adds its questions, views and conditions by extension traits on `AccessQuestions`, `Views`
-and `Filter<…Field>`, and answers the kernel in the kernel's error types.
+A plugin asks about its kind by `AccessQuestions::may` and verbs of its own, adds its views and
+conditions by extension traits on `Views` and `Filter<…Field>`, and answers the kernel in the
+kernel's error types.
 **Not:** a plugin's kind named in the kernel.
 [PLUGINS.md](PLUGINS.md), [CODING-GUIDELINES.md](CODING-GUIDELINES.md#rules-for-every-change)
 

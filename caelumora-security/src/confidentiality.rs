@@ -65,11 +65,9 @@ pub trait ConfidentialityPolicy: fmt::Debug + Send + Sync {
     fn roles(&self) -> Option<&Roles>;
 }
 
-/// The questions asked of a `ConfidentialityPolicy`, each with its name and
-/// in one place, as `AccessQuestions` and `Enforcement` are of an
-/// `AccessPolicy`: the `may_*` to decide what to offer, the `require_*`
-/// for an act, answering a refusal with the act's own error and logging it
-/// alike (issue 304).
+/// The questions asked of a `ConfidentialityPolicy`, each in one place, as `AccessQuestions` and
+/// `Enforcement` are of an `AccessPolicy`: the `may_*` to decide what to offer, the `require_*` for
+/// an act, answering a refusal with the act's own error and logging it alike (issue 304).
 pub trait ConfidentialityQuestions {
     /// What of the channel `channel`, in a session with the privacy
     /// `session`, may be copied to `into` in `context`: of a channel into

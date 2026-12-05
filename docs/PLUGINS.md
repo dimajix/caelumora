@@ -110,6 +110,10 @@ it registers, a plugin
     fields a document of its section writes and does not read (`seed::unread_in`), as the seed
     logs those of its own sections, so that a misspelt field is found too.
 
+What it asks the `AccessPolicy` about its kind is `AccessQuestions::may`, with the verbs every kind
+has or with one it brings (`CustomVerb`, the skills' `access::USE`): a plugin adds no question of
+its own (issue [640](../issues/640-views-and-access-questions-are-written-per-kind.md)).
+
 Its views are an extension trait on `Views`, built from what `Views` opens: the viewer's `context`,
 the `access_policy` and `confidentiality` policies, its manager as a `service`, `channel_reading`,
 `deleted_of`, by which it lists what of its kind was deleted, as every kind is listed, and
@@ -209,8 +213,8 @@ A service with a manager of its own that extends the kernel - skills, artifacts,
 and its memory, which plugins bring; the workspace, which the kernel brings itself - is a **system
 service** (issue
 [516](../issues/516-the-runtime-trusts-the-agents-linked-into-it.md)): it runs on the kernel's side,
-its manager decides and keeps, asking the kernel's policies extended by questions of its own
-(`SkillAccess`), never rules of its own, and its views serve the frontends. What an agent's work
+its manager decides and keeps, asking the kernel's policies about its kind with verbs of its own
+(the skills' `USE`), never rules of its own, and its views serve the frontends. What an agent's work
 does with its kind it offers as **extensions**, by one pattern:
 
 *   **Two faces.** What the work reads by is a **reader** (`SkillReader`), handed out where it reads

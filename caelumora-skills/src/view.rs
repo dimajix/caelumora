@@ -3,7 +3,7 @@
 //! the `SkillReader`'s and the `SkillWriter`'s (`extension`, issue 516), which the views serve. A
 //! node decides nothing: whoever changes or loads it asks again.
 
-use crate::access::SkillAccess;
+use crate::access::USE;
 use crate::extension::{SkillError, SkillReader, SkillResult, SkillWriter};
 use crate::manager::SkillManager;
 use crate::skill::{Skill, SkillBody, SkillId, SkillSnapshot};
@@ -15,6 +15,7 @@ use caelumora_domain::snapshot::DeletedSnapshot;
 use caelumora_domain::store::StoreResultExt;
 use caelumora_domain::value::name::Name;
 use caelumora_kernel::view::Views;
+use caelumora_security::{AccessQuestions, Verb};
 use std::sync::Arc;
 
 /// The skills the views reach (issue 323): what the kernel's `Views` offer of skills, from the
@@ -101,7 +102,7 @@ impl SkillView {
     pub async fn may_change(&self) -> bool {
         self.views
             .access_policy()
-            .may_change_skill(self.views.context(), &self.skill.security_attributes)
+            .may::<Skill>(self.views.context(), Verb::Update, &self.skill.security_attributes)
             .await
     }
 
@@ -131,7 +132,10 @@ impl SkillReader for Views {
         let skills = self.skill_manager()?.store().list(context, &seen).await?.items;
         let mut usable = Vec::with_capacity(skills.len());
         for skill in skills {
-            if self.access_policy().may_use_skill(context, &skill.security_attributes).await
+            if self
+                .access_policy()
+                .may::<Skill>(context, Verb::Custom(&USE), &skill.security_attributes)
+                .await
                 && self.confidentiality().may_publish(
                     context,
                     &skill.classification,

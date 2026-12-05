@@ -21,7 +21,7 @@ use caelumora_domain::security::{AclEntry, Grant, Subject};
 use caelumora_domain::session::Session;
 use caelumora_domain::store::{StoreResult, StoreResultExt};
 use caelumora_domain::workspace::{Workspace, WorkspaceId, WorkspaceUpdateEvent};
-use caelumora_security::{AccessQuestions, Policies, SecurityContext};
+use caelumora_security::{AccessQuestions, Policies, SecurityContext, Verb};
 use caelumora_store::EntityStores;
 use std::sync::Arc;
 use tracing::warn;
@@ -162,7 +162,7 @@ impl WorkspaceController {
         if !self
             .policies
             .access_policy()
-            .may_read_workspace(ctx, &workspace.security_attributes)
+            .may::<Workspace>(ctx, Verb::Get, &workspace.security_attributes)
             .await
         {
             return Ok(None);
@@ -241,7 +241,11 @@ impl WorkspaceController {
         channel: &Channel,
         need: Grant,
     ) -> WorkspaceResult<Workspace> {
-        if !self.policies.access_policy().may_read_session(ctx, &session.security_attributes).await
+        if !self
+            .policies
+            .access_policy()
+            .may::<Session>(ctx, Verb::Get, &session.security_attributes)
+            .await
         {
             return Err(WorkspaceError::NotUsableInChannel);
         }

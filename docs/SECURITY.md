@@ -523,7 +523,7 @@ asks what, in whose name and by which reason is mapped, check by check, in
     to decide what to show or whom to wait for, never to permit; the act asks again when it is
     done, and that is no double. The form tells them apart: enforcing asks with
     `Enforcement::require` and `ConfidentialityQuestions::require_*`, offering with
-    `AccessQuestions::may_*` and `ConfidentialityQuestions::may_*`.
+    `AccessQuestions` and `ConfidentialityQuestions::may_*`.
 
 Who enforces is who acts; one place decides (issue 593). What an object does itself it enforces
 itself, in the method that does it: a channel its `cancel`. An operation across objects - taking
@@ -560,9 +560,13 @@ The flow is asked alike of the `ConfidentialityPolicy`, through `Confidentiality
 `may_*` to decide what to offer, the `require_*` for an act, answering a refusal with the act's own
 error and logging it alike.
 
-`AccessQuestions` is an extension trait on every `AccessPolicy`. Each question gets a name and
-one place, but only translates into an `ActionType`. The decision stays with `check`, so no policy
-can answer a question differently from the action.
+`AccessQuestions` is an extension trait on every `AccessPolicy`. A verb on one stored entity is one
+question for every kind, `may::<Kind>(context, verb, attributes)`, named by its verb (issue
+[640](../issues/640-views-and-access-questions-are-written-per-kind.md)): a plugin brings the verbs
+of its kind (`CustomVerb`), not questions. The others - about an agent in a channel, or an act of
+the kernel such as approving a tool call - are named. Each question has one place, but only
+translates into an `ActionType`. The decision stays with `check`, so no policy can answer a
+question differently from the action.
 
 ### Operations that check themselves
 

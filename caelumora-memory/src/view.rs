@@ -12,7 +12,7 @@
 //! derives from the place of the work - its channel, and its session's privacy as it is when the
 //! change is committed -, never from what the agent side tells.
 
-use crate::access::{MemoryAccess, RECLASSIFY};
+use crate::access::RECLASSIFY;
 use crate::extension::{MemoryReader, MemoryWriter};
 use crate::manager::MemoryManager;
 use crate::memory::{AgentMemory, Memory, MemoryChange, MemoryId, MemoryOrigin};
@@ -29,7 +29,7 @@ use caelumora_domain::session::SessionId;
 use caelumora_domain::store::{StoreResult, Stored};
 use caelumora_kernel::view::SessionView;
 use caelumora_security::confidentiality::ConfidentialityQuestions;
-use caelumora_security::{ActionType, Enforcement};
+use caelumora_security::{AccessQuestions, ActionType, Enforcement, Verb};
 use std::collections::HashSet;
 use std::sync::Arc;
 use tracing::warn;
@@ -198,7 +198,10 @@ impl MemoryWriter for MemoryUse {
             return false;
         };
         let attributes = &memory.security_attributes;
-        views.access_policy().may_reclassify_memory(views.context(), attributes).await
+        views
+            .access_policy()
+            .may::<AgentMemory>(views.context(), Verb::Custom(&RECLASSIFY), attributes)
+            .await
             && self.require_within(classification).is_ok()
     }
 }

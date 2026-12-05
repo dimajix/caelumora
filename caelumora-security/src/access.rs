@@ -2,17 +2,11 @@
 //! asked from outside an entity (`AccessQuestions`) and the way an
 //! operation enforces its own permission (`Enforcement`).
 
-use crate::{ActionType, Admission, SecurityContext, Verb, WRITE};
+use crate::{ActionType, Admission, SecurityContext, Verb};
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::agent::Agent;
-use caelumora_domain::channel::Channel;
-use caelumora_domain::group::Group;
-use caelumora_domain::project::Project;
 use caelumora_domain::security::{Refused, SecurityAttributes};
-use caelumora_domain::session::Session;
 use caelumora_domain::store::{EntityKind, Stored};
-use caelumora_domain::workspace::Workspace;
 use std::fmt::Debug;
 
 /// Decides what is done in someone's name (issues 11, 23): one per process.
@@ -88,12 +82,14 @@ pub(super) async fn check_one_by_one<P: AccessPolicy + ?Sized>(
     allowed
 }
 
-/// The pure questions "may they?" that are asked from outside an entity -
-/// by clients deciding what to offer, by readers deciding what to show -
-/// each with its name, in one place (issue 71). They only translate a
-/// question into an `ActionType`: the decision is `AccessPolicy::check`'s
-/// alone, and since every `AccessPolicy` gets them by the blanket
-/// implementation, no policy can answer them differently.
+/// The pure questions "may they?" that are asked from outside an entity - by clients deciding what
+/// to offer, by readers deciding what to show - each in one place (issue 71). They only translate a
+/// question into an `ActionType`: the decision is `AccessPolicy::check`'s alone, and since every
+/// `AccessPolicy` gets them by the blanket implementation, no policy can answer them differently.
+///
+/// A verb on one stored entity is one question for every kind, the kernel's and a plugin's
+/// (`may`, issue 640): its name is the verb's, and a plugin brings its verbs, not questions. The
+/// others, which ask about more than one entity or about an act of the kernel, are named.
 ///
 /// Operations that check their permission as part of what they do (a
 /// channel's `cancel`, a store's `update_channel`) keep their check; a pure
@@ -104,70 +100,13 @@ pub(super) async fn check_one_by_one<P: AccessPolicy + ?Sized>(
 /// clients do not ask them themselves.
 #[async_trait]
 pub trait AccessQuestions {
-    /// Whether `context` may read the session with `session` attributes -
-    /// its participants, its channels (`GetSession`).
-    async fn may_read_session(
+    /// Whether `context` may do `verb` with an entity of kind `T` that has `attributes`
+    /// (`ActionType::Entity`).
+    async fn may<T: Stored>(
         &self,
         context: &SecurityContext,
-        session: &SecurityAttributes,
-    ) -> bool;
-
-    /// Whether `context` may read the channel with `channel` attributes -
-    /// its participants, its history, its events (`GetChannel`).
-    async fn may_read_channel(
-        &self,
-        context: &SecurityContext,
-        channel: &SecurityAttributes,
-    ) -> bool;
-
-    /// Whether `context` may change the channel with `channel` attributes -
-    /// rename it, add and remove participants (`UpdateChannel`).
-    async fn may_change_channel(
-        &self,
-        context: &SecurityContext,
-        channel: &SecurityAttributes,
-    ) -> bool;
-
-    /// Whether `context` may change the session with `session` attributes -
-    /// rename it, change its privacy (`UpdateSession`).
-    async fn may_change_session(
-        &self,
-        context: &SecurityContext,
-        session: &SecurityAttributes,
-    ) -> bool;
-
-    /// Whether `context` may change a workspace with these attributes - its
-    /// name, description, classification, access list - and attach it to a
-    /// session (`UpdateWorkspace`, issue 253).
-    async fn may_change_workspace(
-        &self,
-        context: &SecurityContext,
-        workspace: &SecurityAttributes,
-    ) -> bool;
-
-    /// Whether `context` may change a project with these attributes - its name, description,
-    /// members, access list, where it lies (`UpdateProject`, issue 467).
-    async fn may_change_project(
-        &self,
-        context: &SecurityContext,
-        project: &SecurityAttributes,
-    ) -> bool;
-
-    /// Whether `context` may change the files of a workspace with these
-    /// attributes (`WriteWorkspace`, issue 23).
-    async fn may_write_workspace(
-        &self,
-        context: &SecurityContext,
-        workspace: &SecurityAttributes,
-    ) -> bool;
-
-    /// Whether `context` may read a workspace with these attributes - see
-    /// it and read its files (`GetWorkspace`, issue 23): asked where a
-    /// workspace is reached, as a channel is (issue 304).
-    async fn may_read_workspace(
-        &self,
-        context: &SecurityContext,
-        workspace: &SecurityAttributes,
+        verb: Verb,
+        attributes: &SecurityAttributes,
     ) -> bool;
 
     /// Whether `context` may see what the agent with `agent` attributes saw
@@ -200,16 +139,6 @@ pub trait AccessQuestions {
     /// `agent` attributes (`ApproveToolCall`, issue 14).
     async fn may_approve(&self, context: &SecurityContext, agent: &SecurityAttributes) -> bool;
 
-    /// Whether `context` may rename the agent with `agent` attributes
-    /// (`UpdateAgent`, issue 227).
-    async fn may_change_agent(&self, context: &SecurityContext, agent: &SecurityAttributes)
-        -> bool;
-
-    /// Whether `context` may delete the agent with `agent` attributes
-    /// (`DeleteAgent`, issue 164).
-    async fn may_delete_agent(&self, context: &SecurityContext, agent: &SecurityAttributes)
-        -> bool;
-
     /// Whether `context` may ask an agent of the channel with `channel`
     /// attributes to answer again instead of one of its messages, or of its
     /// answer under way (`RetryMessage`, issues 234, 235) - asked to offer
@@ -228,95 +157,17 @@ pub trait AccessQuestions {
         context: &SecurityContext,
         channel: &SecurityAttributes,
     ) -> bool;
-
-    /// Whether `context` may take back the deletion of an entity of `kind`
-    /// with `attributes` (`Restore`, issue 164).
-    async fn may_restore(
-        &self,
-        context: &SecurityContext,
-        kind: EntityKind,
-        attributes: &SecurityAttributes,
-    ) -> bool;
-
-    /// Whether `context` may remove an entity of `kind` with `attributes`
-    /// for good (`Purge`, issue 164).
-    async fn may_purge(
-        &self,
-        context: &SecurityContext,
-        kind: EntityKind,
-        attributes: &SecurityAttributes,
-    ) -> bool;
-
-    /// Whether `context` may rename a group with these attributes, change
-    /// its members and delete it (`UpdateGroup`, issue 286).
-    async fn may_change_group(&self, context: &SecurityContext, group: &SecurityAttributes)
-        -> bool;
 }
 
 #[async_trait]
-impl<T: AccessPolicy + ?Sized> AccessQuestions for T {
-    async fn may_read_session(
+impl<P: AccessPolicy + ?Sized> AccessQuestions for P {
+    async fn may<T: Stored>(
         &self,
         context: &SecurityContext,
-        session: &SecurityAttributes,
+        verb: Verb,
+        attributes: &SecurityAttributes,
     ) -> bool {
-        self.check(context, ActionType::get(Session::KIND, session)).await
-    }
-
-    async fn may_read_channel(
-        &self,
-        context: &SecurityContext,
-        channel: &SecurityAttributes,
-    ) -> bool {
-        self.check(context, ActionType::get(Channel::KIND, channel)).await
-    }
-
-    async fn may_change_channel(
-        &self,
-        context: &SecurityContext,
-        channel: &SecurityAttributes,
-    ) -> bool {
-        self.check(context, ActionType::update(Channel::KIND, channel)).await
-    }
-
-    async fn may_change_session(
-        &self,
-        context: &SecurityContext,
-        session: &SecurityAttributes,
-    ) -> bool {
-        self.check(context, ActionType::update(Session::KIND, session)).await
-    }
-
-    async fn may_change_workspace(
-        &self,
-        context: &SecurityContext,
-        workspace: &SecurityAttributes,
-    ) -> bool {
-        self.check(context, ActionType::update(Workspace::KIND, workspace)).await
-    }
-
-    async fn may_change_project(
-        &self,
-        context: &SecurityContext,
-        project: &SecurityAttributes,
-    ) -> bool {
-        self.check(context, ActionType::update(Project::KIND, project)).await
-    }
-
-    async fn may_write_workspace(
-        &self,
-        context: &SecurityContext,
-        workspace: &SecurityAttributes,
-    ) -> bool {
-        self.check(context, ActionType::custom(Workspace::KIND, &WRITE, workspace)).await
-    }
-
-    async fn may_read_workspace(
-        &self,
-        context: &SecurityContext,
-        workspace: &SecurityAttributes,
-    ) -> bool {
-        self.check(context, ActionType::get(Workspace::KIND, workspace)).await
+        self.check(context, ActionType::entity(T::KIND, verb, attributes)).await
     }
 
     async fn may_read_agent_context(
@@ -348,22 +199,6 @@ impl<T: AccessPolicy + ?Sized> AccessQuestions for T {
         self.check(context, ActionType::ApproveToolCall(agent)).await
     }
 
-    async fn may_change_agent(
-        &self,
-        context: &SecurityContext,
-        agent: &SecurityAttributes,
-    ) -> bool {
-        self.check(context, ActionType::update(Agent::KIND, agent)).await
-    }
-
-    async fn may_delete_agent(
-        &self,
-        context: &SecurityContext,
-        agent: &SecurityAttributes,
-    ) -> bool {
-        self.check(context, ActionType::delete(Agent::KIND, agent)).await
-    }
-
     async fn may_retry_message(
         &self,
         context: &SecurityContext,
@@ -378,32 +213,6 @@ impl<T: AccessPolicy + ?Sized> AccessQuestions for T {
         channel: &SecurityAttributes,
     ) -> bool {
         self.check(context, ActionType::CancelChannel(channel)).await
-    }
-
-    async fn may_restore(
-        &self,
-        context: &SecurityContext,
-        kind: EntityKind,
-        attributes: &SecurityAttributes,
-    ) -> bool {
-        self.check(context, ActionType::restore(kind, attributes)).await
-    }
-
-    async fn may_purge(
-        &self,
-        context: &SecurityContext,
-        kind: EntityKind,
-        attributes: &SecurityAttributes,
-    ) -> bool {
-        self.check(context, ActionType::purge(kind, attributes)).await
-    }
-
-    async fn may_change_group(
-        &self,
-        context: &SecurityContext,
-        group: &SecurityAttributes,
-    ) -> bool {
-        self.check(context, ActionType::update(Group::KIND, group)).await
     }
 }
 
@@ -477,6 +286,8 @@ mod tests {
     use super::*;
     use crate::testing::*;
     use crate::OwnershipPolicy;
+    use caelumora_domain::channel::Channel;
+    use caelumora_domain::session::Session;
 
     #[tokio::test]
     async fn access_questions_ask_the_policy() {
@@ -484,23 +295,23 @@ mod tests {
         let hers = shared(alice, &[bob]);
         let access_policy = OwnershipPolicy::new();
         assert!(
-            access_policy.may_read_channel(&context(bob), &hers).await,
+            access_policy.may::<Channel>(&context(bob), Verb::Get, &hers).await,
             "a participant reads the channel"
         );
         assert!(
-            access_policy.may_change_channel(&context(alice), &hers).await,
+            access_policy.may::<Channel>(&context(alice), Verb::Update, &hers).await,
             "the owner changes it"
         );
         assert!(
-            !access_policy.may_change_channel(&context(bob), &hers).await,
+            !access_policy.may::<Channel>(&context(bob), Verb::Update, &hers).await,
             "a participant does not"
         );
         assert!(
-            access_policy.may_change_session(&context(alice), &hers).await,
+            access_policy.may::<Session>(&context(alice), Verb::Update, &hers).await,
             "the owner changes a session"
         );
         assert!(
-            !access_policy.may_change_session(&context(bob), &hers).await,
+            !access_policy.may::<Session>(&context(bob), Verb::Update, &hers).await,
             "a participant does not"
         );
         assert!(

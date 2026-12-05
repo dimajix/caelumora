@@ -13,8 +13,8 @@ use crate::session::{reaches, Found, SessionError, SessionLoop, Unavailable};
 use async_trait::async_trait;
 use caelumora_domain::channel::{Channel, ChannelId};
 use caelumora_domain::session::{Session, SessionId};
-use caelumora_domain::store::{StoreError, StoreResultExt, Stored};
-use caelumora_security::{AccessQuestions, ActionType, SecurityContext, JOIN};
+use caelumora_domain::store::{StoreError, StoreResultExt};
+use caelumora_security::{AccessQuestions, SecurityContext, Verb, JOIN};
 use std::sync::Arc;
 
 /// Locks session `id` for a procedure within it (`InSession`): shared where it runs - which keeps
@@ -284,9 +284,8 @@ async fn reached(
             let found = found.map_err(|_| SessionError::NotFound(id))?;
             let attributes = found.attributes();
             let access = kernel.access_policy();
-            let reachable =
-                access.check(context, ActionType::custom(Session::KIND, &JOIN, &attributes)).await
-                    || access.may_read_session(context, &attributes).await;
+            let reachable = access.may::<Session>(context, Verb::Custom(&JOIN), &attributes).await
+                || access.may::<Session>(context, Verb::Get, &attributes).await;
             reachable.then_some(()).ok_or(SessionError::NotFound(id))
         }
     }

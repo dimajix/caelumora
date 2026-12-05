@@ -10,7 +10,7 @@ use caelumora_domain::query::Query;
 use caelumora_domain::scope::LiesIn;
 use caelumora_domain::session::Session;
 use caelumora_domain::snapshot::ProjectSnapshot;
-use caelumora_security::AccessQuestions;
+use caelumora_security::{AccessQuestions, Verb};
 
 #[derive(Clone)]
 pub struct ProjectView {
@@ -45,7 +45,7 @@ impl ProjectView {
     pub async fn may_change(&self) -> bool {
         self.views
             .access_policy()
-            .may_change_project(self.views.context(), &self.project.security_attributes)
+            .may::<Project>(self.views.context(), Verb::Update, &self.project.security_attributes)
             .await
     }
 

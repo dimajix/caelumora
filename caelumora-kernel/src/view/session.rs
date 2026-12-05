@@ -26,7 +26,7 @@ use caelumora_domain::value::language::Language;
 use caelumora_domain::value::name::{Name, NameMatch, ScopedName};
 use caelumora_domain::value::text::{Briefing, Summary};
 use caelumora_domain::value::time_zone::TimeZone;
-use caelumora_security::{AccessQuestions, ActionType, SecurityContext};
+use caelumora_security::{AccessQuestions, ActionType, SecurityContext, Verb};
 use chrono::{DateTime, Utc};
 use std::slice;
 use std::sync::Arc;
@@ -154,7 +154,7 @@ impl SessionView {
     pub async fn may_change(&self) -> bool {
         self.views
             .access_policy()
-            .may_change_session(self.views.context(), &self.session.security_attributes)
+            .may::<Session>(self.views.context(), Verb::Update, &self.session.security_attributes)
             .await
     }
 

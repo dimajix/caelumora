@@ -10,7 +10,7 @@ use caelumora_domain::query::{Filter, Query};
 use caelumora_domain::snapshot::AgentSnapshot;
 use caelumora_domain::store::StoreResultExt;
 use caelumora_domain::value::name::Name;
-use caelumora_security::{AccessQuestions, SecurityContext};
+use caelumora_security::{AccessQuestions, SecurityContext, Verb};
 
 #[derive(Clone)]
 pub struct AgentView {
@@ -62,7 +62,7 @@ impl AgentView {
     pub async fn may_change(&self) -> bool {
         self.views
             .access_policy()
-            .may_change_agent(self.views.context(), &self.agent.security_attributes)
+            .may::<Agent>(self.views.context(), Verb::Update, &self.agent.security_attributes)
             .await
     }
 
@@ -70,7 +70,7 @@ impl AgentView {
     pub async fn may_delete(&self) -> bool {
         self.views
             .access_policy()
-            .may_delete_agent(self.views.context(), &self.agent.security_attributes)
+            .may::<Agent>(self.views.context(), Verb::Delete, &self.agent.security_attributes)
             .await
     }
 

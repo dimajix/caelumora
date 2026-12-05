@@ -3,8 +3,8 @@
 //! features, as `caelumora-skills` is: without features it is the memory, its changes and the
 //! document that keeps an agent's (`memory`); `api` adds what an agent's work reaches it by
 //! (`extension`), the crate's part of the kernel's API; `kernel` adds its one keeper (`manager`),
-//! how an agent's work reaches it and what may be recalled where (`view`), the question of who may
-//! reclassify an entry (`access`) and the plugin that joins all of it to the kernel (`plugin`);
+//! how an agent's work reaches it and what may be recalled where (`view`), the verb of
+//! reclassifying an entry (`access`) and the plugin that joins all of it to the kernel (`plugin`);
 //! `library` adds the `agent_memory` component and the library that registers it (`library`).
 
 pub mod memory;

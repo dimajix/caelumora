@@ -8,7 +8,7 @@ use caelumora_domain::group::{Group, GroupId};
 use caelumora_domain::scope::Scope;
 use caelumora_domain::snapshot::GroupSnapshot;
 use caelumora_domain::store::StoreResultExt;
-use caelumora_security::{AccessQuestions, SecurityContext};
+use caelumora_security::{AccessQuestions, SecurityContext, Verb};
 
 #[derive(Clone)]
 pub struct GroupView {
@@ -40,7 +40,7 @@ impl GroupView {
             && self
                 .views
                 .access_policy()
-                .may_change_group(self.views.context(), &self.group.security_attributes)
+                .may::<Group>(self.views.context(), Verb::Update, &self.group.security_attributes)
                 .await
     }
 

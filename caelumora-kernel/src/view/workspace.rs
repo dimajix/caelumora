@@ -10,7 +10,7 @@ use caelumora_domain::snapshot::WorkspaceSnapshot;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::value::text::Description;
 use caelumora_domain::workspace::{Workspace, WorkspaceId};
-use caelumora_security::AccessQuestions;
+use caelumora_security::{AccessQuestions, Verb, WRITE};
 
 #[derive(Clone)]
 pub struct WorkspaceView {
@@ -60,7 +60,11 @@ impl WorkspaceView {
     pub async fn may_change(&self) -> bool {
         self.views
             .access_policy()
-            .may_change_workspace(self.views.context(), &self.workspace.security_attributes)
+            .may::<Workspace>(
+                self.views.context(),
+                Verb::Update,
+                &self.workspace.security_attributes,
+            )
             .await
     }
 
@@ -70,7 +74,11 @@ impl WorkspaceView {
     pub async fn may_write(&self) -> bool {
         self.views
             .access_policy()
-            .may_write_workspace(self.views.context(), &self.workspace.security_attributes)
+            .may::<Workspace>(
+                self.views.context(),
+                Verb::Custom(&WRITE),
+                &self.workspace.security_attributes,
+            )
             .await
     }
 

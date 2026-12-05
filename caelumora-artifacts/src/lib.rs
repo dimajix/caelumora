@@ -5,9 +5,8 @@
 //! publishes through and what that fails with (`extension`), the crate's part of the kernel's API;
 //! `kernel` adds the one owner of artifacts and their content (`manager`), kept in the storages of
 //! content of the kernel (issue 282), how a viewer reaches them, and an agent's work through them
-//! (`view`), the questions of who may change, read and add to one (`access`) and the plugin that
-//! joins all of it to the kernel (`plugin`); `library` adds the `artifacts` component and the
-//! library that registers it (`library`); `server` adds the routes.
+//! (`view`), and the plugin that joins all of it to the kernel (`plugin`); `library` adds the
+//! `artifacts` component and the library that registers it (`library`); `server` adds the routes.
 
 pub mod artifact;
 pub mod wire;
@@ -23,8 +22,6 @@ pub const NAMESPACE: &str = "artifacts";
 #[cfg(feature = "library")]
 pub const PROMPTS: &str = include_str!("prompts.yaml");
 
-#[cfg(feature = "kernel")]
-pub mod access;
 #[cfg(feature = "library")]
 pub mod component;
 #[cfg(feature = "api")]
