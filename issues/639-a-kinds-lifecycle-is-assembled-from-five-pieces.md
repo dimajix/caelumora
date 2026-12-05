@@ -108,6 +108,27 @@ With the maintainer on 2026-12-05, as the plan was put before him:
   client tells the two apart, and neither is shown to users. A variant of `StoreError` for what is
   unreachable would answer 503 on both ways, for every store - once a client needs it. What a
   workspace or an artifact answers as it is read or written stays as it is.
+- **What `Lifecycle` answers for, and what not.** Its companions wholly - made, deleted, restored
+  and purged with what they go with -; of what is kept behind a document, the removing alone,
+  since whoever keeps it makes it as it needs it (a channel's state as it runs, the memory as it is
+  first written); of what lies in a holder's scopes, nothing - those are documents of their own
+  kinds and owners, which go as far as the caller may, by the cascade. A workspace's place is made
+  by the `WorkspaceManager` and removed by its keeper: a counterpart of `remove_behind` would have
+  that one user, and the storage chosen and a failure taken back are the maker's.
+- **Where `Lifecycle` ends and a procedure begins.** What goes with a document unconditionally, in
+  the kernel's name, is its `Lifecycle`'s; what depends on the caller's rights to other objects,
+  has to hold objects against other such changes, or touches what runs is a procedure's - the
+  cascade among it. The guard of the holder of a scope is the one check of another object in
+  `Lifecycle`: it locks nothing, asks before and after, and every kind with a scope needs it, also
+  where no procedure makes it. ARCHITECTURE.md is to say so (step 7).
+- **`Lifecycle` uses `Compensation` in its implementation, not in its interface**: each `create`,
+  `delete` and `restore` is whole or nothing by itself, its companions with it, by
+  `all_or_nothing`, and a procedure records the counterpart of each step as it records a
+  controller's. A log in the interface would leave a step half done wherever a caller lets its
+  failure pass - what lies in a scope and does not come back, a session of a project that is not
+  deleted - unless every such caller wraps it, and it would make `Lifecycle` the one building block
+  that records its own undo. `Compensation` and `all_or_nothing` move out of `procedure` into a
+  module of the kernel's own, a tool of every change of several steps (step 4).
 
 ## Considerations
 
@@ -133,7 +154,7 @@ kept as the steps are done - their state below -, so that the work can be taken 
 
 ### State of the steps
 
-- [ ] Prototype in `work/` (before step 3)
+- [x] Prototype in `work/` (before step 3)
 - [x] 1. What lies behind an entity is one concept
 - [x] 2. Discarding and taking back are one purge with what lies behind (with step 1)
 - [ ] 3. The guard of the holder in `Lifecycle`
@@ -204,6 +225,9 @@ pub(crate) trait Companion<T: Stored>: Send + Sync {
     async fn restore(&self, entity: &T, removal: &Removal) -> StoreResult<()>;
     /// Removes the companion of `entity` for good, after what lies behind it.
     async fn purge(&self, entity: &T) -> StoreResult<()>;
+    /// The scopes it holds for `entity`, whose content goes with `entity` - a session's own
+    /// project's -; none by default.
+    async fn holds(&self, entity: &T) -> StoreResult<Vec<Scope>>;
 }
 ```
 
@@ -299,9 +323,35 @@ pub(crate) async fn purge<H>(kernel: &Kernel, ctx: &SecurityContext, id: H::Id)
     -> Result<bool, H::Error>;
 ```
 
-What bounds `H` has - its lifecycle as the kernel's managers hold it, its error type - and how the
-cascade reaches what lies in a project that is a holder itself (its sessions, each deleted whole
-or not at all, `procedure::session::delete`) is settled by the prototype. What stays with each
+A holder the cascade goes through says only its lifecycle and what lies within it apart from its
+scopes; the scopes it holds are its own and those its companions hold (`Companion::holds`), and
+it purges what lies in them by `Lifecycle::purge_with` (the prototype, below):
+
+```rust
+/// A holder the cascade goes through.
+pub(crate) trait Cascaded: Holder {
+    /// Its lifecycle, as the kernel's managers hold it.
+    fn lifecycle(kernel: &Kernel) -> &Lifecycle<Self>;
+    /// What lies within it apart from its scopes, and goes with it as a whole; nothing by default.
+    fn within(kernel: &Kernel) -> Vec<&dyn Within<Self>>;
+}
+
+/// What lies within a holder apart from its scopes - a project's sessions, each by its own cascade.
+#[async_trait]
+pub(crate) trait Within<H: Holder>: Send + Sync {
+    /// Deletes what lies within `holder` as far as `ctx` may, each whole or not at all; how many
+    /// are left.
+    async fn delete_within(&self, kernel: &Kernel, ctx: &SecurityContext, holder: &H,
+        removal: &Removal) -> Result<usize, H::Error>;
+    /// Restores what lies within `holder` and carries `removal`, as far as `ctx` may.
+    async fn restore_within(&self, kernel: &Kernel, ctx: &SecurityContext, holder: &H,
+        removal: &Removal);
+    /// Purges what lies within `holder` and is deleted.
+    async fn purge_within(&self, kernel: &Kernel, holder: &H) -> Result<(), H::Error>;
+}
+```
+
+What stays with each
 procedure: locking, reading and asking (`to_delete`, `to_restore`, `ProjectDeleted`), and what
 belongs to what runs - stopping a running session, the process reaper, a channel taken off its
 session's list and back, letting go whom the session let go, `holds().forget`.
@@ -343,11 +393,14 @@ the lifecycle and answer the kind's error type. `find_or_create` stays. No manag
    the one order of *Decided*; `require_creatable`. `GroupManager::{discard, purge, delete,
    restore}_participants`, `ProjectManager::{make_own, discard_own, purge_own}` and
    `record_discarding_group` go; `keep_participants` stays for the controllers; the channels of a
-   session become a keeper of `Lifecycle<Session>`. Changes: the order of *Decided*.
+   session become a keeper of `Lifecycle<Session>`; `Compensation` and `all_or_nothing` move to a
+   module of their own, which `Lifecycle` uses for its companions. Changes: the order of
+   *Decided*.
 5. **What lies in a holder is the domain's to say.** `Holder` and `LiesIn`, and the conditions
    written by hand in the kernel replaced by them. No change of behaviour.
 6. **The cascade of a holder once.** `procedure::holder`; the procedures of sessions, channels and
-   projects delete, restore and purge by it; `Lifecycle::purge_with` goes; what is undone
+   projects delete, restore and purge by it, `Lifecycle::purge_with` the cascade's alone; what is
+   undone
    by hand goes to `all_or_nothing`, `WorkspaceManager::create` and `make_from_template` among
    it. Differences found between the three cascades written today are named in the step.
 7. **The register of running sessions apart; the documents.** The register becomes an object of
@@ -357,7 +410,12 @@ the lifecycle and answer the kind's error type. `find_or_create` stays. No manag
 
 A prototype in `work/` checks the bounds before step 3: the guard and the companion over
 `Lifecycle<T: Stored>` with the channel as holder (`Within = Session`; `Session` is not
-`Scoped`), `LiesIn`, and the bounds of the cascade.
+`Scoped`), `LiesIn`, and the bounds of the cascade. Done
+([work/2026-12-05-lifecycle](../work/2026-12-05-lifecycle/README.md)): `LiesIn` is generic
+beside `LiesIn<Project> for Session`, the guard erased at construction, the companions and the
+cascade take the channel as they take the others; what stays per holder is `Cascaded` above;
+`purge_with` stays, for the cascade - what lies in a holder's scopes cannot be a keeper of its
+`Lifecycle` without the lifecycles of sessions and projects holding each other.
 
 ### Tests
 
@@ -429,3 +487,9 @@ domain.
   channel taken back as it is made takes its attachments and what the plugins keep along; every
   purge is begun before it, keepers or not; a channel of a session purged has its group purged
   before its document, so that a purge that fails finds it again.
+- **2026-12-05** — The prototype
+  ([work/2026-12-05-lifecycle](../work/2026-12-05-lifecycle/README.md)) bears the design out, its
+  six scenarios passing; it adds `Companion::holds`, the shape of `Cascaded` and `Within`, and
+  keeps `Lifecycle::purge_with` for the cascade (*Plan*).
+- **2026-12-05** — Decided with the maintainer: what `Lifecycle` answers for, where it ends and a
+  procedure begins, and `Compensation` in its implementation, not its interface (*Decided*).
