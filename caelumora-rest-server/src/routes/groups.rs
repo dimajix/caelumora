@@ -14,6 +14,7 @@ use axum::response::{IntoResponse, Response};
 use caelumora_domain::group::GroupId;
 use caelumora_domain::user::UserId;
 use caelumora_kernel::group::GroupSpec;
+use caelumora_kernel::view::GroupView;
 use caelumora_rest_api::deleted::{DeletedResponse, ListOptions};
 use caelumora_rest_api::group::{CreateGroupRequest, GroupResponse, RenameGroupRequest};
 use std::sync::Arc;
@@ -27,11 +28,11 @@ pub(super) async fn list_groups(
 ) -> Result<Response, ApiError> {
     let views = views(&state, &user);
     if options.deleted {
-        let deleted = views.deleted_groups().await?;
+        let deleted = views.deleted::<GroupView>().await?;
         return Ok(Json(deleted.into_iter().map(DeletedResponse::from).collect::<Vec<_>>())
             .into_response());
     }
-    let groups = views.groups().await?;
+    let groups = views.entities::<GroupView>().await?;
     let mut listed = Vec::with_capacity(groups.len());
     for group in groups {
         listed.push(GroupResponse::from(group.snapshot().await));
@@ -140,6 +141,6 @@ async fn readable(
     user: &AuthenticatedUser,
     id: GroupId,
 ) -> Result<GroupResponse, ApiError> {
-    let group = views(state, user).group(id).await?;
+    let group = views(state, user).entity::<GroupView>(id).await?;
     Ok(group.snapshot().await.into())
 }

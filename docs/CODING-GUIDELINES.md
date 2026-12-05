@@ -47,8 +47,9 @@ against this list, rule by rule, before it is reported (the self-review of
     question `may`, for every kind -, an operation checks its own permission with
     `Enforcement::require` - before it asks anything of others - and a frontend never asks the
     `AccessPolicy` itself (see [SECURITY.md](SECURITY.md)). A plugin asks about its kind by `may`
-    and verbs of its own, extends the views by a trait of its own on `Views`, and adds nothing
-    about its kind to the kernel (see [PLUGINS.md](PLUGINS.md)).
+    and verbs of its own, gives its kind a node of a stored entity (`EntityView`), extends the
+    views by a trait of its own on `Views` for what else they offer, and adds nothing about its
+    kind to the kernel (see [PLUGINS.md](PLUGINS.md)).
 *   A library of the agent side - `caelumora-agents`, a crate that brings an agent's components -
     links `caelumora-api`, the domain and other libraries, never the kernel, `caelumora-security` or
     `caelumora-store` - but as a dev-dependency, for the world of its tests -: it registers through

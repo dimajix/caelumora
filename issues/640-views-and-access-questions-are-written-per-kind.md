@@ -153,3 +153,23 @@ SKILLS.
   `MemoryAccess` are gone. The access modules of skills and memory hold their verb alone (`USE`,
   `RECLASSIFY`), that of artifacts, which has none, is gone. The question of joining a session,
   asked by `check` past `AccessQuestions`, is asked by `may` too. No change of behaviour.
+- **2026-12-05** — Step 2 decided with the maintainer: `EntityView::of` stays public - plugins are
+  trusted, and a proof of reading would be a type of its own for no caller that needs it -;
+  `listed` is `async` and may fail, since the artifacts listed to a viewer are found by
+  `Views::subjects`, and serves `deleted` too; `entities_where` is public, so that a plugin lists
+  what lies in a project as the kernel does.
+- **2026-12-05** — Step 2 done: one node of a stored entity (`EntityView`, in `view/entity.rs`),
+  which the nodes of agents, workspaces, projects, groups, skills and artifacts implement, and the
+  navigation by it (`Views::entity`, `entities`, `entities_where`, `deleted`); the per-kind methods
+  of `Views`, `SkillViews` and `ArtifactViews` go, those two keeping their manager alone, as do
+  `ArtifactView::artifact` and `ProjectView::views`, which the node's `entity` and `views` are.
+  One not-found, `ViewError::NotFound { entity, id }`, for the five per kind - a session's too.
+  `Views::subjects` lists the viewer's teams through the nodes of groups, and `deleted_of` is the
+  views' own. The artifacts published in a channel are still cut to its versions before each is
+  asked whether it may be read, so that no version of another channel is asked about. Changed:
+  the plugins' views answer `ViewError::NotFound`, and without the plugin `Failed` - the REST codes
+  stay `skill_not_found`, `artifact_not_found` and a server error; what was deleted is listed by
+  what is listed of its kind, so the deleted teams by `teams_of` the viewer, the deleted artifacts
+  by owner or name - the same for a user, since only the owner reads what was deleted, fewer for a
+  context of the system. Held by tests: a skill reached, listed and listed deleted, and not found
+  by a stranger; the deleted teams and artifacts listed to their owner alone.

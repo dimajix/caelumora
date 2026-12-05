@@ -12,6 +12,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use caelumora_domain::agent::AgentId;
 use caelumora_kernel::agent::AgentSpec;
+use caelumora_kernel::view::AgentView;
 use caelumora_rest_api::agent::{
     AgentChannelResponse, AgentResponse, CreateAgentRequest, PersonalityResponse,
     RenameAgentRequest,
@@ -28,11 +29,11 @@ pub(super) async fn list_agents(
 ) -> Result<Response, ApiError> {
     let views = views(&state, &user);
     if options.deleted {
-        let deleted = views.deleted_agents().await?;
+        let deleted = views.deleted::<AgentView>().await?;
         return Ok(Json(deleted.into_iter().map(DeletedResponse::from).collect::<Vec<_>>())
             .into_response());
     }
-    let agents = views.agents().await?;
+    let agents = views.entities::<AgentView>().await?;
     let mut listed = Vec::with_capacity(agents.len());
     for agent in agents {
         listed.push(AgentResponse::from(agent.snapshot().await?));
@@ -66,7 +67,7 @@ pub(super) async fn get_agent(
     Path(agent_id): Path<AgentId>,
     user: AuthenticatedUser,
 ) -> Result<Json<AgentResponse>, ApiError> {
-    let agent = views(&state, &user).agent(agent_id).await?;
+    let agent = views(&state, &user).entity::<AgentView>(agent_id).await?;
     let channels = agent
         .channels()
         .await?
@@ -156,7 +157,7 @@ async fn readable(
     user: &AuthenticatedUser,
     id: AgentId,
 ) -> Result<AgentResponse, ApiError> {
-    let agent = views(state, user).agent(id).await?;
+    let agent = views(state, user).entity::<AgentView>(id).await?;
     Ok(agent.snapshot().await?.into())
 }
 

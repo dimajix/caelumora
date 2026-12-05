@@ -2,7 +2,8 @@
 //! (issues 164, 227): one they may read (`GetAgent`), with what they may do
 //! with it and the channels it takes part in that they may read.
 
-use super::{ChannelView, Views};
+use super::{ChannelView, EntityView, Views};
+use async_trait::async_trait;
 use caelumora_api::reader::{ViewError, ViewResult};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{Agent, AgentId, PersonalityKind};
@@ -11,6 +12,7 @@ use caelumora_domain::snapshot::AgentSnapshot;
 use caelumora_domain::store::StoreResultExt;
 use caelumora_domain::value::name::Name;
 use caelumora_security::{AccessQuestions, SecurityContext, Verb};
+use caelumora_store::EntityStore;
 
 #[derive(Clone)]
 pub struct AgentView {
@@ -18,11 +20,28 @@ pub struct AgentView {
     agent: Agent,
 }
 
-impl AgentView {
-    pub(super) fn of(views: Views, agent: Agent) -> Self {
+#[async_trait]
+impl EntityView for AgentView {
+    type Entity = Agent;
+
+    fn store(views: &Views) -> ViewResult<&dyn EntityStore<Agent>> {
+        Ok(views.stores().agents.as_ref())
+    }
+
+    async fn of(views: Views, agent: Agent) -> Self {
         Self { views, agent }
     }
 
+    fn views(&self) -> &Views {
+        &self.views
+    }
+
+    fn entity(&self) -> &Agent {
+        &self.agent
+    }
+}
+
+impl AgentView {
     pub fn id(&self) -> AgentId {
         self.agent.id
     }
@@ -56,14 +75,6 @@ impl AgentView {
                 ViewError::failed(e, format!("reading the personality of agent {}", self.agent.id))
             })?;
         Ok(personality.map(|personality| (personality.name.to_string(), personality.kind)))
-    }
-
-    /// Whether the viewer may rename it (`UpdateAgent`).
-    pub async fn may_change(&self) -> bool {
-        self.views
-            .access_policy()
-            .may::<Agent>(self.views.context(), Verb::Update, &self.agent.security_attributes)
-            .await
     }
 
     /// Whether the viewer may delete it (`DeleteAgent`).

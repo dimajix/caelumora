@@ -2,15 +2,16 @@
 //! the results of a session they read go to. It is read alone: whoever changes it asks again
 //! (`ProjectController`).
 
-use super::{SessionView, Views};
+use super::{EntityView, SessionView, Views};
+use async_trait::async_trait;
 use caelumora_api::reader::ViewResult;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::project::{Project, ProjectId};
-use caelumora_domain::query::Query;
-use caelumora_domain::scope::LiesIn;
+use caelumora_domain::query::{Filter, Query};
+use caelumora_domain::scope::{LiesIn, ScopeField};
 use caelumora_domain::session::Session;
 use caelumora_domain::snapshot::ProjectSnapshot;
-use caelumora_security::{AccessQuestions, Verb};
+use caelumora_store::EntityStore;
 
 #[derive(Clone)]
 pub struct ProjectView {
@@ -18,18 +19,36 @@ pub struct ProjectView {
     project: Project,
 }
 
-impl ProjectView {
-    pub(super) fn of(views: Views, project: Project) -> Self {
+#[async_trait]
+impl EntityView for ProjectView {
+    type Entity = Project;
+
+    fn store(views: &Views) -> ViewResult<&dyn EntityStore<Project>> {
+        Ok(views.stores().projects.as_ref())
+    }
+
+    /// The shared ones - their own, those they work on and those shared with them; a session's own
+    /// is reached through its session.
+    async fn listed(_views: &Views) -> ViewResult<Query<ScopeField>> {
+        Ok(Query::filtered(Filter::shared_projects()))
+    }
+
+    async fn of(views: Views, project: Project) -> Self {
         Self { views, project }
     }
 
-    pub fn id(&self) -> ProjectId {
-        self.project.id
+    fn views(&self) -> &Views {
+        &self.views
     }
 
-    /// The views it was reached through, which an extension of a plugin reads from (issue 328).
-    pub fn views(&self) -> &Views {
-        &self.views
+    fn entity(&self) -> &Project {
+        &self.project
+    }
+}
+
+impl ProjectView {
+    pub fn id(&self) -> ProjectId {
+        self.project.id
     }
 
     /// The sessions that lie in it - whose results go to it - that the viewer may read, in the
@@ -39,14 +58,6 @@ impl ProjectView {
     /// `Failed` if the store cannot list them.
     pub async fn sessions(&self) -> ViewResult<Vec<SessionView>> {
         self.views.sessions_of(&Query::filtered(Session::lying_in(&self.project))).await
-    }
-
-    /// Whether the viewer may change it (`UpdateProject`): its owner.
-    pub async fn may_change(&self) -> bool {
-        self.views
-            .access_policy()
-            .may::<Project>(self.views.context(), Verb::Update, &self.project.security_attributes)
-            .await
     }
 
     /// The project as the viewer sees it; its members called by their names, read in the kernel's

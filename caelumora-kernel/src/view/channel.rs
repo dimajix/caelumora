@@ -1,7 +1,7 @@
 //! A channel as its viewer reached it, and its participants.
 
 use super::participant::{participant_state, AgentParticipant, ParticipantState};
-use super::{AgentContextView, SessionView, Views, WorkspaceView};
+use super::{AgentContextView, EntityView, SessionView, Views, WorkspaceView};
 use crate::actor::user::ChannelWatch;
 use crate::channel::ChannelLoop;
 use crate::moderator::Moderator;
@@ -111,7 +111,10 @@ impl ChannelView {
             .usable_in(self.views().context(), session, &self.channel)
             .await
             .map_err(|e| ViewError::failed(e, "reading the session's workspace"))?;
-        Ok(usable.map(|workspace| WorkspaceView::of(self.views().clone(), workspace)))
+        Ok(match usable {
+            Some(workspace) => Some(WorkspaceView::of(self.views().clone(), workspace).await),
+            None => None,
+        })
     }
 
     pub fn id(&self) -> ChannelId {
@@ -566,7 +569,7 @@ impl ChannelView {
     /// read it as its access list lets them (issue 23).
     async fn readable_workspace(&self) -> Option<WorkspaceId> {
         let id = self.session.as_session().workspace.filter(|_| self.channel.uses_workspace)?;
-        self.views().workspace(id).await.ok().map(|workspace| workspace.id())
+        self.views().entity::<WorkspaceView>(id).await.ok().map(|workspace| workspace.id())
     }
 
     pub async fn snapshot(&self, detail: Detail) -> ChannelSnapshot {

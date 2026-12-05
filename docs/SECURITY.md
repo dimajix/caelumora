@@ -749,7 +749,16 @@ question, in the viewer's name:
 *   `Views::channel_of` reaches what a memory entry's origin or a recorded piece of knowledge names,
     wherever it is, and answers `None` for what is gone or not the viewer's to read.
 
-What does not exist and what the viewer may not read are one answer, so that nothing can be probed.
+What is read as it is stored - agents, workspaces, projects, groups, a plugin's skills and
+artifacts - is reached alike, as one node of a stored entity (`EntityView`, issue
+[640](../issues/640-views-and-access-questions-are-written-per-kind.md)): by its id
+(`Views::entity`), listed as its kind lists it to the viewer (`entities`), by a condition
+(`entities_where`) and as deleted (`deleted`), each asked of the kind's store in the viewer's name.
+Sessions, channels and participants, which a running loop holds, are navigated by hand.
+
+What does not exist and what the viewer may not read are one answer, so that nothing can be probed:
+for a session and a node of a stored entity `ViewError::NotFound`, named by the kind, as the
+store's; for a channel, a participant, a message their own not-found.
 A node is reached through the running loop where there is one and from the stores otherwise, so the
 same navigation serves running and stopped sessions alike, and reaching a session does not start it.
 Names are read in the kernel's name. Among what makes a name known: whoever may read something of a

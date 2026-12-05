@@ -21,6 +21,10 @@
 //! session, reached through its situation (`Situation::session`); a
 //! frontend's root is [`Kernel::views`](crate::kernel::Kernel::views).
 //!
+//! What is read as it is stored - agents, workspaces, projects, groups, a plugin's skills and
+//! artifacts - is one node of a stored entity, navigated alike for every kind (`entity`, issue
+//! 640); sessions, channels and participants, which a running loop holds, are navigated by hand.
+//!
 //! The agent side is handed readers of the views (`reader`, issue 516): what of them an agent's
 //! work reads - never a view, through which it would reach the policies, the managers and the
 //! viewer's context.
@@ -32,6 +36,7 @@
 mod agent;
 mod channel;
 mod context;
+mod entity;
 mod group;
 mod participant;
 mod project;
@@ -42,6 +47,7 @@ mod workspace;
 pub use agent::AgentView;
 pub use channel::{ChannelView, ParticipantView};
 pub use context::{AgentContextError, AgentContextView};
+pub use entity::EntityView;
 pub use group::GroupView;
 pub use project::ProjectView;
 pub use session::SessionView;
@@ -61,9 +67,8 @@ use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{Agent, AgentId, Personality};
 use caelumora_domain::channel::{Channel, ChannelId};
 use caelumora_domain::confidentiality::{Place, Reading};
-use caelumora_domain::group::{Group, GroupId};
+use caelumora_domain::group::Group;
 use caelumora_domain::privacy::SessionPrivacy;
-use caelumora_domain::project::ProjectId;
 use caelumora_domain::prompt_catalogue::PromptCatalogue;
 use caelumora_domain::query::{Filter, Query};
 use caelumora_domain::removal::Removal;
@@ -75,7 +80,6 @@ use caelumora_domain::snapshot::{
 };
 use caelumora_domain::store::{StoreResult, StoreResultExt, Stored};
 use caelumora_domain::value::name::{Name, NameMatch};
-use caelumora_domain::workspace::WorkspaceId;
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityQuestions};
 use caelumora_security::{AccessPolicy, AccessQuestions, Policies, SecurityContext, Verb};
 use caelumora_store::history::HistoryStore;
@@ -322,10 +326,10 @@ impl Views {
     /// Session `id`, if the viewer may read it (`GetSession`).
     ///
     /// # Errors
-    /// `SessionNotFound` if there is no such session or the viewer may not
+    /// `NotFound` if there is no such session or the viewer may not
     /// read it; `Failed` if reading it from its store failed.
     pub async fn session(&self, id: SessionId) -> ViewResult<SessionView> {
-        let not_found = || ViewError::SessionNotFound(id);
+        let not_found = || ViewError::NotFound { entity: Session::KIND.name(), id: id.to_string() };
         let found = match self.running.running(id) {
             Some(session_loop) => {
                 let attributes = session_loop.session().security_attributes.clone();
@@ -370,7 +374,7 @@ impl Views {
     ) -> ViewResult<Reached<ChannelView>> {
         let session_view = match self.session(session).await {
             Ok(session_view) => session_view,
-            Err(ViewError::SessionNotFound(_)) => return self.gone_session(session).await,
+            Err(ViewError::NotFound { .. }) => return self.gone_session(session).await,
             Err(e) => return Err(e),
         };
         match session_view.channel(channel).await {
@@ -386,7 +390,7 @@ impl Views {
     /// `SessionView::channel` ask.
     ///
     /// # Errors
-    /// As `session` and `SessionView::channel`: `SessionNotFound`, `ChannelNotFound`, or `Failed`
+    /// As `session` and `SessionView::channel`: `NotFound`, `ChannelNotFound`, or `Failed`
     /// if reaching it failed.
     pub async fn channel(&self, session: SessionId, channel: ChannelId) -> ViewResult<ChannelView> {
         self.session(session).await?.channel(channel).await
@@ -452,42 +456,6 @@ impl Views {
         })
     }
 
-    /// The agents the viewer may read (issues 164, 227), in the order the
-    /// store lists them.
-    ///
-    /// # Errors
-    /// `Failed` if the store cannot list them.
-    pub async fn agents(&self) -> ViewResult<Vec<AgentView>> {
-        self.agents_of(&Query::all()).await
-    }
-
-    /// The agents `query` asks for that the viewer may read, in the order the store lists them.
-    ///
-    /// # Errors
-    /// `Failed` if the store cannot list them.
-    pub(super) async fn agents_of(&self, query: &Query<ScopeField>) -> ViewResult<Vec<AgentView>> {
-        let agents = self
-            .stores
-            .agents
-            .list(self.viewer.context(), query)
-            .await
-            .map(|page| page.items)
-            .map_err(|e| ViewError::failed(e, "listing the agents"))?;
-        Ok(agents.into_iter().map(|agent| AgentView::of(self.clone(), agent)).collect())
-    }
-
-    /// Agent `id`, if the viewer may read it (`GetAgent`).
-    ///
-    /// # Errors
-    /// `AgentNotFound` if there is none they may read.
-    pub async fn agent(&self, id: AgentId) -> ViewResult<AgentView> {
-        match self.stores.agents.get(self.viewer.context(), id).await.optional() {
-            Ok(Some(agent)) => Ok(AgentView::of(self.clone(), agent)),
-            Ok(None) => Err(ViewError::AgentNotFound(id)),
-            Err(e) => Err(ViewError::failed(e, "reading an agent")),
-        }
-    }
-
     /// The personalities the viewer may read (`GetPersonality`, issue 227) -
     /// those they may make an agent of -, by name, so that every client
     /// shows them in the same order.
@@ -541,80 +509,6 @@ impl Views {
             .ok_or_else(|| ViewError::NoPersonalityNamed(name.to_string()))
     }
 
-    /// The agents the viewer deleted and may read as such (issue 164). An
-    /// agent is purged as the policy allows.
-    ///
-    /// # Errors
-    /// `Failed` if the store cannot list them.
-    pub async fn deleted_agents(&self) -> ViewResult<Vec<DeletedSnapshot<AgentId>>> {
-        self.deleted_of(self.stores.agents.as_ref(), &Query::all(), |agent| agent.name.to_string())
-            .await
-            .map_err(|e| ViewError::failed(e, "listing the deleted agents"))
-    }
-
-    /// The workspaces the store lists for the viewer (issues 23, 322) -
-    /// their own and those shared with them, wherever they lie, that they
-    /// are cleared for -, in the order it lists them.
-    ///
-    /// # Errors
-    /// `Failed` if the store cannot list them.
-    pub async fn workspaces(&self) -> ViewResult<Vec<WorkspaceView>> {
-        let workspaces = self
-            .stores
-            .workspaces
-            .list(self.viewer.context(), &Query::all())
-            .await
-            .map(|page| page.items)
-            .map_err(|e| ViewError::failed(e, "listing the workspaces"))?;
-        Ok(workspaces
-            .into_iter()
-            .map(|workspace| WorkspaceView::of(self.clone(), workspace))
-            .collect())
-    }
-
-    /// Workspace `id`, if the store lets the viewer reach it - read it
-    /// (`GetWorkspace`, issue 23) and be cleared for it (issue 322).
-    ///
-    /// # Errors
-    /// `WorkspaceNotFound` if there is none they may reach.
-    pub async fn workspace(&self, id: WorkspaceId) -> ViewResult<WorkspaceView> {
-        match self.stores.workspaces.get(self.viewer.context(), id).await.optional() {
-            Ok(Some(workspace)) => Ok(WorkspaceView::of(self.clone(), workspace)),
-            Ok(None) => Err(ViewError::WorkspaceNotFound(id)),
-            Err(e) => Err(ViewError::failed(e, "reading a workspace")),
-        }
-    }
-
-    /// The shared projects the store lists for the viewer (issue 467) - their own, those they
-    /// work on and those shared with them -, in the order it lists them. A session's own is
-    /// reached through its session, not listed here.
-    ///
-    /// # Errors
-    /// `Failed` if the store cannot list them.
-    pub async fn projects(&self) -> ViewResult<Vec<ProjectView>> {
-        let projects = self
-            .stores
-            .projects
-            .list(self.viewer.context(), &Query::filtered(Filter::shared_projects()))
-            .await
-            .map(|page| page.items)
-            .map_err(|e| ViewError::failed(e, "listing the projects"))?;
-        Ok(projects.into_iter().map(|project| ProjectView::of(self.clone(), project)).collect())
-    }
-
-    /// Project `id`, if the store lets the viewer read it (`GetProject`): a shared one, or the
-    /// own of a session they read.
-    ///
-    /// # Errors
-    /// `ProjectNotFound` if there is none they may read.
-    pub async fn project(&self, id: ProjectId) -> ViewResult<ProjectView> {
-        match self.stores.projects.get(self.viewer.context(), id).await.optional() {
-            Ok(Some(project)) => Ok(ProjectView::of(self.clone(), project)),
-            Ok(None) => Err(ViewError::ProjectNotFound(id)),
-            Err(e) => Err(ViewError::failed(e, "reading a project")),
-        }
-    }
-
     /// Whom an entry of an access list may name the viewer by (issues 293, 308, 221): themselves,
     /// everyone if they may be granted a right (`AccessPolicy::grantable`), their owner's roles and
     /// the teams they belong to - not those they only own -, as the policy resolves an entry. What
@@ -623,16 +517,16 @@ impl Views {
     /// store decides as it lists (issue 605).
     ///
     /// # Errors
-    /// What the store reports.
-    pub async fn subjects(&self) -> StoreResult<Vec<Subject>> {
+    /// `Failed` if the store cannot list their teams.
+    pub async fn subjects(&self) -> ViewResult<Vec<Subject>> {
         let context = self.viewer.context();
         let principal = context.principal_id;
         let teams = self
-            .teams()
+            .entities::<GroupView>()
             .await?
             .into_iter()
-            .filter(|team| team.has_member(principal))
-            .map(|team| Subject::Group(team.id));
+            .filter(|team| team.entity().has_member(principal))
+            .map(|team| Subject::Group(team.id()));
         // Everyone who may be granted a right is named by an entry for everyone (issues 221, 641).
         let everyone = self.access_policy().grantable(principal).then_some(Subject::Everyone);
         Ok(iter::once(Subject::Actor(principal))
@@ -726,78 +620,6 @@ impl Views {
         }
     }
 
-    /// The teams the viewer may read (`GetGroup`, issue 286): those they own
-    /// and those they belong to. The participants of a session or channel
-    /// are reached through it, not listed here.
-    ///
-    /// # Errors
-    /// `Failed` if the store fails.
-    pub async fn groups(&self) -> ViewResult<Vec<GroupView>> {
-        let teams = self.teams().await.map_err(|e| ViewError::failed(e, "listing the groups"))?;
-        Ok(teams.into_iter().map(|team| GroupView::of(self.clone(), team)).collect())
-    }
-
-    /// The teams the viewer owns or belongs to (issue 317), which the store
-    /// is asked for alone, in their name: the teams of `groups`, and those
-    /// `subjects` names them by.
-    async fn teams(&self) -> StoreResult<Vec<Group>> {
-        let query = Query::filtered(Filter::teams_of(self.viewer.context().principal_id));
-        Ok(self.stores.groups.list(self.viewer.context(), &query).await?.items)
-    }
-
-    /// Group `id`, if the viewer may read it (`GetGroup`) - a team, or the
-    /// participants of a session or channel.
-    ///
-    /// # Errors
-    /// `GroupNotFound` if there is none they may read, alike.
-    pub async fn group(&self, id: GroupId) -> ViewResult<GroupView> {
-        match self.stores.groups.get(self.viewer.context(), id).await.optional() {
-            Ok(Some(group)) => Ok(GroupView::of(self.clone(), group)),
-            Ok(None) => Err(ViewError::GroupNotFound(id)),
-            Err(e) => Err(ViewError::failed(e, "reading a group")),
-        }
-    }
-
-    /// The teams the viewer deleted and may read as such. The participants
-    /// of a session or channel are deleted and restored with it.
-    ///
-    /// # Errors
-    /// `Failed` if the store fails.
-    pub async fn deleted_groups(&self) -> ViewResult<Vec<DeletedSnapshot<GroupId>>> {
-        self.deleted_of(self.stores.groups.as_ref(), &Query::filtered(Filter::teams()), |group| {
-            group.name.to_string()
-        })
-        .await
-        .map_err(|e| ViewError::failed(e, "listing the deleted groups"))
-    }
-
-    /// The workspaces the viewer deleted and may read as such (issue 253).
-    ///
-    /// # Errors
-    /// `Failed` if the store cannot list them.
-    pub async fn deleted_workspaces(&self) -> ViewResult<Vec<DeletedSnapshot<WorkspaceId>>> {
-        self.deleted_of(self.stores.workspaces.as_ref(), &Query::all(), |workspace| {
-            workspace.name.to_string()
-        })
-        .await
-        .map_err(|e| ViewError::failed(e, "listing the deleted workspaces"))
-    }
-
-    /// The shared projects deleted that the viewer may read as such (issue 467); a session's own
-    /// comes back with its session.
-    ///
-    /// # Errors
-    /// `Failed` if the store cannot list them.
-    pub async fn deleted_projects(&self) -> ViewResult<Vec<DeletedSnapshot<ProjectId>>> {
-        self.deleted_of(
-            self.stores.projects.as_ref(),
-            &Query::filtered(Filter::shared_projects()),
-            |project| project.name.to_string(),
-        )
-        .await
-        .map_err(|e| ViewError::failed(e, "listing the deleted projects"))
-    }
-
     /// The sessions the viewer deleted and may read as such (issue 164),
     /// in the order the store lists them.
     ///
@@ -813,12 +635,12 @@ impl Views {
 
     /// The deleted of kind `T` that `query` lists for the viewer in `store` (issues 164, 472), each
     /// as an entry called by `name`, with whether they may restore and purge it, in the order the
-    /// store lists them: the one place an entry of what was deleted is made, for every kind - the
-    /// plugins' too.
+    /// store lists them: the one place an entry of what was deleted is made, for every kind - those
+    /// of an `EntityView` through `deleted`, sessions and their channels by hand.
     ///
     /// # Errors
     /// Whatever the store reports.
-    pub async fn deleted_of<T: Stored>(
+    async fn deleted_of<T: Stored>(
         &self,
         store: &dyn EntityStore<T>,
         query: &Query<T::Field>,
@@ -1316,7 +1138,10 @@ mod tests {
                     .session(id)
                     .await
                     .expect_err("carol may not see it");
-                assert!(matches!(refused, ViewError::SessionNotFound(_)), "{state}: {refused}");
+                assert!(
+                    matches!(refused, ViewError::NotFound { entity: "session", .. }),
+                    "{state}: {refused}"
+                );
                 assert!(
                     kernel.views(as_user(carol.id)).sessions().await.unwrap().is_empty(),
                     "{state}: nor is it listed for her"
@@ -1351,7 +1176,10 @@ mod tests {
         assert!(matches!(none, Err(ViewError::ChannelNotFound { .. })), "no such channel");
         let strangers = kernel.views(as_user(UserId::new()));
         let unread = strangers.channel(session, main).await;
-        assert!(matches!(unread, Err(ViewError::SessionNotFound(_))), "the session is not theirs");
+        assert!(
+            matches!(unread, Err(ViewError::NotFound { entity: "session", .. })),
+            "the session is not theirs"
+        );
     }
 
     /// Issue 594: a channel tells each user taking part in it what waits for them there, as their

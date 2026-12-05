@@ -1,65 +1,40 @@
 //! Artifacts as a viewer reaches them (issues 271, 23, 316): their own and those shared with them
 //! by name, among their artifacts; those published in a channel they read, through the channel;
-//! those that lie in a project they read, through the project (issue 467) - the plugin's views, an
-//! extension of the kernel's (`ArtifactViews`), of the channel's view (`ArtifactChannelViews`,
-//! issue 328) and of the project's (`ArtifactProjectViews`); they serve the `ArtifactPublisher` an
+//! those that lie in a project they read, through the project (issue 467) - the node of an artifact
+//! (`ArtifactView`, an `EntityView` of the kernel's views, issue 640), and the plugin's extensions
+//! of the kernel's views (`ArtifactViews`), of the channel's view (`ArtifactChannelViews`, issue
+//! 328) and of the project's (`ArtifactProjectViews`); they serve the `ArtifactPublisher` an
 //! agent's work publishes through (`extension`, issue 516). An artifact is read by its list,
 //! wherever the viewer acts and cleared for its classification, with the versions whose own list
 //! they are read by as well (`Artifact::version_attributes`). Nothing of its content is reachable
 //! past it but through `content`, which hands out only a version it holds.
 
 use crate::artifact::{
-    Artifact, ArtifactField, ArtifactId, ArtifactSnapshot, ArtifactVersion, PublicationSnapshot,
+    Artifact, ArtifactField, ArtifactSnapshot, ArtifactVersion, PublicationSnapshot,
 };
 use crate::extension::{ArtifactError, ArtifactPublisher, ArtifactResult};
 use crate::manager::ArtifactManager;
 use async_trait::async_trait;
 use caelumora_api::content::ByteStream;
+use caelumora_api::reader::{ViewError, ViewResult};
 use caelumora_domain::channel::Channel;
 use caelumora_domain::confidentiality::{Classification, Reading};
 use caelumora_domain::query::{Filter, Query};
 use caelumora_domain::scope::Scope;
-use caelumora_domain::snapshot::DeletedSnapshot;
-use caelumora_domain::store::{Address, StoreResultExt};
+use caelumora_domain::store::Address;
 use caelumora_domain::value::name::{Name, ScopedName};
-use caelumora_kernel::view::{ChannelView, ProjectView, Views};
+use caelumora_kernel::view::{ChannelView, EntityView, ProjectView, Views};
 use caelumora_security::{AccessQuestions, Verb, WRITE};
+use caelumora_store::EntityStore;
 use std::collections::BTreeMap;
 use std::mem;
 use std::sync::Arc;
 use tracing::warn;
 
-/// The artifacts the views reach (issue 328): what the kernel's `Views` offer of artifacts, from
-/// the plugin.
-#[async_trait]
+/// What the kernel's `Views` offer of artifacts beside their nodes (issue 328), from the plugin:
+/// the artifacts themselves are reached as every stored kind is (`Views::entity`, `entities`,
+/// `deleted` with `ArtifactView`, issue 640).
 pub trait ArtifactViews {
-    /// The viewer's artifacts (issues 271, 23, 293, 308, 316): those they
-    /// own and those shared with them by name - an entry of the artifact's
-    /// list naming them, one of their roles or a team they belong to
-    /// (`Views::subjects`) -, each with the versions they may read, if they
-    /// are cleared for it. What they read only as a participant of a channel is
-    /// found through that channel (`ArtifactChannelViews::artifacts`), so
-    /// the participants of a session or channel are not named. The store
-    /// is asked for these alone, in the viewer's name.
-    ///
-    /// # Errors
-    /// `Store` if the store cannot list them.
-    async fn artifacts(&self) -> ArtifactResult<Vec<ArtifactView>>;
-
-    /// Artifact `id`, with the versions the viewer may read, if they may
-    /// read it and are cleared for it (issues 271, 23, 316).
-    ///
-    /// # Errors
-    /// `NotFound` if they may not read it - one they are not cleared for is
-    /// the same -; `Store` if the store cannot read it.
-    async fn artifact(&self, id: ArtifactId) -> ArtifactResult<ArtifactView>;
-
-    /// The artifacts the viewer deleted and may read as such (issue 271).
-    ///
-    /// # Errors
-    /// `Store` if the store cannot list them.
-    async fn deleted_artifacts(&self) -> ArtifactResult<Vec<DeletedSnapshot<ArtifactId>>>;
-
     /// The one owner of artifacts, which the plugin offers as a service.
     ///
     /// # Errors
@@ -67,39 +42,7 @@ pub trait ArtifactViews {
     fn artifact_manager(&self) -> ArtifactResult<&Arc<ArtifactManager>>;
 }
 
-#[async_trait]
 impl ArtifactViews for Views {
-    async fn artifacts(&self) -> ArtifactResult<Vec<ArtifactView>> {
-        let context = self.context();
-        let named = Filter::is_in(ArtifactField::Subject, self.subjects().await?);
-        let theirs = Filter::Or(vec![
-            Filter::eq(ArtifactField::Owner, context.principal_id),
-            Filter::any(ArtifactField::Acl, named),
-        ]);
-        let artifacts =
-            self.artifact_manager()?.store().list(context, &Query::filtered(theirs)).await?.items;
-        let mut readable = Vec::with_capacity(artifacts.len());
-        for artifact in artifacts {
-            readable.push(readable_by(self, artifact).await);
-        }
-        Ok(readable)
-    }
-
-    async fn artifact(&self, id: ArtifactId) -> ArtifactResult<ArtifactView> {
-        match self.artifact_manager()?.store().get(self.context(), id).await.optional()? {
-            Some(artifact) => Ok(readable_by(self, artifact).await),
-            None => Err(ArtifactError::NotFound(id)),
-        }
-    }
-
-    async fn deleted_artifacts(&self) -> ArtifactResult<Vec<DeletedSnapshot<ArtifactId>>> {
-        Ok(self
-            .deleted_of(self.artifact_manager()?.store(), &Query::all(), |artifact| {
-                artifact.name.to_string()
-            })
-            .await?)
-    }
-
     fn artifact_manager(&self) -> ArtifactResult<&Arc<ArtifactManager>> {
         self.service::<ArtifactManager>().ok_or(ArtifactError::NotJoined)
     }
@@ -119,18 +62,16 @@ pub trait ArtifactChannelViews {
     /// artifact, never through the channel.
     ///
     /// # Errors
-    /// `Store` if the store cannot list them, `NotJoined` without the
-    /// plugin.
-    async fn artifacts(&self) -> ArtifactResult<Vec<ArtifactView>>;
+    /// `Failed` if the store cannot list them, or without the plugin.
+    async fn artifacts(&self) -> ViewResult<Vec<ArtifactView>>;
 }
 
 #[async_trait]
 impl ArtifactChannelViews for ChannelView {
-    async fn artifacts(&self) -> ArtifactResult<Vec<ArtifactView>> {
+    async fn artifacts(&self) -> ViewResult<Vec<ArtifactView>> {
         if *self.reading() != Reading::Whole {
             return Ok(Vec::new());
         }
-        let views = self.views();
         let (session, channel) = (self.session().id(), self.id());
         // Those with a version published here, which the store is asked for
         // alone (issue 293).
@@ -138,19 +79,20 @@ impl ArtifactChannelViews for ChannelView {
             Filter::eq(ArtifactField::VersionSession, session),
             Filter::eq(ArtifactField::VersionChannel, channel),
         ]);
-        let all = views
-            .artifact_manager()?
-            .store()
+        let views = self.views();
+        let all = ArtifactView::store(views)?
             .list(views.context(), &Query::filtered(Filter::any(ArtifactField::Versions, here)))
-            .await?
+            .await
+            .map_err(|e| ViewError::failed(e, "listing the artifacts published in a channel"))?
             .items;
+        // Cut to the versions published here before each is asked whether it may be read.
         let mut published = Vec::new();
         for mut artifact in all {
             artifact
                 .versions
                 .retain(|version| version.session_id == session && version.channel_id == channel);
-            let view = readable_by(views, artifact).await;
-            if !view.artifact().versions.is_empty() {
+            let view = ArtifactView::of(views.clone(), artifact).await;
+            if !view.artifact.versions.is_empty() {
                 published.push(view);
             }
         }
@@ -167,43 +109,16 @@ pub trait ArtifactProjectViews {
     /// these alone, in the viewer's name.
     ///
     /// # Errors
-    /// `Store` if the store cannot list them, `NotJoined` without the plugin.
-    async fn artifacts(&self) -> ArtifactResult<Vec<ArtifactView>>;
+    /// `Failed` if the store cannot list them, or without the plugin.
+    async fn artifacts(&self) -> ViewResult<Vec<ArtifactView>>;
 }
 
 #[async_trait]
 impl ArtifactProjectViews for ProjectView {
-    async fn artifacts(&self) -> ArtifactResult<Vec<ArtifactView>> {
-        let views = self.views();
-        let lying_here =
-            Query::filtered(Filter::lying_within(&Scope::ProjectScope { project_id: self.id() }));
-        let artifacts =
-            views.artifact_manager()?.store().list(views.context(), &lying_here).await?.items;
-        let mut readable = Vec::with_capacity(artifacts.len());
-        for artifact in artifacts {
-            readable.push(readable_by(views, artifact).await);
-        }
-        Ok(readable)
+    async fn artifacts(&self) -> ViewResult<Vec<ArtifactView>> {
+        let lying_here = Filter::lying_within(&Scope::ProjectScope { project_id: self.id() });
+        self.views().entities_where::<ArtifactView>(&Query::filtered(lying_here)).await
     }
-}
-
-/// `artifact`, as the store handed it to the viewer of `views` - who reads
-/// it -, with the versions whose own list lets them read them as well
-/// (issue 316).
-async fn readable_by(views: &Views, mut artifact: Artifact) -> ArtifactView {
-    let context = views.context();
-    let mut readable = Vec::with_capacity(artifact.versions.len());
-    for version in mem::take(&mut artifact.versions) {
-        if views
-            .access_policy()
-            .may::<Artifact>(context, Verb::Get, &artifact.version_attributes(&version))
-            .await
-        {
-            readable.push(version);
-        }
-    }
-    artifact.versions = readable;
-    ArtifactView { views: views.clone(), artifact }
 }
 
 #[derive(Clone)]
@@ -213,12 +128,59 @@ pub struct ArtifactView {
     artifact: Artifact,
 }
 
-impl ArtifactView {
-    /// The artifact, with the versions the viewer may read alone.
-    pub fn artifact(&self) -> &Artifact {
-        &self.artifact
+#[async_trait]
+impl EntityView for ArtifactView {
+    type Entity = Artifact;
+
+    fn store(views: &Views) -> ViewResult<&dyn EntityStore<Artifact>> {
+        let manager =
+            views.artifact_manager().map_err(|e| ViewError::failed(e, "reaching artifacts"))?;
+        Ok(manager.store())
     }
 
+    /// Their own and those shared with them by name - an entry of the artifact's list naming
+    /// them, one of their roles or a team they belong to (`Views::subjects`, issues 293, 308). What
+    /// they read only as a participant of a channel is found through that channel
+    /// (`ArtifactChannelViews::artifacts`), so the participants of a session or channel are not
+    /// named. The store is asked for these alone, in the viewer's name.
+    async fn listed(views: &Views) -> ViewResult<Query<ArtifactField>> {
+        let subjects = views.subjects().await?;
+        let named = Filter::is_in(ArtifactField::Subject, subjects);
+        Ok(Query::filtered(Filter::Or(vec![
+            Filter::eq(ArtifactField::Owner, views.context().principal_id),
+            Filter::any(ArtifactField::Acl, named),
+        ])))
+    }
+
+    /// `artifact`, with the versions whose own list lets the viewer read them as well (issue
+    /// 316).
+    async fn of(views: Views, mut artifact: Artifact) -> Self {
+        let context = views.context();
+        let mut readable = Vec::with_capacity(artifact.versions.len());
+        for version in mem::take(&mut artifact.versions) {
+            if views
+                .access_policy()
+                .may::<Artifact>(context, Verb::Get, &artifact.version_attributes(&version))
+                .await
+            {
+                readable.push(version);
+            }
+        }
+        artifact.versions = readable;
+        Self { views, artifact }
+    }
+
+    fn views(&self) -> &Views {
+        &self.views
+    }
+
+    /// The artifact, with the versions the viewer may read alone.
+    fn entity(&self) -> &Artifact {
+        &self.artifact
+    }
+}
+
+impl ArtifactView {
     /// The content of version `number`, if it is one the viewer may read -
     /// asked when the view was made -, with its size.
     ///
@@ -263,9 +225,7 @@ impl ArtifactView {
     ) -> ArtifactSnapshot {
         let context = self.views.context();
         let access_policy = self.views.access_policy();
-        let can_change = access_policy
-            .may::<Artifact>(context, Verb::Update, &self.artifact.security_attributes)
-            .await;
+        let can_change = self.may_change().await;
         let can_write = access_policy
             .may::<Artifact>(context, Verb::Custom(&WRITE), &self.artifact.security_attributes)
             .await;

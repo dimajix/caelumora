@@ -2,7 +2,7 @@
 //! runs.
 
 use super::{channel_reading, ReadingBasis};
-use super::{AgentView, ChannelView, Views};
+use super::{AgentView, ChannelView, ProjectView, Views, WorkspaceView};
 use crate::channel::{ChannelError, ResolvedParticipant};
 use crate::session::{ChannelRun, Found, SessionError, SessionLoop};
 use anyhow::Error;
@@ -306,15 +306,15 @@ impl SessionView {
     /// `Failed` if the store cannot list or read them.
     pub async fn agents(&self) -> ViewResult<Vec<AgentView>> {
         let lying_here = Query::filtered(Agent::lying_in(self.session.as_ref()));
-        let mut agents = self.views.agents_of(&lying_here).await?;
+        let mut agents = self.views.entities_where::<AgentView>(&lying_here).await?;
         for participant in &self.session.participants {
             let Some(id) = participant.actor_id().as_agent_id() else { continue };
             if agents.iter().any(|agent| agent.id() == id) {
                 continue;
             }
-            match self.views.agent(id).await {
+            match self.views.entity::<AgentView>(id).await {
                 Ok(agent) => agents.push(agent),
-                Err(ViewError::AgentNotFound(_)) => {}
+                Err(ViewError::NotFound { .. }) => {}
                 Err(e) => return Err(e),
             }
         }
@@ -560,14 +560,14 @@ impl SessionView {
         }
         // Absent, too, where it is gone or the viewer may not read it.
         let workspace = match self.session.workspace {
-            Some(id) => match self.views.workspace(id).await {
+            Some(id) => match self.views.entity::<WorkspaceView>(id).await {
                 Ok(workspace) => Some(workspace.snapshot().await),
                 Err(_) => None,
             },
             None => None,
         };
         // Absent where it is gone or the viewer may not read it, as the workspace.
-        let project = match self.views.project(self.project()).await {
+        let project = match self.views.entity::<ProjectView>(self.project()).await {
             Ok(project) => Some(project.snapshot().await),
             Err(_) => None,
         };

@@ -2,13 +2,17 @@
 //! someone belongs to, or the participants of a session or channel they
 //! read. A node decides nothing: whoever changes it asks again.
 
-use super::Views;
+use super::{EntityView, Views};
+use async_trait::async_trait;
+use caelumora_api::reader::ViewResult;
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::group::{Group, GroupId};
+use caelumora_domain::group::{Group, GroupField, GroupId};
+use caelumora_domain::query::{Filter, Query};
 use caelumora_domain::scope::Scope;
 use caelumora_domain::snapshot::GroupSnapshot;
 use caelumora_domain::store::StoreResultExt;
 use caelumora_security::{AccessQuestions, SecurityContext, Verb};
+use caelumora_store::EntityStore;
 
 #[derive(Clone)]
 pub struct GroupView {
@@ -16,11 +20,46 @@ pub struct GroupView {
     group: Group,
 }
 
-impl GroupView {
-    pub(super) fn of(views: Views, group: Group) -> Self {
+#[async_trait]
+impl EntityView for GroupView {
+    type Entity = Group;
+
+    fn store(views: &Views) -> ViewResult<&dyn EntityStore<Group>> {
+        Ok(views.stores().groups.as_ref())
+    }
+
+    /// The teams the viewer owns or belongs to; the participants of a session or channel, and the
+    /// members of a project, are reached through it.
+    async fn listed(views: &Views) -> ViewResult<Query<GroupField>> {
+        Ok(Query::filtered(Filter::teams_of(views.context().principal_id)))
+    }
+
+    async fn of(views: Views, group: Group) -> Self {
         Self { views, group }
     }
 
+    fn views(&self) -> &Views {
+        &self.views
+    }
+
+    fn entity(&self) -> &Group {
+        &self.group
+    }
+
+    /// Whether the viewer may rename it, change its members and delete it
+    /// (`UpdateGroup`): the owner of a team - never a group that is no team,
+    /// which changes with the session, channel or project it belongs to.
+    async fn may_change(&self) -> bool {
+        self.group.is_team()
+            && self
+                .views
+                .access_policy()
+                .may::<Group>(self.views.context(), Verb::Update, &self.group.security_attributes)
+                .await
+    }
+}
+
+impl GroupView {
     pub fn id(&self) -> GroupId {
         self.group.id
     }
@@ -30,18 +69,6 @@ impl GroupView {
     /// its scope.
     pub fn scope(&self) -> &Scope {
         &self.group.name.scope
-    }
-
-    /// Whether the viewer may rename it, change its members and delete it
-    /// (`UpdateGroup`): the owner of a team - never a group that is no team,
-    /// which changes with the session, channel or project it belongs to.
-    pub async fn may_change(&self) -> bool {
-        self.group.is_team()
-            && self
-                .views
-                .access_policy()
-                .may::<Group>(self.views.context(), Verb::Update, &self.group.security_attributes)
-                .await
     }
 
     /// The group as the viewer sees it; its members called by their names, read in the kernel's

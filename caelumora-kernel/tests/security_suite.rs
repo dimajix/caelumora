@@ -65,7 +65,7 @@ use caelumora_kernel::testing::{
     attributes, denied, file, lines, not_found, permissions, quiet, read, shown, workspace, Script,
     ScriptedAgents, World, STAFF,
 };
-use caelumora_kernel::view::Viewer;
+use caelumora_kernel::view::{GroupView, ProjectView, Viewer, WorkspaceView};
 use caelumora_kernel::workspace::testing::{files_in, reader_in, shell_in};
 use caelumora_kernel::workspace::WorkspaceSpec;
 use caelumora_security::SecurityContext;
@@ -260,7 +260,10 @@ async fn a_stranger_finds_nothing_of_a_session() {
         "nor to delete (issue 510)"
     );
     let views = world.kernel.views(Viewer::new(carol));
-    assert!(matches!(views.session(session.id()).await, Err(ViewError::SessionNotFound(_))));
+    assert!(matches!(
+        views.session(session.id()).await,
+        Err(ViewError::NotFound { entity: "session", .. })
+    ));
     assert!(views.sessions().await.unwrap().is_empty(), "nor listed");
     assert!(
         world
@@ -583,7 +586,7 @@ async fn a_history_is_read_in_pages_and_by_message_as_far_as_the_readers_view_go
     assert!(matches!(refused, Err(ViewError::MessageNotFound { .. })), "not what was said before");
     assert_eq!(read.expect("what he sees").id, after);
     assert!(
-        matches!(reach(world.carol).await, Err(ViewError::SessionNotFound(_))),
+        matches!(reach(world.carol).await, Err(ViewError::NotFound { entity: "session", .. })),
         "carol finds nothing of it"
     );
     world.kernel.stop_session(&alice, session.id()).await.unwrap();
@@ -653,7 +656,7 @@ async fn the_messages_carrying_attachments_are_read_as_far_as_the_readers_view_g
         "reaching the channel; reading in it asks nothing more"
     );
     assert!(
-        matches!(carrying(world.carol).await, Err(ViewError::SessionNotFound(_))),
+        matches!(carrying(world.carol).await, Err(ViewError::NotFound { entity: "session", .. })),
         "carol finds nothing of it"
     );
     world.kernel.stop_session(&alice, session.id()).await.unwrap();
@@ -835,7 +838,7 @@ async fn a_participant_follows_a_channel_through_their_own_actor_whether_it_runs
         "what alice said, routed to him - not to her own actor"
     );
     assert!(
-        matches!(reach(world.carol).await, Err(ViewError::SessionNotFound(_))),
+        matches!(reach(world.carol).await, Err(ViewError::NotFound { entity: "session", .. })),
         "carol finds nothing of it"
     );
 
@@ -3078,26 +3081,29 @@ async fn a_project_is_seen_by_who_reads_it() {
         .unwrap();
 
     let listed: Vec<ProjectId> =
-        views(&bob).projects().await.unwrap().iter().map(|p| p.id()).collect();
+        views(&bob).entities::<ProjectView>().await.unwrap().iter().map(|p| p.id()).collect();
     assert_eq!(
         listed,
         [project.id],
         "the shared ones he works on, not the own of a session he reads"
     );
-    let his = views(&bob).project(project.id).await.unwrap().snapshot().await;
+    let his = views(&bob).entity::<ProjectView>(project.id).await.unwrap().snapshot().await;
     assert_eq!(
         (his.members, his.can_change, his.access.len()),
         (vec![(world.bob, Some("bob".to_string()))], false, 0),
         "its members named, its list not his to see"
     );
-    let hers = views(&alice).project(project.id).await.unwrap().snapshot().await;
+    let hers = views(&alice).entity::<ProjectView>(project.id).await.unwrap().snapshot().await;
     assert!(
         hers.can_change && hers.access.iter().any(|e| e.name.as_deref() == Some("report")),
         "she sees its list, its members by its name: {:?}",
         hers.access
     );
     assert!(
-        matches!(views(&carol).project(project.id).await, Err(ViewError::ProjectNotFound(_))),
+        matches!(
+            views(&carol).entity::<ProjectView>(project.id).await,
+            Err(ViewError::NotFound { entity: "project", .. })
+        ),
         "a stranger does not find it"
     );
 
@@ -3109,7 +3115,7 @@ async fn a_project_is_seen_by_who_reads_it() {
         let views = views(&ctx);
         async move {
             let mut ids: Vec<SessionId> = views
-                .project(project.id)
+                .entity::<ProjectView>(project.id)
                 .await
                 .unwrap()
                 .sessions()
@@ -3139,7 +3145,7 @@ async fn a_project_is_seen_by_who_reads_it() {
         .project
         .expect("a participant sees the session's project");
     assert_eq!(shown.id, session.session().project);
-    let own = views(&alice).project(shown.id).await.unwrap().snapshot().await;
+    let own = views(&alice).entity::<ProjectView>(shown.id).await.unwrap().snapshot().await;
     let names: Vec<Option<&str>> = own.access.iter().map(|e| e.name.as_deref()).collect();
     assert_eq!(
         names,
@@ -3150,7 +3156,7 @@ async fn a_project_is_seen_by_who_reads_it() {
     world.kernel.delete_project(&alice, project.id).await.unwrap();
     assert!(world.kernel.delete_session(&alice, session.id()).await.unwrap());
     let deleted: Vec<ProjectId> =
-        views(&alice).deleted_projects().await.unwrap().iter().map(|d| d.id).collect();
+        views(&alice).deleted::<ProjectView>().await.unwrap().iter().map(|d| d.id).collect();
     assert_eq!(
         deleted,
         [project.id],
@@ -4511,16 +4517,16 @@ async fn a_workspace_is_its_owners_alone() {
     );
 
     let views = |ctx: &SecurityContext| world.kernel.views(Viewer::new(ctx.clone()));
-    assert_eq!(views(&alice).workspaces().await.unwrap().len(), 1, "hers");
-    let (listed, asked) = world.asked(views(&bob).workspaces()).await;
+    assert_eq!(views(&alice).entities::<WorkspaceView>().await.unwrap().len(), 1, "hers");
+    let (listed, asked) = world.asked(views(&bob).entities::<WorkspaceView>()).await;
     assert!(listed.unwrap().is_empty(), "not his");
     assert_eq!(
         asked.permissions(),
         permissions(&[]),
         "nor asked about: the list is narrowed to what he is admitted to (issue 332)"
     );
-    let (hidden, asked) = world.asked(views(&bob).workspace(docs.id)).await;
-    assert!(matches!(hidden, Err(ViewError::WorkspaceNotFound(_))));
+    let (hidden, asked) = world.asked(views(&bob).entity::<WorkspaceView>(docs.id)).await;
+    assert!(matches!(hidden, Err(ViewError::NotFound { entity: "workspace", .. })));
     assert_eq!(asked.permissions(), permissions(&["bob: GetWorkspace(alice's) no"]));
 
     let renamed = workspace(&world, docs.id).await.update_name(&bob, "mine").await;
@@ -4662,14 +4668,24 @@ async fn a_workspace_one_is_not_cleared_for_is_not_found() {
     // Deleted, it is reached by the store alike (issue 322): the list of
     // what was deleted and restoring agree.
     workspaces.delete(&alice, docs.id).await.unwrap();
-    let listed =
-        world.kernel.views(Viewer::new(uncleared.clone())).deleted_workspaces().await.unwrap();
+    let listed = world
+        .kernel
+        .views(Viewer::new(uncleared.clone()))
+        .deleted::<WorkspaceView>()
+        .await
+        .unwrap();
     assert!(listed.is_empty(), "not among what she deleted");
     let (restored, asked) = world.asked(workspaces.restore(&uncleared, docs.id)).await;
     assert!(matches!(restored, Err(WorkspaceError::NotFound(_))), "nor to restore");
     assert_eq!(asked.permissions(), permissions(&["alice: Cleared(alice) no"]));
     assert_eq!(
-        world.kernel.views(Viewer::new(alice.clone())).deleted_workspaces().await.unwrap().len(),
+        world
+            .kernel
+            .views(Viewer::new(alice.clone()))
+            .deleted::<WorkspaceView>()
+            .await
+            .unwrap()
+            .len(),
         1,
         "where it is, cleared"
     );
@@ -5291,7 +5307,10 @@ async fn a_workspace_is_reached_by_its_list_wherever_one_acts() {
         .unwrap();
     let views = |ctx: &SecurityContext| world.kernel.views(Viewer::new(ctx.clone()));
     assert!(
-        matches!(views(&bob).workspace(docs.id).await, Err(ViewError::WorkspaceNotFound(_))),
+        matches!(
+            views(&bob).entity::<WorkspaceView>(docs.id).await,
+            Err(ViewError::NotFound { entity: "workspace", .. })
+        ),
         "not shared: not there for him"
     );
 
@@ -5317,7 +5336,10 @@ async fn a_workspace_is_reached_by_its_list_wherever_one_acts() {
     let elsewhere =
         SecurityContext::new(ActorId::User(world.bob), SessionId::new(), ChannelId::new())
             .with_roles(vec![*STAFF], None);
-    let his = views(&elsewhere).workspace(docs.id).await.expect("he reads it, wherever he acts");
+    let his = views(&elsewhere)
+        .entity::<WorkspaceView>(docs.id)
+        .await
+        .expect("he reads it, wherever he acts");
     workspace(&world, docs.id).await.reader(&elsewhere).await.expect("its files");
     assert!(
         matches!(
@@ -5332,9 +5354,9 @@ async fn a_workspace_is_reached_by_its_list_wherever_one_acts() {
         "nor whom else it is shared with"
     );
     let listed: Vec<WorkspaceId> =
-        views(&bob).workspaces().await.unwrap().iter().map(|w| w.id()).collect();
+        views(&bob).entities::<WorkspaceView>().await.unwrap().iter().map(|w| w.id()).collect();
     assert_eq!(listed, [docs.id], "listed among his");
-    let owners = views(&alice).workspace(docs.id).await.unwrap().snapshot().await;
+    let owners = views(&alice).entity::<WorkspaceView>(docs.id).await.unwrap().snapshot().await;
     assert_eq!(
         owners.access.iter().map(|e| e.name.as_deref()).collect::<Vec<_>>(),
         [Some("bob")],
@@ -5348,7 +5370,10 @@ async fn a_workspace_is_reached_by_its_list_wherever_one_acts() {
         "a reader does not change the list"
     );
     assert!(
-        matches!(views(&carol).workspace(docs.id).await, Err(ViewError::WorkspaceNotFound(_))),
+        matches!(
+            views(&carol).entity::<WorkspaceView>(docs.id).await,
+            Err(ViewError::NotFound { entity: "workspace", .. })
+        ),
         "nor is it there for carol"
     );
 
@@ -5367,6 +5392,33 @@ async fn a_workspace_is_reached_by_its_list_wherever_one_acts() {
         ),
         "never with an agent (issue 255)"
     );
+}
+
+/// Issue 640: the deleted teams are listed as the teams are - those the viewer owns or belongs
+/// to -, and read as deleted by their owner alone.
+#[tokio::test]
+async fn deleted_teams_are_listed_to_their_owner() {
+    let world = World::new().await;
+    let alice = World::as_user(world.alice);
+    let bob = World::as_user(world.bob);
+    let groups = world.kernel.group_manager();
+    let team = groups
+        .create(&alice, GroupSpec::new("project", Scope::UserScope { user_id: world.alice }))
+        .await
+        .unwrap();
+    groups.set_members(&alice, team.id, vec![world.bob]).await.unwrap();
+    groups.delete(&alice, team.id).await.unwrap();
+    let deleted = |ctx: &SecurityContext| {
+        let views = world.kernel.views(Viewer::new(ctx.clone()));
+        async move { views.deleted::<GroupView>().await.unwrap() }
+    };
+    let hers = deleted(&alice).await;
+    assert_eq!(
+        hers.iter().map(|d| (d.id, d.name.as_str())).collect::<Vec<_>>(),
+        [(team.id, "project")],
+        "its owner, by its name"
+    );
+    assert!(deleted(&bob).await.is_empty(), "not a member");
 }
 
 /// G1 (issue 286): a team's members read what is shared with it, wherever
@@ -5408,14 +5460,17 @@ async fn what_is_shared_with_a_team_is_read_by_its_members_while_they_are_member
         "refused before he learns whether carol exists"
     );
     assert!(
-        matches!(views(&carol).group(project.id).await, Err(ViewError::GroupNotFound(_))),
+        matches!(
+            views(&carol).entity::<GroupView>(project.id).await,
+            Err(ViewError::NotFound { entity: "group", .. })
+        ),
         "a stranger does not find it"
     );
     groups
         .create(&carol, GroupSpec::new("hers", Scope::UserScope { user_id: world.carol }))
         .await
         .expect("carol makes one of her own");
-    let (listed, asked) = world.asked(views(&bob).groups()).await;
+    let (listed, asked) = world.asked(views(&bob).entities::<GroupView>()).await;
     let listed: Vec<GroupId> = listed.unwrap().iter().map(|g| g.id()).collect();
     assert_eq!(listed, [project.id], "listed among his");
     assert_eq!(
@@ -5439,12 +5494,19 @@ async fn what_is_shared_with_a_team_is_read_by_its_members_while_they_are_member
     let elsewhere =
         SecurityContext::new(ActorId::User(world.bob), SessionId::new(), ChannelId::new())
             .with_roles(vec![*STAFF], None);
-    views(&elsewhere).workspace(docs.id).await.expect("a member reads it, wherever he acts");
-    assert!(
-        matches!(views(&carol).workspace(docs.id).await, Err(ViewError::WorkspaceNotFound(_))),
-        "a stranger does not"
-    );
-    let named = views(&alice).workspace(docs.id).await.unwrap().snapshot().await;
+    views(&elsewhere)
+        .entity::<WorkspaceView>(docs.id)
+        .await
+        .expect("a member reads it, wherever he acts");
+    let hidden = |ctx: &SecurityContext| {
+        let views = views(ctx);
+        async move {
+            let found = views.entity::<WorkspaceView>(docs.id).await;
+            matches!(found, Err(ViewError::NotFound { entity: "workspace", .. }))
+        }
+    };
+    assert!(hidden(&carol).await, "a stranger does not");
+    let named = views(&alice).entity::<WorkspaceView>(docs.id).await.unwrap().snapshot().await;
     assert_eq!(
         named.access.iter().map(|e| e.name.as_deref()).collect::<Vec<_>>(),
         [Some("project")],
@@ -5453,10 +5515,7 @@ async fn what_is_shared_with_a_team_is_read_by_its_members_while_they_are_member
 
     let mut bobs = world.kernel.event_bus().subscribe(bob.clone(), vec![SubscriptionTopic::All]);
     groups.set_members(&alice, project.id, Vec::new()).await.unwrap();
-    assert!(
-        matches!(views(&bob).workspace(docs.id).await, Err(ViewError::WorkspaceNotFound(_))),
-        "who left no longer reads it"
-    );
+    assert!(hidden(&bob).await, "who left no longer reads it");
     // But learns that he left (issue 23).
     hears(
         &mut bobs,
@@ -5466,13 +5525,10 @@ async fn what_is_shared_with_a_team_is_read_by_its_members_while_they_are_member
 
     groups.set_members(&alice, project.id, vec![world.bob]).await.unwrap();
     groups.delete(&alice, project.id).await.unwrap();
-    assert!(
-        matches!(views(&elsewhere).workspace(docs.id).await, Err(ViewError::WorkspaceNotFound(_))),
-        "a team deleted grants nothing"
-    );
+    assert!(hidden(&elsewhere).await, "a team deleted grants nothing");
     hears(&mut bobs, [GlobalEvent::deleted::<Group>(&project.id)]).await;
     groups.restore(&alice, project.id).await.unwrap();
-    views(&elsewhere).workspace(docs.id).await.expect("restored, it grants again");
+    views(&elsewhere).entity::<WorkspaceView>(docs.id).await.expect("restored, it grants again");
 }
 
 /// G2 (issue 286): whoever names a group in an access list must read it -
@@ -5740,7 +5796,7 @@ async fn an_entry_naming_a_group_that_is_gone_is_dropped_as_the_list_is_stored()
     let shown = world
         .kernel
         .views(Viewer::new(alice.clone()))
-        .workspace(docs.id)
+        .entity::<WorkspaceView>(docs.id)
         .await
         .unwrap()
         .snapshot()
