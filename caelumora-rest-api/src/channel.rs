@@ -519,7 +519,7 @@ pub struct CommandReplyResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::session::DescriptionRequest;
+    use crate::session::PurposeRequest;
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::approval::ApproverId;
     use caelumora_domain::user::UserId;
@@ -619,12 +619,12 @@ mod tests {
         };
         let json = serde_json::to_value(ChannelResponse::from(view.clone())).unwrap();
         assert!(json.get("summary").is_none() && json.get("briefing").is_none(), "{json}");
-        let described = snapshot::ChannelSnapshot {
+        let with_purpose = snapshot::ChannelSnapshot {
             summary: Some(Summary::new("Planning").unwrap()),
             briefing: Some(Briefing::new("Dates in UTC.").unwrap()),
             ..view.clone()
         };
-        let json = serde_json::to_value(ChannelResponse::from(described)).unwrap();
+        let json = serde_json::to_value(ChannelResponse::from(with_purpose)).unwrap();
         assert_eq!(
             (&json["summary"], &json["briefing"]),
             (&serde_json::json!("Planning"), &serde_json::json!("Dates in UTC."))
@@ -641,7 +641,7 @@ mod tests {
             serde_json::json!({ "messages": 3, "addressed": true }),
             "nothing read yet: no message it ends at"
         );
-        let request: DescriptionRequest =
+        let request: PurposeRequest =
             serde_json::from_value(serde_json::json!({ "summary": "Planning" })).unwrap();
         assert_eq!(
             (request.summary.as_deref(), request.briefing),

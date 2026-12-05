@@ -8,12 +8,12 @@ import {ChevronDown, ChevronRight, FileText, Pencil} from 'lucide-react';
 import type {ChannelResponse} from '../types';
 import {MarkdownMessage} from './MarkdownMessage';
 
-interface ChannelDescriptionProps {
+interface ChannelPurposeProps {
   channel: ChannelResponse;
   onEdit: () => void;
 }
 
-export const ChannelDescription: React.FC<ChannelDescriptionProps> = ({channel, onEdit}) => {
+export const ChannelPurpose: React.FC<ChannelPurposeProps> = ({channel, onEdit}) => {
   const [showBriefing, setShowBriefing] = useState(false);
 
   if (!channel.summary && !channel.briefing) {
@@ -37,7 +37,7 @@ export const ChannelDescription: React.FC<ChannelDescriptionProps> = ({channel, 
             onClick={onEdit}
             className="p-0.5 opacity-60 hover:opacity-100 focus:opacity-100 text-gray-500 dark:text-gray-400"
             title="Change what the channel is for"
-            aria-label="Change the description of the channel"
+            aria-label="Change the purpose of the channel"
           >
             <Pencil size={12} />
           </button>

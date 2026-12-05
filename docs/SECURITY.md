@@ -194,8 +194,8 @@ list. This is the one place ownership and access are recorded; see [Access lists
 *   What a session or channel is for - its summary and briefing - is written by whoever may change
     the place and given to every agent there whose personality wires it in, also to agents owned by
     others. It steers what they say with the weight of the system prompt, never what they may do;
-    the prompt part names it as the owner's. A session's descriptions are public to everybody in it,
-    external agents included; a channel's are classified as the channel.
+    the prompt part names it as the owner's. A session's purpose is public to everybody in it,
+    external agents included; a channel's is classified as the channel.
 *   Of an agent, whoever reads a channel it takes part in also learns, besides its introduction, the
     name of its personality - not the personality itself, which stays its readers' -, whether it
     runs here or elsewhere, and who owns it, by name, also when they share no session with the

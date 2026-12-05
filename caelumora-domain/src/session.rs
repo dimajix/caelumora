@@ -35,7 +35,7 @@ pub enum SessionUpdateEvent {
     /// Its rules on tool calls changed (issue 13), as they now stand.
     ApprovalRulesChanged(Vec<ApprovalRule>),
     /// What it is for changed (issue 245), as it now stands.
-    DescriptionChanged { summary: Option<String>, briefing: Option<String> },
+    PurposeChanged { summary: Option<String>, briefing: Option<String> },
     /// A workspace was attached, or the one attached taken away (issue
     /// 253), as it now stands.
     WorkspaceChanged(Option<WorkspaceId>),
@@ -161,8 +161,8 @@ impl Updatable for Session {
             }
             SessionUpdateEvent::PrivacyChanged(privacy) => self.privacy = *privacy,
             SessionUpdateEvent::ApprovalRulesChanged(rules) => self.approval_rules = rules.clone(),
-            SessionUpdateEvent::DescriptionChanged { summary, briefing } => {
-                self.describe(summary.as_deref(), briefing.as_deref())?
+            SessionUpdateEvent::PurposeChanged { summary, briefing } => {
+                self.set_purpose(summary.as_deref(), briefing.as_deref())?
             }
             SessionUpdateEvent::WorkspaceChanged(workspace) => self.workspace = *workspace,
             SessionUpdateEvent::ProjectChanged(project) => self.project = *project,
@@ -221,7 +221,7 @@ impl Session {
     /// # Errors
     /// `ValueError` for the first that does not fit; the session is then
     /// unchanged.
-    pub fn describe(
+    pub fn set_purpose(
         &mut self,
         summary: Option<&str>,
         briefing: Option<&str>,
@@ -574,7 +574,7 @@ mod tests {
         let mut session = session_of(alice, vec![Participant::User(alice)], &[]);
         session.rename(Name::new("planning").unwrap());
         session
-            .apply(&SessionUpdateEvent::DescriptionChanged {
+            .apply(&SessionUpdateEvent::PurposeChanged {
                 summary: Some("What we plan".to_string()),
                 briefing: None,
             })

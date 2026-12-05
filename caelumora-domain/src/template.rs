@@ -590,7 +590,7 @@ mod tests {
     }
 
     #[test]
-    fn a_session_and_its_channels_are_described_as_their_templates_say() {
+    fn a_session_and_its_channels_have_the_purpose_their_templates_say() {
         let mut template = template();
         template.summary = Some(Summary::new("Pair programming").unwrap());
         template.briefing = Some(Briefing::new("Review before you merge.").unwrap());

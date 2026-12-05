@@ -218,14 +218,14 @@ export function languageChangedSession(event: GlobalEvent): string | null {
 }
 
 /**
- * The channel whose description changed and what it says now, for a
- * channel's update with `DescriptionChanged` (issue 245); `null` for any
+ * The channel whose purpose changed and what it says now, for a
+ * channel's update with `PurposeChanged` (issue 245); `null` for any
  * other event.
  */
-export function descriptionChangedChannel(event: GlobalEvent): {channelId: string; summary?: string; briefing?: string} | null {
+export function purposeChangedChannel(event: GlobalEvent): {channelId: string; summary?: string; briefing?: string} | null {
   const changed = channelUpdate(event);
-  if (!changed || !('DescriptionChanged' in changed.update)) return null;
-  const {summary, briefing} = (changed.update as {DescriptionChanged: {summary: string | null; briefing: string | null}}).DescriptionChanged;
+  if (!changed || !('PurposeChanged' in changed.update)) return null;
+  const {summary, briefing} = (changed.update as {PurposeChanged: {summary: string | null; briefing: string | null}}).PurposeChanged;
   return {channelId: changed.channelId, summary: summary ?? undefined, briefing: briefing ?? undefined};
 }
 

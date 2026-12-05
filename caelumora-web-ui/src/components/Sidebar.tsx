@@ -39,7 +39,7 @@ import {EditInPlace} from './EditInPlace';
 import {NewChannelDialog} from './NewChannelDialog';
 import {PrivacyDialog} from './PrivacyDialog';
 import {ApprovalRulesDialog} from './ApprovalRulesDialog';
-import {DescriptionDialog} from './DescriptionDialog';
+import {PurposeDialog} from './PurposeDialog';
 import {LanguageDialog} from './LanguageDialog';
 import {TimeZoneDialog} from './TimeZoneDialog';
 import {ProfileDialog} from './ProfileDialog';
@@ -234,10 +234,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // The session whose approval rules are shown (issue 13), likewise by id.
   const [rulesOf, setRulesOf] = useState<string | null>(null);
   const rulesSession = sessions.find(s => s.id === rulesOf) ?? null;
-  // The session whose description is shown (issue 245), likewise by id -
+  // The session whose purpose is shown (issue 245), likewise by id -
   // fetched before, since the list's sessions come without their briefing.
-  const [descriptionOf, setDescriptionOf] = useState<string | null>(null);
-  const descriptionSession = sessions.find(s => s.id === descriptionOf) ?? null;
+  const [purposeOf, setPurposeOf] = useState<string | null>(null);
+  const purposeSession = sessions.find(s => s.id === purposeOf) ?? null;
   // The session whose language is changed (issue 425), likewise by id.
   const [languageOf, setLanguageOf] = useState<string | null>(null);
   const languageSession = sessions.find(s => s.id === languageOf) ?? null;
@@ -530,7 +530,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       ...(session.can_change ? [{label: 'Rename', icon: Edit2, onSelect: () => setRenamingSessionId(session.id)}] : []),
                       // Fetched first: the list holds no briefing, and saving without it would
                       // remove it.
-                      {label: 'Description', icon: FileText, onSelect: () => void refreshSession(session.id).then(() => setDescriptionOf(session.id))},
+                      {label: 'Purpose', icon: FileText, onSelect: () => void refreshSession(session.id).then(() => setPurposeOf(session.id))},
                       ...(session.can_change ? [
                         {label: 'Language', icon: Languages, onSelect: () => setLanguageOf(session.id)},
                         {label: 'Time zone', icon: Clock, onSelect: () => setTimeZoneOf(session.id)},
@@ -715,18 +715,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
         />
       )}
 
-      {descriptionSession && (
-        <DescriptionDialog
-          title={`What ${descriptionSession.name} is for`}
+      {purposeSession && (
+        <PurposeDialog
+          title={`What ${purposeSession.name} is for`}
           place="session"
-          summary={descriptionSession.summary}
-          briefing={descriptionSession.briefing}
-          canChange={descriptionSession.can_change}
-          onSubmit={async (description) => {
-            const updated = await api.setSessionDescription(descriptionSession.id, description);
+          summary={purposeSession.summary}
+          briefing={purposeSession.briefing}
+          canChange={purposeSession.can_change}
+          onSubmit={async (purpose) => {
+            const updated = await api.setSessionPurpose(purposeSession.id, purpose);
             setSessions(prev => upsert(prev, updated));
           }}
-          onClose={() => setDescriptionOf(null)}
+          onClose={() => setPurposeOf(null)}
         />
       )}
 

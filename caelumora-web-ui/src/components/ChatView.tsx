@@ -63,7 +63,7 @@ import {ClassificationDialog} from './ClassificationDialog';
 import {LanguageDialog} from './LanguageDialog';
 import {ApprovalRulesDialog} from './ApprovalRulesDialog';
 import {languageLabel} from '../language';
-import {approvalRulesChangedChannel, descriptionChangedChannel, languageChangedChannel, languageChangedSession, joinedOrLeftChannel, notesChangedIn, onGlobalEvent, profileApprovalRules, reclassifiedChannel, saidInChannel, startedChannel} from '../globalEvents';
+import {approvalRulesChangedChannel, languageChangedChannel, languageChangedSession, joinedOrLeftChannel, notesChangedIn, onGlobalEvent, profileApprovalRules, purposeChangedChannel, reclassifiedChannel, saidInChannel, startedChannel} from '../globalEvents';
 import {markRead} from '../unread';
 import {api} from '../api';
 import type {Page} from '../page';
@@ -82,9 +82,9 @@ import {HistoryPanel} from './HistoryPanel';
 import {ToolsPanel} from './ToolsPanel';
 import {PrivateNotesPanel} from './PrivateNotesPanel';
 import {ProfilePanel} from './ProfilePanel';
-import {ChannelDescription} from './ChannelDescription';
+import {ChannelPurpose} from './ChannelPurpose';
 import {ChannelWorkspacePanel} from './ChannelWorkspacePanel';
-import {DescriptionDialog} from './DescriptionDialog';
+import {PurposeDialog} from './PurposeDialog';
 import {AddParticipantDialog} from './AddParticipantDialog';
 import {ApprovalRuleOffer} from './ApprovalRuleOffer';
 import {QuestionCard} from './QuestionCard';
@@ -321,7 +321,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
   // What is being reclassified (issue 133): the channel, or one message.
   const [isChangingLanguage, setIsChangingLanguage] = useState(false);
   // Whether what the channel is for is being changed (issue 245).
-  const [isDescribing, setIsDescribing] = useState(false);
+  const [isShowingPurpose, setIsShowingPurpose] = useState(false);
   // The channel's approval rules (issue 13), shown - and changed by who may.
   const [isShowingRules, setIsShowingRules] = useState(false);
   const [reclassifying, setReclassifying] = useState<{kind: 'channel'} | {kind: 'message'; message: Message} | null>(null);
@@ -443,9 +443,9 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
   // 239).
   useEffect(() => {
     return onGlobalEvent(event => {
-      const description = descriptionChangedChannel(event);
-      if (description) {
-        if (description.channelId === channelId) setChannel(prev => prev && {...prev, summary: description.summary, briefing: description.briefing});
+      const purpose = purposeChangedChannel(event);
+      if (purpose) {
+        if (purpose.channelId === channelId) setChannel(prev => prev && {...prev, summary: purpose.summary, briefing: purpose.briefing});
         return;
       }
       // Which language holds is the server's to say (issue 425): the channel
@@ -1157,15 +1157,15 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
             onClose={() => setIsAddingParticipant(false)}
           />
         )}
-        {isDescribing && channel && (
-          <DescriptionDialog
+        {isShowingPurpose && channel && (
+          <PurposeDialog
             title={`What ${channel.name} is for`}
             place="channel"
             summary={channel.summary}
             briefing={channel.briefing}
             canChange={channel.can_change}
-            onSubmit={async (description) => setChannel(await api.setChannelDescription(sessionId, channelId, description))}
-            onClose={() => setIsDescribing(false)}
+            onSubmit={async (purpose) => setChannel(await api.setChannelPurpose(sessionId, channelId, purpose))}
+            onClose={() => setIsShowingPurpose(false)}
           />
         )}
         {isChangingLanguage && channel && (
@@ -1316,7 +1316,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
               <ChannelAttachmentsPanel key={channelId} attachments={channelAttachments} version={attachmentsVersion} />
             ) : (<>
             {channel && (
-              <ChannelDescription channel={channel} onEdit={() => setIsDescribing(true)} />
+              <ChannelPurpose channel={channel} onEdit={() => setIsShowingPurpose(true)} />
             )}
             {channel && (
               <div

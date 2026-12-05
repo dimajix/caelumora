@@ -302,9 +302,9 @@ impl ChannelController {
     /// next turn.
     ///
     /// # Errors
-    /// `StoreError::Invalid` if one does not fit (`Channel::describe`),
+    /// `StoreError::Invalid` if one does not fit (`Channel::set_purpose`),
     /// otherwise whatever the store reports; the channel is then unchanged.
-    pub async fn update_description(
+    pub async fn update_purpose(
         &self,
         ctx: &SecurityContext,
         summary: Option<&str>,
@@ -312,7 +312,7 @@ impl ChannelController {
     ) -> StoreResult<()> {
         self.update(
             ctx,
-            &ChannelUpdateEvent::DescriptionChanged {
+            &ChannelUpdateEvent::PurposeChanged {
                 summary: summary.map(String::from),
                 briefing: briefing.map(String::from),
             },

@@ -5,13 +5,13 @@
 //!
 //! Both are read afresh at the start of every turn through the agent's views, so that a change -
 //! a new name too - reaches it with its next turn; the session's come first. Each part names its
-//! place and gives its descriptions as written by its owner - not by whoever the agent talks
+//! place and gives its purpose as written by its owner - not by whoever the agent talks
 //! with -, and comes where the personality wires the component in, after its own instructions. In
 //! the system prompt by default (parameter `position`): it changes rarely.
 //!
 //! The ids are what the program's log carries and what a session is resumed by, so that an agent
-//! can look for them there. A session's name, id and descriptions are public; a channel's are part
-//! of the channel, so the part is classified as the channel is.
+//! can look for them there. A session's name, id and purpose are public; a channel's purpose is
+//! part of the channel, so the part is classified as the channel is.
 
 use crate::prompt::{
     texts_of, writing_for_the_model, ContextError, PositionParams, Prompt, PromptPosition,
@@ -40,7 +40,7 @@ pub struct ChannelBriefingComponent {
 }
 
 impl ChannelBriefingComponent {
-    /// The names and descriptions of the session and the channel, at `position`.
+    /// The names and purposes of the session and the channel, at `position`.
     pub(crate) fn new(position: PromptPosition, prompts: PromptTexts) -> Self {
         Self { position, prompts }
     }
@@ -75,7 +75,7 @@ impl PromptProvider for ChannelBriefingComponent {
             },
         ];
         let text = render(&self.prompts, &places)?;
-        // A session's name and descriptions are public; a channel's are the channel's.
+        // A session's name and purpose are public; a channel's is the channel's.
         Ok(Prompt::classified(text, channel.classification().clone()))
     }
 }
@@ -277,7 +277,7 @@ mod tests {
         let running = session_loop.channel(channel.id).expect("the channel runs");
         running
             .controller()
-            .update_description(&system, Some("Planning"), Some("Dates are in UTC."))
+            .update_purpose(&system, Some("Planning"), Some("Dates are in UTC."))
             .await
             .unwrap();
         running.controller().update_name(&system, "planning").await.unwrap();
@@ -292,7 +292,7 @@ mod tests {
             prompt.text
         );
 
-        session_loop.controller().update_description(&system, None, None).await.unwrap();
+        session_loop.controller().update_purpose(&system, None, None).await.unwrap();
         session_loop.controller().update_name(&system, "release").await.unwrap();
         let prompt = told(&provider, agent.id, &session_loop, &mut state).await;
         assert!(

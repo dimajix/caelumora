@@ -155,13 +155,13 @@ impl SessionController {
     ///
     /// # Errors
     /// See [`Self::update`].
-    pub async fn update_description(
+    pub async fn update_purpose(
         &self,
         ctx: &SecurityContext,
         summary: Option<&str>,
         briefing: Option<&str>,
     ) -> StoreResult<()> {
-        let event = SessionUpdateEvent::DescriptionChanged {
+        let event = SessionUpdateEvent::PurposeChanged {
             summary: summary.map(String::from),
             briefing: briefing.map(String::from),
         };
@@ -489,7 +489,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_description_is_checked_as_it_is_applied() {
+    async fn a_purpose_is_checked_as_it_is_applied() {
         let mut session = session();
         let store = Persistence::in_memory();
         let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
@@ -498,7 +498,7 @@ mod tests {
         let announced = Arc::new(Announced::default());
         let controller = controller(session.clone(), Arc::<Announced>::clone(&announced), &stores);
 
-        controller.update_description(&ctx, Some("Release 2.0"), Some("")).await.unwrap();
+        controller.update_purpose(&ctx, Some("Release 2.0"), Some("")).await.unwrap();
         let stored = stores.sessions.get(&ctx, session.id).await.unwrap();
         assert_eq!(
             (stored.summary.as_ref().map(|s| s.as_str()), stored.briefing),
@@ -508,9 +508,9 @@ mod tests {
         let taken = announced.taken();
         let [event] = taken.as_slice() else { panic!("announced once: {taken:?}") };
         let update = event.about::<Session>().and_then(|(_, c)| c.update::<SessionUpdateEvent>());
-        assert!(matches!(update, Some(SessionUpdateEvent::DescriptionChanged { .. })), "announced");
+        assert!(matches!(update, Some(SessionUpdateEvent::PurposeChanged { .. })), "announced");
 
-        let refused = controller.update_description(&ctx, Some("two\nlines"), None).await;
+        let refused = controller.update_purpose(&ctx, Some("two\nlines"), None).await;
         assert!(
             matches!(
                 &refused,
