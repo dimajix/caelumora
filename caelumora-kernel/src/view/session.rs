@@ -8,12 +8,13 @@ use crate::session::{ChannelRun, Found, SessionError, SessionLoop};
 use anyhow::Error;
 use caelumora_api::reader::{ViewError, ViewResult};
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::channel::{Channel, ChannelField, ChannelId, Participant};
+use caelumora_domain::agent::Agent;
+use caelumora_domain::channel::{Channel, ChannelId, Participant};
 use caelumora_domain::confidentiality::{Place, Reading};
 use caelumora_domain::privacy::SessionPrivacy;
 use caelumora_domain::project::ProjectId;
 use caelumora_domain::query::{Filter, Query};
-use caelumora_domain::scope::{innermost, Scope, ScopeField, Scoped};
+use caelumora_domain::scope::{innermost, LiesIn, Scope, ScopeField, Scoped};
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::snapshot::{
     CandidateRefusal, CandidateSnapshot, DeletedSnapshot, Detail, ParticipantSnapshot,
@@ -299,14 +300,13 @@ impl SessionView {
 
     /// The agents of the session the viewer may read (`GetAgent`, issue 560): those taking part in
     /// it - in any of its channels or in none - and those lying in its scope or its channels'
-    /// (`Filter::lying_within`), as `agent create` makes them; by name. A deleted agent is none.
+    /// (`LiesIn`), as `agent create` makes them; by name. A deleted agent is none.
     ///
     /// # Errors
     /// `Failed` if the store cannot list or read them.
     pub async fn agents(&self) -> ViewResult<Vec<AgentView>> {
-        let scope = Scope::SessionScope { session_id: self.session.id };
-        let mut agents =
-            self.views.agents_of(&Query::filtered(Filter::lying_within(&scope))).await?;
+        let lying_here = Query::filtered(Agent::lying_in(self.session.as_ref()));
+        let mut agents = self.views.agents_of(&lying_here).await?;
         for participant in &self.session.participants {
             let Some(id) = participant.actor_id().as_agent_id() else { continue };
             if agents.iter().any(|agent| agent.id() == id) {
@@ -517,7 +517,7 @@ impl SessionView {
     /// `Failed` if the store cannot list them.
     pub async fn deleted_channels(&self) -> ViewResult<Vec<DeletedSnapshot<ChannelId>>> {
         let views = self.views();
-        let of_this = Query::filtered(Filter::eq(ChannelField::Session, self.id()));
+        let of_this = Query::filtered(Channel::lying_in(&self.session));
         let mut deleted = views
             .deleted_of(views.stores().channels.as_ref(), &of_this, |channel| {
                 channel.name.to_string()

@@ -13,7 +13,7 @@
 use crate::actor::ActorId;
 use crate::group::GroupId;
 use crate::query::{FieldValue, Filter};
-use crate::scope::{Scope, ScopeField, Scoped};
+use crate::scope::{Holder, Scope, ScopeField, Scoped};
 use crate::security::{Grant, Secured, SecuredMut, SecurityAttributes, Subject};
 use crate::session::SessionId;
 use crate::store::{EntityKind, NoEntity, StoreRecord, Stored, Updatable};
@@ -117,11 +117,6 @@ impl Project {
             updated_at: now,
             record: StoreRecord::default(),
         }
-    }
-
-    /// The scope it holds: what lies in it belongs to the project.
-    pub fn holds(&self) -> Scope {
-        Scope::ProjectScope { project_id: self.id }
     }
 
     /// Whether it is a session's own: it lies in the session's scope.
@@ -245,6 +240,13 @@ impl Secured for Project {
 impl SecuredMut for Project {
     fn security_attributes_mut(&mut self) -> &mut SecurityAttributes {
         &mut self.security_attributes
+    }
+}
+
+/// What lies in its scope belongs to the project: its artifacts, the group of its members.
+impl Holder for Project {
+    fn holds(&self) -> Scope {
+        Scope::ProjectScope { project_id: self.id }
     }
 }
 

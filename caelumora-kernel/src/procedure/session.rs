@@ -35,9 +35,9 @@ use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::channel::Channel;
 use caelumora_domain::group::GroupId;
 use caelumora_domain::project::{Project, ProjectId};
-use caelumora_domain::query::{Filter, Query};
+use caelumora_domain::query::Query;
 use caelumora_domain::removal::Removal;
-use caelumora_domain::scope::{Scope, ScopeField};
+use caelumora_domain::scope::{Holder, LiesIn, Scope};
 use caelumora_domain::security::{Grant, Subject};
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::state::State;
@@ -731,9 +731,9 @@ pub(crate) async fn delete(
             Ok(sessions.session_lifecycle().restore(&system, id).await.map(drop)?)
         });
     }
-    let holders = held_by(id, own.as_ref());
+    let holders = held_by(&session, own.as_ref());
     let left = kernel.scoped_entities().delete_lying_in(context, &holders, removal).await?;
-    ScopeNotEmpty::require_empty(&Scope::SessionScope { session_id: id }, left)?;
+    ScopeNotEmpty::require_empty(&session.holds(), left)?;
     if let Some(stopped) = sessions.stop_running(id, Ending::Leave).await {
         kernel.process_reaper().end_processes_in(&stopped.session().channels).await;
     }
@@ -792,11 +792,11 @@ pub(crate) async fn restore(
 ) -> Result<Session, SessionError> {
     let sessions = kernel.session_manager();
     let (removal, own) = to_restore(kernel, context, id).await?;
-    let holders = held_by(id, own.as_ref());
     // Its companions first - the groups of its participants, its own project -, so that whoever
     // they let read the session hears it restored; the last step that can fail.
     let restoring = sessions.session_lifecycle().restore(context, id);
     let session = restoring.await?;
+    let holders = held_by(&session, own.as_ref());
     {
         let (sessions, restored, again) = (Arc::clone(sessions), session.clone(), removal.clone());
         log.record("taking the session's mark away", async move {
@@ -839,7 +839,8 @@ async fn to_restore(
     if deleted.record().purging() {
         return Err(SessionError::NotFound(id));
     }
-    let own = stores.projects.list_deleted_with(&system, removal.id, &lying_in(id)).await?;
+    let lying_in = Query::filtered(Project::lying_in(&deleted));
+    let own = stores.projects.list_deleted_with(&system, removal.id, &lying_in).await?;
     let own = own.items.into_iter().last();
     let lies_in_own = own.as_ref().is_some_and(|own| own.id == deleted.project);
     if !lies_in_own && stores.projects.get(&system, deleted.project).await.optional()?.is_none() {
@@ -943,9 +944,10 @@ pub(crate) async fn purge(
 /// Whatever the stores report.
 async fn remove_behind(kernel: &Kernel, session: &Session) -> Result<()> {
     let system = SecurityContext::system();
-    let owns = kernel.entity_stores().projects.list_deleted(&system, &lying_in(session.id)).await?;
+    let lying_in = Query::filtered(Project::lying_in(session));
+    let owns = kernel.entity_stores().projects.list_deleted(&system, &lying_in).await?;
     let owns: Vec<Project> = owns.items.into_iter().map(|own| own.entity).collect();
-    kernel.scoped_entities().purge_lying_in(&held_by(session.id, &owns)).await?;
+    kernel.scoped_entities().purge_lying_in(&held_by(session, &owns)).await?;
     Ok(())
 }
 
@@ -997,17 +999,10 @@ async fn is_there(kernel: &Kernel, id: SessionId) -> bool {
     !matches!(project_of(kernel, id).await, Ok(None))
 }
 
-/// The scopes session `id` holds, and what lies in them goes with it: its own, with its channels',
+/// The scopes `session` holds, and what lies in them goes with it: its own, with its channels',
 /// and the scope of `own`, its own project, while it is there (issue 467).
-fn held_by<'a>(id: SessionId, own: impl IntoIterator<Item = &'a Project>) -> Vec<Scope> {
-    iter::once(Scope::SessionScope { session_id: id })
-        .chain(own.into_iter().map(Project::holds))
-        .collect()
-}
-
-/// What lies in the scope of session `id`: of projects, its own.
-fn lying_in(id: SessionId) -> Query<ScopeField> {
-    Query::filtered(Filter::lying_within(&Scope::SessionScope { session_id: id }))
+fn held_by<'a>(session: &Session, own: impl IntoIterator<Item = &'a Project>) -> Vec<Scope> {
+    iter::once(session.holds()).chain(own.into_iter().map(Holder::holds)).collect()
 }
 
 /// Puts session `id` into the shared project `project` on behalf of `context`, or with `None` into
@@ -1369,7 +1364,7 @@ async fn project_to_move_to(
     let target = match project {
         Some(id) => {
             let target = stores.projects.get(context, id).await.map_err(ProjectError::from)?;
-            let theirs = Scope::SessionScope { session_id: session.id() };
+            let theirs = document.holds();
             match target {
                 own if own.is_own() && own.name.scope != theirs => {
                     return Err(SessionError::ProjectOutOfScope(id).into());

@@ -26,9 +26,9 @@ use crate::component::{ComponentConfig, ComponentDescriptor};
 use crate::confidentiality::Classification;
 use crate::group::GroupId;
 use crate::message::Message;
-use crate::query::Field;
+use crate::query::{Field, Filter};
 use crate::removal::Removal;
-use crate::scope::{Scope, Scoped};
+use crate::scope::{Holder, LiesIn, Scope, Scoped};
 use crate::security::{Grant, Secured, SecuredMut, SecurityAttributes, Subject};
 use crate::session::{Session, SessionId};
 use crate::store::{EntityKind, StoreRecord, Stored, Updatable};
@@ -233,6 +233,20 @@ impl Updatable for Channel {
     }
 }
 
+/// What lies in its scope goes with the channel: its agents and the group of its participants.
+impl Holder for Channel {
+    fn holds(&self) -> Scope {
+        Scope::ChannelScope { session_id: self.session_id, channel_id: self.id }
+    }
+}
+
+/// A channel lies in its session as its part (`Within = Session`), found by the session it names.
+impl LiesIn<Session> for Channel {
+    fn lying_in(session: &Session) -> Filter<ChannelField> {
+        Filter::in_session(session.id)
+    }
+}
+
 /// A channel's name is unique in its session (issue 250).
 impl Scoped for Channel {
     fn scoped_name(&self) -> ScopedName {
@@ -255,6 +269,14 @@ impl Field for ChannelField {
         match self {
             ChannelField::Session => &["session_id"],
         }
+    }
+}
+
+/// The conditions a list of channels is asked by.
+impl Filter<ChannelField> {
+    /// The channels of `session` (issue 70): those that lie in it.
+    pub fn in_session(session: SessionId) -> Self {
+        Filter::eq(ChannelField::Session, session)
     }
 }
 

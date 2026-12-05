@@ -45,7 +45,7 @@ use caelumora_domain::digest;
 use caelumora_domain::event::GlobalEvent;
 use caelumora_domain::group::{Group, GroupId};
 use caelumora_domain::project::Project;
-use caelumora_domain::scope::Scope;
+use caelumora_domain::scope::{Holder, Scope};
 use caelumora_domain::security::{AclEntry, Grant, Refused, Secured, SecurityAttributes, Subject};
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::{StoreError, Stored};

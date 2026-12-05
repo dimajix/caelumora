@@ -9,6 +9,7 @@ use crate::group::GroupId;
 use crate::privacy::PrivacyConfig;
 use crate::project::{Project, ProjectId};
 use crate::query::{Field, Filter};
+use crate::scope::{Holder, LiesIn, Scope};
 use crate::security::{AclEntry, Grant, Secured, SecuredMut, SecurityAttributes, Subject};
 use crate::store::{EntityKind, NoEntity, StoreRecord, Stored, Updatable};
 use crate::value::language::Language;
@@ -294,6 +295,22 @@ impl Field for SessionField {
             SessionField::Participant => &[],
             SessionField::Project => &["project"],
         }
+    }
+}
+
+/// What lies in its scope goes with the session: its agents, workspaces, its channels' scopes, its
+/// own project and the groups of its participants.
+impl Holder for Session {
+    fn holds(&self) -> Scope {
+        Scope::SessionScope { session_id: self.id }
+    }
+}
+
+/// A session lies in the project it names - a value of its document, since it is moved between
+/// projects (issue 467).
+impl LiesIn<Project> for Session {
+    fn lying_in(project: &Project) -> Filter<SessionField> {
+        Filter::in_project(project.id)
     }
 }
 

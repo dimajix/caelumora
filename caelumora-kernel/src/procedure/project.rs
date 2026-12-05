@@ -22,7 +22,7 @@ use async_trait::async_trait;
 use caelumora_domain::project::{Project, ProjectId};
 use caelumora_domain::query::{Filter, Query};
 use caelumora_domain::removal::Removal;
-use caelumora_domain::scope::Scope;
+use caelumora_domain::scope::{Holder, LiesIn, Scope};
 use caelumora_domain::session::{Session, SessionField, SessionId};
 use caelumora_domain::store::{StoreResultExt, Stored};
 use caelumora_security::SecurityContext;
@@ -63,7 +63,8 @@ impl Procedure for Delete {
         locks: &mut Locks<'_>,
     ) -> Result<Self::Plan, Conflict> {
         locks.exclusive(Key::Project(self.id))?;
-        let sessions = sessions_in(kernel, self.id).await;
+        // By the project's id alone, as `LiesIn<Project> for Session` finds them: not read yet.
+        let sessions = sessions_in(kernel, Filter::in_project(self.id)).await;
         let ids = sessions.map(|sessions| sessions.iter().map(|session| session.id).collect());
         lock_sessions(locks, ids)
     }
@@ -104,7 +105,7 @@ impl Procedure for Delete {
         }
         let holder = project.holds();
         let mut left = Vec::new();
-        let sessions = sessions_in(kernel, id).await?;
+        let sessions = sessions_in(kernel, Session::lying_in(&project)).await?;
         let kept = delete_sessions(kernel, &context, &sessions, &removal).await?;
         if kept > 0 {
             left.push((Session::KIND, kept));
@@ -186,7 +187,8 @@ impl Procedure for Restore {
         // can fail: what comes after it stays deleted if it cannot come back, and is logged.
         let system = SecurityContext::system();
         let sessions = &kernel.entity_stores().sessions;
-        let with_it = sessions.list_deleted_with(&system, removal.id, &in_project(id)).await?;
+        let in_it = Query::filtered(Session::lying_in(&deleted));
+        let with_it = sessions.list_deleted_with(&system, removal.id, &in_it).await?;
         let holder = deleted.holds();
         // With the group of its members, restored first, so that they hear it restored - asked
         // ahead whether `context` may restore it -: both or neither, so that a restoring tried
@@ -397,7 +399,9 @@ async fn delete_sessions(
 /// `Session` if purging a session failed, or whatever the store reports.
 async fn remove_behind(kernel: &Kernel, project: &Project) -> ProjectResult<()> {
     let system = SecurityContext::system();
-    for Deleted { entity: session, .. } in deleted_sessions_in(kernel, project.id).await? {
+    for Deleted { entity: session, .. } in
+        deleted_sessions_in(kernel, Session::lying_in(project)).await?
+    {
         let purged = purge_session(kernel, &system, session.id).await;
         purged.map_err(|e| ProjectError::Session(e.untyped()))?;
     }
@@ -443,25 +447,24 @@ async fn refused(
     }
 }
 
-/// The sessions that lie in project `id`, read in the kernel's name: all of them are found,
-/// whatever the caller may read.
-async fn sessions_in(kernel: &Kernel, id: ProjectId) -> ProjectResult<Vec<Session>> {
+/// The sessions that `lying_in` finds - those of a project -, read in the kernel's name: all of
+/// them are found, whatever the caller may read.
+async fn sessions_in(
+    kernel: &Kernel,
+    lying_in: Filter<SessionField>,
+) -> ProjectResult<Vec<Session>> {
     let system = SecurityContext::system();
-    Ok(kernel.entity_stores().sessions.list(&system, &in_project(id)).await?.items)
+    Ok(kernel.entity_stores().sessions.list(&system, &Query::filtered(lying_in)).await?.items)
 }
 
-/// The deleted sessions that lie in project `id`, read in the kernel's name.
+/// The deleted sessions that `lying_in` finds - those of a project -, read in the kernel's name.
 async fn deleted_sessions_in(
     kernel: &Kernel,
-    id: ProjectId,
+    lying_in: Filter<SessionField>,
 ) -> ProjectResult<Vec<Deleted<Session>>> {
     let system = SecurityContext::system();
-    Ok(kernel.entity_stores().sessions.list_deleted(&system, &in_project(id)).await?.items)
-}
-
-/// The sessions that lie in project `id`.
-fn in_project(id: ProjectId) -> Query<SessionField> {
-    Query::filtered(Filter::in_project(id))
+    let lying_in = Query::filtered(lying_in);
+    Ok(kernel.entity_stores().sessions.list_deleted(&system, &lying_in).await?.items)
 }
 
 /// Locks the deleted sessions that lie in project `id` exclusively; what reading them failed at is
@@ -471,7 +474,8 @@ async fn lock_deleted_sessions(
     locks: &mut Locks<'_>,
     id: ProjectId,
 ) -> Result<ProjectResult<()>, Conflict> {
-    let deleted = deleted_sessions_in(kernel, id).await;
+    // By the project's id alone, as `LiesIn<Project> for Session` finds them: not read yet.
+    let deleted = deleted_sessions_in(kernel, Filter::in_project(id)).await;
     let ids = deleted.map(|deleted| deleted.iter().map(|session| session.entity.id).collect());
     lock_sessions(locks, ids)
 }
@@ -506,7 +510,7 @@ mod tests {
     use caelumora_domain::component::ComponentBundle;
     use caelumora_domain::group::{Group, GroupId};
     use caelumora_domain::project::Project;
-    use caelumora_domain::scope::Scope;
+    use caelumora_domain::scope::{Holder, Scope};
     use caelumora_domain::security::SecurityAttributes;
     use caelumora_domain::session::testing::make_session;
     use caelumora_domain::store::Stored;

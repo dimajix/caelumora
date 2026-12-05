@@ -2,18 +2,17 @@
 //! 639) - made with the session, of the id it names, deleted with its mark, restored before it and
 //! purged after what lies behind it, in the kernel's name, each by the lifecycle of projects, which
 //! keeps the group of its members with it. The own project is the one lying in the session's scope
-//! under its fixed name (`Project::own_name`); once lifted into a shared one, it is the session's
-//! no longer.
+//! (`LiesIn<Session> for Project`), under its fixed name (`Project::own_name`); once lifted into a
+//! shared one, it is the session's no longer.
 
 use crate::lifecycle::{Companion, Lifecycle};
 use async_trait::async_trait;
 use caelumora_domain::project::Project;
-use caelumora_domain::query::{Filter, Query};
+use caelumora_domain::query::Query;
 use caelumora_domain::removal::Removal;
-use caelumora_domain::scope::Scope;
-use caelumora_domain::scope::ScopeField;
+use caelumora_domain::scope::LiesIn;
 use caelumora_domain::session::Session;
-use caelumora_domain::store::{StoreResult, StoreResultExt, Stored};
+use caelumora_domain::store::{StoreResult, Stored};
 use caelumora_security::SecurityContext;
 use caelumora_store::Deleted;
 use std::sync::Arc;
@@ -25,18 +24,6 @@ impl OwnProject {
     /// The own projects of sessions, kept by `projects`.
     pub(crate) fn new(projects: &Arc<Lifecycle<Project>>) -> Self {
         Self(Arc::clone(projects))
-    }
-
-    /// The own project of `session` as it is, if it is there and not deleted.
-    async fn live(&self, session: &Session) -> StoreResult<Option<Project>> {
-        let system = SecurityContext::system();
-        let own = Project::own_name(session.id);
-        self.0.store().find_by_name(&system, &own).await.optional()
-    }
-
-    /// What lies in the scope of `session`: of projects, its own.
-    fn lying_in(session: &Session) -> Query<ScopeField> {
-        Query::filtered(Filter::lying_within(&Scope::SessionScope { session_id: session.id }))
     }
 }
 
@@ -53,8 +40,10 @@ impl Companion<Session> for OwnProject {
 
     /// Marks the own project of `session` deleted with `removal`, with the group of its members.
     async fn delete(&self, session: &Session, removal: &Removal) -> StoreResult<()> {
-        if let Some(own) = self.live(session).await? {
-            self.0.delete(&SecurityContext::system(), &own, removal).await?;
+        let system = SecurityContext::system();
+        let lying_in = Query::filtered(Project::lying_in(session));
+        for own in self.0.store().list(&system, &lying_in).await?.items {
+            self.0.delete(&system, &own, removal).await?;
         }
         Ok(())
     }
@@ -64,7 +53,7 @@ impl Companion<Session> for OwnProject {
     async fn restore(&self, session: &Session, removal: &Removal) -> StoreResult<()> {
         let system = SecurityContext::system();
         let store = self.0.store();
-        let lying_in = Self::lying_in(session);
+        let lying_in = Query::filtered(Project::lying_in(session));
         for own in store.list_deleted_with(&system, removal.id, &lying_in).await?.items {
             self.0.restore(&system, own.id).await?;
         }
@@ -77,8 +66,9 @@ impl Companion<Session> for OwnProject {
     /// or discarded as it was made, before anything was put there.
     async fn purge(&self, session: &Session) -> StoreResult<()> {
         let system = SecurityContext::system();
-        let mut owns: Vec<Project> = self.live(session).await?.into_iter().collect();
-        let deleted = self.0.store().list_deleted(&system, &Self::lying_in(session)).await?.items;
+        let lying_in = Query::filtered(Project::lying_in(session));
+        let mut owns = self.0.store().list(&system, &lying_in).await?.items;
+        let deleted = self.0.store().list_deleted(&system, &lying_in).await?.items;
         owns.extend(deleted.into_iter().map(|Deleted { entity, .. }| entity));
         for own in owns {
             self.0.purge_for_good(own.id()).await?;

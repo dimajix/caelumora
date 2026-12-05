@@ -1,7 +1,6 @@
-//! `Scope`: where a personality, a session template or an agent lies
-//! (issue 177), and finding one by name from a place (issue 178) - and
-//! what is `Scoped`: what lies in a scope under a name that is unique there
-//! (issue 250).
+//! `Scope`: where something lies - a personality, a session template, an agent in a scope (issue
+//! 177), under a name unique there (`Scoped`, issue 250), found by its name from a place (issue
+//! 178), and what lies in a `Holder` of a scope (`LiesIn`, issue 639).
 //!
 //! A place is where one looks from - a channel, a session - and who is
 //! looking. From it, what is `Scoped` is found in the place's own scope, in
@@ -9,12 +8,17 @@
 //! name, the one that lies innermost. The store lists what the caller may
 //! read; this only chooses among it, so it never widens what anybody
 //! reads.
+//!
+//! What lies in a `Holder` - a session, a channel, a project - is said in one place (`LiesIn`):
+//! what lies in the scope it holds, for every kind with a scope, and what lies in it by a value of
+//! its own - a session in its project, a channel in its session.
 
 use crate::channel::ChannelId;
 use crate::group::GroupId;
 use crate::project::ProjectId;
 use crate::query::{Field, FieldValue, Filter};
 use crate::session::SessionId;
+use crate::store::Stored;
 use crate::user::UserId;
 use crate::value::name::{Name, ScopedName};
 use serde::{Deserialize, Serialize};
@@ -274,6 +278,34 @@ pub trait Scoped {
     fn scoped_name(&self) -> ScopedName;
 }
 
+/// A document that holds a scope - a session, a channel, a project -: what lies in it goes with it
+/// (issues 178, 639).
+pub trait Holder: Stored {
+    /// The scope it holds.
+    fn holds(&self) -> Scope;
+}
+
+/// A kind that lies in holders of kind `H`, found by a condition of its own (issue 639): by the
+/// scope a holder holds for every kind with a scope, by a value of its own for a kind whose place
+/// can change or that lies in its holder as its part - a session in its project, a channel in its
+/// session.
+pub trait LiesIn<H: Holder>: Stored {
+    /// What of the kind lies in `holder`.
+    fn lying_in(holder: &H) -> Filter<Self::Field>;
+}
+
+/// What has a scope (`Scoped`) lies in the holder of that scope, or of one around it - a session's
+/// holds its channels' -, found by its scope as a query names it (`ScopedField`).
+impl<T, H> LiesIn<H> for T
+where
+    T: Stored<Field: ScopedField> + Scoped,
+    H: Holder,
+{
+    fn lying_in(holder: &H) -> Filter<T::Field> {
+        Filter::lying_within(&holder.holds())
+    }
+}
+
 /// The one of `name` that `user` finds from `place` among `scoped` -
 /// the one that lies innermost; of two that lie equally
 /// deep, the first. `None` if none of them is visible from there. Names
@@ -347,8 +379,47 @@ pub fn found_from<'a, D: Scoped>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::actor::ActorId;
+    use crate::channel::testing::make_channel;
+    use crate::channel::Channel;
+    use crate::group::Group;
+    use crate::project::Project;
     use crate::query::testing::meets_exactly_its_equals;
+    use crate::session::testing::make_session;
+    use crate::session::Session;
+    use serde::Serialize;
     use uuid::Uuid;
+
+    /// Whether `document` meets `condition`, as a store asks it of what it keeps.
+    fn meets<T: Serialize, F: Field>(condition: &Filter<F>, document: &T) -> bool {
+        condition.matches(&serde_json::to_value(document).unwrap())
+    }
+
+    /// Issue 639: what lies in a holder is said by `LiesIn` - in a session its channels, the groups
+    /// of its participants and of its channels' and its own project; in a channel its group alone;
+    /// in a project its sessions -, not what lies elsewhere.
+    #[test]
+    fn what_lies_in_a_holder_is_said_by_lies_in() {
+        let owner = UserId::new();
+        let session = make_session("s", owner);
+        let channel = make_channel(session.id, "main");
+        let (of_session, of_channel) = (Group::of_session(&session), Group::of_channel(&channel));
+        assert!(meets(&Channel::lying_in(&session), &channel), "its channel");
+        assert!(meets(&Group::lying_in(&session), &of_session), "its participants' group");
+        assert!(meets(&Group::lying_in(&session), &of_channel), "its channel's");
+        assert!(meets(&Project::lying_in(&session), &session.own_project()), "its own project");
+        assert!(meets(&Group::lying_in(&channel), &of_channel), "a channel's group");
+        assert!(!meets(&Group::lying_in(&channel), &of_session), "not its session's");
+
+        let shared = Project::new(
+            ScopedName::new("shared", Scope::GlobalScope).unwrap(),
+            ActorId::User(owner),
+        );
+        let in_it = Session { project: shared.id, ..session.clone() };
+        assert!(meets(&Session::lying_in(&shared), &in_it), "a project's session");
+        assert!(!meets(&Session::lying_in(&shared), &session), "not one in another");
+        assert!(!meets(&Project::lying_in(&session), &shared), "a shared project lies in none");
+    }
 
     #[test]
     fn test_global_scope_contains_all() {

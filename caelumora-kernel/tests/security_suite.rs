@@ -34,7 +34,7 @@ use caelumora_domain::project::{Project, ProjectId, ProjectUpdateEvent};
 use caelumora_domain::query::Query;
 use caelumora_domain::removal::Removal;
 use caelumora_domain::role::RoleId;
-use caelumora_domain::scope::Scope;
+use caelumora_domain::scope::{Holder, Scope};
 use caelumora_domain::security::{AclEntry, Grant, SecurityAttributes, Subject};
 use caelumora_domain::session::testing::make_session;
 use caelumora_domain::session::{Session, SessionId};

@@ -10,10 +10,11 @@ use super::keep_participants;
 use crate::compensation::all_or_nothing;
 use crate::lifecycle::{Companion, Lifecycle};
 use async_trait::async_trait;
-use caelumora_domain::group::{Group, GroupField};
-use caelumora_domain::query::{Filter, Query};
+use caelumora_domain::group::Group;
+use caelumora_domain::query::Query;
 use caelumora_domain::removal::Removal;
-use caelumora_domain::store::{StoreResult, Stored};
+use caelumora_domain::scope::{Holder, LiesIn};
+use caelumora_domain::store::StoreResult;
 use caelumora_security::SecurityContext;
 use std::sync::Arc;
 
@@ -33,16 +34,10 @@ impl<H> ParticipantGroups<H> {
     pub(crate) fn new(groups: &Arc<Lifecycle<Group>>, group_of: fn(&H) -> Group) -> Self {
         Self { groups: Arc::clone(groups), group_of }
     }
-
-    /// What lies in the scope the group of `holder` lies in, or within it - a session's holds its
-    /// channels'.
-    fn lying_in(&self, holder: &H) -> Query<GroupField> {
-        Query::filtered(Filter::lying_within(&(self.group_of)(holder).name.scope))
-    }
 }
 
 #[async_trait]
-impl<H: Stored> Companion<H> for ParticipantGroups<H> {
+impl<H: Holder> Companion<H> for ParticipantGroups<H> {
     /// Stores the group of `holder`'s participants as they are (`keep_participants`): made, or
     /// restored if it was left deleted, announced so.
     async fn make(&self, holder: &H) -> StoreResult<()> {
@@ -54,7 +49,8 @@ impl<H: Stored> Companion<H> for ParticipantGroups<H> {
     /// meanwhile by another - with a channel, say - is not this deletion's.
     async fn delete(&self, holder: &H, removal: &Removal) -> StoreResult<()> {
         let system = SecurityContext::system();
-        let groups = self.groups.store().list(&system, &self.lying_in(holder)).await?.items;
+        let lying_in = Query::filtered(Group::lying_in(holder));
+        let groups = self.groups.store().list(&system, &lying_in).await?.items;
         all_or_nothing("deleting the groups of participants", async |log| {
             for group in groups {
                 if self.groups.delete(&system, &group, removal).await? {
@@ -76,7 +72,7 @@ impl<H: Stored> Companion<H> for ParticipantGroups<H> {
     async fn restore(&self, holder: &H, removal: &Removal) -> StoreResult<()> {
         let system = SecurityContext::system();
         let store = self.groups.store();
-        let lying_in = self.lying_in(holder);
+        let lying_in = Query::filtered(Group::lying_in(holder));
         let groups = store.list_deleted_with(&system, removal.id, &lying_in).await?.items;
         all_or_nothing("restoring the groups of participants", async |log| {
             for group in groups {

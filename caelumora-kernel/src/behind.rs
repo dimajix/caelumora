@@ -11,8 +11,9 @@ use crate::lifecycle::Lifecycle;
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::Agent;
-use caelumora_domain::channel::{Channel, ChannelField, ChannelId};
-use caelumora_domain::query::{Filter, Query};
+use caelumora_domain::channel::{Channel, ChannelId};
+use caelumora_domain::query::Query;
+use caelumora_domain::scope::LiesIn;
 use caelumora_domain::session::Session;
 use caelumora_domain::store::{StoreResult, Stored};
 use caelumora_security::SecurityContext;
@@ -68,7 +69,7 @@ impl KeptBehind<Channel> for States {
 impl KeptBehind<Session> for Lifecycle<Channel> {
     async fn remove_behind(&self, session: &Session) -> StoreResult<()> {
         let system = SecurityContext::system();
-        let of_it = Query::filtered(Filter::eq(ChannelField::Session, session.id));
+        let of_it = Query::filtered(Channel::lying_in(session));
         let deleted = self.store().list_deleted(&system, &of_it).await?.items;
         let deleted = deleted.into_iter().map(|Deleted { entity, .. }| entity.id);
         let channels: Vec<ChannelId> = session.channels.iter().copied().chain(deleted).collect();

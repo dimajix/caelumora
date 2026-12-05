@@ -159,7 +159,7 @@ kept as the steps are done - their state below -, so that the work can be taken 
 - [x] 2. Discarding and taking back are one purge with what lies behind (with step 1)
 - [x] 3. The guard of the holder in `Lifecycle`
 - [x] 4. The companions, and asking ahead, in `Lifecycle`
-- [ ] 5. What lies in a holder is the domain's to say
+- [x] 5. What lies in a holder is the domain's to say
 - [ ] 6. The cascade of a holder once
 - [ ] 7. The register of running sessions apart; the documents
 
@@ -419,16 +419,26 @@ the lifecycle and answer the kind's error type. `find_or_create` stays. No manag
    session's groups purges its own group alone, its channels' going with the channels, which are
    kept behind it and purged first.
 5. **What lies in a holder is the domain's to say.** `Holder` and `LiesIn`, and the conditions
-   written by hand in the kernel replaced by them. No change of behaviour.
+   written by hand in the kernel replaced by them. No change of behaviour. As built:
+   `LiesIn<Session> for Channel` by a constructor of `Filter` (`Filter::in_session`), as a
+   session lies in its project by `Filter::in_project`; CODING-GUIDELINES names `LiesIn` as the
+   one condition that is a function of the kind. Where only a project's id is known - its
+   sessions enumerated and locked before it is read -, `Filter::in_project` is asked by the id;
+   the own project is found by its scope (`OwnProject`), and by its name still in
+   `ProjectManager::load_own`, which step 6 leaves to the companion; the artifacts plugin's view
+   keeps its condition by scope, `ProjectView` offering a plugin no document. Left for step 6:
+   the scope of a channel built by hand in its procedures (`procedure::channel`).
 6. **The cascade of a holder once.** `procedure::holder`; the procedures of sessions, channels and
    projects delete, restore and purge by it, `Lifecycle::purge_with` the cascade's alone; what is
    undone
    by hand goes to `all_or_nothing`, `WorkspaceManager::create` and `make_from_template` among
    it. Differences found between the three cascades written today are named in the step.
 7. **The register of running sessions apart; the documents.** The register becomes an object of
-   its own (`SessionRegister`, its name decided in the step); the `SessionManager` keeps the
-   lifecycles of sessions and their channels; `ProjectManager::lifecycle` and `load_own` go
-   where nothing needs them. Then the documents, as *Done when* names them.
+   its own (`SessionRegister`, its name decided in the step), and what holds sessions and locks is
+   renamed where it meets `Holder` and `holds` (`procedure::locks::Holder`,
+   `SessionManager::holds`, decided with the maintainer on 2026-12-05); the `SessionManager`
+   keeps the lifecycles of sessions and their channels; `ProjectManager::lifecycle` and
+   `load_own` go where nothing needs them. Then the documents, as *Done when* names them.
 
 A prototype in `work/` checks the bounds before step 3: the guard and the companion over
 `Lifecycle<T: Stored>` with the channel as holder (`Within = Session`; `Session` is not
@@ -532,3 +542,7 @@ domain.
   groups go at once after the mark, before what lies in the scope; a session's own project and a
   shared project's group are made before them; the lifecycles ask `Create…`, `ReadDeleted` and
   `Restore` ahead.
+- **2026-12-05** — Step 5 done: what lies in a holder is the domain's to say (`Holder`, `LiesIn`,
+  `Filter::in_session`), the conditions the kernel wrote by hand - in the procedures of sessions
+  and projects, the companions, the channels kept behind a session and the views of sessions and
+  projects - replaced by them; no change of behaviour.

@@ -70,7 +70,7 @@ against this list, rule by rule, before it is reported (the self-review of
     dash; `scripts/wrapping.sh` finds the lines of a change that break either
     ([Comments and documentation](#comments-and-documentation)).
 *   A condition a kind offers for lists is a constructor of `Filter` beside its fields, never a
-    function of the entity's type
+    function of the entity's type - but what lies in a holder (`LiesIn`)
     ([Conditions are made by `Filter`](#conditions-are-made-by-filter)).
 *   An operation of a manager or a controller takes a channel by its coordinates or its document,
     never by a view or a loop; a loop acts on no other resource for its callers
@@ -388,6 +388,12 @@ caller. Since the conditions of every kind share the names of `Filter`, a name s
 about (`lying_within`, beside the range of a number, `within`). A predicate that judges one entity
 the same way stays with the entity and returns `bool` (`Group::has_member`, `Scope::contains`); the
 condition's doc comment names it, and a test holds both together.
+
+One condition is a function of the kind: what of a kind lies in a holder - a session, a channel, a
+project - is `LiesIn::lying_in` (issue 639), so that what goes with a holder is found by one
+generic call, whatever the kind, and said in one place - by its scope for every kind with one, by a
+constructor of `Filter` for a kind whose place is a value of its own (`Filter::in_project`,
+`Filter::in_session`).
 
 ### Running objects and their entities
 
