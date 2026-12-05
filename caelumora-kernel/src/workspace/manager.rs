@@ -4,30 +4,26 @@
 
 use super::{require_classification, WorkspaceSpec};
 use crate::backend::NamedBackends;
-use crate::behind::KeptBehind;
-use crate::event::EventBus;
 use crate::lifecycle::Lifecycle;
-use crate::scoped::{found_or_made, ScopeHolders, ScopeMember};
+use crate::scoped::found_or_made;
 use crate::workspace::storage::WorkspaceStorage;
 use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
 use caelumora_domain::removal::Removal;
-use caelumora_domain::scope::Scope;
 use caelumora_domain::store::{StoreError, StoreResultExt, Stored};
 use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::value::text::Description;
 use caelumora_domain::workspace::{Workspace, WorkspaceId};
 use caelumora_security::{ActionType, Enforcement, Policies, SecurityContext};
-use caelumora_store::EntityStores;
 use std::fmt;
 use std::sync::Arc;
 use tracing::{info, warn};
 
 pub struct WorkspaceManager {
     /// The lifecycle of workspaces: each made, deleted, restored and purged by it, announced as
-    /// each is (issue 593).
-    workspaces: Lifecycle<Workspace>,
-    /// Asked whether a workspace may be put into a scope.
-    holders: Arc<ScopeHolders>,
+    /// each is (issue 593), put into a scope only while its holder is there (issue 458), and purged
+    /// with its place. Shared with the workspaces' scopes, which go with their holders
+    /// (`ScopedEntities`).
+    workspaces: Arc<Lifecycle<Workspace>>,
     /// Who may make and change a workspace in a scope, and what may flow where and who is cleared
     /// for what (issue 304).
     policies: Policies,
@@ -44,24 +40,15 @@ impl fmt::Debug for WorkspaceManager {
 }
 
 impl WorkspaceManager {
-    /// The manager of the workspaces of `stores`, whose files lie in
-    /// `storages`, by their names - the storages its configuration names,
-    /// made as backends (issue 324).
+    /// The manager of the workspaces `workspaces` keeps, whose files lie in `storages`, by their
+    /// names - the storages its configuration names, made as backends (issue 324), which remove
+    /// the places as the workspaces' lifecycle purges them -, asked by `policies`.
     pub(crate) fn new(
-        stores: &EntityStores,
-        holders: Arc<ScopeHolders>,
-        events: Arc<EventBus>,
+        workspaces: Arc<Lifecycle<Workspace>>,
         policies: &Policies,
         storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
     ) -> Self {
-        let places: Arc<dyn KeptBehind<Workspace>> =
-            Arc::<NamedBackends<dyn WorkspaceStorage>>::clone(&storages);
-        Self {
-            workspaces: Lifecycle::new(&stores.workspaces, events).keeping_behind(vec![places]),
-            holders,
-            policies: policies.clone(),
-            storages,
-        }
+        Self { workspaces, policies: policies.clone(), storages }
     }
 
     /// The configured storages, by name, each with whether its workspaces
@@ -70,18 +57,17 @@ impl WorkspaceManager {
         self.storages.iter().map(|(name, storage)| (name, storage.has_shell()))
     }
 
-    /// Makes the workspace `spec` asks for, of the user `ctx` acts for: the document, then its
-    /// place in its storage. A place that cannot be made leaves no document - or, if what was made
-    /// of it cannot be removed either, a deleted one, its purge begun. What was asked for is
-    /// validated, then its flow asked; creating it (`CreateWorkspace`) is the store's to ask, since
-    /// nothing is changed and nothing of others asked before (issue 312).
+    /// Makes the workspace `spec` asks for, of the user `ctx` acts for: its place in its storage,
+    /// then the document. A place that cannot be made leaves no document, and a document that
+    /// cannot be made - or is taken back, its holder gone meanwhile - no place. What was asked for
+    /// is validated, then its flow asked, then creating it (`CreateWorkspace`, asked by its
+    /// lifecycle before anything of others, and by the store again - issue 312).
     ///
     /// A workspace of a session's scope goes with the session: what lies
     /// there and cannot be deleted by who deletes the session keeps the
     /// session from being deleted (`ScopeNotEmpty`). So only who may read
     /// the session (`GetSession`) puts a workspace there, as an agent is put
-    /// there (issue 344) - asked after making it was, which is then asked
-    /// before anything of others.
+    /// there (issue 344) - asked after making it was (`require_creatable`).
     ///
     /// # Errors
     /// `UnknownStorage`, `Invalid` for a name or description that does not fit,
@@ -112,28 +98,17 @@ impl WorkspaceManager {
             storage.as_ref(),
             &workspace.classification,
         )?;
-        if let Scope::SessionScope { .. } = workspace.name.scope {
-            self.policies
-                .access_policy()
-                .require(
-                    ctx,
-                    ActionType::create(Workspace::KIND, &workspace.security_attributes),
-                    StoreError::PermissionDenied,
-                )
-                .await?;
-        }
-        self.holders.require(ctx, &workspace.name.scope).await?;
-
-        self.workspaces.create(ctx, &mut workspace).await?;
-        if let Err(e) = storage.create(workspace.id).await {
-            warn!(workspace = %workspace.id, "The place of a new workspace could not be made: {e}");
-            // Announced deleted, as it was announced made.
-            if let Err(cleanup) = self.workspaces.discard(&workspace).await {
-                warn!(workspace = %workspace.id, "A workspace whose place could not be made is left deleted: {cleanup}");
+        self.workspaces.require_creatable(ctx, &workspace).await?;
+        // The place before the document, so that whatever takes the document back - its own
+        // taking back, made after its holder went, or its holder's purge - finds the place to
+        // remove with it.
+        storage.create(workspace.id).await?;
+        if let Err(e) = self.workspaces.create(ctx, &mut workspace).await {
+            if let Err(cleanup) = storage.remove(workspace.id).await {
+                warn!(workspace = %workspace.id, "The place of a workspace that could not be made is left: {cleanup}");
             }
             return Err(e.into());
         }
-        self.holders.keep_made(self, &workspace).await?;
         info!(workspace = %workspace.id, storage = storage_name, by = %ctx.caller_id, "Workspace created");
         Ok(workspace)
     }
@@ -199,7 +174,7 @@ impl WorkspaceManager {
         ctx: &SecurityContext,
         id: WorkspaceId,
     ) -> WorkspaceResult<Workspace> {
-        let workspace = self.holders.restore(self, ctx, id).await?;
+        let workspace = self.workspaces.restore(ctx, id).await?;
         info!(workspace = %id, by = %ctx.caller_id, "Workspace restored");
         Ok(workspace)
     }
@@ -253,16 +228,6 @@ impl WorkspaceManager {
             )
             .await?;
         Ok(workspace)
-    }
-}
-
-/// Workspaces go with what holds the scope they lie in, their places kept while they are deleted,
-/// announced as `delete` and `restore` announce them, and purged with their places (`scoped`).
-impl ScopeMember for WorkspaceManager {
-    type Entity = Workspace;
-
-    fn lifecycle(&self) -> &Lifecycle<Workspace> {
-        &self.workspaces
     }
 }
 

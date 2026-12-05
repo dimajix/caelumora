@@ -35,6 +35,7 @@ use crate::component::ComponentRegistry;
 use crate::controller::WorkspaceController;
 use crate::error::refusal;
 use crate::kernel::{Kernel, KernelBuilder, ParticipantRuntime};
+use crate::lifecycle::Lifecycle;
 use crate::plugin::Plugin;
 use crate::procedure::follower::SessionFollower;
 use crate::procedure::in_session::{ChannelAt, SessionAt};
@@ -73,7 +74,7 @@ use caelumora_domain::confidentiality::{
 };
 use caelumora_domain::config::AppConfig;
 use caelumora_domain::config::{BackendConfig, ContentConfig, WorkspacesConfig};
-use caelumora_domain::event::GlobalEvent;
+use caelumora_domain::event::{EventPublisher, GlobalEvent};
 use caelumora_domain::privacy::SessionPrivacy;
 use caelumora_domain::project::{Project, ProjectId};
 use caelumora_domain::query::Query;
@@ -917,6 +918,17 @@ pub struct Discard;
 impl EventSender for Discard {
     async fn send(&self, _event: Envelope) -> TransportResult<()> {
         Ok(())
+    }
+}
+
+/// What the tests of other crates do with a lifecycle past the builder
+/// (`KernelBuilder::lifecycle`): make one of a store they opened themselves, for a manager of
+/// theirs they make without a kernel.
+impl<T: Stored> Lifecycle<T> {
+    /// The lifecycle of the documents in `store`, announced through `events`, its policy permitting
+    /// all - which only `require_creatable` asks -, with nothing kept behind them.
+    pub fn permitting(store: &Arc<dyn EntityStore<T>>, events: Arc<dyn EventPublisher>) -> Self {
+        Lifecycle::new(store, events, Arc::new(AllowAllPolicy::new()))
     }
 }
 

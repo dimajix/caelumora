@@ -4693,11 +4693,13 @@ async fn a_storage_holds_no_workspace_above_its_destination() {
         ))
         .await;
     let docs = made.expect("up to it");
+    // Making it asked ahead by its lifecycle, and by the store again (issue 639).
     assert_eq!(
         asked.lines(),
         lines(&[
             "alice: Publish yes",
             "alice: Cleared(alice) yes",
+            "alice: CreateWorkspace(alice's) yes",
             "alice: CreateWorkspace(alice's) yes"
         ])
     );

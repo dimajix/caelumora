@@ -67,16 +67,11 @@ impl MemoryManager {
     /// The keeper of the memories `memories` holds, of the agents `agents` holds, announcing what
     /// it stores on `events`.
     pub(crate) fn new(
-        memories: &Arc<dyn EntityStore<AgentMemory>>,
+        memories: Lifecycle<AgentMemory>,
         agents: &Arc<dyn EntityStore<Agent>>,
         events: Arc<EventBus>,
     ) -> Self {
-        Self {
-            memories: Lifecycle::new(memories, Arc::<EventBus>::clone(&events)),
-            events,
-            kept: Mutex::new(HashMap::new()),
-            agents: Arc::clone(agents),
-        }
+        Self { memories, events, kept: Mutex::new(HashMap::new()), agents: Arc::clone(agents) }
     }
 
     /// The memory of `agent` as it is stored, read in `context`; while it remembers nothing, an
@@ -231,6 +226,17 @@ mod tests {
     use std::future;
     use std::sync::Mutex as StdMutex;
 
+    /// The keeper of the memories `memories` holds, of the agents `agents` holds, announcing on
+    /// `events`, by a lifecycle of its own.
+    fn keeper(
+        memories: &Arc<dyn EntityStore<AgentMemory>>,
+        agents: &Arc<dyn EntityStore<Agent>>,
+        events: Arc<EventBus>,
+    ) -> MemoryManager {
+        let lifecycle = Lifecycle::permitting(memories, Arc::<EventBus>::clone(&events));
+        MemoryManager::new(lifecycle, agents, events)
+    }
+
     /// The change that remembers `text` as entry `id`.
     fn remember(id: MemoryId, text: &str) -> MemoryChange {
         let classification = Classification::CHANNEL_DEFAULT;
@@ -266,8 +272,8 @@ mod tests {
         let (memories, agents, agent) = with_agent_of(owner, &policies).await;
         let events = Arc::new(EventBus::new(&policies));
         // Two processes, each with a keeper of its own, on one store.
-        let here = MemoryManager::new(&memories, &agents, Arc::clone(&events));
-        let there = MemoryManager::new(&memories, &agents, events);
+        let here = keeper(&memories, &agents, Arc::clone(&events));
+        let there = keeper(&memories, &agents, events);
         let context = SecurityContext::new(owner, Default::default(), Default::default()).next(
             ActorId::Agent(agent),
             owner,
@@ -331,7 +337,7 @@ mod tests {
         let policies = Policies::by_default_rules(Arc::new(Unreadable));
         let owner = ActorId::User(UserId::new());
         let (memories, agents, agent) = with_agent_of(owner, &policies).await;
-        let manager = MemoryManager::new(&memories, &agents, Arc::new(EventBus::new(&policies)));
+        let manager = keeper(&memories, &agents, Arc::new(EventBus::new(&policies)));
         let context = SecurityContext::new(owner, Default::default(), Default::default()).next(
             ActorId::Agent(agent),
             owner,
@@ -353,7 +359,7 @@ mod tests {
         let policies = Policies::new(access_policy, Arc::new(ConfidentialityRules::default()));
         let (alice, bob) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
         let (memories, agents, agent) = with_agent_of(alice, &policies).await;
-        let manager = MemoryManager::new(&memories, &agents, Arc::new(EventBus::new(&policies)));
+        let manager = keeper(&memories, &agents, Arc::new(EventBus::new(&policies)));
         let in_the_name_of = |owner: ActorId| {
             SecurityContext::new(owner, Default::default(), Default::default()).next(
                 ActorId::Agent(agent),
@@ -381,7 +387,7 @@ mod tests {
         let (alice, bob) = (UserId::new(), UserId::new());
         let (memories, agents, agent) = with_agent_of(ActorId::User(alice), &policies).await;
         let events = Arc::new(EventBus::new(&policies));
-        let manager = MemoryManager::new(&memories, &agents, Arc::clone(&events));
+        let manager = keeper(&memories, &agents, Arc::clone(&events));
         let as_user = |user| {
             SecurityContext::new(ActorId::User(user), Default::default(), Default::default())
         };

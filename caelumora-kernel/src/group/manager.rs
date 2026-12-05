@@ -28,8 +28,9 @@ use tracing::{info, warn};
 pub struct GroupManager {
     users: Arc<dyn EntityStore<User>>,
     /// The lifecycle of groups: each made, deleted, restored and purged by it, announced as each is
-    /// (issue 593).
-    groups: Lifecycle<Group>,
+    /// (issue 593) - the one there is, which the controllers of sessions, channels and projects are
+    /// given too, so that the groups of their participants follow them.
+    groups: Arc<Lifecycle<Group>>,
     /// Asked where the manager asks before the store does (issue 312).
     access_policy: Arc<dyn AccessPolicy>,
     events: Arc<EventBus>,
@@ -42,17 +43,15 @@ impl fmt::Debug for GroupManager {
 }
 
 impl GroupManager {
+    /// The manager of the groups `groups` keeps, their members' records read from `stores`,
+    /// announced on `events` and asked by `access_policy`.
     pub(crate) fn new(
+        groups: Arc<Lifecycle<Group>>,
         stores: &EntityStores,
         events: Arc<EventBus>,
         access_policy: Arc<dyn AccessPolicy>,
     ) -> Self {
-        Self {
-            users: Arc::clone(&stores.users),
-            groups: Lifecycle::new(&stores.groups, Arc::<EventBus>::clone(&events)),
-            access_policy,
-            events,
-        }
+        Self { users: Arc::clone(&stores.users), groups, access_policy, events }
     }
 
     /// Makes the team `spec` asks for, of the user `ctx` acts for - in the global scope or their
@@ -218,6 +217,16 @@ impl GroupManager {
             info!(group = %id, by = %ctx.caller_id, "Group purged");
         }
         Ok(purged)
+    }
+}
+
+/// What the tests do with groups past the kernel's own API: the one lifecycle of groups, which a
+/// test gives the controllers it makes itself (`ChannelRuntime::outside_a_session`).
+#[cfg(any(test, feature = "test-support"))]
+impl GroupManager {
+    /// The lifecycle of groups, as the controllers of sessions, channels and projects are given it.
+    pub(crate) fn lifecycle(&self) -> &Arc<Lifecycle<Group>> {
+        &self.groups
     }
 }
 

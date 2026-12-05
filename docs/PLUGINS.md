@@ -92,13 +92,13 @@ it registers, a plugin
     (`make_named`, issue 520) - the models of `caelumora-model`, served by the backend `ollama` of
     `caelumora-model-ollama`, the backend `comfyui` of `caelumora-model-comfyui` (issue 525) and the
     backend `systemone` of `caelumora-model-systemone` (issue 551);
-*   makes its kind go with what holds the scope it lies in (`scope_member`, a `ScopeMember`, which
-    gives the `Lifecycle` of its kind, which announces what it makes, deletes and restores, and
-    removes what the keepers it was given keep behind an entity (`keeping_behind`) - an artifact's
-    content by the storage it lies in - as it is purged or discarded), and
-    puts it into a scope only by the holders of scopes (`scope_holders`, a `ScopeHolders`): asked
-    before it writes (`require`) and once it has written (`keep_made`, `restore`), so that
-    nothing is left in the scope of a holder deleted meanwhile (issue 458);
+*   has the `Lifecycle` of its kind made by the builder (`lifecycle`), which announces what it
+    makes, deletes and restores, and removes what the keepers it is given keep behind an entity -
+    an artifact's content by the storage it lies in - as it is purged or discarded; for a kind
+    that lies in scopes (`scoped_lifecycle`), the lifecycle goes with what holds the scope a
+    document lies in, and puts it there only while the holder is there: asked before it writes
+    (`require_creatable`, `require_holder`) and once it has written (`create`, `keep_made`,
+    `restore`), so that nothing is left in the scope of a holder deleted meanwhile (issue 458);
 *   makes what it keeps behind an agent or a channel go with it (`keeps_behind`, a `KeptBehind` of
     the kind, which `KeepsBehind`): removed by the `Lifecycle` of the kind when the entity is purged
     or discarded, after what the kernel keeps behind it - an agent's whether it is purged alone or

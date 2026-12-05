@@ -33,7 +33,7 @@ use tracing::error;
 pub struct ChannelController {
     channel: LiveDocument<Channel>,
     /// The lifecycle of groups, by which the group of its participants follows them.
-    groups: Lifecycle<Group>,
+    groups: Arc<Lifecycle<Group>>,
     /// What a change of its own that the store does not ask is asked of: its reclassifying.
     policies: Policies,
 }
@@ -44,6 +44,7 @@ impl ChannelController {
         event_publisher: Arc<dyn EventPublisher>,
         stores: &EntityStores,
         policies: &Policies,
+        groups: &Arc<Lifecycle<Group>>,
     ) -> Self {
         Self {
             channel: LiveDocument::new(
@@ -53,7 +54,7 @@ impl ChannelController {
                 Arc::clone(&stores.groups),
                 Arc::clone(&event_publisher),
             ),
-            groups: Lifecycle::new(&stores.groups, event_publisher),
+            groups: Arc::clone(groups),
             policies: policies.clone(),
         }
     }

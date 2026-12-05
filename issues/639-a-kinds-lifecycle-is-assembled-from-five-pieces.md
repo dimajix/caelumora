@@ -157,7 +157,7 @@ kept as the steps are done - their state below -, so that the work can be taken 
 - [x] Prototype in `work/` (before step 3)
 - [x] 1. What lies behind an entity is one concept
 - [x] 2. Discarding and taking back are one purge with what lies behind (with step 1)
-- [ ] 3. The guard of the holder in `Lifecycle`
+- [x] 3. The guard of the holder in `Lifecycle`
 - [ ] 4. The companions, and asking ahead, in `Lifecycle`
 - [ ] 5. What lies in a holder is the domain's to say
 - [ ] 6. The cascade of a holder once
@@ -387,7 +387,14 @@ the lifecycle and answer the kind's error type. `find_or_create` stays. No manag
    for `Lifecycle<T>`; `ScopeMember` and `Unowned` go; `KernelBuilder::lifecycle` and
    `scoped_lifecycle` make every lifecycle, `scope_member` and `scope_holders()` go; the managers
    hold `Arc<Lifecycle<T>>`, the `GroupManager` the one `Lifecycle<Group>`, which it gives the
-   controllers. No change of behaviour.
+   controllers. No change of behaviour. As built: `require_creatable` comes with this step, the
+   builder making every lifecycle with the kernel's policy, so that the managers lose their
+   holders at once - a workspace and a skill are asked `Create` before the holder of their scope
+   is read, and by the store again (the agent was before); a workspace's place is made before its
+   document, so that a taking back finds it to remove; the artifacts make their documents past
+   `Lifecycle::create` and ask the holder alone for a new version, by `require_holder` and
+   `keep_made` (a finding below); the other crates' tests make a lifecycle by
+   `Lifecycle::permitting` (test support), `new` and `keeping_behind` being the kernel's.
 4. **The companions, and asking ahead, in `Lifecycle`.** The groups of participants lying in the
    scope of a session, a channel or a project, and a session's own project, as `Companion`s, in
    the one order of *Decided*; `require_creatable`. `GroupManager::{discard, purge, delete,
@@ -435,6 +442,11 @@ domain.
   authentication (`UserManager`) - review T10.
 - The groups of participants are a copy of the participants, kept in step by the controllers,
   against *One holder per fact*.
+- An artifact is made past `Lifecycle::create` (`ArtifactManager::publish`): its making is
+  announced to the readers of its first version, which `Announcing` does not offer - what an event
+  is announced with is to be the entity's to say -, so that `Lifecycle` offers `require_holder` and
+  `keep_made` for it alone, and a new version asks the holder before `CreateArtifact` where the
+  other kinds ask `Create` first.
 - `WorkspaceManager::reached_to_attach` is an access question, not the maker's; the `store()`
   accessors of the `SkillManager` and the `ArtifactManager` let their views read past them;
   `ArtifactManager::content_of` is a read.
@@ -493,3 +505,8 @@ domain.
   keeps `Lifecycle::purge_with` for the cascade (*Plan*).
 - **2026-12-05** — Decided with the maintainer: what `Lifecycle` answers for, where it ends and a
   procedure begins, and `Compensation` in its implementation, not its interface (*Decided*).
+- **2026-12-05** — Step 3 done: the guard of the holder in `Lifecycle` (`guarded`), `ScopedKind`
+  for `Lifecycle<T>`, `ScopeMember` and `Unowned` gone, the builder making every lifecycle
+  (`lifecycle`, `scoped_lifecycle`), one `Lifecycle<Group>`, and `require_creatable` with it.
+  Changed: a workspace and a skill are asked `Create` before the holder of their scope is read; a
+  workspace's place is made before its document.

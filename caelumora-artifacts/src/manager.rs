@@ -1,6 +1,6 @@
 //! The one owner of "an artifact and its content" (issue 271): it publishes versions - their
 //! content kept first, then the document, then announced -, deletes, restores and purges them -
-//! also with the project that holds their scope (`scoped`, as their `ScopeMember`) -, and is the
+//! also with the project that holds their scope (`scoped`), by their `Lifecycle` -, and is the
 //! only code that keeps content in the key space `artifacts` of the storages of content (issue
 //! 282): a version under `artifacts/<project>/<artifact>/<content>` - a key of its publication's
 //! own, which the version names (issue 492) -, an artifact's versions under
@@ -38,7 +38,6 @@ use caelumora_kernel::event::EventBus;
 use caelumora_kernel::group::{prune_gone_groups, require_nameable};
 use caelumora_kernel::kernel::KernelBuilder;
 use caelumora_kernel::lifecycle::Lifecycle;
-use caelumora_kernel::scoped::{ScopeHolders, ScopeMember};
 use caelumora_security::confidentiality::ConfidentialityQuestions;
 use caelumora_security::{ActionType, Enforcement, Policies, SecurityContext, WRITE};
 use caelumora_store::EntityStore;
@@ -92,10 +91,11 @@ fn versions_key_of(artifact: &Artifact) -> ArtifactResult<String> {
 
 pub struct ArtifactManager {
     /// The lifecycle of artifacts: each deleted, restored and purged by it, announced as each is
-    /// (issue 593); made by publishing, announced with the version it is made with.
-    artifacts: Lifecycle<Artifact>,
-    /// Asked whether an artifact may be published into a project's scope (issue 467).
-    holders: Arc<ScopeHolders>,
+    /// (issue 593); made by publishing, announced with the version it is made with. It is guarded
+    /// by the holders of the scopes artifacts lie in (issue 458) - asked whether an artifact may be
+    /// published into a project's (issue 467) -, and the artifacts go with them
+    /// (`KernelBuilder::scoped_lifecycle`).
+    artifacts: Arc<Lifecycle<Artifact>>,
     groups: Arc<dyn EntityStore<Group>>,
     events: Arc<EventBus>,
     /// Who may create and write an artifact, and what may flow where (issue 304): into a storage
@@ -126,7 +126,7 @@ impl ArtifactManager {
     /// `ComponentError::InvalidConfig` where `config` names no storage of the kernel's, or none
     /// among several.
     pub fn new(
-        kernel: &KernelBuilder,
+        kernel: &mut KernelBuilder,
         artifacts: Arc<dyn EntityStore<Artifact>>,
         config: &ArtifactsConfig,
     ) -> ComponentResult<Self> {
@@ -141,9 +141,7 @@ impl ArtifactManager {
             .map(|(name, storage)| (name.to_string(), Arc::clone(storage)));
         let events = Arc::clone(kernel.event_bus());
         Ok(Self {
-            artifacts: Lifecycle::new(&artifacts, Arc::<EventBus>::clone(&events))
-                .keeping_behind(vec![content]),
-            holders: Arc::clone(kernel.scope_holders()),
+            artifacts: kernel.scoped_lifecycle(&artifacts, vec![content]),
             groups: Arc::clone(&kernel.entity_stores().groups),
             events,
             policies: kernel.policies().clone(),
@@ -205,7 +203,7 @@ impl ArtifactManager {
             return Err(ArtifactError::InvalidScope);
         };
         let description = Description::optional(description)?;
-        self.holders.require(ctx, &name.scope).await?;
+        self.artifacts.require_holder(ctx, &name.scope).await?;
         // Found whoever's it is, so that one not the caller's to add to is
         // refused as such rather than taken for a name to make anew.
         let existing = self
@@ -329,7 +327,7 @@ impl ArtifactManager {
         // written first, and was not found by the write otherwise - marked deleted, changed since
         // it was read (issue 492).
         if made {
-            self.holders.keep_made(self, &artifact).await?;
+            self.artifacts.keep_made(&artifact).await?;
         }
         info!(artifact = %id, version = number, by = %ctx.caller_id, "Artifact published");
         Ok((artifact, number))
@@ -536,7 +534,7 @@ impl ArtifactManager {
     /// purge is begun (issue 492), or if its project is gone, or whatever
     /// else the store reports - `NameTaken` among it.
     pub async fn restore(&self, ctx: &SecurityContext, id: ArtifactId) -> ArtifactResult<Artifact> {
-        let artifact = self.holders.restore(self, ctx, id).await?;
+        let artifact = self.artifacts.restore(ctx, id).await?;
         info!(artifact = %id, by = %ctx.caller_id, "Artifact restored");
         Ok(artifact)
     }
@@ -556,16 +554,6 @@ impl ArtifactManager {
             info!(artifact = %id, by = %ctx.caller_id, "Artifact purged");
         }
         Ok(purged)
-    }
-}
-
-/// Artifacts go with what holds the scope they lie in, their content kept while they are deleted,
-/// announced as `delete` and `restore` announce them, and purged with their content (`scoped`).
-impl ScopeMember for ArtifactManager {
-    type Entity = Artifact;
-
-    fn lifecycle(&self) -> &Lifecycle<Artifact> {
-        &self.artifacts
     }
 }
 

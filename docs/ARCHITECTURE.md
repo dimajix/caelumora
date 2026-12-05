@@ -514,10 +514,11 @@ What changes an entity is split by what it changes:
     Making a document, marking it deleted, taking its mark away and purging it are one `Lifecycle`
     for each kind, which its manager holds - the `SessionManager` one for sessions and one for their
     channels, the `ProjectManager` one for every project, the `GroupManager` one for groups, which
-    the controllers of sessions, channels and projects hold as well, so that the groups of
+    the controllers of sessions, channels and projects are given as well, so that the groups of
     participants follow them, and the `AgentManager`, the `WorkspaceManager` and the plugins'
-    managers one for their kinds, by which what lies in a scope goes with its holder too
-    (`ScopeMember::lifecycle`, issue 593) -; each change but a purge is announced at the document's
+    managers one for their kinds, by which what lies in a scope goes with its holder too (issues
+    593, 639) -, all of them made by the builder (`KernelBuilder::scoped_lifecycle`); each
+    change but a purge is announced at the document's
     address (`Stored::address`). The group of a document's participants or members is made or
     restored before the document, so that they hear it made or restored - but for a new shared
     project, which has no members yet, and whose creation is asked of first.
@@ -589,11 +590,12 @@ held of a session there is none of, but by the procedure that creates it.
 
 Beside the procedures, guards stay where no procedure reaches. The managers of a kind put what they
 make or restore into a scope without a procedure, though that conflicts with deleting the holder of
-the scope - a guarded structural change that stays beside the procedures, to be folded into
-`Lifecycle` (issue [639](../issues/639-a-kinds-lifecycle-is-assembled-from-five-pieces.md)): they
-ask the holder of the scope before they make something and once it is written, and once they
-restored it (`ScopeHolders`, issue 458), so that nothing is left in the scope of a holder deleted
-meanwhile. A writer writes on the revision it read (issue 492), which keeps apart two changes of one
+the scope - a guarded structural change that stays beside the procedures, held by the `Lifecycle`
+of every kind a manager makes in a scope (issue
+[639](../issues/639-a-kinds-lifecycle-is-assembled-from-five-pieces.md)): it asks the holder of
+the scope before something is made and once it is written, and once it is restored (`ScopeHolders`,
+issue 458), so that nothing is left in the scope of a holder deleted meanwhile. A writer writes on
+the revision it read (issue 492), which keeps apart two changes of one
 document that no procedure orders - an attribute its controller changes. A session's attributes are
 the exception: its controller lives in the process that holds it, and nothing in another follows
 it, so a change of them holds the session against the other processes as a procedure within it

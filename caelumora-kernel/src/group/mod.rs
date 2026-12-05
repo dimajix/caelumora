@@ -235,7 +235,7 @@ mod tests {
     use caelumora_domain::session::SessionId;
     use caelumora_domain::store::Stored;
     use caelumora_domain::value::name::ScopedName;
-    use caelumora_security::{AllowAllPolicy, Policies};
+    use caelumora_security::{AccessPolicy, AllowAllPolicy, Policies};
     use caelumora_store::documents::Document;
     use caelumora_store::memory::MemoryStore;
     use caelumora_store::testing::ContendedStore;
@@ -243,6 +243,19 @@ mod tests {
     use serde_json::Value;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
+
+    /// The lifecycle of the groups `groups` keeps, announcing nothing.
+    fn unannounced(groups: &Arc<dyn EntityStore<Group>>) -> Lifecycle<Group> {
+        Lifecycle::new(groups, Arc::new(()), Arc::new(AllowAllPolicy::new()))
+    }
+
+    /// The manager of the groups of `stores`, announcing on `events`, as the kernel makes it.
+    fn manager(stores: &EntityStores, events: Arc<EventBus>) -> GroupManager {
+        let policy: Arc<dyn AccessPolicy> = Arc::new(AllowAllPolicy::new());
+        let events_of_groups = Arc::<EventBus>::clone(&events);
+        let groups = Lifecycle::new(&stores.groups, events_of_groups, Arc::clone(&policy));
+        GroupManager::new(Arc::new(groups), stores, events, policy)
+    }
 
     /// A store of groups whose deleting and restoring fail once, after as
     /// many as `passing` let through - counted down past zero, never again;
@@ -350,13 +363,11 @@ mod tests {
         let name =
             ScopedName::new("participants", Scope::SessionScope { session_id: session }).unwrap();
         let participants = Group { id: GroupId::of_session(session), ..Group::team(name, owner) };
-        keep_participants(&Lifecycle::new(&groups, Arc::new(())), participants.clone())
-            .await
-            .expect("made");
+        keep_participants(&unannounced(&groups), participants.clone()).await.expect("made");
         groups.delete(&system, participants.id, &Removal::now(system.caller_id)).await.unwrap();
 
         keep_participants(
-            &Lifecycle::new(&groups, Arc::new(())),
+            &unannounced(&groups),
             Group { members: vec![bob], ..participants.clone() },
         )
         .await
@@ -383,13 +394,11 @@ mod tests {
             id: GroupId::of_session(session),
             ..Group::team(name, ActorId::User(UserId::new()))
         };
-        keep_participants(&Lifecycle::new(&groups, Arc::new(())), participants.clone())
-            .await
-            .expect("made");
+        keep_participants(&unannounced(&groups), participants.clone()).await.expect("made");
 
         refusals.store(1, Ordering::SeqCst);
         keep_participants(
-            &Lifecycle::new(&groups, Arc::new(())),
+            &unannounced(&groups),
             Group { members: vec![bob], ..participants.clone() },
         )
         .await
@@ -416,9 +425,7 @@ mod tests {
         };
 
         refusals.store(1, Ordering::SeqCst);
-        keep_participants(&Lifecycle::new(&groups, Arc::new(())), participants.clone())
-            .await
-            .expect("read again");
+        keep_participants(&unannounced(&groups), participants.clone()).await.expect("read again");
         assert_eq!(refusals.load(Ordering::SeqCst), 0, "refused once");
         assert_eq!(groups.get(&system, participants.id).await.unwrap().members, [bob]);
     }
@@ -430,7 +437,7 @@ mod tests {
         let stores = EntityStores::open(&stores, &Policies::permitting_all()).unwrap();
         let events = Arc::new(EventBus::new(&Policies::permitting_all()));
         let mut heard = events.subscribe_all();
-        let manager = GroupManager::new(&stores, events, Arc::new(AllowAllPolicy::new()));
+        let manager = manager(&stores, events);
         let alice = UserId::new();
         let hers =
             SecurityContext::new(ActorId::User(alice), Default::default(), Default::default());
@@ -470,11 +477,9 @@ mod tests {
             passing: AtomicUsize::new(usize::MAX),
         });
         let events = Arc::new(EventBus::new(&Policies::permitting_all()));
-        let manager = GroupManager::new(
-            &EntityStores { groups: Arc::<Failing>::clone(&failing), ..stores.clone() },
-            events,
-            Arc::new(AllowAllPolicy::new()),
-        );
+        let failing_stores =
+            EntityStores { groups: Arc::<Failing>::clone(&failing), ..stores.clone() };
+        let manager = manager(&failing_stores, events);
         let system = SecurityContext::system();
         let owner = ActorId::User(UserId::new());
         let session_id = SessionId::new();
@@ -493,9 +498,7 @@ mod tests {
         let of_project = Group::of_project(&own);
         let groups = [&of_session, &of_channel, &of_project];
         for group in groups {
-            keep_participants(&Lifecycle::new(&stores.groups, Arc::new(())), group.clone())
-                .await
-                .unwrap();
+            keep_participants(&unannounced(&stores.groups), group.clone()).await.unwrap();
         }
         let holders = [Scope::SessionScope { session_id }, own.holds()];
         let there = async |id: GroupId| stores.groups.get(&system, id).await.is_ok();

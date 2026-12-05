@@ -487,6 +487,7 @@ mod tests {
     use axum::body::Body;
     use caelumora_domain::value::secret_ref::SecretRef;
     use caelumora_kernel::event::EventBus;
+    use caelumora_kernel::lifecycle::Lifecycle;
     use caelumora_kernel::user::accept_any::AcceptAnyUserBackend;
     use caelumora_kernel::user::UserBackend;
     use caelumora_security::Policies;
@@ -508,6 +509,7 @@ mod tests {
         let policies = Policies::permitting_all();
         let stores = EntityStores::open(&store, &policies).unwrap();
         let events = Arc::new(EventBus::new(&policies));
+        let groups = Lifecycle::permitting(&stores.groups, Arc::<EventBus>::clone(&events));
         let controllers = Arc::new(ControllerManager::new(
             stores.clone(),
             Arc::<EventBus>::clone(&events),
@@ -515,6 +517,7 @@ mod tests {
             Default::default(),
             store.state_store(),
             store.history_store(),
+            Arc::new(groups),
         ));
         Arc::new(Auth {
             tokens: tokens(),

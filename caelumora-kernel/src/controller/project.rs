@@ -36,7 +36,7 @@ pub struct ProjectController {
     users: Arc<dyn EntityStore<User>>,
     /// The lifecycle of groups, by which the group of its members follows them; whose groups an
     /// access list may name is asked of its store.
-    groups: Lifecycle<Group>,
+    groups: Arc<Lifecycle<Group>>,
     /// Asked whether the caller may change it before anything of others is asked (issue 312).
     access_policy: Arc<dyn AccessPolicy>,
 }
@@ -48,6 +48,7 @@ impl ProjectController {
         event_publisher: Arc<dyn EventPublisher>,
         stores: &EntityStores,
         access_policy: Arc<dyn AccessPolicy>,
+        groups: &Arc<Lifecycle<Group>>,
     ) -> Self {
         Self {
             project: LiveDocument::new(
@@ -58,7 +59,7 @@ impl ProjectController {
                 Arc::clone(&event_publisher),
             ),
             users: Arc::clone(&stores.users),
-            groups: Lifecycle::new(&stores.groups, event_publisher),
+            groups: Arc::clone(groups),
             access_policy,
         }
     }

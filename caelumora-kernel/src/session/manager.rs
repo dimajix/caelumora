@@ -4,7 +4,6 @@
 //! purge them (`procedure::session`, issue 593).
 
 use super::{SessionError, SessionHolds, SessionLoop};
-use crate::behind::KeptBehind;
 use crate::channel::Ending;
 use crate::event::EventBus;
 use crate::kernel::Kernel;
@@ -12,14 +11,13 @@ use crate::lifecycle::Lifecycle;
 use crate::procedure::ProcedureError;
 use anyhow::Result;
 use caelumora_domain::channel::Channel;
-use caelumora_domain::event::{Announcing, EventPublisher, GlobalEvent};
+use caelumora_domain::event::{Announcing, GlobalEvent};
 use caelumora_domain::security::SecurityAttributes;
 use caelumora_domain::session;
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::Stored;
 use caelumora_security::{ActionType, Enforcement, Policies, SecurityContext};
 use caelumora_store::sessions::{SessionHold, SessionLocks};
-use caelumora_store::EntityStores;
 use dashmap::DashMap;
 use futures::future::{self, FutureExt};
 use std::fmt;
@@ -92,18 +90,17 @@ impl Found {
 
 impl SessionManager {
     /// The session manager of the kernel `kernel` - made with it, which holds it -, of the
-    /// sessions and channels in `stores`, held against the other processes that share them by
-    /// `locks`, if any do, asked by `policies` and announced on `events`, a channel purged with
-    /// what `behind_channels` keep behind it - in their order.
+    /// sessions and channels `session_lifecycle` and `channel_lifecycle` keep, held against the
+    /// other processes that share them by `locks`, if any do, asked by `policies` and announced on
+    /// `events`.
     pub(crate) fn new(
         kernel: Weak<Kernel>,
-        stores: &EntityStores,
         locks: Option<Arc<dyn SessionLocks>>,
         policies: &Policies,
         events: Arc<EventBus>,
-        behind_channels: Vec<Arc<dyn KeptBehind<Channel>>>,
+        session_lifecycle: Lifecycle<Session>,
+        channel_lifecycle: Lifecycle<Channel>,
     ) -> Self {
-        let publisher: Arc<dyn EventPublisher> = Arc::<EventBus>::clone(&events);
         Self {
             sessions: DashMap::new(),
             handles: DashMap::new(),
@@ -111,9 +108,8 @@ impl SessionManager {
             running_holds: DashMap::new(),
             policies: policies.clone(),
             events,
-            session_lifecycle: Lifecycle::new(&stores.sessions, Arc::clone(&publisher)),
-            channel_lifecycle: Lifecycle::new(&stores.channels, publisher)
-                .keeping_behind(behind_channels),
+            session_lifecycle,
+            channel_lifecycle,
             kernel,
         }
     }

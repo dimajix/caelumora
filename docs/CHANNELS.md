@@ -31,22 +31,25 @@ mark is taken away again in the kernel's name, and what was deleted stays delete
 hand, not with the session. Purging is done in the kernel's name.
 
 A session or a channel runs on while it is deleted, and runs on if its deletion fails; nothing is
-put into its scope meanwhile (issue 458). Whoever puts something into a scope - makes it, restores
-it, publishes it - asks `ScopeHolders` (`scoped`) that the holder of the scope is there and not
-deleted, once it is written - and before as well where it is made or published -: the holder is
+put into its scope meanwhile (issue 458). The `Lifecycle` of every kind a manager makes in a scope
+asks the holders of scopes (`ScopeHolders`) that the holder of the scope is there and not deleted,
+once something is
+written there - made, restored, published -, and before as well where it is made or published: the
+holder is
 marked before its scope is deleted - a session's own project with the session -, so what was put
 there before goes with it, who asks afterwards is refused, and what was written in between - after
 the deletion went through the scope - is taken back, purged or marked deleted again with the mark it
 carried. A channel's session is asked as well, since a channel is not marked with its session.
 
-Each kind that may lie in a scope is a `ScopeMember` (issue 323), and `ScopedEntities` goes through
-them in the order they were registered; what is done with them is the same for every kind, and a
-member says only what its kind adds. What has a manager of its own - agents, workspaces, skills,
-artifacts - is a member by it and its `Lifecycle`, which announces each deletion and restoring as
-the manager announces its own (issues 319, 316, 593), and what lies behind an entity - an agent's
-states in its channels and its memory, a workspace's place, an artifact's content - is removed
-before the entity is purged. Personalities, session templates and component bundles, which have
-none, are members by a lifecycle of their own (`Unowned`), which marks them and announces nothing.
+Each kind that may lie in a scope goes with its holder by its `Lifecycle` (issues 323, 639), and
+`ScopedEntities` goes through them in order, the kernel's kinds first, then the plugins' as they
+were registered (`KernelBuilder::scoped_lifecycle`); what is done with them is the same for every
+kind. What has a
+manager of its own - agents, workspaces, skills, artifacts - goes by the lifecycle its manager
+holds, which announces each deletion and restoring as the manager announces its own (issues 319,
+316, 593), and what is kept behind an entity - an agent's states in its channels and its memory, a
+workspace's place, an artifact's content - is removed before the entity is purged. Personalities,
+session templates and component bundles, which have none, go by a lifecycle that announces nothing.
 
 The groups of the participants of a session and of its channels lie in its scope as well, but are
 not among what lies there: they belong to the session or channel itself, and its participants reach

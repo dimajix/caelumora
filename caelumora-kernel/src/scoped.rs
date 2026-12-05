@@ -8,22 +8,21 @@
 //! lies in its scope too, but is not among it: it belongs to the session or channel itself, which
 //! deletes and restores it with its own mark (issue 348, `GroupManager::delete_participants`).
 //!
-//! Each kind that may lie in a scope is a `ScopeMember` (issue 323), kept by `ScopedEntities` in
-//! the order it was registered. What is done with what lies in a scope is the same for every kind
-//! and written once (`ScopedKind`, issue 461); a member says only what its kind adds. What has an
-//! owner of its own - agents, workspaces, skills and artifacts - is a member by its owner (issue
-//! 319): what is deleted and restored is announced as it announces its own deletions, and what is
-//! kept behind an entity - an agent's state, a workspace's place, an artifact's content - is
-//! removed by its keepers through the kind's `Lifecycle` once the entity's purge is begun, before
-//! the entity is purged (issues 492, 639): no restoring takes it back meanwhile. Personalities,
-//! session templates and component bundles, which have none, are members by a lifecycle of their
-//! own (`Unowned`), which marks them alone and announces nothing.
+//! Each kind that may lie in a scope goes with its holder by its `Lifecycle` (issues 323, 639),
+//! kept by `ScopedEntities` in the order it was registered (`KernelBuilder::scoped_lifecycle`).
+//! What is done with what lies in a scope is the same for every kind and written once
+//! (`ScopedKind`, issue 461): what is deleted and restored is announced as its lifecycle announces
+//! it - personalities, session templates and component bundles, which have no owner of their own,
+//! by a lifecycle that announces nothing -, and what is kept behind an entity - an agent's state, a
+//! workspace's place, an artifact's content - is removed by its keepers through the kind's
+//! `Lifecycle` once the entity's purge is begun, before the entity is purged (issues 492, 639): no
+//! restoring takes it back meanwhile.
 //!
-//! Nothing is put into a scope whose holder is gone (issue 458): whoever puts something there asks
-//! `ScopeHolders` first that the holder is there and not deleted, and once it is written, asks
-//! again. A holder is marked deleted before its scope is gone through, so that who asks afterwards
-//! is refused; what was put there before is deleted with it, and what was put there meanwhile -
-//! after the scope was gone through - is taken back (`keep_made`, `restore`).
+//! Nothing is put into a scope whose holder is gone (issue 458): the `Lifecycle` of a kind with a
+//! scope asks `ScopeHolders` first that the holder is there and not deleted, and once it is
+//! written, asks again (`Lifecycle::guarded`). A holder is marked deleted before its scope is gone
+//! through, so that who asks afterwards is refused; what was put there before is deleted with it,
+//! and what was put there meanwhile - after the scope was gone through - is taken back.
 //!
 //! Whatever is put into a scope by its name is found there or made (`found_or_made`, issue 250):
 //! looked up once more if making it finds the name taken, by one made meanwhile.
@@ -42,7 +41,6 @@
 
 use crate::lifecycle::Lifecycle;
 use async_trait::async_trait;
-use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::Channel;
 use caelumora_domain::project::Project;
 use caelumora_domain::query::{Filter, Query};
@@ -106,26 +104,13 @@ fn shown_left(left: &[(EntityKind, usize)]) -> String {
     left.iter().map(|(kind, count)| format!("{count} {kind}")).collect::<Vec<_>>().join(", ")
 }
 
-/// A kind that may lie in a scope and goes with what holds it (issue 178): deleted, restored and
-/// purged with the session, channel or project whose scope it lies in. What is done with it there
-/// is the same for every kind (`ScopedKind`); a member gives its kind's `Lifecycle`. Implemented by
-/// the owner of the kind, or by `Unowned` for a kind without one; a plugin's kind is registered as
-/// one (`KernelBuilder::scope_member`).
-pub trait ScopeMember: Send + Sync {
-    /// The kind of entity it is: one that lies in a scope, and in no other entity.
-    type Entity: Stored<Within = NoEntity, Field: ScopedField> + Scoped;
-
-    /// The lifecycle of its kind (`Lifecycle`), by which what lies in a scope is deleted, restored
-    /// and purged with what holds it - each but a purge announced as its owner announces its own.
-    fn lifecycle(&self) -> &Lifecycle<Self::Entity>;
-}
-
-/// A `ScopeMember` as `ScopedEntities` goes through it, whatever its kind: what of the kind lies in
-/// a scope is listed in the kernel's name, deleted and restored in the caller's and purged in the
-/// kernel's - the same for every kind, with what its member adds.
+/// The `Lifecycle` of a kind that may lie in a scope, as `ScopedEntities` goes through it, whatever
+/// its kind (issues 178, 323): what of the kind lies in a scope is listed in the kernel's name,
+/// deleted and restored in the caller's and purged in the kernel's - the same for every kind, each
+/// announced as its lifecycle announces it and purged with what is kept behind it.
 #[async_trait]
 pub(crate) trait ScopedKind: Send + Sync {
-    /// The kind this member deletes, restores and purges.
+    /// The kind it deletes, restores and purges.
     fn kind(&self) -> EntityKind;
 
     /// Deletes what of its kind lies in `holder` or within it on behalf of `ctx`, as far as they
@@ -165,9 +150,12 @@ pub(crate) trait ScopedKind: Send + Sync {
 }
 
 #[async_trait]
-impl<M: ScopeMember> ScopedKind for M {
+impl<T> ScopedKind for Lifecycle<T>
+where
+    T: Stored<Within = NoEntity, Field: ScopedField> + Scoped,
+{
     fn kind(&self) -> EntityKind {
-        M::Entity::KIND
+        T::KIND
     }
 
     async fn delete_lying_in(
@@ -176,8 +164,7 @@ impl<M: ScopeMember> ScopedKind for M {
         holder: &Scope,
         removal: &Removal,
     ) -> StoreResult<usize> {
-        let lifecycle = self.lifecycle();
-        let store = lifecycle.store();
+        let store = self.store();
         let mut left = 0;
         for entity in store
             .list(&SecurityContext::system(), &Query::filtered(Filter::lying_within(holder)))
@@ -186,7 +173,7 @@ impl<M: ScopeMember> ScopedKind for M {
         {
             // Announced as it is deleted; left only if it is still there: one deleted meanwhile
             // by another is gone.
-            if !deleted_unless_refused(lifecycle.delete(ctx, &entity, removal).await)?
+            if !deleted_unless_refused(self.delete(ctx, &entity, removal).await)?
                 && store.get(&SecurityContext::system(), entity.id()).await.optional()?.is_some()
             {
                 left += 1;
@@ -201,8 +188,7 @@ impl<M: ScopeMember> ScopedKind for M {
         holder: &Scope,
         removal: &Removal,
     ) -> StoreResult<()> {
-        let lifecycle = self.lifecycle();
-        for entity in lifecycle
+        for entity in self
             .store()
             .list_deleted_with(
                 &SecurityContext::system(),
@@ -213,31 +199,30 @@ impl<M: ScopeMember> ScopedKind for M {
             .items
         {
             // Announced as it is restored; one that stays deleted is not.
-            restored_unless_refused(lifecycle.restore(ctx, entity.id()).await, &entity)?;
+            restored_unless_refused(self.restore(ctx, entity.id()).await, &entity)?;
         }
         Ok(())
     }
 
     async fn purge_lying_in(&self, holder: &Scope) -> StoreResult<()> {
         let system = SecurityContext::system();
-        let lifecycle = self.lifecycle();
-        for Deleted { entity, .. } in lifecycle
+        for Deleted { entity, .. } in self
             .store()
             .list_deleted(&system, &Query::filtered(Filter::lying_within(holder)))
             .await?
             .items
         {
-            lifecycle.purge(&system, entity.id()).await?;
+            self.purge(&system, entity.id()).await?;
         }
         Ok(())
     }
 }
 
 /// Deletes, restores and purges what lies in a scope with what holds it
-/// (issue 178), each kind by its `ScopeMember`, in the order they were
+/// (issue 178), each kind by its `Lifecycle`, in the order they were
 /// registered.
 pub(crate) struct ScopedEntities {
-    members: Vec<Arc<dyn ScopedKind>>,
+    kinds: Vec<Arc<dyn ScopedKind>>,
 }
 
 impl fmt::Debug for ScopedEntities {
@@ -247,9 +232,9 @@ impl fmt::Debug for ScopedEntities {
 }
 
 impl ScopedEntities {
-    /// Goes through `members` in their order.
-    pub(crate) fn new(members: Vec<Arc<dyn ScopedKind>>) -> Self {
-        Self { members }
+    /// Goes through the lifecycles of `kinds` in their order.
+    pub(crate) fn new(kinds: Vec<Arc<dyn ScopedKind>>) -> Self {
+        Self { kinds }
     }
 
     /// Deletes what lies in `holders` or within them - the scopes of what is deleted: a session's
@@ -272,13 +257,13 @@ impl ScopedEntities {
         removal: &Removal,
     ) -> StoreResult<Vec<(EntityKind, usize)>> {
         let mut left = Vec::new();
-        for member in &self.members {
+        for kind in &self.kinds {
             let mut count = 0;
             for holder in holders {
-                count += member.delete_lying_in(ctx, holder, removal).await?;
+                count += kind.delete_lying_in(ctx, holder, removal).await?;
             }
             if count > 0 {
-                left.push((member.kind(), count));
+                left.push((kind.kind(), count));
             }
         }
         Ok(left)
@@ -298,9 +283,9 @@ impl ScopedEntities {
         holders: &[Scope],
         removal: &Removal,
     ) -> StoreResult<()> {
-        for member in &self.members {
+        for kind in &self.kinds {
             for holder in holders {
-                member.restore_lying_in(ctx, holder, removal).await?;
+                kind.restore_lying_in(ctx, holder, removal).await?;
             }
         }
         Ok(())
@@ -313,44 +298,21 @@ impl ScopedEntities {
     /// Whatever the store reports, a place or a content that cannot be removed among it
     /// (`KeptBehind`); what was purged before stays purged.
     pub(crate) async fn purge_lying_in(&self, holders: &[Scope]) -> StoreResult<()> {
-        for member in &self.members {
+        for kind in &self.kinds {
             for holder in holders {
-                member.purge_lying_in(holder).await?;
+                kind.purge_lying_in(holder).await?;
             }
         }
         Ok(())
     }
 }
 
-/// A kind without an owner of its own - personalities, session templates and component bundles - as
-/// a `ScopeMember`: marked and purged in its store alone, with nothing announced, as nobody
-/// announces its lifecycle elsewhere either.
-pub(crate) struct Unowned<T: Stored>(Lifecycle<T>);
-
-impl<T: Stored> Unowned<T> {
-    /// The kind kept in `store`, as a member of the scopes it lies in.
-    pub(crate) fn new(store: &Arc<dyn EntityStore<T>>) -> Self {
-        Self(Lifecycle::new(store, Arc::new(())))
-    }
-}
-
-impl<T> ScopeMember for Unowned<T>
-where
-    T: Stored<Within = NoEntity, Field: ScopedField> + Scoped,
-{
-    type Entity = T;
-
-    fn lifecycle(&self) -> &Lifecycle<T> {
-        &self.0
-    }
-}
-
 /// The holders of scopes - sessions, channels, projects -: whether one is there for whoever puts
-/// something into its scope (issue 458). Asked before anything is written (`require`) and once it
-/// is (`keep_made`, `restore`): a holder is marked deleted before its scope is gone through
-/// (`ScopedEntities::delete_lying_in`), so that who asks afterwards is refused, and what was
-/// written meanwhile is taken back.
-pub struct ScopeHolders {
+/// something into its scope (issue 458), as the `Lifecycle` of a kind with a scope asks it
+/// (`Lifecycle::guarded`): before anything is written (`require`) and once it is (`still_there`).
+/// A holder is marked deleted before its scope is gone through (`ScopedEntities::delete_lying_in`),
+/// so that who asks afterwards is refused, and what was written meanwhile is taken back.
+pub(crate) struct ScopeHolders {
     sessions: Arc<dyn EntityStore<Session>>,
     channels: Arc<dyn EntityStore<Channel>>,
     projects: Arc<dyn EntityStore<Project>>,
@@ -376,7 +338,7 @@ impl ScopeHolders {
     /// # Errors
     /// `StoreError::NotFound` for a holder `ctx` may not read or that is deleted, or a channel of
     /// another session than the scope names.
-    pub async fn require(&self, ctx: &SecurityContext, scope: &Scope) -> StoreResult<()> {
+    pub(crate) async fn require(&self, ctx: &SecurityContext, scope: &Scope) -> StoreResult<()> {
         match scope {
             Scope::SessionScope { session_id } => {
                 self.sessions.get(ctx, *session_id).await?;
@@ -398,84 +360,12 @@ impl ScopeHolders {
         Ok(())
     }
 
-    /// Keeps `entity`, made by `member`'s lifecycle a moment ago, if the holder of its scope is
-    /// still there - asked in the kernel's name -; takes it back otherwise: made after the holder's
-    /// deletion went through the scope, it would be left behind. Taken back as a holder's purge
-    /// takes it: marked deleted - announced so, as it was announced made -, then purged with what
-    /// lies behind it (`Lifecycle::purge`) - so that if removing fails, it stays deleted and goes
-    /// with the holder's purge. Purged meanwhile with the holder, before what lies behind it was
-    /// made, what lies behind it is removed alone.
-    ///
-    /// # Errors
-    /// `StoreError::NotFound` for the holder if it went, or whatever taking back reports.
-    pub async fn keep_made<M: ScopeMember>(
-        &self,
-        member: &M,
-        entity: &M::Entity,
-    ) -> StoreResult<()> {
-        let Err(gone) = self.still_there(entity).await else { return Ok(()) };
-        info!(kind = %M::Entity::KIND, id = %entity.id(), "Taken back: what holds its scope went while it was made");
-        let system = SecurityContext::system();
-        let lifecycle = member.lifecycle();
-        // Announced deleted, as it was announced made.
-        lifecycle.delete(&system, entity, &Removal::now(ActorId::System)).await?;
-        if !lifecycle.purge(&system, entity.id()).await? {
-            lifecycle.remove_behind(entity).await?;
-        }
-        Err(gone)
-    }
-
-    /// Restores `id` by `member`'s lifecycle on behalf of `ctx`, announced as it is, and keeps it
-    /// only if the holder of its scope is still there (`keep_restored`): otherwise it is marked
-    /// deleted again with the mark it carried, announced so - read in the kernel's name before,
-    /// since the mark is the kernel's to give back; the store asks `ctx` as it restores. Answers
-    /// the entity as restored.
-    ///
-    /// # Errors
-    /// `StoreError::NotFound` for it if there is no such deleted entity, `ctx` may not see it, its
-    /// purge is begun (issue 492), or the holder of its scope is gone; whatever else the store
-    /// reports - `NameTaken` among it.
-    pub async fn restore<M: ScopeMember>(
-        &self,
-        member: &M,
-        ctx: &SecurityContext,
-        id: <M::Entity as Stored>::Id,
-    ) -> StoreResult<M::Entity> {
-        let lifecycle = member.lifecycle();
-        let Deleted { removal, .. } =
-            lifecycle.store().get_deleted(&SecurityContext::system(), id.clone()).await?;
-        let entity = lifecycle.restore(ctx, id).await?;
-        self.keep_restored(member, &entity, &removal).await?;
-        Ok(entity)
-    }
-
-    /// Keeps `entity`, restored by `member`'s lifecycle a moment ago, if the holder of its scope is
-    /// still there - asked in the kernel's name -; marks it deleted again with `removal`, the mark
-    /// it carried, otherwise.
-    ///
-    /// # Errors
-    /// `StoreError::NotFound` for `entity` if the holder went - what it restores is what it needs
-    /// (CODING-GUIDELINES, *A module's manager*) -, or whatever marking reports.
-    async fn keep_restored<M: ScopeMember>(
-        &self,
-        member: &M,
-        entity: &M::Entity,
-        removal: &Removal,
-    ) -> StoreResult<()> {
-        if self.still_there(entity).await.is_ok() {
-            return Ok(());
-        }
-        info!(kind = %M::Entity::KIND, id = %entity.id(), "Stays deleted: what holds its scope went while it was restored");
-        // Announced deleted again, as it was announced restored.
-        member.lifecycle().delete(&SecurityContext::system(), entity, removal).await?;
-        Err(StoreError::NotFound { entity: M::Entity::KIND.name(), id: entity.id().to_string() })
-    }
-
-    /// Whether the holder of the scope `entity` lies in is still there, asked in the kernel's name:
-    /// `Err(NotFound)` if it went. Any other failure is the store's and says nothing of the holder:
-    /// logged, and the entity kept.
-    async fn still_there<T: Scoped>(&self, entity: &T) -> StoreResult<()> {
-        match self.require(&SecurityContext::system(), &entity.scoped_name().scope).await {
+    /// Whether the holder of `scope` is still there, asked in the kernel's name, once something was
+    /// put there (`Lifecycle::keep_made`, `Lifecycle::restore`): `Err(NotFound)` if it went. Any
+    /// other failure is the store's and says nothing of the holder: logged, and what was put there
+    /// kept.
+    pub(crate) async fn still_there(&self, scope: &Scope) -> StoreResult<()> {
+        match self.require(&SecurityContext::system(), scope).await {
             Err(gone @ StoreError::NotFound { .. }) => Err(gone),
             Err(e) => {
                 warn!("Whether what holds a scope is still there could not be asked: {e}");
@@ -496,8 +386,8 @@ fn deleted_unless_refused(deleted: StoreResult<bool>) -> StoreResult<bool> {
 }
 
 /// Nothing if `restored` says `deleted` was restored, or that it stays deleted - logged: its name
-/// was taken meanwhile, it is not the caller's to restore (issue 320), or its purge is begun
-/// (issue 492).
+/// was taken meanwhile, it is not the caller's to restore (issue 320), its purge is begun (issue
+/// 492), or what holds its scope went meanwhile (issue 458).
 ///
 /// # Errors
 /// Whatever else the store reported.
@@ -509,7 +399,7 @@ fn restored_unless_refused<D: Stored, T>(restored: StoreResult<T>, deleted: &D) 
             Ok(())
         }
         Err(e) if e.is_absent_or_refused() => {
-            info!(kind = %D::KIND, id = %deleted.id(), "Stays deleted: it is not the caller's to restore, or its purge is begun");
+            info!(kind = %D::KIND, id = %deleted.id(), "Stays deleted: it is not the caller's to restore, its purge is begun, or what holds its scope went");
             Ok(())
         }
         Err(e) => Err(e),
@@ -548,13 +438,14 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{found_or_made, ScopeHolders, ScopeMember, Unowned};
+    use super::{found_or_made, ScopeHolders};
     use crate::event::EventBus;
     use crate::lifecycle::Lifecycle;
     use crate::testing::{Announced, World};
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::channel::testing::make_channel;
     use caelumora_domain::component::{ComponentBundle, ComponentBundleId};
+    use caelumora_domain::event::EventPublisher;
     use caelumora_domain::event::{EntityChange, GlobalEvent};
     use caelumora_domain::project::Project;
     use caelumora_domain::removal::Removal;
@@ -565,7 +456,7 @@ mod tests {
     use caelumora_domain::store::StoreError;
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::name::ScopedName;
-    use caelumora_security::{Policies, SecurityContext};
+    use caelumora_security::{AllowAllPolicy, Policies, SecurityContext};
     use caelumora_store::{EntityStores, Persistence};
     use std::slice;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -659,14 +550,24 @@ mod tests {
         )
     }
 
+    /// The lifecycle of bundles in `stores`, announced on `events` and guarded by `holders`.
+    fn guarded(
+        stores: &EntityStores,
+        events: Arc<dyn EventPublisher>,
+        holders: &Arc<ScopeHolders>,
+    ) -> Lifecycle<ComponentBundle> {
+        let policy = Arc::new(AllowAllPolicy::new());
+        Lifecycle::new(&stores.component_bundles, events, policy).guarded(holders)
+    }
+
     /// Issue 458: what was put into a scope after its holder's deletion went through it is taken
     /// back - made, purged; restored, marked deleted again with the mark it carried.
     #[tokio::test]
     async fn what_is_put_into_a_scope_whose_holder_went_is_taken_back() {
         let stores =
             EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
-        let holders = ScopeHolders::new(&stores);
-        let bundles = Unowned::new(&stores.component_bundles);
+        let holders = Arc::new(ScopeHolders::new(&stores));
+        let bundles = guarded(&stores, Arc::new(()), &holders);
         let system = SecurityContext::system();
         let mut session = bare_session(SessionId::new());
         stores.sessions.create(&system, &mut session).await.unwrap();
@@ -674,10 +575,10 @@ mod tests {
 
         let mut kept = bundle("kept", &in_session);
         stores.component_bundles.create(&system, &mut kept).await.unwrap();
-        holders.keep_made(&bundles, &kept).await.expect("its session is there");
+        bundles.keep_made(&kept).await.expect("its session is there");
         let alone = Removal::now(ActorId::System);
         stores.component_bundles.delete(&system, kept.id, &alone).await.unwrap();
-        holders.restore(&bundles, &system, kept.id).await.expect("still there");
+        bundles.restore(&system, kept.id).await.expect("still there");
 
         // The session goes, and its scope was gone through: `kept` went with it.
         let mark = Removal::now(ActorId::System);
@@ -685,13 +586,13 @@ mod tests {
         stores.component_bundles.delete(&system, kept.id, &mark).await.unwrap();
         let mut late = bundle("late", &in_session);
         stores.component_bundles.create(&system, &mut late).await.unwrap();
-        let refused = holders.keep_made(&bundles, &late).await;
+        let refused = bundles.keep_made(&late).await;
         assert!(matches!(refused, Err(StoreError::NotFound { .. })), "made too late: {refused:?}");
         assert!(
             stores.component_bundles.get_deleted(&system, late.id).await.is_err(),
             "taken back for good"
         );
-        let refused = holders.restore(&bundles, &system, kept.id).await;
+        let refused = bundles.restore(&system, kept.id).await;
         let gone = refused.as_ref().err().and_then(StoreError::not_found::<ComponentBundle>);
         assert_eq!(gone, Some(kept.id), "restored too late, it is not found: {refused:?}");
         assert_eq!(
@@ -699,18 +600,6 @@ mod tests {
             mark,
             "stays deleted with the session, as it was"
         );
-    }
-
-    /// A member of the bundles' kind whose lifecycle announces what it changes, as the managers of
-    /// the kinds that announce theirs do - not as `Unowned`.
-    struct AnnouncedBundles(Lifecycle<ComponentBundle>);
-
-    impl ScopeMember for AnnouncedBundles {
-        type Entity = ComponentBundle;
-
-        fn lifecycle(&self) -> &Lifecycle<ComponentBundle> {
-            &self.0
-        }
     }
 
     /// The changes of `bundle` among `announced`, in order.
@@ -729,33 +618,31 @@ mod tests {
     async fn what_is_taken_back_is_announced_as_the_counterpart_of_what_was() {
         let stores =
             EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
-        let holders = ScopeHolders::new(&stores);
+        let holders = Arc::new(ScopeHolders::new(&stores));
         let announced = Arc::new(Announced::default());
-        let publisher = Arc::<Announced>::clone(&announced);
-        let bundles = AnnouncedBundles(Lifecycle::new(&stores.component_bundles, publisher));
+        let bundles = guarded(&stores, Arc::<Announced>::clone(&announced), &holders);
         let system = SecurityContext::system();
         let mut session = bare_session(SessionId::new());
         stores.sessions.create(&system, &mut session).await.unwrap();
         let in_session = Scope::SessionScope { session_id: session.id };
         let mut kept = bundle("kept", &in_session);
-        bundles.lifecycle().create(&system, &mut kept).await.unwrap();
+        bundles.create(&system, &mut kept).await.unwrap();
         let mark = Removal::now(ActorId::System);
-        bundles.lifecycle().delete(&system, &kept, &mark).await.unwrap();
+        bundles.delete(&system, &kept, &mark).await.unwrap();
         stores.sessions.delete(&system, session.id, &mark).await.unwrap();
         announced.taken();
 
         let mut late = bundle("late", &in_session);
-        bundles.lifecycle().create(&system, &mut late).await.unwrap();
-        holders.keep_made(&bundles, &late).await.expect_err("made too late");
+        bundles.create(&system, &mut late).await.expect_err("made too late");
         let made = [EntityChange::Created, EntityChange::Deleted];
         assert_eq!(changes_of(&announced.taken(), late.id), made, "made, then taken back");
 
-        holders.restore(&bundles, &system, kept.id).await.expect_err("restored too late");
+        bundles.restore(&system, kept.id).await.expect_err("restored too late");
         let restored = [EntityChange::Restored, EntityChange::Deleted];
         assert_eq!(changes_of(&announced.taken(), kept.id), restored, "restored, then taken back");
     }
 
-    /// Issue 593: what lies in a scope and announces nothing of its own (`Unowned`) - here a
+    /// Issue 593: what lies in a scope and announces nothing of its own - here a
     /// component bundle - is deleted and restored with its holder without a word, though the
     /// kernel's bus carries what other writers announce of the same kind.
     #[tokio::test]
@@ -770,6 +657,7 @@ mod tests {
         let announcing = Lifecycle::new(
             &stores.component_bundles,
             Arc::<EventBus>::clone(world.kernel.event_bus()),
+            Arc::new(AllowAllPolicy::new()),
         );
         announcing.create(&system, &mut bundle).await.unwrap();
         let heard = changes_of(&subscription.drain().await, bundle.id);

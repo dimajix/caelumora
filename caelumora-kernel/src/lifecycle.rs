@@ -1,27 +1,45 @@
 //! `Lifecycle`: the documents of one kind made, marked deleted, their mark taken away and purged -
 //! the lifecycle of a kind as its manager carries it out, each change but a purge announced as it
-//! is stored (issue 593), and what is kept behind a document removed with it (issue 639).
+//! is stored (issue 593), what is kept behind a document removed with it, and, where it is guarded,
+//! a document put into a scope only while the holder of the scope is there (issue 639).
+//!
+//! The guard of the holder (issue 458) asks before anything is written (`require_creatable`,
+//! `require_holder`) and once it is (`keep_made`, and as a document is restored): a holder is
+//! marked deleted before its scope is gone through, so that who asks afterwards is refused, and
+//! what was written meanwhile is taken back - made, purged with what is kept behind it; restored,
+//! marked deleted again with the mark it carried.
 
 use crate::behind::KeptBehind;
+use crate::scoped::ScopeHolders;
+use caelumora_domain::actor::ActorId;
 use caelumora_domain::event::{Announcing, EventPublisher, GlobalEvent};
 use caelumora_domain::removal::Removal;
+use caelumora_domain::scope::{Scope, Scoped};
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt, Stored};
-use caelumora_security::SecurityContext;
-use caelumora_store::EntityStore;
+use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext};
+use caelumora_store::{Deleted, EntityStore};
 use std::fmt;
 use std::ops::AsyncFnOnce;
 use std::sync::Arc;
+use tracing::info;
 
 /// The lifecycle of the documents of one kind, as its manager carries it out - a manager of the
 /// kernel's or of a plugin's: each made, marked deleted, its mark taken away or purged in the
 /// store, which asks whether the caller may, and each but a purge announced as it is stored, so
 /// that whoever makes a change announces it, an undo as much as the change it undoes (issue 593).
-/// What its keepers keep behind a document goes as the document is purged or discarded (issue 639).
+/// What its keepers keep behind a document goes as the document is purged or discarded, and, where
+/// it is guarded (`guarded`), a document is put into a scope only while the holder of the scope is
+/// there (issue 639).
 pub struct Lifecycle<T: Stored> {
     store: Arc<dyn EntityStore<T>>,
     events: Arc<dyn EventPublisher>,
+    /// Asked what a caller may make before anything else is read (`require_creatable`).
+    policy: Arc<dyn AccessPolicy>,
     /// What is kept behind a document, removed in this order before the document is purged.
     behind: Vec<Arc<dyn KeptBehind<T>>>,
+    /// The holders of scopes, and where a document of the kind lies: for a kind with a scope
+    /// (`guarded`).
+    guard: Option<Guard<T>>,
 }
 
 impl<T: Stored> fmt::Debug for Lifecycle<T> {
@@ -31,16 +49,20 @@ impl<T: Stored> fmt::Debug for Lifecycle<T> {
 }
 
 impl<T: Stored> Lifecycle<T> {
-    /// The lifecycle of the documents in `store`, announced through `events`, with nothing kept
-    /// behind them.
-    pub fn new(store: &Arc<dyn EntityStore<T>>, events: Arc<dyn EventPublisher>) -> Self {
-        Self { store: Arc::clone(store), events, behind: Vec::new() }
+    /// The lifecycle of the documents in `store`, asked by `policy` and announced through
+    /// `events`, with nothing kept behind them and no holder to guard.
+    pub(crate) fn new(
+        store: &Arc<dyn EntityStore<T>>,
+        events: Arc<dyn EventPublisher>,
+        policy: Arc<dyn AccessPolicy>,
+    ) -> Self {
+        Self { store: Arc::clone(store), events, policy, behind: Vec::new(), guard: None }
     }
 
     /// The same lifecycle, removing what `behind` keep behind a document - in their order - as it
     /// is purged or discarded.
     #[must_use]
-    pub fn keeping_behind(self, behind: Vec<Arc<dyn KeptBehind<T>>>) -> Self {
+    pub(crate) fn keeping_behind(self, behind: Vec<Arc<dyn KeptBehind<T>>>) -> Self {
         Self { behind, ..self }
     }
 
@@ -49,15 +71,69 @@ impl<T: Stored> Lifecycle<T> {
         self.store.as_ref()
     }
 
-    /// Stores `document` as new on behalf of `ctx` (`Create…`, asked by the store), then announces
-    /// it created.
+    /// Requires that `ctx` may make `document`: `Create…` of its kind with its attributes, then
+    /// the holder of its scope there and readable to them (`require_holder`) - for a manager that
+    /// asks it before anything else is read (issue 312); `create` and the store ask again.
     ///
     /// # Errors
-    /// Whatever the store reports, `StoreError::PermissionDenied` and `NameTaken` among it.
+    /// `StoreError::PermissionDenied` if they may not make it; as `require_holder`.
+    pub async fn require_creatable(&self, ctx: &SecurityContext, document: &T) -> StoreResult<()> {
+        let creating = ActionType::create(T::KIND, document.security_attributes());
+        self.policy.require(ctx, creating, StoreError::PermissionDenied).await?;
+        match &self.guard {
+            Some(guard) => guard.holders.require(ctx, &(guard.scope_of)(document)).await,
+            None => Ok(()),
+        }
+    }
+
+    /// Requires that the holder of `scope` - a session, a channel, a project - is there and `ctx`
+    /// may read it, as something is put there (`ScopeHolders::require`): for a document of the kind
+    /// to be made, or a part of one added; nothing for a kind without a scope.
+    ///
+    /// # Errors
+    /// `StoreError::NotFound` for a holder `ctx` may not read or that is deleted.
+    pub async fn require_holder(&self, ctx: &SecurityContext, scope: &Scope) -> StoreResult<()> {
+        match &self.guard {
+            Some(guard) => guard.holders.require(ctx, scope).await,
+            None => Ok(()),
+        }
+    }
+
+    /// Stores `document` as new on behalf of `ctx` (`Create…`, asked by the store), then announces
+    /// it created, and keeps it only while the holder of its scope is there (`keep_made`).
+    ///
+    /// # Errors
+    /// Whatever the store reports, `StoreError::PermissionDenied` and `NameTaken` among it; as
+    /// `keep_made`.
     pub async fn create(&self, ctx: &SecurityContext, document: &mut T) -> StoreResult<()> {
         self.store.create(ctx, document).await?;
         self.events.announce(GlobalEvent::created::<T>(&document.address()), document);
-        Ok(())
+        self.keep_made(document).await
+    }
+
+    /// Keeps `document`, stored a moment ago, if the holder of its scope is still there - asked in
+    /// the kernel's name -; takes it back otherwise: made after the holder's deletion went through
+    /// the scope, it would be left behind. Taken back as a holder's purge takes it: marked deleted,
+    /// announced so as it was announced made, then purged with what is kept behind it, so that if
+    /// removing fails, it stays deleted and goes with the holder's purge; purged meanwhile
+    /// with the holder, what is kept behind it is removed alone. For `create`, and for a maker
+    /// that stores and announces a new document itself (the artifacts', whose making is announced
+    /// to the readers of its first version).
+    ///
+    /// # Errors
+    /// `StoreError::NotFound` for the holder if it went, or whatever taking back reports.
+    pub async fn keep_made(&self, document: &T) -> StoreResult<()> {
+        let Some(guard) = &self.guard else { return Ok(()) };
+        let Err(gone) = guard.holders.still_there(&(guard.scope_of)(document)).await else {
+            return Ok(());
+        };
+        info!(kind = %T::KIND, id = %document.id(), "Taken back: what holds its scope went while it was made");
+        let system = SecurityContext::system();
+        self.delete(&system, document, &Removal::now(ActorId::System)).await?;
+        if !self.purge(&system, document.id()).await? {
+            self.remove_behind(document).await?;
+        }
+        Err(gone)
     }
 
     /// Marks `document` deleted with `removal` on behalf of `ctx` (`Delete…`, asked by the store),
@@ -79,14 +155,33 @@ impl<T: Stored> Lifecycle<T> {
     }
 
     /// Takes the mark of the deleted document `id` away on behalf of `ctx` (`Restore`, asked by
-    /// the store), then announces it restored; answers it as stored.
+    /// the store), then announces it restored; answers it as stored. A document of a kind with a
+    /// scope is kept only if the holder of its scope is still there: otherwise it is marked deleted
+    /// again with the mark it carried, announced so - read in the kernel's name before, since the
+    /// mark is the kernel's to give back.
     ///
     /// # Errors
-    /// Whatever the store reports, `StoreError::NotFound` for no such deleted document among it.
-    pub(crate) async fn restore(&self, ctx: &SecurityContext, id: T::Id) -> StoreResult<T> {
+    /// Whatever the store reports, `StoreError::NotFound` for no such deleted document - or one
+    /// `ctx` may not see, or whose purge is begun (issue 492) - among it; `StoreError::NotFound`
+    /// for it, too, if the holder of its scope went - what it restores is what it needs
+    /// (CODING-GUIDELINES, *A module's manager*).
+    pub async fn restore(&self, ctx: &SecurityContext, id: T::Id) -> StoreResult<T> {
+        let Some(guard) = &self.guard else {
+            let document = self.store.restore(ctx, id).await?;
+            self.events.announce(GlobalEvent::restored::<T>(&document.address()), &document);
+            return Ok(document);
+        };
+        let system = SecurityContext::system();
+        let Deleted { removal, .. } = self.store.get_deleted(&system, id.clone()).await?;
         let document = self.store.restore(ctx, id).await?;
         self.events.announce(GlobalEvent::restored::<T>(&document.address()), &document);
-        Ok(document)
+        if guard.holders.still_there(&(guard.scope_of)(&document)).await.is_ok() {
+            return Ok(document);
+        }
+        info!(kind = %T::KIND, id = %document.id(), "Stays deleted: what holds its scope went while it was restored");
+        // Announced deleted again, as it was announced restored.
+        self.delete(&system, &document, &removal).await?;
+        Err(StoreError::NotFound { entity: T::KIND.name(), id: document.id().to_string() })
     }
 
     /// Takes `document`, made a moment ago and not to be kept, back in the kernel's name: marked
@@ -153,7 +248,7 @@ impl<T: Stored> Lifecycle<T> {
 
     /// Removes what the keepers keep behind `document`, one after the other in their order, the
     /// first that fails ending it: as it is purged, or as it was taken back after its purge went
-    /// by it (`ScopeHolders::keep_made`).
+    /// by it (`keep_made`).
     ///
     /// # Errors
     /// What the keeper that failed reports.
@@ -163,6 +258,26 @@ impl<T: Stored> Lifecycle<T> {
         }
         Ok(())
     }
+}
+
+impl<T: Stored + Scoped> Lifecycle<T> {
+    /// The same lifecycle, putting a document into its scope only while the holder of the scope
+    /// is there (`holders`, issue 458): asked before it is made (`require_creatable`), and once it
+    /// is made or restored.
+    #[must_use]
+    pub(crate) fn guarded(self, holders: &Arc<ScopeHolders>) -> Self {
+        let scope_of: fn(&T) -> Scope = |document| document.scoped_name().scope;
+        Self { guard: Some(Guard { holders: Arc::clone(holders), scope_of }), ..self }
+    }
+}
+
+/// The guard of the holder of a scope, as the `Lifecycle` of a kind with a scope holds it: the
+/// holders of scopes, and where a document of the kind lies - read by a function set where the
+/// kind is known to have a scope (`Lifecycle::guarded`), so that nothing else of the lifecycle is
+/// bound by it.
+struct Guard<T> {
+    holders: Arc<ScopeHolders>,
+    scope_of: fn(&T) -> Scope,
 }
 
 #[cfg(test)]
@@ -177,7 +292,7 @@ mod tests {
     use caelumora_domain::security::SecurityAttributes;
     use caelumora_domain::store::{StoreError, StoreResult, Stored};
     use caelumora_domain::value::name::ScopedName;
-    use caelumora_security::{Policies, SecurityContext};
+    use caelumora_security::{AllowAllPolicy, Policies, SecurityContext};
     use caelumora_store::{EntityStores, Persistence};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
@@ -206,8 +321,12 @@ mod tests {
         let stores =
             EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
         let keeper: Arc<dyn KeptBehind<ComponentBundle>> = Arc::<Kept>::clone(kept);
-        let lifecycle =
-            Lifecycle::new(&stores.component_bundles, Arc::new(())).keeping_behind(vec![keeper]);
+        let lifecycle = Lifecycle::new(
+            &stores.component_bundles,
+            Arc::new(()),
+            Arc::new(AllowAllPolicy::new()),
+        )
+        .keeping_behind(vec![keeper]);
         let mut bundle = ComponentBundle::new(
             ScopedName::new(name, Scope::GlobalScope).unwrap(),
             Default::default(),

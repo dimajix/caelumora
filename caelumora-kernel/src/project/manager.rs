@@ -4,7 +4,6 @@
 //! 593).
 
 use super::{ProjectError, ProjectResult, ProjectSpec};
-use crate::event::EventBus;
 use crate::group::GroupManager;
 use crate::lifecycle::Lifecycle;
 use crate::scoped::found_or_made;
@@ -16,7 +15,6 @@ use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt};
 use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::value::text::Description;
 use caelumora_security::SecurityContext;
-use caelumora_store::EntityStores;
 use std::fmt;
 use std::sync::Arc;
 use tracing::{info, warn};
@@ -39,14 +37,10 @@ impl fmt::Debug for ProjectManager {
 }
 
 impl ProjectManager {
-    /// The manager of the projects in `stores`, announced on `events`, each with the group of its
-    /// members made by `groups`.
-    pub(crate) fn new(
-        stores: &EntityStores,
-        events: Arc<EventBus>,
-        groups: Arc<GroupManager>,
-    ) -> Self {
-        Self { projects: Lifecycle::new(&stores.projects, events), groups }
+    /// The manager of the projects `projects` keeps, each with the group of its members made by
+    /// `groups`.
+    pub(crate) fn new(projects: Lifecycle<Project>, groups: Arc<GroupManager>) -> Self {
+        Self { projects, groups }
     }
 
     /// Makes the shared project `spec` asks for, of the user `ctx` acts for - in the global scope
