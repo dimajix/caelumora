@@ -21,7 +21,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::fmt;
 use std::fmt::{Debug, Display};
-use std::hash::Hash;
+use std::hash::{Hash, Hasher};
 use std::ops::Not;
 use std::str::FromStr;
 use uuid::Uuid;
@@ -150,19 +150,35 @@ pub trait Journaled: Serialize + DeserializeOwned + Send {
 /// kind alike are keyed by, and its name in errors. Open
 /// (issue 323): each stored type names its own (`Stored::KIND`), so that a
 /// kind is added without a change here. Its name is unique among the kinds;
-/// it is also what the JSON store keeps the kind's files under.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct EntityKind(&'static str);
+/// it is also what the JSON store keeps the kind's files under, and what it is, and is equal, by.
+/// Whether it is of configuration its constant says (`Stored::KIND`); a kind read back from its
+/// name does not know it.
+#[derive(Debug, Clone, Copy)]
+pub struct EntityKind {
+    name: &'static str,
+    configuration: bool,
+}
 
 impl EntityKind {
     /// The kind of `name`, written in `snake_case`.
     pub const fn new(name: &'static str) -> Self {
-        Self(name)
+        Self { name, configuration: false }
+    }
+
+    /// The kind of `name`, of configuration - personalities, templates, bundles, skills -, which
+    /// may be the system's (issue 641).
+    pub const fn configuration(name: &'static str) -> Self {
+        Self { name, configuration: true }
     }
 
     /// Its name, as errors give it.
     pub fn name(self) -> &'static str {
-        self.0
+        self.name
+    }
+
+    /// Whether it is a kind of configuration, which the system may own (issue 641).
+    pub fn is_configuration(self) -> bool {
+        self.configuration
     }
 
     /// Its name as a type's is written - `SessionTemplate` -, as
@@ -181,18 +197,33 @@ impl EntityKind {
     }
 }
 
+/// One kind by its name alone, whether it says it is of configuration or not.
+impl PartialEq for EntityKind {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+    }
+}
+
+impl Eq for EntityKind {}
+
+impl Hash for EntityKind {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.name.hash(state);
+    }
+}
+
 /// Written as its name; read back as the kind of that name (`intern`), so
 /// that an event from another instance (issue 122) names the kind this one
 /// defines - or one nothing here waits for.
 impl Serialize for EntityKind {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(self.0)
+        serializer.serialize_str(self.name)
     }
 }
 
 impl<'de> Deserialize<'de> for EntityKind {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        String::deserialize(deserializer).map(|name| Self(intern(&name)))
+        String::deserialize(deserializer).map(|name| Self::new(intern(&name)))
     }
 }
 
@@ -468,7 +499,7 @@ mod tests {
         flattened(&make_personality("analyst"));
         flattened(&make_user("alice"));
         let name = ScopedName::new("friends", Scope::GlobalScope).unwrap();
-        flattened(&Group::team(name, UserId::new()));
+        flattened(&Group::team(name, ActorId::User(UserId::new())));
     }
 
     /// A kind's own error tells by the store's which of its entities is not there - only one of

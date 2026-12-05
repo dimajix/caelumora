@@ -565,7 +565,7 @@ mod tests {
             let name =
                 ScopedName::new(format!("w{index}"), Scope::UserScope { user_id: owner }).unwrap();
             let mut workspace =
-                Workspace::new(name, "main", Classification::CHANNEL_DEFAULT, owner);
+                Workspace::new(name, "main", Classification::CHANNEL_DEFAULT, ActorId::User(owner));
             store.create(&SecurityContext::system(), &mut workspace).await.unwrap();
             if owner == alice {
                 hers.push(workspace.id);

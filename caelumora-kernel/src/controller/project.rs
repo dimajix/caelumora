@@ -2,7 +2,7 @@
 
 use super::document::LiveDocument;
 use super::follower::SharedController;
-use crate::group::keep_participants;
+use crate::group::{existing_users, keep_participants};
 use crate::lifecycle::Lifecycle;
 use crate::project::{ProjectError, ProjectResult};
 use async_trait::async_trait;
@@ -12,7 +12,7 @@ use caelumora_domain::group::Group;
 use caelumora_domain::project::{Project, ProjectId, ProjectUpdateEvent};
 use caelumora_domain::scope::Scope;
 use caelumora_domain::security::{AclEntry, Grant, Subject};
-use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt, Stored};
+use caelumora_domain::store::{StoreError, StoreResult, Stored};
 use caelumora_domain::user::{User, UserId};
 use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext};
 use caelumora_store::{EntityStore, EntityStores};
@@ -122,16 +122,8 @@ impl ProjectController {
                 StoreError::PermissionDenied,
             )
             .await?;
-        let system = SecurityContext::system();
-        let mut wanted = Vec::with_capacity(members.len());
-        for member in members {
-            if self.users.get(&system, member).await.optional()?.is_none() {
-                return Err(ProjectError::UnknownMember(member));
-            }
-            if !wanted.contains(&member) {
-                wanted.push(member);
-            }
-        }
+        let wanted =
+            existing_users(self.users.as_ref(), &members, ProjectError::UnknownMember).await?;
         let left: Vec<Subject> = project
             .members
             .iter()

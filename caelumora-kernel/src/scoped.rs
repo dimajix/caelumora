@@ -640,7 +640,7 @@ mod tests {
         let system = SecurityContext::system();
         let mut session = bare_session(SessionId::new());
         let mut channel = make_channel(session.id, "main");
-        let mut project = Project::own_of(session.id, UserId::new());
+        let mut project = Project::own_of(session.id, ActorId::User(UserId::new()));
         stores.sessions.create(&system, &mut session).await.unwrap();
         stores.channels.create(&system, &mut channel).await.unwrap();
         stores.projects.create(&system, &mut project).await.unwrap();

@@ -20,7 +20,6 @@ use caelumora_domain::security::{
 use caelumora_domain::session::SessionId;
 use caelumora_domain::snapshot::AccessSnapshot;
 use caelumora_domain::store::{EntityKind, NoEntity, StoreRecord, Stored};
-use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::value::text::{Described, Description};
 use caelumora_domain::value::ValueError;
@@ -161,7 +160,7 @@ impl Artifact {
         name: ScopedName,
         storage: impl Into<String>,
         classification: Classification,
-        owner: UserId,
+        owner: ActorId,
         mut first: ArtifactVersion,
     ) -> Self {
         let now = Utc::now();
@@ -173,7 +172,7 @@ impl Artifact {
             description: None,
             classification,
             versions: vec![first],
-            security_attributes: SecurityAttributes::owned_by(ActorId::User(owner)),
+            security_attributes: SecurityAttributes::owned_by(owner),
             created_at: now,
             updated_at: now,
             record: StoreRecord::default(),
@@ -251,13 +250,11 @@ impl Stored for Artifact {
         self.updated_at = at;
     }
 
-    /// An artifact is a user's and lies in a project's scope (issue 467), and has its versions
+    /// An artifact lies in a project's scope (issue 467) - whose it is, is the policy's to say
+    /// (`AccessPolicy::owner_of_new`, issue 641) -, and has its versions
     /// numbered from 1 without gaps; a version's list names whom an artifact's may (issue 23) and
     /// grants reading alone - reading the version, of those who read the artifact (issue 316).
     fn validate(&self) -> Result<(), String> {
-        if self.owner().is_none() {
-            return Err("an artifact belongs to a user".to_string());
-        }
         if !matches!(self.name.scope, Scope::ProjectScope { .. }) {
             return Err("an artifact lies in a project's scope".to_string());
         }
@@ -301,6 +298,12 @@ fn grant_reading(acl: &mut Vec<AclEntry>, subject: Subject) {
 impl Secured for Artifact {
     fn security_attributes(&self) -> &SecurityAttributes {
         &self.security_attributes
+    }
+
+    /// Its access list and those of its versions (issue 316).
+    fn access_lists(&self) -> impl Iterator<Item = &[AclEntry]> {
+        iter::once(self.security_attributes.acl.as_slice())
+            .chain(self.versions.iter().map(|version| version.acl.as_slice()))
     }
 }
 
@@ -369,6 +372,11 @@ mod tests {
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::digest;
     use caelumora_domain::group::GroupId;
+    use caelumora_domain::store::StoreError;
+    use caelumora_domain::user::UserId;
+    use caelumora_security::{OwnershipPolicy, Policies, SecurityContext};
+    use caelumora_store::Persistence;
+    use std::sync::Arc;
 
     /// A version of `content`, published in a channel of `session_id`.
     fn version(content: &[u8], session_id: SessionId) -> ArtifactVersion {
@@ -393,14 +401,15 @@ mod tests {
             ScopedName::new("report.csv", scope).unwrap(),
             "files",
             Classification::CHANNEL_DEFAULT,
-            owner,
+            ActorId::User(owner),
             version(b"a,b", SessionId::new()),
         )
     }
 
-    /// Issue 467: an artifact lies in a project's scope and nowhere else, and belongs to a user.
+    /// Issue 467: an artifact lies in a project's scope and nowhere else - whose it is, is the
+    /// policy's to say (issue 641).
     #[test]
-    fn an_artifact_lies_in_a_project_and_belongs_to_a_user() {
+    fn an_artifact_lies_in_a_project_and_nowhere_else() {
         let alice = UserId::new();
         let session_id = SessionId::new();
         let project_id = ProjectId::new();
@@ -419,11 +428,6 @@ mod tests {
         ] {
             assert!(artifact(scope.clone(), alice).validate().is_err(), "not in {scope:?}");
         }
-        let systems = Artifact {
-            security_attributes: SecurityAttributes::systems(),
-            ..artifact(project, alice)
-        };
-        assert!(systems.validate().is_err(), "nobody's");
     }
 
     #[test]
@@ -490,12 +494,26 @@ mod tests {
         let mut written = shared.clone();
         written.versions[1].acl = vec![AclEntry { grant: Grant::Write, ..read_by(team) }];
         assert!(written.validate().is_err(), "a version's list grants reading alone");
-        let mut agent = shared;
-        agent.versions[1].acl = vec![AclEntry {
-            subject: Subject::Actor(ActorId::Agent(AgentId::new())),
-            grant: Grant::Read,
-        }];
-        assert!(agent.validate().is_err(), "and names no agent");
+        let lists: Vec<&[AclEntry]> = shared.access_lists().collect();
+        let own = shared.security_attributes.acl.as_slice();
+        assert_eq!(
+            lists,
+            [own, shared.versions[0].acl.as_slice(), shared.versions[1].acl.as_slice()],
+            "its own, then its versions': whose entries the store asks the policy of (issue 641)"
+        );
+    }
+
+    /// Issue 641: the store asks whom an entry may grant a right of a version's list too.
+    #[tokio::test]
+    async fn the_store_refuses_a_version_that_names_an_agent() {
+        let policies = Policies::by_default_rules(Arc::new(OwnershipPolicy::new()));
+        let store = Persistence::in_memory().entity_store::<Artifact>(&policies).unwrap();
+        let mut made =
+            artifact(Scope::ProjectScope { project_id: ProjectId::new() }, UserId::new());
+        let agents = Subject::Actor(ActorId::Agent(AgentId::new()));
+        made.versions[0].acl = vec![AclEntry { subject: agents, grant: Grant::Read }];
+        let refused = store.create(&SecurityContext::system(), &mut made).await;
+        assert!(matches!(refused, Err(StoreError::Validation(_))), "{refused:?}");
     }
 
     #[test]

@@ -18,7 +18,6 @@ use async_trait::async_trait;
 use caelumora_api::component::{ComponentError, ComponentResult};
 use caelumora_api::content::ByteStream;
 use caelumora_api::error::ContentError;
-use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::Channel;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::config::DEFAULT_MAX_FILE_BYTES;
@@ -180,12 +179,13 @@ impl ArtifactManager {
     /// leaves no content. Answers the artifact as it is now, and the number of the new version.
     ///
     /// # Errors
-    /// `NotConfigured`, `OwnerNotAUser`, `InvalidScope` for a name in another scope than a
-    /// project's, `Invalid` for a description that does not fit, `ClassifiedOtherwise`,
-    /// `StorageNotCleared`, `StorageGone` for an artifact whose storage is no longer configured,
+    /// `NotConfigured`, `InvalidScope` for a name in another scope than a project's, `Invalid` for
+    /// a description that does not fit, `ClassifiedOtherwise`, `StorageNotCleared`, `StorageGone`
+    /// for an artifact whose storage is no longer configured,
     /// `Content` for a version too large, other than said, or a storage that failed, or whatever
     /// the store reports - `NotFound` for a project the caller does not read, `PermissionDenied`
-    /// and `NameTaken` among it.
+    /// for who may make none (`owner_of_new`, issue 641) or not this one, and `NameTaken` among
+    /// it.
     #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
     pub async fn publish(
         &self,
@@ -196,9 +196,7 @@ impl ArtifactManager {
         name: &ScopedName,
         description: Option<&str>,
     ) -> ArtifactResult<(Artifact, u32)> {
-        let ActorId::User(owner) = ctx.principal_id else {
-            return Err(ArtifactError::OwnerNotAUser);
-        };
+        let owner = self.artifacts.store().owner_of_new(ctx)?;
         let Scope::ProjectScope { project_id } = name.scope else {
             return Err(ArtifactError::InvalidScope);
         };
@@ -228,7 +226,7 @@ impl ArtifactManager {
                 (artifact.id, (&artifact.storage, self.storages.kept_in(&artifact.storage)?))
             }
             None => {
-                let attributes = SecurityAttributes::owned_by(ActorId::User(owner));
+                let attributes = SecurityAttributes::owned_by(owner);
                 self.policies
                     .access_policy()
                     .require(

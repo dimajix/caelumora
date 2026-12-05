@@ -13,7 +13,6 @@
 
 use crate::extension::{SkillError, SkillResult};
 use crate::skill::{Skill, SkillBody, SkillId, SkillUpdateEvent};
-use caelumora_domain::actor::ActorId;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::event::GlobalEvent;
 use caelumora_domain::removal::Removal;
@@ -84,10 +83,10 @@ impl SkillManager {
     /// classified `classification` (`CreateSkill`, asked by the store).
     ///
     /// # Errors
-    /// `OwnerNotAUser`, `Invalid` for a name, description or body that does
-    /// not fit, `ClassificationRefused`, `NotCleared`, or a `StoreError` -
-    /// `NameTaken` among them, and `Validation` for a scope a skill does not
-    /// lie in.
+    /// `Invalid` for a name, description or body that does not fit, `ClassificationRefused`,
+    /// `NotCleared`, or a `StoreError` - `PermissionDenied` for who may make none
+    /// (`owner_of_new`, issue 641), `NameTaken`, and `Validation` for a scope a skill does not lie
+    /// in.
     pub async fn create(
         &self,
         ctx: &SecurityContext,
@@ -97,10 +96,7 @@ impl SkillManager {
         body: &str,
         classification: Classification,
     ) -> SkillResult<Skill> {
-        let owner = match ctx.principal_id {
-            owner @ (ActorId::User(_) | ActorId::System) => owner,
-            _ => return Err(SkillError::OwnerNotAUser),
-        };
+        let owner = self.skills.store().owner_of_new(ctx)?;
         let mut skill = Skill::new(
             ScopedName::new(name, scope)?,
             Description::new(description)?,

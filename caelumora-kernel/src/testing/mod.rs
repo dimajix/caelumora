@@ -1135,8 +1135,7 @@ impl Procedure for Built {
         record_creation(log, &kernel.session_manager().kernel()?, session.id);
         let creating = ActionType::create(Session::KIND, &session.security_attributes);
         kernel.access_policy().require(&context, creating, StoreError::PermissionDenied).await?;
-        let owner = session.security_attributes.owner_id;
-        let own = session.new_own_project().ok_or(SessionError::OwnerNotAUser(owner))?;
+        let own = session.new_own_project();
         session.project = own.id;
         let founders: Vec<(ChannelId, Vec<Participant>)> = channels
             .iter_mut()

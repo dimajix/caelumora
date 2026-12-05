@@ -21,7 +21,6 @@ use caelumora_domain::store::{StoreError, Stored};
 use caelumora_domain::template::{
     ParticipantRequest, SessionTemplate, TemplateResult, WorkspaceTemplate,
 };
-use caelumora_domain::user::UserId;
 use caelumora_domain::workspace::WorkspaceId;
 use caelumora_security::{ActionType, Enforcement, SecurityContext};
 use caelumora_store::EntityStores;
@@ -48,7 +47,7 @@ pub(crate) async fn resolve_participants(
     context: &SecurityContext,
     template: &SessionTemplate,
     session_id: SessionId,
-    owner: UserId,
+    owner: ActorId,
 ) -> Result<TemplateParticipants> {
     let requests = template
         .participants
@@ -128,14 +127,15 @@ pub(crate) async fn take_in_participants(
 /// 13), found or made as `context` (`WorkspaceManager::find_or_create`) - with whether it was made.
 ///
 /// # Errors
-/// `TemplateError::UnsupportedScope` for a group scope; what `WorkspaceManager::find_or_create`
-/// reports - `InAnotherStorage` if the one of its name is in another storage.
+/// `TemplateError::UnsupportedScope` for a group scope, `OwnerNotAUser` for a user's scope of an
+/// owner who is no user; what `WorkspaceManager::find_or_create` reports - `InAnotherStorage` if
+/// the one of its name is in another storage.
 pub(crate) async fn resolve_workspace(
     workspaces: &WorkspaceManager,
     context: &SecurityContext,
     template: &WorkspaceTemplate,
     session_id: SessionId,
-    owner: UserId,
+    owner: ActorId,
 ) -> Result<(WorkspaceId, bool)> {
     let spec = WorkspaceSpec {
         description: template.description.as_ref().map(|d| d.as_str().to_string()),
@@ -168,7 +168,7 @@ mod tests {
     use caelumora_domain::template::testing::make_template;
     use caelumora_domain::template::{ParticipantTemplate, ScopeTemplate, TemplateError};
     use caelumora_domain::user::testing::make_user;
-    use caelumora_domain::user::User;
+    use caelumora_domain::user::{User, UserId};
     use caelumora_domain::value::name::{Name, ScopedName};
     use caelumora_security::{AccessPolicy, ActionType, Policies, Verb};
     use caelumora_store::memory::MemoryStore;
@@ -183,7 +183,7 @@ mod tests {
     #[async_trait::async_trait]
     impl AccessPolicy for NoAgentLookup {
         async fn check(&self, _context: &SecurityContext, action: ActionType<'_>) -> bool {
-            !matches!(action, ActionType::List(Agent::KIND))
+            !matches!(action, ActionType::List(kind) if kind == Agent::KIND)
         }
     }
 
@@ -232,7 +232,8 @@ mod tests {
             Arc::clone(policies.access_policy()),
         );
         let (mut participants, named) =
-            resolve_participants(&stores, context, template, session_id, owner).await?;
+            resolve_participants(&stores, context, template, session_id, ActorId::User(owner))
+                .await?;
         let system = SecurityContext::system();
         let sessions = &stores.sessions;
         // Of what `create_from_template` stores before it makes the agents - the session with its
@@ -488,7 +489,8 @@ mod tests {
     impl AccessPolicy for MadeMeanwhile {
         async fn check(&self, _context: &SecurityContext, action: ActionType<'_>) -> bool {
             use std::sync::atomic::Ordering;
-            if matches!(action, ActionType::Entity { kind: Agent::KIND, verb: Verb::Create, .. })
+            let creating = |kind, verb| kind == Agent::KIND && verb == Verb::Create;
+            if matches!(action, ActionType::Entity { kind, verb, .. } if creating(kind, verb))
                 && !self.made.swap(true, Ordering::SeqCst)
             {
                 let (Some(store), Some(personality)) = (self.store.get(), self.personality.get())

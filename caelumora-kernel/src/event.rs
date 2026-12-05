@@ -755,7 +755,8 @@ mod tests {
         #[async_trait::async_trait]
         impl AccessPolicy for ChannelsOnly {
             async fn check(&self, _context: &SecurityContext, action: ActionType<'_>) -> bool {
-                matches!(action, ActionType::Entity { kind: Channel::KIND, verb: Verb::Get, .. })
+                let ActionType::Entity { kind, verb, .. } = action else { return false };
+                kind == Channel::KIND && verb == Verb::Get
             }
         }
 
@@ -928,7 +929,7 @@ mod tests {
             ScopedName::new("docs", Scope::UserScope { user_id: alice }).unwrap(),
             "main",
             Default::default(),
-            alice,
+            ActorId::User(alice),
         );
         workspace
             .security_attributes
@@ -973,7 +974,7 @@ mod tests {
                 Some(Group {
                     id,
                     members: self.members.clone(),
-                    ..Group::team(name, UserId::new())
+                    ..Group::team(name, ActorId::User(UserId::new()))
                 })
             }
         }

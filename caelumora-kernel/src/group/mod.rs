@@ -37,7 +37,7 @@ use crate::lifecycle::Lifecycle;
 use caelumora_domain::group::{Group, GroupId};
 use caelumora_domain::security::{AclEntry, Subject};
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt};
-use caelumora_domain::user::UserId;
+use caelumora_domain::user::{User, UserId};
 use caelumora_domain::value::ValueError;
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
@@ -49,8 +49,6 @@ pub enum GroupError {
     /// nothing can be probed.
     #[error("there is no group {0}")]
     NotFound(GroupId),
-    #[error("a team belongs to a user")]
-    OwnerNotAUser,
     /// A group that is no team - the participants of a session or a channel,
     /// the members of a project - changes with what it belongs to, not by
     /// hand.
@@ -104,6 +102,30 @@ pub async fn require_nameable(
         }
     }
     Ok(())
+}
+
+/// `members`, each once in the order given, where each is a user who exists, read in the kernel's
+/// name. The caller asks first whether the change of what they become members of - a team, a
+/// project - is permitted (issue 312): who may not learns nothing of who exists.
+///
+/// # Errors
+/// `unknown` of the first who does not exist, or whatever the store reports.
+pub(crate) async fn existing_users<E: From<StoreError>>(
+    users: &dyn EntityStore<User>,
+    members: &[UserId],
+    unknown: impl FnOnce(UserId) -> E,
+) -> Result<Vec<UserId>, E> {
+    let system = SecurityContext::system();
+    let mut existing = Vec::with_capacity(members.len());
+    for member in members {
+        if users.get(&system, *member).await.optional()?.is_none() {
+            return Err(unknown(*member));
+        }
+        if !existing.contains(member) {
+            existing.push(*member);
+        }
+    }
+    Ok(existing)
 }
 
 /// Drops from `lists` - the access lists of one entity - the entries that name a group which is
@@ -246,6 +268,9 @@ mod tests {
         async fn create(&self, ctx: &SecurityContext, value: &mut Group) -> StoreResult<()> {
             self.inner.create(ctx, value).await
         }
+        fn owner_of_new(&self, ctx: &SecurityContext) -> StoreResult<ActorId> {
+            self.inner.owner_of_new(ctx)
+        }
         async fn get(&self, ctx: &SecurityContext, id: GroupId) -> StoreResult<Group> {
             self.inner.get(ctx, id).await
         }
@@ -319,7 +344,7 @@ mod tests {
             .unwrap()
             .groups;
         let system = SecurityContext::system();
-        let owner = UserId::new();
+        let owner = ActorId::User(UserId::new());
         let bob = ActorId::User(UserId::new());
         let session = SessionId::new();
         let name =
@@ -354,8 +379,10 @@ mod tests {
         let session = SessionId::new();
         let name =
             ScopedName::new("participants", Scope::SessionScope { session_id: session }).unwrap();
-        let participants =
-            Group { id: GroupId::of_session(session), ..Group::team(name, UserId::new()) };
+        let participants = Group {
+            id: GroupId::of_session(session),
+            ..Group::team(name, ActorId::User(UserId::new()))
+        };
         keep_participants(&Lifecycle::new(&groups, Arc::new(())), participants.clone())
             .await
             .expect("made");
@@ -385,7 +412,7 @@ mod tests {
         let participants = Group {
             id: GroupId::of_session(session),
             members: vec![bob],
-            ..Group::team(name, UserId::new())
+            ..Group::team(name, ActorId::User(UserId::new()))
         };
 
         refusals.store(1, Ordering::SeqCst);
@@ -449,7 +476,7 @@ mod tests {
             Arc::new(AllowAllPolicy::new()),
         );
         let system = SecurityContext::system();
-        let owner = UserId::new();
+        let owner = ActorId::User(UserId::new());
         let session_id = SessionId::new();
         let channel_id = ChannelId::new();
         let participants = |id: GroupId, scope: Scope| Group {
@@ -480,7 +507,7 @@ mod tests {
             count
         };
 
-        let removal = Removal::now(ActorId::User(owner));
+        let removal = Removal::now(owner);
         failing.passing.store(2, Ordering::SeqCst);
         manager.delete_participants(&holders, &removal).await.expect_err("the third fails");
         assert_eq!(how_many_there().await, 3, "none is deleted: those before are restored again");
@@ -508,7 +535,10 @@ mod tests {
         let system = SecurityContext::system();
         let owner = UserId::new();
         let team = |name: &str| {
-            Group::team(ScopedName::new(name, Scope::UserScope { user_id: owner }).unwrap(), owner)
+            Group::team(
+                ScopedName::new(name, Scope::UserScope { user_id: owner }).unwrap(),
+                ActorId::User(owner),
+            )
         };
         let mut there = team("there");
         let mut deleted = team("deleted");

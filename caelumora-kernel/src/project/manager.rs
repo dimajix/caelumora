@@ -8,7 +8,6 @@ use crate::event::EventBus;
 use crate::group::GroupManager;
 use crate::lifecycle::Lifecycle;
 use crate::scoped::found_or_made;
-use caelumora_domain::actor::ActorId;
 use caelumora_domain::group::{Group, GroupId};
 use caelumora_domain::project::{Project, ProjectId};
 use caelumora_domain::scope::Scope;
@@ -57,14 +56,12 @@ impl ProjectManager {
     /// be made, the project is marked deleted again, announced so, and purged.
     ///
     /// # Errors
-    /// `OwnerNotAUser`, `InvalidScope` for another scope, `Invalid` for a name or a description
-    /// that does not fit, or a `StoreError` - `NameTaken`, `PermissionDenied`, and `Validation` for
-    /// the name `own` or another user's scope.
+    /// `InvalidScope` for another scope, `Invalid` for a name or a description that does not fit,
+    /// or a `StoreError` - `PermissionDenied` for who may make none (`owner_of_new`, issue 641) or
+    /// not this one, `NameTaken`, and `Validation` for the name `own` or another user's scope.
     pub async fn create(&self, ctx: &SecurityContext, spec: ProjectSpec) -> ProjectResult<Project> {
         let ProjectSpec { name, scope, description } = spec;
-        let ActorId::User(owner) = ctx.principal_id else {
-            return Err(ProjectError::OwnerNotAUser);
-        };
+        let owner = self.projects.store().owner_of_new(ctx)?;
         require_shared(&scope)?;
         let mut project = Project::new(ScopedName::new(&name, scope)?, owner);
         project.description = Description::optional(description.as_deref())?;
@@ -180,6 +177,7 @@ fn require_shared(scope: &Scope) -> ProjectResult<()> {
 mod tests {
     use super::*;
     use crate::testing::TestKernel;
+    use caelumora_domain::actor::ActorId;
     use caelumora_domain::user::UserId;
 
     /// A project is found by its name where it is asked for, or made there: whoever asks twice, or

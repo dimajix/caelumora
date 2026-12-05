@@ -286,10 +286,6 @@ impl From<WorkspaceError> for ApiError {
             // A scope it does not lie in, an access list that names whom it
             // may not (issue 286): the client's request.
             WorkspaceError::Store(e) => e.into(),
-            // A caller that is no user: not the client's request.
-            WorkspaceError::OwnerNotAUser => {
-                Self::internal("internal_error", "the request", &error.into())
-            }
         }
     }
 }
@@ -388,10 +384,6 @@ impl From<GroupError> for ApiError {
                 Self::bad_request("invalid_scope", detail)
             }
             GroupError::Store(e) => e.into(),
-            // A caller that is no user: not the client's request.
-            GroupError::OwnerNotAUser => {
-                Self::internal("internal_error", "the request", &error.into())
-            }
         }
     }
 }
@@ -411,10 +403,6 @@ impl From<ProjectError> for ApiError {
             ProjectError::Session(e) => e.into(),
             ProjectError::Procedure(e) => e.into(),
             ProjectError::SessionElsewhere => Self::conflict("session_runs_elsewhere", detail),
-            // A caller that is no user: not the client's request.
-            ProjectError::OwnerNotAUser => {
-                Self::internal("internal_error", "the request", &error.into())
-            }
         }
     }
 }
@@ -505,10 +493,6 @@ impl From<SessionError> for ApiError {
                 Self::conflict("already_participant", detail)
             }
             SessionError::CannotTakeIn(_) => Self::bad_request("invalid_participant", detail),
-            // A caller that is no user: not the client's request.
-            SessionError::OwnerNotAUser(_) => {
-                Self::internal("internal_error", "the request", &error.into())
-            }
         }
     }
 }

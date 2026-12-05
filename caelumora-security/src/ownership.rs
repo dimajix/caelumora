@@ -30,7 +30,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 ///   everything else it does, it does as its owner.
 /// - Being told of a deletion is allowed to whom reading it was until then;
 ///   a deleted group grants nothing else.
-/// - Creating is allowed only with oneself as owner.
+/// - Creating is allowed only with the owner whoever makes it gives what they make
+///   (`AccessPolicy::owner_of_new`, issue 641): a person themselves, or what their agent makes;
+///   the system only a kind of configuration.
 /// - Changing, deleting and stopping are the owner's alone, and so is reading what an
 ///   agent saw: its context holds more than the conversation - its system
 ///   prompt, internal steps, tool results.
@@ -107,26 +109,30 @@ impl OwnershipPolicy {
         needed: Grant,
         context: &SecurityContext,
     ) -> bool {
-        Self::granting(context, needed, &[context.principal_id])
+        self.granting(context, needed, &[context.principal_id])
             .admits(attributes, self.memberships.as_ref())
             .await
     }
 
-    /// The admission for `verb` of a context other than the system's, which
-    /// may do everything.
-    fn admission_for(context: &SecurityContext, verb: Verb) -> Admission {
+    /// The admission for `verb` on an entity of `kind` of a context other than the system's,
+    /// which may do everything.
+    fn admission_for(&self, context: &SecurityContext, kind: EntityKind, verb: Verb) -> Admission {
         match verb {
             // Reading: what the principal may read, or the caller itself - an agent what it takes
             // part in (issue 264).
-            Verb::Get => Self::granting_as_caller(context, Grant::Read),
+            Verb::Get => self.granting_as_caller(context, Grant::Read),
             // Told of a deletion: whom reading admitted until then, also by
             // the groups that went with it.
             Verb::HearDeleted => {
-                Admission { deleted_groups: true, ..Self::granting_as_caller(context, Grant::Read) }
+                Admission { deleted_groups: true, ..self.granting_as_caller(context, Grant::Read) }
             }
-            // Creating is only allowed with oneself as owner; changing,
-            // deleting, and what was deleted, only for the owner.
-            Verb::Create | Verb::Update | Verb::Delete | Verb::ReadDeleted | Verb::Restore => {
+            // Creating only with the owner whoever makes it gives what they make (issue 641);
+            // changing, deleting, and what was deleted, only for the owner.
+            Verb::Create => Admission {
+                actors: self.owner_of_new(context, kind).into_iter().collect(),
+                ..Admission::default()
+            },
+            Verb::Update | Verb::Delete | Verb::ReadDeleted | Verb::Restore => {
                 Self::owning(context)
             }
             // Until there is an administrator (issue 125): the system
@@ -138,12 +144,12 @@ impl OwnershipPolicy {
             // or adding an artifact's version as writing (issue 23); to
             // the principal, or an agent taking part itself.
             Verb::Custom(custom) => match custom.requires {
-                Requirement::Grant(grant) => Self::granting_as_caller(context, grant),
+                Requirement::Grant(grant) => self.granting_as_caller(context, grant),
                 // Using a secret (issue 310): what the system owns is not everyone's, and an
                 // agent is granted it by its owner alone, not as the caller.
                 Requirement::Explicit(grant) => Admission {
                     systems: false,
-                    ..Self::granting(context, grant, &[context.principal_id])
+                    ..self.granting(context, grant, &[context.principal_id])
                 },
                 Requirement::Owner => Self::owning(context),
             },
@@ -157,17 +163,17 @@ impl OwnershipPolicy {
 
     /// What grants `needed` to the principal or to the caller itself - an
     /// agent for what it takes part in (issue 264).
-    fn granting_as_caller(context: &SecurityContext, needed: Grant) -> Admission {
-        Self::granting(context, needed, &[context.principal_id, context.caller_id])
+    fn granting_as_caller(&self, context: &SecurityContext, needed: Grant) -> Admission {
+        self.granting(context, needed, &[context.principal_id, context.caller_id])
     }
 
     /// What is the system's, what one of `actors` owns, or what an entry of its access list grants
     /// `needed` - to one of them, by the owner's roles and the caller's limit (issue 605), and, if
-    /// one of them is a user, to everyone.
-    fn granting(context: &SecurityContext, needed: Grant, actors: &[ActorId]) -> Admission {
+    /// one of them may be granted a right (`grantable`, issue 641), to everyone.
+    fn granting(&self, context: &SecurityContext, needed: Grant, actors: &[ActorId]) -> Admission {
         let actors = Self::named(actors);
         Admission {
-            everyone: actors.iter().any(|actor| matches!(actor, ActorId::User(_))),
+            everyone: actors.iter().any(|actor| self.grantable(*actor)),
             actors,
             systems: true,
             grant: Some(needed),
@@ -197,8 +203,8 @@ impl AccessPolicy for OwnershipPolicy {
             return true;
         }
         match action {
-            ActionType::Entity { verb, attributes: a, .. } => {
-                Self::admission_for(context, verb).admits(a, self.memberships.as_ref()).await
+            ActionType::Entity { kind, verb, attributes: a } => {
+                self.admission_for(context, kind, verb).admits(a, self.memberships.as_ref()).await
             }
             ActionType::List(_) => true,
             ActionType::CancelChannel(a)
@@ -264,7 +270,7 @@ impl AccessPolicy for OwnershipPolicy {
     /// many contexts ask (issue 503). Any other action is asked context by
     /// context.
     async fn check_each(&self, contexts: &[SecurityContext], action: ActionType<'_>) -> Vec<bool> {
-        let ActionType::Entity { verb, attributes, .. } = action else {
+        let ActionType::Entity { kind, verb, attributes } = action else {
             return check_one_by_one(self, contexts, action).await;
         };
         let memberships = ReadOnce::new(self.memberships.as_ref());
@@ -272,7 +278,10 @@ impl AccessPolicy for OwnershipPolicy {
         for context in contexts {
             allowed.push(
                 context.is_system()
-                    || Self::admission_for(context, verb).admits(attributes, &memberships).await,
+                    || self
+                        .admission_for(context, kind, verb)
+                        .admits(attributes, &memberships)
+                        .await,
             );
         }
         allowed
@@ -283,10 +292,10 @@ impl AccessPolicy for OwnershipPolicy {
     fn admission(
         &self,
         context: &SecurityContext,
-        _kind: EntityKind,
+        kind: EntityKind,
         verb: Verb,
     ) -> Option<Admission> {
-        (!context.is_system()).then(|| Self::admission_for(context, verb))
+        (!context.is_system()).then(|| self.admission_for(context, kind, verb))
     }
 }
 
@@ -701,6 +710,53 @@ mod tests {
         );
     }
 
+    /// Issue 641: what is made is its principal's where that is a person - what an agent makes,
+    /// its owner's -, the system's for a kind of configuration the system makes, and nobody's
+    /// else; making admits that owner alone.
+    #[tokio::test]
+    async fn what_is_made_is_a_persons_or_the_systems_configuration() {
+        let policy = OwnershipPolicy::new();
+        let alice = user();
+        let her_agent = context(alice).next(ActorId::Agent(AgentId::new()), alice, alice);
+        let system = SecurityContext::system();
+        assert_eq!(policy.owner_of_new(&context(alice), Workspace::KIND), Some(alice));
+        assert_eq!(policy.owner_of_new(&her_agent, Workspace::KIND), Some(alice), "its owner's");
+        assert_eq!(
+            policy.owner_of_new(&system, SessionTemplate::KIND),
+            Some(ActorId::System),
+            "configuration"
+        );
+        assert_eq!(policy.owner_of_new(&system, Workspace::KIND), None, "nothing else");
+        let agents = context(ActorId::Agent(AgentId::new()));
+        assert_eq!(policy.owner_of_new(&agents, Workspace::KIND), None, "an agent owns nothing");
+        assert_eq!(policy.owner_of_new(&context(ActorId::None), Workspace::KIND), None);
+        let systems = SecurityAttributes::systems();
+        assert!(
+            !allows(alice, ActionType::create(SessionTemplate::KIND, &systems)).await,
+            "a person makes nothing the system's"
+        );
+        let hers = SecurityAttributes::owned_by(alice);
+        assert!(allows(alice, ActionType::create(SessionTemplate::KIND, &hers)).await);
+    }
+
+    /// Issue 641: a right of its own is granted to a person alone - and an entry for everyone
+    /// admits who may be granted one, an agent as its owner.
+    #[tokio::test]
+    async fn rights_are_granted_to_persons_alone() {
+        let policy = OwnershipPolicy::new();
+        let alice = user();
+        assert!(policy.grantable(alice));
+        for nobody in [ActorId::Agent(AgentId::new()), ActorId::System, ActorId::None] {
+            assert!(!policy.grantable(nobody), "{nobody}");
+        }
+        let everyones =
+            SecurityAttributes::owned_by(user()).granting(Subject::Everyone, Grant::Read);
+        let her_agent = context(alice).next(ActorId::Agent(AgentId::new()), alice, alice);
+        let reading = ActionType::get(Session::KIND, &everyones);
+        assert!(policy.check(&her_agent, reading).await, "as its owner");
+        assert!(!allows(ActorId::Agent(AgentId::new()), reading).await, "an agent of nobody's");
+    }
+
     #[tokio::test]
     async fn members_of_a_group_read_while_they_are_members_wherever_they_stand() {
         let (alice, bob, carol) = (user(), user(), user());
@@ -876,8 +932,7 @@ mod tests {
     #[tokio::test]
     async fn a_group_is_read_by_its_owner_and_its_members_and_changed_by_its_owner() {
         let (alice, bob, carol) = (user(), user(), user());
-        let ActorId::User(alice_id) = alice else { unreachable!() };
-        let team = Group::team(ScopedName::new("project", Scope::GlobalScope).unwrap(), alice_id);
+        let team = Group::team(ScopedName::new("project", Scope::GlobalScope).unwrap(), alice);
         let access_policy = knowing(Known { members: vec![(bob, team.id)], ..Known::default() });
         let theirs = &team.security_attributes;
         assert!(

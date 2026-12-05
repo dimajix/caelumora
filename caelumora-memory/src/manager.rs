@@ -16,6 +16,7 @@
 
 use crate::memory::{AgentMemory, AgentMemoryId, MemoryChange, MemoryId, MemoryOrigin};
 use async_trait::async_trait;
+use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{Agent, AgentId};
 use caelumora_domain::event::{Announcing, GlobalEvent};
 use caelumora_domain::message::MessageId;
@@ -40,7 +41,9 @@ pub(crate) struct MemoryManager {
     /// Where a commit to a memory made is announced.
     events: Arc<EventBus>,
     /// What is kept of each agent served since the process started: its numbers and its lock.
-    agents: Mutex<HashMap<AgentId, Arc<Kept>>>,
+    kept: Mutex<HashMap<AgentId, Arc<Kept>>>,
+    /// The agents, whose owners their memories belong to.
+    agents: Arc<dyn EntityStore<Agent>>,
 }
 
 /// What the manager keeps of one agent's memory.
@@ -61,15 +64,25 @@ impl fmt::Debug for MemoryManager {
 }
 
 impl MemoryManager {
-    /// The keeper of the memories `memories` holds, announcing what it stores on `events`.
-    pub(crate) fn new(memories: &Arc<dyn EntityStore<AgentMemory>>, events: Arc<EventBus>) -> Self {
-        let lifecycle = Lifecycle::new(memories, Arc::<EventBus>::clone(&events));
-        Self { memories: lifecycle, events, agents: Mutex::new(HashMap::new()) }
+    /// The keeper of the memories `memories` holds, of the agents `agents` holds, announcing what
+    /// it stores on `events`.
+    pub(crate) fn new(
+        memories: &Arc<dyn EntityStore<AgentMemory>>,
+        agents: &Arc<dyn EntityStore<Agent>>,
+        events: Arc<EventBus>,
+    ) -> Self {
+        Self {
+            memories: Lifecycle::new(memories, Arc::<EventBus>::clone(&events)),
+            events,
+            kept: Mutex::new(HashMap::new()),
+            agents: Arc::clone(agents),
+        }
     }
 
     /// The memory of `agent` as it is stored, read in `context`; while it remembers nothing, an
-    /// empty one owned by the principal `context` answers to - the agent's owner -, as it is made
-    /// once it remembers something (`apply`).
+    /// empty one of the agent's owner, read in the kernel's name (issue 641) - nobody's for an
+    /// agent that is gone, which the store makes for nobody -, as it is made once it remembers
+    /// something (`apply`).
     ///
     /// # Errors
     /// Whatever the store reports, but that there is none.
@@ -80,7 +93,15 @@ impl MemoryManager {
     ) -> StoreResult<AgentMemory> {
         let stored =
             self.memories.store().get(context, AgentMemoryId::of(agent)).await.optional()?;
-        Ok(stored.unwrap_or_else(|| AgentMemory::new(agent, context.principal_id)))
+        match stored {
+            Some(memory) => Ok(memory),
+            None => {
+                let theirs = self.agents.get(&SecurityContext::system(), agent).await.optional()?;
+                let owner =
+                    theirs.map_or(ActorId::None, |agent| agent.security_attributes.owner_id);
+                Ok(AgentMemory::new(agent, owner))
+            }
+        }
     }
 
     /// A number for a new entry of `agent`, never handed out before.
@@ -112,8 +133,9 @@ impl MemoryManager {
     /// changed.
     ///
     /// # Errors
-    /// What `check` answers, or whatever the store reports - a refusal; `Conflict` for a memory
-    /// that is stored but cannot be read in `context`.
+    /// What `check` answers, or whatever the store reports - `PermissionDenied` for the work of
+    /// another than the agent's owner, which makes it none (issue 641), `Validation` for an agent
+    /// that is gone -; `Conflict` for a memory that is stored but cannot be read in `context`.
     pub(crate) async fn apply<E, Judged>(
         &self,
         context: &SecurityContext,
@@ -168,7 +190,7 @@ impl MemoryManager {
     /// What is kept of `agent`, its numbers begun from its memory as stored, read in the kernel's
     /// name once.
     async fn kept(&self, agent: AgentId) -> StoreResult<Arc<Kept>> {
-        let kept = Arc::clone(self.agents.lock().await.entry(agent).or_default());
+        let kept = Arc::clone(self.kept.lock().await.entry(agent).or_default());
         kept.begun
             .get_or_try_init(async || {
                 let system = SecurityContext::system();
@@ -185,7 +207,7 @@ impl MemoryManager {
 #[async_trait]
 impl KeptBehind<Agent> for MemoryManager {
     async fn remove_behind(&self, agent: AgentId) -> StoreResult<()> {
-        self.agents.lock().await.remove(&agent);
+        self.kept.lock().await.remove(&agent);
         self.memories.purge_for_good(AgentMemoryId::of(agent)).await?;
         Ok(())
     }
@@ -195,14 +217,16 @@ impl KeptBehind<Agent> for MemoryManager {
 mod tests {
     use super::*;
     use caelumora_domain::actor::ActorId;
+    use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::confidentiality::Classification;
     use caelumora_domain::event::EntityChange;
     use caelumora_domain::ledger::Change;
     use caelumora_domain::user::UserId;
     use caelumora_kernel::event::SubscriptionTopic;
     use caelumora_security::confidentiality::ConfidentialityRules;
-    use caelumora_security::{OwnershipPolicy, Policies};
-    use caelumora_store::Persistence;
+    use caelumora_security::{AccessPolicy, ActionType, OwnershipPolicy, Policies, Verb};
+    use caelumora_store::testing::stored_agent;
+    use caelumora_store::{EntityStores, Persistence};
     use serde_json::Value;
     use std::future;
     use std::sync::Mutex as StdMutex;
@@ -220,18 +244,30 @@ mod tests {
 
     type Ready = future::Ready<StoreResult<Vec<MemoryChange>>>;
 
+    /// The memories and the agents of one store under `policies`, with an agent of `owner` among
+    /// them.
+    async fn with_agent_of(
+        owner: ActorId,
+        policies: &Policies,
+    ) -> (Arc<dyn EntityStore<AgentMemory>>, Arc<dyn EntityStore<Agent>>, AgentId) {
+        let persistence = Persistence::in_memory();
+        let stores = EntityStores::open(&persistence, policies).unwrap();
+        let agent = stored_agent(&stores, "helper", make_personality("plain"), owner).await;
+        let memories = persistence.entity_store::<AgentMemory>(policies).unwrap();
+        (memories, stores.agents, agent.id)
+    }
+
     /// Issue 518: a commit that finds the memory changed by another process meanwhile reads it
     /// again, judges it again and applies its changes to it, so that neither is lost.
     #[tokio::test]
     async fn a_commit_outdated_by_another_process_is_judged_and_made_again() {
         let policies = Policies::permitting_all();
-        let memories = Persistence::in_memory().entity_store::<AgentMemory>(&policies).unwrap();
+        let owner = ActorId::User(UserId::new());
+        let (memories, agents, agent) = with_agent_of(owner, &policies).await;
         let events = Arc::new(EventBus::new(&policies));
         // Two processes, each with a keeper of its own, on one store.
-        let here = MemoryManager::new(&memories, Arc::clone(&events));
-        let there = MemoryManager::new(&memories, events);
-        let agent = AgentId::new();
-        let owner = ActorId::User(UserId::new());
+        let here = MemoryManager::new(&memories, &agents, Arc::clone(&events));
+        let there = MemoryManager::new(&memories, &agents, events);
         let context = SecurityContext::new(owner, Default::default(), Default::default()).next(
             ActorId::Agent(agent),
             owner,
@@ -276,15 +312,48 @@ mod tests {
         assert_eq!(texts, ["first", "elsewhere", "mine"], "neither commit lost");
     }
 
+    /// A policy that lets everybody do anything but read a memory.
+    #[derive(Debug)]
+    struct Unreadable;
+
+    #[async_trait]
+    impl AccessPolicy for Unreadable {
+        async fn check(&self, _context: &SecurityContext, action: ActionType<'_>) -> bool {
+            let ActionType::Entity { kind, verb, .. } = action else { return true };
+            kind != AgentMemory::KIND || verb != Verb::Get
+        }
+    }
+
     /// A memory that is stored but that the work may not read is not taken for one never made: the
     /// commit fails as a conflict rather than making it again and again.
     #[tokio::test]
     async fn a_memory_the_work_may_not_read_is_a_conflict_not_made_again() {
+        let policies = Policies::by_default_rules(Arc::new(Unreadable));
+        let owner = ActorId::User(UserId::new());
+        let (memories, agents, agent) = with_agent_of(owner, &policies).await;
+        let manager = MemoryManager::new(&memories, &agents, Arc::new(EventBus::new(&policies)));
+        let context = SecurityContext::new(owner, Default::default(), Default::default()).next(
+            ActorId::Agent(agent),
+            owner,
+            owner,
+        );
+        let origin = MemoryOrigin::default();
+        let first = judged(vec![remember(MemoryId(1), "first")]);
+        manager.apply(&context, agent, origin.clone(), MessageId::new(), first).await.unwrap();
+
+        let again = judged(vec![remember(MemoryId(2), "again")]);
+        let refused = manager.apply(&context, agent, origin, MessageId::new(), again).await;
+        assert!(matches!(refused, Err(StoreError::Conflict(_))), "{refused:?}");
+    }
+
+    /// Issue 641: a memory is made its agent's owner's, which the work of another may not make.
+    #[tokio::test]
+    async fn another_s_work_makes_no_memory() {
         let access_policy = Arc::new(OwnershipPolicy::new());
         let policies = Policies::new(access_policy, Arc::new(ConfidentialityRules::default()));
-        let memories = Persistence::in_memory().entity_store::<AgentMemory>(&policies).unwrap();
-        let manager = MemoryManager::new(&memories, Arc::new(EventBus::new(&policies)));
-        let agent = AgentId::new();
+        let (alice, bob) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
+        let (memories, agents, agent) = with_agent_of(alice, &policies).await;
+        let manager = MemoryManager::new(&memories, &agents, Arc::new(EventBus::new(&policies)));
         let in_the_name_of = |owner: ActorId| {
             SecurityContext::new(owner, Default::default(), Default::default()).next(
                 ActorId::Agent(agent),
@@ -292,7 +361,6 @@ mod tests {
                 owner,
             )
         };
-        let (alice, bob) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
         let origin = MemoryOrigin::default();
         let hers = judged(vec![remember(MemoryId(1), "hers")]);
         let as_alice = in_the_name_of(alice);
@@ -301,7 +369,7 @@ mod tests {
         let his = judged(vec![remember(MemoryId(2), "his")]);
         let refused =
             manager.apply(&in_the_name_of(bob), agent, origin, MessageId::new(), his).await;
-        assert!(matches!(refused, Err(StoreError::Conflict(_))), "{refused:?}");
+        assert!(matches!(refused, Err(StoreError::PermissionDenied(_))), "{refused:?}");
     }
 
     /// What a commit stored is announced to whoever may read the memory - its owner -, without
@@ -310,11 +378,10 @@ mod tests {
     async fn what_a_commit_stored_is_announced_to_the_memorys_owner() {
         let access_policy = Arc::new(OwnershipPolicy::new());
         let policies = Policies::new(access_policy, Arc::new(ConfidentialityRules::default()));
-        let memories = Persistence::in_memory().entity_store::<AgentMemory>(&policies).unwrap();
-        let events = Arc::new(EventBus::new(&policies));
-        let manager = MemoryManager::new(&memories, Arc::clone(&events));
-        let agent = AgentId::new();
         let (alice, bob) = (UserId::new(), UserId::new());
+        let (memories, agents, agent) = with_agent_of(ActorId::User(alice), &policies).await;
+        let events = Arc::new(EventBus::new(&policies));
+        let manager = MemoryManager::new(&memories, &agents, Arc::clone(&events));
         let as_user = |user| {
             SecurityContext::new(ActorId::User(user), Default::default(), Default::default())
         };

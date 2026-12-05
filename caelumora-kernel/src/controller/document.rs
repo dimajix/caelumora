@@ -464,7 +464,7 @@ mod tests {
         let owner = UserId::new();
         let mut team = Group::team(
             ScopedName::new("team", Scope::UserScope { user_id: owner }).unwrap(),
-            owner,
+            ActorId::User(owner),
         );
         stores.groups.create(&system, &mut team).await.unwrap();
         let mut agent = assistant();
@@ -553,7 +553,7 @@ mod tests {
         let policies = Policies::permitting_all();
         let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
         let system = SecurityContext::system();
-        let mut project = Project::own_of(SessionId::new(), UserId::new());
+        let mut project = Project::own_of(SessionId::new(), ActorId::User(UserId::new()));
         stores.projects.create(&system, &mut project).await.unwrap();
         let bus = Arc::new(EventBus::new(&policies));
         let mut events = bus.subscribe_all();

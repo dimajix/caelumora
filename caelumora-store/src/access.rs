@@ -14,10 +14,15 @@
 //!   narrow it to what the policy admits them to by the attributes alone
 //!   (`Admission`, issue 332), then filters what it hands out by what they
 //!   may read.
-//! - **Creating** asks with the attributes of the new entity.
+//! - **Creating** asks with the attributes of the new entity, whose owner the policy names
+//!   (`AccessPolicy::owner_of_new`, issue 641).
+//! - **Whom an entry grants a right** - every entry naming an actor, in every access list the
+//!   entity keeps (`Secured::access_lists`) - is asked of the policy on every create and change,
+//!   whoever writes, the system too (`AccessPolicy::grantable`, issue 641).
 //! - **Changing and deleting** ask with the attributes *as stored*, never
 //!   with those of a new value, which the caller controls - otherwise
-//!   writing oneself in as owner would pass the check. An entity the caller
+//!   writing oneself in as owner would pass the check; and a change keeps the owner, but the
+//!   system's (`Validation`). An entity the caller
 //!   may not even read is not found; one they may read but not change is
 //!   refused.
 //! - **What is marked deleted** (issue 164) is not there for any of them, before anything is
@@ -44,7 +49,7 @@
 
 use crate::Presence;
 use caelumora_domain::removal::Removal;
-use caelumora_domain::security::Refused;
+use caelumora_domain::security::{Refused, Subject};
 use caelumora_domain::store::{StoreError, StoreResult, Stored};
 use caelumora_security::confidentiality::{may_reach, ConfidentialityQuestions};
 use caelumora_security::{ActionType, Admission, Enforcement, Policies, SecurityContext};
@@ -164,15 +169,36 @@ impl<'a> Access<'a> {
         may_reach(self.policies, self.ctx, read, classifications).await
     }
 
+    /// Refuses `value` if it may not be stored as it is: its owner and its access lists
+    /// (`SecurityAttributes::validate`, issues 23, 491), whom each of their entries grants a
+    /// right - one the policy lets be granted one (`AccessPolicy::grantable`, issue 641), whoever
+    /// writes -, and what its kind says (`Stored::validate`).
+    fn valid<T: Stored>(&self, value: &T) -> StoreResult<()> {
+        value.security_attributes().validate().map_err(StoreError::Validation)?;
+        let policy = self.policies.access_policy();
+        for entry in value.access_lists().flatten() {
+            if let Subject::Actor(actor) = entry.subject {
+                if !policy.grantable(actor) {
+                    return Err(StoreError::Validation(format!(
+                        "an access list names {actor}, who may be granted no right"
+                    )));
+                }
+            }
+        }
+        value.validate().map_err(StoreError::Validation)
+    }
+
     /// Whether the caller may create `value`.
     pub(crate) async fn create<T: Stored>(&self, value: &T) -> StoreResult<()> {
         unmarked(value)?;
-        valid(value)?;
+        self.valid(value)?;
         self.allow(ActionType::create(T::KIND, value.security_attributes())).await
     }
 
     /// Whether the caller may change `stored`, the entity as it is now, to
-    /// `value`.
+    /// `value` - which keeps its owner: whom something belongs to is decided as it is made
+    /// (`AccessPolicy::owner_of_new`, issue 641), and no change passes it on, but the system's,
+    /// which may do anything.
     pub(crate) async fn change<T: Stored>(
         &self,
         stored: Option<&T>,
@@ -183,8 +209,16 @@ impl<'a> Access<'a> {
         let Some(stored) = stored else { return Err(not_found()) };
         self.require_reached(stored, Presence::Present, not_found).await?;
         self.allow(ActionType::update(T::KIND, stored.security_attributes())).await?;
+        let passed_on =
+            value.security_attributes().owner_id != stored.security_attributes().owner_id;
+        if passed_on && !self.ctx.is_system() {
+            return Err(StoreError::Validation(format!(
+                "the owner of a {} does not change",
+                T::KIND
+            )));
+        }
         unmarked(value)?;
-        valid(value)
+        self.valid(value)
     }
 
     /// Whether to delete `stored` with the mark `removal`: `false` if there is nothing the caller
@@ -258,18 +292,11 @@ fn unmarked<T: Stored>(value: &T) -> StoreResult<()> {
     Ok(())
 }
 
-/// Refuses `value` if it may not be stored as it is: its owner and its access
-/// list (`SecurityAttributes::validate`, issues 23, 491), and what its T::KIND says
-/// (`Stored::validate`).
-fn valid<T: Stored>(value: &T) -> StoreResult<()> {
-    value.security_attributes().validate().map_err(StoreError::Validation)?;
-    value.validate().map_err(StoreError::Validation)
-}
-
 #[cfg(test)]
 mod tests {
     use crate::{EntityStores, Persistence};
     use caelumora_domain::actor::ActorId;
+    use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::ChannelId;
     use caelumora_domain::query::Query;
     use caelumora_domain::removal::Removal;
@@ -298,14 +325,16 @@ mod tests {
         async fn check(&self, ctx: &SecurityContext, action: ActionType<'_>) -> bool {
             let me = ctx.principal_id;
             match action {
-                ActionType::Entity { kind: Session::KIND, verb: Verb::Get, attributes: a } => {
+                ActionType::Entity { kind, verb: Verb::Get, attributes: a }
+                    if kind == Session::KIND =>
+                {
                     a.owner_id == me || a.acl.iter().any(|e| e.subject == Subject::Actor(me))
                 }
                 ActionType::Entity {
-                    kind: Session::KIND,
+                    kind,
                     verb: Verb::Create | Verb::Update | Verb::Delete,
                     attributes: a,
-                } => a.owner_id == me,
+                } if kind == Session::KIND => a.owner_id == me,
                 _ => true,
             }
         }
@@ -361,7 +390,7 @@ mod tests {
             ScopedName::new("docs", Scope::UserScope { user_id: owner }).unwrap(),
             "main",
             Classification::general(Confidentiality::Internal),
-            owner,
+            ActorId::User(owner),
         );
         store.create(&cleared, &mut workspace).await.unwrap();
 
@@ -440,6 +469,65 @@ mod tests {
             store.list(&bob_ctx, &Query::all()).await.map(|page| page.items).unwrap().len(),
             1
         );
+    }
+
+    /// Issue 641: whom something belongs to is decided as it is made - by the policy, which gives
+    /// nothing to who may make none - and no change passes it on, but the system's.
+    #[tokio::test]
+    async fn an_owner_is_given_as_it_is_made_and_kept() {
+        let policies = Policies::by_default_rules(Arc::new(OwnershipPolicy::new()));
+        let store = EntityStores::open(&Persistence::in_memory(), &policies).unwrap().sessions;
+        let (alice, alice_ctx) = user();
+        let (bob, _) = user();
+        assert_eq!(store.owner_of_new(&alice_ctx).unwrap(), alice);
+        let refused = store.owner_of_new(&SecurityContext::system());
+        assert!(matches!(refused, Err(StoreError::PermissionDenied(_))), "{refused:?}");
+        let mut hers = session(alice, Vec::new());
+        store.create(&alice_ctx, &mut hers).await.unwrap();
+
+        hers.security_attributes.owner_id = bob;
+        let passed_on = store.update(&alice_ctx, &mut hers).await;
+        assert!(matches!(passed_on, Err(StoreError::Validation(_))), "{passed_on:?}");
+        let mut hers = store.get(&alice_ctx, hers.id).await.unwrap();
+        hers.security_attributes.owner_id = bob;
+        store.update(&SecurityContext::system(), &mut hers).await.expect("the system may");
+    }
+
+    /// A policy that lets everybody do anything, and grants agents rights of their own.
+    #[derive(Debug)]
+    struct GrantingAgents;
+
+    #[async_trait::async_trait]
+    impl AccessPolicy for GrantingAgents {
+        async fn check(&self, _context: &SecurityContext, _action: ActionType<'_>) -> bool {
+            true
+        }
+
+        fn grantable(&self, actor: ActorId) -> bool {
+            matches!(actor, ActorId::User(_) | ActorId::Agent(_))
+        }
+    }
+
+    /// Issue 641: whom an entry of an access list may grant a right is the policy's to say, asked
+    /// as anything is stored - by default a person, never an agent -, whoever writes it.
+    #[tokio::test]
+    async fn an_access_list_names_whom_the_policy_lets_be_granted_a_right() {
+        let (alice, alice_ctx) = user();
+        let agent = ActorId::Agent(AgentId::new());
+        let refusing = Policies::by_default_rules(Arc::new(OwnershipPolicy::new()));
+        let store = EntityStores::open(&Persistence::in_memory(), &refusing).unwrap().sessions;
+        for ctx in [&alice_ctx, &SecurityContext::system()] {
+            let made = store.create(ctx, &mut session(alice, vec![agent])).await;
+            assert!(matches!(made, Err(StoreError::Validation(_))), "{made:?}");
+        }
+        let granting = Policies::by_default_rules(Arc::new(GrantingAgents));
+        let store = EntityStores::open(&Persistence::in_memory(), &granting).unwrap().sessions;
+        for ctx in [&alice_ctx, &SecurityContext::system()] {
+            store
+                .create(ctx, &mut session(alice, vec![agent]))
+                .await
+                .expect("this policy's to say");
+        }
     }
 
     #[tokio::test]

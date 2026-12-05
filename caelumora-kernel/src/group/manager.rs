@@ -2,7 +2,7 @@
 //! restoring and purging the groups of participants and members with their session, channel or
 //! project (issues 286, 348, 467).
 
-use super::keep_participants;
+use super::{existing_users, keep_participants};
 use super::{GroupError, GroupResult, GroupSpec};
 use crate::event::EventBus;
 use crate::lifecycle::Lifecycle;
@@ -59,11 +59,11 @@ impl GroupManager {
     /// own -, with nobody in it yet (`CreateGroup`).
     ///
     /// # Errors
-    /// `OwnerNotAUser`, `Invalid` for a name that does not fit, or a
-    /// `StoreError` - `NameTaken` among them, and `Validation` for a scope a
-    /// team does not lie in.
+    /// `Invalid` for a name that does not fit, or a `StoreError` - `PermissionDenied` for who may
+    /// make none (`owner_of_new`, issue 641), `NameTaken`, and `Validation` for a scope a team does
+    /// not lie in.
     pub async fn create(&self, ctx: &SecurityContext, spec: GroupSpec) -> GroupResult<Group> {
-        let ActorId::User(owner) = ctx.principal_id else { return Err(GroupError::OwnerNotAUser) };
+        let owner = self.groups.store().owner_of_new(ctx)?;
         let GroupSpec { name, scope } = spec;
         let mut group = Group::team(ScopedName::new(&name, scope)?, owner);
         self.groups.create(ctx, &mut group).await?;
@@ -136,17 +136,10 @@ impl GroupManager {
                                 StoreError::PermissionDenied,
                             )
                             .await?;
-                        let system = SecurityContext::system();
-                        let mut actors = Vec::with_capacity(members.len());
-                        for user in members {
-                            if self.users.get(&system, *user).await.optional()?.is_none() {
-                                return Err(GroupError::UnknownMember(*user));
-                            }
-                            if !actors.contains(&ActorId::User(*user)) {
-                                actors.push(ActorId::User(*user));
-                            }
-                        }
-                        group.members = actors;
+                        let users = self.users.as_ref();
+                        let existing =
+                            existing_users(users, members, GroupError::UnknownMember).await?;
+                        group.members = existing.into_iter().map(ActorId::User).collect();
                     }
                 }
                 Ok((told, group))

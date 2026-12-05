@@ -226,9 +226,6 @@ impl From<SkillError> for ToolError {
                 ToolError::InvalidParameter("there is no such skill you may change".to_string())
             }
             SkillError::NoSkillNamed(_) => ToolError::InvalidParameter(error.to_string()),
-            SkillError::OwnerNotAUser => ToolError::InvalidParameter(
-                "a skill belongs to a user, and your owner is none".to_string(),
-            ),
             SkillError::ClassificationRefused | SkillError::NotCleared => {
                 ToolError::PermissionDenied(
                     "the skill may not be classified as what you have seen".to_string(),

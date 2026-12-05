@@ -46,8 +46,8 @@ pub enum AccessKind {
 }
 
 impl AccessEntry {
-    /// The entry as it is shown; `None` for one that names no user, role
-    /// or place, which no list stores.
+    /// The entry as it is shown; `None` for one that names no user, role or place, which the
+    /// default policy lets no list store (`AccessPolicy::grantable`).
     pub fn of(entry: snapshot::AccessSnapshot) -> Option<Self> {
         let (kind, id) = match entry.subject {
             Subject::Actor(ActorId::User(user)) => (AccessKind::User, Some(user.0)),

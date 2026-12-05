@@ -72,9 +72,6 @@ pub enum SessionError {
     /// (issue 221); an approver is made with it.
     #[error("{0} cannot be taken into a session: only a user or an agent can")]
     CannotTakeIn(ActorId),
-    /// Only a user owns a session (issue 88), and the project of its own with it (issue 467).
-    #[error("{0} cannot own a session: only a user can")]
-    OwnerNotAUser(ActorId),
     /// There is no such session, or none the caller may see (issue 323).
     #[error("There is no session {0}")]
     NotFound(SessionId),

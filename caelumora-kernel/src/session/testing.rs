@@ -126,7 +126,7 @@ pub async fn persist(
     session: Session,
     channels: &mut [Channel],
 ) -> Session {
-    let mut own = session.new_own_project().expect("a session of a user");
+    let mut own = session.new_own_project();
     let mut session = Session { project: own.id, ..session };
     let storing = persist_new(kernel, ctx, &mut session, &mut own, channels);
     storing.await.expect("the session is stored");

@@ -83,7 +83,7 @@ mod tests {
     #[tokio::test]
     async fn a_group_is_read_also_once_it_was_deleted() {
         let memberships = StoreMemberships::new();
-        let alice = UserId::new();
+        let alice = ActorId::User(UserId::new());
         let bob = ActorId::User(UserId::new());
         let mut team = Group {
             members: vec![bob],

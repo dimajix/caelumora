@@ -74,12 +74,9 @@ impl From<ArtifactError> for ApiError {
             ArtifactError::Content(e) => e.into(),
             ArtifactError::StorageGone(e) => e.into(),
             ArtifactError::Store(e) => e.into(),
-            // A caller that is no user, a name not in a project's scope - which the publisher
-            // vouches for, and which a stored document has -, a kernel without artifacts: not the
-            // client's request.
-            ArtifactError::OwnerNotAUser
-            | ArtifactError::InvalidScope
-            | ArtifactError::NotJoined => {
+            // A name not in a project's scope - which the publisher vouches for, and which a stored
+            // document has -, a kernel without artifacts: not the client's request.
+            ArtifactError::InvalidScope | ArtifactError::NotJoined => {
                 Self::internal("internal_error", "the request", &error.into())
             }
         }

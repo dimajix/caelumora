@@ -72,10 +72,8 @@ impl From<SkillError> for ApiError {
                 Self::bad_request("invalid_scope", detail)
             }
             SkillError::Store(e) => e.into(),
-            // A caller that is no user, a kernel without skills: not the client's request.
-            SkillError::OwnerNotAUser | SkillError::NotJoined => {
-                Self::internal("internal_error", "the request", &error.into())
-            }
+            // A kernel without skills: not the client's request.
+            SkillError::NotJoined => Self::internal("internal_error", "the request", &error.into()),
         }
     }
 }

@@ -87,7 +87,7 @@ impl ComponentBundle {
 }
 
 impl Stored for ComponentBundle {
-    const KIND: EntityKind = EntityKind::new("component_bundle");
+    const KIND: EntityKind = EntityKind::configuration("component_bundle");
     type Id = ComponentBundleId;
     type Within = NoEntity;
     type Field = ScopeField;

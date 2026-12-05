@@ -394,9 +394,9 @@ mod tests {
         let stores = stores(dir.path());
         let system = SecurityContext::system();
         let (session, owner) = (SessionId::new(), UserId::new());
-        let mut own = Project::own_of(session, owner);
+        let mut own = Project::own_of(session, ActorId::User(owner));
         let name = ScopedName::new("report", Scope::UserScope { user_id: owner }).unwrap();
-        let mut shared = Project::new(name, owner);
+        let mut shared = Project::new(name, ActorId::User(owner));
         stores.projects.create(&system, &mut own).await.unwrap();
         stores.projects.create(&system, &mut shared).await.unwrap();
 

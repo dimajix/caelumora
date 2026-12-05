@@ -71,7 +71,7 @@ impl Project {
 
     /// A new shared project of `owner`, of `name` where it lies, without
     /// members or a description yet; read by the group of its members.
-    pub fn new(name: ScopedName, owner: UserId) -> Self {
+    pub fn new(name: ScopedName, owner: ActorId) -> Self {
         Self::of(name, owner, &[])
     }
 
@@ -79,7 +79,7 @@ impl Project {
     /// the session's scope, read by the session's participants - who read
     /// the session read its results - and by the group of its members,
     /// none until it is lifted.
-    pub fn own_of(session_id: SessionId, owner: UserId) -> Self {
+    pub fn own_of(session_id: SessionId, owner: ActorId) -> Self {
         Self::of(
             Self::own_name(session_id),
             owner,
@@ -95,9 +95,9 @@ impl Project {
 
     /// A new project of `owner`, of `name`, read by the group of its members
     /// and by `readers`.
-    fn of(name: ScopedName, owner: UserId, readers: &[Subject]) -> Self {
+    fn of(name: ScopedName, owner: ActorId, readers: &[Subject]) -> Self {
         let (id, now) = (ProjectId::new(), Utc::now());
-        let members = SecurityAttributes::owned_by(ActorId::User(owner))
+        let members = SecurityAttributes::owned_by(owner)
             .granting(Subject::Group(GroupId::of_project(id)), Grant::Read);
         let security_attributes = members.granting_read(readers.iter().copied());
         Self {
@@ -153,22 +153,20 @@ impl Stored for Project {
         self.updated_at = at;
     }
 
-    /// A project is a user's and lies in the global scope or its owner's -
-    /// or, as a session's own, in that session's scope, named `OWN` and
-    /// without members; never in a channel's, a group's - not yet a place
-    /// anything is found from - or another project's. `OWN` is the name of a
-    /// session's own alone, so that a lifted one is named anew.
+    /// A project lies in the global scope or its owner's - or, as a session's own, in that
+    /// session's scope, named `OWN` and without members; never in a channel's, a group's - not
+    /// yet a place anything is found from - or another project's. `OWN` is the name of a
+    /// session's own alone, so that a lifted one is named anew. Whose it is, is the policy's to
+    /// say (`AccessPolicy::owner_of_new`, issue 641).
     fn validate(&self) -> Result<(), String> {
-        let Some(owner) = self.owner() else {
-            return Err("a project belongs to a user".to_string());
-        };
+        let owner = self.security_attributes.owner_id;
         let own = self.name.name == Name::fixed(Self::OWN);
         match &self.name.scope {
             Scope::GlobalScope | Scope::UserScope { .. } if own => {
                 Err(format!("'{}' is the name of a session's own project", Self::OWN))
             }
             Scope::GlobalScope => Ok(()),
-            Scope::UserScope { user_id } if *user_id == owner => Ok(()),
+            Scope::UserScope { user_id } if ActorId::User(*user_id) == owner => Ok(()),
             Scope::UserScope { .. } => {
                 Err("a project lies in no other user's scope than its owner's".to_string())
             }
@@ -256,7 +254,7 @@ mod tests {
     use crate::security::AclEntry;
 
     fn shared(scope: Scope, owner: UserId) -> Project {
-        Project::new(ScopedName::new("report", scope).unwrap(), owner)
+        Project::new(ScopedName::new("report", scope).unwrap(), ActorId::User(owner))
     }
 
     /// The condition of the shared projects meets exactly those that are no session's own.
@@ -264,12 +262,15 @@ mod tests {
     fn the_shared_projects_are_those_no_session_owns() {
         let owner = UserId::new();
         let projects = [
-            Project::new(ScopedName::new("report", Scope::GlobalScope).unwrap(), owner),
+            Project::new(
+                ScopedName::new("report", Scope::GlobalScope).unwrap(),
+                ActorId::User(owner),
+            ),
             Project::new(
                 ScopedName::new("report", Scope::UserScope { user_id: owner }).unwrap(),
-                owner,
+                ActorId::User(owner),
             ),
-            Project::own_of(SessionId::new(), owner),
+            Project::own_of(SessionId::new(), ActorId::User(owner)),
         ];
         for project in projects {
             assert_eq!(
@@ -287,7 +288,10 @@ mod tests {
         for scope in [Scope::GlobalScope, Scope::UserScope { user_id: alice }] {
             assert!(shared(scope.clone(), alice).validate().is_ok(), "{scope:?}");
         }
-        assert!(Project::own_of(SessionId::new(), alice).validate().is_ok(), "a session's own");
+        assert!(
+            Project::own_of(SessionId::new(), ActorId::User(alice)).validate().is_ok(),
+            "a session's own"
+        );
         let session_id = SessionId::new();
         for scope in [
             Scope::UserScope { user_id: UserId::new() },
@@ -300,19 +304,16 @@ mod tests {
         }
         let named_own = Project::new(
             ScopedName::new(Project::OWN, Scope::UserScope { user_id: alice }).unwrap(),
-            alice,
+            ActorId::User(alice),
         );
         assert!(named_own.validate().is_err(), "'own' is a session's own's name alone");
-        let mut nobodys = shared(Scope::GlobalScope, alice);
-        nobodys.security_attributes.owner_id = ActorId::System;
-        assert!(nobodys.validate().is_err(), "a user's");
     }
 
     #[test]
     fn a_session_s_own_project_is_its_alone_and_read_by_its_participants() {
         let session_id = SessionId::new();
         let alice = UserId::new();
-        let own = Project::own_of(session_id, alice);
+        let own = Project::own_of(session_id, ActorId::User(alice));
         assert!(own.is_own() && !shared(Scope::GlobalScope, alice).is_own());
         assert_eq!(
             (own.name.name.as_str(), &own.name.scope, own.owner()),
@@ -353,7 +354,7 @@ mod tests {
     fn a_change_is_made_into_the_project_where_it_lies() {
         let session_id = SessionId::new();
         let (alice, bob) = (UserId::new(), UserId::new());
-        let mut project = Project::own_of(session_id, alice);
+        let mut project = Project::own_of(session_id, ActorId::User(alice));
         project.describe(Some(Description::new("The figures of Q3").unwrap())).unwrap();
         assert_eq!(
             project.description.as_ref().map(ToString::to_string).as_deref(),
@@ -382,7 +383,7 @@ mod tests {
                 .is_err(),
             "under a name"
         );
-        let mut kept_its_name = Project::own_of(session_id, alice);
+        let mut kept_its_name = Project::own_of(session_id, ActorId::User(alice));
         kept_its_name
             .apply(&ProjectUpdateEvent::Lifted {
                 name: Project::OWN.to_string(),

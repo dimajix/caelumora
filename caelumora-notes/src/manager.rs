@@ -17,6 +17,7 @@
 use crate::note::{AgentNotes, AgentNotesId, NoteChange, NoteId, NoteKind, NotesField};
 use crate::NOTES_CHANGED;
 use async_trait::async_trait;
+use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{Agent, AgentId};
 use caelumora_domain::channel::{Channel, ChannelId};
 use caelumora_domain::event::{Announcing, GlobalEvent};
@@ -45,6 +46,8 @@ pub(crate) struct NotesManager {
     /// What is kept of the notes of each agent in each channel served since the process started:
     /// their numbers and their lock.
     kept: Mutex<HashMap<AgentNotesId, Arc<Kept>>>,
+    /// The agents, whose owners their notes belong to.
+    agents: Arc<dyn EntityStore<Agent>>,
 }
 
 /// What the manager keeps of the notes of one agent in one channel.
@@ -84,15 +87,25 @@ impl fmt::Debug for NotesManager {
 }
 
 impl NotesManager {
-    /// The keeper of the notes `notes` holds, announcing what it stores on `events`.
-    pub(crate) fn new(notes: &Arc<dyn EntityStore<AgentNotes>>, events: Arc<EventBus>) -> Self {
-        let lifecycle = Lifecycle::new(notes, Arc::<EventBus>::clone(&events));
-        Self { notes: lifecycle, events, kept: Mutex::new(HashMap::new()) }
+    /// The keeper of the notes `notes` holds, of the agents `agents` holds, announcing what it
+    /// stores on `events`.
+    pub(crate) fn new(
+        notes: &Arc<dyn EntityStore<AgentNotes>>,
+        agents: &Arc<dyn EntityStore<Agent>>,
+        events: Arc<EventBus>,
+    ) -> Self {
+        Self {
+            notes: Lifecycle::new(notes, Arc::<EventBus>::clone(&events)),
+            events,
+            kept: Mutex::new(HashMap::new()),
+            agents: Arc::clone(agents),
+        }
     }
 
     /// The notes of `agent` in `channel` as they are stored, read in `context`; while it notes
-    /// nothing, empty ones owned by the principal `context` answers to - the agent's owner -, as
-    /// they are made once it notes something (`apply`).
+    /// nothing, empty ones of the agent's owner, read in the kernel's name (issue 641) - nobody's
+    /// for an agent that is gone, which the store makes for nobody -, as they are made once it
+    /// notes something (`apply`).
     ///
     /// # Errors
     /// Whatever the store reports, but that there are none.
@@ -104,7 +117,15 @@ impl NotesManager {
     ) -> StoreResult<AgentNotes> {
         let id = AgentNotesId::of(agent, channel);
         let stored = self.notes.store().get(context, id).await.optional()?;
-        Ok(stored.unwrap_or_else(|| AgentNotes::new(agent, channel, context.principal_id)))
+        match stored {
+            Some(notes) => Ok(notes),
+            None => {
+                let theirs = self.agents.get(&SecurityContext::system(), agent).await.optional()?;
+                let owner =
+                    theirs.map_or(ActorId::None, |agent| agent.security_attributes.owner_id);
+                Ok(AgentNotes::new(agent, channel, owner))
+            }
+        }
     }
 
     /// The notes of `agent` in `channel` as they are stored, read in the kernel's name: for the
@@ -161,8 +182,9 @@ impl NotesManager {
     /// channel's document - as its `NOTES_CHANGED`.
     ///
     /// # Errors
-    /// What `check` answers, or whatever the store reports - a refusal; `Conflict` for notes that
-    /// are stored but cannot be read in `context`.
+    /// What `check` answers, or whatever the store reports - `PermissionDenied` for the work of
+    /// another than the agent's owner, which makes them none (issue 641), `Validation` for an agent
+    /// that is gone -; `Conflict` for notes that are stored but cannot be read in `context`.
     pub(crate) async fn apply<E, Judged>(
         &self,
         context: &SecurityContext,
@@ -270,6 +292,7 @@ impl KeptBehind<Channel> for NotesManager {
 mod tests {
     use super::*;
     use caelumora_domain::actor::ActorId;
+    use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::channel::testing::bare_channel;
     use caelumora_domain::confidentiality::Classification;
     use caelumora_domain::event::EntityChange;
@@ -278,8 +301,9 @@ mod tests {
     use caelumora_domain::user::UserId;
     use caelumora_kernel::event::SubscriptionTopic;
     use caelumora_security::confidentiality::ConfidentialityRules;
-    use caelumora_security::{OwnershipPolicy, Policies};
-    use caelumora_store::Persistence;
+    use caelumora_security::{AccessPolicy, ActionType, OwnershipPolicy, Policies, Verb};
+    use caelumora_store::testing::stored_agent;
+    use caelumora_store::{EntityStores, Persistence};
     use serde_json::Value;
     use std::future;
     use std::sync::Mutex as StdMutex;
@@ -298,6 +322,18 @@ mod tests {
 
     type Ready = future::Ready<StoreResult<Vec<NoteChange>>>;
 
+    /// The notes and the agents of one store under `policies`, with an agent of `owner` among them.
+    async fn with_agent_of(
+        owner: ActorId,
+        policies: &Policies,
+    ) -> (Arc<dyn EntityStore<AgentNotes>>, Arc<dyn EntityStore<Agent>>, AgentId) {
+        let persistence = Persistence::in_memory();
+        let stores = EntityStores::open(&persistence, policies).unwrap();
+        let agent = stored_agent(&stores, "helper", make_personality("plain"), owner).await;
+        let notes = persistence.entity_store::<AgentNotes>(policies).unwrap();
+        (notes, stores.agents, agent.id)
+    }
+
     /// The context of the work of `agent`, acting for `owner`.
     fn work_of(agent: AgentId, owner: ActorId) -> SecurityContext {
         SecurityContext::new(owner, Default::default(), Default::default()).next(
@@ -312,14 +348,14 @@ mod tests {
     #[tokio::test]
     async fn a_commit_outdated_by_another_process_is_judged_and_made_again() {
         let policies = Policies::permitting_all();
-        let notes = Persistence::in_memory().entity_store::<AgentNotes>(&policies).unwrap();
+        let owner = ActorId::User(UserId::new());
+        let (notes, agents, agent) = with_agent_of(owner, &policies).await;
         let events = Arc::new(EventBus::new(&policies));
         // Two processes, each with a keeper of its own, on one store.
-        let here = NotesManager::new(&notes, Arc::clone(&events));
-        let there = NotesManager::new(&notes, events);
+        let here = NotesManager::new(&notes, &agents, Arc::clone(&events));
+        let there = NotesManager::new(&notes, &agents, events);
         let channel = bare_channel(SessionId::new());
-        let agent = AgentId::new();
-        let context = work_of(agent, ActorId::User(UserId::new()));
+        let context = work_of(agent, owner);
         let at = (agent, channel.id);
         let first = judged(vec![note(1, "first")]);
         here.apply(&context, at, MessageId::new(), &channel, first).await.unwrap();
@@ -355,17 +391,46 @@ mod tests {
         assert_eq!(texts, ["first", "elsewhere", "mine"], "neither commit lost");
     }
 
+    /// A policy that lets everybody do anything but read notes.
+    #[derive(Debug)]
+    struct Unreadable;
+
+    #[async_trait]
+    impl AccessPolicy for Unreadable {
+        async fn check(&self, _context: &SecurityContext, action: ActionType<'_>) -> bool {
+            let ActionType::Entity { kind, verb, .. } = action else { return true };
+            kind != AgentNotes::KIND || verb != Verb::Get
+        }
+    }
+
     /// Notes that are stored but that the work may not read are not taken for notes never made:
     /// the commit fails as a conflict rather than making them again and again.
     #[tokio::test]
     async fn notes_the_work_may_not_read_are_a_conflict_not_made_again() {
+        let policies = Policies::by_default_rules(Arc::new(Unreadable));
+        let owner = ActorId::User(UserId::new());
+        let (notes, agents, agent) = with_agent_of(owner, &policies).await;
+        let manager = NotesManager::new(&notes, &agents, Arc::new(EventBus::new(&policies)));
+        let channel = bare_channel(SessionId::new());
+        let at = (agent, channel.id);
+        let first = judged(vec![note(1, "first")]);
+        manager.apply(&work_of(agent, owner), at, MessageId::new(), &channel, first).await.unwrap();
+
+        let again = judged(vec![note(2, "again")]);
+        let refused =
+            manager.apply(&work_of(agent, owner), at, MessageId::new(), &channel, again).await;
+        assert!(matches!(refused, Err(StoreError::Conflict(_))), "{refused:?}");
+    }
+
+    /// Issue 641: notes are made their agent's owner's, which the work of another may not make.
+    #[tokio::test]
+    async fn another_s_work_makes_no_notes() {
         let access_policy = Arc::new(OwnershipPolicy::new());
         let policies = Policies::new(access_policy, Arc::new(ConfidentialityRules::default()));
-        let notes = Persistence::in_memory().entity_store::<AgentNotes>(&policies).unwrap();
-        let manager = NotesManager::new(&notes, Arc::new(EventBus::new(&policies)));
-        let channel = bare_channel(SessionId::new());
-        let agent = AgentId::new();
         let (alice, bob) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
+        let (notes, agents, agent) = with_agent_of(alice, &policies).await;
+        let manager = NotesManager::new(&notes, &agents, Arc::new(EventBus::new(&policies)));
+        let channel = bare_channel(SessionId::new());
         let at = (agent, channel.id);
         let hers = judged(vec![note(1, "hers")]);
         manager.apply(&work_of(agent, alice), at, MessageId::new(), &channel, hers).await.unwrap();
@@ -373,7 +438,7 @@ mod tests {
         let his = judged(vec![note(2, "his")]);
         let refused =
             manager.apply(&work_of(agent, bob), at, MessageId::new(), &channel, his).await;
-        assert!(matches!(refused, Err(StoreError::Conflict(_))), "{refused:?}");
+        assert!(matches!(refused, Err(StoreError::PermissionDenied(_))), "{refused:?}");
     }
 
     /// What a commit stored is announced to whoever may read the notes' document - the agent's
@@ -382,12 +447,11 @@ mod tests {
     async fn what_a_commit_stored_is_announced_to_the_owner_of_the_notes() {
         let access_policy = Arc::new(OwnershipPolicy::new());
         let policies = Policies::new(access_policy, Arc::new(ConfidentialityRules::default()));
-        let notes = Persistence::in_memory().entity_store::<AgentNotes>(&policies).unwrap();
-        let events = Arc::new(EventBus::new(&policies));
-        let manager = NotesManager::new(&notes, Arc::clone(&events));
-        let channel = bare_channel(SessionId::new());
-        let agent = AgentId::new();
         let (alice, bob) = (UserId::new(), UserId::new());
+        let (notes, agents, agent) = with_agent_of(ActorId::User(alice), &policies).await;
+        let events = Arc::new(EventBus::new(&policies));
+        let manager = NotesManager::new(&notes, &agents, Arc::clone(&events));
+        let channel = bare_channel(SessionId::new());
         let as_user = |user| {
             SecurityContext::new(ActorId::User(user), Default::default(), Default::default())
         };

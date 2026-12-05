@@ -170,6 +170,7 @@ mod tests {
     use caelumora_api::runtime::ActorRuntime;
     use caelumora_api::staging::CommitError;
     use caelumora_domain::actor::{ActorId, EventContext};
+    use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::channel::testing::{bare_channel, main_channel};
     use caelumora_domain::channel::ThreadId;
@@ -195,7 +196,7 @@ mod tests {
     use caelumora_kernel::testing::TestKernel;
     use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityRules};
     use caelumora_security::{Policies, SecurityContext};
-    use caelumora_store::testing::record_users;
+    use caelumora_store::testing::{record_users, stored_agent};
     use caelumora_store::{EntityStore, EntityStores, Persistence};
     use std::collections::HashMap;
     use std::ops::Deref;
@@ -314,6 +315,12 @@ mod tests {
                 Ok(memory) => memory.chain.current(),
                 Err(_) => Vec::new(),
             }
+        }
+
+        /// An agent of `owner`, stored: whose memory is its owner's (issue 641).
+        async fn agent(&self, owner: UserId) -> AgentId {
+            let plain = make_personality("plain");
+            stored_agent(&self.stores, "helper", plain, ActorId::User(owner)).await.id
         }
 
         /// A user named `name`, stored (`record_users`): to own sessions and
@@ -441,9 +448,9 @@ mod tests {
 
     #[tokio::test]
     async fn what_is_remembered_is_recalled_wherever_its_origin_may_be_read() {
-        let agent = AgentId::new();
         let mut sessions = Sessions::under(Default::default());
         let owner = sessions.user("owner").await;
+        let agent = sessions.agent(owner).await;
         let memory = component(ActorId::User(owner));
         let session = sessions.create(owner, PrivacyConfig::Private).await;
         let other_session = sessions.create(owner, PrivacyConfig::Private).await;
@@ -554,9 +561,9 @@ mod tests {
     /// nothing may be recalled.
     #[tokio::test]
     async fn the_memory_command_shows_what_is_recalled_where_it_is_carried_out() {
-        let agent = AgentId::new();
         let mut sessions = Sessions::under(Default::default());
         let owner = sessions.user("owner").await;
+        let agent = sessions.agent(owner).await;
         let memory = component(ActorId::User(owner));
         let session = sessions.create(owner, PrivacyConfig::Private).await;
         let team = sessions
@@ -585,9 +592,9 @@ mod tests {
 
     #[tokio::test]
     async fn an_entry_is_updated_only_where_it_is_recalled_and_stands_where_it_was_updated() {
-        let agent = AgentId::new();
         let mut sessions = Sessions::under(Default::default());
         let owner = sessions.user("owner").await;
+        let agent = sessions.agent(owner).await;
         let memory = component(ActorId::User(owner));
         let session = sessions.create(owner, PrivacyConfig::Private).await;
         let other_session = sessions.create(owner, PrivacyConfig::Private).await;
@@ -653,9 +660,9 @@ mod tests {
 
     #[tokio::test]
     async fn an_entry_remembered_and_forgotten_in_one_turn_is_gone_once_it_completes() {
-        let agent = AgentId::new();
         let mut sessions = Sessions::under(Default::default());
         let owner = sessions.user("owner").await;
+        let agent = sessions.agent(owner).await;
         let memory = component(ActorId::User(owner));
         let session = sessions.create(owner, PrivacyConfig::Private).await;
         let team = sessions
@@ -775,10 +782,10 @@ mod tests {
 
     #[tokio::test]
     async fn the_policy_decides_what_is_recalled_asked_in_the_agents_name() {
-        let agent = AgentId::new();
         let policy = Arc::new(Switched::default());
         let mut sessions = Sessions::policed(Arc::<Switched>::clone(&policy));
         let owner = sessions.user("owner").await;
+        let agent = sessions.agent(owner).await;
         let session = sessions.create(owner, PrivacyConfig::Private).await;
         let memory = component(ActorId::User(owner));
         // Public, so that the built-in rule would let every channel read it.
@@ -812,9 +819,9 @@ mod tests {
 
     #[tokio::test]
     async fn what_a_turn_remembers_is_classified_as_what_it_has_seen() {
-        let agent = AgentId::new();
         let mut sessions = Sessions::under(Default::default());
         let owner = sessions.user("owner").await;
+        let agent = sessions.agent(owner).await;
         let memory = component(ActorId::User(owner));
         let session = sessions.create(owner, PrivacyConfig::Private).await;
         let confidential = sessions
@@ -884,7 +891,6 @@ mod tests {
 
     #[tokio::test]
     async fn an_entry_released_to_another_compartment_is_recalled_there() {
-        let agent = AgentId::new();
         let compartments = Compartments::new([
             (Compartment::new("hr"), vec![]),
             (Compartment::new("finance"), vec![]),
@@ -893,6 +899,7 @@ mod tests {
         let rules = ConfidentialityRules::new(compartments);
         let mut sessions = Sessions::under(rules.clone());
         let owner = sessions.user("owner").await;
+        let agent = sessions.agent(owner).await;
         let memory = component(ActorId::User(owner));
         let session = sessions.create(owner, PrivacyConfig::Private).await;
         let in_compartment = |name: &str| {
@@ -947,9 +954,9 @@ mod tests {
 
     #[tokio::test]
     async fn an_entry_is_recalled_in_another_session_where_its_session_agreed_then_and_now() {
-        let agent = AgentId::new();
         let mut sessions = Sessions::under(Default::default());
         let (alice, bob) = (sessions.user("alice").await, sessions.user("bob").await);
+        let agent = sessions.agent(alice).await;
         let memory = component(ActorId::User(alice));
         let hers = sessions.create(alice, PrivacyConfig::SameOwner).await;
         let other = sessions.create(alice, PrivacyConfig::Private).await;
@@ -1036,9 +1043,9 @@ mod tests {
     /// the work's place.
     #[tokio::test]
     async fn the_plugin_commits_only_what_is_the_works_to_change() {
-        let agent = AgentId::new();
         let mut sessions = Sessions::under(Default::default());
         let owner = sessions.user("owner").await;
+        let agent = sessions.agent(owner).await;
         let memory = component(ActorId::User(owner));
         let session = sessions.create(owner, PrivacyConfig::Private).await;
         let internal = Classification::general(Confidentiality::Internal);

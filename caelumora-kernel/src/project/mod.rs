@@ -27,8 +27,6 @@ pub enum ProjectError {
     /// No such project, or not one the caller may read - one case, so that nothing can be probed.
     #[error("there is no project {0}")]
     NotFound(ProjectId),
-    #[error("a project belongs to a user")]
-    OwnerNotAUser,
     /// Made or lifted where a shared project does not lie - it lies in the global scope or its
     /// owner's -, or a session's own project asked to be deleted, restored or purged by itself,
     /// which goes with its session, or to be lifted once it is shared.

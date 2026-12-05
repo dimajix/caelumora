@@ -11,6 +11,7 @@
 use crate::access::Access;
 use crate::{Deleted, EntityStore, Presence};
 use async_trait::async_trait;
+use caelumora_domain::actor::ActorId;
 use caelumora_domain::query::{Cursor, FieldPath, Filter, Page, Query};
 use caelumora_domain::removal::{Removal, RemovalId};
 use caelumora_domain::security::SecurityAttributes;
@@ -312,6 +313,14 @@ impl<T: Stored> EntityStore<T> for CheckedStore<T> {
         CheckedStore::create(self, ctx, value).await
     }
 
+    /// Refused as creating one of the principal's would be.
+    fn owner_of_new(&self, ctx: &SecurityContext) -> StoreResult<ActorId> {
+        self.policies.access_policy().owner_of_new(ctx, T::KIND).ok_or_else(|| {
+            let theirs = SecurityAttributes::owned_by(ctx.principal_id);
+            StoreError::PermissionDenied(ActionType::create(T::KIND, &theirs).refused())
+        })
+    }
+
     async fn get(&self, ctx: &SecurityContext, id: T::Id) -> StoreResult<T> {
         CheckedStore::get(self, ctx, id).await
     }
@@ -515,7 +524,7 @@ mod tests {
         let alice = UserId::new();
         let mut team = Group::team(
             ScopedName::new("team", Scope::UserScope { user_id: alice }).unwrap(),
-            alice,
+            ActorId::User(alice),
         );
         groups.create(&system, &mut team).await.unwrap();
 
@@ -552,7 +561,7 @@ mod tests {
             Group::team(
                 ScopedName::new(format!("team {index}"), Scope::UserScope { user_id: owner })
                     .unwrap(),
-                owner,
+                ActorId::User(owner),
             )
         };
         let mut hers = Vec::new();
