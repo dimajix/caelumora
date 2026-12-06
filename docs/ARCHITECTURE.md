@@ -628,9 +628,11 @@ Two questions are kept apart:
 
 *   **Who may do what** is decided by one `AccessPolicy` per process, asked with an `ActionType` and
     the `SecurityAttributes` (owner and access list) of the entity concerned. The default policy is
-    ownership: owners do everything, whom the access list grants it read and use - a user, a role,
-    or a group: a team users make, the participants of a session or channel, or the members of a
-    project, which follow who belongs to it. What a client may see, it reads through the kernel's
+    ownership: owners do everything, and whom the access list names may do what its entry
+    grants: read, write, or join (see [SECURITY.md](SECURITY.md#access-lists)). An entry
+    names a user - never an agent, which acts with its owner's rights -, a role, or a group: a team
+    users make, the participants of a session or channel, or the members of a project, which follow
+    who belongs to it. What a client may see, it reads through the kernel's
     **views** (see [Reading what is there](#reading-what-is-there)), which ask the policy at every
     step for that viewer; frontends never ask the policy themselves. Users come from a chain of user
     backends, and the REST server authenticates them with a short-lived signed token.
