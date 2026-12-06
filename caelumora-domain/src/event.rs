@@ -209,47 +209,61 @@ fn value_of(kind: EntityKind, value: &impl Serialize) -> Value {
 }
 
 pub trait EventPublisher: Send + Sync + Debug {
-    /// Publishes `event` about an entity with these `attributes` - the
-    /// session's, channel's, agent's, user's or workspace's the event is
-    /// about (issue 39).
-    /// They decide who may receive it; they are not part of the event.
-    fn publish(&self, event: GlobalEvent, attributes: SecurityAttributes);
+    /// Publishes `event` about a classified entity, or a part of it, with these `attributes` - the
+    /// entity's the event is about (issue 39) -: received only by whoever may read it, is cleared
+    /// for one of `classifications`, as the views reach it (issue 312), and, with a `part` - a
+    /// version of an artifact (issue 316) -, may read the part as well: reading a part needs both,
+    /// as a file in HDFS needs its directory. One classification, the entity's; two as it is
+    /// reclassified, the one it had and the one it has, so that whoever no longer reaches it learns
+    /// so; none for a kind that is not classified. They decide who may receive it; they are not
+    /// part of the event.
+    fn publish_classified_part(
+        &self,
+        event: GlobalEvent,
+        attributes: SecurityAttributes,
+        part: Option<SecurityAttributes>,
+        classifications: &[Classification],
+    );
 
-    /// Publishes `event` about a classified entity - a channel and what
-    /// happens in it, a workspace, a skill, an artifact: received only by
-    /// whoever may read it and is cleared for one of `classifications`, as
-    /// the views reach it (issue 312). One classification, the entity's;
-    /// two as it is reclassified, the one it had and the one it has, so
-    /// that whoever no longer reaches it learns so.
+    /// Publishes `event` about an entity with these `attributes`, as `publish_classified_part`
+    /// does, of a kind that is not classified - a session, an agent, a user.
+    fn publish(&self, event: GlobalEvent, attributes: SecurityAttributes) {
+        self.publish_classified_part(event, attributes, None, &[]);
+    }
+
+    /// Publishes `event` about a classified entity - a channel and what happens in it, a workspace,
+    /// a skill, an artifact -, as `publish_classified_part` does, as a whole.
     fn publish_classified(
         &self,
         event: GlobalEvent,
         attributes: SecurityAttributes,
         classifications: &[Classification],
-    );
+    ) {
+        self.publish_classified_part(event, attributes, None, classifications);
+    }
 }
 
 impl EventPublisher for () {
-    fn publish(&self, _event: GlobalEvent, _attributes: SecurityAttributes) {}
-
-    fn publish_classified(
+    fn publish_classified_part(
         &self,
         _event: GlobalEvent,
         _attributes: SecurityAttributes,
+        _part: Option<SecurityAttributes>,
         _classifications: &[Classification],
     ) {
     }
 }
 
 /// The one way an event about an entity is published as the entity stands (issue 351): to whoever
-/// may read it, and of a classified kind is cleared for it - what an event is announced with is the
-/// entity's to say, not its caller's -, and a leave to whoever left besides (issue 23). What is
-/// announced otherwise says why: a reclassification to who reached the entity as it was, too (issue
-/// 312). By blanket implementation on every `EventPublisher`, like `Enforcement` on every
-/// `AccessPolicy`.
+/// may read it, and of a classified kind is cleared for it, and where the change concerns a part of
+/// it read apart (`Stored::part_announced`) may read that part too - what an event is announced
+/// with is the entity's to say, not its caller's -, and a leave to whoever left besides (issue 23).
+/// What is announced otherwise says why: a reclassification to who reached the entity as it was,
+/// too (issue 312). By blanket implementation on every `EventPublisher`, like `Enforcement` on
+/// every `AccessPolicy`.
 pub trait Announcing {
     /// Publishes `event` about `entity` with its attributes and, if its kind is classified, its
-    /// classification.
+    /// classification; with the part the change concerns, if it concerns one.
     fn announce<T: Stored>(&self, event: GlobalEvent, entity: &T);
 
     /// Publishes `event` about `entity` as `announce` does, and to `subjects` besides, who may
@@ -275,7 +289,8 @@ impl<P: EventPublisher + ?Sized> Announcing for P {
     ) {
         let classifications = entity.classification().map(slice::from_ref).unwrap_or_default();
         let attributes = entity.security_attributes().clone().granting_read(subjects);
-        self.publish_classified(event, attributes, classifications);
+        let part = entity.part_announced(&event.change);
+        self.publish_classified_part(event, attributes, part, classifications);
     }
 }
 
@@ -299,14 +314,11 @@ mod tests {
     struct Published(Mutex<Vec<(SecurityAttributes, Vec<Classification>)>>);
 
     impl EventPublisher for Published {
-        fn publish(&self, event: GlobalEvent, attributes: SecurityAttributes) {
-            self.publish_classified(event, attributes, &[]);
-        }
-
-        fn publish_classified(
+        fn publish_classified_part(
             &self,
             _event: GlobalEvent,
             attributes: SecurityAttributes,
+            _part: Option<SecurityAttributes>,
             classifications: &[Classification],
         ) {
             self.0.lock().unwrap().push((attributes, classifications.to_vec()));

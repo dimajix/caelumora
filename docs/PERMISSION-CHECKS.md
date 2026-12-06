@@ -461,7 +461,7 @@ An agent's views are built per piece of work, with the agent's place, and handed
   S; they cut the versions by their own lists (`ArtifactView`, as `EntityView::of` makes it).
   Publishing lets the channel's participants read the artifact as well as the version, in the
   kernel's name for whom `WriteArtifact` lets add a version. An event about a version reaches
-  whoever reads both (`EventBus::publish_classified_part`). No method merges the lists for the
+  whoever reads both (`Artifact::part_announced`). No method merges the lists for the
   store: a predicate over an entity's own attributes (issue
   [332](../issues/332-policy-as-a-predicate.md)) holds for artifacts as for every kind.
 

@@ -26,7 +26,9 @@ use caelumora_api::error::ContentError;
 use caelumora_api::error::StorageGone;
 use caelumora_api::reader::ViewError;
 use caelumora_api::workspace::files::WorkspacePath;
-use caelumora_artifacts::artifact::{Artifact, ArtifactId, PublicationSnapshot};
+use caelumora_artifacts::artifact::{
+    Artifact, ArtifactId, ArtifactUpdateEvent, PublicationSnapshot,
+};
 use caelumora_artifacts::component::{
     ARTIFACTS_KIND, ARTIFACT_PUBLISH_PRESENTATION, PUBLISH_ARTIFACT,
 };
@@ -1199,7 +1201,7 @@ async fn what_goes_and_comes_back_with_a_session_is_announced_to_whoever_reads_i
 /// published in, of those who read the artifact - publishing lets them read
 /// it -, so drafts published where alice works alone reach nobody who
 /// reads the version she published to the team, nor does what she said of
-/// them.
+/// them, nor what is announced of them (`Artifact::part_announced`).
 #[tokio::test]
 #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
 async fn drafts_of_an_artifact_stay_with_the_channel_they_were_published_in() {
@@ -1230,6 +1232,7 @@ async fn drafts_of_an_artifact_stay_with_the_channel_they_were_published_in() {
         }
     };
     let at = WorkspacePath::parse("report.md").unwrap();
+    let mut bobs = world.kernel.event_bus().subscribe(bob.clone(), vec![SubscriptionTopic::All]);
     write_in(drafts, "rough").await;
     let (artifact, _) =
         publish(&world, &alice, session_id, drafts, &at, "report.md", Some("Still wrong about Q3"))
@@ -1241,6 +1244,17 @@ async fn drafts_of_an_artifact_stay_with_the_channel_they_were_published_in() {
             .await
             .expect("the final one");
     assert_eq!(final_one, 2);
+    let about_artifacts = |events: Vec<GlobalEvent>| -> Vec<String> {
+        let about = events.into_iter().filter(|event| event.kind == Artifact::KIND);
+        about.map(|event| format!("{event:?}")).collect()
+    };
+    let published =
+        GlobalEvent::updated::<Artifact>(&artifact.id, &ArtifactUpdateEvent::VersionPublished(2));
+    assert_eq!(
+        about_artifacts(bobs.drain().await),
+        [format!("{published:?}")],
+        "the final one published, not the draft made"
+    );
 
     let his = world
         .kernel
@@ -1321,6 +1335,14 @@ async fn drafts_of_an_artifact_stay_with_the_channel_they_were_published_in() {
         .await;
     assert_eq!(theirs.artifact.versions.len(), 2, "carol reads both");
     assert!(theirs.publications.is_empty(), "but not where they were published, nor by whom");
+
+    // Another draft: bob, who reads the artifact now, hears nothing of a version he does not read.
+    bobs.drain().await;
+    write_in(drafts, "rougher").await;
+    publish(&world, &alice, session_id, drafts, &at, "report.md", None)
+        .await
+        .expect("another draft");
+    assert_eq!(about_artifacts(bobs.drain().await), Vec::<String>::new(), "not the draft");
     world.kernel.stop_session(&alice, session_id).await.unwrap();
 }
 

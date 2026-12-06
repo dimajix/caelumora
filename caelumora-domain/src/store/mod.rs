@@ -10,10 +10,11 @@ pub mod state;
 pub(crate) mod testing;
 
 use crate::confidentiality::Classification;
+use crate::event::EntityChange;
 use crate::intern::intern;
 use crate::query::Field;
 use crate::removal::Removal;
-use crate::security::{Refused, Secured};
+use crate::security::{Refused, Secured, SecurityAttributes};
 use crate::value::name::ScopedName;
 use crate::value::ValueError;
 use chrono::{DateTime, Utc};
@@ -358,6 +359,14 @@ pub trait Stored: Secured + Clone + Serialize + DeserializeOwned + Send + Sync +
     /// `None` for a kind that is not. Whoever reaches it through the store
     /// must be cleared for it (issue 322).
     fn classification(&self) -> Option<&Classification> {
+        None
+    }
+
+    /// The part of it whose readers alone are to hear of `change` - for a new artifact its first
+    /// version, for a version published that version (issue 316) -: read apart from it, as a file
+    /// in its directory, so that what is announced of it reaches who reads both. `None` where
+    /// whoever reads it hears of the change, the default.
+    fn part_announced(&self, _change: &EntityChange) -> Option<SecurityAttributes> {
         None
     }
 }

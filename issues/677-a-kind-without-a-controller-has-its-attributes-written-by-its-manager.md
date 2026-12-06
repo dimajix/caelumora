@@ -1,6 +1,6 @@
 # 677 — A kind without a controller has its attributes written by its manager
 
-**Status:** open
+**Status:** in progress
 **Type:** refactoring
 **Priority:** low
 **Area:** Code structure
@@ -42,6 +42,154 @@ drawn per kind, and a new kind has no pattern to follow.
 - The kinds without a controller follow one decided pattern, and PATTERNS.md and ARCHITECTURE.md
   say which.
 
+## Decided
+
+With the maintainer on 2026-12-06:
+
+- **Every kind with attributes has a controller**: live where running sessions hold it
+  (`LiveDocument` - sessions, channels, agents, users, workspaces, projects), as stored where
+  nothing holds it live (`StoredDocument` - teams, skills, artifacts). A manager owns its kind's
+  lifecycle alone. The rule of ARCHITECTURE.md - a controller only once something holds the kind
+  live - goes. Not a live controller for every kind (a live copy and a lock that nothing holds
+  live, and the `ControllerManager` knows no kind of a plugin), nor a writer type apart.
+- **`StoredDocument<T>`** beside `LiveDocument<T>`, in `controller/document.rs`: each change begun
+  from the document as stored. `Writing` is written over both, so that a change - stored on its
+  revision, pruned of the groups that are gone, announced to who reached it as it was classified
+  and as it is, logged - and the changes every kind keeps alike (`rename`, `describe`,
+  `set_access`, `share`, `unshare`, issue 638) are written once.
+- **Who hands a controller out**: the `ControllerManager` that of a team (`team_controller`), a
+  kind of the kernel's; a plugin's manager those of its kind (`ArtifactManager::controller`,
+  `SkillManager::controller`), since the `ControllerManager` knows no kind of a plugin. A
+  controller of a stored document is not cached - nothing of it is live - and is handed out only
+  to whom reaches its document.
+- **Setters answer nothing**, as those of the live controllers: every caller reads anew what it
+  shows, as the user sees it; `ArtifactController::add_version` answers the artifact and the
+  number of the version, which `publish` answers.
+- **The memory and the notes have a controller per document**: what the manager keeps per memory,
+  and per agent's notes in a channel - their lock and their numbers (`Kept`) -, is the controller
+  of that document, named so (`MemoryController`, `NotesController`), cached per process as it
+  holds state, and handed out by the kind's manager, which keeps the lifecycle: the document made
+  with the first commit of its controller, removed with its agent or channel (`KeptBehind`).
+  Handed out without reading ahead - there is no document before the first commit -, each read
+  and write asked by the store in the turn's name. Their commit protocol stays as it is. The
+  memory stays an agent's, over every session it takes part in; whether the notes of a channel
+  stay an agent's in it is issue [606](606-no-notes-belong-to-the-channel.md)'s, not this one's.
+- **The part an event is announced with is the entity's to say** (`Stored::part_announced`): step
+  1 of issue [680](680-documents-are-made-past-their-lifecycle.md) moves here, since a version
+  added by the `ArtifactController` is announced by `Writing`.
+
+## Plan
+
+Each step is reviewed and committed on its own, on the branch
+`issue-677-writers-of-kinds-without-controller`, and names the behaviour it changes.
+
+### State of the steps
+
+- [x] 1. The part an event is announced with
+- [ ] 2. `StoredDocument`, and `Writing` over both
+- [ ] 3. Artifacts: `ArtifactController`
+- [ ] 4. Skills: `SkillController`
+- [ ] 5. Teams: `TeamController`
+- [ ] 6. The memory and the notes: a controller per document
+
+### Interfaces
+
+```rust
+// caelumora-domain, trait Stored
+/// The part of it whose readers alone are to hear of `change` - for a new artifact its first
+/// version, for a version published that version (issue 316) -; `None` by default.
+fn part_announced(&self, _change: &EntityChange) -> Option<SecurityAttributes> { None }
+
+// caelumora-domain, trait EventPublisher - its one method, `publish` and `publish_classified`
+// made of it; `EventBus` keeps none of its own
+fn publish_classified_part(&self, event: GlobalEvent, attributes: SecurityAttributes,
+    part: Option<SecurityAttributes>, classifications: &[Classification]);
+
+// caelumora-kernel/src/controller/document.rs
+/// A document nobody holds live, as its controller writes it: each change begun from the
+/// document as stored, then changed, stored and announced as a `LiveDocument`'s is.
+pub struct StoredDocument<T: Stored>;
+impl<T: Stored + SecuredMut> StoredDocument<T> {
+    pub fn new(address: Address<T>, store: Arc<dyn EntityStore<T>>,
+        groups: Arc<dyn EntityStore<Group>>, events: Arc<dyn EventPublisher>) -> Self;
+    /// Begins a change of the document as `ctx` reaches it in the store now.
+    pub async fn write(&self, ctx: &SecurityContext) -> StoreResult<Writing<'_, T>>;
+}
+
+impl ControllerManager {
+    pub async fn team_controller(&self, ctx: &SecurityContext, id: GroupId)
+        -> GroupResult<TeamController>;
+}
+impl TeamController {
+    pub async fn rename(&self, ctx: &SecurityContext, name: &str) -> GroupResult<()>;
+    pub async fn set_members(&self, ctx: &SecurityContext, members: Vec<UserId>)
+        -> GroupResult<()>;
+}
+
+impl SkillManager {
+    pub async fn controller(&self, ctx: &SecurityContext, id: SkillId)
+        -> SkillResult<SkillController>;
+}
+impl SkillController {
+    pub async fn rename(&self, ctx: &SecurityContext, name: &str) -> SkillResult<()>;
+    pub async fn describe(&self, ctx: &SecurityContext, description: &str) -> SkillResult<()>;
+    pub async fn rewrite(&self, ctx: &SecurityContext, body: &str) -> SkillResult<()>;
+    pub async fn reclassify(&self, ctx: &SecurityContext, classification: Classification)
+        -> SkillResult<()>;
+}
+
+impl ArtifactManager {
+    pub async fn controller(&self, ctx: &SecurityContext, id: ArtifactId)
+        -> ArtifactResult<ArtifactController>;
+}
+impl ArtifactController {
+    pub async fn describe(&self, ctx: &SecurityContext, description: Option<&str>)
+        -> ArtifactResult<()>;
+    pub async fn set_access(&self, ctx: &SecurityContext, acl: Vec<AclEntry>, versions: bool)
+        -> ArtifactResult<()>;
+    pub(crate) async fn add_version(&self, ctx: &SecurityContext, version: ArtifactVersion)
+        -> ArtifactResult<(Arc<Artifact>, u32)>;
+}
+
+impl MemoryManager {
+    pub(crate) async fn controller(&self, agent: AgentId) -> Arc<MemoryController>;
+}
+impl MemoryController {
+    pub(crate) async fn read(&self, ctx: &SecurityContext) -> StoreResult<AgentMemory>;
+    pub(crate) async fn reserve_id(&self) -> StoreResult<MemoryId>;
+    pub(crate) async fn is_reserved(&self, id: MemoryId) -> StoreResult<bool>;
+    pub(crate) async fn apply<E, Judged>(&self, ctx: &SecurityContext, origin: MemoryOrigin,
+        after: MessageId, check: impl FnMut(AgentMemory) -> Judged) -> Result<(), E>;
+}
+// The notes alike: `NotesManager::controller(agent, channel)`, `NotesController`.
+```
+
+### The steps
+
+1. **The part an event is announced with.** `Stored::part_announced`,
+   `EventPublisher::publish_classified_part`; `Announcing` asks it; the artifact answers its first
+   version for `Created`, the version for `VersionPublished`; `publish` announces both by
+   `announce`. No change of behaviour. As built: `EventPublisher` has the one method, which takes
+   the part as an `Option` - `publish` and `publish_classified` are made of it, and the bus's own
+   copies of them went -, as the maintainer decided after the review.
+2. **`StoredDocument`, and `Writing` over both**; the building blocks of the controllers public;
+   ARCHITECTURE.md and STORAGE.md say the rule. No change of behaviour.
+3. **Artifacts.** `ArtifactController`, handed out by `ArtifactManager::controller`; a new
+   version in `publish` by `add_version` - `WriteArtifact` asked ahead by `publish`, again by the
+   controller -; the manager's `change`, `describe`, `set_access` and `add_version` go. No change
+   of behaviour.
+4. **Skills.** `SkillController`, handed out by `SkillManager::controller`; the manager's writes
+   go. Changes: a skill's change drops the entries naming a group that is gone (issue 347).
+5. **Teams.** `TeamController`, handed out by `ControllerManager::team_controller`; the
+   `GroupManager`'s writes go. Changes: as for skills.
+6. **The memory and the notes: a controller per document**, handed out by their managers;
+   PATTERNS.md *Manager* and *Controller*. No change of behaviour.
+
 ## History
 
 - **2026-12-05** — Opened from the findings of issue 639.
+- **2026-12-06** — Decided with the maintainer and planned (*Decided*, *Plan*): a controller for
+  every kind with attributes, live or as stored; taken before issue
+  [680](680-documents-are-made-past-their-lifecycle.md), which follows it.
+- **2026-12-06** — Step 1 done: what an event is announced with is the entity's to say, a part
+  of it too (`Stored::part_announced`); `EventPublisher` has one method.

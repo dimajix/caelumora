@@ -45,7 +45,6 @@ use chrono::Utc;
 use serde::Deserialize;
 use std::fmt;
 use std::future::Future;
-use std::slice;
 use std::sync::Arc;
 use tracing::{info, warn};
 
@@ -307,21 +306,14 @@ impl ArtifactManager {
                 return Err(e.into());
             }
         };
-        // Heard by whoever reads the artifact and the version - a new one as it is made, so that
-        // taking it back below balances it (issue 593).
+        // Heard by whoever reads the artifact and the version (`Artifact::part_announced`) - a new
+        // one as it is made, so that taking it back below balances it (issue 593).
         let event = if made {
             GlobalEvent::created::<Artifact>(&id)
         } else {
             GlobalEvent::updated::<Artifact>(&id, &ArtifactUpdateEvent::VersionPublished(number))
         };
-        if let Some(version) = artifact.version(number) {
-            self.events.publish_classified_part(
-                event,
-                artifact.security_attributes.clone(),
-                artifact.version_attributes(version),
-                slice::from_ref(&artifact.classification),
-            );
-        }
+        self.events.announce(event, &artifact);
         // A new artifact is kept only if the project is still there (issue 458), taken back and
         // announced deleted otherwise; one that was there before goes with the project if it was
         // written first, and was not found by the write otherwise - marked deleted, changed since

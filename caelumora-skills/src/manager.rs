@@ -14,7 +14,7 @@
 use crate::extension::{SkillError, SkillResult};
 use crate::skill::{Skill, SkillBody, SkillId, SkillUpdateEvent};
 use caelumora_domain::confidentiality::Classification;
-use caelumora_domain::event::GlobalEvent;
+use caelumora_domain::event::{EventPublisher, GlobalEvent};
 use caelumora_domain::removal::Removal;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::store::{StoreResultExt, Updatable};

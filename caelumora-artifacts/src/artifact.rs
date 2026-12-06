@@ -11,6 +11,7 @@ use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::content::ContentId;
 use caelumora_domain::define_id;
 use caelumora_domain::digest::Digest;
+use caelumora_domain::event::EntityChange;
 use caelumora_domain::project::ProjectId;
 use caelumora_domain::query::Field;
 use caelumora_domain::scope::{Scope, Scoped, ScopedField};
@@ -279,6 +280,20 @@ impl Stored for Artifact {
     fn classification(&self) -> Option<&Classification> {
         Some(&self.classification)
     }
+
+    /// The version a change concerns (issue 316): made, its first - an artifact is made with it -;
+    /// a version published, that one. Whoever is to hear of it reads that version as well. A
+    /// version it does not have concerns nothing - which no artifact stored lacks, its versions
+    /// kept and numbered from 1 without gaps (`validate`).
+    fn part_announced(&self, change: &EntityChange) -> Option<SecurityAttributes> {
+        let number = match change {
+            EntityChange::Created => 1,
+            _ => match change.update()? {
+                ArtifactUpdateEvent::VersionPublished(number) => number,
+            },
+        };
+        self.version(number).map(|version| self.version_attributes(version))
+    }
 }
 
 impl ArtifactVersion {
@@ -371,6 +386,7 @@ mod tests {
     use super::*;
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::digest;
+    use caelumora_domain::event::GlobalEvent;
     use caelumora_domain::group::GroupId;
     use caelumora_domain::store::StoreError;
     use caelumora_domain::user::UserId;
@@ -427,6 +443,29 @@ mod tests {
             Scope::ChannelScope { session_id, channel_id: ChannelId::new() },
         ] {
             assert!(artifact(scope.clone(), alice).validate().is_err(), "not in {scope:?}");
+        }
+    }
+
+    /// Issue 316: an artifact made concerns its first version, a version published that version,
+    /// whose readers alone are to hear of it; any other change concerns the artifact alone.
+    #[test]
+    fn a_change_concerns_the_version_it_made_or_published() {
+        let mut artifact =
+            artifact(Scope::ProjectScope { project_id: ProjectId::new() }, UserId::new());
+        let mut second = version(b"a,b\n1,2", SessionId::new());
+        second.grant_reading(Subject::Group(GroupId::of_channel(second.channel_id)));
+        let number = artifact.add_version(second);
+        let of = |number| artifact.version(number).map(|v| artifact.version_attributes(v));
+        let published = GlobalEvent::updated::<Artifact>(
+            &artifact.id,
+            &ArtifactUpdateEvent::VersionPublished(number),
+        );
+
+        assert_eq!(artifact.part_announced(&EntityChange::Created), of(1), "made with the first");
+        assert_eq!(artifact.part_announced(&published.change), of(number), "the one published");
+        assert_ne!(of(1), of(number), "read by others");
+        for change in [EntityChange::Deleted, EntityChange::AccessChanged] {
+            assert_eq!(artifact.part_announced(&change), None, "{change:?}: the artifact's");
         }
     }
 

@@ -601,7 +601,7 @@ mod tests {
     use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::agent::Agent;
     use caelumora_domain::channel::HistoryAccess;
-    use caelumora_domain::event::GlobalEvent;
+    use caelumora_domain::event::{EventPublisher, GlobalEvent};
     use caelumora_domain::security::SecurityAttributes;
     use caelumora_domain::security::{Grant, Subject};
     use caelumora_domain::session::testing::make_session;

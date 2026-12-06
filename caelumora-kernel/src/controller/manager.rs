@@ -502,7 +502,7 @@ mod tests {
     use caelumora_domain::agent::{Agent, Personality, PersonalityId};
     use caelumora_domain::approval::ApproverId;
     use caelumora_domain::channel::testing::make_channel;
-    use caelumora_domain::event::GlobalEvent;
+    use caelumora_domain::event::{EventPublisher, GlobalEvent};
     use caelumora_domain::project::Project;
     use caelumora_domain::removal::Removal;
     use caelumora_domain::role::RoleId;
