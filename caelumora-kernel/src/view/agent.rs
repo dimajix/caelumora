@@ -2,7 +2,8 @@
 //! (issues 164, 227): one they may read (`GetAgent`), with what they may do
 //! with it and the channels it takes part in that they may read.
 
-use super::{ChannelView, Views};
+use super::{ChannelView, EntityView, Views};
+use async_trait::async_trait;
 use caelumora_api::reader::{ViewError, ViewResult};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{Agent, AgentId, PersonalityKind};
@@ -10,7 +11,8 @@ use caelumora_domain::query::{Filter, Query};
 use caelumora_domain::snapshot::AgentSnapshot;
 use caelumora_domain::store::StoreResultExt;
 use caelumora_domain::value::name::Name;
-use caelumora_security::{AccessQuestions, SecurityContext};
+use caelumora_security::{AccessQuestions, SecurityContext, Verb};
+use caelumora_store::EntityStore;
 
 #[derive(Clone)]
 pub struct AgentView {
@@ -18,11 +20,28 @@ pub struct AgentView {
     agent: Agent,
 }
 
-impl AgentView {
-    pub(super) fn of(views: Views, agent: Agent) -> Self {
+#[async_trait]
+impl EntityView for AgentView {
+    type Entity = Agent;
+
+    fn store(views: &Views) -> ViewResult<&dyn EntityStore<Agent>> {
+        Ok(views.stores().agents.as_ref())
+    }
+
+    async fn of(views: Views, agent: Agent) -> Self {
         Self { views, agent }
     }
 
+    fn views(&self) -> &Views {
+        &self.views
+    }
+
+    fn entity(&self) -> &Agent {
+        &self.agent
+    }
+}
+
+impl AgentView {
     pub fn id(&self) -> AgentId {
         self.agent.id
     }
@@ -58,19 +77,11 @@ impl AgentView {
         Ok(personality.map(|personality| (personality.name.to_string(), personality.kind)))
     }
 
-    /// Whether the viewer may rename it (`UpdateAgent`).
-    pub async fn may_change(&self) -> bool {
-        self.views
-            .access_policy()
-            .may_change_agent(self.views.context(), &self.agent.security_attributes)
-            .await
-    }
-
     /// Whether the viewer may delete it (`DeleteAgent`).
     pub async fn may_delete(&self) -> bool {
         self.views
             .access_policy()
-            .may_delete_agent(self.views.context(), &self.agent.security_attributes)
+            .may::<Agent>(self.views.context(), Verb::Delete, &self.agent.security_attributes)
             .await
     }
 
@@ -87,7 +98,7 @@ impl AgentView {
         let actor = ActorId::Agent(self.agent.id);
         let mut channels = Vec::new();
         for session in
-            self.views.sessions_of(&Query::filtered(Filter::with_participant(actor))).await?
+            self.views.sessions_where(&Query::filtered(Filter::with_participant(actor))).await?
         {
             channels.extend(
                 session.channels().await.into_iter().filter(|channel| channel.lists(actor)),

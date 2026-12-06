@@ -151,3 +151,63 @@ impl ParticipantReader for ParticipantView {
         ParticipantView::describe(self).await
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session::testing::*;
+    use crate::view::testing::*;
+    use caelumora_api::reader::SessionReader;
+    use caelumora_domain::agent::AgentId;
+    use caelumora_domain::channel::testing::main_channel;
+    use caelumora_domain::session::testing::make_session;
+    use caelumora_domain::user::testing::make_user;
+    use caelumora_security::SecurityContext;
+    use caelumora_store::testing::record_users;
+    use std::sync::Arc;
+
+    #[tokio::test]
+    async fn a_reader_knows_the_privacy_of_its_session_and_looks_up_others() {
+        use caelumora_domain::actor::ActorId;
+        use caelumora_domain::privacy::PrivacyConfig;
+
+        let kernel = owned_kernel(Default::default());
+
+        let (alice, carol) = (make_user("alice"), make_user("carol"));
+        let (alice_id, carol_id) = (ActorId::User(alice.id), ActorId::User(carol.id));
+        let alice_ctx = SecurityContext::new(alice_id, Default::default(), Default::default());
+
+        let mut hers = make_session("hers", alice.id);
+        hers.participants = record_users(kernel.entity_stores(), &[&alice]).await;
+        hers.privacy = PrivacyConfig::SameOwner;
+        let hers = create(&kernel, &alice_ctx, hers).await.unwrap();
+        let theirs = make_session("theirs", carol.id);
+        persist(
+            &kernel,
+            &SecurityContext::new(carol_id, Default::default(), Default::default()),
+            theirs.clone(),
+            &mut [main_channel(&theirs)],
+        )
+        .await;
+
+        let channel = Arc::clone(&hers.channels()[0]);
+        let session = read_from(&channel, alice_id).await.expect("hers to read");
+        let stranger = ActorId::Agent(AgentId::new());
+        assert!(
+            read_from(&channel, stranger).await.is_err(),
+            "reached by who may read it alone (issue 304)"
+        );
+
+        let own = &session.place().expect("read from its channel").session;
+        assert_eq!((own.policy, own.owner), (PrivacyConfig::SameOwner, alice_id));
+        assert_eq!(own.people, [alice.id].into_iter().collect(), "its users and its owner");
+        let other = session.privacy_of(theirs.id).await.unwrap().expect("stored, running or not");
+        assert_eq!(
+            (other.policy, other.owner),
+            (PrivacyConfig::Private, carol_id),
+            "even a session the reader may not read"
+        );
+        assert!(session.privacy_of(SessionId::new()).await.unwrap().is_none(), "one that is gone");
+        kernel.stop_session(&SecurityContext::system(), hers.id()).await.unwrap();
+    }
+}

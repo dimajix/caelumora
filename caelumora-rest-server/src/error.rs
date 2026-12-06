@@ -241,16 +241,14 @@ impl From<ViewError> for ApiError {
     fn from(error: ViewError) -> Self {
         let detail = error.to_string();
         match error {
-            ViewError::SessionNotFound(_) => Self::not_found("session_not_found", detail),
+            ViewError::NotFound { entity, .. } => {
+                Self::not_found(format!("{entity}_not_found"), detail)
+            }
             ViewError::ChannelNotFound { .. } | ViewError::NoChannelNamed(_) => {
                 Self::not_found("channel_not_found", detail)
             }
             ViewError::ParticipantNotFound { .. } => Self::not_found("actor_not_found", detail),
             ViewError::MessageNotFound { .. } => Self::not_found("message_not_found", detail),
-            ViewError::WorkspaceNotFound(_) => Self::not_found("workspace_not_found", detail),
-            ViewError::ProjectNotFound(_) => Self::not_found("project_not_found", detail),
-            ViewError::GroupNotFound(_) => Self::not_found("group_not_found", detail),
-            ViewError::AgentNotFound(_) => Self::not_found("agent_not_found", detail),
             ViewError::NoPersonalityNamed(_) => Self::not_found("personality_not_found", detail),
             ViewError::NoContext { .. } => Self::not_found("context_not_recorded", detail),
             ViewError::Forbidden { ref refused, .. } | ViewError::NotPermitted(ref refused) => {
@@ -1071,7 +1069,7 @@ mod tests {
         let project = ProjectId::new();
         assert_eq!(answer(ProjectError::NotFound(project)), (404, "project_not_found".to_string()));
         assert_eq!(
-            answer(ViewError::ProjectNotFound(project)),
+            answer(ViewError::NotFound { entity: "project", id: project.to_string() }),
             (404, "project_not_found".to_string())
         );
         assert_eq!(answer(ProjectError::InvalidScope), (400, "invalid_scope".to_string()));

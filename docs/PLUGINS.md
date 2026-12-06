@@ -110,10 +110,18 @@ it registers, a plugin
     fields a document of its section writes and does not read (`seed::unread_in`), as the seed
     logs those of its own sections, so that a misspelt field is found too.
 
-Its views are an extension trait on `Views`, built from what `Views` opens: the viewer's `context`,
-the `access_policy` and `confidentiality` policies, its manager as a `service`, `channel_reading`,
-`deleted_of`, by which it lists what of its kind was deleted, as every kind is listed, and
-`scope_snapshot`, by which it answers where something of its kind lies, as every kind answers it.
+What it asks the `AccessPolicy` about its kind is `AccessQuestions::may`, with the verbs every kind
+has or with one it brings (`CustomVerb`, the skills' `access::USE`): a plugin adds no question of
+its own (issue [640](../issues/640-views-and-access-questions-are-written-per-kind.md)).
+
+The node of its kind is an `EntityView`, reached as the kernel's kinds are (issue
+[640](../issues/640-views-and-access-questions-are-written-per-kind.md)): by its id
+(`Views::entity`), listed (`entities`, as the kind narrows what is listed: `EntityView::listed`), by
+a condition (`entities_where`) and as deleted (`deleted`), answering what is not there with the
+views' `NotFound`. What else its views offer is an extension trait on `Views`, built from what
+`Views` opens: the viewer's `context`, the `access_policy` and `confidentiality` policies, its
+manager as a `service`, `channel_reading`, and `scope_snapshot`, by which it answers where something
+of its kind lies, as every kind answers it.
 What a channel's view lists of its kind - the artifacts published in it, say - is an extension trait
 on `ChannelView`, which opens its `views`, how its viewer reads it (`reading`), whether an entry of
 a channel read entry by entry may be read (`may_read_entry`) and what such a read answers when
@@ -209,8 +217,8 @@ A service with a manager of its own that extends the kernel - skills, artifacts,
 and its memory, which plugins bring; the workspace, which the kernel brings itself - is a **system
 service** (issue
 [516](../issues/516-the-runtime-trusts-the-agents-linked-into-it.md)): it runs on the kernel's side,
-its manager decides and keeps, asking the kernel's policies extended by questions of its own
-(`SkillAccess`), never rules of its own, and its views serve the frontends. What an agent's work
+its manager decides and keeps, asking the kernel's policies about its kind with verbs of its own
+(the skills' `USE`), never rules of its own, and its views serve the frontends. What an agent's work
 does with its kind it offers as **extensions**, by one pattern:
 
 *   **Two faces.** What the work reads by is a **reader** (`SkillReader`), handed out where it reads
@@ -345,11 +353,12 @@ for its catalogue. The compiler asks for the translation, which a `?` into an `a
 forgotten.
 
 The crate's own error type is part of its API (`SkillError`, `ArtifactError`, issue 516): its
-manager, its views and its routes answer in it - the routes' handlers by a `From<…> for ApiError` of
-the plugin's (see [REST-SERVER.md](REST-SERVER.md#errors)) -, and it reaches the library through the
-faces, whose component translates it as above; it reaches the kernel no further. `Plugin::register`
-and `SeedSection::seed` answer `anyhow`: they run at startup, and what fails there ends the program
-and goes to the log.
+manager, what its views do beside reaching and listing its kind - which answer in the views'
+`ViewError`, as every kind's (issue 640) - and its routes answer in it - the routes' handlers by a
+`From<…> for ApiError` of the plugin's (see [REST-SERVER.md](REST-SERVER.md#errors)) -, and it
+reaches the library through the faces, whose component translates it as above; it reaches the kernel
+no further. `Plugin::register` and `SeedSection::seed` answer `anyhow`: they run at startup, and
+what fails there ends the program and goes to the log.
 
 What is not done instead, and why: a type of the kernel carried as `#[source]` that marks a message
 as safe to show, after the pattern of `Refused` - but a refusal is what caused the error carrying

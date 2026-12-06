@@ -4,9 +4,9 @@
 //! the wire types (`wire`), which a client reads; `api` adds what an agent's work does with skills
 //! and what that fails with (`extension`), the crate's part of the kernel's API; `kernel` adds the
 //! one writer of skills (`manager`), how a viewer reaches them, and an agent's work through them
-//! (`view`), the questions of who may use and change one (`access`) and the plugin that joins all
-//! of it to the kernel (`plugin`); `library` adds the `skills` component and the library that
-//! registers it (`library`); `server` adds the routes.
+//! (`view`), the verb of using one (`access`) and the plugin that joins all of it to the kernel
+//! (`plugin`); `library` adds the `skills` component and the library that registers it (`library`);
+//! `server` adds the routes.
 
 pub mod skill;
 pub mod wire;

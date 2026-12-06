@@ -24,7 +24,7 @@ use caelumora_kernel::kernel::Kernel;
 use caelumora_kernel::procedure::session::{Create, Delete, Open, Stop};
 use caelumora_kernel::procedure::{ProcedureError, ProcedureExecutor};
 use caelumora_kernel::session::{SessionError, SessionLoop, SessionSpec};
-use caelumora_kernel::view::{ChannelView, SessionView, Views};
+use caelumora_kernel::view::{ChannelView, ProjectView, SessionView, Views};
 use chrono::{DateTime, Local, Utc};
 use std::cmp::Reverse;
 use std::error::Error;
@@ -195,7 +195,7 @@ impl Sessions {
     /// cannot be read.
     async fn of_directory(&self) -> SessionsResult<Vec<SessionView>> {
         let project = self.place.map(|(project, _)| project).ok_or(SessionsError::NoDirectory)?;
-        let read = async { self.views.project(project).await?.sessions().await };
+        let read = async { self.views.entity::<ProjectView>(project).await?.sessions().await };
         let unreadable =
             |e| SessionsError::failed("The sessions of this directory cannot be read", e);
         read.await.map_err(unreadable)

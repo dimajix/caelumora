@@ -1,6 +1,6 @@
 //! The one writer of skills (issue 22): it makes, changes, deletes,
 //! restores and purges them - stored first, then announced. Reading them is
-//! the views' (`view::SkillViews`). Those of a session's scope go with the
+//! the views' (`view::SkillView`). Those of a session's scope go with the
 //! session (`scoped`), by the lifecycle the manager holds.
 //!
 //! A skill belongs to whoever it is made for - the principal of the context
@@ -57,7 +57,7 @@ impl SkillManager {
         Self { skills, events, confidentiality }
     }
 
-    /// The store of skills, which the views read (`SkillViews`).
+    /// The store of skills, which the views read (`SkillView`, the `SkillReader`).
     pub(crate) fn store(&self) -> &dyn EntityStore<Skill> {
         self.skills.store()
     }

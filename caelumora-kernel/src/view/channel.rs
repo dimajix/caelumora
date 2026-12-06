@@ -1,7 +1,7 @@
 //! A channel as its viewer reached it, and its participants.
 
 use super::participant::{participant_state, AgentParticipant, ParticipantState};
-use super::{AgentContextView, SessionView, Views, WorkspaceView};
+use super::{AgentContextView, EntityView, SessionView, Views, WorkspaceView};
 use crate::actor::user::ChannelWatch;
 use crate::channel::ChannelLoop;
 use crate::moderator::Moderator;
@@ -11,7 +11,7 @@ use caelumora_api::content::ByteStream;
 use caelumora_api::error::AttachmentError;
 use caelumora_api::reader::{ViewError, ViewResult};
 use caelumora_domain::actor::{ActorDescription, ActorId, ActorState};
-use caelumora_domain::agent::{AgentId, PersonalityKind};
+use caelumora_domain::agent::{Agent, AgentId, PersonalityKind};
 use caelumora_domain::approval::ApprovalRequest;
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::{Channel, ChannelId, ChannelState, Participant, ThreadId};
@@ -35,7 +35,7 @@ use caelumora_domain::value::name::Name;
 use caelumora_domain::value::text::{Briefing, Introduction, Summary};
 use caelumora_domain::work::TurnId;
 use caelumora_domain::workspace::WorkspaceId;
-use caelumora_security::{AccessQuestions, ActionType, Enforcement, SecurityContext};
+use caelumora_security::{AccessQuestions, ActionType, Enforcement, SecurityContext, Verb};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use tracing::warn;
@@ -111,7 +111,10 @@ impl ChannelView {
             .usable_in(self.views().context(), session, &self.channel)
             .await
             .map_err(|e| ViewError::failed(e, "reading the session's workspace"))?;
-        Ok(usable.map(|workspace| WorkspaceView::of(self.views().clone(), workspace)))
+        Ok(match usable {
+            Some(workspace) => Some(WorkspaceView::of(self.views().clone(), workspace).await),
+            None => None,
+        })
     }
 
     pub fn id(&self) -> ChannelId {
@@ -234,7 +237,7 @@ impl ChannelView {
     pub async fn may_change(&self) -> bool {
         self.views()
             .access_policy()
-            .may_change_channel(self.views().context(), &self.channel.security_attributes)
+            .may::<Channel>(self.views().context(), Verb::Update, &self.channel.security_attributes)
             .await
     }
 
@@ -566,7 +569,7 @@ impl ChannelView {
     /// read it as its access list lets them (issue 23).
     async fn readable_workspace(&self) -> Option<WorkspaceId> {
         let id = self.session.as_session().workspace.filter(|_| self.channel.uses_workspace)?;
-        self.views().workspace(id).await.ok().map(|workspace| workspace.id())
+        self.views().entity::<WorkspaceView>(id).await.ok().map(|workspace| workspace.id())
     }
 
     pub async fn snapshot(&self, detail: Detail) -> ChannelSnapshot {
@@ -1029,7 +1032,7 @@ impl ParticipantView {
             (Some(_), Some(attributes)) => {
                 self.views()
                     .access_policy()
-                    .may_delete_agent(self.views().context(), attributes)
+                    .may::<Agent>(self.views().context(), Verb::Delete, attributes)
                     .await
             }
             _ => false,
@@ -1247,5 +1250,904 @@ impl ParticipantView {
             owner,
             owner_name,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session::testing::*;
+    use crate::testing::{Script, ScriptedAgents, TestKernel, World};
+    use crate::view::testing::*;
+    use crate::view::{AgentContextError, Viewer};
+    use caelumora_domain::actor::EventContext;
+    use caelumora_domain::agent::testing::{make_personality, waiting_for_approval};
+    use caelumora_domain::agent::{AgentChannelState, Personality, PersonalityKind};
+    use caelumora_domain::channel::testing::main_channel;
+    use caelumora_domain::channel::{ChannelState, Participant, ThreadId};
+    use caelumora_domain::history::{Audience, HistoryEntry, HistoryPage, Recorded};
+    use caelumora_domain::message::testing::make_message;
+    use caelumora_domain::message::{CallMeasures, MessageRole};
+    use caelumora_domain::session::testing::make_session;
+    use caelumora_domain::session::SessionId;
+    use caelumora_domain::snapshot::Detail;
+    use caelumora_domain::tool::testing::make_tool_call;
+    use caelumora_domain::user::testing::make_user;
+    use caelumora_domain::user::{UserChannelState, UserId};
+    use caelumora_domain::value::text::Introduction;
+    use caelumora_store::testing::record_users;
+    use caelumora_store::testing::stored_agent;
+    use caelumora_store::Persistence;
+    use chrono::Utc;
+    use std::collections::BTreeSet;
+    use std::slice;
+    use std::time::Duration;
+    use tokio::time;
+
+    /// Issue 594: a channel tells each user taking part in it what waits for them there, as their
+    /// actor keeps it - where it is asked for.
+    #[tokio::test]
+    async fn a_channel_tells_a_user_what_waits_for_them_there() {
+        use caelumora_domain::actor::{ActorEvent, Envelope};
+        use caelumora_domain::approval::testing::make_approval_request;
+        use caelumora_domain::approval::ApproverId;
+        use caelumora_domain::question::testing::make_question_request;
+        use caelumora_domain::snapshot::Waiting;
+        let kernel = owned_kernel(Default::default());
+        let (session_loop, owner, other) = running_session_of_a_user(&kernel).await;
+        let (session, channel) = (session_loop.id(), Arc::clone(&session_loop.channels()[0]));
+        let ActorId::User(user) = owner.caller_id else { unreachable!("a user") };
+        let actor = channel.user_actor(user).expect("the owner's actor runs");
+        let agent = AgentId::new();
+        let approver = ActorId::Approver(ApproverId::new());
+        let request = make_approval_request(session, channel.id(), agent);
+        let asked = make_question_request(session, channel.id(), agent, owner.caller_id);
+        for (sender, event) in [
+            (approver, ActorEvent::ApprovalRequested { request, to: None }),
+            (ActorId::Agent(agent), ActorEvent::QuestionRequested(asked)),
+        ] {
+            let context = EventContext { sender_id: sender, ..channel.event_context() };
+            actor.take_in_as_routed(Envelope::new(context, event)).await;
+        }
+
+        let waiting = async |viewer: ActorId, detail| {
+            let ActorId::User(user) = viewer else { unreachable!("a user") };
+            let view = kernel.views(as_user(user)).channel(session, channel.id()).await.unwrap();
+            view.snapshot(detail).await.waiting
+        };
+        let both = Waiting { approvals: 1, questions: 1 };
+        assert_eq!(waiting(owner.caller_id, Detail::WAITING).await, Some(both));
+        assert_eq!(waiting(owner.caller_id, Detail::empty()).await, None, "where asked for");
+        assert_eq!(waiting(other, Detail::WAITING).await, Some(Waiting::default()), "their own");
+    }
+
+    /// A user follows a channel while it lists them, read as it stands once the watch began - not
+    /// as the view read it, nor through the loop it reached: a view read before they left, or
+    /// before the session was deleted, gives them no watch, since the end their actor showed came
+    /// before it; one read before the session stopped follows it as stored (issue 567).
+    #[tokio::test]
+    async fn a_user_follows_a_channel_as_it_stands_once_the_watch_began() {
+        let kernel = owned_kernel(Default::default());
+        let (session_loop, owner, _) = running_session_of_a_user(&kernel).await;
+        let session = session_loop.id();
+        let views = kernel.views(Viewer::new(owner.clone()));
+        let side = spec("side", vec![owner.caller_id]);
+        let channel =
+            session_loop.create_channel(&owner, side).await.expect("the owner creates it");
+        let read_before = views.channel(session, channel.id()).await.expect("the owner reads it");
+        assert!(read_before.user_follow().await.unwrap().is_some(), "followed while listed");
+
+        channel.leave(&owner, owner.caller_id).await.expect("the owner may leave");
+        assert!(read_before.lists(owner.caller_id), "listed as the view read it");
+        assert!(read_before.user_follow().await.unwrap().is_none(), "not followed: they left");
+
+        // The session stopped since the view read it: read from the store, as it stands.
+        let main = session_loop.channels()[0].id();
+        let main_before = views.channel(session, main).await.expect("the owner reads it");
+        kernel.stop_session(&owner, session).await.expect("the owner stops it");
+        assert!(main_before.user_follow().await.unwrap().is_some(), "still listed, stopped");
+
+        // Deleted since: not the loop the view reached, which still lists them.
+        kernel.delete_session(&owner, session).await.expect("the owner deletes it");
+        assert!(main_before.user_follow().await.unwrap().is_none(), "not followed: it is gone");
+    }
+
+    /// Whether a channel lists the viewer: while they take part in it; not once they left it -
+    /// though they may still read it -, nor in a channel that is not there, nor for whom the
+    /// session cannot be read.
+    #[tokio::test]
+    async fn a_channel_lists_the_viewer_while_they_take_part_in_it() {
+        let kernel = owned_kernel(Default::default());
+        let (session_loop, owner, other) = running_session_of_a_user(&kernel).await;
+        let session = session_loop.id();
+        let views = kernel.views(Viewer::new(owner.clone()));
+        let side = spec("side", vec![owner.caller_id, other]);
+        let channel =
+            session_loop.create_channel(&owner, side).await.expect("the owner creates it");
+        let id = channel.id();
+        assert!(views.listed_in(session, id).await, "listed");
+        assert!(!views.listed_in(session, ChannelId::new()).await, "no such channel");
+        let strangers = kernel.views(as_user(UserId::new()));
+        assert!(!strangers.listed_in(session, id).await, "the session cannot be read");
+        channel.leave(&owner, owner.caller_id).await.expect("the owner may leave");
+        assert!(views.channel(session, id).await.is_ok(), "the owner still reads it");
+        assert!(!views.listed_in(session, id).await, "left");
+    }
+
+    #[tokio::test]
+    async fn a_channel_is_described_with_handles_only_for_who_can_be_mentioned() {
+        use caelumora_domain::approval::{ApprovalStrategy, Approver};
+        use caelumora_domain::channel::InternalActor;
+
+        let kernel = owned_kernel(Default::default());
+
+        let alice = make_user("Alice Example");
+        let gone = UserId::new();
+        let mut session = make_session("s", alice.id);
+        session.participants = record_users(kernel.entity_stores(), &[&alice]).await;
+        let mut channel = main_channel(&session);
+        channel.participants.push(Participant::User(gone));
+        channel.internal_actors.push(InternalActor::Approver(Approver::new(ApprovalStrategy::Any)));
+        let session = stored(&kernel, session, slice::from_mut(&mut channel)).await;
+
+        let view = kernel
+            .views(as_user(alice.id))
+            .channel(session.id, channel.id)
+            .await
+            .unwrap()
+            .snapshot(Detail::PARTICIPANTS)
+            .await;
+        let [alice, gone] = view.participants.as_slice() else {
+            panic!(
+                "two participants, in order, and the approver none of them (issue 420): {view:?}"
+            )
+        };
+        assert_eq!(
+            (alice.name.as_deref(), alice.handle.as_deref()),
+            (Some("Alice Example"), Some("alice-example"))
+        );
+        assert_eq!(
+            (gone.name.as_deref(), gone.handle.as_deref()),
+            (None, None),
+            "a deleted user is listed, but cannot be mentioned"
+        );
+        assert!(
+            view.participants.iter().all(|m| !m.can_read_context),
+            "no participant is an agent"
+        );
+    }
+
+    /// Issue 659: a channel's open threads - to whom each was delegated - and where each
+    /// participant takes part are read from its state and its history whether it runs or not: a
+    /// session stopped shows them as it did running, and is not started to show them.
+    #[tokio::test]
+    async fn a_channel_shows_its_threads_and_who_takes_part_where_whether_it_runs_or_not() {
+        use crate::channel::ThreadSpec;
+        use caelumora_domain::channel::Circle;
+        let answering = ScriptedAgents(Script::Answers("ok".to_string()));
+        let world = World::with(&[], &[&answering], |_| Ok(())).await;
+        let alice = World::as_user(world.alice);
+        let personality = world.personality("helper", Some(world.alice), &[]).await;
+        let helper = ActorId::Agent(world.agent("helper", world.alice, &personality).await);
+        let session = world.session_of(&[world.bob], &[], &[]).await;
+        let main = Arc::clone(&session.channels()[0]);
+        let (id, channel) = (session.id(), main.id());
+        let origin = main.at_the_line(world.bob).await;
+        let thread = session.open_thread(&alice, channel, ThreadSpec::new(origin)).await.unwrap();
+        let founded = ThreadSpec {
+            circle: Circle::Closed,
+            founders: vec![helper],
+            ..ThreadSpec::new(origin)
+        };
+        let delegated = session.open_thread(&alice, channel, founded).await.unwrap();
+        main.delegate(&alice, delegated, helper, "look it up".to_string()).await.unwrap();
+        let shown = || async {
+            let views = world.kernel.views(Viewer::new(alice.clone()));
+            let view = views.channel(id, channel).await.unwrap();
+            let snapshot = view.snapshot(Detail::PARTICIPANTS | Detail::THREADS).await;
+            let threads: Vec<(ThreadId, Option<ActorId>)> =
+                snapshot.threads.iter().map(|thread| (thread.id, thread.recipient)).collect();
+            let his = snapshot.participants.iter().find(|p| p.id == ActorId::User(world.bob));
+            let his = his.map(|his| his.threads.iter().copied().collect::<BTreeSet<_>>());
+            (threads, his)
+        };
+
+        let running = shown().await;
+        let mut both = vec![(thread, None), (delegated, Some(helper))];
+        both.sort_by_key(|(id, _)| *id);
+        assert_eq!(running.0, both, "in the order of their ids, one delegated to the helper");
+        let his = BTreeSet::from([ThreadId::line(channel), thread]);
+        assert_eq!(running.1, Some(his), "bob drawn in, its author, not into a closed circle");
+        drop((session, main));
+        assert!(world.kernel.stop_session(&alice, id).await.unwrap());
+        assert_eq!(shown().await, running, "the same once it stopped");
+        assert!(!world.kernel.stop_session(&alice, id).await.unwrap(), "not started to read it");
+    }
+
+    #[tokio::test]
+    async fn a_participants_profile_says_who_it_is_to_everybody_in_the_channel() {
+        use caelumora_domain::user::UserProfile;
+
+        let kernel = owned_kernel(Default::default());
+
+        let stores = kernel.entity_stores();
+        let system = SecurityContext::system();
+        let (alice, bob, carol) = (make_user("alice"), make_user("bob"), make_user("carol"));
+        // Carol owns the agent but takes no part in the session.
+        record_users(stores, &[&carol]).await;
+        let introduction = Introduction::new("Answers questions about the weather.").unwrap();
+        let personality = Personality {
+            kind: PersonalityKind::External,
+            introduction: Some(introduction),
+            ..make_personality("plain")
+        };
+        let remote = stored_agent(stores, "Helper", personality, ActorId::User(carol.id)).await;
+        let mut session = make_session("hers", alice.id);
+        session.participants = record_users(stores, &[&alice, &bob]).await;
+        session.participants.push(Participant::Agent(remote.id));
+        let mut channel = main_channel(&session);
+        stores
+            .user_profiles
+            .create(
+                &system,
+                &mut UserProfile::new(
+                    alice.id,
+                    Some(Introduction::new("I run the project.").unwrap()),
+                ),
+            )
+            .await
+            .unwrap();
+        let session = stored(&kernel, session, slice::from_mut(&mut channel)).await;
+
+        let for_bob = kernel.views(as_user(bob.id)).channel(session.id, channel.id).await.unwrap();
+        let plain = for_bob.snapshot(Detail::PARTICIPANTS).await;
+        assert!(
+            plain
+                .participants
+                .iter()
+                .all(|m| m.introduction.is_none() && m.personality.is_none() && m.owner.is_none()),
+            "only with PROFILE: {plain:?}"
+        );
+
+        let view = for_bob.snapshot(Detail::PARTICIPANTS | Detail::PROFILE).await;
+        let [alice_seen, bob_seen, agent] = view.participants.as_slice() else {
+            panic!("three participants, in order: {view:?}")
+        };
+        assert_eq!(
+            alice_seen.introduction.as_deref(),
+            Some("I run the project."),
+            "as she introduces herself"
+        );
+        assert_eq!(
+            (alice_seen.personality.as_deref(), alice_seen.owner),
+            (None, None),
+            "a user has neither personality nor owner"
+        );
+        assert_eq!(bob_seen.introduction, None, "bob did not introduce himself");
+        assert_eq!(
+            agent.introduction.as_deref(),
+            Some("Answers questions about the weather."),
+            "as its personality introduces it"
+        );
+        assert_eq!(
+            (agent.personality.as_deref(), agent.personality_kind),
+            (Some("plain"), Some(PersonalityKind::External)),
+            "public, though bob may not read the personality"
+        );
+        assert_eq!(
+            (agent.owner, agent.owner_name.as_deref()),
+            (Some(ActorId::User(carol.id)), Some("carol")),
+            "named although carol is not in the session"
+        );
+
+        let alone = for_bob
+            .participant(ActorId::Agent(remote.id))
+            .await
+            .unwrap()
+            .snapshot(Detail::PROFILE)
+            .await;
+        assert_eq!(&alone, agent, "a participant asked for alone is shown as in the list");
+    }
+
+    /// Issue 404: what is new to a user is what others said that they hear,
+    /// after the last message they read and from where their view begins;
+    /// the mark moves forward only, and only to a message they see.
+    #[tokio::test]
+    #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
+    async fn what_is_new_to_a_user_is_counted_from_what_they_read() {
+        use caelumora_domain::message::{Message, MessageId, MessageRole};
+        use caelumora_domain::snapshot::Unread;
+        use caelumora_domain::store::StoreError;
+        use caelumora_domain::user::User;
+
+        let kernel = owned_kernel(Default::default());
+
+        let alice = make_user("alice");
+        let bob = make_user("bob");
+        let carol = make_user("carol");
+        let dave = make_user("dave");
+        let mut session = make_session("hers", alice.id);
+        session.participants =
+            record_users(kernel.entity_stores(), &[&alice, &bob, &carol, &dave]).await;
+        let mut channel = main_channel(&session);
+        channel
+            .participants
+            .retain(|participant| participant.actor_id() != ActorId::User(carol.id));
+        let session =
+            persist(&kernel, &SecurityContext::system(), session, slice::from_mut(&mut channel))
+                .await;
+
+        let said = |by: &User, text: &str| Message {
+            sender_id: ActorId::User(by.id),
+            content: Some(text.to_string()),
+            ..make_message(MessageId::new())
+        };
+        let hello = said(&dave, "hello");
+        let hers = said(&alice, "hi");
+        let step = Message { internal: true, ..said(&bob, "a step") };
+        let notice = Message { role: MessageRole::System, ..said(&bob, "a notice") };
+        let asking = Message {
+            addressees: vec![ActorId::User(alice.id)],
+            ..said(&bob, "@alice, a question")
+        };
+        // Alice and dave from the start, bob joined after dave's hello (issue 417).
+        let context =
+            EventContext::new(channel.session_id, channel.id, ActorId::None, String::new());
+        let joined = |who: &User| {
+            Recorded::new(
+                HistoryEntry::ParticipantJoined {
+                    participant: ActorId::User(who.id),
+                    name: who.username.to_string(),
+                    by: ActorId::User(alice.id),
+                    by_name: "alice".to_string(),
+                    at: Utc::now(),
+                    into_channel: false,
+                },
+                ActorId::User(alice.id),
+                Audience::Everybody,
+                &context,
+            )
+        };
+        let mut state = ChannelState::new(channel.id);
+        state.enter(joined(&alice));
+        state.enter(joined(&dave));
+        state.push(&context, hello.clone());
+        state.enter(joined(&bob));
+        for message in [&hers, &step, &notice, &asking] {
+            state.push(&context, message.clone());
+        }
+        // Said in another thread (issue 557): left out of the line's view but where it addresses
+        // the viewer, and counted there alone.
+        let aside =
+            Message { addressees: vec![ActorId::User(bob.id)], ..said(&dave, "@bob, aside") };
+        let elsewhere = EventContext { thread_id: ThreadId::new(), ..context };
+        state.push(&elsewhere, aside.clone());
+        kernel.state_store().put(channel.id, &mut state).await.unwrap();
+
+        let unread_of = |viewer: &User| {
+            let (kernel, viewer) = (&kernel, viewer.id);
+            async move {
+                let channel =
+                    kernel.views(as_user(viewer)).channel(session.id, channel.id).await.unwrap();
+                channel.snapshot(Detail::UNREAD).await.unread
+            }
+        };
+        let unread =
+            |messages, addressed, read_up_to| Some(Unread { messages, addressed, read_up_to });
+        assert_eq!(
+            unread_of(&alice).await,
+            unread(2, true, None),
+            "the others' words in the line, not her own, bob's steps, the kernel's notices or what \
+             was said in another thread"
+        );
+        assert_eq!(
+            unread_of(&bob).await,
+            unread(2, true, None),
+            "hers, from where his view begins, and what addresses him in another thread"
+        );
+        let without = kernel
+            .views(as_user(alice.id))
+            .channel(session.id, channel.id)
+            .await
+            .unwrap()
+            .snapshot(Detail::empty())
+            .await;
+        assert_eq!(without.unread, None, "only where it is asked for");
+        let line = kernel.views(as_user(alice.id)).channel(session.id, channel.id).await.unwrap();
+        let page = line.history_page(None, 20).await.unwrap();
+        let read: Vec<_> = page.entries().filter_map(HistoryEntry::said).map(|m| m.id).collect();
+        assert!(read.contains(&asking.id) && !read.contains(&aside.id), "a page of the line");
+        let his = kernel.views(as_user(bob.id)).channel(session.id, channel.id).await.unwrap();
+        let page = his.history_page(None, 20).await.unwrap();
+        let read: Vec<_> = page.entries().filter_map(HistoryEntry::said).map(|m| m.id).collect();
+        assert!(read.contains(&aside.id), "with what addresses him in another thread");
+
+        let controller = |user: &User| {
+            let (kernel, user) = (&kernel, user.id);
+            async move {
+                Arc::clone(kernel.views(as_user(user)).controller_manager())
+                    .user_channel_state_controller(as_user(user).context(), user, channel.id)
+                    .await
+                    .unwrap()
+            }
+        };
+        let line = ThreadId::line(channel.id);
+        let mark = |user: &User, message: MessageId| {
+            let (controller, user) = (controller(user), user.id);
+            async move {
+                controller.await.mark_read(as_user(user).context(), session.id, line, message).await
+            }
+        };
+        mark(&alice, hello.id).await.expect("hers to mark");
+        assert_eq!(unread_of(&alice).await, unread(1, true, Some(hello.id)), "after what she read");
+        mark(&alice, asking.id).await.expect("hers to mark");
+        assert_eq!(unread_of(&alice).await, unread(0, false, Some(asking.id)));
+        mark(&alice, hello.id).await.expect("an older one is no error");
+        assert_eq!(
+            unread_of(&alice).await,
+            unread(0, false, Some(asking.id)),
+            "but does not move the mark back"
+        );
+        assert_eq!(
+            kernel
+                .state_store()
+                .get::<UserChannelState>((bob.id, channel.id))
+                .await
+                .unwrap()
+                .and_then(|state| state.read_in(line)),
+            None,
+            "hers alone"
+        );
+
+        let not_found = |result: Result<(), StoreError>, entity: &str| {
+            matches!(
+                result,
+                Err(StoreError::NotFound { entity: found, .. }) if found == entity
+            )
+        };
+        assert!(
+            not_found(mark(&bob, hello.id).await, "message"),
+            "not before where his view begins"
+        );
+        assert!(
+            not_found(mark(&bob, MessageId::new()).await, "message"),
+            "nor what was never said"
+        );
+        assert!(
+            not_found(mark(&carol, hello.id).await, "channel"),
+            "nor in a channel she does not read"
+        );
+        let elsewhere = controller(&alice)
+            .await
+            .mark_read(as_user(alice.id).context(), SessionId::new(), line, hers.id)
+            .await;
+        assert!(not_found(elsewhere, "channel"), "nor in another session");
+        let forged = controller(&alice)
+            .await
+            .mark_read(as_user(bob.id).context(), session.id, line, hers.id)
+            .await;
+        assert!(
+            matches!(forged, Err(StoreError::Validation(_))),
+            "nor by someone else: {forged:?}"
+        );
+        assert_eq!(
+            unread_of(&alice).await,
+            unread(0, false, Some(asking.id)),
+            "none of it changed anything"
+        );
+    }
+
+    #[tokio::test]
+    #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
+    async fn what_a_channel_holds_is_read_through_its_nodes_and_a_participants_context_by_who_may()
+    {
+        use caelumora_domain::message::{Message, MessageId};
+
+        let kernel = owned_kernel(Default::default());
+
+        let stores = kernel.entity_stores();
+        let (alice, bob) = (make_user("alice"), make_user("bob"));
+        let helper = an_agent_of(stores, ActorId::User(alice.id)).await;
+        let mut session = make_session("hers", alice.id);
+        session.participants = record_users(kernel.entity_stores(), &[&alice, &bob]).await;
+        session.participants.push(Participant::Agent(helper.id));
+        let mut channel = main_channel(&session);
+        let session =
+            persist(&kernel, &SecurityContext::system(), session, slice::from_mut(&mut channel))
+                .await;
+
+        // What was said, of which bob - who joined later - sees the end only.
+        let said =
+            |t: &str| Message { content: Some(t.to_string()), ..make_message(MessageId::new()) };
+        let (first, second) = (said("first"), said("second"));
+        // And so does the agent, though alice, for whom it acts, sees it all
+        // (issue 417).
+        let alice_id = ActorId::User(alice.id);
+        let context =
+            EventContext::new(channel.session_id, channel.id, ActorId::None, String::new());
+        let joined = |who: ActorId| {
+            Recorded::new(
+                HistoryEntry::ParticipantJoined {
+                    participant: who,
+                    name: who.to_string(),
+                    by: alice_id,
+                    by_name: "alice".to_string(),
+                    at: Utc::now(),
+                    into_channel: false,
+                },
+                alice_id,
+                Audience::Everybody,
+                &context,
+            )
+        };
+        let mut state = ChannelState::new(channel.id);
+        state.enter(joined(alice_id));
+        state.push(&context, first.clone());
+        state.enter(joined(ActorId::User(bob.id)));
+        state.enter(joined(ActorId::Agent(helper.id)));
+        state.push(&context, second.clone());
+        kernel.state_store().put(channel.id, &mut state).await.unwrap();
+        // What the agent saw.
+        let mut agent_state = AgentChannelState::default();
+        agent_state.transcript.push(ThreadId::default(), first.clone());
+        kernel.state_store().put((helper.id, channel.id), &mut agent_state).await.unwrap();
+
+        let reach = |viewer: Viewer| {
+            let kernel = &kernel;
+            async move { kernel.views(viewer).channel(session.id, channel.id).await.unwrap() }
+        };
+        let for_alice = reach(as_user(alice.id)).await;
+        let texts = |messages: &[Message]| {
+            messages.iter().filter_map(|m| m.content.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(texts(&messages(&whole(&for_alice).await.unwrap())), ["first", "second"]);
+        assert_eq!(
+            texts(&messages(&whole(&reach(as_user(bob.id)).await).await.unwrap())),
+            ["second"],
+            "bob joined after the first"
+        );
+        let as_helper = Viewer::new(
+            SecurityContext::new(ActorId::User(alice.id), session.id, channel.id).next(
+                ActorId::Agent(helper.id),
+                ActorId::User(alice.id),
+                ActorId::User(alice.id),
+            ),
+        );
+        assert_eq!(
+            texts(&messages(&whole(&reach(as_helper).await).await.unwrap())),
+            ["second"],
+            "the agent reads with its own limit, not its owner's"
+        );
+        // In pages (issue 218), with the same limits.
+        let page_texts = |page: &HistoryPage| {
+            page.entries()
+                .filter_map(HistoryEntry::said)
+                .filter_map(|m| m.content.clone())
+                .collect::<Vec<_>>()
+        };
+        let last = for_alice.history_page(None, 1).await.unwrap();
+        assert_eq!(page_texts(&last), ["second"]);
+        // Before it the joins of bob and the agent, the first, and her own join.
+        let before = for_alice.history_page(last.earlier, 4).await.unwrap();
+        assert_eq!(
+            (page_texts(&before), before.earlier),
+            (vec!["first".to_string()], None),
+            "the page before it, and nothing older"
+        );
+        let for_bob = reach(as_user(bob.id)).await;
+        let his = for_bob.history_page(None, 10).await.unwrap();
+        assert_eq!(
+            (page_texts(&his), his.earlier),
+            (vec!["second".to_string()], None),
+            "bob's from where he joined"
+        );
+        assert_eq!(for_alice.message(first.id).await.unwrap().content.as_deref(), Some("first"));
+        assert!(
+            matches!(for_bob.message(first.id).await, Err(ViewError::MessageNotFound { .. })),
+            "not before where his view begins"
+        );
+        assert_eq!(for_bob.message(second.id).await.unwrap().id, second.id);
+
+        let agent = for_alice.participant(ActorId::Agent(helper.id)).await.unwrap();
+        let seen = agent.context().await.expect("alice made the agent");
+        assert_eq!(seen.transcript().messages(ThreadId::default()).len(), 1);
+        assert!(
+            matches!(seen.context_of(first.id).await, Err(AgentContextError::NotRecorded { .. })),
+            "the agent did not produce it"
+        );
+        let refused = reach(as_user(bob.id))
+            .await
+            .participant(ActorId::Agent(helper.id))
+            .await
+            .unwrap()
+            .context()
+            .await
+            .expect_err("not bob's to read");
+        assert!(matches!(refused, ViewError::Forbidden { .. }), "{refused}");
+        let none = for_alice
+            .participant(ActorId::User(bob.id))
+            .await
+            .unwrap()
+            .context()
+            .await
+            .expect_err("a user saw nothing");
+        assert!(matches!(none, ViewError::NoContext { .. }), "{none}");
+        assert!(matches!(
+            for_alice.participant(ActorId::System).await,
+            Err(ViewError::ParticipantNotFound { .. })
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_approvals_a_channel_waits_for_are_read_from_its_agents_turns() {
+        use caelumora_domain::tool::ToolCallState;
+
+        let kernel = owned_kernel(Default::default());
+
+        let register = kernel.session_register();
+        let stores = kernel.entity_stores();
+        let alice = make_user("alice");
+        let helper = an_agent_of(stores, ActorId::User(alice.id)).await;
+        let mut session = make_session("hers", alice.id);
+        session.participants = record_users(kernel.entity_stores(), &[&alice]).await;
+        session.participants.push(Participant::Agent(helper.id));
+        let mut channel = main_channel(&session);
+        let session = stored(&kernel, session, slice::from_mut(&mut channel)).await;
+
+        // The agent's turn waits for one call, the other was approved.
+        let calls = vec![make_tool_call("delete")];
+        let mut state = waiting_for_approval(session.id, channel.id, helper.id, calls);
+        let turn = state.thread_mut(ThreadId::line(channel.id)).turn.as_mut().expect("a turn");
+        let waiting = turn.tool_calls.first().and_then(ToolCallState::approval_id);
+        turn.tool_calls.push(ToolCallState::approved(make_tool_call("echo")));
+        kernel.state_store().put((helper.id, channel.id), &mut state).await.unwrap();
+
+        let main = kernel.views(as_user(alice.id)).channel(session.id, channel.id).await.unwrap();
+        let pending = main.pending_approvals().await.unwrap();
+        assert_eq!(pending.len(), 1, "only the call that waits");
+        assert_eq!(
+            (
+                pending[0].id,
+                pending[0].agent_id,
+                pending[0].channel_id,
+                pending[0].tool_call.description.as_deref()
+            ),
+            (waiting.expect("the call waits"), helper.id, channel.id, Some("call delete"))
+        );
+        assert!(register.running(session.id).is_none(), "read without starting the session");
+    }
+
+    #[tokio::test]
+    async fn a_participant_s_answer_under_way_is_in_the_snapshot_of_its_channel() {
+        use caelumora_domain::actor::{ActorEvent, ActorId};
+        use std::collections::BTreeMap;
+
+        let store = Persistence::in_memory();
+        let kernel = TestKernel {
+            store: store.clone(),
+            libraries: vec![&ScriptedAgents(Script::Hangs)],
+            ..Default::default()
+        }
+        .build();
+        let system = SecurityContext::system();
+
+        let alice = make_user("alice");
+        let participants = record_users(kernel.entity_stores(), &[&alice]).await;
+        let thinker = stored_agent(
+            kernel.entity_stores(),
+            "thinker",
+            make_personality("thinker"),
+            ActorId::User(alice.id),
+        )
+        .await;
+        let agent = ActorId::Agent(thinker.id);
+
+        let alice_ctx =
+            SecurityContext::new(ActorId::User(alice.id), Default::default(), Default::default());
+        let mut session = make_session("thinking", UserId::new());
+        session.participants = participants;
+        session.participants.push(Participant::Agent(thinker.id));
+        let session = create(&kernel, &alice_ctx, session).await.unwrap();
+        let channel = session
+            .create_channel(&alice_ctx, spec("talk", vec![ActorId::User(alice.id), agent]))
+            .await
+            .unwrap();
+        let alice_actor = channel.user_actor(alice.id).unwrap();
+        // Following from the moment it is called, as the user would.
+        let shown = |wanted: &'static str| {
+            let mut events = alice_actor.watch();
+            async move {
+                time::timeout(Duration::from_secs(5), async {
+                    loop {
+                        let envelope = events.recv().await.expect("the channel is running");
+                        if envelope.context.sender_id == agent && envelope.event.kind() == wanted {
+                            break envelope.event;
+                        }
+                    }
+                })
+                .await
+                .unwrap_or_else(|_| panic!("the agent sends {wanted}"))
+            }
+        };
+        let participant = || async {
+            let view = kernel
+                .views(Viewer::new(alice_ctx.clone()))
+                .channel(session.id(), channel.id())
+                .await
+                .unwrap();
+            view.snapshot(Detail::PARTICIPANTS | Detail::THREADS)
+                .await
+                .participants
+                .into_iter()
+                .find(|m| m.id == agent)
+                .expect("a participant")
+        };
+        let line = ThreadId::line(channel.id());
+        let under_way = || async {
+            let participant = participant().await;
+            (participant.turns_under_way, participant.answering_in)
+        };
+        assert_eq!(participant().await.threads, [line], "it takes part in the line");
+        assert_eq!(under_way().await, (BTreeMap::new(), None), "nothing under way yet");
+
+        let started = shown("ResponseStarted");
+        channel
+            .user_actor(alice.id)
+            .unwrap()
+            .send_message(None, Some("hello".to_string()), None, Vec::new())
+            .await
+            .unwrap();
+        let ActorEvent::ResponseStarted { turn_id } = started.await else { unreachable!() };
+        assert_eq!(
+            under_way().await,
+            (BTreeMap::from([(line, turn_id)]), Some(line)),
+            "the turn its start announced, where it answers"
+        );
+
+        let ended = shown("TurnFinished");
+        channel.cancel_actor(&alice_ctx, agent).await.unwrap();
+        ended.await;
+        assert_eq!(under_way().await, (BTreeMap::new(), None), "over once it ended");
+        kernel.stop_session(&system, session.id()).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn who_left_is_a_former_participant_with_who_removed_them_also_without_a_word() {
+        use caelumora_domain::channel::FormerParticipant;
+        use caelumora_domain::removal::Removal;
+
+        let kernel = owned_kernel(Default::default());
+
+        let stores = kernel.entity_stores();
+        let (alice, bob) = (make_user("alice"), make_user("bob"));
+        let helper = an_agent_of(stores, ActorId::User(alice.id)).await;
+        let mut session = make_session("hers", alice.id);
+        session.participants = record_users(kernel.entity_stores(), &[&alice, &bob]).await;
+        session.participants.push(Participant::Agent(helper.id));
+        // Both took part and were removed by alice, neither said anything.
+        let mut channel = main_channel(&session);
+        channel.participants.retain(|p| {
+            p.actor_id() != ActorId::User(bob.id) && p.actor_id() != ActorId::Agent(helper.id)
+        });
+        let removed = Removal::now(ActorId::User(alice.id));
+        channel.former = vec![
+            FormerParticipant { participant: Participant::User(bob.id), left: removed.clone() },
+            FormerParticipant { participant: Participant::Agent(helper.id), left: removed.clone() },
+        ];
+        let session = stored(&kernel, session, slice::from_mut(&mut channel)).await;
+
+        let reached = kernel
+            .views(as_user(alice.id))
+            .channel_of(session.id, channel.id)
+            .await
+            .unwrap()
+            .there()
+            .expect("there");
+        let former =
+            reached.participant(ActorId::Agent(helper.id)).await.expect("kept as having left");
+        assert!(former.former() && former.left() == Some(&removed));
+        assert!(former.context().await.is_ok(), "what it saw is still the owner's to read");
+        let bob_left = reached.participant(ActorId::User(bob.id)).await.expect("a user too");
+        assert!(bob_left.former() && bob_left.name().map(Name::as_str) == Some("bob"));
+        assert_eq!(
+            reached.former_participants().await.iter().map(ParticipantView::id).collect::<Vec<_>>(),
+            [ActorId::User(bob.id), ActorId::Agent(helper.id)],
+            "in the order they left"
+        );
+        assert!(
+            reached.participants().await.iter().all(|m| !m.former()),
+            "not among the participants"
+        );
+
+        let snapshot = reached.snapshot(Detail::PARTICIPANTS).await;
+        assert_eq!(snapshot.former_participants.len(), 2);
+        assert!(
+            snapshot.former_participants.iter().all(|m| m.left.as_ref() == Some(&removed)),
+            "each with who removed it, and when"
+        );
+        assert!(snapshot.participants.iter().all(|m| m.left.is_none()));
+    }
+
+    #[tokio::test]
+    async fn a_snapshot_holds_the_details_asked_for_and_no_others() {
+        use caelumora_domain::message::{Message, TokenUsage};
+        use caelumora_domain::snapshot::ChannelParticipantSnapshot;
+
+        let kernel = owned_kernel(Default::default());
+
+        let stores = kernel.entity_stores();
+        let alice = make_user("alice");
+        let helper = an_agent_of(stores, ActorId::User(alice.id)).await;
+        let mut session = make_session("hers", alice.id);
+        session.participants = record_users(kernel.entity_stores(), &[&alice]).await;
+        session.participants.push(Participant::Agent(helper.id));
+        let mut channel = main_channel(&session);
+        let session = stored(&kernel, session, slice::from_mut(&mut channel)).await;
+        // What the agent's call used, and a call its turn waits to have
+        // approved.
+        let measures = CallMeasures {
+            prompt_tokens: Some(1000),
+            completion_tokens: Some(50),
+            context_size: Some(8192),
+            ..CallMeasures::default()
+        };
+        let answer = Message {
+            sender_id: ActorId::Agent(helper.id),
+            measures: Some(measures),
+            content: None,
+            role: MessageRole::Assistant,
+            ..make_message(MessageId::new())
+        };
+        let calls = vec![make_tool_call("delete")];
+        let mut state = waiting_for_approval(session.id, channel.id, helper.id, calls);
+        state.thread_mut(ThreadId::line(channel.id)).used = TokenUsage::counted(None, &measures);
+        state.transcript.push(ThreadId::default(), answer);
+        kernel.state_store().put((helper.id, channel.id), &mut state).await.unwrap();
+
+        let views = kernel.views(as_user(alice.id));
+        let main = views.channel(session.id, channel.id).await.unwrap();
+        // As counted: the last call's measure, read as it is stored (issue 390).
+        let expected = TokenUsage {
+            calls: 1,
+            prompt_tokens: 1000,
+            completion_tokens: 50,
+            context_size: Some(8192),
+            context_tokens: 1050,
+        };
+        let details = |participant: &ChannelParticipantSnapshot| {
+            (participant.usage, participant.pending_approvals.len())
+        };
+
+        let all = main.snapshot(Detail::PARTICIPANTS | Detail::USAGE | Detail::APPROVALS).await;
+        let [user, agent] = all.participants.as_slice() else {
+            panic!("two participants: {all:?}")
+        };
+        assert_eq!(details(user), (None, 0), "a user has none of them");
+        assert_eq!(details(agent), (Some(expected), 1), "an agent's, from its state");
+        let alone = main
+            .participant(ActorId::Agent(helper.id))
+            .await
+            .unwrap()
+            .snapshot(Detail::USAGE)
+            .await;
+        assert_eq!(details(&alone), (Some(expected), 0), "only what was asked for");
+        let usage = |actor| {
+            let main = main.clone();
+            async move { main.participant(actor).await.unwrap().usage().await }
+        };
+        assert_eq!(usage(ActorId::Agent(helper.id)).await.unwrap(), Some(expected), "as carried");
+        assert_eq!(usage(ActorId::User(alice.id)).await.unwrap(), None, "a user's is none");
+        let plain = main.snapshot(Detail::PARTICIPANTS).await;
+        assert!(plain.participants.iter().all(|m| details(m) == (None, 0)), "none asked for");
+        assert!(
+            main.snapshot(Detail::USAGE).await.participants.is_empty(),
+            "no participants to carry it"
+        );
+        let listed = views.session(session.id).await.unwrap().snapshot(Detail::CHANNELS).await;
+        assert!(
+            !listed.channels.is_empty()
+                && listed.channels.iter().all(|c| c.participants.is_empty()),
+            "only what was asked for"
+        );
     }
 }

@@ -19,6 +19,7 @@ use caelumora_kernel::controller::ProjectController;
 use caelumora_kernel::procedure::project::{Delete, Lift, Purge, Restore};
 use caelumora_kernel::procedure::session::Move;
 use caelumora_kernel::project::ProjectSpec;
+use caelumora_kernel::view::ProjectView;
 use caelumora_rest_api::access::AccessEntry;
 use caelumora_rest_api::deleted::{DeletedResponse, ListOptions};
 use caelumora_rest_api::project::{
@@ -38,11 +39,11 @@ pub(super) async fn list_projects(
 ) -> Result<Response, ApiError> {
     let views = views(&state, &user);
     if options.deleted {
-        let deleted = views.deleted_projects().await?;
+        let deleted = views.deleted::<ProjectView>().await?;
         return Ok(Json(deleted.into_iter().map(DeletedResponse::from).collect::<Vec<_>>())
             .into_response());
     }
-    let projects = views.projects().await?;
+    let projects = views.entities::<ProjectView>().await?;
     let mut listed = Vec::with_capacity(projects.len());
     for project in projects {
         listed.push(ProjectResponse::from(project.snapshot().await));
@@ -215,7 +216,7 @@ pub(super) async fn project_sessions(
     Path(project_id): Path<ProjectId>,
     user: AuthenticatedUser,
 ) -> Result<Json<Vec<SessionResponse>>, ApiError> {
-    let sessions = views(&state, &user).project(project_id).await?.sessions().await?;
+    let sessions = views(&state, &user).entity::<ProjectView>(project_id).await?.sessions().await?;
     Ok(Json(all_listed(sessions).await))
 }
 
@@ -267,6 +268,6 @@ async fn readable(
     user: &AuthenticatedUser,
     id: ProjectId,
 ) -> Result<ProjectResponse, ApiError> {
-    let project = views(state, user).project(id).await?;
+    let project = views(state, user).entity::<ProjectView>(id).await?;
     Ok(project.snapshot().await.into())
 }

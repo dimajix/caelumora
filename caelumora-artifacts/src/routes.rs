@@ -9,7 +9,7 @@ use crate::artifact::ArtifactId;
 use crate::extension::ArtifactError;
 use crate::manager::ArtifactManager;
 use crate::plugin::ArtifactsPlugin;
-use crate::view::{ArtifactChannelViews, ArtifactProjectViews, ArtifactView, ArtifactViews};
+use crate::view::{ArtifactChannelViews, ArtifactProjectViews, ArtifactView};
 use crate::wire::{ArtifactResponse, ShareOptions};
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -19,6 +19,7 @@ use axum::Router;
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::project::ProjectId;
 use caelumora_domain::session::SessionId;
+use caelumora_kernel::view::{EntityView, ProjectView};
 use caelumora_rest_api::access::AccessEntry;
 use caelumora_rest_api::deleted::{DeletedResponse, ListOptions};
 use caelumora_rest_api::scope::ItemDescriptionRequest;
@@ -92,11 +93,11 @@ async fn list_artifacts(
 ) -> Result<Response, ApiError> {
     let views = views(&state.app, &user);
     if options.deleted {
-        let deleted = views.deleted_artifacts().await?;
+        let deleted = views.deleted::<ArtifactView>().await?;
         return Ok(Json(deleted.into_iter().map(DeletedResponse::from).collect::<Vec<_>>())
             .into_response());
     }
-    Ok(Json(listed(views.artifacts().await?).await).into_response())
+    Ok(Json(listed(views.entities::<ArtifactView>().await?).await).into_response())
 }
 
 /// Artifact `id`, with the versions the user may read.
@@ -115,9 +116,9 @@ async fn download_version(
     Path((artifact_id, number)): Path<(ArtifactId, u32)>,
     user: AuthenticatedUser,
 ) -> Result<Response, ApiError> {
-    let artifact = views(&state.app, &user).artifact(artifact_id).await?;
+    let artifact = views(&state.app, &user).entity::<ArtifactView>(artifact_id).await?;
     let (size, content) = artifact.content(number).await?;
-    Ok(attachment_response(size, content, artifact.artifact().name.as_str()))
+    Ok(attachment_response(size, content, artifact.entity().name.as_str()))
 }
 
 /// Says what the artifact is; `null` or empty takes it away.
@@ -196,7 +197,7 @@ async fn project_artifacts(
     Path(project_id): Path<ProjectId>,
     user: AuthenticatedUser,
 ) -> Result<Json<Vec<ArtifactResponse>>, ApiError> {
-    let project = views(&state.app, &user).project(project_id).await?;
+    let project = views(&state.app, &user).entity::<ProjectView>(project_id).await?;
     Ok(Json(listed(project.artifacts().await?).await))
 }
 
@@ -232,6 +233,6 @@ async fn owned(
     user: &AuthenticatedUser,
     id: ArtifactId,
 ) -> Result<ArtifactResponse, ApiError> {
-    let artifact = views(&state.app, user).artifact(id).await?;
+    let artifact = views(&state.app, user).entity::<ArtifactView>(id).await?;
     Ok(ArtifactResponse::from(artifact.snapshot_with_publications().await))
 }

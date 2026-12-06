@@ -4,13 +4,16 @@
 //! them, running commands, publishing one - its controller does, asking afresh
 //! (`WorkspaceController`, issues 296, 344).
 
-use super::Views;
+use super::{EntityView, Views};
+use async_trait::async_trait;
+use caelumora_api::reader::ViewResult;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::snapshot::WorkspaceSnapshot;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::value::text::Description;
 use caelumora_domain::workspace::{Workspace, WorkspaceId};
-use caelumora_security::AccessQuestions;
+use caelumora_security::{AccessQuestions, Verb, WRITE};
+use caelumora_store::EntityStore;
 
 #[derive(Clone)]
 pub struct WorkspaceView {
@@ -18,11 +21,28 @@ pub struct WorkspaceView {
     workspace: Workspace,
 }
 
-impl WorkspaceView {
-    pub(super) fn of(views: Views, workspace: Workspace) -> Self {
+#[async_trait]
+impl EntityView for WorkspaceView {
+    type Entity = Workspace;
+
+    fn store(views: &Views) -> ViewResult<&dyn EntityStore<Workspace>> {
+        Ok(views.stores().workspaces.as_ref())
+    }
+
+    async fn of(views: Views, workspace: Workspace) -> Self {
         Self { views, workspace }
     }
 
+    fn views(&self) -> &Views {
+        &self.views
+    }
+
+    fn entity(&self) -> &Workspace {
+        &self.workspace
+    }
+}
+
+impl WorkspaceView {
     pub fn id(&self) -> WorkspaceId {
         self.workspace.id
     }
@@ -55,22 +75,17 @@ impl WorkspaceView {
             .any(|(name, has_shell)| name == self.workspace.storage && has_shell)
     }
 
-    /// Whether the viewer may change it, share it and attach it to a
-    /// session (`UpdateWorkspace`): its owner.
-    pub async fn may_change(&self) -> bool {
-        self.views
-            .access_policy()
-            .may_change_workspace(self.views.context(), &self.workspace.security_attributes)
-            .await
-    }
-
     /// Whether the viewer may change its files (`WriteWorkspace`, issue
     /// 23) - in a channel, besides, only as far as the channel lets them use
     /// it at all, which reaching it there asked.
     pub async fn may_write(&self) -> bool {
         self.views
             .access_policy()
-            .may_write_workspace(self.views.context(), &self.workspace.security_attributes)
+            .may::<Workspace>(
+                self.views.context(),
+                Verb::Custom(&WRITE),
+                &self.workspace.security_attributes,
+            )
             .await
     }
 

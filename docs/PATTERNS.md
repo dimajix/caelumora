@@ -215,8 +215,9 @@ nothing.
 ### View
 
 What a frontend reads, it reads through the views: a node the viewer stands on, whose methods are
-edges to the next, each asking its own access question in the viewer's name.
-**Not:** a view that acts.
+edges to the next, each asking its own access question in the viewer's name. What is read as it is
+stored is one node of a stored entity (`EntityView`), reached alike for every kind.
+**Not:** a view that acts; a kind that navigates to itself by hand.
 [SECURITY.md](SECURITY.md#views)
 
 ### Two kinds of events
@@ -253,8 +254,8 @@ asks again as it acts. That pair is the rule, not a double.
 
 ### Offering is not permitting
 
-Views, flags, filters and command lists ask to decide what to show (`may_*`); the act asks again to
-permit (`Enforcement::require`, `require_*`).
+Views, flags, filters and command lists ask to decide what to show (`may`, `may_*`); the act asks
+again to permit (`Enforcement::require`, `require_*`).
 **Not:** an act that relies on having been offered.
 [SECURITY.md](SECURITY.md#where-permission-checks-go)
 
@@ -296,8 +297,10 @@ writer, each bound by the plugin per work.
 
 ### A plugin extends
 
-A plugin adds its questions, views and conditions by extension traits on `AccessQuestions`, `Views`
-and `Filter<…Field>`, and answers the kernel in the kernel's error types.
+A plugin asks about its kind by `AccessQuestions::may` and verbs of its own, gives its kind a node
+(`EntityView`), reached as the kernel's kinds are, adds what else its views offer and its conditions
+by extension traits on `Views` and `Filter<…Field>`, and answers the kernel in the kernel's error
+types.
 **Not:** a plugin's kind named in the kernel.
 [PLUGINS.md](PLUGINS.md), [CODING-GUIDELINES.md](CODING-GUIDELINES.md#rules-for-every-change)
 

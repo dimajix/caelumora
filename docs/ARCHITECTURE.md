@@ -170,9 +170,10 @@ is built: its component kinds, the store of its kind, which the configured backe
 kind, its manager as a service of the kernel, which its views and its routes reach, what an agent's
 work does with its kind, bound to the views of that work (`extend_readers`, `extend_writers`, issue
 516), the members of a scope, and its sections of the configuration and of the seed. On the REST
-side, `RestPlugin` adds its routes, served behind the same login as the kernel's. A plugin's views
-are an extension trait on the kernel's `Views`, built from what they open, and what a channel's view
-lists of its kind one on `ChannelView`. Which plugins are in is the program's choice:
+side, `RestPlugin` adds its routes, served behind the same login as the kernel's. The node of a
+plugin's kind is an `EntityView`, reached as the kernel's kinds are; what else its views offer is an
+extension trait on the kernel's `Views`, built from what they open, and what a channel's view lists
+of its kind one on `ChannelView`. Which plugins are in is the program's choice:
 `caelumora-app` and `caelumora-tui` each list theirs, and name the defaults the kernel leaves open -
 the model; the kernel knows none. A plugin is one crate; one that brings a library beside it is cut
 into layers by Cargo features rather than crates. The first is `caelumora-skills`

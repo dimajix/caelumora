@@ -43,11 +43,13 @@ against this list, rule by rule, before it is reported (the self-review of
 *   A type takes the services it uses - the `AccessPolicy`, the stores, the event bus - when it is
     made and keeps them as fields; it does not fetch them through the kernel at every use
     ([Services are held, not fetched](#services-are-held-not-fetched)).
-*   A pure access question is a method of `AccessQuestions`, an operation checks its own permission
-    with `Enforcement::require` - before it asks anything of others - and a frontend never asks the
-    `AccessPolicy` itself (see [SECURITY.md](SECURITY.md)). A plugin does the same through extension
-    traits of its own - its questions on `AccessQuestions`, its views on `Views` - and adds nothing
-    about its kind to the kernel (see [PLUGINS.md](PLUGINS.md)).
+*   A pure access question is a method of `AccessQuestions` - a verb on one stored entity its one
+    question `may`, for every kind -, an operation checks its own permission with
+    `Enforcement::require` - before it asks anything of others - and a frontend never asks the
+    `AccessPolicy` itself (see [SECURITY.md](SECURITY.md)). A plugin asks about its kind by `may`
+    and verbs of its own, gives its kind a node of a stored entity (`EntityView`), extends the
+    views by a trait of its own on `Views` for what else they offer, and adds nothing about its
+    kind to the kernel (see [PLUGINS.md](PLUGINS.md)).
 *   A library of the agent side - `caelumora-agents`, a crate that brings an agent's components -
     links `caelumora-api`, the domain and other libraries, never the kernel, `caelumora-security` or
     `caelumora-store` - but as a dev-dependency, for the world of its tests -: it registers through
@@ -389,8 +391,8 @@ the field trait several kinds share, as `ScopedField` -, named after what meets 
 `Filter::teams()`, `Filter::with_member(actor)`, `Filter::said_by(sender)`. It is never a function
 of the entity's type or of a value's: there it reads as a question to the entity or the value, and
 hides that a condition is made. A plugin, which cannot add to `Filter` for its own kind, offers its
-conditions by an extension trait of its own on `Filter<KindField>`, as it adds its questions to
-`AccessQuestions` (see [PLUGINS.md](PLUGINS.md)). A condition composed for one caller stays at the
+conditions by an extension trait of its own on `Filter<KindField>`, as it adds its views to `Views`
+(see [PLUGINS.md](PLUGINS.md)). A condition composed for one caller stays at the
 caller. Since the conditions of every kind share the names of `Filter`, a name says what it is
 about (`lying_within`, beside the range of a number, `within`). A predicate that judges one entity
 the same way stays with the entity and returns `bool` (`Group::has_member`, `Scope::contains`); the

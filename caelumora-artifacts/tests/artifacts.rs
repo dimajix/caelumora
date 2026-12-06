@@ -24,6 +24,7 @@ use caelumora_agents::tool::{ToolError, ToolProvider};
 use caelumora_api::content::ByteStream;
 use caelumora_api::error::ContentError;
 use caelumora_api::error::StorageGone;
+use caelumora_api::reader::ViewError;
 use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_artifacts::artifact::{Artifact, ArtifactId, PublicationSnapshot};
 use caelumora_artifacts::component::{
@@ -33,7 +34,7 @@ use caelumora_artifacts::extension::ArtifactError;
 use caelumora_artifacts::library::ArtifactsLibrary;
 use caelumora_artifacts::manager::ArtifactManager;
 use caelumora_artifacts::plugin::ArtifactsPlugin;
-use caelumora_artifacts::view::{ArtifactChannelViews, ArtifactProjectViews, ArtifactViews};
+use caelumora_artifacts::view::{ArtifactChannelViews, ArtifactProjectViews, ArtifactView};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{AgentChannelState, AgentId};
 use caelumora_domain::channel::ChannelId;
@@ -64,7 +65,7 @@ use caelumora_kernel::session::{ChannelSpec, SessionError, SessionLoop};
 use caelumora_kernel::testing::{lines, permissions, quiet, TestKernel, World, STAFF};
 use caelumora_kernel::user::accept_any::AcceptAnyUserBackend;
 use caelumora_kernel::user::UserManager;
-use caelumora_kernel::view::Viewer;
+use caelumora_kernel::view::{EntityView, ProjectView, Viewer};
 use caelumora_kernel::workspace::testing::{files_in, reader_in};
 use caelumora_kernel::workspace::WorkspaceSpec;
 use caelumora_rest_server::auth::{Auth, TokenService};
@@ -750,11 +751,11 @@ async fn an_artifact_shared_with_a_team_is_among_its_members_artifacts() {
         let views = world.kernel.views(Viewer::new(ctx.clone()));
         async move {
             let mut ids = views
-                .artifacts()
+                .entities::<ArtifactView>()
                 .await
                 .unwrap()
                 .iter()
-                .map(|a| a.artifact().id)
+                .map(|a| a.entity().id)
                 .collect::<Vec<_>>();
             ids.sort();
             ids
@@ -816,11 +817,12 @@ enum Read {
 }
 
 async fn read_version(world: &World, ctx: &SecurityContext, id: ArtifactId, number: u32) -> Read {
-    let artifact = match world.kernel.views(Viewer::new(ctx.clone())).artifact(id).await {
-        Ok(artifact) => artifact,
-        Err(ArtifactError::NotFound(_)) => return Read::NoArtifact,
-        Err(e) => panic!("{e}"),
-    };
+    let artifact =
+        match world.kernel.views(Viewer::new(ctx.clone())).entity::<ArtifactView>(id).await {
+            Ok(artifact) => artifact,
+            Err(ViewError::NotFound { entity: "artifact", .. }) => return Read::NoArtifact,
+            Err(e) => panic!("{e}"),
+        };
     match artifact.content(number).await {
         Ok((size, content)) => Read::Content(size, kept(content).await),
         Err(ArtifactError::VersionNotFound { .. }) => Read::NoVersion,
@@ -937,7 +939,13 @@ async fn an_artifact_is_published_in_a_channel_for_its_publisher_and_read_by_who
     let listed = |ctx: &SecurityContext| {
         let views = world.kernel.views(Viewer::new(ctx.clone()));
         async move {
-            views.artifacts().await.unwrap().iter().map(|a| a.artifact().id).collect::<Vec<_>>()
+            views
+                .entities::<ArtifactView>()
+                .await
+                .unwrap()
+                .iter()
+                .map(|a| a.entity().id)
+                .collect::<Vec<_>>()
         }
     };
     let in_channel = in_main(&bob)
@@ -946,7 +954,7 @@ async fn an_artifact_is_published_in_a_channel_for_its_publisher_and_read_by_who
         .await
         .unwrap()
         .iter()
-        .map(|a| a.artifact().id)
+        .map(|a| a.entity().id)
         .collect::<Vec<_>>();
     assert_eq!(in_channel, [artifact.id], "a member finds what was published in the channel there");
     assert!(
@@ -1075,6 +1083,18 @@ async fn an_artifact_goes_with_its_session_only_as_far_as_whoever_deletes_it_may
     assert_eq!(removal.by, ActorId::User(world.alice), "in her name");
 
     assert!(manager(&world).delete(&bob, his.id).await.expect("bob deletes his"));
+    // What was deleted is listed to its owner alone, among the artifacts listed to them (issue
+    // 640): not to whom it was shared with by name.
+    let deleted = |ctx: &SecurityContext| {
+        let views = world.kernel.views(Viewer::new(ctx.clone()));
+        async move {
+            views.deleted::<ArtifactView>().await.unwrap().iter().map(|d| d.id).collect::<Vec<_>>()
+        }
+    };
+    let hers_deleted = deleted(&alice).await;
+    let his_deleted = deleted(&bob).await;
+    assert!(hers_deleted.contains(&hers.id) && !hers_deleted.contains(&his.id), "{hers_deleted:?}");
+    assert!(his_deleted.contains(&his.id) && !his_deleted.contains(&hers.id), "{his_deleted:?}");
     assert!(world
         .kernel
         .delete_session(&alice, session_id)
@@ -1225,7 +1245,7 @@ async fn drafts_of_an_artifact_stay_with_the_channel_they_were_published_in() {
     let his = world
         .kernel
         .views(Viewer::new(bob.clone()))
-        .artifact(artifact.id)
+        .entity::<ArtifactView>(artifact.id)
         .await
         .expect("bob reads what reached the team")
         .snapshot_with_publications()
@@ -1263,7 +1283,7 @@ async fn drafts_of_an_artifact_stay_with_the_channel_they_were_published_in() {
     let hers = world
         .kernel
         .views(Viewer::new(alice.clone()))
-        .artifact(artifact.id)
+        .entity::<ArtifactView>(artifact.id)
         .await
         .unwrap()
         .snapshot_with_publications()
@@ -1294,7 +1314,7 @@ async fn drafts_of_an_artifact_stay_with_the_channel_they_were_published_in() {
     let theirs = world
         .kernel
         .views(Viewer::new(carol.clone()))
-        .artifact(artifact.id)
+        .entity::<ArtifactView>(artifact.id)
         .await
         .expect("shared with carol")
         .snapshot_with_publications()
@@ -1407,22 +1427,22 @@ async fn an_artifact_of_a_shared_project_outlives_the_session_it_was_published_i
 
     let in_project = |ctx: &SecurityContext| {
         let views = world.kernel.views(Viewer::new(ctx.clone()));
-        async move { views.project(project.id).await.unwrap().artifacts().await.unwrap() }
+        async move { views.entity::<ProjectView>(project.id).await.unwrap().artifacts().await.unwrap() }
     };
     let hers = in_project(&carol).await;
     assert_eq!(
-        hers.iter().map(|a| a.artifact().id).collect::<Vec<_>>(),
+        hers.iter().map(|a| a.entity().id).collect::<Vec<_>>(),
         [artifact.id],
         "a member finds it through the project"
     );
     assert!(
-        hers[0].artifact().versions.is_empty(),
+        hers[0].entity().versions.is_empty(),
         "but reads no version of a channel she was not in"
     );
     assert_eq!(read_version(&world, &carol, artifact.id, 1).await, Read::NoVersion);
     let his = in_project(&World::as_user(world.bob)).await;
     assert_eq!(
-        his[0].artifact().versions.iter().map(|v| v.number).collect::<Vec<_>>(),
+        his[0].entity().versions.iter().map(|v| v.number).collect::<Vec<_>>(),
         [1],
         "a member who took part reads the version of his channel"
     );

@@ -18,6 +18,7 @@ use caelumora_agents::testing::{
 use caelumora_agents::tool::{ToolError, ToolOutput, ToolProvider, ToolResult};
 use caelumora_agents::turn::Turn;
 use caelumora_api::command::CommandProvider;
+use caelumora_api::reader::ViewError;
 use caelumora_compaction::component::COMPACTION_KIND;
 use caelumora_compaction::library::CompactionLibrary;
 use caelumora_compaction::KnowledgeRestorer;
@@ -50,7 +51,7 @@ use caelumora_kernel::component::testing::{built, descriptor};
 use caelumora_kernel::plugin::Plugin;
 use caelumora_kernel::session::SessionLoop;
 use caelumora_kernel::testing::{asked_for, shown, TestKernel, World, STAFF};
-use caelumora_kernel::view::Viewer;
+use caelumora_kernel::view::{EntityView, Viewer};
 use caelumora_security::{Policies, SecurityContext};
 use caelumora_skills::component::{
     CREATE_SKILL_TOOL_NAME, LIST_SKILLS_TOOL_NAME, LOAD_SKILL_TOOL_NAME, SKILLS_KIND,
@@ -61,6 +62,7 @@ use caelumora_skills::library::SkillsLibrary;
 use caelumora_skills::manager::SkillManager;
 use caelumora_skills::plugin::SkillsPlugin;
 use caelumora_skills::skill::{self, Skill, SkillBody};
+use caelumora_skills::view::SkillView;
 use caelumora_store::testing::ContendedStore;
 use caelumora_store::EntityStore;
 use serde_json::{json, Value};
@@ -1199,4 +1201,41 @@ fn the_library_needs_the_plugin() {
     let message = format!("{alone:#}");
     assert!(message.contains("SkillReader, which no plugin binds"), "{message}");
     built(vec![&SkillsPlugin]).expect("both");
+}
+
+/// Issue 640: a skill is reached as every stored kind is - its owner finds it, lists it and lists
+/// it deleted; whom it is not shared with finds none of it, answered as the views' `NotFound`.
+#[tokio::test]
+async fn a_skill_is_reached_as_every_stored_kind_is() {
+    let world = world().await;
+    let alice = World::as_user(world.alice);
+    let bob = World::as_user(world.bob);
+    let manager = manager(&world);
+    let hers = manager
+        .create(
+            &alice,
+            "notes",
+            Scope::UserScope { user_id: world.alice },
+            "How she takes notes",
+            "1. Write.",
+            Classification::CHANNEL_DEFAULT,
+        )
+        .await
+        .unwrap();
+    let views = |ctx: &SecurityContext| world.kernel.views(Viewer::new(ctx.clone()));
+    let found = views(&alice).entity::<SkillView>(hers.id).await.expect("its owner finds it");
+    assert_eq!(found.name(), "notes");
+    let listed = views(&alice).entities::<SkillView>().await.unwrap();
+    assert!(listed.iter().any(|skill| skill.entity().id == hers.id), "and lists it");
+    let hidden = views(&bob).entity::<SkillView>(hers.id).await.err();
+    assert!(matches!(hidden, Some(ViewError::NotFound { entity: "skill", .. })), "{hidden:?}");
+
+    manager.delete(&alice, hers.id).await.unwrap();
+    let deleted = views(&alice).deleted::<SkillView>().await.unwrap();
+    assert_eq!(
+        deleted.iter().map(|d| (d.id, d.name.as_str())).collect::<Vec<_>>(),
+        [(hers.id, "notes")],
+        "deleted, by its name"
+    );
+    assert!(views(&bob).deleted::<SkillView>().await.unwrap().is_empty(), "not to a stranger");
 }

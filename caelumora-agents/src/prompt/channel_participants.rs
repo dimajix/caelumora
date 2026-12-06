@@ -383,14 +383,20 @@ mod tests {
         )
         .expect("a turn was begun");
         assert!(
-            matches!(turn.situation().session().await, Err(ViewError::SessionNotFound(_))),
+            matches!(
+                turn.situation().session().await,
+                Err(ViewError::NotFound { entity: "session", .. })
+            ),
             "reached, but not to be read (issue 399)"
         );
         let failed = ChannelParticipantsComponent::new(PromptPosition::Start, testing::prompts())
             .get_prompt(&turn.situation())
             .await;
         assert!(
-            matches!(failed, Err(ContextError::View(ViewError::SessionNotFound(_)))),
+            matches!(
+                failed,
+                Err(ContextError::View(ViewError::NotFound { entity: "session", .. }))
+            ),
             "left to its fail policy: {failed:?}"
         );
     }

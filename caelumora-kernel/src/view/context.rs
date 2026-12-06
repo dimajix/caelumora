@@ -285,18 +285,30 @@ pub enum AgentContextError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::session::testing::*;
+    use crate::view::testing::*;
     use caelumora_domain::actor::testing::context_in;
+    use caelumora_domain::actor::EventContext;
     use caelumora_domain::agent::AgentId;
-    use caelumora_domain::channel::ThreadId;
+    use caelumora_domain::agent::{AgentChannelState, PersonalityKind};
+    use caelumora_domain::channel::testing::main_channel;
+    use caelumora_domain::channel::{ChannelState, Participant, ThreadId};
+    use caelumora_domain::confidentiality::Classification;
     use caelumora_domain::confidentiality::Confidentiality;
     use caelumora_domain::content::testing::make_content_ref;
-    use caelumora_domain::context::{ContextItem, FrameRef, PromptAt, PromptRef};
+    use caelumora_domain::context::{ContextItem, ContextRef, FrameRef, PromptAt, PromptRef};
     use caelumora_domain::digest::{self, prompt};
     use caelumora_domain::history::HistoryEntry;
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::{Message, MessageRole};
+    use caelumora_domain::session::testing::make_session;
+    use caelumora_domain::snapshot::Detail;
+    use caelumora_domain::user::testing::make_user;
     use caelumora_domain::work::TurnId;
     use caelumora_domain::work::Work;
+    use caelumora_store::testing::record_users;
+    use std::collections::HashSet;
+    use std::slice;
 
     /// The items of the agent's history as the view reads them.
     async fn items_of(view: &AgentContextView) -> Vec<HistoryEntry> {
@@ -593,5 +605,93 @@ mod tests {
             HashSet::from([question.id]),
             "on whichever branch"
         );
+    }
+
+    #[tokio::test]
+    async fn the_context_of_an_external_agent_is_what_the_remote_agent_was_given() {
+        use caelumora_domain::message::{Message, MessageId};
+
+        let kernel = owned_kernel(Default::default());
+
+        let stores = kernel.entity_stores();
+        let alice = make_user("alice");
+        let remote =
+            an_agent_of_kind(stores, ActorId::User(alice.id), PersonalityKind::External).await;
+        let mut session = make_session("hers", alice.id);
+        session.participants = record_users(kernel.entity_stores(), &[&alice]).await;
+        session.participants.push(Participant::Agent(remote.id));
+        let mut channel = main_channel(&session);
+        let session = stored(&kernel, session, slice::from_mut(&mut channel)).await;
+
+        let said =
+            |t: &str| Message { content: Some(t.to_string()), ..make_message(MessageId::new()) };
+        let question = said("question");
+        let answer = Message {
+            turn_id: Some(TurnId::new()),
+            sender_id: ActorId::Agent(remote.id),
+            role: MessageRole::Assistant,
+            ..said("answer")
+        };
+        let mut state = AgentChannelState::default();
+        // One call: the question was given, the transcript started anew,
+        // and the answer came of it.
+        state.transcript.extend(ThreadId::default(), vec![question.clone()]);
+        let given = ContextRef {
+            transcript: state.transcript.start_anew(ThreadId::default()),
+            ..Default::default()
+        };
+        let frame = state.keep_frame(&given.frame);
+        let later = said("later");
+        state.transcript.extend(ThreadId::default(), vec![later.clone()]);
+        kernel.state_store().put((remote.id, channel.id), &mut state).await.unwrap();
+        // Its channel's history, as it records what was said (issue 417).
+        let mut channel_state =
+            kernel.state_store().get::<ChannelState>(channel.id).await.unwrap().unwrap();
+        channel_state.extend(
+            &EventContext::new(channel.session_id, channel.id, ActorId::None, String::new()),
+            vec![
+                question.clone(),
+                answer.clone().produced_from_context(given.transcript, frame),
+                later,
+            ],
+        );
+        kernel.state_store().put(channel.id, &mut channel_state).await.unwrap();
+
+        let for_alice =
+            kernel.views(as_user(alice.id)).channel(session.id, channel.id).await.unwrap();
+        let participant = for_alice.participant(ActorId::Agent(remote.id)).await.unwrap();
+        let seen = participant.context().await.expect("alice made the agent");
+        let texts = |messages: Vec<Message>| {
+            messages.into_iter().filter_map(|m| m.content).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            texts(seen.transcript().messages(ThreadId::default())),
+            ["later"],
+            "what it is given next, not what it was given or answered"
+        );
+        assert!(!seen
+            .history_page_of(None, 100, None)
+            .await
+            .unwrap()
+            .entries()
+            .any(|item| matches!(item, HistoryEntry::TurnGivenUp { .. })));
+        let context =
+            seen.context_of(answer.id).await.expect("what the call was given (issue 205)");
+        assert_eq!(context.items.len(), 1, "the messages of the one call, no prompt parts");
+        assert!(matches!(
+            &context.items[0],
+            ContextItem::Conversation { message } if message.id == question.id
+        ));
+        assert!(context.tool_sets.is_empty(), "and no tools: those are the remote agent's");
+        assert_eq!(
+            seen.classification_of(answer.id).await.unwrap(),
+            Some(Classification::CHANNEL_DEFAULT),
+            "its answer is in its history"
+        );
+        assert!(
+            !participant.may_retry().await,
+            "it runs elsewhere and does not answer again (issue 242)"
+        );
+        assert!(!participant.snapshot(Detail::empty()).await.can_retry);
     }
 }

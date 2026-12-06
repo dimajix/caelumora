@@ -137,17 +137,17 @@ The crate `caelumora-skills` holds all of it, in layers by feature (issue 323, c
 without features the entity, its body, digest and snapshot (`skill`) and the wire types (`wire`),
 which a client reads; `api` adds what an agent's work does with skills (`extension::SkillReader`,
 `SkillWriter`) and what that fails with (`SkillError`) - the crate's part of the kernel's API;
-`kernel` adds the `SkillManager` (`manager`), the views as an extension trait on the kernel's
-`Views` (`view::SkillViews`), which serve the reader and the writer too, the questions of who may
-change and use a skill as an extension trait on the `AccessPolicy` (`access::SkillAccess`), and
-`SkillsPlugin` (`plugin`), which joins them to the kernel; `library` adds the `skills` component
-(`component`) and `SkillsLibrary` (`library`), which registers it with its texts; `server` adds the
-routes and how a `SkillError` is answered (`routes`). The plugin's side builds without the agents
-(`kernel` alone), the library's without the plugin (`library` alone) and links no kernel, which the
-pre-commit hook checks; the library without the plugin keeps the kernel from being built, as no
-plugin binds the reader it reaches skills by. Its tests run in the world of the security suite
-(`tests/skills.rs`). `caelumora-app` lists the plugin with its routes and the library,
-`caelumora-tui` the plugin and the library without the routes.
+`kernel` adds the `SkillManager` (`manager`), the node of a skill (`view::SkillView`, an
+`EntityView`) and what else the views offer of skills (`view::SkillViews`), which serve the reader
+and the writer too, the verb of using a skill
+(`access::USE`), and `SkillsPlugin` (`plugin`), which joins them to the kernel; `library` adds the
+`skills` component (`component`) and `SkillsLibrary` (`library`), which registers it with its
+texts; `server` adds the routes and how a `SkillError` is answered (`routes`). The plugin's side
+builds without the agents (`kernel` alone), the library's without the plugin (`library` alone) and
+links no kernel, which the pre-commit hook checks; the library without the plugin keeps the kernel
+from being built, as no plugin binds the reader it reaches skills by. Its tests run in the world of
+the security suite (`tests/skills.rs`). `caelumora-app` lists the plugin with its routes and the
+library, `caelumora-tui` the plugin and the library without the routes.
 
 ## Not decided yet
 

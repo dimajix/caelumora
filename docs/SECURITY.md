@@ -523,7 +523,7 @@ asks what, in whose name and by which reason is mapped, check by check, in
     to decide what to show or whom to wait for, never to permit; the act asks again when it is
     done, and that is no double. The form tells them apart: enforcing asks with
     `Enforcement::require` and `ConfidentialityQuestions::require_*`, offering with
-    `AccessQuestions::may_*` and `ConfidentialityQuestions::may_*`.
+    `AccessQuestions` and `ConfidentialityQuestions::may_*`.
 
 Who enforces is who acts; one place decides (issue 593). What an object does itself it enforces
 itself, in the method that does it: a channel its `cancel`. An operation across objects - taking
@@ -560,9 +560,13 @@ The flow is asked alike of the `ConfidentialityPolicy`, through `Confidentiality
 `may_*` to decide what to offer, the `require_*` for an act, answering a refusal with the act's own
 error and logging it alike.
 
-`AccessQuestions` is an extension trait on every `AccessPolicy`. Each question gets a name and
-one place, but only translates into an `ActionType`. The decision stays with `check`, so no policy
-can answer a question differently from the action.
+`AccessQuestions` is an extension trait on every `AccessPolicy`. A verb on one stored entity is one
+question for every kind, `may::<Kind>(context, verb, attributes)`, named by its verb (issue
+[640](../issues/640-views-and-access-questions-are-written-per-kind.md)): a plugin brings the verbs
+of its kind (`CustomVerb`), not questions. The others - about an agent in a channel, or an act of
+the kernel such as approving a tool call - are named. Each question has one place, but only
+translates into an `ActionType`. The decision stays with `check`, so no policy can answer a
+question differently from the action.
 
 ### Operations that check themselves
 
@@ -745,7 +749,16 @@ question, in the viewer's name:
 *   `Views::channel_of` reaches what a memory entry's origin or a recorded piece of knowledge names,
     wherever it is, and answers `None` for what is gone or not the viewer's to read.
 
-What does not exist and what the viewer may not read are one answer, so that nothing can be probed.
+What is read as it is stored - agents, workspaces, projects, groups, a plugin's skills and
+artifacts - is reached alike, as one node of a stored entity (`EntityView`, issue
+[640](../issues/640-views-and-access-questions-are-written-per-kind.md)): by its id
+(`Views::entity`), listed as its kind lists it to the viewer (`entities`), by a condition
+(`entities_where`) and as deleted (`deleted`), each asked of the kind's store in the viewer's name.
+Sessions, channels and participants, which a running loop holds, are navigated by hand.
+
+What does not exist and what the viewer may not read are one answer, so that nothing can be probed:
+for a session and a node of a stored entity `ViewError::NotFound`, named by the kind, as the
+store's; for a channel, a participant, a message their own not-found.
 A node is reached through the running loop where there is one and from the stores otherwise, so the
 same navigation serves running and stopped sessions alike, and reaching a session does not start it.
 Names are read in the kernel's name. Among what makes a name known: whoever may read something of a

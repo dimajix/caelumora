@@ -8,7 +8,7 @@ use crate::extension::SkillError;
 use crate::manager::SkillManager;
 use crate::plugin::SkillsPlugin;
 use crate::skill::SkillId;
-use crate::view::SkillViews;
+use crate::view::SkillView;
 use crate::wire::{
     CreateSkillRequest, RenameSkillRequest, SkillBodyRequest, SkillDescriptionRequest,
     SkillResponse,
@@ -87,11 +87,11 @@ async fn list_skills(
 ) -> Result<Response, ApiError> {
     let views = views(&state.app, &user);
     if options.deleted {
-        let deleted = views.deleted_skills().await?;
+        let deleted = views.deleted::<SkillView>().await?;
         return Ok(Json(deleted.into_iter().map(DeletedResponse::from).collect::<Vec<_>>())
             .into_response());
     }
-    let skills = views.skills().await?;
+    let skills = views.entities::<SkillView>().await?;
     let mut listed = Vec::with_capacity(skills.len());
     for skill in skills {
         listed.push(SkillResponse::from(skill.snapshot().await));
@@ -227,7 +227,7 @@ async fn readable(
     user: &AuthenticatedUser,
     id: SkillId,
 ) -> Result<SkillResponse, ApiError> {
-    let skill = views(&state.app, user).skill(id).await?;
+    let skill = views(&state.app, user).entity::<SkillView>(id).await?;
     let body = skill.body().clone();
     Ok(SkillResponse { body: Some(body), ..skill.snapshot().await.into() })
 }

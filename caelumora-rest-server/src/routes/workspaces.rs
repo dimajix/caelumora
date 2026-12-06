@@ -25,6 +25,7 @@ use caelumora_domain::session::SessionId;
 use caelumora_domain::workspace::{ProcessState, WorkspaceId};
 use caelumora_kernel::controller::WorkspaceController;
 use caelumora_kernel::procedure::session::{AttachWorkspace, DetachWorkspace};
+use caelumora_kernel::view::WorkspaceView;
 use caelumora_kernel::workspace::WorkspaceSpec;
 use caelumora_rest_api::access::AccessEntry;
 use caelumora_rest_api::channel::ChannelResponse;
@@ -48,11 +49,11 @@ pub(super) async fn list_workspaces(
 ) -> Result<Response, ApiError> {
     let views = views(&state, &user);
     if options.deleted {
-        let deleted = views.deleted_workspaces().await?;
+        let deleted = views.deleted::<WorkspaceView>().await?;
         return Ok(Json(deleted.into_iter().map(DeletedResponse::from).collect::<Vec<_>>())
             .into_response());
     }
-    let workspaces = views.workspaces().await?;
+    let workspaces = views.entities::<WorkspaceView>().await?;
     let mut listed = Vec::with_capacity(workspaces.len());
     for workspace in workspaces {
         listed.push(WorkspaceResponse::from(workspace.snapshot().await));
@@ -322,7 +323,7 @@ async fn owned(
     user: &AuthenticatedUser,
     id: WorkspaceId,
 ) -> Result<WorkspaceResponse, ApiError> {
-    let workspace = views(state, user).workspace(id).await?;
+    let workspace = views(state, user).entity::<WorkspaceView>(id).await?;
     Ok(workspace.snapshot().await.into())
 }
 

@@ -9,12 +9,10 @@ use crate::error::AttachmentError;
 use anyhow::Error;
 use async_trait::async_trait;
 use caelumora_domain::actor::{ActorDescription, ActorId};
-use caelumora_domain::agent::AgentId;
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::confidentiality::{Classification, Place};
 use caelumora_domain::content::{ContentId, ContentRef};
-use caelumora_domain::group::GroupId;
 use caelumora_domain::history::{HistoryField, HistoryPage};
 use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::privacy::SessionPrivacy;
@@ -25,7 +23,6 @@ use caelumora_domain::session::SessionId;
 use caelumora_domain::value::language::Language;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::value::text::{Briefing, Summary};
-use caelumora_domain::workspace::WorkspaceId;
 use std::{error, fmt, result};
 
 /// A session as an agent's work reads it from its channel (`SessionView`).
@@ -143,18 +140,12 @@ pub trait ParticipantReader: Send + Sync {
 /// for operations.
 #[derive(Debug, thiserror::Error)]
 pub enum ViewError {
-    #[error("There is no session {0}")]
-    SessionNotFound(SessionId),
+    /// No stored entity of the kind named `entity` (`EntityKind::name`) with `id` that the viewer
+    /// may read - a session, an agent, a skill -, as the store's `NotFound` says it (issue 640).
+    #[error("There is no {entity} {id}")]
+    NotFound { entity: &'static str, id: String },
     #[error("Session {session} has no channel {channel}")]
     ChannelNotFound { session: SessionId, channel: ChannelId },
-    #[error("There is no workspace {0}")]
-    WorkspaceNotFound(WorkspaceId),
-    #[error("There is no project {0}")]
-    ProjectNotFound(ProjectId),
-    #[error("There is no group {0}")]
-    GroupNotFound(GroupId),
-    #[error("There is no agent {0}")]
-    AgentNotFound(AgentId),
     /// Asked for by name, as an agent's tools do: no such channel, or
     /// nothing in it that can be read from where the viewer reads.
     #[error("there is no channel named \"{0}\" that can be read from here")]

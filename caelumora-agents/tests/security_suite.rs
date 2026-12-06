@@ -88,7 +88,7 @@ use caelumora_kernel::testing::{
     asked_for, attributes, denied, lines, not_found, permissions, quiet, shown, workspace, World,
     STAFF,
 };
-use caelumora_kernel::view::{ChannelView, Viewer};
+use caelumora_kernel::view::{AgentView, ChannelView, Viewer, WorkspaceView};
 use caelumora_kernel::workspace::WorkspaceSpec;
 use futures::stream;
 use futures::stream::BoxStream;
@@ -4067,7 +4067,7 @@ async fn an_agent_is_seen_by_who_may_read_it_with_the_channels_they_may_read() {
         found.iter().map(|channel| channel.session().id()).collect::<Vec<_>>()
     };
 
-    let hers = world.kernel.views(alice.clone()).agent(helper).await.expect("hers");
+    let hers = world.kernel.views(alice.clone()).entity::<AgentView>(helper).await.expect("hers");
     let seen = hers.snapshot().await.unwrap();
     assert_eq!(
         (seen.owner, seen.personality.as_deref(), seen.can_change, seen.can_delete),
@@ -4081,12 +4081,12 @@ async fn an_agent_is_seen_by_who_may_read_it_with_the_channels_they_may_read() {
 
     assert!(
         matches!(
-            world.kernel.views(bob.clone()).agent(helper).await,
-            Err(ViewError::AgentNotFound(_))
+            world.kernel.views(bob.clone()).entity::<AgentView>(helper).await,
+            Err(ViewError::NotFound { entity: "agent", .. })
         ),
         "not his to read"
     );
-    assert!(world.kernel.views(bob.clone()).agents().await.unwrap().is_empty());
+    assert!(world.kernel.views(bob.clone()).entities::<AgentView>().await.unwrap().is_empty());
 
     let mut shared =
         world.kernel.entity_stores().agents.get(&World::system(), helper).await.unwrap();
@@ -4098,7 +4098,7 @@ async fn an_agent_is_seen_by_who_may_read_it_with_the_channels_they_may_read() {
             world
                 .kernel
                 .views(bob.clone())
-                .agent(helper)
+                .entity::<AgentView>(helper)
                 .await
                 .expect("shared with him")
                 .snapshot()
@@ -4111,7 +4111,7 @@ async fn an_agent_is_seen_by_who_may_read_it_with_the_channels_they_may_read() {
         asked.permissions(),
         permissions(&["bob: UpdateAgent(alice's) no", "bob: DeleteAgent(alice's) no"])
     );
-    let his = world.kernel.views(bob.clone()).agent(helper).await.unwrap();
+    let his = world.kernel.views(bob.clone()).entity::<AgentView>(helper).await.unwrap();
     assert_eq!(channels(his.channels().await.unwrap()), [together.id()], "only where he may read");
 
     let names =
@@ -4485,8 +4485,13 @@ async fn a_workspace_chosen_as_a_session_is_made_takes_the_place_of_its_template
     );
     assert_eq!(views().sessions().await.unwrap().len(), sessions, "no session left behind");
 
-    let names: Vec<String> =
-        views().workspaces().await.unwrap().iter().map(|w| w.name().to_string()).collect();
+    let names: Vec<String> = views()
+        .entities::<WorkspaceView>()
+        .await
+        .unwrap()
+        .iter()
+        .map(|w| w.name().to_string())
+        .collect();
     assert!(!names.contains(&"files".to_string()), "the template's was never made: {names:?}");
     for session in [without, attached, made] {
         world.kernel.stop_session(&alice, session.id()).await.unwrap();

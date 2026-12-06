@@ -73,7 +73,9 @@ of entity kinds, since `ChannelLoop` is where most issues of the later phases wo
    decided, before 639 if it can be),
    [639](639-a-kinds-lifecycle-is-assembled-from-five-pieces.md),
    [640](640-views-and-access-questions-are-written-per-kind.md),
-   [642](642-kernel-acts-are-variants-instead-of-verbs.md).
+   [642](642-kernel-acts-are-variants-instead-of-verbs.md),
+   [680](680-documents-are-made-past-their-lifecycle.md),
+   [681](681-managers-answer-questions-that-are-not-the-makers.md).
 5. **Actors and operations.**
    [667](667-an-agents-state-machine-is-implicit.md) (before 643, whose `Turns` facet depends on
    how the agent's state is cut),
@@ -103,7 +105,11 @@ of entity kinds, since `ChannelLoop` is where most issues of the later phases wo
 At any time, when the module is changed anyway:
 [663](663-component-registry-and-kinds-small-findings.md),
 [664](664-views-hand-out-running-loops.md),
-[665](665-smaller-findings-of-the-architecture-review.md).
+[665](665-smaller-findings-of-the-architecture-review.md),
+[677](677-a-kind-without-a-controller-has-its-attributes-written-by-its-manager.md),
+[678](678-manager-names-several-roles.md),
+[679](679-the-groups-of-participants-are-a-copy-of-the-participants.md),
+[682](682-what-is-left-of-the-session-manager.md).
 
 ## Recorded decisions this epic reopens
 
@@ -136,3 +142,16 @@ and 71 (640), 520 step 1 (663), 557 T2 (664), T3 (661) and "a person branches on
   the maintainer and added to phase 5: the review cut the actor's interface (T2) but did not look
   at the agent's inside. 667 comes before 643, since the `Turns` facet and its `TurnStep` follow
   from how the agent's state is cut.
+- **2026-12-05** — [639](639-a-kinds-lifecycle-is-assembled-from-five-pieces.md) done: a kind's
+  lifecycle is complete in its `Lifecycle`, what lies in a holder is the domain's to say
+  (`LiesIn`), the cascade of a holder is written once (`procedure::holder`), and the register of
+  running sessions is an object of its own (`SessionRegister`). Its findings are opened as issues
+  of this epic:
+  [677](677-a-kind-without-a-controller-has-its-attributes-written-by-its-manager.md),
+  [678](678-manager-names-several-roles.md),
+  [679](679-the-groups-of-participants-are-a-copy-of-the-participants.md),
+  [680](680-documents-are-made-past-their-lifecycle.md) (what 639's *Done when* is not met in
+  for), [681](681-managers-answer-questions-that-are-not-the-makers.md) and
+  [682](682-what-is-left-of-the-session-manager.md); 680 and 681 belong to phase 4, beside 640
+  and 642, the others to no phase, taken when their modules are changed; the recommended order
+  says so. Next: [640](640-views-and-access-questions-are-written-per-kind.md).
