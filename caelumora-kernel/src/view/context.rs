@@ -1,5 +1,5 @@
 //! What an agent saw in a channel (issue 41): its state there, as stored,
-//! for a viewer who may read its context (`ReadAgentContext`). Agents run
+//! for a viewer who may read its context (`ReadContextAgent`). Agents run
 //! here and external agents (issue 179) keep the same state (issue 206) and
 //! are read by the same view; what an external agent cannot have - given-up
 //! turns - its state holds nothing of, and the context of one of

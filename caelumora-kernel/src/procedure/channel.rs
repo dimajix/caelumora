@@ -632,7 +632,7 @@ impl InSession for Reclassify {
 }
 
 /// Reclassifies `channel` as `classification` on behalf of `context` (issue 133), running or not:
-/// asked as `ActionType::Reclassify` - its owner's -, the classification checked as one that can be
+/// asked as `ReclassifyChannel` - its owner's -, the classification checked as one that can be
 /// given at all, and whether every participant its document lists is cleared for it - raised above
 /// one, the channel would show them what they may not see: refused rather than anyone removed -,
 /// whether their actor runs or not, an internal actor of the channel not asked, as nothing clears

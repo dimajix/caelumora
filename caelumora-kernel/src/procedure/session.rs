@@ -50,7 +50,7 @@ use caelumora_domain::value::language::Language;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::value::time_zone::TimeZone;
 use caelumora_domain::workspace::{WorkspaceChoice, WorkspaceId};
-use caelumora_security::{ActionType, Enforcement, SecurityContext};
+use caelumora_security::{ActionType, Enforcement, SecurityContext, STOP};
 use caelumora_store::Deleted;
 use futures::future::{join_all, BoxFuture};
 use std::collections::HashSet;
@@ -565,7 +565,8 @@ impl Procedure for Stop {
         let Self { context, id } = self;
         let sessions = kernel.session_register();
         let found = sessions.find(&context, id).await?;
-        let stopping = ActionType::StopSession(&found.attributes());
+        let attributes = found.attributes();
+        let stopping = ActionType::custom(Session::KIND, &STOP, &attributes);
         kernel.access_policy().require(&context, stopping, StoreError::PermissionDenied).await?;
         if !matches!(found, Found::Running(_)) {
             return Ok(false);

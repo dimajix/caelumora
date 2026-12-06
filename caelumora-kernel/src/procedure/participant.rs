@@ -30,7 +30,7 @@ use caelumora_domain::agent::AgentId;
 use caelumora_domain::channel::{Channel, ChannelId, HistoryAccess, Participant, ThreadId};
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::{StoreError, StoreResult, Stored};
-use caelumora_security::{ActionType, Enforcement, SecurityContext, JOIN};
+use caelumora_security::{ActionType, Enforcement, SecurityContext, JOIN, OPEN_THREAD};
 use futures::future;
 use std::collections::{BTreeSet, HashSet};
 use std::future::Future;
@@ -457,8 +457,8 @@ pub(crate) enum Entry {
     /// it (`CreateChannel`) was what was asked.
     Founding,
     /// As a founder of a thread just opened (issue 557), named by whoever opened it: opening it
-    /// (`OpenThread`) was what was asked, and the founder is whom they act for, or an agent of
-    /// their own.
+    /// (`OpenThreadChannel`) was what was asked, and the founder is whom they act for, or an agent
+    /// of their own.
     FoundingThread,
 }
 
@@ -652,7 +652,7 @@ async fn require_entry(
             participation.require_own_act(resolved, context, joining, refusal).await?;
         }
         Entry::FoundingThread => {
-            let founding = ActionType::OpenThread(attributes);
+            let founding = ActionType::custom(Channel::KIND, &OPEN_THREAD, attributes);
             participation.require_own(resolved, context, founding, refusal)?;
         }
         Entry::Added | Entry::Founding => {}
@@ -1105,8 +1105,8 @@ pub(crate) enum ThreadEntry {
     /// By their own act, where they may read the channel (`GetChannel`).
     Joining,
     /// As a founder of a thread just opened, named by whoever opened it: opening it
-    /// (`OpenThread`) was what was asked, and the founder is whom they act for, or an agent of
-    /// their own.
+    /// (`OpenThreadChannel`) was what was asked, and the founder is whom they act for, or an agent
+    /// of their own.
     Founding,
 }
 
@@ -1178,7 +1178,7 @@ pub(crate) async fn take_into_thread(
 /// the participant is looked at; by their own act, whether they may read the channel (`GetChannel`)
 /// in the participant's own context, an agent's by its owner, as joining is asked
 /// (`require_entry`); founding a thread, whether they are whom `context` acts for or an agent of
-/// their own, opening the thread being permitted (`OpenThread`).
+/// their own, opening the thread being permitted (`OpenThreadChannel`).
 ///
 /// # Errors
 /// `ChannelError::NotAParticipant` for one the channel does not list, or that cannot be resolved -
@@ -1207,7 +1207,7 @@ pub(crate) async fn require_thread_entry(
             participation.require_own_act(&resolved, context, reading, refusal).await?;
         }
         ThreadEntry::Founding => {
-            let founding = ActionType::OpenThread(attributes);
+            let founding = ActionType::custom(Channel::KIND, &OPEN_THREAD, attributes);
             participation.require_own(&resolved, context, founding, refusal)?;
         }
     }

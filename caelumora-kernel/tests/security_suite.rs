@@ -1254,10 +1254,10 @@ async fn the_kernel_closes_a_thread_with_the_agent_it_owns_as_its_owner_would() 
     assert!(agents.get_deleted(&World::system(), helper).await.is_ok(), "and deleted");
 }
 
-/// Issue 557: whoever reads a channel opens a thread in it (`OpenThread`), founded with their own
-/// agents - taken into the session and the channel without the right to change either, so that a
-/// participant who does not own the session can start a sub-agent - and never with another's. A
-/// thread is closed by whoever opened it, or whoever may change the channel.
+/// Issue 557: whoever reads a channel opens a thread in it (`OpenThreadChannel`), founded with
+/// their own agents - taken into the session and the channel without the right to change either, so
+/// that a participant who does not own the session can start a sub-agent - and never with
+/// another's. A thread is closed by whoever opened it, or whoever may change the channel.
 #[tokio::test]
 async fn a_thread_is_opened_by_a_reader_with_their_own_and_closed_by_its_opener_or_owner() {
     use caelumora_domain::history::HistoryEntry;
@@ -1280,7 +1280,7 @@ async fn a_thread_is_opened_by_a_reader_with_their_own_and_closed_by_its_opener_
         .await;
     let asked = asked.lines();
     assert!(denied(&refused.expect_err("carol is not bob's own")));
-    assert!(asked.contains(&"bob: OpenThread(alice's) yes".to_string()), "{asked:?}");
+    assert!(asked.contains(&"bob: OpenThreadChannel(alice's) yes".to_string()), "{asked:?}");
     assert!(!session.session().takes_part(carol_id), "nothing was stored");
     let opened = |e: &HistoryEntry| matches!(e, HistoryEntry::ThreadOpened { .. });
     assert!(!main.history_entries().await.iter().any(opened), "asked before the thread is there");
@@ -1295,7 +1295,7 @@ async fn a_thread_is_opened_by_a_reader_with_their_own_and_closed_by_its_opener_
         asked.permissions(),
         permissions(&[
             // Opening it.
-            "bob: OpenThread(alice's) yes",
+            "bob: OpenThreadChannel(alice's) yes",
             // His agent: may it run and is it cleared; neither the session nor the channel is
             // changed in his name.
             "bob as bobs-helper: GetPersonality(bob's) yes",
@@ -1343,7 +1343,7 @@ async fn a_thread_is_opened_by_a_reader_with_their_own_and_closed_by_its_opener_
         matches!(refused.downcast_ref::<SessionError>(), Some(SessionError::NotFound(_))),
         "answered as not there, not even the session, as opening a thread opens it: {refused}"
     );
-    assert!(!asked.iter().any(|line| line.contains("OpenThread")), "{asked:?}");
+    assert!(!asked.iter().any(|line| line.contains("OpenThreadChannel")), "{asked:?}");
     world.kernel.stop_session(&alice, session.id()).await.unwrap();
 }
 
@@ -1371,7 +1371,7 @@ async fn a_thread_is_opened_and_closed_in_a_session_that_does_not_run_as_in_one_
     assert_eq!(
         asked.permissions(),
         permissions(&[
-            "bob: OpenThread(alice's) yes",
+            "bob: OpenThreadChannel(alice's) yes",
             "bob as bobs-helper: GetPersonality(bob's) yes",
             "bob: Cleared(bobs-helper) yes",
         ]),
@@ -3961,7 +3961,7 @@ async fn deleting_a_channel_needs_owning_its_session() {
 }
 
 /// Reclassifying a channel (issue 133): the session opened and the channel reached as
-/// `channel_for` reaches it, then `Reclassify` of it - its owner's alone (issue 593).
+/// `channel_for` reaches it, then `ReclassifyChannel` - its owner's alone (issue 593).
 #[tokio::test]
 async fn reclassifying_a_channel_needs_owning_it() {
     let world = World::new().await;
@@ -3978,7 +3978,7 @@ async fn reclassifying_a_channel_needs_owning_it() {
             "bob: GetSession(alice's) yes",
             "bob: GetChannel(alice's) yes",
             "bob: Cleared(bob) yes",
-            "bob: Reclassify no",
+            "bob: ReclassifyChannel(alice's) no",
         ]),
         "refused before anything of its participants is asked"
     );
@@ -3991,13 +3991,13 @@ async fn reclassifying_a_channel_needs_owning_it() {
             "alice: GetSession(alice's) yes",
             "alice: GetChannel(alice's) yes",
             "alice: Cleared(alice) yes",
-            "alice: Reclassify yes",
+            "alice: ReclassifyChannel(alice's) yes",
             // Whether everyone it lists is cleared for it, in its order ...
             "alice: Cleared(alice) yes",
             "alice: Cleared(bob) yes",
             // ... then asked again by the channel's controller, stored as the store asks it, and
             // whether it was lowered.
-            "alice: Reclassify yes",
+            "alice: ReclassifyChannel(alice's) yes",
             "alice: GetChannel(alice's) yes",
             "alice: Cleared(alice) yes",
             "alice: UpdateChannel(alice's) yes",
@@ -4040,14 +4040,14 @@ async fn reclassifying_a_channel_asks_the_clearance_of_one_whose_actor_does_not_
             "alice: GetSession(alice's) yes",
             "alice: GetChannel(alice's) yes",
             "alice: Cleared(alice) yes",
-            "alice: Reclassify yes",
+            "alice: ReclassifyChannel(alice's) yes",
             // Everyone it lists, in its order, the helper as everyone else ...
             "alice: Cleared(alice) yes",
             "alice: Cleared(bob) yes",
             "alice: Cleared(helper) yes",
             // ... then asked again by the channel's controller, stored as the store asks it, and
             // whether it was lowered.
-            "alice: Reclassify yes",
+            "alice: ReclassifyChannel(alice's) yes",
             "alice: GetChannel(alice's) yes",
             "alice: Cleared(alice) yes",
             "alice: UpdateChannel(alice's) yes",

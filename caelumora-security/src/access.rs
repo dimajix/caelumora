@@ -88,8 +88,9 @@ pub(super) async fn check_one_by_one<P: AccessPolicy + ?Sized>(
 /// `AccessPolicy` gets them by the blanket implementation, no policy can answer them differently.
 ///
 /// A verb on one stored entity is one question for every kind, the kernel's and a plugin's
-/// (`may`, issue 640): its name is the verb's, and a plugin brings its verbs, not questions. The
-/// others, which ask about more than one entity or about an act of the kernel, are named.
+/// (`may`, issue 640), an act of the kernel on one entity among them (issue 642): its name is the
+/// verb's, and a plugin brings its verbs, not questions. What asks about more than one entity is
+/// named.
 ///
 /// Operations that check their permission as part of what they do (a
 /// channel's `cancel`, a store's `update_channel`) keep their check; a pure
@@ -109,14 +110,6 @@ pub trait AccessQuestions {
         attributes: &SecurityAttributes,
     ) -> bool;
 
-    /// Whether `context` may see what the agent with `agent` attributes saw
-    /// when it wrote a message (`ReadAgentContext`, issue 41).
-    async fn may_read_agent_context(
-        &self,
-        context: &SecurityContext,
-        agent: &SecurityAttributes,
-    ) -> bool;
-
     /// Whether `context` may see which tools the agent with `agent`
     /// attributes has now in the channel with `channel` attributes
     /// (`ReadAgentTools`, issue 194).
@@ -124,37 +117,6 @@ pub trait AccessQuestions {
         &self,
         context: &SecurityContext,
         agent: &SecurityAttributes,
-        channel: &SecurityAttributes,
-    ) -> bool;
-
-    /// Whether `context` may see which components the agent with `agent`
-    /// attributes was built from (`ReadAgentComponents`, issue 270).
-    async fn may_read_agent_components(
-        &self,
-        context: &SecurityContext,
-        agent: &SecurityAttributes,
-    ) -> bool;
-
-    /// Whether `context` may approve the tool calls of the agent with
-    /// `agent` attributes (`ApproveToolCall`, issue 14).
-    async fn may_approve(&self, context: &SecurityContext, agent: &SecurityAttributes) -> bool;
-
-    /// Whether `context` may ask an agent of the channel with `channel`
-    /// attributes to answer again instead of one of its messages, or of its
-    /// answer under way (`RetryMessage`, issues 234, 235) - asked to offer
-    /// it; the channel asks again as it admits the request (issue 304).
-    async fn may_retry_message(
-        &self,
-        context: &SecurityContext,
-        channel: &SecurityAttributes,
-    ) -> bool;
-
-    /// Whether `context` may end the answers under way in the channel with
-    /// `channel` attributes, or one agent's (`CancelChannel`, issues 235,
-    /// 243) - asked by the channel as it cancels.
-    async fn may_cancel_channel(
-        &self,
-        context: &SecurityContext,
         channel: &SecurityAttributes,
     ) -> bool;
 }
@@ -170,14 +132,6 @@ impl<P: AccessPolicy + ?Sized> AccessQuestions for P {
         self.check(context, ActionType::entity(T::KIND, verb, attributes)).await
     }
 
-    async fn may_read_agent_context(
-        &self,
-        context: &SecurityContext,
-        agent: &SecurityAttributes,
-    ) -> bool {
-        self.check(context, ActionType::ReadAgentContext(agent)).await
-    }
-
     async fn may_read_agent_tools(
         &self,
         context: &SecurityContext,
@@ -185,34 +139,6 @@ impl<P: AccessPolicy + ?Sized> AccessQuestions for P {
         channel: &SecurityAttributes,
     ) -> bool {
         self.check(context, ActionType::ReadAgentTools { agent, channel }).await
-    }
-
-    async fn may_read_agent_components(
-        &self,
-        context: &SecurityContext,
-        agent: &SecurityAttributes,
-    ) -> bool {
-        self.check(context, ActionType::ReadAgentComponents(agent)).await
-    }
-
-    async fn may_approve(&self, context: &SecurityContext, agent: &SecurityAttributes) -> bool {
-        self.check(context, ActionType::ApproveToolCall(agent)).await
-    }
-
-    async fn may_retry_message(
-        &self,
-        context: &SecurityContext,
-        channel: &SecurityAttributes,
-    ) -> bool {
-        self.check(context, ActionType::RetryMessage(channel)).await
-    }
-
-    async fn may_cancel_channel(
-        &self,
-        context: &SecurityContext,
-        channel: &SecurityAttributes,
-    ) -> bool {
-        self.check(context, ActionType::CancelChannel(channel)).await
     }
 }
 
@@ -285,7 +211,8 @@ impl AccessPolicy for AllowAllPolicy {
 mod tests {
     use super::*;
     use crate::testing::*;
-    use crate::OwnershipPolicy;
+    use crate::{OwnershipPolicy, READ_CONTEXT, STOP};
+    use caelumora_domain::agent::Agent;
     use caelumora_domain::channel::Channel;
     use caelumora_domain::session::Session;
 
@@ -315,11 +242,17 @@ mod tests {
             "a participant does not"
         );
         assert!(
-            !access_policy.may_read_agent_context(&context(bob), &hers).await,
+            !access_policy.may::<Agent>(&context(bob), Verb::Custom(&READ_CONTEXT), &hers).await,
             "what an agent saw is its owner's alone"
         );
-        assert!(allows(alice, ActionType::StopSession(&hers)).await, "the owner stops a session");
-        assert!(!allows(bob, ActionType::StopSession(&hers)).await, "a participant does not");
+        assert!(
+            allows(alice, ActionType::custom(Session::KIND, &STOP, &hers)).await,
+            "the owner stops a session"
+        );
+        assert!(
+            !allows(bob, ActionType::custom(Session::KIND, &STOP, &hers)).await,
+            "a participant does not"
+        );
     }
 
     #[tokio::test]

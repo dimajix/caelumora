@@ -35,7 +35,7 @@ export const PrivateNotesPanel: React.FC<PrivateNotesPanelProps> = ({sessionId, 
     const load = () => api.getPrivateNotes(sessionId, path)
       .then(response => { if (current) setFound(response); })
       .catch(error => {
-        if (error instanceof ApiRequestError && error.code === 'context_forbidden') {
+        if (error instanceof ApiRequestError && error.code === 'agent_forbidden') {
           if (current) setNotice('You may not see what this agent keeps to itself.');
         } else {
           reportError('Failed to load the private notes', error);

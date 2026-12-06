@@ -16,11 +16,11 @@ use async_trait::async_trait;
 use caelumora_api::actor::Answering;
 use caelumora_api::logging::envelope_span;
 use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, Rejection, RetryTarget, SentBy};
-use caelumora_domain::agent::AgentId;
+use caelumora_domain::agent::{Agent, AgentId};
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::history::{Audience, Heard, Reader, Recorded};
-use caelumora_security::{AccessQuestions, SecurityContext};
+use caelumora_security::{AccessQuestions, SecurityContext, Verb, READ_CONTEXT};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::convert::Infallible;
 use std::sync::{self, Arc, Weak};
@@ -737,7 +737,7 @@ impl ChannelLoop {
     }
 
     /// The users taking part who may read the context of the sender of `piece`, a message of its
-    /// answer (`may_read_agent_context`, issues 628, 630), each asked in their own context as
+    /// answer (`ReadContextAgent`, issues 628, 630), each asked in their own context as
     /// the channel knows it: as asked at the first such piece of the same turn (`context_readers`),
     /// else asked now and kept for the turn. None for a sender that is no agent, or not read.
     async fn context_readers_of(&self, piece: &Envelope) -> HashSet<ActorId> {
@@ -761,7 +761,10 @@ impl ChannelLoop {
         let policy = self.policies.access_policy();
         let mut readers = HashSet::new();
         for user in self.participant_ids().into_iter().filter(|id| matches!(id, ActorId::User(_))) {
-            if policy.may_read_agent_context(&self.context_of(user), &attributes).await {
+            if policy
+                .may::<Agent>(&self.context_of(user), Verb::Custom(&READ_CONTEXT), &attributes)
+                .await
+            {
                 readers.insert(user);
             }
         }
@@ -774,7 +777,7 @@ impl ChannelLoop {
     }
 
     /// The agents among `agents` whose context the user `reader` may read
-    /// (`may_read_agent_context`, issue 630), asked in its context as the channel knows it, with
+    /// (`ReadContextAgent`, issue 630), asked in its context as the channel knows it, with
     /// the rights as they are now: what it reads the history with (`Reader::Participant`). None of
     /// an agent whose attributes cannot be read - a deleted one among them.
     async fn contexts_read_by(
@@ -795,7 +798,7 @@ impl ChannelLoop {
                     continue;
                 }
             };
-            if policy.may_read_agent_context(&context, &attributes).await {
+            if policy.may::<Agent>(&context, Verb::Custom(&READ_CONTEXT), &attributes).await {
                 contexts.insert(agent);
             }
         }

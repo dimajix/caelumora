@@ -257,8 +257,8 @@ founders until they are taken in): a founder new to the channel takes part in th
 who takes part in the channel already takes part in it as well (issue 602). Opening goes through the
 session, as every way into a channel does (see [Taking someone into the
 session](#taking-someone-into-the-session)): a founder is mostly new to the session. Whoever reads
-the channel may open a thread (`OpenThread`), founded with whom they act for or agents of their
-own - taken into the session and the channel in the kernel's name, without the right to change
+the channel may open a thread (`OpenThreadChannel`), founded with whom they act for or agents of
+their own - taken into the session and the channel in the kernel's name, without the right to change
 either, so that a participant who does not own a shared session can start a sub-agent (issue 558). A
 person opens a thread only at the line, at a message said there (`MessageNotFound` otherwise, as far
 as their view of the history reaches, issue 595); deeper threads come from agents. Of an agent,
@@ -667,11 +667,11 @@ whether what it carries may flow in:
 | a message | it speaks as the actor that acts; each part, the message and its tool results, may flow in as classified (`may_publish`) |
 | `MessageModified`, `MessageRevoked` | the message is in the history; `ModifyMessage`, `RevokeMessage` of its author; it can be changed so; a modification may flow in |
 | `MessageReclassified` | the message is in the history; `Reclassify` of its author; never above the channel; it can be reclassified |
-| `RetryRequested` | `RetryMessage` of the channel; a message, not taken back, or a turn that can be answered again, of an agent taking part in the thread it is made in - the message's, the turn's (issue 602) |
-| `QuestionAnswered`, `QuestionDeclined` | `AnswerQuestion` of the channel - whether the sender was asked is the agent's to check |
+| `RetryRequested` | `RetryChannel` of the channel; a message, not taken back, or a turn that can be answered again, of an agent taking part in the thread it is made in - the message's, the turn's (issue 602) |
+| `QuestionAnswered`, `QuestionDeclined` | `AnswerChannel` of the channel - whether the sender was asked is the agent's to check |
 | `CommandRequested`, `NudgeRequested` | sent by a user, naming an agent (or, for a nudge, anyone else) taking part in the thread it is sent in (issue 602) |
 | `GivenToRead` | sent by the delegate of a thread opened, as its delegation says - the open brief into the thread, what came of it back where the thread was opened -, in the delegating chain's name, to whom runs there; a text, which may flow in (issue 557) |
-| `ApprovalAnswered` | sent by a user, saying their own part alone - which agent asked, and whether they may approve its calls (`ApproveToolCall`), is the approver's to tell, which holds the request (issues 312, 567) |
+| `ApprovalAnswered` | sent by a user, saying their own part alone - which agent asked, and whether they may approve its calls (`ApproveAgent`), is the approver's to tell, which holds the request (issues 312, 567) |
 | `ApprovalGranted`, `ApprovalDenied`, `ApprovalTimedOut` | sent by an approver: its decision |
 | `EventRefused` | sent by an actor in its own name, to someone else in the channel (issue 567) |
 | `PlanStepStarted`, `PlanStepFinished`, `CommandExecuted` of a turn, `ActivityStarted`, `ActivityFinished`, `TurnFinished`, `TurnGivenUp` | sent by an agent in its own name: nobody else has turns; the history records what it keeps of them (issue 284) |
@@ -783,7 +783,7 @@ naming a message or a turn.
 *   **A user** asks through their actor, which refuses at once, without an event, only a message
     not there - what it reads of the channel to know whom it asks; one taken back the channel
     rejects (`EventRejected`, issue 567).
-*   **The channel** admits it (`RetryMessage` - as cancelling and waking, whoever may read the
+*   **The channel** admits it (`RetryChannel` - as cancelling and waking, whoever may read the
     channel) of a message an agent said, in the thread it was said in, or of a turn of an agent, in
     the thread it runs or ran in (issue 602), the agent taking part in that thread, the turn that is
     either its turn under way or its last turn given up that may be answered again
@@ -816,7 +816,7 @@ naming a message or a turn.
 
 Whether a retry was accepted is told to the users and recorded for them (`RetryAccepted`,
 `RetryRefused`, issue 417). Whether a viewer may ask is part of each participant's snapshot - the
-viewer's `RetryMessage`, of an agent whose kind answers again - so a client offers it only where it
+viewer's `RetryChannel`, of an agent whose kind answers again - so a client offers it only where it
 is permitted and can succeed.
 
 ## Participants

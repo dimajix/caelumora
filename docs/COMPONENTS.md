@@ -96,7 +96,7 @@ personalities:
     missing: nobody is left out, and building fails as on any failure of a store - the channel, or
     the session being opened, does not start.
 *   What an agent was built from is recorded, not computed again: the configuration with every
-    `ref` resolved is kept by its actor and shown to the agent's owner (`ReadAgentComponents`).
+    `ref` resolved is kept by its actor and shown to the agent's owner (`ReadComponentsAgent`).
 *   Only components are shared. A personality's kind, roles, introduction and reasoning visibility
     are its own.
 *   It serves every `ComponentConfig` alike - a channel's components and a session's too.

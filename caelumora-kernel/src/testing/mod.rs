@@ -291,20 +291,11 @@ pub fn attributes_of<'a>(action: &ActionType<'a>) -> Option<&'a SecurityAttribut
     use ActionType::*;
     match *action {
         Entity { attributes: a, .. }
-        | ReadAgentContext(a)
         | ReadAgentTools { agent: a, .. }
-        | ReadAgentComponents(a)
-        | ApproveToolCall(a)
         | ShowAgentCommand { agent: a, .. }
         | ExecuteAgentCommand { agent: a, .. }
-        | StopSession(a)
-        | CancelChannel(a)
-        | WakeChannel(a)
-        | OpenThread(a)
         | LeaveChannel(a)
         | LeaveSession(a)
-        | RetryMessage(a)
-        | AnswerQuestion(a)
         | ShowCommand { channel: a, .. }
         | ExecuteCommand { channel: a, .. } => Some(a),
         _ => None,

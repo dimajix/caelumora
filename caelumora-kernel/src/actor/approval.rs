@@ -8,14 +8,15 @@ use async_trait::async_trait;
 use caelumora_api::actor::{Actor, Answering};
 use caelumora_api::transport::{is_closed, EventReceiver, EventSender};
 use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, Rejection};
-use caelumora_domain::agent::AgentId;
+use caelumora_domain::agent::{Agent, AgentId};
 use caelumora_domain::approval::{
     ApprovalDecision, ApprovalId, ApprovalStatus, ApprovalStrategy, ApprovalVerdict, Approver,
 };
 use caelumora_domain::channel::Participant;
 use caelumora_domain::security::SecurityAttributes;
+use caelumora_domain::store::Stored;
 use caelumora_domain::value::name::Name;
-use caelumora_security::{AccessPolicy, AccessQuestions, ActionType, Enforcement};
+use caelumora_security::{AccessPolicy, AccessQuestions, ActionType, Enforcement, Verb, APPROVE};
 use chrono::{DateTime, Duration, Utc};
 use std::collections::HashMap;
 use std::future;
@@ -113,7 +114,7 @@ impl ApproverActor {
         }
     }
 
-    /// The users taking part who may approve the calls of `agent` (`ApproveToolCall`, issue 14),
+    /// The users taking part who may approve the calls of `agent` (`ApproveAgent`, issue 14),
     /// each asked in the context the channel admits what they send in, read from the channel, not
     /// from their actors (`ChannelLoop::context_of`, issue 567). Nobody while the channel does not
     /// run or the agent cannot be read.
@@ -128,7 +129,8 @@ impl ApproverActor {
         for participant in &channel.participants {
             let Participant::User(user) = participant else { continue };
             let context = running.context_of(ActorId::User(*user));
-            if self.access_policy.may_approve(&context, &attributes).await {
+            if self.access_policy.may::<Agent>(&context, Verb::Custom(&APPROVE), &attributes).await
+            {
                 approvers.push(ActorId::User(*user));
             }
         }
@@ -248,7 +250,7 @@ impl ApproverActor {
 
     /// Counts `answer`, a user's to the request it names, with their part in it (issue 419): the
     /// request it holds tells which agent asked (issue 567), and whether the user may approve its
-    /// calls it enforces (`ApproveToolCall`, issue 312), asked in the context the channel admits
+    /// calls it enforces (`ApproveAgent`, issue 312), asked in the context the channel admits
     /// them in. An answer it does not count - to a request it does not hold, decided or never
     /// asked, of an agent it cannot read, or of someone who may not approve - it refuses, and tells
     /// them (`EventRefused`).
@@ -266,7 +268,7 @@ impl ApproverActor {
             return self.refuse(answer, Rejection::Invalid, output).await;
         };
         let Some(running) = self.participant_runtime.channel_loop() else { return Ok(()) };
-        let approving = ActionType::ApproveToolCall(&attributes);
+        let approving = ActionType::custom(Agent::KIND, &APPROVE, &attributes);
         let forbidden = |_| Rejection::Forbidden;
         if let Err(reason) =
             self.access_policy.require(&running.context_of(user), approving, forbidden).await

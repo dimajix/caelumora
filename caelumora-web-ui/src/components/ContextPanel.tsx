@@ -31,7 +31,7 @@ const cache = new Map<string, MessageContextResponse>();
 function whyNotShown(error: unknown): string | null {
   if (!(error instanceof ApiRequestError)) return null;
   switch (error.code) {
-    case 'context_forbidden':
+    case 'agent_forbidden':
       return 'Only the owner of this agent can see what it saw.';
     case 'context_not_recorded':
       return 'No context has been recorded for this message (yet).';

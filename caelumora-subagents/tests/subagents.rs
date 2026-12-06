@@ -415,9 +415,10 @@ async fn an_agent_of_one_who_does_not_own_the_session_starts_a_sub_agent() {
         world.asked(writer.start("researcher", origin, "Find it.".to_string())).await;
     let asked = asked.lines();
     started.expect("started");
-    for line in
-        ["bob as bobs-lead: CreateAgent(bob's) yes", "bob as bobs-lead: OpenThread(alice's) yes"]
-    {
+    for line in [
+        "bob as bobs-lead: CreateAgent(bob's) yes",
+        "bob as bobs-lead: OpenThreadChannel(alice's) yes",
+    ] {
         assert!(asked.contains(&line.to_string()), "{line}: {asked:?}");
     }
     assert!(
@@ -481,7 +482,7 @@ async fn an_agent_whose_owner_may_not_read_the_channel_starts_a_sub_agent_in_it(
         world.asked(writer.start("researcher", origin, "Find it.".to_string())).await;
     let asked = asked.lines();
     started.expect("started");
-    let opening = "carol as carols-lead: OpenThread(alice's) yes".to_string();
+    let opening = "carol as carols-lead: OpenThreadChannel(alice's) yes".to_string();
     assert!(asked.contains(&opening), "{asked:?}");
 
     let hers = World::as_user(carol);

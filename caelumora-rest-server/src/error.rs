@@ -847,11 +847,6 @@ mod tests {
             e.detail
         );
         assert_eq!(
-            answer(ViewError::Forbidden { actor: ActorId::None, refused: refused("context") }),
-            (403, "context_forbidden".to_string()),
-            "as the web UI reads it"
-        );
-        assert_eq!(
             answer(ViewError::Forbidden { actor: ActorId::None, refused: refused("agent") }),
             (403, "agent_forbidden".to_string()),
             "as the web UI reads it"

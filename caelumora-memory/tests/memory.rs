@@ -214,10 +214,10 @@ async fn an_agents_memory_goes_with_it_when_it_is_purged() {
     );
 }
 
-/// What reclassifying an entry of an agent's memory asks (issues 133, 518): the memory's verb of
-/// its own, `Reclassify`, of the memory - its owner's, so the agent's for them -, asked as the tool
-/// asks it and again as the turn's change is committed, with the memory read and changed in the
-/// agent's name.
+/// What reclassifying an entry of an agent's memory asks (issues 133, 518): the kernel's verb
+/// `RECLASSIFY` of the memory (`ReclassifyMemory`) - its owner's, so the agent's for them -, asked
+/// as the tool asks it and again as the turn's change is committed, with the memory read and
+/// changed in the agent's name.
 #[tokio::test]
 async fn reclassifying_an_entry_asks_the_memorys_owner_as_the_tool_asks_and_as_it_is_committed() {
     let world = world_remembering("bob likes tea").await;

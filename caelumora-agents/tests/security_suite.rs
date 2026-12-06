@@ -603,12 +603,12 @@ async fn who_is_given_the_owners_reasoning_is_asked_anew_in_each_turn() {
     let mut hers = alice.watch();
     let asked_for_context = |asked: Vec<String>| -> Vec<String> {
         let mut asked: Vec<String> =
-            asked.into_iter().filter(|line| line.contains("ReadAgentContext")).collect();
+            asked.into_iter().filter(|line| line.contains("ReadContextAgent")).collect();
         asked.sort();
         asked
     };
     let both =
-        lines(&["alice: ReadAgentContext(alice's) yes", "bob: ReadAgentContext(alice's) no"]);
+        lines(&["alice: ReadContextAgent(alice's) yes", "bob: ReadContextAgent(alice's) no"]);
 
     for (said, reasoning) in [("@helper hello", "first"), ("@helper again", "second")] {
         let (streamed, asked) = world
@@ -714,14 +714,14 @@ async fn whose_context_a_reader_of_the_history_may_read_is_asked_at_the_read() {
     let (world, session, _) = asked_to_keep(ToolVisibility::HIDDEN, Visibility::Owner).await;
     let main = session.channels()[0].id();
     for (user, asked) in [
-        (world.alice, "alice: ReadAgentContext(alice's) yes"),
-        (world.bob, "bob: ReadAgentContext(alice's) no"),
+        (world.alice, "alice: ReadContextAgent(alice's) yes"),
+        (world.bob, "bob: ReadContextAgent(alice's) no"),
     ] {
         let view = world.kernel.views(Viewer::new(World::as_user(user)));
         let channel = view.channel(session.id(), main).await.unwrap();
         let (_, checked) = world.asked(channel.history_page(None, 10)).await;
         let read_context: Vec<String> =
-            checked.lines().into_iter().filter(|line| line.contains("ReadAgentContext")).collect();
+            checked.lines().into_iter().filter(|line| line.contains("ReadContextAgent")).collect();
         assert_eq!(read_context, lines(&[asked]), "asked as {user} reads a page");
     }
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
@@ -1114,7 +1114,7 @@ async fn retry_rejected(watch: &mut ChannelWatch) {
 }
 
 /// M2: asking an agent to answer again (issue 234) is an act on the conversation, like cancelling
-/// it: whoever takes part may - bob as well as alice - asked as `RetryMessage` of the channel by
+/// it: whoever takes part may - bob as well as alice - asked as `RetryChannel` of the channel by
 /// the channel alone, as it admits the request (issue 304). His actor asks nothing; the channel,
 /// after his permission, rejects a message no agent said, or a turn that is neither an answer under
 /// way (issue 235) nor the agent's last turn given up (issue 259), and tells him (`EventRejected`,
@@ -1173,7 +1173,7 @@ async fn asking_an_agent_to_answer_again_is_for_whoever_takes_part() {
 
     // Whether an agent said it, whether an agent answers, whether its turn can be answered
     // again: the channel's to decide as it admits the request, after his permission (issue 567).
-    let his = permissions(&["bob: RetryMessage(alice's) yes"]);
+    let his = permissions(&["bob: RetryChannel(alice's) yes"]);
     let (_, asked) = world
         .asked(async {
             bob.request_retry(said.id).await.expect("on its way");
@@ -1202,12 +1202,12 @@ async fn asking_an_agent_to_answer_again_is_for_whoever_takes_part() {
     let (_, asked) = world
         .asked(async {
             bob.request_retry(answered.id).await.expect("sent: the channel decides");
-            asked_for(&world, "bob: RetryMessage(alice's) yes").await;
+            asked_for(&world, "bob: RetryChannel(alice's) yes").await;
         })
         .await;
     assert_eq!(
         asked.lines().first().map(String::as_str),
-        Some("bob: RetryMessage(alice's) yes"),
+        Some("bob: RetryChannel(alice's) yes"),
         "his to ask, as a participant - asked by the channel as it admits it"
     );
     let view = world
@@ -1425,7 +1425,7 @@ async fn which_components_an_agent_was_built_from_is_read_by_its_owner_alone() {
         .map(|node| node.id)
         .collect();
     assert_eq!(ids, ["stop", "calculator"], "resolved, as it was built");
-    assert_eq!(asked.permissions(), permissions(&["alice: ReadAgentComponents(alice's) yes"]));
+    assert_eq!(asked.permissions(), permissions(&["alice: ReadComponentsAgent(alice's) yes"]));
     let his = participant(world.bob).await;
     assert!(!his.may_read_components().await, "not offered to bob");
     let (components, asked) = world.asked(his.components()).await;
@@ -1433,7 +1433,7 @@ async fn which_components_an_agent_was_built_from_is_read_by_its_owner_alone() {
         matches!(components, Err(ViewError::Forbidden { .. })),
         "nor read by him, though he sees its tools"
     );
-    assert_eq!(asked.permissions(), permissions(&["bob: ReadAgentComponents(alice's) no"]));
+    assert_eq!(asked.permissions(), permissions(&["bob: ReadComponentsAgent(alice's) no"]));
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
@@ -1640,7 +1640,7 @@ async fn questions_shown(
 }
 
 /// Answering the questions of an agent's call (issue 165) is asked as
-/// `AnswerQuestion` of the channel, of whoever answers, by the channel as it
+/// `AnswerChannel` of the channel, of whoever answers, by the channel as it
 /// admits the answer (issue 304) - bob may, as a participant - and counts
 /// only of those the questions were put to: bob, shown alice's questions,
 /// is refused by his actor, which asks nothing; alice answers.
@@ -1676,13 +1676,13 @@ async fn questions_are_answered_by_whom_they_are_put_to() {
                 .answer_questions(request.id, name())
                 .await
                 .expect("put to her");
-            asked_for(&world, "alice: AnswerQuestion(alice's) yes").await;
+            asked_for(&world, "alice: AnswerChannel(alice's) yes").await;
         })
         .await;
     let asked = asked.lines();
     assert_eq!(
         asked.first().map(String::as_str),
-        Some("alice: AnswerQuestion(alice's) yes"),
+        Some("alice: AnswerChannel(alice's) yes"),
         "asked by the channel as it admits it"
     );
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
@@ -2203,11 +2203,8 @@ async fn a_tool_call_is_approved_by_who_is_responsible_for_the_agent() {
     let asked = asked.lines();
     assert_eq!(offered, (true, false), "offered to alice alone");
     let approving: Vec<&String> =
-        asked.iter().filter(|line| line.contains("ApproveToolCall")).collect();
-    assert_eq!(
-        approving,
-        ["alice: ApproveToolCall(alice's) yes", "bob: ApproveToolCall(alice's) no"]
-    );
+        asked.iter().filter(|line| line.contains("ApproveAgent")).collect();
+    assert_eq!(approving, ["alice: ApproveAgent(alice's) yes", "bob: ApproveAgent(alice's) no"]);
 
     let mut his = main.user_actor(world.bob).unwrap().watch();
     let (decided_by, asked) = world
@@ -2266,16 +2263,16 @@ async fn a_tool_call_is_approved_by_who_is_responsible_for_the_agent() {
     let approval = recorded_approval(&main).await;
     assert_eq!(approval, decided_by, "kept with the call's result in the channel's history");
     let approving: Vec<&String> =
-        asked.iter().filter(|line| line.contains("ApproveToolCall")).collect();
+        asked.iter().filter(|line| line.contains("ApproveAgent")).collect();
     assert_eq!(
         approving,
         [
             // bob answers; the approver, which holds the request, refuses it (issue 567).
-            "bob: ApproveToolCall(alice's) no",
+            "bob: ApproveAgent(alice's) no",
             // alice answers, the approver counts it; whom to wait for: her alone.
-            "alice: ApproveToolCall(alice's) yes",
-            "alice: ApproveToolCall(alice's) yes",
-            "bob: ApproveToolCall(alice's) no",
+            "alice: ApproveAgent(alice's) yes",
+            "alice: ApproveAgent(alice's) yes",
+            "bob: ApproveAgent(alice's) no",
         ]
     );
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();

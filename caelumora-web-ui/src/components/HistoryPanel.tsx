@@ -165,7 +165,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({sessionId, channelId,
     (until === undefined ? read(null) : readBack(read, until))
       .then(page => { if (current) show(page); })
       .catch(error => {
-        if (error instanceof ApiRequestError && error.code === 'context_forbidden') {
+        if (error instanceof ApiRequestError && error.code === 'agent_forbidden') {
           if (current) setNotice('Only the owner of this agent can see what it heard.');
         } else {
           reportError('Failed to load the history', error);

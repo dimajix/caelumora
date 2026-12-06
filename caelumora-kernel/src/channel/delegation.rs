@@ -11,11 +11,10 @@ use anyhow::{anyhow, Result};
 use arc_swap::ArcSwap;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::{
-    Brief, BriefStage, Channel, ChannelState, Circle, Delegation, ThreadId, Word,
+    Brief, BriefStage, ChannelState, Circle, Delegation, ThreadId, Word,
 };
 use caelumora_domain::message::{Message, MessageId, MessageRole};
-use caelumora_domain::store::Stored;
-use caelumora_security::{ActionType, SecurityContext};
+use caelumora_security::{SecurityContext, Verb};
 use std::any::Any;
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
@@ -44,12 +43,7 @@ impl ChannelLoop {
         recipient: ActorId,
         brief: String,
     ) -> Result<()> {
-        self.require(
-            context,
-            |attributes| ActionType::get(Channel::KIND, attributes),
-            "delegating in",
-        )
-        .await?;
+        self.require(context, Verb::Get, "delegating in").await?;
         let not_open = || ChannelError::ThreadNotOpen { thread, channel: self.id };
         let opened = self.thread(thread).ok_or_else(not_open)?;
         let opening = opened.opening().ok_or_else(not_open)?;

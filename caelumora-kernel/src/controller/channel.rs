@@ -18,9 +18,9 @@ use caelumora_domain::event::{EventPublisher, GlobalEvent};
 use caelumora_domain::group::Group;
 use caelumora_domain::removal::Removal;
 use caelumora_domain::security::Subject;
-use caelumora_domain::store::{StoreError, StoreResult};
+use caelumora_domain::store::{StoreError, StoreResult, Stored};
 use caelumora_domain::value::name::Name;
-use caelumora_security::{ActionType, Enforcement, Policies, Reclassified, SecurityContext};
+use caelumora_security::{ActionType, Enforcement, Policies, SecurityContext, RECLASSIFY};
 use caelumora_store::EntityStores;
 use std::sync::Arc;
 use tracing::error;
@@ -97,7 +97,7 @@ impl ChannelController {
     }
 
     /// Nothing if the channel, as it stands, may be reclassified as `classification` on behalf of
-    /// `ctx` (issue 133): asked as `Reclassify` of it - its owner's -, the classification one that
+    /// `ctx` (issue 133): asked as `ReclassifyChannel` - its owner's -, the classification one that
     /// can be given at all. For whoever must know it ahead - reclassifying it asks its
     /// participants' clearance after it (`procedure::channel::reclassify`) -, and asked again as it
     /// is stored (`update_classification`). Answers `anyhow`, as the channel's questions do
@@ -145,7 +145,7 @@ impl ChannelController {
     ) -> Result<()> {
         let id = channel.id;
         let attributes = &channel.security_attributes;
-        let reclassifying = ActionType::Reclassify(Reclassified::Channel { attributes });
+        let reclassifying = ActionType::custom(Channel::KIND, &RECLASSIFY, attributes);
         let forbidden =
             |refused| ChannelError::Forbidden { action: "reclassifying", channel: id, refused };
         self.policies.access_policy().require(ctx, reclassifying, forbidden).await?;
@@ -408,6 +408,7 @@ mod tests {
     use caelumora_domain::session::SessionId;
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::UserId;
+    use caelumora_security::Verb;
     use caelumora_store::testing::record_users;
 
     /// Issue 564: a join is announced where who is listed changed, not for one added again - a
@@ -503,7 +504,12 @@ mod tests {
         use crate::channel::testing::Policy;
         use crate::testing::TestKernel;
         use caelumora_domain::confidentiality::{Compartment, Confidentiality};
-        let refusing = Policy(|action| !matches!(action, ActionType::Reclassify(_)));
+        let refusing = Policy(|action| {
+            !matches!(
+                action,
+                ActionType::Entity { verb: Verb::Custom(verb), .. } if *verb == RECLASSIFY
+            )
+        });
         let kernel = TestKernel { access_policy: Arc::new(refusing), ..Default::default() }.build();
         let (session, ctx, _) = running_session_of_a_user(&kernel).await;
         let main = Arc::clone(&session.channels()[0]);

@@ -62,3 +62,10 @@ authors of what is said in it; it says nothing of the memory's.
 - **2026-12-04** — Opened from the review of issue 659, step 9g, which found that a workspace and a
   skill have no reclassify verb of their own and the memory has one that admits the same people as
   its update verb.
+- **2026-12-06** — Step 3 of issue 642 made reclassifying a kernel verb, `RECLASSIFY` (exported by
+  `caelumora-security`), which every kind may use, the kernel's or a plugin's. The memory plugin's
+  `access.rs` and `Reclassified::Channel` are gone, and `Requirement` is now called `Entitlement`:
+  a channel is reclassified under `ReclassifyChannel`, a memory entry under `ReclassifyMemory`,
+  both asking the same `RECLASSIFY` with `Entitlement::Ownership`. Under the ownership policy
+  `ReclassifyChannel` admits exactly whom `UpdateChannel` admits. Option (a) thus no longer costs a
+  verb per kind, only the question asked where a workspace or a skill is reclassified. Undecided.

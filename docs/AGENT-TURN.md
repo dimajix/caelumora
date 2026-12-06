@@ -1085,7 +1085,7 @@ What an agent saw is read through the views (`caelumora_kernel::view`), from the
 channel that produced the message: the channel's history holds it once, and only its sender is
 given what it was produced from.
 
-*   `ParticipantView::context()` asks `ReadAgentContext`. Under the ownership policy only the
+*   `ParticipantView::context()` asks `ReadContextAgent`. Under the ownership policy only the
     agent's owner may, since a context holds more than the conversation: the system prompt, internal
     steps, tool results. It reads the agent's stored state, the same for both kinds of agent.
 *   `context_of(message_id)` resolves what the message was produced from, as the channel's history

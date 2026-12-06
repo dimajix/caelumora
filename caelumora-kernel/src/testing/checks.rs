@@ -243,7 +243,7 @@ mod tests {
         Checks::new(vec![
             asked((alice, helper, alice), Asking::Flow, "alice as helper: Publish yes", true),
             own(bob, Asking::Read, "bob: GetUser(system's) yes", true),
-            own(bob, Asking::Permission, "bob: ReadAgentContext(alice's) no", false),
+            own(bob, Asking::Permission, "bob: ReadContextAgent(alice's) no", false),
             own(alice, Asking::Permission, "alice: UpdateChannel(alice's) yes", true),
             asked(
                 (alice, helper, alice),

@@ -105,7 +105,8 @@ goes with the result: classified with it, withheld with it.
 
 ### Reclassification
 
-The classification of a channel or a message can be changed afterwards (`ActionType::Reclassify`).
+The classification of a channel or a message can be changed afterwards (`ReclassifyChannel`,
+`Reclassify` of a message).
 Lowering it - a lower level, a compartment added to the audience, or none left - *releases* what it
 holds to a wider circle; raising it retracts nothing already read. The circle is one of
 classification: a release adds no readers to the channel it is in - an agent reads a released entry
@@ -272,8 +273,9 @@ workspace; it does not keep a process in it - how far a storage keeps its worksp
 Reclassifying a workspace is its owner's: lowering releases every file in it; which channels may use
 it follows at their next use. Nothing in it is fitted - there is nothing inside to fit. It is asked
 as changing the workspace (`UpdateWorkspace`), a skill's as changing the skill - their owner's
-alone, as reclassifying a channel is; a channel has `Reclassify` of its own for the authors of what
-is said in it, who reclassify their own messages.
+alone, as reclassifying a channel is (`ReclassifyChannel`, the verb `RECLASSIFY` any kind may use);
+the messages of a channel have `Reclassify` of their own for the authors of what is said in it, who
+reclassify their own messages.
 
 ## Reading another channel
 
@@ -409,7 +411,7 @@ agent derives does. Knowledge read from other channels adds nothing: a channel r
 flow into it. The answer text itself carries no flag.
 
 Reasoning that is the owner's reaches, through the channel, whoever may read the agent's context
-(`may_read_agent_context`, the rule of the context panel) and takes part: the channel gives them
+(`ReadContextAgent`, the rule of the context panel) and takes part: the channel gives them
 each message of the agent's that carries such reasoning - a piece streaming, the complete message,
 the answer of a turn that finished - as published with that reasoning, marked as the owner's
 (`Envelope::for_context_readers`), also one of which nothing else is published, and everybody else
@@ -448,7 +450,7 @@ is what is delivered and announced. Every read of the history applies it too, fo
 not the sender (`Recorded::as_seen_by`, see [STORAGE.md](STORAGE.md#histories)): REST, the
 snapshot, `read_history` and an agent catching up are given the published form - with reasoning
 that is the owner's for a user who may read the agent's context (see [Reasoning](#reasoning)). The
-context panel (`ReadAgentContext`) shows the agent's own, full view.
+context panel (`ReadContextAgent`) shows the agent's own, full view.
 
 Approval requests are not redacted: the approvers see the arguments of a call they are asked to
 decide.

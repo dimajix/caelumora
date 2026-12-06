@@ -16,6 +16,7 @@ use caelumora_domain::scope::Scope;
 use caelumora_domain::user::testing::make_user;
 use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::value::text::{Briefing, Summary};
+use caelumora_security::{Verb, CANCEL, WAKE};
 use std::time::Duration;
 use tokio::sync::broadcast::Receiver;
 use tokio::time;
@@ -173,7 +174,12 @@ async fn wakeup_is_announced_to_the_channel_in_the_issuers_name() {
 #[tokio::test]
 async fn wakeup_reports_refusals_and_unknown_agents() {
     let alice = make_user("alice");
-    let refuse_waking = Policy(|action| !matches!(action, ActionType::WakeChannel(_)));
+    let refuse_waking = Policy(|action| {
+        !matches!(
+            action,
+            ActionType::Entity { verb: Verb::Custom(verb), .. } if *verb == WAKE
+        )
+    });
     let channel = channel_with(&[&alice], Arc::new(refuse_waking)).await;
     let actor = channel.user_actor(alice.id).unwrap();
     let error = actor.execute_command(None, "wakeup").await.expect_err("waking is refused");
@@ -288,7 +294,12 @@ async fn cancel_ends_the_turns_of_the_thread_it_is_issued_in_or_of_the_channel()
 #[tokio::test]
 async fn cancel_reports_refusals_and_unknown_agents() {
     let alice = make_user("alice");
-    let refuse_cancelling = Policy(|action| !matches!(action, ActionType::CancelChannel(_)));
+    let refuse_cancelling = Policy(|action| {
+        !matches!(
+            action,
+            ActionType::Entity { verb: Verb::Custom(verb), .. } if *verb == CANCEL
+        )
+    });
     let channel = channel_with(&[&alice], Arc::new(refuse_cancelling)).await;
     let actor = channel.user_actor(alice.id).unwrap();
     for line in ["cancel", "cancel @alice"] {

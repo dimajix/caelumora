@@ -10,7 +10,7 @@ use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::{Channel, ChannelId, Opening, ThreadId, ThreadOrigin, ThreadState};
 use caelumora_domain::history::Reader;
 use caelumora_domain::store::Stored;
-use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext};
+use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext, OPEN_THREAD};
 use caelumora_store::history::HistoryStore;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
@@ -211,10 +211,10 @@ impl ChannelLoop {
 /// Nothing if `context` may open a thread of `channel` at `origin`, the thread `origin` names open
 /// as `open` says - asked by `ChannelLoop::open_thread` as it opens it, and ahead by
 /// `procedure::thread::open`, before its founders are taken into the session: first whether they
-/// may open one at all (`OpenThread`, asked of `access`); then that a person opens one only at the
-/// channel's line (issue 557: a person branches once, deeper threads come from agents); then that
-/// the thread `origin` names is open. Whether its message is in that thread is not asked here: a
-/// tool opens a thread while the message with its call may still be on its way into the channel,
+/// may open one at all (`OpenThreadChannel`, asked of `access`); then that a person opens one only
+/// at the channel's line (issue 557: a person branches once, deeper threads come from agents); then
+/// that the thread `origin` names is open. Whether its message is in that thread is not asked here:
+/// a tool opens a thread while the message with its call may still be on its way into the channel,
 /// which records it before the thread's opening all the same; of a person, the procedure asks it
 /// (`require_origin`, issue 595).
 ///
@@ -229,9 +229,15 @@ pub(crate) async fn require_opening(
 ) -> Result<()> {
     let id = channel.id;
     access
-        .require(context, ActionType::OpenThread(&channel.security_attributes), |refused| {
-            ChannelError::Forbidden { action: "opening a thread in", channel: id, refused }
-        })
+        .require(
+            context,
+            ActionType::custom(Channel::KIND, &OPEN_THREAD, &channel.security_attributes),
+            |refused| ChannelError::Forbidden {
+                action: "opening a thread in",
+                channel: id,
+                refused,
+            },
+        )
         .await?;
     if matches!(context.caller_id, ActorId::User(_)) && origin.thread != ThreadId::line(id) {
         return Err(ChannelError::NotAtTheLine { channel: id }.into());

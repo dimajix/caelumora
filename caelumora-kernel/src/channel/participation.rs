@@ -106,8 +106,8 @@ impl Participation {
 
     /// Nothing if `resolved` is whom `context` acts for, or owned by them - themselves, or their
     /// own agent (issue 341) -, for `action`, which is asked of `context` itself, not in the
-    /// participant's context: whom an opener founds a thread with (`OpenThread`, issue 557), as
-    /// `require_own_act` asks it of whoever takes part by their own act.
+    /// participant's context: whom an opener founds a thread with (`OpenThreadChannel`, issue 557),
+    /// as `require_own_act` asks it of whoever takes part by their own act.
     ///
     /// # Errors
     /// `refusal` of `action` if it is not.

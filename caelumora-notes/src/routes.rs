@@ -46,7 +46,7 @@ async fn get_notes(
 }
 
 /// The private notes agent `aid` wrote in the channels of session `id` the user may read (issue
-/// 233), sorted by the channel's name, for whoever may read what it saw (`ReadAgentContext`); none
+/// 233), sorted by the channel's name, for whoever may read what it saw (`ReadContextAgent`); none
 /// for a user.
 async fn agent_private_notes(
     State(state): State<Arc<AppState>>,

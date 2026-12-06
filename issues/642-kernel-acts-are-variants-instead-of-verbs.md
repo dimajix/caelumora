@@ -175,3 +175,15 @@ PERMISSION-CHECKS, PLUGINS, MEMORY, REST-SERVER (*Errors*).
   and the policy's tests (all five). SECURITY.md, CHANNELS.md and the doc of `OwnershipPolicy` say
   what an agent does as itself, no longer that it does everything but reading as its owner;
   PERMISSION-CHECKS.md has a row for joining.
+- **2026-12-06** — Step 3 done: the nine acts are the kernel's verbs - `CANCEL`, `WAKE`,
+  `OPEN_THREAD`, `RETRY`, `ANSWER` of a channel, `APPROVE`, `READ_CONTEXT`, `READ_COMPONENTS` of an
+  agent, `STOP` of a session -, and reclassifying a channel is `RECLASSIFY`, the kernel's and the
+  memory plugin's alike (`caelumora-memory/src/access.rs` goes); `Reclassified::Channel` goes, as do
+  the five named questions of these acts in `AccessQuestions`. No decision changes. Changed: the
+  log's labels - `OpenThreadChannel`, `RetryChannel`, `AnswerChannel`, `ApproveAgent`,
+  `ReadContextAgent`, `ReadComponentsAgent`, `ReclassifyChannel` - and the REST codes of the
+  refusals, named by the kind: `agent_forbidden` for `context_forbidden`, which the web UI's
+  context, history and private notes panels read, and `channel_forbidden` for `cancel_forbidden`,
+  `thread_forbidden` and `classification_forbidden`, which no client reads. `ChannelLoop::require`
+  takes the verb, and `OwnershipPolicy::answers_for` - the owners' commands of an agent - asks what
+  `APPROVE` admits, so that who answers for an agent is decided in one place.

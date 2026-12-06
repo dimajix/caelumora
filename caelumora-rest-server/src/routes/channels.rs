@@ -625,8 +625,8 @@ pub(super) async fn cancel_channel(
 
 /// Opens a thread at the message `message` of the channel's line (issue 595), its circle open, with
 /// the user and the agents of theirs among `founders` as its founders: what opening a thread asks
-/// (`OpenThread`, the user at the line alone, the message said there) and taking each founder in.
-/// Answers `201` with the thread as the channel lists it.
+/// (`OpenThreadChannel`, the user at the line alone, the message said there) and taking each
+/// founder in. Answers `201` with the thread as the channel lists it.
 pub(super) async fn open_thread(
     State(state): State<Arc<AppState>>,
     Path((session_id, channel_id)): Path<(SessionId, ChannelId)>,
@@ -965,7 +965,7 @@ pub(super) async fn agent_tools(
 }
 
 /// The components actor `aid` was built from in the channel, the bundles it includes resolved
-/// (issue 270), for whoever may see them (`ReadAgentComponents`).
+/// (issue 270), for whoever may see them (`ReadComponentsAgent`).
 pub(super) async fn agent_components(
     State(state): State<Arc<AppState>>,
     Path((session_id, channel_id, ActorPath(actor_id))): Path<(SessionId, ChannelId, ActorPath)>,
@@ -1038,14 +1038,15 @@ mod tests {
     use caelumora_api::reader::ViewError;
     use caelumora_domain::actor::{ActorEvent, Envelope, EventContext};
     use caelumora_domain::agent::testing::make_personality;
-    use caelumora_domain::agent::{AgentChannelState, AgentId};
+    use caelumora_domain::agent::{Agent, AgentChannelState, AgentId};
     use caelumora_domain::channel::{ChannelState, Participant};
     use caelumora_domain::history::{Audience, Recorded};
     use caelumora_domain::message::testing::make_message;
-    use caelumora_domain::security::Refused;
+    use caelumora_domain::security::{Refused, SecurityAttributes};
+    use caelumora_domain::store::Stored;
     use caelumora_kernel::channel::ChannelError;
     use caelumora_kernel::view::{AgentContextError, Viewer};
-    use caelumora_security::SecurityContext;
+    use caelumora_security::{ActionType, SecurityContext, READ_CONTEXT};
     use caelumora_store::testing::stored_agent;
     use serde_json::{json, Value};
     use std::time::Duration;
@@ -1736,10 +1737,11 @@ mod tests {
     fn a_context_that_cannot_be_shown_says_why() {
         let actor = ActorId::None;
         let message = MessageId::new();
-        let refused = Refused { subject: "context", action: "ReadAgentContext".to_string() };
+        let attributes = SecurityAttributes::systems();
+        let refused = ActionType::custom(Agent::KIND, &READ_CONTEXT, &attributes).refused();
         assert_eq!(
             ApiError::from(ViewError::Forbidden { actor, refused }).code(),
-            "context_forbidden"
+            "agent_forbidden"
         );
         assert_eq!(ApiError::from(ViewError::NoContext { actor }).code(), "context_not_recorded");
         assert_eq!(

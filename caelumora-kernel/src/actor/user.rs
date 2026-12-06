@@ -15,7 +15,7 @@ use caelumora_api::transport::{EventReceiver, EventSender, TransportError};
 use caelumora_domain::actor::{
     ActorDescription, ActorEvent, ActorId, ActorState, Envelope, RetryTarget, SpanId,
 };
-use caelumora_domain::agent::AgentId;
+use caelumora_domain::agent::{Agent, AgentId};
 use caelumora_domain::approval::{
     ApprovalDecision, ApprovalId, ApprovalRequest, ApprovalRule, ApprovalRuleId, RuleDecision,
 };
@@ -31,7 +31,9 @@ use caelumora_domain::snapshot::Waiting;
 use caelumora_domain::tool::{ToolCall, ToolCallResult};
 use caelumora_domain::value::name::Name;
 use caelumora_domain::work::TurnId;
-use caelumora_security::{AccessPolicy, AccessQuestions, ActionType, SecurityContext};
+use caelumora_security::{
+    AccessPolicy, AccessQuestions, ActionType, SecurityContext, Verb, APPROVE,
+};
 use chrono::Utc;
 use std::collections::HashMap;
 use std::future;
@@ -277,7 +279,7 @@ impl UserActor {
     /// answer cannot be given: whether the questions are open and put to them, and whether
     /// `responses` answer them as asked. Once the answer is sent, the questions are the user's to
     /// answer no more, as those a message declines (issue 580). Whether they may answer in the
-    /// channel at all (`AnswerQuestion`) is the channel's to decide as it admits the answer, which
+    /// channel at all (`AnswerChannel`) is the channel's to decide as it admits the answer, which
     /// tells them of a rejection (`EventRejected`, issue 304); the questions stay forgotten then,
     /// since the reason is a standing one, and asking them again would only be rejected again. The
     /// agent asking checks again what it takes. Sent in the thread the questions were asked in
@@ -506,7 +508,7 @@ impl UserActor {
     }
 
     /// Asks the agent that said `message` to answer again instead of it (issue 234), in the
-    /// thread it was said in (issue 602). Whether this user may ask it (`RetryMessage`, whoever
+    /// thread it was said in (issue 602). Whether this user may ask it (`RetryChannel`, whoever
     /// may read the channel) is the channel's to decide as it admits the request, as for
     /// `send_message`; it goes to that agent alone: whether it can answer again is the agent's to
     /// decide, by its own transcript, and it says so with `RetryAccepted` or `RetryRefused` -
@@ -528,7 +530,7 @@ impl UserActor {
 
     /// Asks the agent `author` to answer again instead of its answer under way, its turn `turn`
     /// (issue 235), in the thread the turn runs or ran in (issue 602). Whether this user may ask it
-    /// (`RetryMessage`), whether `author` is an agent of the channel, and whether the turn can be
+    /// (`RetryChannel`), whether `author` is an agent of the channel, and whether the turn can be
     /// answered again - the turn under way, or the agent's last turn given up for a failure or a
     /// lowering, with nothing after it (issue 259) - the channel decides as it admits the request,
     /// and tells the user if it does not (`EventRejected`, issue 567). The channel ends a turn
@@ -700,7 +702,11 @@ impl UserActor {
                 return None;
             }
         };
-        if !self.access_policy.may_approve(&self.security_context(), &agent).await {
+        if !self
+            .access_policy
+            .may::<Agent>(&self.security_context(), Verb::Custom(&APPROVE), &agent)
+            .await
+        {
             debug!(rule = %rule_id, "UserActor {} may not approve the calls of agent {}; its rule does not answer", self.id(), request.agent_id);
             return None;
         }

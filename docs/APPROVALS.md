@@ -195,7 +195,7 @@ words with quoting and escapes removed. A word that expands - a glob, a `~` - eq
 ### Who may approve
 
 Who may approve a call is the `AccessPolicy`'s to decide, and the approver enforces it as it counts
-an answer (issues 312, 567): `ApproveToolCall` carries the attributes of the agent that asked, as
+an answer (issues 312, 567): `ApproveAgent` carries the attributes of the agent that asked, as
 the request the approver holds names it, loaded, never taken from the answer. The ownership policy
 grants it the agent's owner and whom the agent's access list lets read it, who are responsible for
 it also in someone else's channel. No agent is the system's (issue
@@ -251,7 +251,7 @@ the record of the answers, nothing raw.
 3.  **Answers.** The user's actor refuses what cannot count - questions not open or not put to them,
     responses not as the questions ask - before anything is sent, and answers in the thread they
     were asked in (issue 602), whose context they are of; whether the user may answer in the channel
-    at all (`AnswerQuestion`) the channel decides as it admits the answer. Which questions are still
+    at all (`AnswerChannel`) the channel decides as it admits the answer. Which questions are still
     the user's to answer - open, put to them, and not answered or declined by them yet - is the
     actor's to tell (`UserActor::questions_to_answer`): it forgets those answered as the answer is
     sent, so that they are not offered again until they close; with the approvals asked of the

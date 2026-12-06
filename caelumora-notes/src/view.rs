@@ -8,7 +8,7 @@
 //! channel's: whoever reads the channel reads them, of a channel read entry by entry those released
 //! to where they read from. An agent's private notes are read by itself - of the session's other
 //! channels as far as each may be copied into where it reads from, reached through itself rather
-//! than through the channels - and by whoever may read what it saw (`ReadAgentContext`), through
+//! than through the channels - and by whoever may read what it saw (`ReadContextAgent`), through
 //! the channels they read. The documents are read in the kernel's name once the view decided; a
 //! change is committed in the name of the work, checked: of the chains of the work's agent in the
 //! work's channel alone, a new note of a number never given, a note changed one that stands, each
@@ -97,7 +97,7 @@ pub struct PrivateNotesIn {
 pub trait SessionAgentNotes {
     /// The private notes `agent` wrote in the channels of the session the viewer reaches
     /// (`all_channels`, issues 51 and 233), sorted by the channel's name, channels without any left
-    /// out: for a viewer who may read what the agent saw (`ReadAgentContext`), of a channel read
+    /// out: for a viewer who may read what the agent saw (`ReadContextAgent`), of a channel read
     /// entry by entry what was released. A channel whose notes cannot be read is left out, so that
     /// one broken document does not hide the others.
     ///

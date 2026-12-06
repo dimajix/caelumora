@@ -496,7 +496,8 @@ A type takes the services it works with - the `AccessPolicy`, the stores, the ev
 *   **Accessors lend.** An accessor returns `&Arc<dyn …>` or `&dyn …`; whoever keeps the service
     clones it, with `Arc::clone` (see below).
 *   **One step to ask.** A check reads as the question it is -
-    `views.access_policy().may_approve(views.context(), …)` - not as a walk through the kernel. A
+    `views.access_policy().may::<Agent>(views.context(), Verb::Custom(&APPROVE), …)` - not as a
+    walk through the kernel. A
     type that is asked often in someone's name holds that name with the services, as `Views` holds
     its viewer.
 

@@ -4,13 +4,14 @@
 use crate::access::check_one_by_one;
 use crate::{
     AccessPolicy, ActionType, Admission, Entitlement, Grantee, Memberships, NoMemberships,
-    Reclassified, SecurityContext, Verb,
+    Reclassified, SecurityContext, Verb, APPROVE,
 };
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
+use caelumora_domain::agent::Agent;
 use caelumora_domain::group::{Group, GroupId};
 use caelumora_domain::security::{Grant, SecurityAttributes};
-use caelumora_domain::store::EntityKind;
+use caelumora_domain::store::{EntityKind, Stored};
 use std::collections::HashMap;
 use std::fmt::Debug;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -88,13 +89,13 @@ impl OwnershipPolicy {
         Self { memberships }
     }
 
-    /// Whether the context answers for the agent with `agent` attributes -
-    /// approves its calls, runs the commands that are its owners' (issues
-    /// 14, 269): who is responsible for the agent - its owner, or whom its
-    /// access list lets read it -, also in someone else's channel. No agent
-    /// is the system's, which everybody reads (`Agent::validate`, issue 477).
+    /// Whether the context answers for the agent with `agent` attributes - runs the commands that
+    /// are its owners' (issue 269): who may approve its calls (`APPROVE`, issue 14), its owner or
+    /// whom its access list lets read it, by their own right, also in someone else's channel.
     async fn answers_for(&self, agent: &SecurityAttributes, context: &SecurityContext) -> bool {
-        self.granted(agent, Grant::Read, context).await
+        self.admission_for(context, Agent::KIND, Verb::Custom(&APPROVE))
+            .admits(agent, self.memberships.as_ref())
+            .await
     }
 
     /// Whether the principal owns an entity with `attributes`.
@@ -148,9 +149,9 @@ impl OwnershipPolicy {
                 Entitlement::Granted { grant, to: Grantee::PrincipalOrCaller } => {
                     self.granting_as_caller(context, grant)
                 }
-                // The principal's own right - using a secret (issue 310): what the system owns
-                // is not everyone's, and an agent is granted it by its owner alone, not as the
-                // caller.
+                // The principal's own right - approving an agent's calls (issue 14), using a
+                // secret (issue 310): what the system owns is not everyone's, and an agent is
+                // granted it by its owner alone, not as the caller.
                 Entitlement::Granted { grant, to: Grantee::Principal } => Admission {
                     systems: false,
                     ..self.granting(context, grant, &[context.principal_id])
@@ -211,24 +212,12 @@ impl AccessPolicy for OwnershipPolicy {
                 self.admission_for(context, kind, verb).admits(a, self.memberships.as_ref()).await
             }
             ActionType::List(_) => true,
-            // Acting in the conversation, as whoever reads the channel - a participant as itself
-            // (issue 642).
-            ActionType::CancelChannel(a)
-            | ActionType::WakeChannel(a)
-            | ActionType::OpenThread(a)
-            | ActionType::RetryMessage(a)
-            | ActionType::AnswerQuestion(a) => {
-                self.granting_as_caller(context, Grant::Read)
-                    .admits(a, self.memberships.as_ref())
-                    .await
-            }
             // What an agent can do is read by whoever reads the agent, and by
             // every participant of the channel it works in with them.
             ActionType::ReadAgentTools { agent, channel } => {
                 self.granted(agent, Grant::Read, context).await
                     || self.granted(channel, Grant::Read, context).await
             }
-            ActionType::ApproveToolCall(agent) => self.answers_for(agent, context).await,
             // A command of an agent is run by whoever may write in the
             // channel - its participants -, unless the command is for the agent's
             // owners alone, as approving its calls is (issue 269).
@@ -251,7 +240,6 @@ impl AccessPolicy for OwnershipPolicy {
                 }
             }
             ActionType::Reclassify(target) => match target {
-                Reclassified::Channel { attributes } => self.owns(attributes, context).await,
                 Reclassified::Message { author, attributes } => {
                     author == context.caller_id || self.owns(attributes, context).await
                 }
@@ -262,9 +250,6 @@ impl AccessPolicy for OwnershipPolicy {
             ActionType::ModifyMessage { author, .. } | ActionType::RevokeMessage { author, .. } => {
                 author == context.caller_id && author != ActorId::None
             }
-            ActionType::ReadAgentContext(a)
-            | ActionType::ReadAgentComponents(a)
-            | ActionType::StopSession(a) => self.owns(a, context).await,
             // Leaving takes nothing from anyone: who may not leave would be held in a
             // conversation. Whose participant it is the kernel asks before.
             ActionType::LeaveChannel(_) | ActionType::LeaveSession(_) => true,
@@ -348,8 +333,11 @@ mod tests {
     use super::*;
     use crate::secret;
     use crate::testing::*;
-    use crate::{AllowAllPolicy, CustomVerb, JOIN, WRITE};
-    use caelumora_domain::agent::AgentId;
+    use crate::{
+        AllowAllPolicy, CustomVerb, ANSWER, APPROVE, CANCEL, JOIN, OPEN_THREAD, READ_COMPONENTS,
+        READ_CONTEXT, RECLASSIFY, RETRY, WAKE, WRITE,
+    };
+    use caelumora_domain::agent::{Agent, AgentId};
     use caelumora_domain::channel::{Channel, ChannelId};
     use caelumora_domain::command::CommandDescription;
     use caelumora_domain::group::{Group, GroupId};
@@ -467,9 +455,18 @@ mod tests {
     async fn whoever_reads_a_channel_opens_a_thread_in_it() {
         let (alice, bob, carol) = (user(), user(), user());
         let hers = shared(alice, &[bob]);
-        assert!(allows(alice, ActionType::OpenThread(&hers)).await, "its owner");
-        assert!(allows(bob, ActionType::OpenThread(&hers)).await, "whom it is shared with");
-        assert!(!allows(carol, ActionType::OpenThread(&hers)).await, "not who does not read it");
+        assert!(
+            allows(alice, ActionType::custom(Channel::KIND, &OPEN_THREAD, &hers)).await,
+            "its owner"
+        );
+        assert!(
+            allows(bob, ActionType::custom(Channel::KIND, &OPEN_THREAD, &hers)).await,
+            "whom it is shared with"
+        );
+        assert!(
+            !allows(carol, ActionType::custom(Channel::KIND, &OPEN_THREAD, &hers)).await,
+            "not who does not read it"
+        );
     }
 
     #[tokio::test]
@@ -486,17 +483,20 @@ mod tests {
             assert!(!allows(carol, action).await, "{action:?}");
         }
         assert!(allows(bob, ActionType::get(Session::KIND, &hers)).await);
-        assert!(allows(bob, ActionType::CancelChannel(&hers)).await, "a reader acts in it");
+        assert!(
+            allows(bob, ActionType::custom(Channel::KIND, &CANCEL, &hers)).await,
+            "a reader acts in it"
+        );
         assert!(allows(carol, ActionType::LeaveChannel(&hers)).await, "leaving takes nothing");
         assert!(allows(carol, ActionType::LeaveSession(&hers)).await, "nor leaving a session");
-        assert!(allows(alice, ActionType::ReadAgentContext(&hers)).await);
+        assert!(allows(alice, ActionType::custom(Agent::KIND, &READ_CONTEXT, &hers)).await);
         assert!(
-            !allows(bob, ActionType::ReadAgentContext(&hers)).await,
+            !allows(bob, ActionType::custom(Agent::KIND, &READ_CONTEXT, &hers)).await,
             "what an agent saw is its owner's alone"
         );
-        assert!(allows(alice, ActionType::ReadAgentComponents(&hers)).await);
+        assert!(allows(alice, ActionType::custom(Agent::KIND, &READ_COMPONENTS, &hers)).await);
         assert!(
-            !allows(bob, ActionType::ReadAgentComponents(&hers)).await,
+            !allows(bob, ActionType::custom(Agent::KIND, &READ_COMPONENTS, &hers)).await,
             "and what it was built from, which may have been shared with its owner alone"
         );
         let theirs = SecurityAttributes::owned_by(carol);
@@ -507,7 +507,7 @@ mod tests {
         );
         assert!(allows(carol, tools(&hers, &theirs)).await, "and whoever reads the channel");
         assert!(!allows(carol, tools(&hers, &hers)).await, "but nobody else");
-        let approve = ActionType::ApproveToolCall;
+        let approve = |agent| ActionType::custom(Agent::KIND, &APPROVE, agent);
         assert!(allows(alice, approve(&hers)).await, "the agent's owner approves its calls");
         assert!(allows(bob, approve(&hers)).await, "and so do its readers");
         assert!(!allows(carol, approve(&hers)).await, "nobody else");
@@ -654,17 +654,21 @@ mod tests {
         );
         // What it may do in the place it takes part in, it does as itself (issue 642).
         for acting in [
-            ActionType::CancelChannel(&alices),
-            ActionType::WakeChannel(&alices),
-            ActionType::OpenThread(&alices),
-            ActionType::RetryMessage(&alices),
-            ActionType::AnswerQuestion(&alices),
+            ActionType::custom(Channel::KIND, &CANCEL, &alices),
+            ActionType::custom(Channel::KIND, &WAKE, &alices),
+            ActionType::custom(Channel::KIND, &OPEN_THREAD, &alices),
+            ActionType::custom(Channel::KIND, &RETRY, &alices),
+            ActionType::custom(Channel::KIND, &ANSWER, &alices),
         ] {
             let in_it = context(bob).next(taking_part, bob, bob);
             assert!(access_policy.check(&in_it, acting).await, "acting in it: {acting:?}");
             let elsewhere = context(bob).next(his, bob, bob);
             assert!(!access_policy.check(&elsewhere, acting).await, "not his: {acting:?}");
         }
+        // What one does as the one who answers for an agent needs the principal's own right.
+        let approving = ActionType::custom(Agent::KIND, &APPROVE, &alices);
+        let in_it = context(bob).next(taking_part, bob, bob);
+        assert!(!access_policy.check(&in_it, approving).await, "approving is not acting in it");
     }
 
     #[tokio::test]
@@ -676,9 +680,9 @@ mod tests {
             let access_policy = &access_policy;
             async move { access_policy.check(&context(who), ActionType::Reclassify(target)).await }
         };
-        let channel_itself = Reclassified::Channel { attributes: &attributes };
-        assert!(may(owner, channel_itself).await, "the owner reclassifies the channel");
-        assert!(!may(author, channel_itself).await, "a participant does not");
+        let channel_itself = ActionType::custom(Channel::KIND, &RECLASSIFY, &attributes);
+        assert!(allows(owner, channel_itself).await, "the owner reclassifies the channel");
+        assert!(!allows(author, channel_itself).await, "a participant does not");
 
         let message = Reclassified::Message { author, attributes: &attributes };
         assert!(may(author, message).await, "the author their message");

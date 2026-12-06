@@ -239,19 +239,19 @@ pub struct ChannelParticipantSnapshot {
     /// participants that no longer exist, names that yield no handle.
     pub handle: Option<String>,
     /// Whether the viewer may see what this participant saw when it produced
-    /// a message (`ReadAgentContext`, issue 41) - only ever for agents.
+    /// a message (`ReadContextAgent`, issue 41) - only ever for agents.
     pub can_read_context: bool,
     /// Whether the viewer may see which tools this participant has now
     /// (`ReadAgentTools`, issue 194) - only ever for agents.
     pub can_read_tools: bool,
     /// Whether the viewer may see which components this participant was
-    /// built from (`ReadAgentComponents`, issue 270) - only ever for agents.
+    /// built from (`ReadComponentsAgent`, issue 270) - only ever for agents.
     pub can_read_components: bool,
     /// Whether the viewer may approve this participant's tool calls
-    /// (`ApproveToolCall`, issue 14) - only ever for agents taking part.
+    /// (`ApproveAgent`, issue 14) - only ever for agents taking part.
     pub can_approve: bool,
     /// Whether the viewer may ask this participant to answer again instead
-    /// of one of its messages or of its answer under way (`RetryMessage`,
+    /// of one of its messages or of its answer under way (`RetryChannel`,
     /// issues 234, 242) - only ever for agents taking part that answer
     /// again, not for one that runs elsewhere. Whether it does is the
     /// agent's own to decide.

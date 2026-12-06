@@ -62,7 +62,7 @@ pub(super) trait ParticipantState: Send + Sync + Debug {
         Ok(None)
     }
 
-    /// An agent's attributes: what `ReadAgentContext` is asked about.
+    /// An agent's attributes: what `ReadContextAgent` is asked about.
     /// `None` for a participant that is no agent.
     fn attributes(&self) -> Option<&SecurityAttributes> {
         None

@@ -41,14 +41,20 @@ Security is a context that travels with every operation, and explicit checks aga
 *   **A kind's own verb** - using a skill (`access::USE`, the plugin's own), writing a workspace's
     files or adding an artifact's version (`WRITE`, the kernel's, which any kind may use, issue
     328), using a secret (`secret::USE`, issue 310) - is a `CustomVerb`, named likewise
-    (`UseSkill`, `WriteWorkspace`, `UseSecret`). It says what entitles one to it, its
-    `Entitlement`, in a right every policy knows: what an entry grants (`Read`, `Write`, `Join`),
-    and to whom (`Grantee`) - the principal or the caller itself, with what the system owns, which
-    is everyone's; or the principal's own right alone, without it -, or owning the entity
-    (`Ownership`). A policy decides it by that, so a kind can map a verb onto a right but never
-    invent one; a policy that decides one verb of one kind otherwise tells it by its kind and name.
-    The verbs every kind has, and the actions of the kernel that concern no single stored entity, a
-    policy decides one by one, so that a policy that forgets one does not compile.
+    (`UseSkill`, `WriteWorkspace`, `UseSecret`). So is an act of the kernel on one entity (issue
+    [642](../issues/642-kernel-acts-are-variants-instead-of-verbs.md)): cancelling, waking,
+    opening a thread in, asking for another answer in and answering a question in a channel
+    (`CANCEL`, `WAKE`, `OPEN_THREAD`, `RETRY`, `ANSWER`), approving an agent's calls (`APPROVE`),
+    reading what it saw and what it was built from (`READ_CONTEXT`, `READ_COMPONENTS`), stopping a
+    session (`STOP`), reclassifying what is stored as a whole (`RECLASSIFY`) - in the log
+    `CancelChannel`, `ApproveAgent`, `ReadContextAgent`, `StopSession`. It says what entitles one
+    to it, its `Entitlement`, in a right every policy knows: what an entry grants (`Read`, `Write`,
+    `Join`), and to whom (`Grantee`) - the principal or the caller itself, with what the system
+    owns, which is everyone's; or the principal's own right alone, without it -, or owning the
+    entity (`Ownership`). A policy decides it by that, so a kind can map a verb onto a right but
+    never invent one; a policy that decides one verb of one kind otherwise tells it by its kind and
+    name. The verbs every kind has, and the actions of the kernel that concern no single stored
+    entity, a policy decides one by one, so that a policy that forgets one does not compile.
 
 ### Who acts, for whom
 
@@ -214,11 +220,11 @@ The `OwnershipPolicy` decides by those attributes and the context's principal - 
 themselves, an agent its owner (see [In whose name an agent acts](#in-whose-name-an-agent-acts)):
 
 *   The owner may do everything. Whom an entry grants `Read` may read and use - write into a
-    session, cancel or wake a channel, open a thread in it (`OpenThread`, issue 557), ask an agent
-    in it to answer again (`RetryMessage`), answer
-    the questions of an agent's call (`AnswerQuestion` - whether they were asked is the agent's to
-    check, not the policy's). What belongs to the system, everybody may read and use - but a
-    secret, which its vault has to grant (see [Secrets](#secrets)).
+    session, cancel or wake a channel, open a thread in it (`OpenThreadChannel`, issue 557), ask
+    an agent in it to answer again (`RetryChannel`), answer the questions of an agent's call
+    (`AnswerChannel` - whether they were asked is the agent's to check, not the policy's). What
+    belongs to the system, everybody may read and use - but a secret, which its vault has to grant
+    (see [Secrets](#secrets)).
 *   An agent reads (`Get`) what its owner may read, and what it takes part in itself - as the
     caller, a participant of the channel or session. What it may do in the place it takes part in,
     it does as itself too (issue
@@ -238,7 +244,7 @@ themselves, an agent its owner (see [In whose name an agent acts](#in-whose-name
 *   A command an agent carries out itself is seen and asked for (`ShowAgentCommand`,
     `ExecuteAgentCommand`) by whoever may write in the channel - its participants -, unless the
     command is for the agent's owners alone: then by whoever answers for the agent, as
-    `ApproveToolCall` is granted. Who may not run one does not see it.
+    `ApproveAgent` is granted. Who may not run one does not see it.
 *   A command of the session is decided alike, by the channel it is run in (`ShowCommand`,
     `ExecuteCommand`): by whoever reads the channel, or for a command for the owners alone by the
     channel's owner.
@@ -281,7 +287,8 @@ themselves, an agent its owner (see [In whose name an agent acts](#in-whose-name
 What may flow where is not the ownership policy's to decide: copying, publishing and the clearance
 at a channel's door are asked of the `ConfidentialityPolicy`. Of a reclassification the policy
 decides who may - a channel its owner, a message its author or the channel's owner, a note its
-author, an entry of an agent's memory the memory's owner (the memory plugin's `ReclassifyMemory`) -,
+author, an entry of an agent's memory the memory's owner (`ReclassifyMemory`, by the kernel's verb
+`RECLASSIFY`, as a channel's) -,
 the `ConfidentialityPolicy` whether the new classification may be given there. Whether an agent may
 reach the channel it copies from at all is the policy's, asked before, as `GetChannel`; see
 [CONFIDENTIALITY.md](CONFIDENTIALITY.md#who-applies-the-rules).
@@ -578,8 +585,9 @@ error and logging it alike.
 `AccessQuestions` is an extension trait on every `AccessPolicy`. A verb on one stored entity is one
 question for every kind, `may::<Kind>(context, verb, attributes)`, named by its verb (issue
 [640](../issues/640-views-and-access-questions-are-written-per-kind.md)): a plugin brings the verbs
-of its kind (`CustomVerb`), not questions. The others - about an agent in a channel, or an act of
-the kernel such as approving a tool call - are named. Each question has one place, but only
+of its kind (`CustomVerb`), not questions; an act of the kernel on one entity is a verb too (issue
+[642](../issues/642-kernel-acts-are-variants-instead-of-verbs.md)). What asks about more than one
+entity - an agent's tools in a channel - is named. Each question has one place, but only
 translates into an `ActionType`. The decision stays with `check`, so no policy can answer a
 question differently from the action.
 
@@ -593,8 +601,8 @@ Such an operation checks with `Enforcement::require(context, action, refusal)`, 
 trait on every `AccessPolicy`. It answers a refusal with the operation's own error and logs every
 refusal alike, at `debug!`, naming the action and what identifies its object, never content such as
 a tool call's arguments. `refusal` is handed what was refused, a `Refused` (`ActionType::refused`:
-what the action is about - the kind of an entity, or `context`, `agent`, `command`, … for the
-kernel's own actions - and the action as the log names it). The operation's error carries it as its
+what the action is about - the kind of an entity, or `agent`, `command`, … for the kernel's own
+actions - and the action as the log names it). The operation's error carries it as its
 source, so that whoever answers the error finds it in the chain, whatever wraps it (issue 323); an
 operation that answers a refusal as absent, so as not to tell that the object exists, drops it.
 
@@ -678,7 +686,7 @@ once, in the sender's name - first whether it may act so, then the flow of what 
 what is rejected is answered to its sender alone (`EventRejected`), recorded to it alone; what was
 rejected entered nothing and is not recorded (issue 417). An answer to an approval request names the
 request alone, and the approver, which holds it, asks whether its sender may approve the calls of
-the agent that asked (`ApproveToolCall`), in the context the channel admits them in, and refuses
+the agent that asked (`ApproveAgent`), in the context the channel admits them in, and refuses
 it to them alone otherwise (`EventRefused`, issue 567).
 
 ## The security suite
@@ -744,10 +752,10 @@ question, in the viewer's name:
 *   A channel reaches its participants, also an agent that took part and left, so that what it saw
     stays readable.
 *   A participant answers what may be read of it: an agent's context to whom may read it
-    (`ReadAgentContext`); its tools to whoever reads the agent and every participant of the channel,
+    (`ReadContextAgent`); its tools to whoever reads the agent and every participant of the channel,
     since what an agent can do there is no secret among those it works with (`ReadAgentTools`); what
     it was built from to its owner alone, since that is configuration and the component bundles it
-    includes may have been shared with its owner alone (`ReadAgentComponents`).
+    includes may have been shared with its owner alone (`ReadComponentsAgent`).
 *   Workspaces and artifacts are reached by their access lists, wherever the viewer acts, cleared
     for their classification; an artifact's view holds and hands out only the versions the viewer
     may read. Where a version was published and by whom is named only where the viewer reaches that

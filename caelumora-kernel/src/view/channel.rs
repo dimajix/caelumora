@@ -27,7 +27,7 @@ use caelumora_domain::removal::Removal;
 use caelumora_domain::snapshot::{
     ChannelParticipantSnapshot, ChannelSnapshot, Detail, ThreadSnapshot, Unread, Waiting,
 };
-use caelumora_domain::store::{StoreError, StoreResultExt};
+use caelumora_domain::store::{StoreError, StoreResultExt, Stored};
 use caelumora_domain::tool::ToolSet;
 use caelumora_domain::user::UserChannelState;
 use caelumora_domain::value::language::Language;
@@ -35,7 +35,10 @@ use caelumora_domain::value::name::Name;
 use caelumora_domain::value::text::{Briefing, Introduction, Summary};
 use caelumora_domain::work::TurnId;
 use caelumora_domain::workspace::WorkspaceId;
-use caelumora_security::{AccessQuestions, ActionType, Enforcement, SecurityContext, Verb};
+use caelumora_security::{
+    AccessQuestions, ActionType, Enforcement, SecurityContext, Verb, APPROVE, CANCEL,
+    READ_COMPONENTS, READ_CONTEXT, RETRY,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use tracing::warn;
@@ -495,7 +498,7 @@ impl ChannelView {
     }
 
     /// The agents that take or took part in the channel whose context the viewer may read
-    /// (`may_read_agent_context`, issue 630), with the rights as they are now. None for a viewer
+    /// (`ReadContextAgent`, issue 630), with the rights as they are now. None for a viewer
     /// that is no user, and none of an agent that is gone, whose context nobody reads.
     async fn contexts_read(&self) -> BTreeSet<AgentId> {
         let mut contexts = BTreeSet::new();
@@ -506,7 +509,11 @@ impl ChannelView {
         for id in self.channel.agents() {
             let Some(agent) = views.agent_of(id).await else { continue };
             let attributes = &agent.security_attributes;
-            if views.access_policy().may_read_agent_context(views.context(), attributes).await {
+            if views
+                .access_policy()
+                .may::<Agent>(views.context(), Verb::Custom(&READ_CONTEXT), attributes)
+                .await
+            {
                 contexts.insert(id);
             }
         }
@@ -838,13 +845,13 @@ impl ParticipantView {
     }
 
     /// Whether the viewer may see what this participant saw when it produced a
-    /// message (`ReadAgentContext`, issue 41) - only ever for agents.
+    /// message (`ReadContextAgent`, issue 41) - only ever for agents.
     pub async fn may_read_context(&self) -> bool {
         match self.state.attributes() {
             Some(attributes) => {
                 self.views()
                     .access_policy()
-                    .may_read_agent_context(self.views().context(), attributes)
+                    .may::<Agent>(self.views().context(), Verb::Custom(&READ_CONTEXT), attributes)
                     .await
             }
             None => false,
@@ -870,13 +877,17 @@ impl ParticipantView {
     }
 
     /// Whether the viewer may see which components the participant was built
-    /// from (`ReadAgentComponents`, issue 270) - only ever for agents.
+    /// from (`ReadComponentsAgent`, issue 270) - only ever for agents.
     pub async fn may_read_components(&self) -> bool {
         match self.state.attributes() {
             Some(attributes) => {
                 self.views()
                     .access_policy()
-                    .may_read_agent_components(self.views().context(), attributes)
+                    .may::<Agent>(
+                        self.views().context(),
+                        Verb::Custom(&READ_COMPONENTS),
+                        attributes,
+                    )
                     .await
             }
             None => false,
@@ -884,20 +895,23 @@ impl ParticipantView {
     }
 
     /// Whether the viewer may approve the tool calls of the participant
-    /// (`ApproveToolCall`, issue 14) - only ever for agents taking part.
+    /// (`ApproveAgent`, issue 14) - only ever for agents taking part.
     /// Who may is asked when it calls a tool needing approval; everybody
     /// else sees only that it waits.
     pub async fn may_approve(&self) -> bool {
         match self.state.attributes() {
             Some(attributes) if !self.former => {
-                self.views().access_policy().may_approve(self.views().context(), attributes).await
+                self.views()
+                    .access_policy()
+                    .may::<Agent>(self.views().context(), Verb::Custom(&APPROVE), attributes)
+                    .await
             }
             _ => false,
         }
     }
 
     /// Whether the viewer may ask the participant to answer again instead of one
-    /// of its messages (`RetryMessage`, issues 234, 242) - only ever an
+    /// of its messages (`RetryChannel`, issues 234, 242) - only ever an
     /// agent taking part that answers again, not one that runs elsewhere.
     /// Whether it does is the agent's to decide. If its kind cannot be
     /// read, it is not offered; nor if its personality is gone: then it is
@@ -910,8 +924,9 @@ impl ParticipantView {
             Ok(Some(personality)) if personality.kind.can_retry() => {
                 self.views()
                     .access_policy()
-                    .may_retry_message(
+                    .may::<Channel>(
                         self.views().context(),
+                        Verb::Custom(&RETRY),
                         &self.channel.channel.security_attributes,
                     )
                     .await
@@ -932,8 +947,9 @@ impl ParticipantView {
             Some(_) if !self.former => {
                 self.views()
                     .access_policy()
-                    .may_cancel_channel(
+                    .may::<Channel>(
                         self.views().context(),
+                        Verb::Custom(&CANCEL),
                         &self.channel.channel.security_attributes,
                     )
                     .await
@@ -1003,7 +1019,7 @@ impl ParticipantView {
     ///
     /// # Errors
     /// `Forbidden` if the participant is an agent whose components the viewer
-    /// may not see (`ReadAgentComponents`).
+    /// may not see (`ReadComponentsAgent`).
     pub async fn components(&self) -> ViewResult<ComponentConfig> {
         let Some(attributes) = self.state.attributes() else {
             return Ok(ComponentConfig::default());
@@ -1011,9 +1027,11 @@ impl ParticipantView {
         let views = self.views();
         views
             .access_policy()
-            .require(views.context(), ActionType::ReadAgentComponents(attributes), |refused| {
-                ViewError::Forbidden { actor: self.id(), refused }
-            })
+            .require(
+                views.context(),
+                ActionType::custom(Agent::KIND, &READ_COMPONENTS, attributes),
+                |refused| ViewError::Forbidden { actor: self.id(), refused },
+            )
             .await?;
         if self.former {
             return Ok(ComponentConfig::default());
@@ -1076,7 +1094,7 @@ impl ParticipantView {
     /// the context of each of its messages, the turns it
     /// gave up - of an external agent, what the remote agent was given
     /// (issue 179) - for a viewer who may read its context
-    /// (`ReadAgentContext`) and the channel as a whole.
+    /// (`ReadContextAgent`) and the channel as a whole.
     ///
     /// # Errors
     /// `NoContext` if the participant is no agent, `Forbidden` if the viewer may
@@ -1089,13 +1107,13 @@ impl ParticipantView {
                 self.state.attributes().ok_or(ViewError::NoContext { actor: self.id() })?;
             return Err(ViewError::Forbidden {
                 actor: self.id(),
-                refused: ActionType::ReadAgentContext(attributes).refused(),
+                refused: ActionType::custom(Agent::KIND, &READ_CONTEXT, attributes).refused(),
             });
         }
         agent.context().await
     }
 
-    /// Refuses unless the viewer may read what the agent participant saw (`ReadAgentContext`): for
+    /// Refuses unless the viewer may read what the agent participant saw (`ReadContextAgent`): for
     /// what a plugin keeps of an agent where only that viewer reads it - its private notes.
     ///
     /// # Errors
@@ -1112,9 +1130,11 @@ impl ParticipantView {
         let views = self.views();
         views
             .access_policy()
-            .require(views.context(), ActionType::ReadAgentContext(attributes), |refused| {
-                ViewError::Forbidden { actor: self.id(), refused }
-            })
+            .require(
+                views.context(),
+                ActionType::custom(Agent::KIND, &READ_CONTEXT, attributes),
+                |refused| ViewError::Forbidden { actor: self.id(), refused },
+            )
             .await?;
         self.state.agent().ok_or_else(no_context)
     }

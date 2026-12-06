@@ -50,12 +50,12 @@ use caelumora_domain::message::MessageId;
 use caelumora_domain::question::{QuestionError, QuestionId};
 use caelumora_domain::security::{Refused, SecurityAttributes};
 use caelumora_domain::session::SessionId;
-use caelumora_domain::store::StoreError;
+use caelumora_domain::store::{StoreError, Stored};
 use caelumora_domain::type_map::TypeKey;
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::work::TurnId;
-use caelumora_security::{ActionType, Enforcement, Policies, SecurityContext};
+use caelumora_security::{ActionType, Enforcement, Policies, SecurityContext, Verb};
 use caelumora_store::history::HistoryStore;
 use futures::future;
 use std::any::Any;
@@ -766,12 +766,12 @@ impl ChannelLoop {
         self.channel.load()
     }
 
-    /// `action` on the channel, as its attributes are now, refused as a
+    /// `verb` on the channel, as its attributes are now, refused as a
     /// `ChannelError::Forbidden` that names what was refused, not why.
     async fn require(
         &self,
         context: &SecurityContext,
-        action: impl FnOnce(&SecurityAttributes) -> ActionType<'_>,
+        verb: Verb,
         what: &'static str,
     ) -> Result<()> {
         let attributes = self.security_attributes();
@@ -779,10 +779,8 @@ impl ChannelLoop {
         Ok(self
             .policies
             .access_policy()
-            .require(context, action(&attributes), |refused| ChannelError::Forbidden {
-                action: what,
-                channel,
-                refused,
+            .require(context, ActionType::entity(Channel::KIND, verb, &attributes), |refused| {
+                ChannelError::Forbidden { action: what, channel, refused }
             })
             .await?)
     }

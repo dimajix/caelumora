@@ -96,7 +96,7 @@ impl Heard {
 pub enum Reader {
     /// A participant, now or formerly - or whom may read what an agent saw, reading as that agent:
     /// what went to them and what they sent, the latter in full. `contexts` are the agents whose
-    /// context it may read (`ReadAgentContext`, issue 630).
+    /// context it may read (`ReadContextAgent`, issue 630).
     Participant { actor: ActorId, contexts: BTreeSet<AgentId> },
     /// Someone who may read the channel but takes no part in it - its
     /// session's owner, a reader from another channel: what went to

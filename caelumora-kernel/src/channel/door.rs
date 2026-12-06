@@ -4,12 +4,13 @@
 use super::thread::Thread;
 use super::ChannelLoop;
 use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, Rejection, RetryTarget};
-use caelumora_domain::channel::{ChannelState, Circle};
+use caelumora_domain::channel::{Channel, ChannelState, Circle};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::message::Message;
 use caelumora_domain::security::SecurityAttributes;
+use caelumora_domain::store::Stored;
 use caelumora_security::confidentiality::ConfidentialityQuestions;
-use caelumora_security::{ActionType, Enforcement, Reclassified, SecurityContext};
+use caelumora_security::{ActionType, Enforcement, Reclassified, SecurityContext, ANSWER, RETRY};
 use std::iter;
 
 /// An event an actor sent into the channel, as the channel admitted it (`ChannelLoop::admit`): the
@@ -62,14 +63,14 @@ impl ChannelLoop {
     ///   the history names - may change it, and it can be changed so as it stands
     ///   (`Message::modify`, `Message::revoke`); a reclassification (issue 239) by its author or
     ///   the channel's owner (`Reclassify`), never above the channel;
-    /// - a request to answer again (`RetryMessage`): of a message, not taken back, or of a turn, of
+    /// - a request to answer again (`RetryChannel`): of a message, not taken back, or of a turn, of
     ///   an agent taking part in the thread it is made in (issues 362, 602), that can be answered
     ///   again - under way, or its last turn given up with nothing after it, in that thread
     ///   (`retryable_turn`, issue 567);
-    /// - an answer to an agent's questions (`AnswerQuestion`, issue 165) - whether its sender was
+    /// - an answer to an agent's questions (`AnswerChannel`, issue 165) - whether its sender was
     ///   asked is the agent's to check;
     /// - a user's answer to an approval request (`ApprovalAnswered`), from that user, with their
-    ///   part alone - which agent asked, and whether they may approve its calls (`ApproveToolCall`,
+    ///   part alone - which agent asked, and whether they may approve its calls (`ApproveAgent`,
     ///   issues 14, 312), the approver asks, which holds the request (issue 567); a decision comes
     ///   from an approver alone;
     /// - what an actor did not take (`EventRefused`, issue 567), from that actor in its own name,
@@ -430,9 +431,11 @@ fn action<'a>(
             let target = Reclassified::Message { author: author()?, attributes: channel };
             Some(ActionType::Reclassify(target))
         }
-        ActorEvent::RetryRequested { .. } => Some(ActionType::RetryMessage(channel)),
+        ActorEvent::RetryRequested { .. } => {
+            Some(ActionType::custom(Channel::KIND, &RETRY, channel))
+        }
         ActorEvent::QuestionAnswered { .. } | ActorEvent::QuestionDeclined { .. } => {
-            Some(ActionType::AnswerQuestion(channel))
+            Some(ActionType::custom(Channel::KIND, &ANSWER, channel))
         }
         _ => None,
     })

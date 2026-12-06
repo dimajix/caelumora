@@ -6,7 +6,7 @@ use anyhow::Result;
 use caelumora_domain::actor::{ActorId, ActorState};
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::work::TurnId;
-use caelumora_security::{ActionType, SecurityContext};
+use caelumora_security::{SecurityContext, Verb, CANCEL, WAKE};
 use std::sync::Arc;
 use tokio::time;
 use tracing::warn;
@@ -27,8 +27,7 @@ impl ChannelLoop {
         context: &SecurityContext,
         thread: Option<ThreadId>,
     ) -> Result<Vec<String>> {
-        self.require(context, |attributes| ActionType::CancelChannel(attributes), "cancelling")
-            .await?;
+        self.require(context, Verb::Custom(&CANCEL), "cancelling").await?;
         self.require_open(thread)?;
         Ok(self.cancel_actors(thread))
     }
@@ -65,12 +64,7 @@ impl ChannelLoop {
         context: &SecurityContext,
         thread: Option<ThreadId>,
     ) -> Result<Vec<String>> {
-        self.require(
-            context,
-            |attributes| ActionType::WakeChannel(attributes),
-            "waking the agents of",
-        )
-        .await?;
+        self.require(context, Verb::Custom(&WAKE), "waking the agents of").await?;
         self.require_open(thread)?;
         let asleep = self
             .actors
@@ -117,8 +111,7 @@ impl ChannelLoop {
     /// `CancelChannel`, before anything of the actor is looked at;
     /// `NotAParticipant` if `actor` is not in this channel.
     pub async fn cancel_actor(&self, context: &SecurityContext, actor: ActorId) -> Result<bool> {
-        self.require(context, |attributes| ActionType::CancelChannel(attributes), "cancelling")
-            .await?;
+        self.require(context, Verb::Custom(&CANCEL), "cancelling").await?;
         let actor = self
             .actor(actor)
             .ok_or(ChannelError::NotAParticipant { participant: actor, channel: self.id })?;
@@ -144,8 +137,7 @@ impl ChannelLoop {
         turn: TurnId,
         call: &str,
     ) -> Result<()> {
-        self.require(context, |attributes| ActionType::CancelChannel(attributes), "cancelling")
-            .await?;
+        self.require(context, Verb::Custom(&CANCEL), "cancelling").await?;
         let actor = self
             .actor(actor)
             .ok_or(ChannelError::NotAParticipant { participant: actor, channel: self.id })?;
@@ -171,12 +163,7 @@ impl ChannelLoop {
     /// `ChannelError::Forbidden` if the `AccessPolicy` refuses
     /// `WakeChannel`; `NotAParticipant` if `actor` is not in this channel.
     pub async fn wakeup_actor(&self, context: &SecurityContext, actor: ActorId) -> Result<bool> {
-        self.require(
-            context,
-            |attributes| ActionType::WakeChannel(attributes),
-            "waking the agents of",
-        )
-        .await?;
+        self.require(context, Verb::Custom(&WAKE), "waking the agents of").await?;
         let ChannelActor { actor, threads, .. } = self
             .actors
             .load()

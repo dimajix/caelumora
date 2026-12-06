@@ -146,7 +146,7 @@ list (`AccessEntry`), is a bare UUID.
 | `POST …/threads/{tid}/participants`, `DELETE …/threads/{tid}/participants/{aid}` | Take a participant of the channel into a further thread of it (`participant`), or let them go from one thread alone, as whoever may change the channel (issue 602): `409 already_in_thread`, `409 in_one_thread_alone` for an external agent, `409 closed_circle` for a thread whose circle is closed - a sub-agent's -, `409 last_thread` for the one thread they take part in |
 | `POST …/threads/{tid}/participants/{aid}/join`, `…/leave` | Take oneself, or one's own agent, into a further thread of the channel, or out of one, by one's own act |
 | `GET …/notes` | The notes the channel's agents published - served by the notes plugin (issue 607) |
-| `GET …/actors/{aid}/messages/{mid}/context` | What an agent's model saw when it wrote a message, its transcript read from the store on whichever branch: `403 context_forbidden`, `404 context_not_recorded` (not produced by that actor), `404 context_unavailable` (recorded, no longer resolvable), `500 context_failed` (the store could not be read) |
+| `GET …/actors/{aid}/messages/{mid}/context` | What an agent's model saw when it wrote a message, its transcript read from the store on whichever branch: `403 agent_forbidden`, `404 context_not_recorded` (not produced by that actor), `404 context_unavailable` (recorded, no longer resolvable), `500 context_failed` (the store could not be read) |
 | `GET …/actors/{aid}/history`, `…/components`, `…/tools` | A page of all that was offered to an agent and what it said; the components it was built from in the channel; the tools it has now |
 | `GET`, `POST …/commands` | The commands of the channel the user may see; issue one, as the line after the slash (`line`), in the thread `thread` names, the line if none - where what it sends happens, a nudge among it (issue 602) |
 | `GET …/channels/{cid}/events`, `GET /events` | The channel's stream; the global stream |
@@ -267,8 +267,8 @@ the plugin's own handlers; to the kernel, a plugin answers in the kernel's types
 
 *   **A refusal** is `403 <subject>_forbidden`, named by what was refused: the error carries the
     kernel's `Refused` as its source, and its subject is the kind of the entity (`skill_forbidden`,
-    `session_forbidden`) or what one of the kernel's own actions concerns (`context_forbidden` for
-    what an agent saw, `agent_forbidden` for its tools and components, `command_forbidden`, …). The
+    `session_forbidden`, `agent_forbidden` for what an agent saw, its tools and components) or what
+    one of the kernel's own actions concerns (`command_forbidden`, …). The
     detail is the kernel's text. A refusal is found anywhere in an error's chain, also in an error
     of a type the server does not know. A command's refusal that holds no `Refused` - a plugin's,
     told as a text (`CommandError::PermissionDenied`, issue 596) - is `403 command_refused` where
