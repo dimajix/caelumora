@@ -112,7 +112,9 @@ it registers, a plugin
 
 What it asks the `AccessPolicy` about its kind is `AccessQuestions::may`, with the verbs every kind
 has or with one it brings (`CustomVerb`, the skills' `access::USE`): a plugin adds no question of
-its own (issue [640](../issues/640-views-and-access-questions-are-written-per-kind.md)).
+its own (issue [640](../issues/640-views-and-access-questions-are-written-per-kind.md)). What
+someone wrote in it is asked as the kernel asks of a message, `ActionType::Authored` with a `what`
+of the plugin's - the notes plugin's `note` -, so that the core names no plugin's kind.
 
 The node of its kind is an `EntityView`, reached as the kernel's kinds are (issue
 [640](../issues/640-views-and-access-questions-are-written-per-kind.md)): by its id

@@ -72,7 +72,7 @@ and `private_notes` -, which a program lists as it lists the memory (issue 607).
     to the end of the turn reads the notes it left. It checks each, all or none: of the chains of
     the work's agent in the work's channel alone, a new note of a number reserved and never given, a
     note changed one that stands, each classified within the work, a reclassification as the policy
-    lets its author (`Reclassified::Note`). What is stored is announced to whoever reads the
+    lets its author (`ReclassifyNote`). What is stored is announced to whoever reads the
     channel, as its `NOTES_CHANGED`, without content.
 *   **Reading.** Others read published notes as they are stored, so only notes of finished turns
     are ever seen.

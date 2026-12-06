@@ -106,7 +106,7 @@ goes with the result: classified with it, withheld with it.
 ### Reclassification
 
 The classification of a channel or a message can be changed afterwards (`ReclassifyChannel`,
-`Reclassify` of a message).
+`ReclassifyMessage`).
 Lowering it - a lower level, a compartment added to the audience, or none left - *releases* what it
 holds to a wider circle; raising it retracts nothing already read. The circle is one of
 classification: a release adds no readers to the channel it is in - an agent reads a released entry
@@ -153,23 +153,24 @@ configured compartments.
     The web UI warns when a change releases the channel.
 *   **A message** is a change to what was said, made by a participant, and goes as a modification
     goes (see [CHANNELS.md](CHANNELS.md#changing-what-was-said)): the actor of whoever reclassifies
-    sends it without content, and the channel asks as it admits it - `Reclassify` (its author, or
-    the channel's owner for someone else's), then whether the new classification may flow into the
-    channel. The owner reclassifies as a participant: one who is not has no actor in the channel and
-    is refused. A message taken back is not reclassified - it says nothing that could be released.
+    sends it without content, and the channel asks as it admits it - `ReclassifyMessage` (its
+    author, or the channel's owner for someone else's), then whether the new classification may
+    flow into the channel. The owner reclassifies as a participant: one who is not has no actor in
+    the channel and is refused. A message taken back is not reclassified - it says nothing that
+    could be released.
 
     It is recorded as an entry of its own in the channel's history and in the history and transcript
     of every agent that holds the message: the message stays what it was said as, and is read as it
     stands now. So a turn begun afterwards is labelled by the message as it stands: a message
     released no longer raises the label of what the agents write next. A turn under way keeps what
     it has seen.
-*   *A note or a memory entry** is reclassified by its agent, through a tool that asks for approval
+*   **A note or a memory entry** is reclassified by its agent, through a tool that asks for approval
     (`reclassify_note`, `reclassify_private_note`, `reclassify_memory`), as a change of its chain
-    taken over with the turn. The ownership policy allows a note to its author, the agent calling,
-    and a memory entry to the memory's owner, for whom the agent acts; the flow never above the
-    turn's channel; a memory entry only where it may be recalled; each checked again by its plugin
-    as it commits the change, and it is recalled where its new classification may be read. Agents do
-    not reclassify channels or messages: people do.
+    taken over with the turn. The ownership policy allows a note to its author - the agent calling -
+    or the channel's owner, and a memory entry to the memory's owner, for whom the agent acts; the
+    flow never above the turn's channel; a memory entry only where it may be recalled; each checked
+    again by its plugin as it commits the change, and it is recalled where its new classification
+    may be read. Agents do not reclassify channels or messages: people do.
 
 Who reclassified what is not recorded: that is an audit log
 ([140](../issues/140-audit-log.md)). The chains keep the change and its place in what happened, not
@@ -274,8 +275,8 @@ Reclassifying a workspace is its owner's: lowering releases every file in it; wh
 it follows at their next use. Nothing in it is fitted - there is nothing inside to fit. It is asked
 as changing the workspace (`UpdateWorkspace`), a skill's as changing the skill - their owner's
 alone, as reclassifying a channel is (`ReclassifyChannel`, the verb `RECLASSIFY` any kind may use);
-the messages of a channel have `Reclassify` of their own for the authors of what is said in it, who
-reclassify their own messages.
+the messages and the notes of a channel are reclassified as what someone wrote (`Authored`), by
+their authors too.
 
 ## Reading another channel
 

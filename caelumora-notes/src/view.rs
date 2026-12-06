@@ -33,7 +33,7 @@ use caelumora_domain::ledger::Change;
 use caelumora_domain::message::MessageId;
 use caelumora_domain::store::StoreResult;
 use caelumora_kernel::view::{ChannelView, SessionView, Views};
-use caelumora_security::{ActionType, Enforcement, Reclassified};
+use caelumora_security::{ActionType, Enforcement, Verb, RECLASSIFY};
 use std::collections::HashSet;
 use std::sync::Arc;
 use tracing::warn;
@@ -272,7 +272,7 @@ impl NotesUse {
     }
 
     /// Refuses a note to be reclassified as `classification` unless the policy lets its author -
-    /// the work's agent - (`Reclassified::Note`), with the attributes of `channel`, the work's,
+    /// the work's agent - (`ReclassifyNote`), with the attributes of `channel`, the work's,
     /// and the classification is within the work's.
     async fn require_reclassify(
         &self,
@@ -282,7 +282,8 @@ impl NotesUse {
         let views = self.session.views();
         let attributes = &channel.document().security_attributes;
         let author = ActorId::Agent(self.agent);
-        let reclassify = ActionType::Reclassify(Reclassified::Note { author, attributes });
+        let verb = Verb::Custom(&RECLASSIFY);
+        let reclassify = ActionType::Authored { what: "note", verb, author, holder: attributes };
         let what = || format!("reclassifying a note as {classification}");
         views
             .access_policy()

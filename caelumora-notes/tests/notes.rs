@@ -474,7 +474,8 @@ async fn a_change_of_notes_not_the_turns_to_make_is_refused_as_it_is_committed()
         world.asked(async { writer.may_reclassify(&Classification::PUBLIC).await }).await;
     let asked = asked.lines();
     assert!(allowed, "the author's to release");
-    assert!(asked.iter().any(|line| line.contains("Reclassify")), "asked of the policy: {asked:?}");
+    let reclassify = |line: &String| line.contains("ReclassifyNote(") && line.ends_with(" yes");
+    assert!(asked.iter().any(reclassify), "asked of the policy: {asked:?}");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 

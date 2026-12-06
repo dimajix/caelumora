@@ -70,26 +70,19 @@ pub enum ActionType<'a> {
     /// the session's attributes - asked as `LeaveChannel` is. Whoever may change the session lets
     /// anyone go without it.
     LeaveSession(&'a SecurityAttributes),
-    /// Modifying a message of `author` in the channel with `channel`
-    /// attributes (issue 234): what it says from now on. Asked of the one
-    /// who sends the modification, before it is sent and as the channel
-    /// admits it; the channel's attributes are there for a policy that lets
-    /// someone moderate.
-    ModifyMessage {
+    /// Doing `verb` with the `what` - a message, a note - `author` wrote, held in what has `holder`
+    /// attributes: the author's, who said it, not whom they acted for; for a reclassification the
+    /// holder's owner's besides. Modifying is `Verb::Update`, taking back `Verb::Delete`,
+    /// reclassifying `RECLASSIFY`; whether the new content or classification may enter the holder
+    /// is the `ConfidentialityPolicy`'s, asked beside it (issue 304). `what` names it for the log
+    /// and the refusal: what someone wrote is no `EntityKind`, which names what the entity stores
+    /// keep.
+    Authored {
+        what: &'static str,
+        verb: Verb,
         author: ActorId,
-        channel: &'a SecurityAttributes,
+        holder: &'a SecurityAttributes,
     },
-    /// Taking a message of `author` back in the channel with `channel`
-    /// attributes (issue 234), asked as `ModifyMessage`.
-    RevokeMessage {
-        author: ActorId,
-        channel: &'a SecurityAttributes,
-    },
-    /// Changing the classification of `target` (issue 133): whether the
-    /// actor may - its owner, its author. Whether the new classification may
-    /// be given there is the `ConfidentialityPolicy`'s, asked beside it
-    /// (issue 304).
-    Reclassify(Reclassified<'a>),
     /// Seeing that the session's command `command` exists in the channel
     /// with `channel` attributes - in `/help` and in completion (issue 28).
     /// Shaped as a command of an agent is, so that both are decided alike
@@ -179,14 +172,16 @@ impl<'a> ActionType<'a> {
     /// arguments.
     pub fn describe(&self) -> String {
         match self {
-            ActionType::Entity { kind, verb, .. } => format!("{}{}", verb.name(), kind.title()),
+            ActionType::Entity { kind, verb, .. } => {
+                format!("{}{}", verb.name(), title(kind.name()))
+            }
             ActionType::List(kind) => format!("List({kind})"),
             ActionType::ReadAgentTools { .. } => "ReadAgentTools".into(),
             ActionType::LeaveChannel(_) => "LeaveChannel".into(),
             ActionType::LeaveSession(_) => "LeaveSession".into(),
-            ActionType::ModifyMessage { author, .. } => format!("ModifyMessage(of {author})"),
-            ActionType::RevokeMessage { author, .. } => format!("RevokeMessage(of {author})"),
-            ActionType::Reclassify(target) => format!("Reclassify({target:?})"),
+            ActionType::Authored { what, verb, author, .. } => {
+                format!("{}{}(of {author})", verb.name(), title(what))
+            }
             ActionType::ShowCommand { command, .. } => format!("ShowCommand(/{})", command.name),
             ActionType::ExecuteCommand { command, .. } => {
                 format!("ExecuteCommand(/{})", command.name)
@@ -209,8 +204,7 @@ impl<'a> ActionType<'a> {
             ActionType::ReadAgentTools { .. } => "agent",
             ActionType::LeaveSession(_) => "session",
             ActionType::LeaveChannel(_) => "channel",
-            ActionType::ModifyMessage { .. } | ActionType::RevokeMessage { .. } => "message",
-            ActionType::Reclassify(_) => "classification",
+            ActionType::Authored { what, .. } => what,
             ActionType::ShowCommand { .. }
             | ActionType::ExecuteCommand { .. }
             | ActionType::ShowAgentCommand { .. }
@@ -376,23 +370,24 @@ pub const READ_COMPONENTS: CustomVerb =
 pub const STOP: CustomVerb = CustomVerb { name: "Stop", requires: Entitlement::Ownership };
 
 /// Changing the classification of what is stored as a whole (issue 133) - a channel, say -, its
-/// owner's: a verb any kind may use, the kernel's or a plugin's. Whether the new classification may
-/// be given there is the `ConfidentialityPolicy`'s, asked beside it (issue 304).
+/// owner's: a verb any kind may use, the kernel's or a plugin's; of what someone wrote, its
+/// author's besides (`ActionType::Authored`). Whether the new classification may be given there is
+/// the `ConfidentialityPolicy`'s, asked beside it (issue 304).
 pub const RECLASSIFY: CustomVerb =
     CustomVerb { name: "Reclassify", requires: Entitlement::Ownership };
 
-/// What is reclassified (`ActionType::Reclassify`, issue 133), with who it
-/// belongs to; a channel itself is reclassified by its verb (`RECLASSIFY`).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Reclassified<'a> {
-    /// A message of the channel, written by `author`; with the channel's
-    /// attributes, since its owner owns what is in it.
-    Message { author: ActorId, attributes: &'a SecurityAttributes },
-    /// A note, public or private, of the agent `author` in the channel;
-    /// with the channel's attributes, as a message, for a policy that
-    /// decides by them (issue 312) - the ownership policy decides by
-    /// authorship alone.
-    Note { author: ActorId, attributes: &'a SecurityAttributes },
+/// `name`, in snake case, as a type's is written - `session_template` as `SessionTemplate` -, as
+/// `ActionType::describe` names a kind or what someone wrote.
+fn title(name: &str) -> String {
+    name.split('_')
+        .map(|word| {
+            let mut letters = word.chars();
+            letters
+                .next()
+                .map(|first| first.to_ascii_uppercase().to_string() + letters.as_str())
+                .unwrap_or_default()
+        })
+        .collect()
 }
 
 #[cfg(test)]

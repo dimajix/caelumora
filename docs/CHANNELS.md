@@ -665,8 +665,8 @@ whether what it carries may flow in:
 | What enters | What the channel asks |
 |---|---|
 | a message | it speaks as the actor that acts; each part, the message and its tool results, may flow in as classified (`may_publish`) |
-| `MessageModified`, `MessageRevoked` | the message is in the history; `ModifyMessage`, `RevokeMessage` of its author; it can be changed so; a modification may flow in |
-| `MessageReclassified` | the message is in the history; `Reclassify` of its author; never above the channel; it can be reclassified |
+| `MessageModified`, `MessageRevoked` | the message is in the history; `UpdateMessage`, `DeleteMessage` of its author; it can be changed so; a modification may flow in |
+| `MessageReclassified` | the message is in the history; `ReclassifyMessage` of its author; never above the channel; it can be reclassified |
 | `RetryRequested` | `RetryChannel` of the channel; a message, not taken back, or a turn that can be answered again, of an agent taking part in the thread it is made in - the message's, the turn's (issue 602) |
 | `QuestionAnswered`, `QuestionDeclined` | `AnswerChannel` of the channel - whether the sender was asked is the agent's to check |
 | `CommandRequested`, `NudgeRequested` | sent by a user, naming an agent (or, for a nudge, anyone else) taking part in the thread it is sent in (issue 602) |

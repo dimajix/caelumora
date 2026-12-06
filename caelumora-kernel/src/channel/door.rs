@@ -10,7 +10,9 @@ use caelumora_domain::message::Message;
 use caelumora_domain::security::SecurityAttributes;
 use caelumora_domain::store::Stored;
 use caelumora_security::confidentiality::ConfidentialityQuestions;
-use caelumora_security::{ActionType, Enforcement, Reclassified, SecurityContext, ANSWER, RETRY};
+use caelumora_security::{
+    ActionType, Enforcement, SecurityContext, Verb, ANSWER, RECLASSIFY, RETRY,
+};
 use std::iter;
 
 /// An event an actor sent into the channel, as the channel admitted it (`ChannelLoop::admit`): the
@@ -62,7 +64,7 @@ impl ChannelLoop {
     /// - a change of a message (issue 234): the message is in its history, its author - the sender
     ///   the history names - may change it, and it can be changed so as it stands
     ///   (`Message::modify`, `Message::revoke`); a reclassification (issue 239) by its author or
-    ///   the channel's owner (`Reclassify`), never above the channel;
+    ///   the channel's owner (`ReclassifyMessage`), never above the channel;
     /// - a request to answer again (`RetryChannel`): of a message, not taken back, or of a turn, of
     ///   an agent taking part in the thread it is made in (issues 362, 602), that can be answered
     ///   again - under way, or its last turn given up with nothing after it, in that thread
@@ -419,18 +421,14 @@ fn action<'a>(
     channel: &'a SecurityAttributes,
     about: Option<&Message>,
 ) -> Result<Option<ActionType<'a>>, Rejection> {
-    let author = || about.map(|message| message.sender_id).ok_or(Rejection::MessageNotFound);
+    let authored = |verb| {
+        let author = about.map(|message| message.sender_id).ok_or(Rejection::MessageNotFound)?;
+        Ok(Some(ActionType::Authored { what: "message", verb, author, holder: channel }))
+    };
     Ok(match event {
-        ActorEvent::MessageModified(_) => {
-            Some(ActionType::ModifyMessage { author: author()?, channel })
-        }
-        ActorEvent::MessageRevoked { .. } => {
-            Some(ActionType::RevokeMessage { author: author()?, channel })
-        }
-        ActorEvent::MessageReclassified { .. } => {
-            let target = Reclassified::Message { author: author()?, attributes: channel };
-            Some(ActionType::Reclassify(target))
-        }
+        ActorEvent::MessageModified(_) => authored(Verb::Update)?,
+        ActorEvent::MessageRevoked { .. } => authored(Verb::Delete)?,
+        ActorEvent::MessageReclassified { .. } => authored(Verb::Custom(&RECLASSIFY))?,
         ActorEvent::RetryRequested { .. } => {
             Some(ActionType::custom(Channel::KIND, &RETRY, channel))
         }

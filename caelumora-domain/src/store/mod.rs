@@ -180,21 +180,6 @@ impl EntityKind {
     pub fn is_configuration(self) -> bool {
         self.configuration
     }
-
-    /// Its name as a type's is written - `SessionTemplate` -, as
-    /// `ActionType::describe` names what is done with it.
-    pub fn title(self) -> String {
-        self.name()
-            .split('_')
-            .map(|word| {
-                let mut letters = word.chars();
-                letters
-                    .next()
-                    .map(|first| first.to_ascii_uppercase().to_string() + letters.as_str())
-                    .unwrap_or_default()
-            })
-            .collect()
-    }
 }
 
 /// One kind by its name alone, whether it says it is of configuration or not.

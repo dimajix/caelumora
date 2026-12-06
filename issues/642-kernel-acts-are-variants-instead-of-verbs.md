@@ -187,3 +187,13 @@ PERMISSION-CHECKS, PLUGINS, MEMORY, REST-SERVER (*Errors*).
   `thread_forbidden` and `classification_forbidden`, which no client reads. `ChannelLoop::require`
   takes the verb, and `OwnershipPolicy::answers_for` - the owners' commands of an agent - asks what
   `APPROVE` admits, so that who answers for an agent is decided in one place.
+- **2026-12-06** — Step 4 done: what someone wrote is asked as one action, `ActionType::Authored
+  { what, verb, author, holder }`, decided "the author is the caller, or for a reclassification the
+  holder's owner"; `ModifyMessage`, `RevokeMessage`, `Reclassify` and `Reclassified` go, and the
+  notes plugin asks `Authored { what: "note", … }`. Changed: a note is reclassified by the
+  channel's owner too, as a message is, held by the policy's test - in the policy alone, since only
+  the author's turn reclassifies a note -, and the log's labels - `UpdateMessage`,
+  `DeleteMessage`, `ReclassifyMessage`, `ReclassifyNote`; the refusal of a reclassification is
+  named by what was written, `message` or `note`, no longer `classification`. `EntityKind::title`
+  goes: `ActionType::describe` writes a kind's name and what was written by one function of its
+  own.

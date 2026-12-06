@@ -1943,7 +1943,7 @@ async fn a_message_is_modified_and_taken_back_by_its_author_alone() {
     );
     assert_eq!(
         asked.permissions(),
-        permissions(&["bob: RevokeMessage(alice's) no"]),
+        permissions(&["bob: DeleteMessage(alice's) no"]),
         "asked by the channel alone"
     );
 
@@ -1958,7 +1958,7 @@ async fn a_message_is_modified_and_taken_back_by_its_author_alone() {
         .await;
     assert_eq!(
         asked.permissions(),
-        permissions(&["alice: ModifyMessage(alice's) yes", "alice: Publish yes"]),
+        permissions(&["alice: UpdateMessage(alice's) yes", "alice: Publish yes"]),
         "the channel, as it admits it: her permission and the flow"
     );
     let (_, asked) = world
@@ -1967,12 +1967,12 @@ async fn a_message_is_modified_and_taken_back_by_its_author_alone() {
             shown(&mut watch, "MessageRevoked").await;
         })
         .await;
-    assert_eq!(asked.permissions(), permissions(&["alice: RevokeMessage(alice's) yes"]));
+    assert_eq!(asked.permissions(), permissions(&["alice: DeleteMessage(alice's) yes"]));
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
 /// M3: a message is reclassified (issues 133, 239) by its author, or by the channel's owner - not
-/// by another participant. Asked as `Reclassify` of the message's author, then the flow of the new
+/// by another participant. Asked as `ReclassifyMessage` of its author, then the flow of the new
 /// classification, by the channel alone as it admits it (issue 304); nothing else, since nothing of
 /// the message's content enters the channel again. Who is rejected is told why (`EventRejected`).
 #[tokio::test]
@@ -2024,7 +2024,7 @@ async fn a_message_is_reclassified_by_its_author_or_the_channels_owner() {
     );
     assert_eq!(
         asked.lines(),
-        lines(&["bob: Reclassify(alice's message) no"]),
+        lines(&["bob: ReclassifyMessage(alice's) no"]),
         "rejected before the flow is asked"
     );
 
@@ -2036,7 +2036,7 @@ async fn a_message_is_reclassified_by_its_author_or_the_channels_owner() {
         .await;
     assert_eq!(
         asked.lines(),
-        lines(&["bob: Reclassify(bob's message) yes", "bob: Publish yes"]),
+        lines(&["bob: ReclassifyMessage(bob's) yes", "bob: Publish yes"]),
         "the channel: his permission, then the flow (issue 304)"
     );
 
@@ -2054,7 +2054,7 @@ async fn a_message_is_reclassified_by_its_author_or_the_channels_owner() {
         .await;
     assert_eq!(
         asked.lines(),
-        lines(&["alice: Reclassify(bob's message) yes", "alice: Publish yes"]),
+        lines(&["alice: ReclassifyMessage(bob's) yes", "alice: Publish yes"]),
         "the owner, another's"
     );
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();

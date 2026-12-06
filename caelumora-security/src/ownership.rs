@@ -4,7 +4,7 @@
 use crate::access::check_one_by_one;
 use crate::{
     AccessPolicy, ActionType, Admission, Entitlement, Grantee, Memberships, NoMemberships,
-    Reclassified, SecurityContext, Verb, APPROVE,
+    SecurityContext, Verb, APPROVE, RECLASSIFY,
 };
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
@@ -48,9 +48,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 /// - What may flow where, and who is cleared for what, is not its to decide:
 ///   the `ConfidentialityPolicy` decides it beside it (issue 304, reversing
 ///   issue 138).
-/// - A channel may be reclassified by its owner, a message by the channel's
-///   owner or its author, a note by its author; an entry of an agent's
-///   memory by the memory's owner, as the memory plugin asks it (issue 518).
+/// - A channel may be reclassified by its owner, a message or a note by its
+///   author or the channel's owner; an entry of an agent's memory by the
+///   memory's owner, as the memory plugin asks it (issue 518).
 /// - A tool call of an agent is approved by the agent's owner and whom its
 ///   access list lets read it (issue 14).
 /// - Using a secret (`UseSecret`) is allowed to whom an entry of its vault's access list grants
@@ -239,16 +239,11 @@ impl AccessPolicy for OwnershipPolicy {
                     self.granted(channel, Grant::Read, context).await
                 }
             }
-            ActionType::Reclassify(target) => match target {
-                Reclassified::Message { author, attributes } => {
-                    author == context.caller_id || self.owns(attributes, context).await
-                }
-                Reclassified::Note { author, .. } => author == context.caller_id,
-            },
-            // A message is its author's to change: who said it, not whom
-            // they acted for.
-            ActionType::ModifyMessage { author, .. } | ActionType::RevokeMessage { author, .. } => {
-                author == context.caller_id && author != ActorId::None
+            // What someone wrote is its author's: who said it, not whom they acted for. Its
+            // classification is the holder's owner's besides, as what is in the holder is.
+            ActionType::Authored { verb, author, holder, .. } => {
+                (author == context.caller_id && author != ActorId::None)
+                    || (verb == Verb::Custom(&RECLASSIFY) && self.owns(holder, context).await)
             }
             // Leaving takes nothing from anyone: who may not leave would be held in a
             // conversation. Whose participant it is the kernel asks before.
@@ -365,18 +360,23 @@ mod tests {
         OwnershipPolicy::with_memberships(Arc::new(known))
     }
 
+    /// What `author` wrote in what has `holder` attributes, done with `verb`: a message.
+    fn authored(verb: Verb, author: ActorId, holder: &SecurityAttributes) -> ActionType<'_> {
+        ActionType::Authored { what: "message", verb, author, holder }
+    }
+
     #[tokio::test]
     async fn a_message_is_its_authors_to_modify_and_take_back() {
         let (alice, bob) = (user(), user());
         let bobs = shared(bob, &[alice]);
         for (author, who, allowed) in [(alice, alice, true), (alice, bob, false)] {
             assert_eq!(
-                allows(who, ActionType::ModifyMessage { author, channel: &bobs }).await,
+                allows(who, authored(Verb::Update, author, &bobs)).await,
                 allowed,
                 "modified by {who}: the author's, not the channel owner's"
             );
             assert_eq!(
-                allows(who, ActionType::RevokeMessage { author, channel: &bobs }).await,
+                allows(who, authored(Verb::Delete, author, &bobs)).await,
                 allowed,
                 "taken back by {who}"
             );
@@ -385,15 +385,11 @@ mod tests {
         let for_alice = context(alice).next(agent, alice, alice);
         let access_policy = OwnershipPolicy::new();
         assert!(
-            access_policy
-                .check(&for_alice, ActionType::RevokeMessage { author: agent, channel: &bobs })
-                .await,
+            access_policy.check(&for_alice, authored(Verb::Delete, agent, &bobs)).await,
             "an agent its own, acting for alice"
         );
         assert!(
-            !access_policy
-                .check(&for_alice, ActionType::RevokeMessage { author: alice, channel: &bobs })
-                .await,
+            !access_policy.check(&for_alice, authored(Verb::Delete, alice, &bobs)).await,
             "but not alice's: who said it, not whom it acts for"
         );
     }
@@ -672,27 +668,26 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_channel_is_reclassified_by_its_owner_a_message_also_by_its_author() {
-        let access_policy = OwnershipPolicy::new();
+    async fn a_channel_is_reclassified_by_its_owner_what_is_written_also_by_its_author() {
         let (owner, author, stranger) = (user(), user(), user());
         let attributes = shared(owner, &[author, stranger]);
-        let may = |who, target| {
-            let access_policy = &access_policy;
-            async move { access_policy.check(&context(who), ActionType::Reclassify(target)).await }
-        };
         let channel_itself = ActionType::custom(Channel::KIND, &RECLASSIFY, &attributes);
         assert!(allows(owner, channel_itself).await, "the owner reclassifies the channel");
         assert!(!allows(author, channel_itself).await, "a participant does not");
 
-        let message = Reclassified::Message { author, attributes: &attributes };
-        assert!(may(author, message).await, "the author their message");
-        assert!(may(owner, message).await, "so does the channel's owner");
-        assert!(!may(stranger, message).await, "nobody else");
+        let message = authored(Verb::Custom(&RECLASSIFY), author, &attributes);
+        assert!(allows(author, message).await, "the author their message");
+        assert!(allows(owner, message).await, "so does the channel's owner");
+        assert!(!allows(stranger, message).await, "nobody else");
 
         let agent = ActorId::Agent(AgentId::new());
-        let note = Reclassified::Note { author: agent, attributes: &attributes };
-        assert!(may(agent, note).await, "an agent what it wrote");
-        assert!(!may(owner, note).await, "not even the channel's owner another's");
+        let verb = Verb::Custom(&RECLASSIFY);
+        let note = ActionType::Authored { what: "note", verb, author: agent, holder: &attributes };
+        assert!(allows(agent, note).await, "an agent what it wrote");
+        assert!(allows(owner, note).await, "and the channel's owner, as a message (issue 642)");
+        assert!(!allows(stranger, note).await, "nobody else");
+        let changed = authored(Verb::Update, author, &attributes);
+        assert!(!allows(owner, changed).await, "changing it stays the author's");
     }
 
     #[tokio::test]

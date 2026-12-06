@@ -416,7 +416,7 @@ impl UserActor {
     /// for the channel to add (issue 282) -, classified `classification` - as it is classified now
     /// if `None`. The modified message speaks as its author, as every message does, and only its
     /// author's actor can send it (issue 228): another's is refused here, without asking the
-    /// policy, as its transport would not pass it on. Whether they may modify it (`ModifyMessage`),
+    /// policy, as its transport would not pass it on. Whether they may modify it (`UpdateMessage`),
     /// whether it can be changed - not taken back - and whether it may enter the channel so
     /// classified is the channel's to decide as it admits the modification, as for `send_message`
     /// (issue 567). The message keeps its place; nobody is asked to respond to it.
@@ -439,9 +439,11 @@ impl UserActor {
         let not_found = ChannelError::MessageNotFound { message, channel: self.channel_id };
         let (original, thread) = channel_loop.said_in(message).await.ok_or(not_found)?;
         if original.sender_id != self.id {
-            let refused = ActionType::ModifyMessage {
+            let refused = ActionType::Authored {
+                what: "message",
+                verb: Verb::Update,
                 author: original.sender_id,
-                channel: &channel_loop.security_attributes(),
+                holder: &channel_loop.security_attributes(),
             }
             .refused();
             return Err(ChannelError::Forbidden {
@@ -469,7 +471,7 @@ impl UserActor {
     }
 
     /// Takes this user's message `message` back (issue 234): it keeps its place, without what it
-    /// said, and the agents are no longer given it. Whether they may (`RevokeMessage`) is the
+    /// said, and the agents are no longer given it. Whether they may (`DeleteMessage`) is the
     /// channel's to decide, as for `modify_message`. Not a deletion: what was said stays in the
     /// record of every participant that heard it.
     ///
@@ -485,7 +487,7 @@ impl UserActor {
 
     /// Reclassifies the message `message` as `classification` (issues 133, 239): its author's own,
     /// or any in a channel this user owns, never above the channel - the channel's to decide as it
-    /// admits the reclassification (`Reclassify`, the flow), as for `send_message`. Recorded
+    /// admits the reclassification (`ReclassifyMessage`, the flow), as for `send_message`. Recorded
     /// wherever the message is held, so that the agents' next turns are labelled by it as it
     /// stands. Nobody is asked to respond.
     ///

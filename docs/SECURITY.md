@@ -227,20 +227,21 @@ themselves, an agent its owner (see [In whose name an agent acts](#in-whose-name
     (see [Secrets](#secrets)).
 *   An agent reads (`Get`) what its owner may read, and what it takes part in itself - as the
     caller, a participant of the channel or session. What it may do in the place it takes part in,
-    it does as itself too (issue
-    [642](../issues/642-kernel-acts-are-variants-instead-of-verbs.md)): acting in the
-    conversation - cancelling, waking, opening a thread, asking for another answer, answering a
-    question -, joining, writing a workspace's files, using a skill; and what it said is its own
-    (below). Everything else it does, it does as its owner: changing, deleting, stopping,
-    approving and the rest are the principal's.
+    it does as itself too: acting in the conversation - cancelling, waking, opening a thread,
+    asking for another answer, answering a question -, joining, writing a workspace's files, using
+    a skill; and what it said is its own (below). Everything else it does, it does as its owner:
+    changing, deleting, stopping, approving and the rest are the principal's.
 *   Creating is only allowed with the owner `owner_of_new` names (see [Ownership](#ownership));
     changing and deleting only for the owner.
 *   What was deleted is the owner's to read (`ReadDeleted`) and to restore (`Restore`). Removing it
     for good (`Purge`) is the system's alone - the retention policy's - until there is an
     administrator. Being told of a deletion (`HearDeleted`) is allowed to whom reading it was
     until then, by the groups it was read by as well, though they went with it.
-*   A message is its author's to modify and to take back: whoever said it - the context's caller, an
-    agent for its own message even when it acts for its owner - not the channel's owner.
+*   A message is its author's to modify and to take back: whoever said it - the context's caller,
+    an agent for its own message even when it acts for its owner - not the channel's owner.
+    Reclassifying a message or a note is the author's and the channel's owner's, as what is in the
+    channel is. One action asks it, `ActionType::Authored`, naming what was written:
+    `UpdateMessage`, `DeleteMessage`, `ReclassifyMessage`, `ReclassifyNote` in the log.
 *   A command an agent carries out itself is seen and asked for (`ShowAgentCommand`,
     `ExecuteAgentCommand`) by whoever may write in the channel - its participants -, unless the
     command is for the agent's owners alone: then by whoever answers for the agent, as
@@ -286,8 +287,8 @@ themselves, an agent its owner (see [In whose name an agent acts](#in-whose-name
 
 What may flow where is not the ownership policy's to decide: copying, publishing and the clearance
 at a channel's door are asked of the `ConfidentialityPolicy`. Of a reclassification the policy
-decides who may - a channel its owner, a message its author or the channel's owner, a note its
-author, an entry of an agent's memory the memory's owner (`ReclassifyMemory`, by the kernel's verb
+decides who may - a channel its owner, a message or a note its author or the channel's owner,
+an entry of an agent's memory the memory's owner (`ReclassifyMemory`, by the kernel's verb
 `RECLASSIFY`, as a channel's) -,
 the `ConfidentialityPolicy` whether the new classification may be given there. Whether an agent may
 reach the channel it copies from at all is the policy's, asked before, as `GetChannel`; see

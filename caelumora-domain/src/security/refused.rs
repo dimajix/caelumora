@@ -9,7 +9,7 @@
 #[error("{action} is not permitted")]
 pub struct Refused {
     /// What it is about, as the REST API names it in its codes (`skill_forbidden`): the kind of an
-    /// entity, or `context`, `agent`, `command`, … for the kernel's own actions.
+    /// entity, or what else an action concerns: `message`, `note`, `command`, `tool`, ….
     pub subject: &'static str,
     /// The action as `ActionType::describe` names it.
     pub action: String,

@@ -99,7 +99,7 @@ use caelumora_security::confidentiality::{ConfidentialityPolicy, Confidentiality
 use caelumora_security::secret::SecretManager;
 use caelumora_security::{
     AccessPolicy, ActionType, Admission, AllowAllPolicy, Enforcement, OwnershipPolicy, Policies,
-    Reclassified, SecurityContext, Verb,
+    SecurityContext, Verb,
 };
 use caelumora_store::memberships::StoreMemberships;
 use caelumora_store::memory::MemoryStore;
@@ -153,12 +153,7 @@ impl Recorder {
     fn label(&self, action: &ActionType<'_>) -> String {
         let kind = action.describe().split('(').next().unwrap_or_default().to_string();
         match action {
-            ActionType::ModifyMessage { author, .. } | ActionType::RevokeMessage { author, .. } => {
-                format!("{kind}({}'s)", self.name(*author))
-            }
-            ActionType::Reclassify(Reclassified::Message { author, .. }) => {
-                format!("{kind}({}'s message)", self.name(*author))
-            }
+            ActionType::Authored { author, .. } => format!("{kind}({}'s)", self.name(*author)),
             ActionType::List(_) => action.describe(),
             _ => match attributes_of(action) {
                 Some(attributes) => format!("{kind}({}'s)", self.name(attributes.owner_id)),
