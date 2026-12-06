@@ -160,3 +160,7 @@ and 71 (640), 520 step 1 (663), 557 T2 (664), T3 (661) and "a person branches on
   on one entity one question (`AccessQuestions::may`), `view/mod.rs` split by concern; the
   findings in the documents around it are fixed. Next:
   [642](642-kernel-acts-are-variants-instead-of-verbs.md).
+- **2026-12-06** — [642](642-kernel-acts-are-variants-instead-of-verbs.md) done: the acts of the
+  kernel on one entity are verbs of its kind, each saying what entitles one to it (`Entitlement`),
+  an agent acting as itself in the place it takes part in; what someone wrote is one action
+  (`Authored`). Next: [680](680-documents-are-made-past-their-lifecycle.md).

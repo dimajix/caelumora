@@ -1,6 +1,6 @@
 # 642 — Nine kernel acts are variants of `ActionType` instead of verbs, and nothing says whether the caller counts
 
-**Status:** in progress
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Identity and access management
@@ -197,3 +197,8 @@ PERMISSION-CHECKS, PLUGINS, MEMORY, REST-SERVER (*Errors*).
   named by what was written, `message` or `note`, no longer `classification`. `EntityKind::title`
   goes: `ActionType::describe` writes a kind's name and what was written by one function of its
   own.
+- **2026-12-06** — Done. Left open: whether the rule of step 2 holds for the commands and
+  `ReadAgentTools` too, recorded in
+  [646](646-a-persons-invocation-of-an-agents-operation-is-a-command-turn.md); what step 3
+  changes for [672](672-reclassifying-asks-a-verb-of-its-own-for-some-kinds-only.md), recorded
+  there.

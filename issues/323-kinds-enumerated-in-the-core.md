@@ -941,3 +941,7 @@ what a plugin's error says is shown as a failure where it travels inside an `any
 their issue already, [328](328-artifacts-in-a-crate-of-their-own.md), which records what skills
 settled and showed for them; [307](307-load-and-performance-tests.md) records the wire types of a
 plugin and the client feature not made. Every step of the plan is done, and the issue with it.
+- **2026-12-06** — Cut 1 carried further by
+  [642](642-kernel-acts-are-variants-instead-of-verbs.md): the acts of the kernel on one entity are
+  custom verbs (`CANCEL`, `APPROVE`, `STOP`, …), what a verb requires is its `Entitlement` in place
+  of `Requirement`, and what someone wrote is asked as one variant, `Authored`.
