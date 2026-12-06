@@ -1482,6 +1482,36 @@ async fn a_thread_is_cancelled_and_woken_as_its_channel_is() {
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
+/// Issue 642: what a participant may do in the place it takes part in, it does as itself - an agent
+/// taking part in a channel its owner may not read cancels and wakes there, as it reads it -, and
+/// its owner gains nothing by it.
+#[tokio::test]
+async fn an_agent_acts_in_the_conversation_it_takes_part_in_as_itself() {
+    let answering = ScriptedAgents(Script::Answers("ok".to_string()));
+    let world = World::with(&[], &[&answering], |_| Ok(())).await;
+    let shared = world.personality("shared", Some(world.carol), &[world.alice]).await;
+    let helper = world.agent("carols-helper", world.carol, &shared).await;
+    let session = world.shared_session(&[helper], &[]).await;
+    let main = Arc::clone(&session.channels()[0]);
+    let carol = World::as_user(world.carol);
+    let owner = ActorId::User(world.carol);
+    let as_helper = carol.next(ActorId::Agent(helper), owner, owner).with_roles(vec![*STAFF], None);
+
+    let (cancelled, asked) = world.asked(main.cancel(&as_helper, None)).await;
+    cancelled.expect("it takes part in the channel");
+    let cancelling = "carol as carols-helper: CancelChannel(alice's) yes";
+    assert_eq!(asked.permissions(), permissions(&[cancelling]));
+    let (woken, asked) = world.asked(main.wakeup(&as_helper, None)).await;
+    woken.expect("and wakes it");
+    let waking = "carol as carols-helper: WakeChannel(alice's) yes";
+    assert_eq!(asked.permissions(), permissions(&[waking]));
+
+    let (refused, asked) = world.asked(main.cancel(&carol, None)).await;
+    assert!(denied(&refused.expect_err("carol does not read the channel")));
+    assert_eq!(asked.permissions(), permissions(&["carol: CancelChannel(alice's) no"]));
+    world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+}
+
 /// An agent is taken in only by who may read it (issue 14): nobody brings
 /// in an agent whose tools, and the credentials behind them, they may not
 /// use - and only one that may run, whose personality is its to read.

@@ -67,12 +67,12 @@ asked it. A bank's agent, asked by a customer, shows all four:
 Each is read for its own questions, and only for them:
 
 *   **The caller** for what is bound to the one acting: publishing, changing and revoking one's
-    own messages, reading what an agent takes part in itself. A kind's own verb says whether the
-    caller counts beside the principal (`Grantee`, issue
-    [642](../issues/642-kernel-acts-are-variants-instead-of-verbs.md)): what a participant may do
-    in the place it takes part in, it may do as itself - joining, writing, using a skill -; what
-    someone does as the one who answers for an agent or a resource needs the principal's own
-    right, as using a secret does.
+    own messages, and what a participant may do in the place it takes part in, which it may do as
+    itself (issue [642](../issues/642-kernel-acts-are-variants-instead-of-verbs.md)) - reading
+    it, acting in the conversation (cancelling, waking, opening a thread, asking for another
+    answer, answering a question), joining, writing, using a skill; a kind's own verb says whether
+    the caller counts beside the principal (`Grantee`). What someone does as the one who answers
+    for an agent or a resource needs the principal's own right, as using a secret does.
 *   **The owner** for what the person responsible for the caller decides or bounds: the clearance
     (the context's roles are the owner's), the questions a tool puts to the agent's owner, and whose
     agent a user may take into a session (issue 221).
@@ -220,8 +220,13 @@ themselves, an agent its owner (see [In whose name an agent acts](#in-whose-name
     check, not the policy's). What belongs to the system, everybody may read and use - but a
     secret, which its vault has to grant (see [Secrets](#secrets)).
 *   An agent reads (`Get`) what its owner may read, and what it takes part in itself - as the
-    caller, a participant of the channel or session. Everything else it does, it does as its owner:
-    changing, deleting, cancelling and the rest are the principal's.
+    caller, a participant of the channel or session. What it may do in the place it takes part in,
+    it does as itself too (issue
+    [642](../issues/642-kernel-acts-are-variants-instead-of-verbs.md)): acting in the
+    conversation - cancelling, waking, opening a thread, asking for another answer, answering a
+    question -, joining, writing a workspace's files, using a skill; and what it said is its own
+    (below). Everything else it does, it does as its owner: changing, deleting, stopping,
+    approving and the rest are the principal's.
 *   Creating is only allowed with the owner `owner_of_new` names (see [Ownership](#ownership));
     changing and deleting only for the owner.
 *   What was deleted is the owner's to read (`ReadDeleted`) and to restore (`Restore`). Removing it
@@ -337,8 +342,8 @@ lose theirs.
     may have anyone leave so, asked in their own context - as it closes a thread with the agent it
     owns once its delegation was let go (issue 598). Changing the attributes, deleting and
     reclassifying stay the owner's.
-*   **Subjects**, matched against the context's principal, and for what is read also against its
-    caller:
+*   **Subjects**, matched against the context's principal, and also against its caller for what a
+    participant may do as itself (see [Who acts, for whom](#who-acts-for-whom)):
     *   `Actor` - someone: a user, an agent or the system, never nobody, an approver or a delegate
         (`SecurityAttributes::validate`, issue [491](../issues/491-every-entity-has-an-owner.md)).
         Whom an entry may grant a right is the policy's to say (`AccessPolicy::grantable`, issue
@@ -439,9 +444,11 @@ The REST API names the participants of a session or channel by the session's or 
 ## In whose name an agent acts
 
 An agent is its owner's delegate. It has no roles and no rights of its own, and whoever asks it
-lends it none: it acts with its owner's rights in all it does. It is the model of a person one turns
-to because they are entitled to something - they check the request, and carry it out with their own
-rights. In three parts:
+lends it none: it acts with its owner's rights in all it does - but in the place it takes part in,
+where it reads and acts in the conversation as itself, and in what it said, which is its own (see
+[Who acts, for whom](#who-acts-for-whom)). It is the model of a person one turns to because they
+are entitled to something - they check the request, and carry it out with their own rights. In
+three parts:
 
 1.  **The agent acts with its owner's rights.** Every context an agent acts in names it as the
     caller, its owner as owner and its principal - its owner - as principal: the one it speaks in

@@ -22,7 +22,7 @@ Who may do what is decided by four concepts. Since issue 304 each has its own fu
 
 | No. | Concept | Decided by | Asked as |
 |---|---|---|---|
-| 1 | **Ownership and access lists**: who may read, use, change or delete a stored thing | the `AccessPolicy`, from `SecurityAttributes` (`owner_id`, `acl` naming actors, roles and groups) and the context's principal; the `Admission` the policy gives for a verb (issue 332) | `Get*`, `Create*`, `Update*`, `Delete*`, `Write*`, `UseSkill`, `UseSecret`, `ReadDeleted`, `HearDeleted`, `Restore`, and the acts in a conversation (`CancelChannel`, `WakeChannel`, `OpenThread`, `RetryMessage`, `AnswerQuestion`) |
+| 1 | **Ownership and access lists**: who may read, use, change or delete a stored thing | the `AccessPolicy`, from `SecurityAttributes` (`owner_id`, `acl` naming actors, roles and groups) and the context's principal - and its caller, for what a participant may do as itself (issue 642); the `Admission` the policy gives for a verb (issue 332) | `Get*`, `Create*`, `Update*`, `Delete*`, `Write*`, `UseSkill`, `UseSecret`, `ReadDeleted`, `HearDeleted`, `Restore`, and the acts in a conversation (`CancelChannel`, `WakeChannel`, `OpenThread`, `RetryMessage`, `AnswerQuestion`) |
 | 2 | **Flow and clearance**: whether information may go where the act takes it, and who is cleared for it | the `ConfidentialityPolicy` (`ConfidentialityRules`), from the roles in the context, the classifications and the places | `may_publish`, `may_copy_information`, `cleared_for`, and their `require_*` forms; `require_classifiable` is validation |
 | 3 | **Rules of particular actions**: what is neither ownership nor flow | a rule written into the policy for the variant: authorship, who answers for an agent, the system alone; or nothing, the action being a hook | `ModifyMessage`, `RevokeMessage`, `Reclassify`, `ApproveToolCall`, `ShowAgentCommand`, `ExecuteAgentCommand`, `ShowCommand`, `ExecuteCommand`, `Purge`, `LeaveChannel`, `LeaveSession`; `CallTool` |
 | 4 | **Reach**: whether a thing can be reached from where one stands | reading it (1) followed by the flow (2), one question (`confidentiality::may_reach`, issue 322): the store's for what is classified - `Get*` or `ReadDeleted`, then `cleared_for` (`Stored::classification`); for a channel read from a place `view::channel_reading` over a document read in S - `GetChannel`, then for a user the clearance, for an agent the copy into its place; for an artifact the store's, the views cutting the versions by their own lists (issue 316) | no action of its own; answered "not found" |
@@ -42,8 +42,9 @@ is of configuration (issue 641); a kind's own verb by what it requires.
 | `Get` of every kind (`GetSession`, `GetSkill`, …); a kind's own verb granted `Read` to the principal or the caller (`UseSkill`) | system-owned, or owned by the principal or the caller, or an entry grants `Read` to the principal or the caller (`Actor`, `Group`, `Role`), or to everyone where one of them may be granted a right (`grantable`, issue 641) - the caller for an agent reading what it takes part in (issue 264) | 1 |
 | `HearDeleted` of every kind | as reading, an entry for a deleted group counting as well | 1 |
 | a kind's own verb granted `Write` to the principal or the caller (`WriteWorkspace`, `WriteArtifact`) | as reading, with `Write` | 1 |
+| a kind's own verb granted `Join` to the principal or the caller (`JoinSession`, `JoinChannel`) | as reading, with `Join`, asked in the context of the one who joins; whoever may change it takes in anyone without it (issue 221) | 1 |
 | a kind's own verb granted `Read` to the principal alone (`UseSecret`, `Grantee::Principal`) | as reading, but by the principal alone - an agent by its owner, not as the caller -, and what the system owns admits nobody but the system: a vault the configuration grants nobody (issue [310](../issues/310-secrets-have-no-owner.md)) | 1 |
-| `CancelChannel`, `WakeChannel`, `OpenThread`, `RetryMessage`, `AnswerQuestion` | the principal reads the channel | 1: reading grants acting in the conversation |
+| `CancelChannel`, `WakeChannel`, `OpenThread`, `RetryMessage`, `AnswerQuestion` | as reading the channel, by the principal or the caller - an agent acting in the conversation it takes part in (issue 642) | 1: reading grants acting in the conversation |
 | `LeaveChannel`, `LeaveSession` | always, asked in the context of the one who leaves; that they are the caller's own is the kernel's to ask before (issues 562, 590) | 3: leaving takes nothing from anyone |
 | `ReadAgentTools` | the principal reads the agent or the channel | 1, two objects |
 | `ApproveToolCall` | `answers_for`: the principal reads the agent | 3, built from 1 |
@@ -57,8 +58,10 @@ is of configuration (issue 641); a kind's own verb by what it requires.
 | `List` of every kind | always; the storage narrows the list by the admission of `Get` - of `ReadDeleted` for what was deleted -, the store filters each item it hands out with that verb | 1 per item |
 | `CallTool` | always: a hook for another `AccessPolicy`; a call is decided by the tools offered and the rules of its place | 3, decided elsewhere |
 
-Most variants are decided by the principal; `ModifyMessage`, `RevokeMessage` and `Reclassify` of a
-message or note by the caller - an agent is judged as itself for what it said.
+Most variants are decided by the principal; the acts in a conversation by the principal or the
+caller - an agent acts as itself in the place it takes part in (issue 642) -, and `ModifyMessage`,
+`RevokeMessage` and `Reclassify` of a message or note by the caller - an agent is judged as itself
+for what it said.
 `Enforcement::require` logs a refusal with the principal either way, and hands the operation's
 error what was refused (`Refused`, see [SECURITY.md](SECURITY.md)). The flow is not the
 `AccessPolicy`'s at all (issue 304, reversing 138).

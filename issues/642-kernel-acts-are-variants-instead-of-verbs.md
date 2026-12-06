@@ -167,3 +167,11 @@ PERMISSION-CHECKS, PLUGINS, MEMORY, REST-SERVER (*Errors*).
   { grant, to: Grantee }` or `Ownership` -, and `Grantee` says who counts: the principal or the
   caller (`JOIN`, `WRITE`, the skills' `USE`) or the principal's own right alone (the secrets'
   `USE`, which was `Requirement::Explicit`). No change of behaviour.
+- **2026-12-06** — Step 2 done: `CancelChannel`, `WakeChannel`, `OpenThread`, `RetryMessage` and
+  `AnswerQuestion` are decided as reading the channel by the principal or the caller. Changed: an
+  agent taking part in a channel its owner may not read cancels, wakes, opens threads, asks for
+  another answer and answers questions there - and so starts a sub-agent there, whose thread it
+  opens; held by the security suite (cancelling and waking), the sub-agents' tests (starting one)
+  and the policy's tests (all five). SECURITY.md, CHANNELS.md and the doc of `OwnershipPolicy` say
+  what an agent does as itself, no longer that it does everything but reading as its owner;
+  PERMISSION-CHECKS.md has a row for joining.

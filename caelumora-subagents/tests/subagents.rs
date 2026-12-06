@@ -30,7 +30,7 @@ use caelumora_domain::role::RoleId;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::ScopedName;
-use caelumora_kernel::channel::ChannelLoop;
+use caelumora_kernel::channel::{ChannelLoop, ThreadSpec};
 use caelumora_kernel::component::testing::{built, descriptor};
 use caelumora_kernel::component::ComponentRegistry;
 use caelumora_kernel::session::SessionLoop;
@@ -449,6 +449,46 @@ async fn an_agent_of_one_who_does_not_own_the_session_starts_a_sub_agent() {
         !asked.iter().any(|line| line.contains(": Update")),
         "ended without changing the session or the channel in bob's name: {asked:?}"
     );
+    world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+}
+
+/// Issue 642: an agent taking part in a channel its owner may not read starts a sub-agent there -
+/// opening its thread is acting in the conversation, which a participant does as itself -, while
+/// its owner reaches not even the session.
+#[tokio::test]
+async fn an_agent_whose_owner_may_not_read_the_channel_starts_a_sub_agent_in_it() {
+    // A lead that does not answer: the sub-agents' work is its writer's alone.
+    let world = world(Vec::new()).await;
+    let carol = world.carol;
+    let silent = || vec![ComponentDescriptor::new("model", "leading")];
+    let internal = PersonalityKind::Internal;
+    personality(&world, "researcher", carol, internal, silent()).await;
+    // Hers, shared with alice, who takes the lead into her session.
+    let mut leading = Personality {
+        kind: internal,
+        components: ComponentConfig { component_nodes: silent() },
+        ..world.personality("leading", Some(carol), &[world.alice]).await
+    };
+    let personalities = &world.kernel.entity_stores().personalities;
+    personalities.update(&World::system(), &mut leading).await.unwrap();
+    let lead = world.agent("carols-lead", carol, &leading).await;
+    let session = world.session_of(&[], &[lead], &[]).await;
+    let main = Arc::clone(&session.channels()[0]);
+    let origin = ThreadOrigin { thread: ThreadId::line(main.id()), message: MessageId::new() };
+
+    let writer = writer_of(&main, ActorId::Agent(lead), carol).await;
+    let (started, asked) =
+        world.asked(writer.start("researcher", origin, "Find it.".to_string())).await;
+    let asked = asked.lines();
+    started.expect("started");
+    let opening = "carol as carols-lead: OpenThread(alice's) yes".to_string();
+    assert!(asked.contains(&opening), "{asked:?}");
+
+    let hers = World::as_user(carol);
+    let (refused, asked) =
+        world.asked(session.open_thread(&hers, main.id(), ThreadSpec::new(origin))).await;
+    refused.expect_err("carol does not read the channel");
+    assert_eq!(asked.lines(), ["carol: GetSession(alice's) no"], "nor reaches its session");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 

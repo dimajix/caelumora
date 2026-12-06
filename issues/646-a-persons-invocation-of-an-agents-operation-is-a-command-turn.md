@@ -65,3 +65,10 @@ a public act is declared by the operation (with [652](652-a-person-is-told-by-th
 - **2026-11-29** — Opened from the architecture review of the core
   ([work/2026-11-29-architecture-review.md](../work/2026-11-29-architecture-review.md), T3.3,
   T9.4), with the maintainer's answers to its questions 2 and 3.
+- **2026-12-06** — An open question from
+  [642](642-kernel-acts-are-variants-instead-of-verbs.md), step 2, to decide here: does its rule -
+  what a participant may do in the place it takes part in, it may do as itself - hold for the
+  commands open to every participant (`ShowCommand`, `ExecuteCommand`, `ShowAgentCommand`,
+  `ExecuteAgentCommand` but `owners_only`) and for reading an agent's tools (`ReadAgentTools`)?
+  They are decided by the principal alone (`OwnershipPolicy::check`); no agent sends a command
+  today, so nothing differs yet.

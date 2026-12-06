@@ -26,8 +26,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 /// - Reading - which also covers using, e.g. starting a session from a template, or working on a
 ///   workspace outside a session - is allowed to the owner, to whom an entry of the access list
 ///   grants it, and to everybody for entities owned by the system. An agent reads what its owner
-///   may read, and what it takes part in itself - a participant as the caller (issue 264);
-///   everything else it does, it does as its owner.
+///   may read, and what it takes part in itself - a participant as the caller (issue 264); what
+///   it may do in the place it takes part in - acting in the conversation, joining, writing, using
+///   a skill -, it does as itself too, and everything else as its owner (issue 642).
 /// - Being told of a deletion is allowed to whom reading it was until then;
 ///   a deleted group grants nothing else.
 /// - Creating is allowed only with the owner whoever makes it gives what they make
@@ -36,8 +37,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 /// - Changing, deleting and stopping are the owner's alone, and so is reading what an
 ///   agent saw: its context holds more than the conversation - its system
 ///   prompt, internal steps, tool results.
-/// - Cancelling or waking a channel, and opening a thread in it, is allowed to whoever may read
-///   it.
+/// - Cancelling or waking a channel, opening a thread in it, asking an agent there to answer again
+///   and answering its questions is allowed to whoever may read it, a participant as itself.
 /// - Leaving a channel or a session (`LeaveChannel`, `LeaveSession`) is allowed to everybody,
 ///   asked in the context of the one who leaves: whether they are the caller's own is the
 ///   kernel's to ask.
@@ -210,11 +211,17 @@ impl AccessPolicy for OwnershipPolicy {
                 self.admission_for(context, kind, verb).admits(a, self.memberships.as_ref()).await
             }
             ActionType::List(_) => true,
+            // Acting in the conversation, as whoever reads the channel - a participant as itself
+            // (issue 642).
             ActionType::CancelChannel(a)
             | ActionType::WakeChannel(a)
             | ActionType::OpenThread(a)
             | ActionType::RetryMessage(a)
-            | ActionType::AnswerQuestion(a) => self.granted(a, Grant::Read, context).await,
+            | ActionType::AnswerQuestion(a) => {
+                self.granting_as_caller(context, Grant::Read)
+                    .admits(a, self.memberships.as_ref())
+                    .await
+            }
             // What an agent can do is read by whoever reads the agent, and by
             // every participant of the channel it works in with them.
             ActionType::ReadAgentTools { agent, channel } => {
@@ -593,7 +600,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_agent_reads_what_its_owner_may_read_or_it_takes_part_in_and_changes_as_its_owner() {
+    async fn an_agent_reads_and_acts_where_it_takes_part_as_itself_and_changes_as_its_owner() {
         let (alice, bob) = (user(), user());
         let hers = ActorId::Agent(AgentId::new());
         let his = ActorId::Agent(AgentId::new());
@@ -645,15 +652,19 @@ mod tests {
                 .await,
             "changing stays its owner's"
         );
-        assert!(
-            !access_policy
-                .check(
-                    &context(bob).next(taking_part, bob, bob),
-                    ActionType::CancelChannel(&alices)
-                )
-                .await,
-            "and so does acting on it"
-        );
+        // What it may do in the place it takes part in, it does as itself (issue 642).
+        for acting in [
+            ActionType::CancelChannel(&alices),
+            ActionType::WakeChannel(&alices),
+            ActionType::OpenThread(&alices),
+            ActionType::RetryMessage(&alices),
+            ActionType::AnswerQuestion(&alices),
+        ] {
+            let in_it = context(bob).next(taking_part, bob, bob);
+            assert!(access_policy.check(&in_it, acting).await, "acting in it: {acting:?}");
+            let elsewhere = context(bob).next(his, bob, bob);
+            assert!(!access_policy.check(&elsewhere, acting).await, "not his: {acting:?}");
+        }
     }
 
     #[tokio::test]
