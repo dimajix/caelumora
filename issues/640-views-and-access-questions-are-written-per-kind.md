@@ -173,3 +173,11 @@ SKILLS.
   by owner or name - the same for a user, since only the owner reads what was deleted, fewer for a
   context of the system. Held by tests: a skill reached, listed and listed deleted, and not found
   by a stranger; the deleted teams and artifacts listed to their owner alone.
+- **2026-12-05** — Step 3 done: `view/mod.rs` split by concern - the root (`Views`, `Viewer`, the
+  sessions, `subjects`, what was deleted), the directory of names (`names.rs`), the rule of
+  reaching (`reach.rs`, with `Views::channel_of` and what it answers, `Reached`, beside
+  `channel_reading`) -, each test of it moved to the node it tests, the helpers they share in
+  `view/testing.rs`. `Views::sessions_of` is `sessions_where`, as `entities_where` is named.
+  `GroupView` calls its members, and the entries of an access list their users, by the directory
+  (`Views::name_of`). Changed: a group's deleted agent is called by the name it had, as everywhere
+  else, held by a test. The issue's *Done when* is met.

@@ -57,7 +57,7 @@ impl ProjectView {
     /// # Errors
     /// `Failed` if the store cannot list them.
     pub async fn sessions(&self) -> ViewResult<Vec<SessionView>> {
-        self.views.sessions_of(&Query::filtered(Session::lying_in(&self.project))).await
+        self.views.sessions_where(&Query::filtered(Session::lying_in(&self.project))).await
     }
 
     /// The project as the viewer sees it; its members called by their names, read in the kernel's

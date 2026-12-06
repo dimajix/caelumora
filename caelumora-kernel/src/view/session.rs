@@ -588,3 +588,82 @@ impl SessionView {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session::testing::*;
+    use crate::testing::World;
+    use crate::view::testing::*;
+    use crate::view::Viewer;
+    use caelumora_domain::channel::testing::main_channel;
+    use caelumora_domain::session::testing::make_session;
+    use caelumora_domain::snapshot::Detail;
+    use caelumora_domain::user::testing::make_user;
+    use caelumora_domain::value::text::{Briefing, Summary};
+    use caelumora_store::testing::record_users;
+    use std::collections::HashSet;
+    use std::slice;
+
+    /// Issue 590: a session's snapshot says whom the viewer may take out of it by their own act -
+    /// themselves and an agent of theirs that exists, nobody else and no agent of another's.
+    #[tokio::test]
+    async fn a_session_shows_whom_the_viewer_may_take_out_of_it() {
+        let world = World::new().await;
+        let bobs = world.personality("his", Some(world.bob), &[]).await;
+        let alices = world.personality("hers", Some(world.alice), &[]).await;
+        let scout = world.agent("scout", world.bob, &bobs).await;
+        let aide = world.agent("aide", world.alice, &alices).await;
+        let gone = world.agent("gone", world.bob, &bobs).await;
+        // In the session alone, so that no actor of theirs runs.
+        let session = world.shared_session(&[], &[scout, aide, gone]).await;
+        let bob = World::as_user(world.bob);
+        let deleted = world.kernel.agent_manager().delete(&bob, gone).await.unwrap();
+        assert!(deleted, "deleted, it stays in the session");
+        let view = world.kernel.views(Viewer::new(bob)).session(session.id()).await.unwrap();
+        let snapshot = view.snapshot(Detail::empty()).await;
+        let leaving: HashSet<ActorId> =
+            snapshot.participants.iter().filter(|p| p.can_leave).map(|p| p.id).collect();
+        assert_eq!(leaving, HashSet::from([ActorId::User(world.bob), ActorId::Agent(scout)]));
+        world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn what_a_place_is_for_is_shown_its_briefing_only_where_asked_for() {
+        let kernel = owned_kernel(Default::default());
+        let alice = make_user("alice");
+        let mut session = make_session("hers", alice.id);
+        session.participants = record_users(kernel.entity_stores(), &[&alice]).await;
+        (session.summary, session.briefing) = (
+            Some(Summary::new("Release 2.0").unwrap()),
+            Some(Briefing::new("Dates are in UTC.").unwrap()),
+        );
+        let mut channel = main_channel(&session);
+        (channel.summary, channel.briefing) =
+            (Some(Summary::new("Planning").unwrap()), Some(Briefing::new("Be brief.").unwrap()));
+        let session = stored(&kernel, session, slice::from_mut(&mut channel)).await;
+
+        let view = kernel.views(as_user(alice.id)).session(session.id).await.unwrap();
+        let listed = view.snapshot(Detail::CHANNELS).await;
+        assert_eq!(
+            (listed.summary.as_ref().map(Summary::as_str), listed.briefing.as_ref()),
+            (Some("Release 2.0"), None),
+            "the summary always, the briefing not where listed"
+        );
+        assert_eq!(
+            (
+                listed.channels[0].summary.as_ref().map(Summary::as_str),
+                listed.channels[0].briefing.as_ref()
+            ),
+            (Some("Planning"), None)
+        );
+        let read = view.snapshot(Detail::CHANNELS | Detail::BRIEFING).await;
+        assert_eq!(
+            (
+                read.briefing.as_ref().map(Briefing::as_str),
+                read.channels[0].briefing.as_ref().map(Briefing::as_str)
+            ),
+            (Some("Dates are in UTC."), Some("Be brief."))
+        );
+    }
+}

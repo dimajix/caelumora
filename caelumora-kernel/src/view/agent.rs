@@ -98,7 +98,7 @@ impl AgentView {
         let actor = ActorId::Agent(self.agent.id);
         let mut channels = Vec::new();
         for session in
-            self.views.sessions_of(&Query::filtered(Filter::with_participant(actor))).await?
+            self.views.sessions_where(&Query::filtered(Filter::with_participant(actor))).await?
         {
             channels.extend(
                 session.channels().await.into_iter().filter(|channel| channel.lists(actor)),

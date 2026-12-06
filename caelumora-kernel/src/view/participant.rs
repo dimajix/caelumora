@@ -317,3 +317,74 @@ impl AgentParticipant {
         ))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session::testing::*;
+    use crate::view::testing::*;
+    use caelumora_domain::agent::AgentChannelState;
+    use caelumora_domain::channel::testing::main_channel;
+    use caelumora_domain::channel::{Participant, ThreadId};
+    use caelumora_domain::confidentiality::Classification;
+    use caelumora_domain::message::testing::make_message;
+    use caelumora_domain::message::MessageId;
+    use caelumora_domain::removal::Removal;
+    use caelumora_domain::session::testing::make_session;
+    use caelumora_domain::user::testing::make_user;
+    use caelumora_domain::value::name::Name;
+    use caelumora_store::testing::record_users;
+    use std::slice;
+
+    #[tokio::test]
+    async fn an_agent_whose_personality_is_gone_keeps_its_name_and_its_state() {
+        use caelumora_domain::message::Message;
+
+        let kernel = owned_kernel(Default::default());
+
+        let stores = kernel.entity_stores();
+        let alice = make_user("alice");
+        let helper = an_agent_of(stores, ActorId::User(alice.id)).await;
+        let mut session = make_session("hers", alice.id);
+        session.participants = record_users(kernel.entity_stores(), &[&alice]).await;
+        session.participants.push(Participant::Agent(helper.id));
+        let mut channel = main_channel(&session);
+        let system = SecurityContext::system();
+        let session = stored(&kernel, session, slice::from_mut(&mut channel)).await;
+        // What it kept while it ran: the same state, whatever its kind was
+        // (issue 206).
+        let mut kept = AgentChannelState::default();
+        let heard = Message {
+            content: Some("kept".to_string()),
+            classification: Classification::PUBLIC,
+            ..make_message(MessageId::new())
+        };
+        kept.transcript.push(ThreadId::default(), heard);
+        kernel.state_store().put((helper.id, channel.id), &mut kept).await.unwrap();
+        assert!(stores
+            .personalities
+            .delete(&system, helper.personality_id, &Removal::now(system.caller_id))
+            .await
+            .unwrap());
+
+        let for_alice =
+            kernel.views(as_user(alice.id)).channel(session.id, channel.id).await.unwrap();
+        let participant = for_alice.participant(ActorId::Agent(helper.id)).await.unwrap();
+        assert_eq!(
+            (participant.name().map(Name::as_str), participant.handle().as_deref()),
+            (Some("Helper"), Some("helper"))
+        );
+        assert!(
+            participant.may_read_context().await,
+            "a question of its document, not of its kind"
+        );
+        assert_eq!(
+            participant.introduction().await.unwrap(),
+            None,
+            "its personality introduced it"
+        );
+        let seen = participant.context().await.expect("as what it saw");
+        let kept = seen.transcript().messages(ThreadId::default());
+        assert_eq!(kept[0].content.as_deref(), Some("kept"), "what it kept is read");
+    }
+}
