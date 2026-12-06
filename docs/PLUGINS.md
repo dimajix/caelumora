@@ -119,9 +119,13 @@ The node of its kind is an `EntityView`, reached as the kernel's kinds are (issu
 (`Views::entity`), listed (`entities`, as the kind narrows what is listed: `EntityView::listed`), by
 a condition (`entities_where`) and as deleted (`deleted`), answering what is not there with the
 views' `NotFound`. What else its views offer is an extension trait on `Views`, built from what
-`Views` opens: the viewer's `context`, the `access_policy` and `confidentiality` policies, its
-manager as a `service`, `channel_reading`, and `scope_snapshot`, by which it answers where something
-of its kind lies, as every kind answers it.
+`Views` opens: the `viewer` - their `context` and the place they read from -, whom they are named
+as in access lists (`subjects`), the `access_policy` and `confidentiality` policies, its manager as
+a `service`, what the directory of names answers - `scope_snapshot`, by which it answers where
+something of its kind lies, as every kind answers it, and `access_snapshots`, by which it shows
+whom an access list names -, and what the rule of reaching answers: where a channel named by its
+session and id leads, there, gone or never (`channel_of`), whether what a place holds may be copied
+into the viewer's (`may_copy_from`), and a session's privacy (`privacy_of`).
 What a channel's view lists of its kind - the artifacts published in it, say - is an extension trait
 on `ChannelView`, which opens its `views`, how its viewer reads it (`reading`), whether an entry of
 a channel read entry by entry may be read (`may_read_entry`) and what such a read answers when

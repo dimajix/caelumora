@@ -333,12 +333,14 @@ lose theirs.
     reclassifying stay the owner's.
 *   **Subjects**, matched against the context's principal, and for what is read also against its
     caller:
-    *   `Actor` - a user. Never an agent, the system or nobody: an agent acts with its owner's
-        rights, and an entry for it would let it reach what the person responsible for it may not.
+    *   `Actor` - someone: a user, an agent or the system, never nobody, an approver or a delegate
+        (`SecurityAttributes::validate`, issue [491](../issues/491-every-entity-has-an-owner.md)).
         Whom an entry may grant a right is the policy's to say (`AccessPolicy::grantable`, issue
         [641](../issues/641-who-may-own-what-is-made-is-decided-in-twelve-places.md)): the store
         asks it of every entry of every list that grants access to what it stores, whoever writes,
-        and refuses the rest.
+        and refuses the rest. The default policy lets an entry grant a user alone, never an agent
+        nor the system: an agent acts with its owner's rights, and an entry for it would let it
+        reach what the person responsible for it may not.
     *   `Role` - as the context carries it: a user's own roles; an agent's owner's, and its
         personality's limiting roles besides - the one way an agent may do less than its owner. A
         limit is asked beside the owner's roles, as for a clearance (issue
@@ -746,8 +748,10 @@ question, in the viewer's name:
     agent's view reaches the channels it takes part in only as the viewer reaches them through their
     sessions: reading an agent grants nothing of where it takes part. What it is made of is named in
     the kernel's name; the personalities listed to make an agent of are those the viewer may read.
-*   `Views::channel_of` reaches what a memory entry's origin or a recorded piece of knowledge names,
-    wherever it is, and answers `None` for what is gone or not the viewer's to read.
+*   `Views::channel_of` reaches the channel a recorded piece of knowledge names, or the one an
+    artifact's version was published in, wherever it is, and answers whether it is there
+    (`Reached::There`), gone - with who deleted it and when, if the viewer could read it were it
+    there (`Gone`) - or never there to them (`Never`), so that nothing can be probed.
 
 What is read as it is stored - agents, workspaces, projects, groups, a plugin's skills and
 artifacts - is reached alike, as one node of a stored entity (`EntityView`, issue
@@ -762,7 +766,9 @@ store's; for a channel, a participant, a message their own not-found.
 A node is reached through the running loop where there is one and from the stores otherwise, so the
 same navigation serves running and stopped sessions alike, and reaching a session does not start it.
 Names are read in the kernel's name. Among what makes a name known: whoever may read something of a
-user's scope learns whose it is, by name (`Views::scope_snapshot`, issue 475).
+user's scope learns whose it is, by name (`Views::scope_snapshot`, issue 475); whoever may change
+a project, a workspace or an artifact sees by name whom its access list names, a user or an agent
+among them even where they cannot read them (`Views::access_snapshots`).
 
 A node answers with a **snapshot** (`caelumora_domain::snapshot`) for a client that lists and
 offers, with flags such as `can_change` and `can_read_context` decided for the viewer. What else it

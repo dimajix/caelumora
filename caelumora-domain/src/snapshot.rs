@@ -412,9 +412,9 @@ pub struct WorkspaceSnapshot {
     pub access: Vec<AccessSnapshot>,
 }
 
-/// An entry of an access list as its owner sees it (issue 23): whom it
-/// grants what, and how whom is called - a user's, a session's, a channel's
-/// or a role's name - where that is known.
+/// An entry of an access list as whoever may change what it is of sees it (issue 23): whom it
+/// grants what, and how whom is called - an actor's, a group's or a role's name - where that is
+/// known.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AccessSnapshot {
     pub subject: Subject,

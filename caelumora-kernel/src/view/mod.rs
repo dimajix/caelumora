@@ -149,9 +149,12 @@ impl RunningSessions for OwnSession {
 
 /// The root of the navigation: every session the viewer may read. Holds the services every edge
 /// uses, taken from the kernel once (issue 229). A plugin's views are an extension trait on it
-/// (issue 323), built from what it opens: the viewer's `context`, the `access_policy` and
-/// `confidentiality` policies, the kernel's `service`s - among them the plugin's manager - and
-/// `channel_reading`.
+/// (issue 323), built from what it opens: the `viewer` - their `context` and the place they read
+/// from -, whom they are named as in access lists (`subjects`), the `access_policy` and
+/// `confidentiality` policies, the kernel's `service`s - among them the plugin's manager -, the
+/// nodes of its kind (`entity`, `entities`, `entities_where`, `deleted`), and what the directory
+/// of names (`scope_snapshot`, `access_snapshots`) and the rule of reaching (`channel_of`,
+/// `may_copy_from`, `privacy_of`) answer.
 #[derive(Clone)]
 pub struct Views {
     services: Services,
@@ -271,12 +274,12 @@ impl Views {
         &self.workspaces
     }
 
-    /// The controllers of this instance: a session's workspace among them. Where the actors'
-    /// outboxes, which outlive their runs, are kept (issue 386).
+    /// Where the actors' outboxes, which outlive their runs, are kept (issue 386).
     pub(crate) fn outbox_manager(&self) -> &Arc<OutboxManager> {
         &self.outboxes
     }
 
+    /// The controllers of this instance: a session's workspace among them.
     pub(crate) fn controller_manager(&self) -> &Arc<ControllerManager> {
         &self.controllers
     }

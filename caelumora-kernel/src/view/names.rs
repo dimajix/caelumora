@@ -17,15 +17,16 @@ use caelumora_security::SecurityContext;
 
 impl Views {
     /// The entries `acl` with whom each names called by name (issue 23), read in the kernel's name:
-    /// shown to the owner of what they are of, who may name a session or user they cannot read
-    /// themselves. A group is called as `group_name` calls it, and says where it lies.
+    /// shown to whoever may change what they are of, who may name an actor they cannot read
+    /// themselves. An actor is called as `name_of` calls it, a group as `group_name` calls it, with
+    /// where it lies.
     pub async fn access_snapshots(&self, acl: &[AclEntry]) -> Vec<AccessSnapshot> {
         let system = SecurityContext::system();
         let mut access = Vec::with_capacity(acl.len());
         for entry in acl {
             let (name, scope) = match entry.subject {
-                Subject::Actor(user @ ActorId::User(_)) => (self.name_of(user).await, None),
-                Subject::Actor(_) | Subject::Everyone => (None, None),
+                Subject::Actor(actor) => (self.name_of(actor).await, None),
+                Subject::Everyone => (None, None),
                 Subject::Role(role) => (
                     self.policies
                         .confidentiality()
@@ -157,5 +158,35 @@ impl Views {
     /// longer exists. Read in the kernel's name, like its name.
     pub(super) async fn agent_of(&self, id: AgentId) -> Option<Agent> {
         self.stores.agents.get(&SecurityContext::system(), id).await.ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session::testing::*;
+    use crate::view::testing::*;
+    use caelumora_domain::security::Grant;
+    use caelumora_domain::user::testing::make_user;
+    use caelumora_store::testing::record_users;
+
+    /// The entries of an access list are called as the views call every actor: a user's and an
+    /// agent's alike.
+    #[tokio::test]
+    async fn an_access_list_calls_its_users_and_agents_by_their_names() {
+        let kernel = owned_kernel(Default::default());
+        let stores = kernel.entity_stores();
+        let alice = make_user("alice");
+        record_users(stores, &[&alice]).await;
+        let helper = an_agent_of(stores, ActorId::User(alice.id)).await;
+        let acl = [ActorId::User(alice.id), ActorId::Agent(helper.id)]
+            .map(|actor| AclEntry { subject: Subject::Actor(actor), grant: Grant::Read });
+
+        let access = kernel.views(as_user(alice.id)).access_snapshots(&acl).await;
+        assert_eq!(
+            access.into_iter().map(|entry| entry.name).collect::<Vec<_>>(),
+            [Some("alice".to_string()), Some("Helper".to_string())],
+            "both by their names"
+        );
     }
 }

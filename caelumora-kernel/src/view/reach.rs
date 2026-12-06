@@ -19,7 +19,8 @@ use std::fmt::Debug;
 
 impl Views {
     /// The channel `channel` of session `session`, wherever it is - what a
-    /// memory entry's origin or a `KnowledgeRef` points to (issue 164):
+    /// `KnowledgeRef` points to (issue 164), or where an artifact's version
+    /// was published:
     /// there, if the viewer may read it (as `channel` reaches it); gone, if
     /// it or its session was deleted
     /// and the viewer could read it were it there (`GetSession` on its
