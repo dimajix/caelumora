@@ -66,7 +66,6 @@ impl WorkspaceController {
     ) -> Self {
         Self {
             workspace: LiveDocument::new(
-                workspace.id,
                 workspace,
                 Arc::clone(&stores.workspaces),
                 Arc::clone(&stores.groups),

@@ -8,7 +8,6 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::fmt::Debug;
-use std::slice;
 use tracing::warn;
 
 /// What happened, announced on the event bus - and, once there are several instances, between them
@@ -258,9 +257,9 @@ impl EventPublisher for () {
 /// may read it, and of a classified kind is cleared for it, and where the change concerns a part of
 /// it read apart (`Stored::part_announced`) may read that part too - what an event is announced
 /// with is the entity's to say, not its caller's -, and a leave to whoever left besides (issue 23).
-/// What is announced otherwise says why: a reclassification to who reached the entity as it was,
-/// too (issue 312). By blanket implementation on every `EventPublisher`, like `Enforcement` on
-/// every `AccessPolicy`.
+/// A change is announced to who reached the entity as it was classified as the change began, too
+/// (`announce_changed`, issue 312). By blanket implementation on every `EventPublisher`, like
+/// `Enforcement` on every `AccessPolicy`.
 pub trait Announcing {
     /// Publishes `event` about `entity` with its attributes and, if its kind is classified, its
     /// classification; with the part the change concerns, if it concerns one.
@@ -272,6 +271,18 @@ pub trait Announcing {
         &self,
         event: GlobalEvent,
         entity: &T,
+        subjects: impl IntoIterator<Item = Subject>,
+    );
+
+    /// Publishes `event` about `entity`, changed from how it was classified as the change began
+    /// (`had`), as `announce_also_to` does, and to whoever was cleared for it then as well, so that
+    /// whoever no longer reaches it learns so (issue 312) - for the writer of a change, which
+    /// cannot tell whether it reclassified the entity.
+    fn announce_changed<T: Stored>(
+        &self,
+        event: GlobalEvent,
+        entity: &T,
+        had: Option<&Classification>,
         subjects: impl IntoIterator<Item = Subject>,
     );
 }
@@ -287,10 +298,23 @@ impl<P: EventPublisher + ?Sized> Announcing for P {
         entity: &T,
         subjects: impl IntoIterator<Item = Subject>,
     ) {
-        let classifications = entity.classification().map(slice::from_ref).unwrap_or_default();
+        self.announce_changed(event, entity, None, subjects);
+    }
+
+    fn announce_changed<T: Stored>(
+        &self,
+        event: GlobalEvent,
+        entity: &T,
+        had: Option<&Classification>,
+        subjects: impl IntoIterator<Item = Subject>,
+    ) {
+        let classifications: Vec<Classification> = match (had, entity.classification()) {
+            (Some(had), Some(now)) if had != now => vec![had.clone(), now.clone()],
+            (_, now) => now.cloned().into_iter().collect(),
+        };
         let attributes = entity.security_attributes().clone().granting_read(subjects);
         let part = entity.part_announced(&event.change);
-        self.publish_classified_part(event, attributes, part, classifications);
+        self.publish_classified_part(event, attributes, part, &classifications);
     }
 }
 
@@ -347,6 +371,30 @@ mod tests {
                 (profile.security_attributes().clone(), vec![]),
             ],
             "a classified kind to who is cleared for it, another to whoever may read it"
+        );
+    }
+
+    /// Issue 312: a change is announced to who was cleared for the entity as the change began, too,
+    /// once if it was not reclassified.
+    #[test]
+    fn a_change_is_announced_as_the_entity_was_classified_and_as_it_is() {
+        let workspace = Workspace::new(
+            ScopedName { name: Name::new("notes").unwrap(), scope: Scope::default() },
+            "local",
+            Classification::PUBLIC,
+            ActorId::User(UserId::new()),
+        );
+        let published = Published::default();
+        let changed = || GlobalEvent::described::<Workspace>(&workspace.id, None);
+        let had = Classification::CHANNEL_DEFAULT;
+        published.announce_changed(changed(), &workspace, Some(&had), []);
+        published.announce_changed(changed(), &workspace, Some(&Classification::PUBLIC), []);
+        let classifications: Vec<Vec<Classification>> =
+            published.0.lock().unwrap().iter().map(|(_, c)| c.clone()).collect();
+        assert_eq!(
+            classifications,
+            [vec![had, Classification::PUBLIC], vec![Classification::PUBLIC]],
+            "reclassified, to both; else as it is"
         );
     }
 

@@ -52,7 +52,6 @@ impl ProjectController {
     ) -> Self {
         Self {
             project: LiveDocument::new(
-                project.id,
                 project,
                 Arc::clone(&stores.projects),
                 Arc::clone(&stores.groups),

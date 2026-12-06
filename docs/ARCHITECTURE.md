@@ -539,14 +539,17 @@ What changes an entity is split by what it changes:
     channel what it starts, stops and lets in. No procedure announces anything. An undo is a
     change too, and announces what balances what it undoes - a procedure that fails shows what
     happened, its states in between among it (issue 593). A purge announces nothing.
-*   **What it is - its attributes - is its controller's**, where it has one: a name, a description,
-    rules, participants. Sessions, channels, agents, users, workspaces and projects have one, as
-    running sessions hold them live; the controller stores a change and announces it, so that the
-    live copy and the store do not disagree. What it enforces, and to whom it is handed out, is
-    described in [STORAGE.md](STORAGE.md#controllers).
-*   **An entity without a controller** - a group, a skill, an artifact - is held live by nobody,
-    and its manager changes its attributes too. A controller is made for a kind once
-    something holds it live, not for the sake of this split.
+*   **What it is - its attributes - is its controller's**: a name, a description, rules,
+    participants. A kind whose documents are changed through the kernel has a controller (issue
+    677), which stores a change and announces it: holding the document live where running sessions
+    hold it - sessions, channels, agents, users, workspaces, projects -, so that the live copy and
+    the store do not disagree, and as stored where nothing does (`StoredDocument`). What it
+    enforces, and to whom it is handed out, is described in [STORAGE.md](STORAGE.md#controllers).
+    The kinds of the configuration - personalities, session templates, component bundles - have
+    none: they are written to the store, not changed through the kernel (issue 406). Not kept yet:
+    a team, a skill and an artifact have their attributes changed by their manager, and the
+    memory and the notes are written by theirs (issue
+    [677](../issues/677-a-kind-without-a-controller-has-its-attributes-written-by-its-manager.md)).
 
 A **procedure** is a guarded structural change (issue
 [593](../issues/593-every-lifecycle-change-is-guarded-in-a-way-of-its-own.md)): a change of the

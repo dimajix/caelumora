@@ -86,7 +86,7 @@ Each step is reviewed and committed on its own, on the branch
 ### State of the steps
 
 - [x] 1. The part an event is announced with
-- [ ] 2. `StoredDocument`, and `Writing` over both
+- [x] 2. `StoredDocument`, and `Writing` over both
 - [ ] 3. Artifacts: `ArtifactController`
 - [ ] 4. Skills: `SkillController`
 - [ ] 5. Teams: `TeamController`
@@ -110,7 +110,7 @@ fn publish_classified_part(&self, event: GlobalEvent, attributes: SecurityAttrib
 /// document as stored, then changed, stored and announced as a `LiveDocument`'s is.
 pub struct StoredDocument<T: Stored>;
 impl<T: Stored + SecuredMut> StoredDocument<T> {
-    pub fn new(address: Address<T>, store: Arc<dyn EntityStore<T>>,
+    pub fn new(document: &T, store: Arc<dyn EntityStore<T>>,
         groups: Arc<dyn EntityStore<Group>>, events: Arc<dyn EventPublisher>) -> Self;
     /// Begins a change of the document as `ctx` reaches it in the store now.
     pub async fn write(&self, ctx: &SecurityContext) -> StoreResult<Writing<'_, T>>;
@@ -173,7 +173,15 @@ impl MemoryController {
    the part as an `Option` - `publish` and `publish_classified` are made of it, and the bus's own
    copies of them went -, as the maintainer decided after the review.
 2. **`StoredDocument`, and `Writing` over both**; the building blocks of the controllers public;
-   ARCHITECTURE.md and STORAGE.md say the rule. No change of behaviour.
+   ARCHITECTURE.md and STORAGE.md say the rule. No change of behaviour. As built: a
+   `LiveDocument` is a `StoredDocument` held live; `StoredDocument::new` takes the document, whose
+   id an `Address` does not give, and `LiveDocument::new` no longer takes its address apart;
+   `Writing` announces by `Announcing::announce_changed` - the classification the change began
+   with, and the part it concerns asked in one place -, as decided after the review of step 1;
+   of `Writing`, what the controllers of steps 3 and 4 use is public, `share`, `unshare` and
+   `announce_also_to` are the kernel's controllers' alone; PATTERNS.md *Controller* says the rule
+   with this step, as ARCHITECTURE.md does, naming what is not kept yet. Step 5 takes
+   `Announcing::announce_also_to` away, whose last caller is the `GroupManager`.
 3. **Artifacts.** `ArtifactController`, handed out by `ArtifactManager::controller`; a new
    version in `publish` by `add_version` - `WriteArtifact` asked ahead by `publish`, again by the
    controller -; the manager's `change`, `describe`, `set_access` and `add_version` go. No change
@@ -193,3 +201,5 @@ impl MemoryController {
   [680](680-documents-are-made-past-their-lifecycle.md), which follows it.
 - **2026-12-06** — Step 1 done: what an event is announced with is the entity's to say, a part
   of it too (`Stored::part_announced`); `EventPublisher` has one method.
+- **2026-12-06** — Step 2 done: a document nobody holds live is written as stored
+  (`StoredDocument`), a `LiveDocument` is one held live, and `Writing` changes either.

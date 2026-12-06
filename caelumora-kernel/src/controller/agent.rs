@@ -36,7 +36,6 @@ impl AgentController {
     ) -> Self {
         Self {
             agent: LiveDocument::new(
-                agent.id,
                 agent,
                 Arc::clone(&stores.agents),
                 Arc::clone(&stores.groups),

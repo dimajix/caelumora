@@ -851,16 +851,19 @@ effect of the `EntityStore`.
 
 ## Controllers
 
-The live state of the entities of a running session is held by controllers
-(`caelumora_kernel::controller`): `SessionController`, `ChannelController`, `AgentController`,
-`UserController`, `WorkspaceController` and `ProjectController`, made by the `ControllerManager`,
-which keeps a personality's `LivePersonality` too, and the controllers of a channel's state and of
-a user's in a channel (below). The domain only defines the documents; keeping them live, writing
-them and announcing changes is the kernel's. What a controller changes and what its entity's manager
+Every document changed through the kernel has a controller, its one writer
+(`caelumora_kernel::controller`, issue 677). The live state of the entities of a running session is
+held by theirs: `SessionController`, `ChannelController`, `AgentController`, `UserController`,
+`WorkspaceController` and `ProjectController`, made by the `ControllerManager`, which keeps a
+personality's `LivePersonality` too, and the controllers of a channel's state and of a user's in a
+channel (below). A document nobody holds live has a controller that writes it as stored
+(`StoredDocument`). The domain only defines the documents; keeping them live, writing them and
+announcing changes is the kernel's. What a controller changes and what its entity's manager
 does is in [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers). The first six points are
 about the controllers of documents.
 
-*   **Live state.** A controller holds its entity for atomic, lock-free reads of the current value.
+*   **Live state.** A controller of a live document holds its entity for atomic, lock-free reads
+    of the current value; one of a stored document holds no copy, and reads it as stored.
 *   **The document's access.** A controller wraps its document so that every change of it is
     stored and announced, and covers reading it as well: what it lets change by an `update_…` it
     lets read by a getter of the same name (`name` to `update_name`), beside its id - added as a
@@ -889,9 +892,9 @@ about the controllers of documents.
     `LeaveSession`, `LeaveChannel`), asked of the one who comes or goes, is stored in the kernel's
     name.
 *   **One writer.** A controller is the one writer of its document. It holds a write lock while it
-    changes the document, stores the change first - which is where the store asks its permission,
-    beside what the controller asks itself (above) - and
-    only then takes it over live and announces it. Every change of a `LiveDocument` goes through
+    changes a document it holds live, stores the change first - which is where the store asks its
+    permission, beside what the controller asks itself (above) - and only then takes it over live
+    and announces it. Every change of a `LiveDocument` or a `StoredDocument` goes through
     `Writing::change`, and the `UserController` changes the profile alike: one refused as
     outdated - the document was written elsewhere since the controller took it over - is read
     again as stored and applied once more (issue 492).
@@ -899,16 +902,18 @@ about the controllers of documents.
     those of agents, users, workspaces and projects take over changes announced elsewhere (see
     [Following changes](#following-changes)), while a session's and a channel's are the one writer
     of their document in the one instance where the session runs.
-*   **One shape.** Every controller of a document holds it as a `LiveDocument` (issue 358), which
-    does
-    all of the above alike for every kind: a change told by the kind's update event
+*   **One shape.** Every controller of a document holds it as a `LiveDocument` (issue 358), or,
+    of a kind nobody holds live, as a `StoredDocument` (issue 677), which begins each change from
+    the document as stored and keeps no copy - a `LiveDocument` is a `StoredDocument` held live.
+    A change of either is a `Writing`, which does alike for every kind what is said of a change
+    above: a change told by the kind's update event
     (`Updatable::apply`, in the domain) is applied, stored - with when it was changed, which the
     store notes as it writes (`Stored::touch`, `updated_at` where a kind keeps it) - without the
     entries of its access lists
     naming a group that is gone (see [SECURITY.md](SECURITY.md#access-lists)), taken over,
     announced - to who reached the document as it was classified and as it is - and logged, once, by
-    the controller. A change of its name, its description or its access list is the
-    `LiveDocument`'s own, alike for every kind (`Writing::rename`, `describe`, `set_access`,
+    the controller. A change of its name, its description or its access list is the `Writing`'s
+    own, alike for every kind (`Writing::rename`, `describe`, `set_access`,
     `share`, `unshare`, issue 638), and announced as such (`EntityChange::Renamed`, `Described`,
     `AccessChanged`), not as an event of its kind - an agent,
     whose changes are all of these, has no update event of its own. What a controller does besides -

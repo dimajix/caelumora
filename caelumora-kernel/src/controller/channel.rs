@@ -48,7 +48,6 @@ impl ChannelController {
     ) -> Self {
         Self {
             channel: LiveDocument::new(
-                (channel.session_id, channel.id),
                 channel,
                 Arc::clone(&stores.channels),
                 Arc::clone(&stores.groups),

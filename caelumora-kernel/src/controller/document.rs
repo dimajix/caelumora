@@ -1,5 +1,6 @@
-//! `LiveDocument`: the document a controller is the one writer of, as it stands (issue 358), and
-//! the `Writing` of a change of it.
+//! The document a controller is the one writer of (issues 358, 677): held live where running
+//! sessions hold it (`LiveDocument`), read as stored where nothing does (`StoredDocument`), and
+//! the `Writing` of a change of it, alike for both.
 
 use crate::group::{prune_gone_groups, require_nameable};
 use arc_swap::ArcSwap;
@@ -18,19 +19,69 @@ use std::sync::Arc;
 use tokio::sync::{Mutex, MutexGuard};
 use tracing::info;
 
-/// The document a controller is the one writer of in this instance, as it stands (issue 358):
-/// every change of it is stored first - which is where the permission is checked (issue 11) -,
-/// then taken over live and announced. The revision keeps a change from overwriting another (issue
-/// 492); the lock held meanwhile keeps the live copy and the announcements in the order the changes
-/// were stored. Every change drops from its access lists the entries naming a group that is gone
-/// (issue 347). What a controller does besides - a group that follows the participants, an event
-/// of its own - it does between the steps of a `Writing`.
-pub(super) struct LiveDocument<T: Stored> {
+/// A document as its controller writes it, read as stored (issue 677): where it lies, the store it
+/// is written to, the groups whose being gone its access lists are pruned of, and where its
+/// changes are announced. A controller of a kind nobody holds live - a team, a skill, an
+/// artifact - holds it as it is: each change begun from the document as stored, then changed,
+/// stored and announced by a `Writing`, nothing ordering two changes in this instance but their
+/// revisions, each stored on the one it read (issue 492). A `LiveDocument` holds it live.
+pub struct StoredDocument<T: Stored> {
+    id: T::Id,
     address: Address<T>,
-    current: ArcSwap<T>,
     store: Arc<dyn EntityStore<T>>,
     groups: Arc<dyn EntityStore<Group>>,
     event_publisher: Arc<dyn EventPublisher>,
+}
+
+impl<T: Stored> Debug for StoredDocument<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let id = self.id.to_string();
+        f.debug_struct("StoredDocument").field("kind", &T::KIND).field("id", &id).finish()
+    }
+}
+
+impl<T: Stored + SecuredMut> StoredDocument<T> {
+    /// The stored `document`, written to `store` and announced through `event_publisher`; whether
+    /// a group its access lists name is gone is looked up in `groups`.
+    pub fn new(
+        document: &T,
+        store: Arc<dyn EntityStore<T>>,
+        groups: Arc<dyn EntityStore<Group>>,
+        event_publisher: Arc<dyn EventPublisher>,
+    ) -> Self {
+        let (id, address) = (document.id(), document.address());
+        Self { id, address, store, groups, event_publisher }
+    }
+
+    /// Begins a change of the document as `ctx` reaches it in the store now.
+    ///
+    /// # Errors
+    /// `StoreError::NotFound` if `ctx` does not reach it, or whatever else the store reports.
+    pub async fn write(&self, ctx: &SecurityContext) -> StoreResult<Writing<'_, T>> {
+        let document = self.reached(ctx).await?;
+        Ok(Writing::new(self, Arc::new(document), None))
+    }
+
+    /// The document as `ctx` reaches it in the store now - read and cleared for, as the views
+    /// reach it.
+    ///
+    /// # Errors
+    /// `StoreError::NotFound` if `ctx` does not reach it, or whatever else the store reports.
+    async fn reached(&self, ctx: &SecurityContext) -> StoreResult<T> {
+        self.store.get(ctx, self.id.clone()).await
+    }
+}
+
+/// The document a controller is the one writer of in this instance, as it stands (issue 358): a
+/// `StoredDocument` held live. Every change of it is stored first - which is where the permission
+/// is checked (issue 11) -, then taken over live and announced. The revision keeps a change from
+/// overwriting another (issue 492); the lock held meanwhile keeps the live copy and the
+/// announcements in the order the changes were stored. Every change drops from its access lists
+/// the entries naming a group that is gone (issue 347). What a controller does besides - a group
+/// that follows the participants, an event of its own - it does between the steps of a `Writing`.
+pub(super) struct LiveDocument<T: Stored> {
+    stored: StoredDocument<T>,
+    current: ArcSwap<T>,
     write_lock: Mutex<()>,
 }
 
@@ -41,21 +92,17 @@ impl<T: Stored + Debug> Debug for LiveDocument<T> {
 }
 
 impl<T: Stored + SecuredMut> LiveDocument<T> {
-    /// `document`, which lies at `address`, written to `store` and announced through
-    /// `event_publisher`; whether a group its access lists name is gone is looked up in `groups`.
+    /// `document`, written to `store` and announced through `event_publisher`; whether a group its
+    /// access lists name is gone is looked up in `groups`.
     pub(super) fn new(
-        address: Address<T>,
         document: T,
         store: Arc<dyn EntityStore<T>>,
         groups: Arc<dyn EntityStore<Group>>,
         event_publisher: Arc<dyn EventPublisher>,
     ) -> Self {
         Self {
-            address,
+            stored: StoredDocument::new(&document, store, groups, event_publisher),
             current: ArcSwap::from_pointee(document),
-            store,
-            groups,
-            event_publisher,
             write_lock: Mutex::new(()),
         }
     }
@@ -63,7 +110,7 @@ impl<T: Stored + SecuredMut> LiveDocument<T> {
     /// Where it lies: its id, or the id of the entity it lies in and its
     /// own.
     pub(super) fn address(&self) -> &Address<T> {
-        &self.address
+        &self.stored.address
     }
 
     /// The document as it is now: a snapshot, to be read or handed on to an operation - not to be
@@ -102,19 +149,7 @@ impl<T: Stored + SecuredMut> LiveDocument<T> {
     /// `StoreError::NotFound` if `ctx` does not reach it, or whatever else
     /// the store reports.
     pub(super) async fn reached(&self, ctx: &SecurityContext) -> StoreResult<T> {
-        let id = self.current.load().id();
-        self.store.get(ctx, id).await
-    }
-
-    /// Takes the document over as it is stored now, read in the kernel's name, while its caller
-    /// holds the lock - `take_stored`, or a `Writing` whose change was outdated.
-    ///
-    /// # Errors
-    /// Whatever the store reports; the live copy is then unchanged.
-    async fn reload(&self) -> StoreResult<()> {
-        let document = self.reached(&SecurityContext::system()).await?;
-        self.current.store(Arc::new(document));
-        Ok(())
+        self.stored.reached(ctx).await
     }
 
     /// Takes `document` over, as whoever starts what holds the document read it (issue 658) -
@@ -130,33 +165,30 @@ impl<T: Stored + SecuredMut> LiveDocument<T> {
         }
     }
 
-    /// Takes the document over as it is stored now, as `reload` does, under
-    /// the lock: for a change made elsewhere, announced or lost (issue 502),
-    /// which a change of this instance under way must not be set back by.
+    /// Takes the document over as it is stored now, read in the kernel's name, under the lock: for
+    /// a change made elsewhere, announced or lost (issue 502), which a change of this instance
+    /// under way must not be set back by.
     ///
     /// # Errors
     /// Whatever the store reports; the live copy is then unchanged.
     pub(super) async fn take_stored(&self) -> StoreResult<()> {
         let _lock = self.write_lock.lock().await;
-        self.reload().await
+        let document = self.stored.reached(&SecurityContext::system()).await?;
+        self.current.store(Arc::new(document));
+        Ok(())
     }
 
-    /// Begins a change, under the lock until the `Writing` is dropped.
+    /// Begins a change of the live copy, under the lock until the `Writing` is dropped.
     pub(super) async fn write(&self) -> Writing<'_, T> {
         let lock = self.write_lock.lock().await;
-        Writing { document: self, had: self.classification(), _lock: lock }
-    }
-
-    /// How the document is classified as it stands; `None` for a kind that
-    /// is not.
-    fn classification(&self) -> Option<Classification> {
-        self.current.load().classification().cloned()
+        let live = Live { current: &self.current, _lock: lock };
+        Writing::new(&self.stored, self.current.load_full(), Some(live))
     }
 
     /// Announces `event` about the document as it stands, without a change
     /// of it (`Announcing::announce`).
     pub(super) fn announce(&self, event: GlobalEvent) {
-        self.event_publisher.announce(event, &**self.current.load());
+        self.stored.event_publisher.announce(event, &**self.current.load());
     }
 }
 
@@ -167,53 +199,83 @@ pub(super) fn log_changed<T: Stored>(ctx: &SecurityContext, document: &T) {
     info!(kind = %T::KIND, id = %document.id(), by = %ctx.caller_id, "Document changed");
 }
 
-/// A change of a `LiveDocument` under way, holding its lock: the document to change (`current`, or
-/// `reached` as stored), changed, stored and taken over (`change`, `apply`), then announced
-/// (`announce`, `announce_update`) - or both at once for what every kind keeps alike, its name, its
-/// description and its access list (`rename`, `describe`, `set_access`, `share`, `unshare`, issue
-/// 638).
-pub(super) struct Writing<'a, T: Stored> {
-    document: &'a LiveDocument<T>,
+/// A change of a document under way - of a `StoredDocument`, or of a `LiveDocument`, holding its
+/// lock: the document to change (`current`, or `reached` as stored), changed and stored - and
+/// taken over live, where it is held so - (`change`, `apply`), then announced (`announce`,
+/// `announce_update`) - or both at once for what every kind keeps alike, its name, its description
+/// and its access list (`rename`, `describe`, `set_access`, `share`, `unshare`, issue 638).
+pub struct Writing<'a, T: Stored> {
+    stored: &'a StoredDocument<T>,
+    /// The document as it stands in this change.
+    current: Arc<T>,
+    /// Where it is held live, a `LiveDocument`'s; none for a `StoredDocument`.
+    live: Option<Live<'a, T>>,
     /// How the document was classified as the change began: announced to
     /// who reached it so, too, so that who no longer does learns so (issue
     /// 312).
     had: Option<Classification>,
+}
+
+/// Where a `LiveDocument` holds its document, and its lock, held while a change of it goes on.
+struct Live<'a, T> {
+    current: &'a ArcSwap<T>,
     _lock: MutexGuard<'a, ()>,
+}
+
+impl<'a, T: Stored + SecuredMut> Writing<'a, T> {
+    /// A change of `stored`, begun from `current`, held live by `live` where it is held so.
+    fn new(stored: &'a StoredDocument<T>, current: Arc<T>, live: Option<Live<'a, T>>) -> Self {
+        Self { stored, had: current.classification().cloned(), current, live }
+    }
 }
 
 impl<T: Stored + SecuredMut> Writing<'_, T> {
     /// A copy of the document as it stands, to change.
     pub(super) fn current(&self) -> T {
-        (**self.document.current.load()).clone()
+        (*self.current).clone()
     }
 
-    /// The document as `ctx` reaches it in the store now
-    /// (`LiveDocument::reached`), taken over live, so that the change begins
-    /// from it: for a change that only who reaches it may begin. Announced
-    /// to who reached it as stored.
+    /// The document as `ctx` reaches it in the store now - read and cleared for, as the views
+    /// reach it, not the live copy -, which the change then begins from (`begin_from`): for a
+    /// change that only who reaches it may begin.
     ///
     /// # Errors
-    /// As `LiveDocument::reached`.
-    pub(super) async fn reached(&mut self, ctx: &SecurityContext) -> StoreResult<T> {
-        let document = self.document.reached(ctx).await?;
-        self.document.current.store(Arc::new(document.clone()));
-        self.had = document.classification().cloned();
+    /// `StoreError::NotFound` if `ctx` does not reach it, or whatever else the store reports.
+    pub async fn reached(&mut self, ctx: &SecurityContext) -> StoreResult<T> {
+        let document = self.stored.reached(ctx).await?;
+        self.begin_from(document.clone());
         Ok(document)
+    }
+
+    /// Has the change begin from `document`, as stored: taken over - live, where it is held so -
+    /// and announced to who reached it as it was classified so, too.
+    fn begin_from(&mut self, document: T) {
+        self.had = document.classification().cloned();
+        self.hold(Arc::new(document));
+    }
+
+    /// Takes `document` over as the one this change goes on from, live where it is held so.
+    fn hold(&mut self, document: Arc<T>) {
+        if let Some(live) = &self.live {
+            live.current.store(Arc::clone(&document));
+        }
+        self.current = document;
     }
 
     /// Changes the document as `change` says, on behalf of `ctx`: applied to a copy of the document
     /// as it stands, its access lists without the entries naming a group that is gone
     /// (`prune_gone_groups`, issue 347), stored, which notes when it was changed - which is
-    /// where the permission is checked - and taken over live; not yet announced. Changed elsewhere
-    /// meanwhile (`StoreError::Outdated`, issue 492), the document is read again as stored - which
-    /// the change then begins from, as `reached` begins it - and `change` applied once more, to
-    /// that alone. Answers what `change` answered, and the document as it now stands.
+    /// where the permission is checked - and taken over, live where it is held so; not yet
+    /// announced. Changed elsewhere meanwhile (`StoreError::Outdated`, issue 492), the document is
+    /// read again as stored, in the kernel's name - which the change then begins from, as `reached`
+    /// begins it - and `change` applied once more, to that alone. Answers what `change` answered,
+    /// and the document as it now stands.
     ///
     /// # Errors
     /// What `change` reports, or whatever the store reports,
     /// `StoreError::PermissionDenied` included; the document is then
     /// unchanged.
-    pub(super) async fn change<R>(
+    pub async fn change<R>(
         &mut self,
         ctx: &SecurityContext,
         mut change: impl FnMut(&mut T) -> StoreResult<R>,
@@ -221,15 +283,14 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
         loop {
             let mut document = self.current();
             let answer = change(&mut document)?;
-            prune_gone_groups(self.document.groups.as_ref(), document.access_lists_mut()).await;
-            if self.document.store.update(ctx, &mut document).await.written()?.is_none() {
-                self.document.reload().await?;
-                self.had = self.document.classification();
+            prune_gone_groups(self.stored.groups.as_ref(), document.access_lists_mut()).await;
+            if self.stored.store.update(ctx, &mut document).await.written()?.is_none() {
+                self.begin_from(self.stored.reached(&SecurityContext::system()).await?);
                 continue;
             }
             log_changed(ctx, &document);
             let document = Arc::new(document);
-            self.document.current.store(Arc::clone(&document));
+            self.hold(Arc::clone(&document));
             return Ok((answer, document));
         }
     }
@@ -240,11 +301,7 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
     /// # Errors
     /// `StoreError::Invalid` if what `update` says does not fit, otherwise
     /// as `change`.
-    pub(super) async fn apply(
-        &mut self,
-        ctx: &SecurityContext,
-        update: &T::Update,
-    ) -> StoreResult<Arc<T>>
+    pub async fn apply(&mut self, ctx: &SecurityContext, update: &T::Update) -> StoreResult<Arc<T>>
     where
         T: Updatable,
     {
@@ -260,7 +317,7 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
     /// # Errors
     /// `StoreError::Invalid` if `name` is no name, otherwise as `change` - `NameTaken`,
     /// `PermissionDenied` among it; the document is then unchanged.
-    pub(super) async fn rename(&mut self, ctx: &SecurityContext, name: &str) -> StoreResult<()>
+    pub async fn rename(&mut self, ctx: &SecurityContext, name: &str) -> StoreResult<()>
     where
         T: Named,
     {
@@ -271,7 +328,7 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
                 Ok(())
             })
             .await?;
-        self.announce(GlobalEvent::renamed::<T>(&self.document.address, &name), &document);
+        self.announce(GlobalEvent::renamed::<T>(&self.stored.address, &name), &document);
         Ok(())
     }
 
@@ -283,7 +340,7 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
     /// # Errors
     /// `StoreError::Invalid` if `description` does not fit, or the kind cannot be without one,
     /// otherwise as `change`, `PermissionDenied` among it; the document is then unchanged.
-    pub(super) async fn describe(
+    pub async fn describe(
         &mut self,
         ctx: &SecurityContext,
         description: Option<&str>,
@@ -294,7 +351,7 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
         let description = Description::optional(description)?;
         let ((), document) =
             self.change(ctx, |document| Ok(document.describe(description.clone())?)).await?;
-        let described = GlobalEvent::described::<T>(&self.document.address, description.as_ref());
+        let described = GlobalEvent::described::<T>(&self.stored.address, description.as_ref());
         self.announce(described, &document);
         Ok(())
     }
@@ -309,14 +366,14 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
     /// `StoreError::NotFound` if the caller does not reach it, `Validation` for an entry that names
     /// an agent, the system or nobody, or a group the caller cannot read; otherwise as `change` -
     /// `PermissionDenied` for anyone but its owner.
-    pub(super) async fn set_access(
+    pub async fn set_access(
         &mut self,
         ctx: &SecurityContext,
         acl: Vec<AclEntry>,
     ) -> StoreResult<()> {
         let reached = self.reached(ctx).await?;
         let had = &reached.security_attributes().acl;
-        require_nameable(self.document.groups.as_ref(), ctx, had, &acl).await?;
+        require_nameable(self.stored.groups.as_ref(), ctx, had, &acl).await?;
         self.change_access(ctx, |attributes| attributes.acl = acl.clone()).await
     }
 
@@ -339,7 +396,7 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
         }
         let had = &reached.security_attributes().acl;
         let entry = AclEntry { subject, grant };
-        require_nameable(self.document.groups.as_ref(), ctx, had, slice::from_ref(&entry)).await?;
+        require_nameable(self.stored.groups.as_ref(), ctx, had, slice::from_ref(&entry)).await?;
         self.change_access(ctx, |attributes| {
             attributes.share(subject, grant);
         })
@@ -381,14 +438,15 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
                 Ok(())
             })
             .await?;
-        self.announce(GlobalEvent::access_changed::<T>(&self.document.address), &document);
+        self.announce(GlobalEvent::access_changed::<T>(&self.stored.address), &document);
         Ok(())
     }
 
-    /// Announces `event` about `document`, as it was stored: to whoever may
-    /// read it and, if its kind is classified, is cleared for how it was
-    /// classified as the change began or how it is now.
-    pub(super) fn announce(&self, event: GlobalEvent, document: &T) {
+    /// Announces `event` about `document`, as it was stored, as the change of it is announced
+    /// (`Announcing::announce_changed`): to whoever may read it - and the part it concerns, if
+    /// any - and, if its kind is classified, is cleared for how it was classified as the change
+    /// began or how it is now.
+    pub fn announce(&self, event: GlobalEvent, document: &T) {
         self.announce_also_to(event, document, []);
     }
 
@@ -401,29 +459,16 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
         document: &T,
         subjects: impl IntoIterator<Item = Subject>,
     ) {
-        self.document.event_publisher.publish_classified(
-            event,
-            document.security_attributes().clone().granting_read(subjects),
-            &self.classifications(document),
-        );
+        let had = self.had.as_ref();
+        self.stored.event_publisher.announce_changed(event, document, had, subjects);
     }
 
     /// Announces `update` of `document`, as `announce` does.
-    pub(super) fn announce_update(&self, update: &T::Update, document: &T)
+    pub fn announce_update(&self, update: &T::Update, document: &T)
     where
         T: Updatable,
     {
-        self.announce(GlobalEvent::updated::<T>(&self.document.address, update), document);
-    }
-
-    /// How `document` was classified as the change began and how it is
-    /// now, once if they are the same; none for a kind that is not
-    /// classified.
-    fn classifications(&self, document: &T) -> Vec<Classification> {
-        match (&self.had, document.classification()) {
-            (Some(had), Some(now)) if had != now => vec![had.clone(), now.clone()],
-            (_, now) => now.cloned().into_iter().collect(),
-        }
+        self.announce(GlobalEvent::updated::<T>(&self.stored.address, update), document);
     }
 }
 
@@ -433,6 +478,8 @@ mod tests {
     use crate::event::EventBus;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::{Agent, PersonalityId};
+    use caelumora_domain::channel::ChannelId;
+    use caelumora_domain::confidentiality::Confidentiality;
     use caelumora_domain::event::EntityChange;
     use caelumora_domain::group::GroupId;
     use caelumora_domain::project::Project;
@@ -441,8 +488,10 @@ mod tests {
     use caelumora_domain::store::StoreError;
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::name::ScopedName;
-    use caelumora_security::Policies;
+    use caelumora_domain::workspace::Workspace;
+    use caelumora_security::{OwnershipPolicy, Policies};
     use caelumora_store::{EntityStores, Persistence};
+    use std::sync::Mutex;
     use std::time::Duration;
     use tokio::time;
 
@@ -474,13 +523,8 @@ mod tests {
             agent.security_attributes.acl.push(AclEntry { subject, grant: Grant::Read });
         }
         stores.agents.create(&system, &mut agent).await.unwrap();
-        let document = LiveDocument::new(
-            agent.id,
-            agent,
-            Arc::clone(&stores.agents),
-            stores.groups,
-            Arc::new(()),
-        );
+        let document =
+            LiveDocument::new(agent, Arc::clone(&stores.agents), stores.groups, Arc::new(()));
 
         let ((), changed) = document.write().await.change(&system, |_| Ok(())).await.unwrap();
 
@@ -503,8 +547,7 @@ mod tests {
         stores.agents.create(&system, &mut agent).await.unwrap();
         let bus = Arc::new(EventBus::new(&policies));
         let mut events = bus.subscribe_all();
-        let document =
-            LiveDocument::new(agent.id, agent, Arc::clone(&stores.agents), stores.groups, bus);
+        let document = LiveDocument::new(agent, Arc::clone(&stores.agents), stores.groups, bus);
         let reader = Subject::Actor(ActorId::User(UserId::new()));
         let nobody = Subject::Actor(ActorId::User(UserId::new()));
 
@@ -531,8 +574,7 @@ mod tests {
         stores.agents.create(&system, &mut agent).await.unwrap();
         let bus = Arc::new(EventBus::new(&policies));
         let mut events = bus.subscribe_all();
-        let document =
-            LiveDocument::new(agent.id, agent, Arc::clone(&stores.agents), stores.groups, bus);
+        let document = LiveDocument::new(agent, Arc::clone(&stores.agents), stores.groups, bus);
 
         document.write().await.rename(&system, "helper").await.unwrap();
         assert_eq!(document.load().name, ScopedName::new("helper", Scope::GlobalScope).unwrap());
@@ -557,13 +599,7 @@ mod tests {
         stores.projects.create(&system, &mut project).await.unwrap();
         let bus = Arc::new(EventBus::new(&policies));
         let mut events = bus.subscribe_all();
-        let document = LiveDocument::new(
-            project.id,
-            project,
-            Arc::clone(&stores.projects),
-            stores.groups,
-            bus,
-        );
+        let document = LiveDocument::new(project, Arc::clone(&stores.projects), stores.groups, bus);
 
         document.write().await.describe(&system, Some("The figures")).await.unwrap();
         let refused = document.write().await.describe(&system, Some("two\nlines")).await;
@@ -593,8 +629,7 @@ mod tests {
         let stores =
             EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
         stores.agents.create(&SecurityContext::system(), &mut agent).await.unwrap();
-        let document =
-            LiveDocument::new(agent.id, agent, stores.agents, stores.groups, Arc::new(()));
+        let document = LiveDocument::new(agent, stores.agents, stores.groups, Arc::new(()));
 
         let writing = document.write().await;
         let taking = document.take_stored();
@@ -605,5 +640,114 @@ mod tests {
         );
         drop(writing);
         taking.await.expect("taken over once it is done");
+    }
+
+    /// Issue 677: a document nobody holds live is changed from the document as stored - changed
+    /// elsewhere since it was read, read again and changed once more -, pruned of the groups that
+    /// are gone and announced, as one held live is.
+    #[tokio::test]
+    async fn a_stored_document_is_changed_as_stored_and_announced() {
+        let policies = Policies::permitting_all();
+        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let system = SecurityContext::system();
+        let mut agent = assistant();
+        let gone = Subject::Group(GroupId::new());
+        agent.security_attributes.acl.push(AclEntry { subject: gone, grant: Grant::Read });
+        stores.agents.create(&system, &mut agent).await.unwrap();
+        let bus = Arc::new(EventBus::new(&policies));
+        let mut events = bus.subscribe_all();
+        let document = StoredDocument::new(&agent, Arc::clone(&stores.agents), stores.groups, bus);
+
+        let mut writing = document.write(&system).await.unwrap();
+        let reader = Subject::Actor(ActorId::User(UserId::new()));
+        let mut elsewhere = stores.agents.get(&system, agent.id).await.unwrap();
+        elsewhere.security_attributes.share(reader, Grant::Read);
+        stores.agents.update(&system, &mut elsewhere).await.unwrap();
+        writing.rename(&system, "helper").await.unwrap();
+        drop(writing);
+
+        let stored = stores.agents.get(&system, agent.id).await.unwrap();
+        assert_eq!(stored.name.name.as_str(), "helper", "changed once more");
+        let named: Vec<Subject> =
+            stored.security_attributes.acl.iter().map(|entry| entry.subject).collect();
+        assert_eq!(named, [reader], "what was written meanwhile stays, the group gone does not");
+        let heard = events.drain().await;
+        let changes: Vec<EntityChange> =
+            heard.iter().filter_map(|e| e.about::<Agent>()).map(|(_, c)| c.clone()).collect();
+        assert_eq!(changes, [EntityChange::Renamed("helper".to_string())]);
+    }
+
+    /// Issue 677: who does not reach a document nobody holds live begins no change of it.
+    #[tokio::test]
+    async fn who_does_not_reach_a_stored_document_begins_no_change() {
+        let policies = Policies::by_default_rules(Arc::new(OwnershipPolicy::new()));
+        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let mut agent = assistant();
+        stores.agents.create(&SecurityContext::system(), &mut agent).await.unwrap();
+        let document = StoredDocument::new(&agent, stores.agents, stores.groups, Arc::new(()));
+        let stranger =
+            SecurityContext::new(ActorId::User(UserId::new()), SessionId::new(), ChannelId::new());
+
+        let refused = document.write(&stranger).await.err();
+
+        assert!(matches!(refused, Some(StoreError::NotFound { .. })), "{refused:?}");
+    }
+
+    /// Issue 312: a change is announced as the document was classified as the change began and as
+    /// it is - also where it began anew from the document as stored, written elsewhere meanwhile.
+    #[tokio::test]
+    async fn a_change_is_announced_as_it_was_classified_as_it_began_and_as_it_is() {
+        let policies = Policies::permitting_all();
+        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let system = SecurityContext::system();
+        let mut workspace = Workspace::new(
+            ScopedName::new("docs", Scope::GlobalScope).unwrap(),
+            "main",
+            Classification::PUBLIC,
+            ActorId::User(UserId::new()),
+        );
+        stores.workspaces.create(&system, &mut workspace).await.unwrap();
+        let announced = Arc::new(Classified::default());
+        let publisher: Arc<dyn EventPublisher> = Arc::<Classified>::clone(&announced);
+        let workspaces = Arc::clone(&stores.workspaces);
+        let document = StoredDocument::new(&workspace, workspaces, stores.groups, publisher);
+        let internal = Classification::general(Confidentiality::Internal);
+        let confidential = Classification::general(Confidentiality::Confidential);
+
+        let mut writing = document.write(&system).await.unwrap();
+        let mut elsewhere = stores.workspaces.get(&system, workspace.id).await.unwrap();
+        elsewhere.classification = internal.clone();
+        stores.workspaces.update(&system, &mut elsewhere).await.unwrap();
+        let reclassified = writing
+            .change(&system, |workspace| {
+                workspace.classification = confidential.clone();
+                Ok(())
+            })
+            .await
+            .unwrap()
+            .1;
+        writing.announce(GlobalEvent::described::<Workspace>(&workspace.id, None), &reclassified);
+
+        assert_eq!(
+            *announced.0.lock().unwrap(),
+            [vec![internal, confidential]],
+            "as it was stored when the change began anew, and as it is"
+        );
+    }
+
+    /// Records the classifications each event was published for.
+    #[derive(Debug, Default)]
+    struct Classified(Mutex<Vec<Vec<Classification>>>);
+
+    impl EventPublisher for Classified {
+        fn publish_classified_part(
+            &self,
+            _event: GlobalEvent,
+            _attributes: SecurityAttributes,
+            _part: Option<SecurityAttributes>,
+            classifications: &[Classification],
+        ) {
+            self.0.lock().unwrap().push(classifications.to_vec());
+        }
     }
 }

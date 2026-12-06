@@ -38,7 +38,6 @@ impl SessionController {
     ) -> Self {
         Self {
             session: LiveDocument::new(
-                session.id,
                 session,
                 Arc::clone(&stores.sessions),
                 Arc::clone(&stores.groups),
