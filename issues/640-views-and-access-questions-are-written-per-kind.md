@@ -1,6 +1,6 @@
 # 640 — The views of stored entities and the access questions are written per kind
 
-**Status:** in progress
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Identity and access management
@@ -181,3 +181,8 @@ SKILLS.
   `GroupView` calls its members, and the entries of an access list their users, by the directory
   (`Views::name_of`). Changed: a group's deleted agent is called by the name it had, as everywhere
   else, held by a test. The issue's *Done when* is met.
+- **2026-12-06** — Done. Reported beside step 3 and left as they are: the doc of
+  `Views::outbox_manager`, which begins with a sentence of `controller_manager`'s; SECURITY.md,
+  which has `Views::channel_of` answer `None` where it answers `Reached`; the doc of `Views` and
+  PLUGINS.md, which name `channel_reading`, private to the kernel, among what a plugin's views are
+  built of.
