@@ -39,10 +39,10 @@ is of configuration (issue 641); a kind's own verb by what it requires.
 
 | Actions | Rule | Concept |
 |---|---|---|
-| `Get` of every kind (`GetSession`, `GetSkill`, …); a kind's own verb requiring `Read` (`UseSkill`) | system-owned, or owned by the principal or the caller, or an entry grants `Read` to the principal or the caller (`Actor`, `Group`, `Role`), or to everyone where one of them may be granted a right (`grantable`, issue 641) - the caller for an agent reading what it takes part in (issue 264) | 1 |
+| `Get` of every kind (`GetSession`, `GetSkill`, …); a kind's own verb granted `Read` to the principal or the caller (`UseSkill`) | system-owned, or owned by the principal or the caller, or an entry grants `Read` to the principal or the caller (`Actor`, `Group`, `Role`), or to everyone where one of them may be granted a right (`grantable`, issue 641) - the caller for an agent reading what it takes part in (issue 264) | 1 |
 | `HearDeleted` of every kind | as reading, an entry for a deleted group counting as well | 1 |
-| a kind's own verb requiring `Write` (`WriteWorkspace`, `WriteArtifact`) | as reading, with `Write` | 1 |
-| a kind's own verb requiring an explicit `Read` (`UseSecret`, `Requirement::Explicit`) | as reading, but by the principal alone - an agent by its owner, not as the caller -, and what the system owns admits nobody but the system: a vault the configuration grants nobody (issue [310](../issues/310-secrets-have-no-owner.md)) | 1 |
+| a kind's own verb granted `Write` to the principal or the caller (`WriteWorkspace`, `WriteArtifact`) | as reading, with `Write` | 1 |
+| a kind's own verb granted `Read` to the principal alone (`UseSecret`, `Grantee::Principal`) | as reading, but by the principal alone - an agent by its owner, not as the caller -, and what the system owns admits nobody but the system: a vault the configuration grants nobody (issue [310](../issues/310-secrets-have-no-owner.md)) | 1 |
 | `CancelChannel`, `WakeChannel`, `OpenThread`, `RetryMessage`, `AnswerQuestion` | the principal reads the channel | 1: reading grants acting in the conversation |
 | `LeaveChannel`, `LeaveSession` | always, asked in the context of the one who leaves; that they are the caller's own is the kernel's to ask before (issues 562, 590) | 3: leaving takes nothing from anyone |
 | `ReadAgentTools` | the principal reads the agent or the channel | 1, two objects |
@@ -50,7 +50,7 @@ is of configuration (issue 641); a kind's own verb by what it requires.
 | `ShowAgentCommand`, `ExecuteAgentCommand` | `owners_only`: `answers_for`; else the principal reads the channel | 3, built from 1 |
 | `ShowCommand`, `ExecuteCommand` | `owners_only`: the principal owns the channel; else reads it | 3, built from 1 |
 | `Create` of every kind | the new entity's owner is the one `owner_of_new` names (issue 641): the principal where it is a person, the system for a kind of configuration it makes; none else. The manager asks it ahead to give what it makes its owner (`EntityStore::owner_of_new`), refused `PermissionDenied` where it may make none | 1 |
-| `Update`, `Delete`, `ReadDeleted`, `Restore` of every kind; a kind's own verb requiring `Owner` - `ReclassifyMemory` of the memory plugin -; `ReadAgentContext`, `ReadAgentComponents`, `StopSession` | the principal owns it | 1 |
+| `Update`, `Delete`, `ReadDeleted`, `Restore` of every kind; a kind's own verb entitled by `Ownership` - `ReclassifyMemory` of the memory plugin -; `ReadAgentContext`, `ReadAgentComponents`, `StopSession` | the principal owns it | 1 |
 | `Reclassify` | a channel its owner; a message the channel's owner or its author (the caller); a note its author. Whether the new classification may be given there is the flow's | 1 or 3 |
 | `ModifyMessage`, `RevokeMessage` | the author is the caller | 3: authorship, not ownership |
 | `Purge` of every kind | nobody but the system (issue 125) | 3 |

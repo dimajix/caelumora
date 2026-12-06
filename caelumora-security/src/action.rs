@@ -313,44 +313,58 @@ impl Verb {
     }
 }
 
-/// A verb a kind brings beside those every kind has (issue 323), such as
-/// using a skill or writing a workspace's files. A policy decides it by
-/// what it `requires`, which names a right the policy knows: a verb can be
-/// mapped onto a right, never invent one. A policy that decides one verb of
-/// one kind otherwise tells it by its kind and `name`.
+/// A verb a kind brings beside those every kind has (issue 323), such as using a skill or writing a
+/// workspace's files. A policy decides it by what it `requires`, its `Entitlement`: a right the
+/// policy knows, so that a verb can be mapped onto a right, never invent one. A policy that decides
+/// one verb of one kind otherwise tells it by its kind and `name`.
 #[derive(Debug, PartialEq, Eq)]
 pub struct CustomVerb {
     /// Its name, unique among the verbs of a kind.
     pub name: &'static str,
-    pub requires: Requirement,
+    pub requires: Entitlement,
 }
 
-/// What a `CustomVerb` requires of the one who does it.
+/// What entitles one to do a `CustomVerb` (issue 642): a right every policy knows, which the verb
+/// is mapped onto.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Requirement {
-    /// The right as reading or writing is granted: by an entry of the access list, by owning the
-    /// entity, and by whatever else a policy grants it for - the ownership policy, what the
-    /// system owns to everyone.
-    Grant(Grant),
-    /// The right granted explicitly: by an entry of the access list that grants it to the
-    /// principal, or by owning the entity - never implied, by the system owning it or otherwise.
-    /// For what the system keeps to itself unless it grants it, a secret of the configuration
-    /// (issue 310).
-    Explicit(Grant),
+pub enum Entitlement {
+    /// What an access list grants - `Read`, `Write`, `Join` -, to whom `to` names: by an entry of
+    /// the access list, by owning the entity, and by whatever else a policy grants it for - the
+    /// ownership policy, for `PrincipalOrCaller`, what the system owns to everyone.
+    Granted { grant: Grant, to: Grantee },
     /// Owning the entity.
-    Owner,
+    Ownership,
+}
+
+/// Whose right counts for a granted verb (issue 642): what a participant may do in the place it
+/// takes part in, it may do as itself; what someone does as the one who answers for an agent or a
+/// resource needs the principal's own right.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Grantee {
+    /// The principal's right, or the caller's itself - an agent's in what it takes part in
+    /// (issue 264).
+    PrincipalOrCaller,
+    /// The principal's own right, granted by an entry or by owning the entity - never implied, by
+    /// the system owning it or otherwise: for what the system keeps to itself unless it grants it,
+    /// a secret of the configuration (issue 310).
+    Principal,
 }
 
 /// Taking oneself into a session or a channel (issue 221) - what an access
 /// list grants `Join`; whoever may change it takes in anyone without it.
 /// Asked in the context of the one who joins.
-pub const JOIN: CustomVerb = CustomVerb { name: "Join", requires: Requirement::Grant(Grant::Join) };
+pub const JOIN: CustomVerb = CustomVerb {
+    name: "Join",
+    requires: Entitlement::Granted { grant: Grant::Join, to: Grantee::PrincipalOrCaller },
+};
 
 /// Changing the content of what is stored, beside reading it (issue 23) - what an access list
 /// grants `Write`. A verb any kind may use, the kernel's or a plugin's (issue 328), for what is
 /// written to rather than changed as a whole: a workspace's files, say.
-pub const WRITE: CustomVerb =
-    CustomVerb { name: "Write", requires: Requirement::Grant(Grant::Write) };
+pub const WRITE: CustomVerb = CustomVerb {
+    name: "Write",
+    requires: Entitlement::Granted { grant: Grant::Write, to: Grantee::PrincipalOrCaller },
+};
 
 /// What is reclassified (`ActionType::Reclassify`, issue 133), with who it
 /// belongs to.

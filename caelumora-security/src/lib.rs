@@ -37,7 +37,7 @@ pub mod secret;
 pub mod testing;
 
 pub use access::{AccessPolicy, AccessQuestions, AllowAllPolicy, Enforcement};
-pub use action::{ActionType, CustomVerb, Reclassified, Requirement, Verb, JOIN, WRITE};
+pub use action::{ActionType, CustomVerb, Entitlement, Grantee, Reclassified, Verb, JOIN, WRITE};
 pub use admission::Admission;
 pub use context::SecurityContext;
 pub use memberships::{Memberships, NoMemberships};

@@ -3,8 +3,8 @@
 
 use crate::access::check_one_by_one;
 use crate::{
-    AccessPolicy, ActionType, Admission, Memberships, NoMemberships, Reclassified, Requirement,
-    SecurityContext, Verb,
+    AccessPolicy, ActionType, Admission, Entitlement, Grantee, Memberships, NoMemberships,
+    Reclassified, SecurityContext, Verb,
 };
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
@@ -18,8 +18,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 /// The ownership policy (issues 11, 23): what is yours you may do
 /// everything with, what an access list grants you you may read and use,
 /// what belongs to the system everybody may read and use - but for what a
-/// verb requires to be granted explicitly, a secret (issue 310) - and nobody
-/// acts in someone else's name.
+/// verb grants the principal alone (`Grantee::Principal`), a secret (issue
+/// 310) - and nobody acts in someone else's name.
 ///
 /// - The system itself (`SecurityContext::is_system`) may do everything; the system acting on
 ///   someone's behalf is judged as them (issue 477).
@@ -138,20 +138,23 @@ impl OwnershipPolicy {
             // Until there is an administrator (issue 125): the system
             // alone, as the retention policy (issue 07) acts.
             Verb::Purge => Admission::default(),
-            // What a kind's own verb requires (issue 323): using a skill
-            // is granted as reading it - what the owner may read the
-            // agent may follow (issue 22) -, changing a workspace's files
-            // or adding an artifact's version as writing (issue 23); to
-            // the principal, or an agent taking part itself.
+            // What entitles one to a kind's own verb (issues 323, 642): using a skill is granted
+            // as reading it - what the owner may read the agent may follow (issue 22) -, changing
+            // a workspace's files or adding an artifact's version as writing (issue 23); to whom
+            // its `Grantee` names.
             Verb::Custom(custom) => match custom.requires {
-                Requirement::Grant(grant) => self.granting_as_caller(context, grant),
-                // Using a secret (issue 310): what the system owns is not everyone's, and an
-                // agent is granted it by its owner alone, not as the caller.
-                Requirement::Explicit(grant) => Admission {
+                // The principal, or an agent taking part itself.
+                Entitlement::Granted { grant, to: Grantee::PrincipalOrCaller } => {
+                    self.granting_as_caller(context, grant)
+                }
+                // The principal's own right - using a secret (issue 310): what the system owns
+                // is not everyone's, and an agent is granted it by its owner alone, not as the
+                // caller.
+                Entitlement::Granted { grant, to: Grantee::Principal } => Admission {
                     systems: false,
                     ..self.granting(context, grant, &[context.principal_id])
                 },
-                Requirement::Owner => Self::owning(context),
+                Entitlement::Ownership => Self::owning(context),
             },
         }
     }
@@ -336,7 +339,7 @@ impl Memberships for ReadOnce<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::secret::USE;
+    use crate::secret;
     use crate::testing::*;
     use crate::{AllowAllPolicy, CustomVerb, JOIN, WRITE};
     use caelumora_domain::agent::AgentId;
@@ -356,6 +359,12 @@ mod tests {
 
     /// A plugin's kind (issue 323), as skills are.
     const SKILL: EntityKind = EntityKind::new("skill");
+
+    /// A plugin's verb granted as reading, as using a skill is (issue 22).
+    const USE: CustomVerb = CustomVerb {
+        name: "Use",
+        requires: Entitlement::Granted { grant: Grant::Read, to: Grantee::PrincipalOrCaller },
+    };
 
     fn knowing(known: Known) -> OwnershipPolicy {
         OwnershipPolicy::with_memberships(Arc::new(known))
@@ -549,8 +558,6 @@ mod tests {
         assert!(!allows(bob, ActionType::delete(Session::KIND, &hers)).await);
         // A plugin's verb that requires reading - using a skill, issue 22 -
         // is granted as reading; changing stays the owner's.
-        const USE: CustomVerb =
-            CustomVerb { name: "Use", requires: Requirement::Grant(Grant::Read) };
         assert!(allows(bob, ActionType::custom(SKILL, &USE, &hers)).await, "a reader uses it");
         assert!(!allows(carol, ActionType::custom(SKILL, &USE, &hers)).await, "nobody else");
         assert!(
@@ -569,7 +576,7 @@ mod tests {
     #[tokio::test]
     async fn what_the_system_owns_is_not_everyones_to_use_as_a_secret() {
         let (alice, bob, carol) = (user(), user(), user());
-        let using = |attributes| ActionType::custom(SecretRef::KIND, &USE, attributes);
+        let using = |attributes| ActionType::custom(SecretRef::KIND, &secret::USE, attributes);
         let systems = SecurityAttributes::systems();
         let granted = SecurityAttributes::systems().granting(Subject::Actor(bob), Grant::Read);
         assert!(!allows(carol, using(&systems)).await, "the system's, nobody else");

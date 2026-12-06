@@ -3,7 +3,9 @@
 //! policy whether a vault may be used (`USE`) before it is read, in the name it is asked in. What
 //! is read, what names it and how reading fails are the domain's (`caelumora_domain::secret`).
 
-use crate::{AccessPolicy, ActionType, CustomVerb, Enforcement, Requirement, SecurityContext};
+use crate::{
+    AccessPolicy, ActionType, CustomVerb, Enforcement, Entitlement, Grantee, SecurityContext,
+};
 use async_trait::async_trait;
 use caelumora_domain::config::{ConfigError, ConfigResult, VaultConfig};
 use caelumora_domain::secret::{SecretError, SecretResult, Secrets};
@@ -26,10 +28,12 @@ pub trait SecretBackend: Debug + Sync + Send {
 
 /// Using a secret (issue 310), asked of the attributes of the vault it is read of
 /// (`SecretRef::KIND`): granted by an entry of the vault's access list as reading is. Unlike
-/// reading, what the system owns is not everyone's (`Requirement::Explicit`): a vault the
-/// configuration grants nobody is the system's alone.
-pub const USE: CustomVerb =
-    CustomVerb { name: "Use", requires: Requirement::Explicit(Grant::Read) };
+/// reading, it is the principal's own right (`Grantee::Principal`): what the system owns is not
+/// everyone's, and a vault the configuration grants nobody is the system's alone.
+pub const USE: CustomVerb = CustomVerb {
+    name: "Use",
+    requires: Entitlement::Granted { grant: Grant::Read, to: Grantee::Principal },
+};
 
 /// A vault of secrets (issue 310): a backend, and beside it what the configuration gives it - the
 /// system's attributes with whom it grants the use of its secrets, the origins they may be sent to,

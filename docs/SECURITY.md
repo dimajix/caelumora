@@ -41,13 +41,14 @@ Security is a context that travels with every operation, and explicit checks aga
 *   **A kind's own verb** - using a skill (`access::USE`, the plugin's own), writing a workspace's
     files or adding an artifact's version (`WRITE`, the kernel's, which any kind may use, issue
     328), using a secret (`secret::USE`, issue 310) - is a `CustomVerb`, named likewise
-    (`UseSkill`, `WriteWorkspace`, `UseSecret`). It says what it *requires*, in a right every
-    policy knows: what an entry grants (`Read`, `Write`) - with what the system owns, which is
-    everyone's to read, or without it (`Requirement::Explicit`) -, or owning the entity. A policy
-    decides it by that, so a kind can map a verb onto a right but never invent one; a policy that
-    decides one verb of one kind otherwise tells it by its kind and name. The verbs every kind has,
-    and the actions of the kernel that concern no single stored entity, a policy decides one by
-    one, so that a policy that forgets one does not compile.
+    (`UseSkill`, `WriteWorkspace`, `UseSecret`). It says what entitles one to it, its
+    `Entitlement`, in a right every policy knows: what an entry grants (`Read`, `Write`, `Join`),
+    and to whom (`Grantee`) - the principal or the caller itself, with what the system owns, which
+    is everyone's; or the principal's own right alone, without it -, or owning the entity
+    (`Ownership`). A policy decides it by that, so a kind can map a verb onto a right but never
+    invent one; a policy that decides one verb of one kind otherwise tells it by its kind and name.
+    The verbs every kind has, and the actions of the kernel that concern no single stored entity, a
+    policy decides one by one, so that a policy that forgets one does not compile.
 
 ### Who acts, for whom
 
@@ -66,7 +67,12 @@ asked it. A bank's agent, asked by a customer, shows all four:
 Each is read for its own questions, and only for them:
 
 *   **The caller** for what is bound to the one acting: publishing, changing and revoking one's
-    own messages, reading what an agent takes part in itself.
+    own messages, reading what an agent takes part in itself. A kind's own verb says whether the
+    caller counts beside the principal (`Grantee`, issue
+    [642](../issues/642-kernel-acts-are-variants-instead-of-verbs.md)): what a participant may do
+    in the place it takes part in, it may do as itself - joining, writing, using a skill -; what
+    someone does as the one who answers for an agent or a resource needs the principal's own
+    right, as using a secret does.
 *   **The owner** for what the person responsible for the caller decides or bounds: the clearance
     (the context's roles are the owner's), the questions a tool puts to the agent's owner, and whose
     agent a user may take into a session (issue 221).
@@ -887,7 +893,7 @@ asked, and each fallback alike once the vault before did not have the key: a fal
 refused. A vault's attributes are the system's, with the access list the configuration gives it
 (`acl`): an entry granting `read` lets its subject use the vault's secrets, an agent by its owner;
 without one, the vault is the system's alone. What the system owns, which reading lets everyone
-read, is not everyone's here (`Requirement::Explicit`). The policy is given the vault's attributes,
+read, is not everyone's here (`Grantee::Principal`). The policy is given the vault's attributes,
 never the key. Then the vault's origins are checked: a secret is resolved to be sent to a URL, and a
 vault that names `origins` lets it go only where the URL's origin - its scheme, host and port - is
 among them - an empty list lets them go nowhere, to what the server uses itself alone -; one
