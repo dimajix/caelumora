@@ -155,3 +155,8 @@ and 71 (640), 520 step 1 (663), 557 T2 (664), T3 (661) and "a person branches on
   [682](682-what-is-left-of-the-session-manager.md); 680 and 681 belong to phase 4, beside 640
   and 642, the others to no phase, taken when their modules are changed; the recommended order
   says so. Next: [640](640-views-and-access-questions-are-written-per-kind.md).
+- **2026-12-06** — [640](640-views-and-access-questions-are-written-per-kind.md) done: the views
+  of stored entities are one node and navigation (`EntityView`), the access questions about a verb
+  on one entity one question (`AccessQuestions::may`), `view/mod.rs` split by concern; the
+  findings in the documents around it are fixed. Next:
+  [642](642-kernel-acts-are-variants-instead-of-verbs.md).
