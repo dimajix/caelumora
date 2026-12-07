@@ -20,7 +20,8 @@
 //!   issue 145), and what is left of it then;
 //! - `context` - what the model is given: the transcript, the prompt parts
 //!   and the tools (issues 47, 49, 136, 137);
-//! - `plan` - the plan in play and its progress;
+//! - `course` - how the turn's course goes on as a step ends: the plain loop,
+//!   the plan in play and its progress (issue 668);
 //!
 //! the bookkeeping of a step's tool calls is in `tool_calls` (issue 83).
 //! The `AgentActor` keeps what is input and output: the model call, the
@@ -31,8 +32,8 @@
 //! perceiving, catching up and storing need no turn.
 
 mod context;
+mod course;
 mod ending;
-mod plan;
 mod tool_calls;
 
 pub(crate) use ending::CommittedTurn;
@@ -43,12 +44,13 @@ use caelumora_api::actor::Answering;
 use caelumora_api::reader::ViewResult;
 use caelumora_api::runtime::ActorRuntime;
 use caelumora_api::transport::EventSender;
-use caelumora_domain::actor::{ActorEvent, ActorId, ActorState};
+use caelumora_domain::actor::{ActorEvent, ActorId};
 use caelumora_domain::agent::{AgentChannelState, AgentId};
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::content::{ContentId, ContentRef};
 use caelumora_domain::context::KnowledgeRef;
+use caelumora_domain::course::{AfterStep, Ending, Loop, LoopStep};
 use caelumora_domain::digest::Digest;
 use caelumora_domain::message::{CallMeasures, Message, MessageId};
 use caelumora_domain::prompt_catalogue::PromptError;
@@ -151,9 +153,7 @@ impl<'a> Turn<'a> {
     /// The message of the turn whose tool calls run now (issue 557): the last it said with calls -
     /// what a call that opens a thread hangs it at. `None` outside a step of calls.
     pub fn calling_message(&self) -> Option<MessageId> {
-        if self.current().tool_calls.is_empty() {
-            return None;
-        }
+        self.current().tool_step()?;
         let turn_id = self.turn_id();
         let messages = self.agent_channel_state.transcript.messages(self.thread);
         let calling = messages
@@ -170,7 +170,8 @@ impl<'a> Turn<'a> {
         let turn_id = Some(self.turn_id());
         let messages = self.agent_channel_state.transcript.messages(self.thread);
         let earlier = messages.into_iter().filter(|message| message.turn_id == turn_id);
-        let current = self.current().tool_calls.iter().filter_map(ToolCallState::result);
+        let current = self.current().tool_step().map(|step| step.calls.as_slice());
+        let current = current.unwrap_or_default().iter().filter_map(ToolCallState::result);
         earlier.flat_map(|message| message.tool_results).chain(current.cloned()).collect()
     }
 
@@ -281,43 +282,61 @@ impl<'a> Turn<'a> {
         self.agent_channel_state.said(thread, message)
     }
 
-    /// Whether the turn may still call its model: not once it made
-    /// `MAX_MODEL_CALLS` (issue 157) - since it began, or since the step of
-    /// its plan under way began (issue 412). The count is the turn's and is
-    /// stored with it, a resumed turn goes on from where it was.
+    /// Whether the turn may still call its model: not once the loop that runs (`Course::active`)
+    /// made `MAX_MODEL_CALLS` (issue 157) - the turn's, or that of the step of its plan under way,
+    /// each its own (issue 412). The count is stored with the turn: a resumed turn goes on from
+    /// where it was.
     pub(crate) fn may_call_model(&self) -> bool {
-        self.current().model_calls < MAX_MODEL_CALLS
+        self.active().is_none_or(|active| active.model_calls < MAX_MODEL_CALLS)
     }
 
     /// Counts a call of the model, made once `may_call_model` allowed it. The
     /// activities may be tried again before the next one.
     pub(crate) fn count_model_call(&mut self) {
-        let turn = self.current_mut();
-        turn.model_calls += 1;
-        turn.activities_tried.clear();
-    }
-
-    /// Counts the model calls anew, as a step of the plan or its final
-    /// answer begins (issue 412): each may make as many as a turn without a
-    /// plan. A model call came since any activity tried - the one that made
-    /// or ended the plan's step -, so they may be tried again.
-    pub(super) fn count_model_calls_anew(&mut self) {
-        let turn = self.current_mut();
-        turn.model_calls = 0;
-        turn.activities_tried.clear();
+        if let Some(active) = self.active_mut() {
+            active.model_calls += 1;
+            active.activities_tried.clear();
+        }
     }
 
     /// Whether the turn tried the activity of the component `component`
     /// since its last model call (issue 464): it tries each once before a
     /// call.
     pub(crate) fn tried_activity(&self, component: &str) -> bool {
-        self.current().activities_tried.iter().any(|tried| tried == component)
+        self.active().is_some_and(|active| active.activities_tried.iter().any(|t| t == component))
     }
 
-    /// Records that the turn tries the activity of the component `component`
-    /// before its next model call (`tried_activity`).
+    /// Records that the turn tried the activity of the component `component` before its next
+    /// model call (`tried_activity`).
     pub(crate) fn try_activity(&mut self, component: &str) {
-        self.current_mut().activities_tried.push(component.to_string());
+        if let Some(active) = self.active_mut() {
+            active.activities_tried.push(component.to_string());
+        }
+    }
+
+    /// Has the turn ask its model next, after any activity due: where it resumes.
+    pub(crate) fn call_model_next(&mut self) {
+        if let Some(active) = self.active_mut() {
+            active.step = LoopStep::CallModel;
+        }
+    }
+
+    /// Has the turn carry out an activity due before its next model call (issue 284): its loop
+    /// stands at the activity, where it resumes.
+    pub(crate) fn take_up_activity(&mut self) {
+        if let Some(active) = self.active_mut() {
+            active.step = LoopStep::Activity;
+        }
+    }
+
+    /// The loop of the turn's course that runs now, if it answers.
+    fn active(&self) -> Option<&Loop> {
+        Some(self.current().course()?.active())
+    }
+
+    /// The loop of the turn's course that runs now, if it answers, to change.
+    fn active_mut(&mut self) -> Option<&mut Loop> {
+        Some(self.current_mut().course_mut()?.active_mut())
     }
 
     /// The tool calls of the current step (issue 83): a view that keeps
@@ -346,17 +365,14 @@ impl<'a> Turn<'a> {
         self.current_mut().work.record_knowledge(reference);
     }
 
-    /// Records what state the turn should land on once `Reflecting` finishes,
-    /// overriding the default `Idle` - and that the turn ends with the
-    /// current tool step. This does not touch the live `ActorState` atomic
-    /// directly; only the run loop does that.
-    pub fn request_state(&mut self, state: ActorState) {
-        self.current_mut().requested_state = Some(state);
+    /// Decides that the turn ends as `ending` says: taken over next (`Reflecting`, `Cancelling`).
+    pub(crate) fn end_as(&mut self, ending: Ending) {
+        self.current_mut().end_as(ending);
     }
 
-    /// The end-of-turn state a tool requested, if any.
-    pub fn requested_state(&self) -> Option<ActorState> {
-        self.current().requested_state
+    /// How the turn ends, once that is decided.
+    pub(crate) fn ending(&self) -> Option<Ending> {
+        self.current().ending()
     }
 
     /// The context the turn publishes in: the one it began with.
@@ -402,6 +418,24 @@ impl<'a> Turn<'a> {
         }
         let said = self.push_message(message);
         self.send_event(event_for(said, false), output).await
+    }
+
+    /// Closes a tool step collected with its tool message `message` (`ToolCalls::collect`): says
+    /// the message, then writes `after_step`, what came to the turn while the step's calls ran
+    /// (`AgentChannelState::write_after_step`, issues 389, 482).
+    ///
+    /// # Errors
+    /// As `say`; what came during the step is written all the same.
+    pub(crate) async fn close_step(
+        &mut self,
+        message: Message,
+        after_step: Vec<AfterStep>,
+        output: &dyn EventSender,
+    ) -> Result<()> {
+        let said = self.say(message, output).await;
+        let thread = self.thread;
+        self.agent_channel_state.write_after_step(thread, after_step);
+        said
     }
 
     /// Shows `partial`, a message still streaming in: published, not kept.
@@ -500,17 +534,6 @@ mod tests {
         assert!(turn.may_call_model(), "the last one it may make");
         turn.count_model_call();
         assert!(!turn.may_call_model(), "the limit holds across the restart");
-
-        let mut stored = serde_json::to_value(&state).unwrap();
-        let thread = serde_json::to_value(ThreadId::default()).unwrap();
-        let part = &mut stored["threads"][thread.as_str().unwrap()];
-        part["turn"].as_object_mut().unwrap().remove("model_calls");
-        let state: AgentChannelState = serde_json::from_value(stored).unwrap();
-        assert_eq!(
-            state.turn(ThreadId::default()).unwrap().model_calls,
-            0,
-            "a turn stored before the count was kept starts from 0"
-        );
     }
 
     /// Issue 282: what a turn put aside goes with its next message of the model that others hear,

@@ -1,3 +1,6 @@
+//! A plan an agent's turn works through step by step (issue 263): what `create_plan` proposes, and
+//! where a plan in play stands - kept by the turn's course (`Course::Plan`, issue 668).
+
 use serde::{Deserialize, Serialize};
 
 define_id!(PlanId);
@@ -30,16 +33,4 @@ pub enum PlanProgress {
     /// Every step has converged; the next completion with no tool calls is
     /// the genuine final answer.
     Finalizing,
-}
-
-/// Turn-scoped bookkeeping for the plan currently executing. Only ever
-/// constructed after the `create_plan` tool call that produced it has
-/// already been through the generic tool-call approval gate, so its mere
-/// existence implies "approved" - there is no separate pending/approved
-/// status to track here.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PlanState {
-    pub plan: Plan,
-    /// Which step (or finalization) execution is currently working on.
-    pub progress: PlanProgress,
 }

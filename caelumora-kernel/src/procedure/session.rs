@@ -1493,7 +1493,7 @@ mod tests {
     use anyhow::Result;
     use async_trait::async_trait;
     use caelumora_domain::actor::ActorId;
-    use caelumora_domain::actor::{ActorEvent, ActorState, Envelope};
+    use caelumora_domain::actor::{ActorEvent, Envelope};
     use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::agent::Agent;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
@@ -3450,6 +3450,10 @@ mod tests {
     /// the index. Once shut down, none.
     #[tokio::test]
     async fn a_restart_starts_again_the_sessions_with_work_under_way_and_no_other() {
+        use caelumora_domain::course::testing::in_tools;
+        use caelumora_domain::course::TurnKind;
+        use caelumora_domain::tool::testing::make_tool_call;
+        use caelumora_domain::tool::ToolCallState;
         let kernel = test_kernel();
         let register = kernel.session_register();
         let ctx = SecurityContext::default();
@@ -3460,29 +3464,27 @@ mod tests {
         }
         let [interrupted, waiting, idle, deleted] =
             sessions.map(|session| (session.id, session.channels[0]));
-        let in_turn = |step| {
+        let in_turn = |kind| {
             let mut state = AgentChannelState::default();
-            let turn = TurnState { step, ..TurnState::default() };
+            let turn = TurnState { kind, ..TurnState::default() };
             state.thread_mut(ThreadId::default()).turn = Some(turn);
             state
         };
+        let planning = TurnKind::default;
+        let call = || ToolCallState::pending(make_tool_call("ask"), false, None, None);
+        let waiting_for_a_person = || in_tools(vec![call()]);
+        let executing_tools = || in_tools(vec![ToolCallState::approved(make_tool_call("run"))]);
         let states = kernel.state_store();
         for agent in [AgentId::new(), AgentId::new()] {
-            states.put((agent, interrupted.1), &mut in_turn(ActorState::Planning)).await.unwrap();
+            states.put((agent, interrupted.1), &mut in_turn(planning())).await.unwrap();
         }
         states
-            .put((AgentId::new(), waiting.1), &mut in_turn(ActorState::WaitingForUser))
+            .put((AgentId::new(), waiting.1), &mut in_turn(waiting_for_a_person()))
             .await
             .unwrap();
         states.put((AgentId::new(), idle.1), &mut AgentChannelState::default()).await.unwrap();
-        states
-            .put((AgentId::new(), deleted.1), &mut in_turn(ActorState::ExecutingTools))
-            .await
-            .unwrap();
-        states
-            .put((AgentId::new(), ChannelId::new()), &mut in_turn(ActorState::Planning))
-            .await
-            .unwrap();
+        states.put((AgentId::new(), deleted.1), &mut in_turn(executing_tools())).await.unwrap();
+        states.put((AgentId::new(), ChannelId::new()), &mut in_turn(planning())).await.unwrap();
         assert!(
             kernel.delete_session(&ctx, deleted.0).await.unwrap(),
             "deleted while it does not run, its state kept"
@@ -3553,8 +3555,7 @@ mod tests {
         for session in &sessions {
             persist(&kernel, &ctx, session.clone(), &mut [main_channel(session)]).await;
             let mut state = AgentChannelState::default();
-            let turn = TurnState { step: ActorState::Planning, ..TurnState::default() };
-            state.thread_mut(ThreadId::default()).turn = Some(turn);
+            state.thread_mut(ThreadId::default()).turn = Some(TurnState::default());
             let key = (AgentId::new(), session.channels[0]);
             kernel.state_store().put(key, &mut state).await.unwrap();
         }

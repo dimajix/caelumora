@@ -3,11 +3,10 @@
 //! settles, marking those that start as running and recording the results of those that ran, and -
 //! once every call has its result - the tool message that gives them to the model.
 //!
-//! The calls are part of the turn's working state (`TurnState::tool_calls`),
-//! stored with it so that a step resumes after a restart. [`ToolCalls`] is a
-//! view on them that `Turn::tool_calls` hands out for one use at a time:
-//! running a call needs the whole turn, which a longer-lived view would hold.
-//! Running is the actor's - it owns the executor.
+//! The calls are part of the turn's working state, the tool step its course stands in (`ToolStep`),
+//! stored with it so that a step resumes after a restart. [`ToolCalls`] is a view on them that
+//! `Turn::tool_calls` hands out for one use at a time: running a call needs the whole turn, which a
+//! longer-lived view would hold. Running is the actor's - it owns the executor.
 
 use crate::tool::{
     abandoned_result, declined_result, denied_result, skipped_result, timed_out_result,
@@ -15,6 +14,7 @@ use crate::tool::{
 };
 use caelumora_domain::actor::{ActorEvent, ActorId};
 use caelumora_domain::approval::{ApprovalDecision, ApprovalId, ApprovalStatus};
+use caelumora_domain::course::{LoopStep, ToolStep};
 use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::prompt_catalogue::PromptTexts;
 use caelumora_domain::question::{Answers, QuestionError, QuestionId, Response};
@@ -23,7 +23,6 @@ use caelumora_domain::tool::{
 };
 use caelumora_domain::turn::TurnState;
 use chrono::Utc;
-use std::mem;
 
 /// The tool calls of the current step of a turn, of the agent the turn's
 /// context is sent by, called `agent_name` now; what the model is told of
@@ -39,16 +38,19 @@ impl<'t> ToolCalls<'t> {
         Self { turn, agent_name, prompts }
     }
 
-    /// Whether the step has calls.
+    /// Whether the turn stands in no tool step: the model's last answer made no calls, or they
+    /// were collected.
     pub(crate) fn is_empty(&self) -> bool {
-        self.turn.tool_calls.is_empty()
+        self.turn.tool_step().is_none()
     }
 
-    /// Takes the calls of the step over, as the actor prepared them - some
-    /// answered already (issue 118) - and returns the requests for those
-    /// that wait for a person (`requests`).
+    /// Takes the calls of the model's last answer over as the turn's tool step, as the actor
+    /// prepared them - some answered already (issue 118) -, and returns the requests for those
+    /// that wait for a person (`requests`). Without calls, the turn stands where it stood.
     pub(crate) fn register(&mut self, calls: Vec<ToolCallState>) -> Vec<ActorEvent> {
-        self.turn.tool_calls = calls;
+        if let Some(course) = self.turn.course_mut().filter(|_| !calls.is_empty()) {
+            course.active_mut().step = LoopStep::Tools(ToolStep { calls, after_step: Vec::new() });
+        }
         self.requests()
     }
 
@@ -82,7 +84,7 @@ impl<'t> ToolCalls<'t> {
     ) -> Option<Vec<ActorEvent>> {
         // A fixed text of the agents': as the turn (issue 168).
         let label = self.turn.work.label();
-        let call = self.turn.tool_calls.iter_mut().find(|c| c.approval_id() == Some(id))?;
+        let call = calls_of(self.turn).iter_mut().find(|c| c.approval_id() == Some(id))?;
         let ToolCallStatus::WaitingApproval { questions, .. } = &mut call.status else {
             return None;
         };
@@ -198,7 +200,7 @@ impl<'t> ToolCalls<'t> {
         // A fixed text of the agents': as the turn (issue 168).
         let label = self.turn.work.label();
         let mut events = Vec::new();
-        for call in &mut self.turn.tool_calls {
+        for call in calls_of(self.turn) {
             let questions = match &mut call.status {
                 ToolCallStatus::WaitingUser { questions, .. }
                 | ToolCallStatus::WaitingApproval { questions: Some(questions), .. } => questions,
@@ -221,9 +223,7 @@ impl<'t> ToolCalls<'t> {
 
     /// The call that waits for the answers to `id`, if `by` was asked them.
     fn asking(&mut self, id: QuestionId, by: ActorId) -> Result<&mut ToolCallState, QuestionError> {
-        let call = self
-            .turn
-            .tool_calls
+        let call = calls_of(self.turn)
             .iter_mut()
             .find(|c| c.question_id() == Some(id))
             .ok_or(QuestionError::NotOpen)?;
@@ -235,15 +235,10 @@ impl<'t> ToolCalls<'t> {
 
     /// The calls that may run now, in the order the model made them, for the actor to run, each
     /// with its place in the step, which `record` takes, and the answers to its questions, if it
-    /// asked any: those ready to run before the first call that has not ended and is not ready -
-    /// one waiting for a person. What the model asks for in one answer may count on the order of
-    /// the calls' effects, so no call runs before an earlier one that has not ended (issue 667).
+    /// asked any (`ToolStep::ready`): no call runs before an earlier one that has not ended.
     pub(crate) fn to_run(&self) -> Vec<(usize, ToolCall, Option<Answers>)> {
-        let calls = self.turn.tool_calls.iter().enumerate();
-        let until_waiting = calls.take_while(|(_, c)| {
-            matches!(c.status, ToolCallStatus::Ready { .. } | ToolCallStatus::Finished(_))
-        });
-        until_waiting
+        let Some(step) = self.turn.tool_step() else { return Vec::new() };
+        step.ready()
             .filter_map(|(index, c)| match &c.status {
                 ToolCallStatus::Ready { answers } => {
                     Some((index, c.tool_call.clone(), answers.clone()))
@@ -257,7 +252,7 @@ impl<'t> ToolCalls<'t> {
     /// it runs with (issue 20): stored so before it starts, it is told as having run once it may
     /// have, not as not executed.
     pub(crate) fn start(&mut self, index: usize) {
-        let Some(call) = self.turn.tool_calls.get_mut(index) else { return };
+        let Some(call) = calls_of(self.turn).get_mut(index) else { return };
         if let ToolCallStatus::Ready { answers } = &mut call.status {
             call.status =
                 ToolCallStatus::Running { started_at: Utc::now(), answers: answers.take() };
@@ -267,7 +262,7 @@ impl<'t> ToolCalls<'t> {
     /// Records `result` as what the call at `index` of the step gave, with
     /// the record of the answers it ran with (`finish`).
     pub(crate) fn record(&mut self, index: usize, result: ToolCallResult) {
-        if let Some(call) = self.turn.tool_calls.get_mut(index) {
+        if let Some(call) = calls_of(self.turn).get_mut(index) {
             call.finish(result);
         }
     }
@@ -278,7 +273,7 @@ impl<'t> ToolCalls<'t> {
     pub(crate) fn skip(&mut self, index: usize, by: &str) {
         // A fixed text of the agents': as the turn (issue 168).
         let label = self.turn.work.label();
-        if let Some(call) = self.turn.tool_calls.get_mut(index) {
+        if let Some(call) = calls_of(self.turn).get_mut(index) {
             let result = ToolCallResult::of(
                 &call.tool_call,
                 ToolResultStatus::NotExecuted,
@@ -294,22 +289,22 @@ impl<'t> ToolCalls<'t> {
     /// makes the tool message as `collect` does, so that no call is left
     /// unanswered and the results of those that ran are kept. Returns the
     /// calls it abandoned as they stood before, still waiting or ready, and
-    /// the tool message for the turn to say, if the step had calls.
+    /// the step collected, if the turn stood in one (`collect`).
     pub(crate) fn abandon(
         &mut self,
         end: TurnEnd<'_>,
         internal: bool,
-    ) -> (Vec<ToolCallState>, Option<Message>) {
+    ) -> (Vec<ToolCallState>, Option<(Message, ToolStep)>) {
         // A fixed text of the agents': as the turn (issue 168).
         let label = self.turn.work.label();
+        let content = abandoned_result(&self.prompts, &end);
         let mut abandoned = Vec::new();
-        for call in self.turn.tool_calls.iter_mut().filter(|c| !c.is_finished()) {
+        for call in calls_of(self.turn).iter_mut().filter(|c| !c.is_finished()) {
             abandoned.push(call.clone());
-            let content = abandoned_result(&self.prompts, &end);
             let result = ToolCallResult::of(
                 &call.tool_call,
                 ToolResultStatus::NotExecuted,
-                content,
+                content.clone(),
                 label.clone(),
             );
             call.finish(result);
@@ -317,22 +312,19 @@ impl<'t> ToolCalls<'t> {
         (abandoned, self.collect(internal))
     }
 
-    /// Once every call has its result: the tool message that gives them to
-    /// the model, for the turn to say (`Turn::say`) - `internal` like the
-    /// step that made the calls - and the step's calls done. `None` while a
-    /// call still waits for its approval, and for a step without calls:
-    /// there is nothing to give.
-    pub(crate) fn collect(&mut self, internal: bool) -> Option<Message> {
-        if self.is_empty() || self.turn.tool_calls.iter().any(|c| !c.is_finished()) {
+    /// Once every call has its result, collects the step: takes it out of the turn, whose loop
+    /// asks the model next, and makes the tool message that gives the results to the model, for
+    /// the turn to say (`Turn::close_step`) - `internal` like the step that made the calls.
+    /// Returns the message and the step, whose calls tell the course how it goes on and whose
+    /// `after_step` follows the message. `None` while a call has no result yet, and outside a
+    /// tool step: there is nothing to give.
+    pub(crate) fn collect(&mut self, internal: bool) -> Option<(Message, ToolStep)> {
+        if !self.turn.tool_step()?.finished() {
             return None;
         }
-        let tool_results: Vec<_> = mem::take(&mut self.turn.tool_calls)
-            .into_iter()
-            .filter_map(|c| match c.status {
-                ToolCallStatus::Finished(result) => Some(result),
-                _ => None,
-            })
-            .collect();
+        let step = self.turn.course_mut()?.active_mut().take_tools()?;
+        let tool_results: Vec<_> =
+            step.calls.iter().filter_map(ToolCallState::result).cloned().collect();
         // The model sees the results from here on (issue 168).
         for result in &tool_results {
             self.turn.work.see(&result.classification);
@@ -348,7 +340,15 @@ impl<'t> ToolCalls<'t> {
             turn_id: Some(self.turn.work.turn_id),
             ..Message::new(self.turn.work.label())
         };
-        Some(message)
+        Some((message, step))
+    }
+}
+
+/// The calls of the tool step `turn` stands in, none outside one.
+fn calls_of(turn: &mut TurnState) -> &mut [ToolCallState] {
+    match turn.tool_step_mut() {
+        Some(step) => &mut step.calls,
+        None => &mut [],
     }
 }
 
@@ -374,6 +374,11 @@ mod tests {
 
     fn view(turn: &mut TurnState) -> ToolCalls<'_> {
         ToolCalls::new(turn, "agent", testing::prompts())
+    }
+
+    /// The calls of the tool step `turn` stands in.
+    fn calls(turn: &TurnState) -> &[ToolCallState] {
+        turn.tool_step().map(|step| step.calls.as_slice()).unwrap_or_default()
     }
 
     fn a_turn() -> TurnState {
@@ -449,7 +454,7 @@ mod tests {
             "no such call"
         );
         assert!(view(&mut turn).to_run().is_empty(), "nothing left to run");
-        let message = view(&mut turn).collect(false).expect("every call has its result");
+        let (message, _) = view(&mut turn).collect(false).expect("every call has its result");
         let results: Vec<_> =
             message.tool_results.iter().map(|r| (r.tool_name.as_str(), r.status)).collect();
         assert_eq!(results, [("run", ToolResultStatus::Ok), ("ask", ToolResultStatus::Denied)]);
@@ -568,7 +573,7 @@ mod tests {
             ),
         );
         let result = |name: &str| {
-            turn.tool_calls
+            calls(&turn)
                 .iter()
                 .find(|c| c.tool_call.function_name == name)
                 .and_then(|c| c.result())
@@ -628,7 +633,7 @@ mod tests {
             ),
         );
         assert!(
-            turn.tool_calls.iter().all(|c| c.result().is_some_and(|r| r.answers.is_none())),
+            calls(&turn).iter().all(|c| c.result().is_some_and(|r| r.answers.is_none())),
             "neither the answers nor who declined"
         );
     }
@@ -654,7 +659,7 @@ mod tests {
             panic!("{requests:?}")
         };
         let status = |turn: &TurnState, name: &str| {
-            turn.tool_calls
+            calls(turn)
                 .iter()
                 .find(|c| c.tool_call.function_name == name)
                 .map(|c| c.status.clone())
@@ -703,7 +708,7 @@ mod tests {
         view(&mut turn).register(vec![ToolCallState::approved(call("first"))]);
         let to_run = view(&mut turn).to_run();
         view(&mut turn).start(to_run[0].0);
-        let ToolCallStatus::Running { started_at, .. } = turn.tool_calls[0].status else {
+        let ToolCallStatus::Running { started_at, .. } = calls(&turn)[0].status else {
             panic!("running once started")
         };
         assert!(view(&mut turn).to_run().is_empty(), "a running call is not run again");
@@ -715,7 +720,7 @@ mod tests {
             Classification::CHANNEL_DEFAULT,
         );
         view(&mut turn).record(to_run[0].0, ran);
-        let result = turn.tool_calls[0].result().expect("finished");
+        let result = calls(&turn)[0].result().expect("finished");
         assert_eq!(
             result.started_at,
             Some(started_at),

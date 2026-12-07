@@ -27,7 +27,7 @@ use caelumora_domain::session::testing::make_session;
 use caelumora_domain::tool::testing::make_tool_call;
 use caelumora_domain::tool::{ToolDescription, ToolResultStatus};
 use caelumora_domain::transcript::TranscriptEntry;
-use caelumora_domain::turn::GivenUpReason;
+use caelumora_domain::turn::{GivenUpReason, TurnState};
 use caelumora_domain::work::TurnId;
 use caelumora_kernel::actor::user::UserActor;
 use caelumora_kernel::procedure::participant::{LetGo, LetGoFromThread, TakeIn, TakeIntoThread};
@@ -2306,7 +2306,7 @@ async fn a_turn_is_stored_with_the_step_that_comes_next() {
             if has_result
                 && state
                     .turn(ThreadId::line(channel.id()))
-                    .is_some_and(|turn| turn.step == ActorState::Planning)
+                    .is_some_and(|turn| turn.standing() == ActorState::Planning)
             {
                 break state;
             }
@@ -2316,7 +2316,7 @@ async fn a_turn_is_stored_with_the_step_that_comes_next() {
     .await
     .expect("stored in Planning, with the tool's result");
     assert!(
-        stored.turn(ThreadId::line(channel.id())).is_some_and(|t| t.tool_calls.is_empty()),
+        stored.turn(ThreadId::line(channel.id())).is_some_and(|t| t.tool_step().is_none()),
         "the calls of the step are done"
     );
     running.abort();
@@ -3337,7 +3337,8 @@ async fn a_call_waits_behind_an_earlier_one_that_waits_for_its_approval() {
     settled(&helper, ActorState::WaitingForUser).await;
 
     let stored = channel.stored_agent_channel_state(agent).await.unwrap();
-    let calls = stored.turn(ThreadId::line(channel.id())).expect("waiting").tool_calls.clone();
+    let waiting = stored.turn(ThreadId::line(channel.id())).and_then(TurnState::tool_step);
+    let calls = waiting.expect("waiting in its tool step").calls.clone();
     assert!(
         matches!(
             calls.iter().map(|call| &call.status).collect::<Vec<_>>().as_slice(),
@@ -3673,7 +3674,7 @@ async fn an_agent_stopped_in_a_model_call_keeps_its_turn_and_asks_again_when_its
     stop_and_wait(&channel, running).await;
     let stored = channel.stored_agent_channel_state(agent).await.unwrap();
     assert_eq!(
-        stored.turn(ThreadId::line(channel.id())).map(|turn| turn.step),
+        stored.turn(ThreadId::line(channel.id())).map(TurnState::standing),
         Some(ActorState::Planning),
         "stored at the step it stood at"
     );
@@ -3701,7 +3702,7 @@ async fn an_agent_stopped_while_a_tool_runs_records_the_call_as_stopped_and_goes
     stop_and_wait(&channel, running).await;
     let stored = channel.stored_agent_channel_state(agent).await.unwrap();
     assert_eq!(
-        stored.turn(ThreadId::line(channel.id())).map(|turn| turn.step),
+        stored.turn(ThreadId::line(channel.id())).map(TurnState::standing),
         Some(ActorState::ExecutingTools),
         "the second call has no result yet"
     );
@@ -3766,7 +3767,8 @@ async fn an_agent_cut_off_while_a_tool_runs_keeps_what_ran_and_tells_the_running
     let thread = ThreadId::line(channel.id());
 
     let statuses = |state: &AgentChannelState| {
-        let calls = state.turn(thread).map(|turn| turn.tool_calls.clone()).unwrap_or_default();
+        let step = state.turn(thread).and_then(TurnState::tool_step);
+        let calls = step.map(|step| step.calls.clone()).unwrap_or_default();
         calls.into_iter().map(|call| call.status).collect::<Vec<_>>()
     };
     let stored = time::timeout(Duration::from_secs(5), async {
@@ -4325,14 +4327,15 @@ async fn an_activity_cut_short_by_a_stop_is_carried_out_again_as_the_turn_resume
     stop_and_wait(&channel, running).await;
     let stored = channel.stored_agent_channel_state(agent).await.unwrap();
     assert_eq!(
-        stored.turn(ThreadId::line(channel.id())).map(|turn| turn.step),
+        stored.turn(ThreadId::line(channel.id())).map(TurnState::standing),
         Some(ActorState::Busy),
         "stored at the step it stood at"
     );
     assert!(
         stored
             .turn(ThreadId::line(channel.id()))
-            .is_some_and(|turn| turn.activities_tried.is_empty()),
+            .and_then(TurnState::course)
+            .is_some_and(|course| course.active().activities_tried.is_empty()),
         "not tried, since it was not done"
     );
 

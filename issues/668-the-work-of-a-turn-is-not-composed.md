@@ -108,3 +108,10 @@ decision puts the turn's step into the course's loop.
 - **2026-12-07** — Decided with the maintainer: carried out as step 3 of 667, on its branch, after
   the two faults of 667 and before the interfaces of the steps change (667, Steps): the course's
   loop is the state the machine matches over.
+- **2026-12-07** — Carried out as step 3 of 667 (`caelumora_domain::course`, `turn/course.rs`): the
+  course is a closed enum in the turn's stored state, each step of a plan and its final answer a
+  loop of its own; `create_plan` and the turn-end tools change nothing of the turn, and the course
+  takes what their successful calls ask as their step is collected, after its tool message
+  (`Turn::collected`); an answer without calls goes on by `Turn::answered`; what is internal is
+  `Course::internal`. The run loop still asks for an activity due before a model call, until the
+  machine of 667 takes it over.

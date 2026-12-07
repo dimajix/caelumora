@@ -14,6 +14,7 @@ pub mod confidentiality;
 pub mod config;
 pub mod content;
 pub mod context;
+pub mod course;
 pub mod digest;
 pub mod event;
 pub mod external_agent;

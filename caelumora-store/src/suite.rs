@@ -15,8 +15,8 @@ use crate::memberships::StoreMemberships;
 use crate::transcript::{TranscriptStore, Transcripts};
 use crate::{EntityStore, EntityStores, PersistenceBackend, Presence, StateStore};
 use caelumora_domain::actor::testing::context_in;
+use caelumora_domain::actor::ActorId;
 use caelumora_domain::actor::{ActorEvent, Envelope, EventContext};
-use caelumora_domain::actor::{ActorId, ActorState};
 use caelumora_domain::agent::testing::make_personality;
 use caelumora_domain::agent::{Agent, AgentChannelState, AgentId, Personality, PersonalityId};
 use caelumora_domain::chain::{HeldFrom, Node, Position};
@@ -29,6 +29,8 @@ use caelumora_domain::component::{
 };
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::PromptAt;
+use caelumora_domain::course::testing::in_tools;
+use caelumora_domain::course::TurnKind;
 use caelumora_domain::define_id;
 use caelumora_domain::digest;
 use caelumora_domain::digest::Digest;
@@ -57,7 +59,7 @@ use caelumora_domain::store::{
 use caelumora_domain::template::testing::{make_channel_template, make_template};
 use caelumora_domain::template::{ChannelTemplate, SessionTemplate, SessionTemplateId};
 use caelumora_domain::tool::testing::make_tool_call;
-use caelumora_domain::tool::{ToolCall, ToolSet, ToolVisibility};
+use caelumora_domain::tool::{ToolCall, ToolCallState, ToolCallStatus, ToolSet, ToolVisibility};
 use caelumora_domain::transcript::TranscriptEntry;
 use caelumora_domain::turn::TurnState;
 use caelumora_domain::user::testing::make_user;
@@ -1453,20 +1455,24 @@ async fn work_under_way_is_indexed(store: &dyn StateStore) {
     };
     assert!(listed().await.is_empty(), "nothing stored, nothing under way");
 
-    let in_turn = |step: ActorState| {
+    let in_turn = |kind: TurnKind| {
         let mut state = AgentChannelState::default();
         state.thread_mut(ThreadId::default()).turn =
-            Some(TurnState { step, ..TurnState::default() });
+            Some(TurnState { kind, ..TurnState::default() });
         state
     };
-    let mut planning = in_turn(ActorState::Planning);
+    let waiting =
+        || in_tools(vec![ToolCallState::pending(make_tool_call("ask"), false, None, None)]);
+    // Cut off while a call runs: under way, not waiting (issue 20).
+    let running = ToolCallState {
+        status: ToolCallStatus::Running { started_at: Utc::now(), answers: None },
+        ..ToolCallState::approved(make_tool_call("run"))
+    };
+    let mut planning = in_turn(TurnKind::default());
     store.put((agent, channel), &mut planning).await.expect("put");
     store.put((other_agent, channel), &mut planning).await.expect("put");
-    store.put((agent, other_channel), &mut planning).await.expect("put");
-    store
-        .put((agent, waiting_channel), &mut in_turn(ActorState::WaitingForUser))
-        .await
-        .expect("put");
+    store.put((agent, other_channel), &mut in_turn(in_tools(vec![running]))).await.expect("put");
+    store.put((agent, waiting_channel), &mut in_turn(waiting())).await.expect("put");
     store
         .put((other_agent, waiting_channel), &mut AgentChannelState::default())
         .await
@@ -1489,7 +1495,7 @@ async fn work_under_way_is_indexed(store: &dyn StateStore) {
         HashSet::from([channel, other_channel]),
         "another agent's work in the channel is still under way"
     );
-    store.put((other_agent, channel), &mut in_turn(ActorState::WaitingForUser)).await.expect("put");
+    store.put((other_agent, channel), &mut in_turn(waiting())).await.expect("put");
     assert_eq!(listed().await, HashSet::from([other_channel]), "the last one's work ended");
 
     store.delete_held_by(ActorId::Agent(agent)).await.expect("delete agent states");

@@ -204,7 +204,11 @@ workspace's file tools), and what the turn put aside.
 2. No call runs before an earlier one that has not ended: every call conflicts with every other
    until step 7, so the calls of one answer run in their order. In today's code.
 3. The course of 668 in the turn's stored state, in place of its plan, its counts, its calls and
-   `requested_state`; `TurnState::step` stays for today's run loop until step 5.
+   `requested_state`; with it the turn's ending once decided (`Ending`) and its kind
+   (`TurnKind`), in place of `TurnState::step` - decided as step 3 was laid out, since the step
+   of the course's loop holds what `step` holds, and two holders of one fact would have to be kept
+   in step by hand. Where today's run loop stands is derived from the turn
+   (`TurnState::standing`) until step 5.
 4. The steps are given their input as data and bring their output as data: `Tool::execute` takes
    a view of its turn and `ToolOutput` carries what the call changes; activities and commands
    alike. Today's run loop writes what they bring. Its interface is put before the maintainer
@@ -273,3 +277,13 @@ could wait for an agent that waits to hand it its output.
   at any step. Such a call cannot be interrupted alone until the call it waits behind is decided
   (`CallInterrupts` knows the calls of the step that runs): a limit step 5 removes, recording a
   skip in the turn's state.
+- **2026-12-07** — Step 3 done, with 668: the turn's stored state keeps its kind (`TurnKind`: a
+  command, or an answer with its course and its `Ending` once decided) in place of
+  `TurnState::step`, the plan, the counts, the calls, `after_step` and `requested_state`; where the
+  run loop stands is derived from it (`TurnState::standing`), and `AgentBody::store` no longer
+  writes a step. A cancel decided by the run loop is stored as the turn's ending. A turn waits
+  for a person where the first call of its step without a result waits for one; a turn settled
+  only in part - one of two approvals decided - is no longer taken up to run nothing and wait
+  again. The course knows `create_plan` and the turn-end tools by the name of a successful call,
+  whichever tool answered: an MCP tool named `stop` would end the turn - a limit until step 4,
+  where what a call asks of its turn comes with its output.

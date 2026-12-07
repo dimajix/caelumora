@@ -398,15 +398,11 @@ impl AgentBody {
         }
     }
 
-    /// Stores its `state` in the channel, with where its actor stands now (issue 602): the step of
-    /// the turn under way, with the turn, and whether it sleeps, its own as a whole. A failure is
-    /// logged: the actor carries on with the state in memory.
+    /// Stores its `state` in the channel, with whether its actor sleeps, its own as a whole (issue
+    /// 602); where a turn stands it keeps itself (`TurnState::standing`). A failure is logged: the
+    /// actor carries on with the state in memory.
     pub(super) async fn store(&self, state: &mut AgentChannelState) {
-        let standing = self.control.state();
-        state.asleep = standing == ActorState::Sleeping;
-        if let Some(turn) = self.control.thread().and_then(|thread| state.turn_mut(thread)) {
-            turn.step = standing;
-        }
+        state.asleep = self.control.state() == ActorState::Sleeping;
         if let Err(e) = self.runtime.store_channel_state(state).await {
             warn!(
                 "Agent {} cannot store its state in channel {}: {:#}",
@@ -653,11 +649,11 @@ mod tests {
         assert!(state.to_tell.is_empty(), "taken");
     }
 
-    /// Issue 602: an agent's state is stored with where its actor stands - outside a turn its own
-    /// as a whole, asleep or not, in a turn with the turn, in the turn's thread - and nothing of a
-    /// thread is begun for it.
+    /// Issue 602: an agent's state is stored with whether its actor sleeps, its own as a whole,
+    /// and nothing of a thread is begun for it; where a turn stands the turn keeps itself
+    /// (`TurnState::standing`).
     #[tokio::test]
-    async fn where_it_stands_is_stored_its_own_or_with_its_turn() {
+    async fn whether_it_sleeps_is_stored_its_own_as_a_whole() {
         let there = ThreadId::new();
         let body = AgentBody::detached(Vec::new()).taking_part_also_in(there);
         let mut state = AgentChannelState::default();
@@ -669,8 +665,6 @@ mod tests {
         body.begin_turn(&mut state, there, work);
         body.control.go_to(ActorState::Planning);
         body.store(&mut state).await;
-        let step = state.turn(there).map(|turn| turn.step);
-        assert_eq!(step, Some(ActorState::Planning), "its turn's step, with its turn");
         assert!(!state.asleep, "awake in a turn");
     }
 

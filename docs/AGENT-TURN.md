@@ -77,7 +77,7 @@ its thread (see [The transcript as a tree](#the-transcript-as-a-tree)):
     (`ActivityProvider`), such as compacting its context (see [Compaction](#compaction)). Before
     every call the actor asks its activities, in the order of its components, whether one is due,
     and carries out the first one due that it did not try since its last call - each at most once
-    before a call (`TurnState::activities_tried`). It tells the users what it does
+    before a call (`Loop::activities_tried`). It tells the users what it does
     (`ActivityStarted`) and what came of it (`ActivityFinished`), and returns to `Planning`, which
     asks for the next one due - stored before `ActivityFinished` is sent, so that whoever reacts to
     it reads the context as the activity left it. A cancel ends it as it ends a call; a failure
@@ -87,7 +87,7 @@ its thread (see [The transcript as a tree](#the-transcript-as-a-tree)):
     made them, up to the first that waits for a person: what the model asks for in one answer may
     count on the order of their effects, so no call runs before an earlier one that has not ended
     (issue 667). Once every call of the step has finished, the tool message goes into the turn
-    and the agent returns to `Planning` - or to `Reflecting` if a tool asked for the turn to end.
+    and the agent returns to `Planning` - or to `Reflecting` if a turn-end tool's call succeeded.
     Calls that wait for a person take it to `WaitingForUser`. A cancel or stop interrupts the call
     under way, which is answered as interrupted, and starts no further one.
 *   **`WaitingForUser`** waits for an approval decided or timed out, or questions answered or
@@ -101,14 +101,15 @@ its thread (see [The transcript as a tree](#the-transcript-as-a-tree)):
     queued - what is said, a request, a command, its own leave of the thread - but what settles the
     turn, which is taken in as it comes, in a batch of its own (`AgentBody::settles`); a change of
     a message of the whole channel reaches the waiting branch after the step
-    (`AgentChannelState::record_change`). Settled, the turn stands at `ExecutingTools` and runs
-    again before the agent waits for anything else - once it is awake, if it sleeps; a cancel of its
-    thread or a request to answer it again ends it from where it waits, and leaving the channel
-    gives up every turn. What the agent tells of itself is where it stands as a whole
-    (`RunControl::standing`): a turn's step while one runs, else `WaitingForUser` while it is awake
-    and a turn waits, else `Idle` or `Sleeping`.
+    (`AgentChannelState::record_change`). Settled so far that a call may run, or that every call
+    has its result, the turn stands at `ExecutingTools` and runs again before the agent waits for
+    anything else - once it is awake, if it sleeps; a cancel of its thread or a request to answer
+    it again ends it from where it waits, and leaving the channel gives up every turn. What the
+    agent tells of itself is where it stands as a whole (`RunControl::standing`): a turn's step
+    while one runs, else `WaitingForUser` while it is awake and a turn waits, else `Idle` or
+    `Sleeping`.
 *   **`Reflecting`** takes the turn over, stores the state and announces its end. The agent then
-    lands in the state a tool requested (`Sleeping` after `stop` or `bye`) or in `Idle`.
+    lands as its ending says: `Sleeping` after `stop` or `bye`, else `Idle`.
 *   **`Cancelling`** takes the turn over like `Reflecting` and returns to `Idle`. Calls of the step
     still without a result are answered as not executed, so that the transcript never holds a call
     without an answer.
@@ -186,11 +187,20 @@ as intermediate, but heard by no other participant and not the answer. The answe
 step is. The instructions for the steps are prompt parts, not messages (see [Instructions within a
 turn](#instructions-within-a-turn)).
 
-A plan runs within its turn, and each of its steps, and its final answer, may call the model
-`MAX_MODEL_CALLS` times, as a turn without a plan may (issue 412): the count begins anew with each
-(`Turn::advance_plan`). A step that would call it once more gives the turn up, as a turn does. What
-a plan may cost is bounded by its steps: `create_plan` refuses a plan of more than
-`Plan::MAX_STEPS`, those it is extended by included, and the plan in play stays as it was.
+How a turn works towards its answer is its **course** (`Course`, issue 668): the plain loop of
+model calls and tools, or a plan worked through, each of whose steps, and its final answer, runs a
+loop of its own (`Loop`) - which may call the model `MAX_MODEL_CALLS` times, as a turn without a
+plan may (issue 412). A step that would call it once more gives the turn up, as a turn does. A
+loop stands at the step that comes next (`LoopStep`): the model is to be asked, an activity is to
+be carried out first, or the calls of the model's last answer are to run or be collected
+(`ToolStep`). The course knows no tool but by what its successful calls ask of it, as their step is
+collected, after its tool message: a `create_plan` call that succeeded makes its plan the turn's,
+or adds its steps to the plan in play - worked on at once if the plan was finalizing -, and a
+successful call of a turn-end tool (`stop`, `bye`, `silence`, `TURN_END_TOOLS`) decides that the
+turn ends with its step. The tools themselves change nothing of the turn. What a plan may cost is
+bounded by its steps: `create_plan` refuses a plan of more than `Plan::MAX_STEPS`, those planned
+already included - by the plan in play and by the calls of its step that succeeded
+(`Turn::planned_steps`) -, and the plan stays as it was.
 
 The agent announces its state to the users as it changes (`StateChanged`), each state once, in its
 own context rather than a turn's: its state is the agent's, not part of an answer. It announces it
@@ -215,13 +225,17 @@ of every thread, so these stay on `AgentChannelState`. `Turn` calls these and do
 them.
 
 The working state of a turn is one value per thread, the `turn` of the agent's part of the thread
-(`AgentThreadState`, issue 602), `None` between turns, at the step it stands at
-(`TurnState::step`) - beside what its calls there used (`used`). Where the agent stands outside a
-turn is its own as a whole, not a thread's: whether it sleeps (`AgentChannelState::asleep`). What
-reads them without a thread reads every thread's: the approvals and questions waiting, the work
-under way, what a state lets go of (`keep_window`). Its `Work` is what every piece of work of an
-agent has, a turn as much as an external agent's exchange with its remote agent
-(`caelumora_domain::work`):
+(`AgentThreadState`, issue 602), `None` between turns - beside what its calls there used
+(`used`). What kind of turn it is says where it stands (`TurnKind`): a command, or an answer with
+its course and, once decided, how it ends (`Ending`: done, landing awake or asleep, or cancelled).
+The step of the run loop it stands at is derived from that (`TurnState::standing`), not kept
+beside it: `Planning`, `Busy` and `ExecutingTools` by its loop's step, `WaitingForUser` by a tool
+step whose first call without a result waits for an approval or for answers - not one that runs -,
+`Reflecting` and `Cancelling` by its ending. Where the agent stands outside a turn is its own as a
+whole, not a thread's: whether it sleeps (`AgentChannelState::asleep`). What reads them without a
+thread reads every thread's: the approvals and questions waiting, the work under way, what a state
+lets go of (`keep_window`). Its `Work` is what every piece of work of an agent has, a turn as much
+as an external agent's exchange with its remote agent (`caelumora_domain::work`):
 
 *   which turn it is (`TurnId`),
 *   the envelope it answers, why it was asked to (see [Why the agent was
@@ -239,8 +253,8 @@ are now - the same for a turn, a command turn and an external agent's exchange. 
 model is given its context (`Work::given_as`) and hands the work to the state, which adds only what
 the state knows: the transcript the turn begins with (`AgentChannelState::begin_turn`).
 
-The rest is the turn's own: the changes staged for system services, the tool calls, the plan, the
-state a tool requested.
+The rest is the turn's own: the changes staged for system services, its course - the tool calls,
+the plan - and how it ends, once decided.
 
 **The turn's situation** (`Turn::situation`, issue 399) is what is read of it: where the piece of
 work stands and what it sees from there - who works, in which channel and session, in whose name,
@@ -248,8 +262,8 @@ bound by which classification, what it has seen so far (its label), the agent's 
 channel, the tools it was offered, and its session to navigate. A `Situation` is what every piece of
 work of an agent has, so an external agent's work has one too. The `Turn` reads through it and
 passes none of it on: its own methods change something - stage, say, give, compact -, act in the
-channel, or read what only the turn holds (its id, what it staged, the state a tool requested, the
-results of its calls so far).
+channel, or read what only the turn holds (its id, what it staged, how it ends, the results of its
+calls so far).
 
 **The turn's id** is given when it begins and stored with it, so that a turn resumed after a restart
 is the same turn. Every message the turn produces carries it (`Message::turn_id`), so which messages
@@ -318,8 +332,8 @@ knowledge it is, if it is knowledge - of an entity,
 published, the turn has seen it, and its digest is that of the message - framed as given to read
 ([what is given to read](#what-is-given-to-read)), but no other entry holds a message of its id. A
 tool gives what it gives while it runs, but nothing may stand between the calls of a step and their
-results, which the models refuse: while the calls run, what is given is put aside with the turn
-(`TurnState::after_step`) and written right after the step's tool message - and so is a leave noted
+results, which the models refuse: while the calls run, what is given is put aside with the step
+(`ToolStep::after_step`) and written right after the step's tool message - and so is a leave noted
 while the turn waits for a person, and a change of a message of the whole channel
 (`AgentChannelState::record_change`, issue 602). Knowledge that stands given already - the same,
 with the same text and classification, as the model is given it or put aside - is not given a
@@ -1022,7 +1036,8 @@ the library `caelumora-tool-workspace` ([TOOLS.md](TOOLS.md#the-workspace)).
 ### Instructions within a turn
 
 While a plan is executed, the turn tells the model which step to work on next and, after the last,
-to write the final answer (`Turn::advance_plan`). Such an instruction is a prompt part placed after
+to write the final answer, as the plan is adopted and as a step's answer without calls finishes it
+(`Turn::collected`, `Turn::answered`). Such an instruction is a prompt part placed after
 the messages the turn has produced so far - never between a tool call and its result. It is given
 again within its turn, never to later turns, which see the plan through the `create_plan` call.
 

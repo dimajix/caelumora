@@ -117,15 +117,15 @@ impl RunControl {
     /// The run control of an agent whose state in its channel is `state`, as it resumes: in the
     /// turn stored under way that goes on by itself (`AgentThreadState::has_work_under_way`), in
     /// whichever thread - one at a time (issue 557) -, at the step it stands at
-    /// (`TurnState::step`), or else asleep or idle as it stood outside a turn, its own as a whole
-    /// (`AgentChannelState::asleep`); every other turn stored - one waiting for a person - set
-    /// aside (issue 602), and so the turn of every open task of an external agent that works
+    /// (`TurnState::standing`), or else asleep or idle as it stood outside a turn, its own as a
+    /// whole (`AgentChannelState::asleep`); every other turn stored - one waiting for a person -
+    /// set aside (issue 602), and so the turn of every open task of an external agent that works
     /// (issue 591).
     pub(crate) fn resuming(state: &AgentChannelState) -> Self {
         // Asleep, it takes no turn up before it is woken: every turn waits.
         let resumed = state.threads.iter().filter(|_| !state.asleep).find_map(|(thread, part)| {
             let turn = part.turn.as_ref().filter(|_| part.has_work_under_way())?;
-            Some((turn.step, (*thread, turn.work.turn_id)))
+            Some((turn.standing(), (*thread, turn.work.turn_id)))
         });
         let control = match resumed {
             Some((step, turn)) => Self::new(step, Some(turn)),
@@ -482,10 +482,19 @@ mod tests {
     use super::*;
     use caelumora_domain::actor::EventContext;
     use caelumora_domain::confidentiality::Classification;
+    use caelumora_domain::course::testing::in_tools;
+    use caelumora_domain::course::TurnKind;
+    use caelumora_domain::tool::testing::make_tool_call;
+    use caelumora_domain::tool::ToolCallState;
     use caelumora_domain::value::time_zone::TimeZone;
     use caelumora_domain::work::Work;
     use std::time::Duration;
     use tokio::time;
+
+    /// A turn whose tool step waits for a person to approve its call.
+    fn waiting_for_a_person() -> TurnKind {
+        in_tools(vec![ToolCallState::pending(make_tool_call("ask"), false, None, None)])
+    }
 
     /// Issue 602: an agent resumes the turn stored under way in whichever thread it runs, at the
     /// step it stands at; without one, asleep or idle as it stood outside a turn, its own as a
@@ -503,7 +512,7 @@ mod tests {
         let work =
             || Work::new(EventContext::default(), None, Classification::PUBLIC, TimeZone::UTC);
         let waiting = state.begin_turn(there, work());
-        state.turn_mut(there).expect("its turn").step = ActorState::WaitingForUser;
+        state.turn_mut(there).expect("its turn").kind = waiting_for_a_person();
         let control = RunControl::resuming(&state);
         assert_eq!(control.thread(), None, "a turn waiting for a person runs not");
         assert_eq!(control.turn_under_way(there), Some(waiting), "it is set aside");
@@ -512,7 +521,6 @@ mod tests {
 
         let line = ThreadId::default();
         let going_on = state.begin_turn(line, work());
-        state.turn_mut(line).expect("its turn").step = ActorState::Planning;
         let control = RunControl::resuming(&state);
         assert_eq!(control.thread(), Some(line), "the turn that goes on runs");
         assert_eq!(control.turn_under_way(line), Some(going_on));
@@ -530,7 +538,7 @@ mod tests {
         let threads = [ThreadId::new(), ThreadId::new()];
         for thread in threads {
             state.begin_turn(thread, work());
-            state.turn_mut(thread).expect("its turn").step = ActorState::WaitingForUser;
+            state.turn_mut(thread).expect("its turn").kind = waiting_for_a_person();
         }
         let control = RunControl::resuming(&state);
         assert!(control.cancel(None), "there were turns to end");

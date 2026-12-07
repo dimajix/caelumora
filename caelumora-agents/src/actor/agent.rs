@@ -28,9 +28,9 @@ use caelumora_domain::channel::ThreadId;
 use caelumora_domain::command::CommandDescription;
 use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::confidentiality::{Classification, Visibility};
+use caelumora_domain::course::{Ending, Landing, ToolStep};
 use caelumora_domain::history::Heard;
 use caelumora_domain::message::{Message, MessageEvent, MessageRole};
-use caelumora_domain::plan::PlanProgress;
 use caelumora_domain::tool::{ToolCall, ToolCallState, ToolResultStatus, ToolSet};
 use caelumora_domain::transcript::TranscriptEntry;
 use caelumora_domain::turn::GivenUpReason;
@@ -146,7 +146,7 @@ impl AgentActor {
     }
 
     /// The turn under way in `state`, for a step of a turn. Without one - a step of a turn is
-    /// stored with the turn (`TurnState::step`) - the step fails as a turn's step does.
+    /// stored with the turn (`TurnState::standing`) - the step fails as a turn's step does.
     fn turn_under_way<'s>(&self, state: &'s mut AgentChannelState) -> Result<Turn<'s>> {
         self.turn(state).ok_or_else(|| {
             anyhow!("Agent {} has no turn under way in {:?}", self.id(), self.body.control.state())
@@ -226,8 +226,8 @@ impl AgentActor {
 
     /// Takes the turn under way in `state` over and ends it - reflected on
     /// (`handle_reflecting`), or cancelled (`handle_cancelling`) - and returns the state the agent
-    /// lands in: the one a tool requested (the stop tool), or `Idle`; a
-    /// cancelled turn lands `Idle` whatever was requested.
+    /// lands in: `Sleeping` once its answer is done and a turn-end tool asked for it (`stop`,
+    /// `bye`: `Ending::Done` landing asleep), else `Idle` - a cancelled turn whatever was asked.
     ///
     /// The turn is taken over and stored before its `TurnFinished` announces its end (issue 65):
     /// whoever reacts to it - another agent whose turn it starts, a user interface reloading
@@ -244,10 +244,9 @@ impl AgentActor {
     ) -> Result<ActorState> {
         let turn = self.turn_under_way(state)?;
         // Read before the turn is taken over, which ends it.
-        let next = if cancelled {
-            ActorState::Idle
-        } else {
-            turn.requested_state().unwrap_or(ActorState::Idle)
+        let next = match turn.ending() {
+            Some(Ending::Done { then: Landing::Asleep }) if !cancelled => ActorState::Sleeping,
+            _ => ActorState::Idle,
         };
         let turn_id = turn.turn_id();
         let CommittedTurn { final_messages, answering, abandoned_calls } =
@@ -381,7 +380,7 @@ impl AgentActor {
             .map(|(thread, _)| thread)
             .or_else(|| going_on().filter(|_| !asleep))?;
         let turn = control.turn_under_way(thread);
-        let step = state.turn(thread).map_or(ActorState::Idle, |turn| turn.step);
+        let step = state.turn(thread).map_or(ActorState::Idle, TurnState::standing);
         let Some(asked) = control.resume(thread, step)? else { return Some(step) };
         // One that no longer flows into its channel is given up as lowered (issue 141), as before
         // every step of a turn that runs.
@@ -411,10 +410,10 @@ impl AgentActor {
     /// declined (issue 165) - or that someone left there, noted as between turns, which leaves the
     /// questions nobody asked is left to answer unanswered (issue 482). What the event leads to -
     /// questions an approved call now asks, the closing of questions answered, an approval
-    /// withdrawn - is sent at once, and the turn stands at `ExecutingTools`, to run what may run
-    /// once it is taken up (`take_up_set_aside`). Answers that do not count - from someone not
-    /// asked, to questions no longer open, not of the kind asked - are left out, logged without
-    /// what they say, and the turn waits on.
+    /// withdrawn - is sent at once; a call that may run now has the turn stand at `ExecutingTools`
+    /// (`TurnState::standing`), to run it once it is taken up (`take_up_set_aside`). Answers that
+    /// do not count - from someone not asked, to questions no longer open, not of the kind asked -
+    /// are left out, logged without what they say, and the turn waits on.
     async fn settle_set_aside(
         &self,
         state: &mut AgentChannelState,
@@ -472,9 +471,6 @@ impl AgentActor {
         let Some(events) = settled else { return Ok(()) };
         for event in events {
             turn.send_event(event, output).await?;
-        }
-        if let Some(turn) = state.turn_mut(thread) {
-            turn.step = ActorState::ExecutingTools;
         }
         self.body.store(state).await;
         Ok(())
@@ -743,16 +739,13 @@ impl AgentActor {
     /// up as `CallLimit` (issue 411), before its context is compacted for a
     /// call it will not make, and the agent lands in `Idle`.
     ///
-    /// A message is "final" (shown to the user as the answer) exactly
-    /// when it isn't part of executing an in-progress plan
-    /// (`Turn::in_plan_step`: not yet at the final answer) - ordinary tool calls,
-    /// pre-plan research, and the `create_plan` call itself are all shown
-    /// like any other message, same as a personality with no planning
-    /// capability at all. Anything internal instead gets
-    /// `IntermediatePartialGenerated`/`IntermediateMessageGenerated` instead
-    /// of the `Partial`/`Complete` variants: kept in the transcript and the
-    /// history like every message (issues 258, 260), but heard by no other
-    /// participant and not part of the answer.
+    /// A message is "final" (shown to the user as the answer) exactly when it isn't part of
+    /// executing an in-progress plan (`Turn::internal`: not yet at the final answer) - ordinary
+    /// tool calls, pre-plan research, and the `create_plan` call itself are all shown like any
+    /// other message, same as a personality with no planning capability at all. Anything internal
+    /// instead gets `IntermediatePartialGenerated`/`IntermediateMessageGenerated` instead of the
+    /// `Partial`/`Complete` variants: kept in the transcript and the history like every message
+    /// (issues 258, 260), but heard by no other participant and not part of the answer.
     async fn handle_planning(
         &self,
         state: &mut AgentChannelState,
@@ -785,6 +778,7 @@ impl AgentActor {
         }
         let turn = &mut self.turn_under_way(state)?;
         if self.due_activity(turn).is_some() {
+            turn.take_up_activity();
             return Ok(ActorState::Busy);
         }
         turn.count_model_call();
@@ -832,14 +826,13 @@ impl AgentActor {
                         self.request_approvals(&mut message.tool_calls, turn, output).await?;
                         turn.say(message, output).await?;
                     }
-                    // An answer without tool calls ends a step of a plan -
-                    // the next one begins with another model call - or the
-                    // plan itself.
+                    // An answer without tool calls ends a step of a plan - the next one begins
+                    // with another model call - or the answer (`Turn::answered`).
                     if converged {
-                        for event in turn.plan_converged()? {
+                        for event in turn.answered()? {
                             turn.send_event(event, output).await?;
                         }
-                        if turn.plan_progress().is_some() {
+                        if turn.ending().is_none() {
                             return Ok(ActorState::Planning);
                         }
                     }
@@ -850,6 +843,10 @@ impl AgentActor {
             }
         }
 
+        // A stream that ended without a complete message ends the answer as well.
+        if turn.ending().is_none() {
+            turn.end_as(Ending::Done { then: Landing::Awake });
+        }
         Ok(ActorState::Reflecting)
     }
 
@@ -883,6 +880,7 @@ impl AgentActor {
         let mut turn = self.turn_under_way(state)?;
         // Asked again as `handle_planning` asked; should none be due any more, the call is made.
         let Some(activity) = self.due_activity(&turn) else {
+            turn.call_model_next();
             return Ok(ActorState::Planning);
         };
         let name = activity.activity().to_string();
@@ -904,6 +902,7 @@ impl AgentActor {
         // Tried once it is done, not as it begins: one cut short by a stop is
         // carried out again as the turn resumes in `Busy`.
         turn.try_activity(&activity.id);
+        turn.call_model_next();
         self.settle(state, ActorState::Planning).await;
         self.turn_under_way(state)?
             .send_event(
@@ -927,16 +926,10 @@ impl AgentActor {
         output: &dyn EventSender,
     ) -> Result<ActorState> {
         let mut turn = self.turn_under_way(state)?;
-        // Captured before running the calls: a `create_plan` call among them
-        // sets the plan as a side effect of executing it, and the result
-        // must be classified against the state that produced the call (same
-        // as the assistant message that triggered it), not the state that
-        // call itself just brought about.
-        let progress_before = turn.plan_progress();
         // The calls are internal as the message that made them is (`stamp`):
         // a step of a plan, not its final answer - one made while
         // finalizing is not, as its message is not.
-        let internal = turn.in_plan_step();
+        let internal = turn.internal();
         // A cancel, stop or leaving interrupts the call under way, and no
         // further call is started (issue 161); those left without a result
         // are abandoned as the turn ends, or - stopped - told the model as
@@ -976,44 +969,21 @@ impl AgentActor {
             self.body.store(state).await;
         }
         let mut turn = self.turn_under_way(state)?;
-        // Once every call has its result, the turn keeps the tool message for
-        // the model (issue 83). A tool result is only ever "final" (shown as
-        // the real answer) when it's not part of executing an in-progress
-        // plan - mirrors the same internal/final rule applied to the
-        // assistant message that triggered it.
-        if let Some(tool_message) = turn.tool_calls().collect(internal) {
-            turn.say(tool_message, output).await?;
-
-            // A plan was just created, or extended after already reaching
-            // Finalizing, by a create_plan call in this batch (progress only
-            // ever changes here as a result of that - a plain append to an
-            // already-in-progress plan leaves progress untouched). Announce
-            // the step it now points at (or finalize immediately for an
-            // empty plan) now that the tool-result message reporting the
-            // create_plan call is already in place - this must not happen
-            // inside the execution of `create_plan` itself, since that
-            // would land a message between the assistant's tool-call message
-            // and its own tool result.
-            let progress_after = turn.plan_progress();
-            if progress_after != progress_before {
-                if let Some(PlanProgress::Step(idx)) = progress_after {
-                    if let Some(started) = turn.advance_plan(idx)? {
-                        turn.send_event(started, output).await?;
-                    }
-                }
-            }
-
-            // A tool asked for the turn to end (the stop tool): it ends
-            // with this tool step, without asking the model again; the
-            // state it asked for is taken up when reflecting.
-            if turn.requested_state().is_some() {
-                Ok(ActorState::Reflecting)
-            } else {
-                Ok(ActorState::Planning)
-            }
-        } else {
-            Ok(ActorState::WaitingForUser)
+        // Once every call has its result, the turn keeps the tool message for the model (issue
+        // 83), internal as the message that made the calls; then what came during the step, then
+        // what the successful calls ask of the course - a plan adopted after the message that
+        // answers its `create_plan` call, never between that call and its result, or the turn's
+        // end asked by a turn-end tool (issue 668).
+        let Some((tool_message, ToolStep { calls, after_step })) =
+            turn.tool_calls().collect(internal)
+        else {
+            return Ok(ActorState::WaitingForUser);
+        };
+        turn.close_step(tool_message, after_step, output).await?;
+        for event in turn.collected(&calls)? {
+            turn.send_event(event, output).await?;
         }
+        Ok(if turn.ending().is_some() { ActorState::Reflecting } else { ActorState::Planning })
     }
 }
 
@@ -1040,18 +1010,16 @@ async fn withdraw_requests(
     Ok(())
 }
 
-/// Makes `message` of the model the agent's: its sender, its turn
-/// (issue 235) - partial ones too, which the turn never keeps - its labels
-/// (`label`), and whether it is internal - part of executing a plan
-/// (`Turn::in_plan_step`); the final answer after the last step is
-/// not, and must reach the user live. `reasoning_visibility` as for
-/// `label`.
+/// Makes `message` of the model the agent's: its sender, its turn (issue 235) - partial ones too,
+/// which the turn never keeps - its labels (`label`), and whether it is internal - part of
+/// executing a plan (`Turn::internal`); the final answer after the last step is not, and must reach
+/// the user live. `reasoning_visibility` as for `label`.
 fn stamp(message: &mut Message, turn: &Turn, reasoning_visibility: Visibility) {
     message.sender_name = turn.agent_name().to_string();
     message.sender_id = ActorId::Agent(turn.situation().agent_id());
     message.turn_id = Some(turn.turn_id());
     label(message, turn, reasoning_visibility);
-    message.internal = turn.in_plan_step();
+    message.internal = turn.internal();
 }
 
 /// Labels `message` and its parts (issues 54, 61, 133). The message is
@@ -1156,13 +1124,13 @@ impl Actor for AgentActor {
             );
         }
         // Whatever step they resume at, its turns may wait for approvals - the one that runs and
-        // those set aside (issue 602): one stored right after asking resumes executing its tools,
-        // then waits.
+        // those set aside (issue 602): one whose first call waits for a person is set aside at
+        // once; one with calls that may run before it runs them, then waits.
         let resumed: Vec<ThreadId> = state
             .threads
             .iter()
             .filter(|(_, part)| {
-                part.turn.as_ref().is_some_and(|turn| turn.step != ActorState::Cancelling)
+                part.turn.as_ref().is_some_and(|turn| turn.standing() != ActorState::Cancelling)
             })
             .map(|(thread, _)| *thread)
             .collect();
@@ -1298,6 +1266,9 @@ impl Actor for AgentActor {
                 // returned; one that came as the turn ended finds nothing
                 // left to end.
                 let cancelled = interrupt == Some(Interrupt::Cancel) && next.in_turn();
+                if let Some(mut turn) = self.turn(&mut state).filter(|_| cancelled) {
+                    turn.end_as(Ending::Cancelled);
+                }
                 self.body.control.go_to(if cancelled { ActorState::Cancelling } else { next });
             }
             self.body.store(&mut state).await;

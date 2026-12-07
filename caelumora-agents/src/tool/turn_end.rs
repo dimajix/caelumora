@@ -7,7 +7,7 @@ use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
-use caelumora_domain::actor::ActorState;
+use caelumora_domain::course::Landing;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
 use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolVisibility};
@@ -21,13 +21,26 @@ pub const STOP_TOOL_NAME: &str = "stop";
 pub const BYE_TOOL_NAME: &str = "bye";
 pub const SILENCE_TOOL_NAME: &str = "silence";
 
-/// A tool that ends the turn with the current tool step (`stop`, `bye`, `silence`): the agent is
-/// left in `state`, and the model told `status`. What it answers tells nothing: classified as the
-/// turn (issue 168).
+/// The tools that end the turn with the current tool step, each with where the agent lands: a
+/// successful call of one decides the turn's end as its step is collected (`Turn::collected`).
+pub(crate) const TURN_END_TOOLS: [(&str, Landing); 3] = [
+    (STOP_TOOL_NAME, Landing::Asleep),
+    (BYE_TOOL_NAME, Landing::Asleep),
+    (SILENCE_TOOL_NAME, Landing::Awake),
+];
+
+/// Where the agent lands once a call of `tool` succeeded, if it is a turn-end tool.
+pub(crate) fn landing_of(tool: &str) -> Option<Landing> {
+    TURN_END_TOOLS.iter().find(|(name, _)| *name == tool).map(|(_, landing)| *landing)
+}
+
+/// A tool that ends the turn with the current tool step (`stop`, `bye`, `silence`): it only tells
+/// the model `status`; that the turn ends, and where the agent lands, the course takes from the
+/// successful call (`TURN_END_TOOLS`). What it answers tells nothing: classified as the turn
+/// (issue 168).
 #[derive(Debug)]
 struct TurnEndTool {
     description: ToolDescription,
-    state: ActorState,
     status: &'static str,
     /// What the log says the agent is made to do: "Stopping", "Silencing".
     logged: &'static str,
@@ -46,17 +59,16 @@ impl Tool for TurnEndTool {
         turn: &mut Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         info!("{} agent {} {}", self.logged, turn.situation().agent_id(), turn.agent_name());
-        turn.request_state(self.state);
         Ok(ToolOutput::of_turn(serde_json::json!({ "status": self.status }), turn))
     }
 }
 
-/// The tools of the component, their texts from `prompts`.
+/// The tools of the component, `TURN_END_TOOLS` in their order, their texts from `prompts`.
 ///
 /// # Errors
 /// `PromptError` if one of them cannot be had.
 fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
-    let tool = |name: &str, state, status, logged| -> Result<Arc<dyn Tool>, PromptError> {
+    let tool = |(name, landing): &(&str, Landing)| -> Result<Arc<dyn Tool>, PromptError> {
         let description = described(
             prompts,
             NAMESPACE,
@@ -72,16 +84,14 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
             },
             (),
         )?;
-        Ok(Arc::new(TurnEndTool { description, state, status, logged }))
+        let (status, logged) = match landing {
+            Landing::Asleep => ("stopped", "Stopping"),
+            Landing::Awake => ("silent", "Silencing"),
+        };
+        Ok(Arc::new(TurnEndTool { description, status, logged }))
     };
-    Ok(FixedTools::new(
-        tool_text(prompts, NAMESPACE, TURN_END_KIND, "description", ())?,
-        vec![
-            tool(STOP_TOOL_NAME, ActorState::Sleeping, "stopped", "Stopping")?,
-            tool(BYE_TOOL_NAME, ActorState::Sleeping, "stopped", "Stopping")?,
-            tool(SILENCE_TOOL_NAME, ActorState::Idle, "silent", "Silencing")?,
-        ],
-    ))
+    let tools: Result<Vec<_>, _> = TURN_END_TOOLS.iter().map(tool).collect();
+    Ok(FixedTools::new(tool_text(prompts, NAMESPACE, TURN_END_KIND, "description", ())?, tools?))
 }
 
 pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
@@ -114,20 +124,10 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(result.value["status"], "stopped");
-        assert_eq!(
-            turn.requested_state(),
-            Some(ActorState::Sleeping),
-            "the turn ends, the agent sleeps"
-        );
-        testing::tool_named(&provider, SILENCE_TOOL_NAME)
-            .execute(&json!({}), None, &mut turn)
-            .await
-            .unwrap();
-        assert_eq!(
-            turn.requested_state(),
-            Some(ActorState::Idle),
-            "the turn ends, the agent waits"
-        );
+        assert!(turn.ending().is_none(), "the tool itself changes nothing of the turn");
+        assert_eq!(landing_of(STOP_TOOL_NAME), Some(Landing::Asleep), "the agent sleeps");
+        assert_eq!(landing_of(SILENCE_TOOL_NAME), Some(Landing::Awake), "the agent waits");
+        assert_eq!(landing_of("echo"), None, "no turn-end tool");
 
         let names: Vec<String> =
             provider.tools().iter().map(|t| t.description().name.clone()).collect();

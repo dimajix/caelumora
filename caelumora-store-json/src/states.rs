@@ -476,7 +476,7 @@ mod tests {
     use super::super::layout::{entries_in, RuntimeLayout};
     use super::*;
     use caelumora_domain::actor::testing::context_in;
-    use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, EventContext};
+    use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, EventContext};
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::channel::{ChannelState, ThreadId};
     use caelumora_domain::content::testing::make_content_ref;
@@ -545,8 +545,7 @@ mod tests {
         history.push(&context_in(channel), make_message(id(1)));
         store.put(channel, &mut history).await.unwrap();
         let mut planning = AgentChannelState::default();
-        let turn = TurnState { step: ActorState::Planning, ..TurnState::default() };
-        planning.thread_mut(ThreadId::default()).turn = Some(turn);
+        planning.thread_mut(ThreadId::default()).turn = Some(TurnState::default());
         said(&mut planning, 1, 3);
         store.put((agent, channel), &mut planning).await.unwrap();
 
@@ -573,8 +572,7 @@ mod tests {
         // restart, finds what was under way.
         let (agent, channel) = (AgentId::new(), ChannelId::new());
         let mut planning = AgentChannelState::default();
-        let turn = TurnState { step: ActorState::Planning, ..TurnState::default() };
-        planning.thread_mut(ThreadId::default()).turn = Some(turn);
+        planning.thread_mut(ThreadId::default()).turn = Some(TurnState::default());
         let written: Arc<dyn StateStore> = states(dir.path());
         written.put((agent, channel), &mut planning).await.unwrap();
         assert_eq!(states(dir.path()).under_way(AgentChannelState::KIND).await.unwrap(), [channel]);

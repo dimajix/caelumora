@@ -129,16 +129,16 @@ impl Turn<'_> {
         end: TurnEnd<'_>,
         output: &dyn EventSender,
     ) -> Vec<ToolCallState> {
-        let internal = self.in_plan_step();
+        let internal = self.internal();
         let texts = self.situation().texts();
         let thread = self.thread;
         let Some(turn) = self.agent_channel_state.turn_mut(thread) else {
             return Vec::new();
         };
-        let (abandoned, message) =
+        let (abandoned, collected) =
             ToolCalls::new(turn, &self.agent_name, texts).abandon(end, internal);
-        if let Some(message) = message {
-            if let Err(e) = self.say(message, output).await {
+        if let Some((message, step)) = collected {
+            if let Err(e) = self.close_step(message, step.after_step, output).await {
                 warn!(
                     "Agent {}: the answers to the calls it abandoned were not published: {:#}",
                     self.agent_id, e

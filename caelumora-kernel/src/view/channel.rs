@@ -1918,8 +1918,9 @@ mod tests {
         let calls = vec![make_tool_call("delete")];
         let mut state = waiting_for_approval(session.id, channel.id, helper.id, calls);
         let turn = state.thread_mut(ThreadId::line(channel.id)).turn.as_mut().expect("a turn");
-        let waiting = turn.tool_calls.first().and_then(ToolCallState::approval_id);
-        turn.tool_calls.push(ToolCallState::approved(make_tool_call("echo")));
+        let step = turn.tool_step_mut().expect("in its tool step");
+        let waiting = step.calls.first().and_then(ToolCallState::approval_id);
+        step.calls.push(ToolCallState::approved(make_tool_call("echo")));
         kernel.state_store().put((helper.id, channel.id), &mut state).await.unwrap();
 
         let main = kernel.views(as_user(alice.id)).channel(session.id, channel.id).await.unwrap();

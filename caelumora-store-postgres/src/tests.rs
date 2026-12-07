@@ -18,6 +18,7 @@ use caelumora_domain::channel::{ChannelId, ChannelState};
 use caelumora_domain::confidentiality::{Classification, Visibility};
 use caelumora_domain::config::{AppConfig, BackendConfig};
 use caelumora_domain::context::PromptAt;
+use caelumora_domain::course::testing::in_tools;
 use caelumora_domain::digest;
 use caelumora_domain::group::Group;
 use caelumora_domain::history::{Attendance, Audience, HistoryEntry, Reader, Recorded};
@@ -31,6 +32,7 @@ use caelumora_domain::security::{Grant, SecurityAttributes, Subject};
 use caelumora_domain::store::{Revision, StoreError};
 use caelumora_domain::tool::testing::make_tool_call;
 use caelumora_domain::tool::{ToolCall, ToolCallState, ToolSet};
+use caelumora_domain::turn::TurnState;
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::{Name, NameMatch, ScopedName};
 use caelumora_domain::value::secret_ref::SecretRef;
@@ -327,9 +329,8 @@ async fn what_an_agent_waiting_for_an_approval_stored_survives_a_restart() {
     let call =
         ToolCall { id: Some("1".to_string()), arguments: json!({}), ..make_tool_call("search") };
     let turn = state.thread_mut(ThreadId::default()).turn.as_mut().expect("a turn");
-    turn.step = ActorState::WaitingForUser;
     turn.work.context.frame.prompts.push(system.clone());
-    turn.tool_calls.push(ToolCallState::pending(call, false, None, None));
+    turn.kind = in_tools(vec![ToolCallState::pending(call, false, None, None)]);
     let asked: Vec<_> = turn.pending_approvals().into_iter().map(|request| request.id).collect();
     assert_eq!(asked.len(), 1, "waits for an approval");
 
@@ -359,7 +360,7 @@ async fn what_an_agent_waiting_for_an_approval_stored_survives_a_restart() {
     assert_eq!(pending, asked, "the same request, asked again from the turn");
     assert_eq!(
         (
-            loaded.turn(ThreadId::default()).map(|turn| turn.step),
+            loaded.turn(ThreadId::default()).map(TurnState::standing),
             loaded.transcript.digest(ThreadId::default())
         ),
         (Some(ActorState::WaitingForUser), state.transcript.digest(ThreadId::default())),

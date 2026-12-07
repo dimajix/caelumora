@@ -3,9 +3,10 @@
 //! personality of their own are `caelumora_store::testing::stored_agent`.
 
 use super::{AgentChannelState, AgentId, AgentThreadState, Personality, PersonalityId};
-use crate::actor::{ActorId, ActorState, EventContext};
+use crate::actor::{ActorId, EventContext};
 use crate::channel::{ChannelId, ThreadId};
 use crate::context::ContextRef;
+use crate::course::testing::in_tools;
 use crate::message::Message;
 use crate::scope::Scope;
 use crate::security::SecurityAttributes;
@@ -53,14 +54,11 @@ pub fn waiting_for_approval(
     let sender = ActorId::Agent(agent);
     let mut turn = TurnState::default();
     turn.work.event_context = EventContext::new(session_id, channel_id, sender, sender.to_string());
-    turn.tool_calls = calls
-        .into_iter()
-        .map(|call| {
-            let description = Some(format!("call {}", call.function_name));
-            ToolCallState::pending(ToolCall { description, ..call }, false, None, None)
-        })
-        .collect();
-    turn.step = ActorState::WaitingForUser;
+    let calls = calls.into_iter().map(|call| {
+        let description = Some(format!("call {}", call.function_name));
+        ToolCallState::pending(ToolCall { description, ..call }, false, None, None)
+    });
+    turn.kind = in_tools(calls.collect());
     let waiting = AgentThreadState { turn: Some(turn), ..Default::default() };
     AgentChannelState {
         threads: BTreeMap::from([(ThreadId::line(channel_id), waiting)]),

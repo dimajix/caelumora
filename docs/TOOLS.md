@@ -502,7 +502,9 @@ skills in [SKILLS.md](SKILLS.md).
 
 `stop`, `bye` and `silence` end the turn with the current tool step: after `stop` and `bye` the
 agent sleeps, after `silence` it stays idle without an answer. `create_plan` submits a multi-step
-plan of at most `Plan::MAX_STEPS` steps; a plan in progress is extended, not replaced. `sleep`
+plan of at most `Plan::MAX_STEPS` steps; a plan in progress is extended, not replaced. Neither
+changes the turn itself: the turn's course takes what their successful calls ask of it as their
+step is collected (see [AGENT-TURN.md](AGENT-TURN.md#what-leaves-the-agent)). `sleep`
 waits at most 60 seconds, for testing a cancel or a stop while a tool runs.
 
 ### The workspace

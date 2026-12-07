@@ -2,7 +2,6 @@
 //! there, at the step it stands at, what its model calls there used, and the membership it belongs
 //! to (issue 659).
 
-use crate::actor::ActorState;
 use crate::chain::Position;
 use crate::message::TokenUsage;
 use crate::tool::{ToolCallResult, ToolCallStatus, ToolResultStatus};
@@ -18,7 +17,7 @@ use tracing::warn;
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct AgentThreadState {
     /// The turn under way in the thread, `None` between turns (issue 85), at the step it stands at
-    /// (`TurnState::step`). Stored with the rest, so that a turn cut off by a crash is resumed
+    /// (`TurnState::standing`). Stored with the rest, so that a turn cut off by a crash is resumed
     /// (issue 75). An external agent does not resume from it: it is resumed from its open tasks
     /// (issue 363).
     pub turn: Option<TurnState>,
@@ -65,7 +64,7 @@ impl AgentThreadState {
         // A command turn is carried out between two stores and never stored under way (issue
         // 269); one found is dropped as its request would have been, unanswered - and so is
         // carrying it out (issue 299).
-        if self.turn.as_ref().is_some_and(|turn| turn.command.is_some()) {
+        if self.turn.as_ref().is_some_and(|turn| turn.command().is_some()) {
             warn!("A command turn was stored under way; it is dropped");
             self.turn = None;
         }
@@ -73,8 +72,9 @@ impl AgentThreadState {
         let not_executed = told(turn, ToolResultStatus::NotExecuted);
         let cut_off = told(turn, ToolResultStatus::Interrupted);
         let classification = turn.work.classification.clone();
+        let Some(step) = turn.tool_step_mut() else { return 0 };
         let mut left_open = 0;
-        for call in &mut turn.tool_calls {
+        for call in &mut step.calls {
             let (status, content) = match call.status {
                 ToolCallStatus::Ready { .. } => (ToolResultStatus::NotExecuted, &not_executed),
                 ToolCallStatus::Running { .. } => (ToolResultStatus::Interrupted, &cut_off),
@@ -96,18 +96,18 @@ impl AgentThreadState {
     /// at a step it resumes from - not one waiting for a person, whose answer starts the channel
     /// anyway, nor a command turn, which is never resumed.
     pub fn has_work_under_way(&self) -> bool {
-        self.turn.as_ref().is_some_and(|turn| {
-            turn.command.is_none() && turn.step.in_turn() && turn.step != ActorState::WaitingForUser
-        })
+        self.turn.as_ref().is_some_and(|turn| turn.standing().answers())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::actor::ActorId;
+    use crate::actor::{ActorId, ActorState};
     use crate::approval::{ApprovalDecision, ToolMatcher};
     use crate::confidentiality::Classification;
+    use crate::course::testing::in_tools;
+    use crate::course::{Course, Ending, Landing, TurnKind};
     use crate::tool::testing::{make_tool_call, make_tool_description};
     use crate::tool::{ToolCall, ToolCallState};
     use crate::turn::CommandRequest;
@@ -149,20 +149,19 @@ mod tests {
             )),
             None,
         );
-        let state_in = |step: ActorState| AgentThreadState {
-            turn: Some(TurnState {
-                step,
-                tool_calls: vec![ready.clone(), running.clone(), done.clone(), waiting.clone()],
-                ..Default::default()
-            }),
+        let in_turn = |kind: TurnKind| AgentThreadState {
+            turn: Some(TurnState { kind, ..Default::default() }),
             ..Default::default()
         };
+        let in_step =
+            || in_tools(vec![ready.clone(), running.clone(), done.clone(), waiting.clone()]);
         let calls = |state: &AgentThreadState| {
-            state.turn.as_ref().map(|t| t.tool_calls.clone()).unwrap_or_default()
+            let step = state.turn.as_ref().and_then(TurnState::tool_step);
+            step.map(|step| step.calls.clone()).unwrap_or_default()
         };
 
         let told = |_: &TurnState, status: ToolResultStatus| format!("{status:?}");
-        let mut executing = state_in(ActorState::ExecutingTools);
+        let mut executing = in_turn(in_step());
         assert_eq!(executing.prepare_resume(told), 2, "two approved calls had no result");
         let executing = calls(&executing);
         let [unfinished, cut_off, finished, pending] = executing.as_slice() else {
@@ -186,67 +185,56 @@ mod tests {
 
         // A turn waiting for a person keeps waiting; a call ready behind the one that waits has
         // lost its answers and never ran.
-        let mut waiting_turn = AgentThreadState {
-            turn: Some(TurnState {
-                step: ActorState::WaitingForUser,
-                tool_calls: vec![waiting.clone(), ready.clone()],
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
+        let mut waiting_turn = in_turn(in_tools(vec![waiting.clone(), ready.clone()]));
         assert_eq!(waiting_turn.prepare_resume(told), 1, "the call behind the one that waits");
         let [still_waiting, behind] = calls(&waiting_turn).try_into().expect("two calls");
         assert!(still_waiting.approval_id().is_some(), "it still waits");
         assert_eq!(behind.result().map(|r| r.status), Some(ToolResultStatus::NotExecuted));
-        assert_eq!(waiting_turn.turn.map(|turn| turn.step), Some(ActorState::WaitingForUser));
+        let standing = waiting_turn.turn.as_ref().map(TurnState::standing);
+        assert_eq!(standing, Some(ActorState::WaitingForUser));
 
         // At whatever step: one cut off before its cancelled turn ended as well.
-        let mut cancelling = state_in(ActorState::Cancelling);
+        let mut cancelling = in_turn(in_step());
+        cancelling.turn.as_mut().unwrap().end_as(Ending::Cancelled);
         assert_eq!(cancelling.prepare_resume(told), 2, "as in the tool step");
         assert_eq!(
             calls(&cancelling)[0].result().map(|r| r.status),
             Some(ToolResultStatus::NotExecuted)
         );
-        assert_eq!(cancelling.turn.map(|turn| turn.step), Some(ActorState::Cancelling));
+        let standing = cancelling.turn.as_ref().map(TurnState::standing);
+        assert_eq!(standing, Some(ActorState::Cancelling));
 
         // A command turn is never resumed, nor carrying it out.
-        let mut command = AgentThreadState {
-            turn: Some(TurnState {
-                step: ActorState::CarryingOutCommand,
-                command: Some(a_command()),
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
+        let mut command = in_turn(TurnKind::Command { command: a_command() });
         command.prepare_resume(told);
         assert!(command.turn.is_none());
     }
 
     #[test]
     fn work_under_way_is_what_goes_on_by_itself_when_the_channel_runs_again() {
-        let in_turn = |step: ActorState| AgentThreadState {
-            turn: Some(TurnState { step, ..TurnState::default() }),
+        let in_turn = |kind: TurnKind| AgentThreadState {
+            turn: Some(TurnState { kind, ..TurnState::default() }),
             ..Default::default()
         };
+        let ready = || ToolCallState::approved(make_tool_call("run"));
+        let asking = || ToolCallState::pending(make_tool_call("ask"), false, None, None);
+        let running = || ToolCallState {
+            status: ToolCallStatus::Running { started_at: Utc::now(), answers: None },
+            ..ready()
+        };
+        let ending = |ending| TurnKind::Answer { course: Course::default(), ending: Some(ending) };
         for going_on in [
-            ActorState::Planning,
-            ActorState::ExecutingTools,
-            ActorState::Reflecting,
-            ActorState::Cancelling,
-            ActorState::Busy,
+            TurnKind::default(),
+            in_tools(vec![ready()]),
+            in_tools(vec![running(), asking()]),
+            ending(Ending::Done { then: Landing::Awake }),
+            ending(Ending::Cancelled),
         ] {
-            assert!(in_turn(going_on).has_work_under_way(), "{going_on:?}");
+            assert!(in_turn(going_on.clone()).has_work_under_way(), "{going_on:?}");
         }
-        assert!(!in_turn(ActorState::WaitingForUser).has_work_under_way(), "it waits for a person");
+        assert!(!in_turn(in_tools(vec![asking()])).has_work_under_way(), "it waits for a person");
         assert!(!AgentThreadState::default().has_work_under_way(), "idle");
-        let command = AgentThreadState {
-            turn: Some(TurnState {
-                step: ActorState::Planning,
-                command: Some(a_command()),
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
+        let command = in_turn(TurnKind::Command { command: a_command() });
         assert!(!command.has_work_under_way(), "a command turn is dropped");
     }
 
