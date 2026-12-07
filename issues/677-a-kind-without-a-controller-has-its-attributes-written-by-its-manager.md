@@ -123,6 +123,17 @@ and an artifact's versions to `set_access_with` as another:
   shares, make the check of a version and the store's filters depend on a flag of the version, and
   change the stored artifacts - for what issue 339's defaults give as well.
 
+With the maintainer on 2026-12-07, after the review of step 9, which found each kind's group of
+participants built twice - for its lifecycle by the kernel, for its documents by its controller -
+and paired with its kind in both places:
+
+- **The companions of the groups of participants are the `GroupManager`'s**, made once, which
+  holds the one lifecycle of groups: the lifecycles and the documents of sessions, channels and
+  projects are given the same (`GroupManager::participant_groups`), the kind saying which group is
+  its participants' (`WithParticipants`). The `ControllerManager` is given the `GroupManager` rather
+  than the lifecycle of groups. Not the three companions as parameters of their own, which would
+  take the `ControllerManager`'s constructor past what clippy lets.
+
 ## Plan
 
 Each step is reviewed and committed on its own, on the branch
@@ -139,8 +150,9 @@ Each step is reviewed and committed on its own, on the branch
 - [x] 7. Teams: `TeamController`
 - [x] 8. Members set in one place: `Writing::set_members`
 - [x] 9. The companions of a document follow every change: `Companion::follow`
-- [ ] 10. One building block for access changes: `Writing::change_access`
-- [ ] 11. The memory and the notes: a controller per document
+- [x] 10. The companions of the groups of participants made once: `GroupManager::participant_groups`
+- [ ] 11. One building block for access changes: `Writing::change_access`
+- [ ] 12. The memory and the notes: a controller per document
 
 ### Interfaces
 
@@ -186,7 +198,20 @@ async fn follow(&self, _had: &T, _document: &T) -> StoreResult<()> { Ok(()) }
 impl<T: Stored + SecuredMut> LiveDocument<T> {
     pub(super) fn following(self, companions: Vec<Arc<dyn Companion<T>>>) -> Self;
 }
-// Writing (step 10), `set_access_with` gone
+// caelumora-kernel (step 10)
+pub(crate) trait WithParticipants: Holder {
+    fn participant_group(&self) -> Group;
+}
+impl GroupManager {
+    pub(crate) fn new(groups: Arc<Lifecycle<Group>>) -> Self;
+    pub(crate) fn participant_groups<H: WithParticipants>(&self) -> Arc<dyn Companion<H>>;
+}
+impl ControllerManager {   // `groups: Arc<Lifecycle<Group>>` becomes `groups: &GroupManager`
+    pub fn new(stores: EntityStores, event_bus: Arc<EventBus>, policies: &Policies,
+        storages: Arc<NamedBackends<dyn WorkspaceStorage>>, states: Arc<dyn StateStore>,
+        histories: Arc<dyn HistoryStore>, groups: &GroupManager) -> Self;
+}
+// Writing (step 11), `set_access_with` gone
 pub async fn change_access(&mut self, named: &[AclEntry], change: impl FnMut(&mut T))
     -> StoreResult<()>;
 // Writing (step 4): every method acts on behalf of the context it was begun with - `reached()`,
@@ -334,10 +359,22 @@ impl MemoryController {
    no document written as stored having companions yet. A group follows only where the
    participants changed, so that a failed write of it is corrected by the next change of the
    participants; a companion that fails is warned of by `Writing::change`.
-10. **One building block for access changes.** `Writing::change_access`; `set_access`, `share`,
+10. **The companions of the groups of participants made once.** `WithParticipants`, by which
+   `Session`, `Channel` and `Project` say which group is their participants'; `ParticipantGroups`
+   without its function; the `GroupManager` makes the three once and hands them out
+   (`participant_groups`), to the lifecycles and, through the `ControllerManager`, to the
+   documents. No change of behaviour. As built, after the review: one `ParticipantGroups` for all
+   three kinds, the companion of each kind with participants (`impl<H: WithParticipants>
+   Companion<H>`), not one per kind, since nothing in it depends on the kind, which says its group
+   itself; so the `GroupManager` makes and holds one; `Companion` asks `Debug`, as the
+   `ControllerManager` that holds it three times is; the controllers of sessions, channels and
+   projects are given their companion rather than the lifecycle of groups, and the `GroupManager`'s
+   test-only `lifecycle` goes, a test making controllers itself taking its companions instead -
+   another crate's by `GroupManager::permitting`, as `Lifecycle::permitting`.
+11. **One building block for access changes.** `Writing::change_access`; `set_access`, `share`,
    `unshare` and the artifact's `set_access` uses of it; `set_access_with` goes; issue 339 notes
    that handing an access change on to the versions is `setfacl -R`. No change of behaviour.
-11. **The memory and the notes: a controller per document**, handed out by their managers;
+12. **The memory and the notes: a controller per document**, handed out by their managers;
    PATTERNS.md *Manager* and *Controller*. No change of behaviour.
 
 ## History
@@ -372,3 +409,8 @@ impl MemoryController {
 - **2026-12-07** — Steps 8 and 9 done: a team's and a project's members are set in one place
   (`Writing::set_members`, over `Membered`), and the companions of a document follow every change
   of it (`Companion::follow`), the groups of participants among them.
+- **2026-12-07** — Decided with the maintainer after the review of step 9 (*Decided*): the
+  companions of the groups of participants are made once, by the `GroupManager` (step 10); access
+  changes and the memory and the notes follow as steps 11 and 12.
+- **2026-12-07** — Step 10 done: the companions of the groups of participants are made once, by
+  the `GroupManager`, and handed to the lifecycles and the documents alike.

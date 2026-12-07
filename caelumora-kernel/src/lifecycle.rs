@@ -61,7 +61,7 @@ pub struct Lifecycle<T: Stored> {
 /// lies behind it; one that keeps in step with its document follows every change of it, by the
 /// document's `Writing` (`follow`, issue 677).
 #[async_trait]
-pub(crate) trait Companion<T: Stored>: Send + Sync {
+pub(crate) trait Companion<T: Stored>: Send + Sync + fmt::Debug {
     /// Makes the companion of `document`, before it is stored.
     ///
     /// # Errors
@@ -597,6 +597,7 @@ mod tests {
 
     /// A companion - and a keeper - that records what it is told, and where the document stood
     /// then: not stored, live, deleted, or gone; whose deletion fails while `failing` is set.
+    #[derive(Debug)]
     struct Told {
         store: Arc<dyn EntityStore<ComponentBundle>>,
         told: Mutex<Vec<String>>,

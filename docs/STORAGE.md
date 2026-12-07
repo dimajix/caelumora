@@ -936,12 +936,13 @@ about the controllers of documents.
     whether they may be changed before whether each exists, and told to who left besides, as the
     kind's own change. What follows every change of a document, once it is stored and before it is
     announced - the group of the participants of a session, a channel or a project - is a companion
-    of its lifecycle, which the document is built following (`StoredDocument::following`,
-    `Companion::follow`), whichever setter makes the change. What a controller does besides - an
-    event of its own, the checks of a workspace, which is changed as stored rather than as live -
-    it does between the steps of a `Writing`, the change under way; what it changes along with the
-    access list - an artifact's versions, read by whom the list newly names - it hands the
-    `Writing` (`set_access_with`). A running channel's and session's loop hands its controller out
+    of its lifecycle - made once, by the `GroupManager` (`GroupManager::participant_groups`) -
+    which the document is built following (`StoredDocument::following`, `Companion::follow`),
+    whichever setter makes the change. What a controller does besides - an event of its own, the
+    checks of a workspace, which is changed as stored rather than as live - it does between the
+    steps of a `Writing`, the change under way; what it changes along with the access list - an
+    artifact's versions, read by whom the list newly names - it hands the `Writing`
+    (`set_access_with`). A running channel's and session's loop hands its controller out
     (`ChannelLoop::controller`, `SessionLoop::controller`), through which their attributes are
     changed (issue 593). The `UserController` holds no `LiveDocument`: the user's record belongs to
     the system and is only kept current, and their profile is created with its first change and

@@ -2,13 +2,11 @@
 
 use super::check_restricting;
 use super::document::LiveDocument;
-use crate::group::ParticipantGroups;
-use crate::lifecycle::Lifecycle;
+use crate::lifecycle::Companion;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::approval::ApprovalRule;
 use caelumora_domain::channel::{ChannelId, Participant};
 use caelumora_domain::event::{EventPublisher, GlobalEvent};
-use caelumora_domain::group::Group;
 use caelumora_domain::privacy::PrivacyConfig;
 use caelumora_domain::project::ProjectId;
 use caelumora_domain::security::Subject;
@@ -31,7 +29,7 @@ impl SessionController {
         session: Session,
         event_publisher: Arc<dyn EventPublisher>,
         stores: &EntityStores,
-        groups: &Arc<Lifecycle<Group>>,
+        participants: Arc<dyn Companion<Session>>,
     ) -> Self {
         Self {
             session: LiveDocument::new(
@@ -40,7 +38,7 @@ impl SessionController {
                 Arc::clone(&stores.groups),
                 Arc::clone(&event_publisher),
             )
-            .following(vec![Arc::new(ParticipantGroups::new(groups, Group::of_session))]),
+            .following(vec![participants]),
         }
     }
 
@@ -349,6 +347,8 @@ impl SessionController {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::group::GroupManager;
+    use crate::lifecycle::Lifecycle;
     use crate::testing::Announced;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::session::testing::bare_session;
@@ -366,15 +366,16 @@ mod tests {
     }
 
     /// The controller of `session` in `stores`, announcing on `events`, the groups of its
-    /// participants kept by a lifecycle of its own.
+    /// participants kept by a manager of its own.
     fn controller(
         session: Session,
         events: Arc<dyn EventPublisher>,
         stores: &EntityStores,
     ) -> SessionController {
         let policy = Arc::new(AllowAllPolicy::new());
-        let groups = Arc::new(Lifecycle::new(&stores.groups, Arc::clone(&events), policy));
-        SessionController::new(session, events, stores, &groups)
+        let lifecycle = Lifecycle::new(&stores.groups, Arc::clone(&events), policy);
+        let groups = GroupManager::new(Arc::new(lifecycle));
+        SessionController::new(session, events, stores, groups.participant_groups())
     }
 
     #[tokio::test]

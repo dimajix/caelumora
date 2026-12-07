@@ -1,47 +1,75 @@
 //! `ParticipantGroups`: the groups of the participants of a session or a channel, and of the
-//! members of a project, as a companion of its lifecycle (issues 348, 467, 639) - made before it,
-//! so that whoever the group lets read it hears it made, deleted with its mark, restored before
-//! it, purged after what lies behind it, all in the kernel's name: the act that was permitted is
-//! the one on what the group belongs to, and a session, channel or project that is there has its
-//! group there as well, whatever the caller may do with groups. Each change is announced as a
-//! team's is (issue 319), by the one lifecycle of groups.
+//! members of a project, as a companion of its lifecycle and of its documents (issues 348, 467,
+//! 639, 677) - made before it, so that whoever the group lets read it hears it made, deleted with
+//! its mark, restored before it, purged after what lies behind it, kept in step with each change of
+//! it, all in the kernel's name: the act that was permitted is the one on what the group belongs
+//! to, and a session, channel or project that is there has its group there as well, whatever the
+//! caller may do with groups. Each change is announced as a team's is (issue 319), by the one
+//! lifecycle of groups. Which group is a kind's participants' the kind says (`WithParticipants`).
 
 use super::keep_participants;
 use crate::compensation::all_or_nothing;
 use crate::lifecycle::{Companion, Lifecycle};
 use async_trait::async_trait;
+use caelumora_domain::channel::Channel;
 use caelumora_domain::group::Group;
+use caelumora_domain::project::Project;
 use caelumora_domain::query::Query;
 use caelumora_domain::removal::Removal;
 use caelumora_domain::scope::{Holder, LiesIn};
+use caelumora_domain::session::Session;
 use caelumora_domain::store::StoreResult;
 use caelumora_security::SecurityContext;
 use std::sync::Arc;
 
-/// The groups of participants lying in the scope of a document of kind `H` - of a session, its own
-/// and its channels'; of a channel, its own; of a project, its members' -, as a companion of the
-/// lifecycle of `H`.
-pub(crate) struct ParticipantGroups<H> {
-    /// The one lifecycle of groups.
-    groups: Arc<Lifecycle<Group>>,
-    /// The group of a document's participants as it is now (`Group::of_session`, …), which lies in
-    /// the scope the document holds.
-    group_of: fn(&H) -> Group,
+/// A kind whose documents keep a group of who takes part in them, which an access list names - a
+/// session, a channel, a project (issues 286, 467).
+pub(crate) trait WithParticipants: Holder {
+    /// The group of its participants as they are now, lying in the scope it holds.
+    fn participant_group(&self) -> Group;
 }
 
-impl<H> ParticipantGroups<H> {
-    /// The groups kept by `groups`, the group of a document's participants being `group_of` it.
-    pub(crate) fn new(groups: &Arc<Lifecycle<Group>>, group_of: fn(&H) -> Group) -> Self {
-        Self { groups: Arc::clone(groups), group_of }
+impl WithParticipants for Session {
+    fn participant_group(&self) -> Group {
+        Group::of_session(self)
+    }
+}
+
+impl WithParticipants for Channel {
+    fn participant_group(&self) -> Group {
+        Group::of_channel(self)
+    }
+}
+
+/// A project's members are the group of who takes part in it.
+impl WithParticipants for Project {
+    fn participant_group(&self) -> Group {
+        Group::of_project(self)
+    }
+}
+
+/// The groups of participants lying in the scope of a document of a kind with participants - of a
+/// session, its own and its channels'; of a channel, its own; of a project, its members' -, as the
+/// one companion of the lifecycles and the documents of all of them.
+#[derive(Debug)]
+pub(super) struct ParticipantGroups {
+    /// The one lifecycle of groups.
+    groups: Arc<Lifecycle<Group>>,
+}
+
+impl ParticipantGroups {
+    /// The groups kept by `groups`.
+    pub(super) fn new(groups: &Arc<Lifecycle<Group>>) -> Self {
+        Self { groups: Arc::clone(groups) }
     }
 }
 
 #[async_trait]
-impl<H: Holder> Companion<H> for ParticipantGroups<H> {
+impl<H: WithParticipants> Companion<H> for ParticipantGroups {
     /// Stores the group of `holder`'s participants as they are (`keep_participants`): made, or
     /// restored if it was left deleted, announced so.
     async fn make(&self, holder: &H) -> StoreResult<()> {
-        keep_participants(&self.groups, (self.group_of)(holder)).await
+        keep_participants(&self.groups, holder.participant_group()).await
     }
 
     /// Deletes the groups lying in `holder`'s scope, marked with `removal`, its mark (issue 469):
@@ -93,8 +121,8 @@ impl<H: Holder> Companion<H> for ParticipantGroups<H> {
     /// stored. Corrected by the next change of the participants, which derives the group anew,
     /// where it fails.
     async fn follow(&self, had: &H, holder: &H) -> StoreResult<()> {
-        let group = (self.group_of)(holder);
-        if (self.group_of)(had).members == group.members {
+        let group = holder.participant_group();
+        if had.participant_group().members == group.members {
             return Ok(());
         }
         keep_participants(&self.groups, group).await
@@ -103,6 +131,6 @@ impl<H: Holder> Companion<H> for ParticipantGroups<H> {
     /// Removes the group of `holder`'s participants for good; those of a session's channels go
     /// with the channels.
     async fn purge(&self, holder: &H) -> StoreResult<()> {
-        self.groups.purge_for_good((self.group_of)(holder).id).await.map(drop)
+        self.groups.purge_for_good(holder.participant_group().id).await.map(drop)
     }
 }

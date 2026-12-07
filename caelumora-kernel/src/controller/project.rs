@@ -2,12 +2,10 @@
 
 use super::document::LiveDocument;
 use super::follower::SharedController;
-use crate::group::ParticipantGroups;
-use crate::lifecycle::Lifecycle;
+use crate::lifecycle::Companion;
 use crate::project::{ProjectError, ProjectResult};
 use async_trait::async_trait;
 use caelumora_domain::event::EventPublisher;
-use caelumora_domain::group::Group;
 use caelumora_domain::project::{Project, ProjectId, ProjectUpdateEvent};
 use caelumora_domain::scope::Scope;
 use caelumora_domain::security::{AclEntry, Grant, Subject};
@@ -43,7 +41,7 @@ impl ProjectController {
         event_publisher: Arc<dyn EventPublisher>,
         stores: &EntityStores,
         access_policy: Arc<dyn AccessPolicy>,
-        groups: &Arc<Lifecycle<Group>>,
+        participants: Arc<dyn Companion<Project>>,
     ) -> Self {
         Self {
             project: LiveDocument::new(
@@ -52,7 +50,7 @@ impl ProjectController {
                 Arc::clone(&stores.groups),
                 Arc::clone(&event_publisher),
             )
-            .following(vec![Arc::new(ParticipantGroups::new(groups, Group::of_project))]),
+            .following(vec![participants]),
             users: Arc::clone(&stores.users),
             access_policy,
         }

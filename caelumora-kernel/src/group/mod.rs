@@ -32,7 +32,7 @@ mod participants;
 mod spec;
 
 pub use manager::GroupManager;
-pub(crate) use participants::ParticipantGroups;
+pub(crate) use participants::WithParticipants;
 pub use spec::GroupSpec;
 
 use crate::lifecycle::Lifecycle;
@@ -221,6 +221,7 @@ pub(crate) async fn keep_participants(
 
 #[cfg(test)]
 mod tests {
+    use super::participants::ParticipantGroups;
     use super::*;
     use crate::lifecycle::Companion;
     use crate::lifecycle::Lifecycle;
@@ -435,9 +436,7 @@ mod tests {
             passing: AtomicUsize::new(usize::MAX),
         });
         let failing_groups: Arc<dyn EntityStore<Group>> = Arc::<Failing>::clone(&failing);
-        let companion = ParticipantGroups::new(&Arc::new(unannounced(&failing_groups)), |s| {
-            Group::of_session(s)
-        });
+        let companion = ParticipantGroups::new(&Arc::new(unannounced(&failing_groups)));
         let system = SecurityContext::system();
         let owner = ActorId::User(UserId::new());
         let session = bare_session(SessionId::new());

@@ -3,8 +3,7 @@
 use super::check_restricting;
 use super::document::LiveDocument;
 use crate::channel::ChannelError;
-use crate::group::ParticipantGroups;
-use crate::lifecycle::Lifecycle;
+use crate::lifecycle::Companion;
 use crate::session::require_classification;
 use anyhow::Result;
 use caelumora_domain::actor::ActorId;
@@ -15,7 +14,6 @@ use caelumora_domain::channel::{
 };
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::event::{EventPublisher, GlobalEvent};
-use caelumora_domain::group::Group;
 use caelumora_domain::removal::Removal;
 use caelumora_domain::security::Subject;
 use caelumora_domain::store::{StoreError, StoreResult, Stored};
@@ -41,7 +39,7 @@ impl ChannelController {
         event_publisher: Arc<dyn EventPublisher>,
         stores: &EntityStores,
         policies: &Policies,
-        groups: &Arc<Lifecycle<Group>>,
+        participants: Arc<dyn Companion<Channel>>,
     ) -> Self {
         Self {
             channel: LiveDocument::new(
@@ -50,7 +48,7 @@ impl ChannelController {
                 Arc::clone(&stores.groups),
                 Arc::clone(&event_publisher),
             )
-            .following(vec![Arc::new(ParticipantGroups::new(groups, Group::of_channel))]),
+            .following(vec![participants]),
             policies: policies.clone(),
         }
     }

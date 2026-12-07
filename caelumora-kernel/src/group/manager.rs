@@ -1,10 +1,12 @@
 //! `GroupManager`: making, deleting, restoring and purging teams (issue 286), whose attributes
 //! their controllers change (`TeamController`, issue 677); the groups of participants and members
 //! go with their session, channel or project by the same lifecycle, as their companions
-//! (`ParticipantGroups`, issues 348, 467, 639).
+//! (`ParticipantGroups`, issues 348, 467, 639), which it makes once and hands to the lifecycles and
+//! the documents of those kinds alike (`participant_groups`).
 
-use super::{GroupError, GroupResult, GroupSpec};
-use crate::lifecycle::Lifecycle;
+use super::participants::ParticipantGroups;
+use super::{GroupError, GroupResult, GroupSpec, WithParticipants};
+use crate::lifecycle::{Companion, Lifecycle};
 use caelumora_domain::group::{Group, GroupId};
 use caelumora_domain::removal::Removal;
 use caelumora_domain::store::StoreResultExt;
@@ -15,12 +17,16 @@ use std::fmt;
 use std::sync::Arc;
 use tracing::info;
 
-/// The one maker of teams (issue 286), holding the one lifecycle of groups.
+/// The one maker of teams (issue 286), holding the one lifecycle of groups and the companion by
+/// which the groups of participants follow sessions, channels and projects.
 pub struct GroupManager {
     /// The lifecycle of groups: each made, deleted, restored and purged by it, announced as each is
-    /// (issue 593) - the one there is, which the controllers of sessions, channels and projects are
-    /// given too, so that the groups of their participants follow them.
+    /// (issue 593) - the one there is.
     groups: Arc<Lifecycle<Group>>,
+    /// The companion by which the group of the participants of a session, a channel or a project
+    /// follows it, made once (issues 639, 677): given to the lifecycles and the documents of those
+    /// kinds alike (`participant_groups`).
+    participant_groups: Arc<ParticipantGroups>,
 }
 
 impl fmt::Debug for GroupManager {
@@ -30,9 +36,16 @@ impl fmt::Debug for GroupManager {
 }
 
 impl GroupManager {
-    /// The manager of the groups `groups` keeps.
+    /// The manager of the groups `groups` keeps, and of the companion by which the groups of
+    /// participants follow sessions, channels and projects (issues 639, 677).
     pub(crate) fn new(groups: Arc<Lifecycle<Group>>) -> Self {
-        Self { groups }
+        Self { participant_groups: Arc::new(ParticipantGroups::new(&groups)), groups }
+    }
+
+    /// The companion by which the group of `H`'s participants follows it - a session's, a
+    /// channel's, a project's members' -: the one its lifecycle and its documents are given.
+    pub(crate) fn participant_groups<H: WithParticipants>(&self) -> Arc<dyn Companion<H>> {
+        Arc::<ParticipantGroups>::clone(&self.participant_groups)
     }
 
     /// Makes the team `spec` asks for, of the user `ctx` acts for - in the global scope or their
@@ -111,15 +124,5 @@ impl GroupManager {
             info!(group = %id, by = %ctx.caller_id, "Group purged");
         }
         Ok(purged)
-    }
-}
-
-/// What the tests do with groups past the kernel's own API: the one lifecycle of groups, which a
-/// test gives the controllers it makes itself (`ChannelRuntime::outside_a_session`).
-#[cfg(any(test, feature = "test-support"))]
-impl GroupManager {
-    /// The lifecycle of groups, as the controllers of sessions, channels and projects are given it.
-    pub(crate) fn lifecycle(&self) -> &Arc<Lifecycle<Group>> {
-        &self.groups
     }
 }
