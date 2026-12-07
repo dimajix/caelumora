@@ -3312,6 +3312,57 @@ async fn a_turn_waiting_for_approval_can_be_decided_after_a_restart() {
     running.abort();
 }
 
+/// What the model asks for in one answer may count on the order of the calls' effects (issue
+/// 667): a call ready to run waits behind an earlier one that waits for its approval, and runs
+/// once that one is decided and has run.
+#[tokio::test]
+async fn a_call_waits_behind_an_earlier_one_that_waits_for_its_approval() {
+    use caelumora_domain::tool::{ToolCall, ToolCallStatus};
+
+    let (mut call, mut components) = a_call_needing_approval();
+    call.tool_calls.push(ToolCall {
+        id: Some("2".to_string()),
+        arguments: serde_json::json!({ "expression": "1+1" }),
+        ..make_tool_call("calculate")
+    });
+    components.component_nodes.push(ComponentDescriptor {
+        id: "calculator".to_string(),
+        kind: CALCULATOR_KIND.to_string(),
+        params: Value::Null,
+        fail_policy: ComponentFailPolicy::FailClosed,
+    });
+    let Stuck { channel, context, agent, helper, mut events, running } =
+        with_an_agent(Arc::new(Scripted::new([call, saying("Done.")])), components).await;
+    let asked = approval_requested(&mut events).await;
+    settled(&helper, ActorState::WaitingForUser).await;
+
+    let stored = channel.stored_agent_channel_state(agent).await.unwrap();
+    let calls = stored.turn(ThreadId::line(channel.id())).expect("waiting").tool_calls.clone();
+    assert!(
+        matches!(
+            calls.iter().map(|call| &call.status).collect::<Vec<_>>().as_slice(),
+            [ToolCallStatus::WaitingApproval { .. }, ToolCallStatus::Ready { .. }]
+        ),
+        "the second call has not run: {calls:?}"
+    );
+
+    let ActorId::User(alice) = context.caller_id else { panic!("alice asked") };
+    channel.user_actor(alice).unwrap().send_approval(asked.id, true).await.unwrap();
+    let finished = answered(&mut events, agent).await;
+    let results: Vec<_> = finished.iter().flat_map(|m| m.tool_results.iter()).collect();
+    assert_eq!(
+        results.iter().map(|r| r.status).collect::<Vec<_>>(),
+        [ToolResultStatus::Ok, ToolResultStatus::Ok],
+        "both ran: {finished:?}"
+    );
+    assert!(
+        results[0].finished_at <= results[1].started_at,
+        "the second after the first: {results:?}"
+    );
+    assert_eq!(texts(&finished), ["Done."]);
+    running.abort();
+}
+
 /// An agent whose model calls the `sleep` tool, which sleeps longer
 /// than any test waits, and would then say what it is never asked for.
 async fn with_an_agent_in_a_long_tool() -> (Stuck, Arc<Scripted>) {

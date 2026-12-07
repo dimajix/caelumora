@@ -233,14 +233,17 @@ impl<'t> ToolCalls<'t> {
         }
     }
 
-    /// The calls that may run and have not yet, for the actor to run, each
-    /// with its place in the step, which `record` takes, and the answers to
-    /// its questions, if it asked any.
+    /// The calls that may run now, in the order the model made them, for the actor to run, each
+    /// with its place in the step, which `record` takes, and the answers to its questions, if it
+    /// asked any: those ready to run before the first call that has not ended and is not ready -
+    /// one waiting for a person. What the model asks for in one answer may count on the order of
+    /// the calls' effects, so no call runs before an earlier one that has not ended (issue 667).
     pub(crate) fn to_run(&self) -> Vec<(usize, ToolCall, Option<Answers>)> {
-        self.turn
-            .tool_calls
-            .iter()
-            .enumerate()
+        let calls = self.turn.tool_calls.iter().enumerate();
+        let until_waiting = calls.take_while(|(_, c)| {
+            matches!(c.status, ToolCallStatus::Ready { .. } | ToolCallStatus::Finished(_))
+        });
+        until_waiting
             .filter_map(|(index, c)| match &c.status {
                 ToolCallStatus::Ready { answers } => {
                     Some((index, c.tool_call.clone(), answers.clone()))
@@ -533,23 +536,26 @@ mod tests {
             "answered once"
         );
 
+        assert!(
+            view(&mut turn).to_run().is_empty(),
+            "the answered call waits behind the first, which still asks (issue 667)"
+        );
+
+        // Declined, the other is answered so and never runs; the answered call runs.
+        assert_eq!(
+            view(&mut turn).decline(asked_after.id, bob, "bob".to_string()).err(),
+            Some(QuestionError::NotAsked)
+        );
+        view(&mut turn).decline(asked_after.id, alice, "alice".to_string()).expect("declined");
         let to_run = view(&mut turn).to_run();
         let [(index, run, Some(answers))] = to_run.as_slice() else {
-            panic!("the answered call runs with its answers: {to_run:?}")
+            panic!("only the answered call runs, with its answers: {to_run:?}")
         };
         assert_eq!(
             (run.function_name.as_str(), answers.answered_by, answers.answered_by_name.as_str()),
             ("asking", alice, "alice")
         );
         assert_eq!(answers.questions, questions_of(alice), "with the questions they answer");
-
-        // Declined, the other is answered so and never runs.
-        assert_eq!(
-            view(&mut turn).decline(asked_after.id, bob, "bob".to_string()).err(),
-            Some(QuestionError::NotAsked)
-        );
-        view(&mut turn).decline(asked_after.id, alice, "alice".to_string()).expect("declined");
-        assert_eq!(view(&mut turn).to_run().len(), 1, "only the answered call");
 
         // The result of each keeps the record of its answers.
         view(&mut turn).record(

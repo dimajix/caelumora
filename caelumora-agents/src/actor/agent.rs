@@ -914,9 +914,10 @@ impl AgentActor {
         Ok(ActorState::Planning)
     }
 
-    /// Runs any tool calls that are ready (Approved, or newly-approved on resume from
-    /// WaitingForUser), one after another, each stored as running before it starts and with its
-    /// result as it ends (issue 20): a cut-off leaves a call that may have run, not one told as
+    /// Runs the tool calls that are ready (Approved, or newly-approved on resume from
+    /// WaitingForUser), one after another in the order the model made them, up to the first that
+    /// waits for a person (`ToolCalls::to_run`), each stored as running before it starts and with
+    /// its result as it ends (issue 20): a cut-off leaves a call that may have run, not one told as
     /// not executed, and loses no result - as far as storing succeeds, whose failure is logged.
     /// Loops back to Planning once all calls for this step have results, or parks in
     /// WaitingForUser if some are still Pending.
@@ -941,8 +942,8 @@ impl AgentActor {
         // are abandoned as the turn ends, or - stopped - told the model as
         // not executed when the turn resumes (issues 75, 377). What happens
         // to the turn is the run loop's: it takes the interrupt after this
-        // step. A user may interrupt one call
-        // alone, running or still to run, and the step goes on (issue 276).
+        // step. A user may interrupt one call alone, running or still to run in this step - not
+        // one behind a call waiting for a person -, and the step goes on (issue 276).
         let cancelled = self.body.control.token();
         let to_run = turn.tool_calls().to_run();
         let ids = to_run.iter().filter_map(|(_, call, _)| call.id.clone());

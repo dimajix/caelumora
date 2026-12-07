@@ -128,8 +128,8 @@ impl ChannelLoop {
     /// `ChannelError::Forbidden` if the `AccessPolicy` refuses
     /// `CancelChannel`, before anything of the actor is looked at;
     /// `NotAParticipant` if `actor` is not in this channel;
-    /// `ToolCallNotRunning` if the call neither runs nor waits to run in
-    /// that turn, or the turn is not under way.
+    /// `ToolCallNotRunning` if the call neither runs nor waits to run in the step of that turn -
+    /// one behind a call waiting for a person does not -, or the turn is not under way.
     pub async fn interrupt_tool_call(
         &self,
         context: &SecurityContext,

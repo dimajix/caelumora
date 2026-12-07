@@ -11,8 +11,10 @@ Some tool calls need a person's approval before they run; the agent suspends its
 waits, setting it aside, and answers in its other threads meanwhile (issue 602, see
 [AGENT-TURN.md](AGENT-TURN.md)).
 
-1.  **Interruption.** The agent registers the calls that require approval, runs whatever needs
-    none, and moves to `WaitingForUser`. Its state, the waiting calls included, is stored.
+1.  **Interruption.** The agent registers the calls that require approval, runs those before the
+    first that waits - in the order the model made them, so that none runs before an earlier one
+    has ended (see [AGENT-TURN.md](AGENT-TURN.md#in-a-turn)) -, and moves to `WaitingForUser`. Its
+    state, the waiting calls included, is stored.
 2.  **Request.** The agent emits `ApprovalRequested`, with the call as it was admitted - its
     arguments whole and what its tool says it does (`ToolCall::description`, see
     [TOOLS.md](TOOLS.md)). The moderator routes it to the channel's `ApproverActor` only, which
@@ -34,7 +36,8 @@ waits, setting it aside, and answers in its other threads meanwhile (issue 602, 
     reaches an agent, and an approval is over only once the approver says so,
     not when one user answered. The approver speaks in its own name, answered for by the owner of
     its channel, with whoever began the call as initiator.
-5.  **Resumption.** The agent runs the granted calls and continues its turn.
+5.  **Resumption.** The agent runs the granted calls, and those that waited behind them, in order,
+    and continues its turn.
 
 A denial or a timeout finishes the call at once, with `denied` or `timed_out`.
 

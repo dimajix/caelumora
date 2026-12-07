@@ -83,11 +83,13 @@ its thread (see [The transcript as a tree](#the-transcript-as-a-tree)):
     it reads the context as the activity left it. A cancel ends it as it ends a call; a failure
     ends the turn. The actor knows no activity by name: what one does and when it is due is its
     component's.
-*   **`ExecutingTools`** runs the calls that are ready. Once every call of the step has finished,
-    the tool message goes into the turn and the agent returns to `Planning` - or to `Reflecting` if
-    a tool asked for the turn to end. Calls that wait for a person take it to `WaitingForUser`. A
-    cancel or stop interrupts the call under way, which is answered as interrupted, and starts no
-    further one.
+*   **`ExecutingTools`** runs the calls that are ready, one after another in the order the model
+    made them, up to the first that waits for a person: what the model asks for in one answer may
+    count on the order of their effects, so no call runs before an earlier one that has not ended
+    (issue 667). Once every call of the step has finished, the tool message goes into the turn
+    and the agent returns to `Planning` - or to `Reflecting` if a tool asked for the turn to end.
+    Calls that wait for a person take it to `WaitingForUser`. A cancel or stop interrupts the call
+    under way, which is answered as interrupted, and starts no further one.
 *   **`WaitingForUser`** waits for an approval decided or timed out, or questions answered or
     declined, and returns to `ExecutingTools`. It also takes whoever leaves (issue 482): no longer
     asked, and a call whose questions nobody asked is left to answer goes unanswered (see
@@ -349,7 +351,8 @@ resumed:
     it is done.
 *   `Reflecting` takes the finished turn over.
 *   `WaitingForUser` keeps waiting, set aside (issue 602): of the turns stored, the one that goes
-    on by itself runs, the others wait.
+    on by itself runs, the others wait. A call ready behind the one that waits is answered as *not
+    executed*, as below.
 *   `Cancelling` ends the turn.
 *   `ExecutingTools` is the exception, since running a tool again would repeat its effect (issue
     20). Each call is stored as running before it starts and with its result as it ends, so a

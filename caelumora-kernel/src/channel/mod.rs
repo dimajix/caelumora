@@ -115,8 +115,8 @@ pub enum ChannelError {
     NudgesItself { participant: ActorId, channel: ChannelId },
     #[error("channel {channel} has no message {message}")]
     MessageNotFound { message: MessageId, channel: ChannelId },
-    /// A tool call is interrupted on its own only while it runs or waits to
-    /// run in the turn under way (issue 276).
+    /// A tool call is interrupted on its own only while it runs or waits to run in the step of
+    /// the turn under way (issue 276) - not behind a call waiting for a person.
     #[error("tool call {call} of turn {turn} does not run in channel {channel}")]
     ToolCallNotRunning { call: String, turn: TurnId, channel: ChannelId },
     /// A participant not cleared for the channel's classification - to

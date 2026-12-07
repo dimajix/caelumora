@@ -266,3 +266,10 @@ could wait for an agent that waits to hand it its output.
   found running as its turn resumes is answered as interrupted, with its start, one still to run
   as not executed. Finishing a call is one method of the domain (`ToolCallState::finish`), which
   `prepare_resume` uses too, so that a call cut off keeps who approved it.
+- **2026-12-07** — Step 2 done: the calls of a step run in the order the model made them, up to
+  the first that waits for a person (`ToolCalls::to_run`), so that no call runs before an earlier
+  one that has not ended. A call ready behind one that waits can now be stored with its waiting
+  turn; as it resumes, it is answered as not executed, its answers gone, as a call ready to run is
+  at any step. Such a call cannot be interrupted alone until the call it waits behind is decided
+  (`CallInterrupts` knows the calls of the step that runs): a limit step 5 removes, recording a
+  skip in the turn's state.

@@ -46,15 +46,18 @@ impl AgentThreadState {
     /// takes the finished turn over, `WaitingForUser` keeps waiting, `Cancelling` ends the turn. A
     /// deliberate end never leaves a turn in the store (`stop`, `cancel`, the stop tool).
     ///
-    /// `ExecutingTools` is the exception: a tool may have run, and running it again would repeat
-    /// its effect (issue 20). Every call is stored as running before it starts and with its result
-    /// as it ends, so a call still found running ran as the agent was cut off and is answered as
-    /// interrupted - it ran, with its start, and may have taken effect -, every call that was ready
-    /// to run as not executed;
-    /// each with what `told` gives of the turn for how it is answered - what the model is
-    /// told of it, in the variant the turn was begun with -, so that the next step builds the tool
-    /// message and the model decides again. Results stored stay. Returns how many calls were
-    /// answered so.
+    /// A tool step is the exception: a tool may have run, and running it again would repeat its
+    /// effect (issue 20). Every call is stored as running before it starts and with its result as
+    /// it ends, so a call still found running ran as the agent was cut off and is answered as
+    /// interrupted - it ran, with its start, and may have taken effect -, and every call that was
+    /// ready to run as not executed, at whatever step: at `ExecutingTools`, behind a call that
+    /// waits for a person at `WaitingForUser` (`ToolCalls::to_run`) - its answers, never stored,
+    /// are gone -, or at `Cancelling`, cut off before the cancelled turn ended, which then finds
+    /// it answered so rather than as ended by the cancel.
+    /// Each is answered with what `told` gives of the turn for how it is answered - what the model
+    /// is told of it, in the variant the turn was begun with -, so that the step builds the tool
+    /// message once every call has its result and the model decides again. Results stored stay.
+    /// Returns how many calls were answered so.
     pub fn prepare_resume(
         &mut self,
         told: impl Fn(&TurnState, ToolResultStatus) -> String,
@@ -66,10 +69,7 @@ impl AgentThreadState {
             warn!("A command turn was stored under way; it is dropped");
             self.turn = None;
         }
-        let Some(turn) = self.turn.as_mut().filter(|turn| turn.step == ActorState::ExecutingTools)
-        else {
-            return 0;
-        };
+        let Some(turn) = self.turn.as_mut() else { return 0 };
         let not_executed = told(turn, ToolResultStatus::NotExecuted);
         let cut_off = told(turn, ToolResultStatus::Interrupted);
         let classification = turn.work.classification.clone();
@@ -184,13 +184,30 @@ mod tests {
         );
         assert!(pending.approval_id().is_some(), "a call nobody approved is still waiting");
 
-        // Every other state resumes as it is.
-        for other in [ActorState::Planning, ActorState::WaitingForUser, ActorState::Reflecting] {
-            let mut state = state_in(other);
-            assert_eq!(state.prepare_resume(told), 0, "{other:?}");
-            assert!(matches!(calls(&state)[0].status, ToolCallStatus::Ready { .. }));
-            assert_eq!(state.turn.map(|turn| turn.step), Some(other));
-        }
+        // A turn waiting for a person keeps waiting; a call ready behind the one that waits has
+        // lost its answers and never ran.
+        let mut waiting_turn = AgentThreadState {
+            turn: Some(TurnState {
+                step: ActorState::WaitingForUser,
+                tool_calls: vec![waiting.clone(), ready.clone()],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert_eq!(waiting_turn.prepare_resume(told), 1, "the call behind the one that waits");
+        let [still_waiting, behind] = calls(&waiting_turn).try_into().expect("two calls");
+        assert!(still_waiting.approval_id().is_some(), "it still waits");
+        assert_eq!(behind.result().map(|r| r.status), Some(ToolResultStatus::NotExecuted));
+        assert_eq!(waiting_turn.turn.map(|turn| turn.step), Some(ActorState::WaitingForUser));
+
+        // At whatever step: one cut off before its cancelled turn ended as well.
+        let mut cancelling = state_in(ActorState::Cancelling);
+        assert_eq!(cancelling.prepare_resume(told), 2, "as in the tool step");
+        assert_eq!(
+            calls(&cancelling)[0].result().map(|r| r.status),
+            Some(ToolResultStatus::NotExecuted)
+        );
+        assert_eq!(cancelling.turn.map(|turn| turn.step), Some(ActorState::Cancelling));
 
         // A command turn is never resumed, nor carrying it out.
         let mut command = AgentThreadState {

@@ -1206,7 +1206,8 @@ thread does not become quiet: being quiet is the thread's state, not one actor's
 on, and the answer the cancelled turn is taken over with reaches everyone as any answer does.
 
 `ChannelLoop::interrupt_tool_call` ends less: one tool call of an actor's turn, while it runs or
-waits to run. The call is answered as interrupted, and the turn goes on with its next step, so that
+waits to run in the step under way - not one that waits behind a call waiting for a person. The
+call is answered as interrupted, and the turn goes on with its next step, so that
 the model can deal with it. It is cancelling a part of a turn, under the same permission, asked
 first. See [TOOLS.md](TOOLS.md#running-tool-calls).
 

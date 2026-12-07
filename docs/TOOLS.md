@@ -143,7 +143,8 @@ it with its result - and the model is told to check its effect before calling it
 A user may also interrupt one call alone and let the turn go on (see
 [CHANNELS.md](CHANNELS.md#cancelling)). A call interrupted while it runs is dropped as above and
 answered as `interrupted`, saying who interrupted it and that the turn goes on; one interrupted
-before it runs is answered as `not_executed`. The other calls of the step run. A process
+before it runs is answered as `not_executed`. The other calls of the step run. A call that waits
+behind one waiting for a person cannot be interrupted alone until that one is decided. A process
 handed back as running is no call any more; a user ends it in its channel (see [The
 workspace](#the-workspace)).
 
