@@ -407,18 +407,18 @@ to it, without a copy of the members in every list. There are three kinds, told 
 group lies:
 
 *   **A team** is made by a user and lies in the global scope or its owner's; it holds users only
-    (an agent is reached through its owner). Its one writer is the `GroupManager`, which leaves
-    every permission to the store.
+    (an agent is reached through its owner). The `GroupManager` makes it, its one writer is its
+    `TeamController` (issue 677); both leave every permission to the store.
 *   **The participants of a session or a channel** lie in its scope and have its id, so that whoever
     names them needs nothing but the session's or channel's id. They hold users and agents; a
     channel's approver is no participant (issue 420). Their one writer is what changes the
     participants, writing in the kernel's name after the change it follows, which is the act that
     was permitted. The group is derived anew from the participants each time, so that a write that
-    failed is corrected by the next. The `GroupManager` refuses to change it.
+    failed is corrected by the next. No `TeamController` is handed out for it.
 *   **The members of a project** lie in its scope and have its id, as the participants of a
     session do. They hold users alone and change with the project's members alone, written by its
-    `ProjectController` after the change it follows, as a channel's participants are; the
-    `GroupManager` refuses to change them, as it refuses every group that is no team.
+    `ProjectController` after the change it follows, as a channel's participants are; no
+    `TeamController` is handed out for them, as for no group that is no team.
 
 The group of the participants of a session or channel goes and comes back with it (issue 348): the
 session's or channel's own list names it, and its members reach it only while the group is there, so

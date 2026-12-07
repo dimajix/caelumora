@@ -5425,7 +5425,7 @@ async fn deleted_teams_are_listed_to_their_owner() {
         .create(&alice, GroupSpec::new("project", Scope::UserScope { user_id: world.alice }))
         .await
         .unwrap();
-    groups.set_members(&alice, team.id, vec![world.bob]).await.unwrap();
+    set_members(&world, &alice, team.id, vec![world.bob]).await.unwrap();
     groups.delete(&alice, team.id).await.unwrap();
     let deleted = |ctx: &SecurityContext| {
         let views = world.kernel.views(Viewer::new(ctx.clone()));
@@ -5440,6 +5440,76 @@ async fn deleted_teams_are_listed_to_their_owner() {
     assert!(deleted(&bob).await.is_empty(), "not a member");
 }
 
+/// Issue 677: a team's controller is handed out only to whom reaches the team, and a rename
+/// through it is asked by the store as it is stored: its owner's act, which a member is refused.
+#[tokio::test]
+async fn a_team_is_renamed_through_its_controller_by_its_owner_alone() {
+    let world = World::new().await;
+    let alice = World::as_user(world.alice);
+    let bob = World::as_user(world.bob);
+    let carol = World::as_user(world.carol);
+    let project = world
+        .kernel
+        .group_manager()
+        .create(&alice, GroupSpec::new("project", Scope::UserScope { user_id: world.alice }))
+        .await
+        .expect("alice makes a team");
+    set_members(&world, &alice, project.id, vec![world.bob]).await.expect("with bob in it");
+
+    let refused = world.kernel.controller_manager().team_controller(&carol, project.id).await;
+    assert!(
+        matches!(refused, Err(GroupError::NotFound(id)) if id == project.id),
+        "its controller not handed out to a stranger: {:?}",
+        refused.err()
+    );
+    let (renamed, asked) = world.asked(set_name(&world, &alice, project.id, "project")).await;
+    renamed.expect("hers to rename");
+    assert_eq!(
+        asked.lines(),
+        [
+            "alice: GetGroup(alice's) yes",
+            "alice: GetGroup(alice's) yes",
+            "alice: UpdateGroup(alice's) yes"
+        ],
+        "reached as handed out and as it is stored, then her own act"
+    );
+    let (refused, asked) = world.asked(set_name(&world, &bob, project.id, "his")).await;
+    assert!(
+        matches!(refused, Err(GroupError::Store(StoreError::PermissionDenied(_)))),
+        "a member reads it but renames it not: {refused:?}"
+    );
+    assert_eq!(
+        asked.permissions(),
+        permissions(&["bob: UpdateGroup(alice's) no"]),
+        "his act refused by the store"
+    );
+}
+
+/// Renames team `id` `name` on behalf of `ctx`, through its controller (issue 677).
+async fn set_name(
+    world: &World,
+    ctx: &SecurityContext,
+    id: GroupId,
+    name: &str,
+) -> Result<(), GroupError> {
+    world.kernel.controller_manager().team_controller(ctx, id).await?.set_name(ctx, name).await
+}
+
+/// Makes `members` the members of team `id` on behalf of `ctx`, through its controller (issue 677).
+async fn set_members(
+    world: &World,
+    ctx: &SecurityContext,
+    id: GroupId,
+    members: Vec<UserId>,
+) -> Result<(), GroupError> {
+    world
+        .kernel
+        .controller_manager()
+        .team_controller(ctx, id)
+        .await?
+        .set_members(ctx, members)
+        .await
+}
 /// G1 (issue 286): a team's members read what is shared with it, wherever
 /// they act; who leaves it no longer does, and a stranger never did. Its
 /// owner changes it; a participant reads it but changes nothing, and finds it
@@ -5460,7 +5530,7 @@ async fn what_is_shared_with_a_team_is_read_by_its_members_while_they_are_member
         .create(&alice, GroupSpec::new("project", Scope::UserScope { user_id: world.alice }))
         .await
         .expect("alice makes a team");
-    let (made, asked) = world.asked(groups.set_members(&alice, project.id, vec![world.bob])).await;
+    let (made, asked) = world.asked(set_members(&world, &alice, project.id, vec![world.bob])).await;
     made.expect("and names its members");
     assert_eq!(
         asked.permissions(),
@@ -5468,7 +5538,7 @@ async fn what_is_shared_with_a_team_is_read_by_its_members_while_they_are_member
         "changing it; whether its members exist is the kernel's to ask"
     );
     let (refused, asked) =
-        world.asked(groups.set_members(&bob, project.id, vec![world.bob, world.carol])).await;
+        world.asked(set_members(&world, &bob, project.id, vec![world.bob, world.carol])).await;
     assert!(
         matches!(refused, Err(GroupError::Store(StoreError::PermissionDenied(_)))),
         "a member reads it but changes nothing: {refused:?}"
@@ -5533,7 +5603,7 @@ async fn what_is_shared_with_a_team_is_read_by_its_members_while_they_are_member
     );
 
     let mut bobs = world.kernel.event_bus().subscribe(bob.clone(), vec![SubscriptionTopic::All]);
-    groups.set_members(&alice, project.id, Vec::new()).await.unwrap();
+    set_members(&world, &alice, project.id, Vec::new()).await.unwrap();
     assert!(hidden(&bob).await, "who left no longer reads it");
     // But learns that he left (issue 23).
     hears(
@@ -5542,7 +5612,7 @@ async fn what_is_shared_with_a_team_is_read_by_its_members_while_they_are_member
     )
     .await;
 
-    groups.set_members(&alice, project.id, vec![world.bob]).await.unwrap();
+    set_members(&world, &alice, project.id, vec![world.bob]).await.unwrap();
     groups.delete(&alice, project.id).await.unwrap();
     assert!(hidden(&elsewhere).await, "a team deleted grants nothing");
     hears(&mut bobs, [GlobalEvent::deleted::<Group>(&project.id)]).await;
@@ -5630,11 +5700,8 @@ async fn the_group_of_a_channels_participants_follows_who_takes_part() {
         .await
         .unwrap();
     assert!(!group.has_member(ActorId::User(world.bob)), "the group followed");
-    let refused = world
-        .kernel
-        .group_manager()
-        .set_members(&World::as_user(world.alice), group.id, vec![world.bob])
-        .await;
+    let refused =
+        set_members(&world, &World::as_user(world.alice), group.id, vec![world.bob]).await;
     assert!(
         matches!(refused, Err(GroupError::NotATeam(_))),
         "nor is it changed by hand, not even by its owner: {refused:?}"

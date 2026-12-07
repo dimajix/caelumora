@@ -107,7 +107,7 @@ Each step is reviewed and committed on its own, on the branch
 - [x] 4. A change begun on behalf of whom it is for: `write(ctx)`
 - [x] 5. The setters of the controllers: `set_…`
 - [x] 6. Skills: `SkillController`
-- [ ] 7. Teams: `TeamController`
+- [x] 7. Teams: `TeamController`
 - [ ] 8. The memory and the notes: a controller per document
 
 ### Interfaces
@@ -253,7 +253,14 @@ impl MemoryController {
    artifact's is, which the REST server answers alike and the `update_skill` tool tells the model
    as a parameter it may correct.
 7. **Teams.** `TeamController`, handed out by `ControllerManager::team_controller`; the
-   `GroupManager`'s writes go. Changes: as for skills.
+   `GroupManager`'s writes go. Changes: as for skills. As built: `Group` keeps its attributes as
+   `SecuredMut`; the `GroupManager` holds the lifecycle of groups alone, its users, policy and
+   bus gone with its writes; `Announcing::announce_also_to` goes, its last caller gone - a leave
+   is announced by `announce_changed`, as `Writing::announce_also_to` does; the test of a team
+   changed once more moves to the controller, beside one that who leaves a team learns so;
+   `set_members` reaches the team before it asks anything of others, as a project's does.
+   Changes besides: a change is logged as every controller's is; the setters answer nothing, as
+   every controller's, where the manager's answered the team, which no caller read.
 8. **The memory and the notes: a controller per document**, handed out by their managers;
    PATTERNS.md *Manager* and *Controller*. No change of behaviour.
 
@@ -278,3 +285,5 @@ impl MemoryController {
   document of a state with its journal `JournaledDocument`.
 - **2026-12-07** — Step 6 done: a skill is written by its `SkillController`, handed out by its
   manager, which makes it.
+- **2026-12-07** — Step 7 done: a team is written by its `TeamController`, handed out by the
+  `ControllerManager`; the `GroupManager` makes it.

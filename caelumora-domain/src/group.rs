@@ -26,7 +26,7 @@ use crate::channel::{Channel, ChannelId, Participant};
 use crate::project::{Project, ProjectId};
 use crate::query::{Field, FieldValue, Filter};
 use crate::scope::{Scope, Scoped, ScopedField};
-use crate::security::{Grant, Secured, SecurityAttributes, Subject};
+use crate::security::{Grant, Secured, SecuredMut, SecurityAttributes, Subject};
 use crate::session::{Session, SessionId};
 use crate::store::{EntityKind, NoEntity, StoreRecord, Stored};
 use crate::value::name::{Name, Named, ScopedName};
@@ -317,6 +317,12 @@ impl Stored for Group {
 impl Secured for Group {
     fn security_attributes(&self) -> &SecurityAttributes {
         &self.security_attributes
+    }
+}
+
+impl SecuredMut for Group {
+    fn security_attributes_mut(&mut self) -> &mut SecurityAttributes {
+        &mut self.security_attributes
     }
 }
 

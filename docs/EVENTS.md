@@ -161,7 +161,7 @@ classification from the entity, so that what an event reaches is the entity's to
 caller's. Where the change concerns a part of it that is read apart - an artifact made with its
 first version, a version published (issue 316) -, the entity says which (`Stored::part_announced`),
 and the event reaches only whoever reads that part too (`publish_classified_part`). A leave reaches
-whoever left besides (`announce_also_to`, issue 23). Assembled by hand
+whoever left besides (`announce_changed`, issue 23). Assembled by hand
 are only the events that reach differently, and say why: a reclassification, with both
 classifications.
 

@@ -106,7 +106,7 @@ pub struct Kernel {
     process_reaper: Arc<ProcessReaper>,
     /// The one owner of the content of attachments (issue 282).
     attachments: Arc<AttachmentManager>,
-    /// The one writer of teams (issue 286).
+    /// The one maker of teams (issue 286).
     groups: Arc<GroupManager>,
     /// The one that makes projects and holds their lifecycle (issue 467).
     projects: Arc<ProjectManager>,
@@ -302,9 +302,9 @@ impl Kernel {
         &self.attachments
     }
 
-    /// The one writer of teams (issue 286), and what deletes and restores
-    /// the groups of the participants with their session or channel (issue
-    /// 348).
+    /// The one maker of teams (issue 286), whose controllers change them
+    /// (`ControllerManager::team_controller`, issue 677), and what deletes and restores the groups
+    /// of the participants with their session or channel (issue 348).
     pub fn group_manager(&self) -> &Arc<GroupManager> {
         &self.groups
     }

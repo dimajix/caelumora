@@ -1,24 +1,29 @@
-//! `ControllerManager`: where the kernel gets its controllers, one per document or state in this
-//! instance (issues 121, 406, 467, 658), and what is read of them or past them: whether an agent
+//! `ControllerManager`: where the kernel gets its controllers - one per document or state held in
+//! this instance, one per hand-out of a team's (issues 121, 406, 467, 658, 677) -, and what is read
+//! of them or past them: whether an agent
 //! exists, which its controller cannot tell, a channel's state where none is kept, and what an
 //! actor is called - with it, how a channel speaks in someone's name.
 
+use super::document::StoredDocument;
 use super::follower::{self, Follows};
 use super::registry::LiveRegistry;
 use super::{
     AgentController, ChannelController, ChannelStateController, LivePersonality, ProjectController,
-    SessionController, UserChannelStateController, UserController, WorkspaceController,
+    SessionController, TeamController, UserChannelStateController, UserController,
+    WorkspaceController,
 };
 use crate::actor::ChannelAnswering;
 use crate::backend::NamedBackends;
 use crate::event::EventBus;
+use crate::group::{GroupError, GroupResult};
 use crate::lifecycle::Lifecycle;
 use crate::workspace::storage::WorkspaceStorage;
 use caelumora_api::actor::Answering;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{AgentId, PersonalityId};
 use caelumora_domain::channel::{Channel, ChannelId, ChannelState, ThreadId};
-use caelumora_domain::group::Group;
+use caelumora_domain::event::EventPublisher;
+use caelumora_domain::group::{Group, GroupId};
 use caelumora_domain::project::ProjectId;
 use caelumora_domain::security::Secured;
 use caelumora_domain::session::{Session, SessionId};
@@ -33,9 +38,8 @@ use std::convert::Infallible;
 use std::sync::{Arc, OnceLock};
 use tracing::warn;
 
-/// Where the kernel gets its controllers, one per document or state in the instance, in two ways
-/// that differ on purpose - and, beside them, whether an agent exists (`agent_exists`), which the
-/// shared controllers cannot tell:
+/// Where the kernel gets its controllers, in three ways that differ on purpose - and, beside them,
+/// whether an agent exists (`agent_exists`), which the shared controllers cannot tell:
 ///
 /// - `session_controller(document)` and `channel_controller(document)` give the controller of a
 ///   session's or a channel's document - the one that lives, held by a loop of an earlier run, or
@@ -50,6 +54,9 @@ use tracing::warn;
 ///   manager's to decide - and `async` and fallible. So are the controllers of a user's state in
 ///   a channel and of a channel's state (issue 658) - the latter by the controller of the
 ///   channel's document, which it announces through.
+/// - `team_controller(ctx, id)` gives the controller of a team, which nothing holds live (issue
+///   677): made anew at every hand-out, writing the team as stored, to `ctx` only if it reaches
+///   it, read in their name.
 ///
 /// A channel's state is also read without keeping a controller (`read_channel_state`): of the one
 /// that lives, else as stored - what a view or an agent's runtime reads, whether the channel runs
@@ -423,6 +430,30 @@ impl ControllerManager {
         Ok(project)
     }
 
+    /// The controller of team `id` (issue 677), handed out to `ctx` only if it reaches the team -
+    /// read and cleared for, as the views reach it -, made anew at every hand-out, since nothing
+    /// of a team is live; whoever changes the team through it is asked as they do.
+    ///
+    /// # Errors
+    /// `NotFound` if there is no such group, and equally if `ctx` does not reach it; `NotATeam`
+    /// for a group that is no team, which changes with what it belongs to; whatever else the store
+    /// reports.
+    pub async fn team_controller(
+        &self,
+        ctx: &SecurityContext,
+        id: GroupId,
+    ) -> GroupResult<TeamController> {
+        let team = self.stores.groups.get(ctx, id).await?;
+        if !team.is_team() {
+            return Err(GroupError::NotATeam(id));
+        }
+        let groups = Arc::clone(&self.stores.groups);
+        let events: Arc<dyn EventPublisher> = Arc::<EventBus>::clone(&self.event_bus);
+        let document = StoredDocument::new(&team, Arc::clone(&self.stores.groups), groups, events);
+        let users = Arc::clone(&self.stores.users);
+        Ok(TeamController::new(document, users, Arc::clone(self.policies.access_policy())))
+    }
+
     /// Nothing if `ctx` may read `document`, held by a controller about to be handed out, as its
     /// store asks it (`caelumora_store::require_readable`, issue 659) - at every hand-out, also of
     /// one that lives already; not found otherwise, as the store answers.
@@ -502,7 +533,7 @@ mod tests {
     use caelumora_domain::agent::{Agent, Personality, PersonalityId};
     use caelumora_domain::approval::ApproverId;
     use caelumora_domain::channel::testing::make_channel;
-    use caelumora_domain::event::{EventPublisher, GlobalEvent};
+    use caelumora_domain::event::GlobalEvent;
     use caelumora_domain::project::Project;
     use caelumora_domain::removal::Removal;
     use caelumora_domain::role::RoleId;

@@ -781,7 +781,8 @@ async fn an_artifact_shared_with_a_team_is_among_its_members_artifacts() {
         .create(&alice, GroupSpec::new("project", Scope::UserScope { user_id: world.alice }))
         .await
         .unwrap();
-    groups.set_members(&alice, project.id, vec![world.carol]).await.unwrap();
+    let team = world.kernel.controller_manager().team_controller(&alice, project.id).await.unwrap();
+    team.set_members(&alice, vec![world.carol]).await.unwrap();
     let the_team = AclEntry { subject: Subject::Group(project.id), grant: Grant::Read };
     let with_the_team =
         |artifact: &Artifact| [artifact.security_attributes.acl.clone(), vec![the_team]].concat();
@@ -806,7 +807,7 @@ async fn an_artifact_shared_with_a_team_is_among_its_members_artifacts() {
         "not that of the other, whose own list does not name the team"
     );
     assert!(listed(&bob).await.is_empty(), "who is not in the team does not");
-    groups.set_members(&alice, project.id, Vec::new()).await.unwrap();
+    team.set_members(&alice, Vec::new()).await.unwrap();
     assert!(listed(&carol).await.is_empty(), "who left it no longer does");
     world.kernel.stop_session(&alice, session_id).await.unwrap();
 }

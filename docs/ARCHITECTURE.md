@@ -547,8 +547,7 @@ What changes an entity is split by what it changes:
     enforces, and to whom it is handed out, is described in [STORAGE.md](STORAGE.md#controllers).
     The kinds of the configuration - personalities, session templates, component bundles - have
     none: they are written to the store, not changed through the kernel (issue 406). Not kept yet:
-    a team has its attributes changed by its manager, and the memory and the notes are written by
-    theirs (issue
+    the memory and the notes are written by their managers (issue
     [677](../issues/677-a-kind-without-a-controller-has-its-attributes-written-by-its-manager.md)).
 
 A **procedure** is a guarded structural change (issue

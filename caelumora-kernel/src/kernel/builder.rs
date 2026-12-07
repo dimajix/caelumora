@@ -336,12 +336,7 @@ impl KernelBuilder {
             Arc::clone(&entity_stores.users),
             Arc::<EventBus>::clone(&event_bus),
         ));
-        let groups = Arc::new(GroupManager::new(
-            Arc::clone(&group_lifecycle),
-            &entity_stores,
-            Arc::clone(&event_bus),
-            Arc::clone(&access_policy),
-        ));
+        let groups = Arc::new(GroupManager::new(Arc::clone(&group_lifecycle)));
         let mut services =
             Registrations::new(|service: &TypeKey| format!("The service {}", service.name()));
         let kernel_services = [

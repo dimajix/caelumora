@@ -265,19 +265,11 @@ pub trait Announcing {
     /// classification; with the part the change concerns, if it concerns one.
     fn announce<T: Stored>(&self, event: GlobalEvent, entity: &T);
 
-    /// Publishes `event` about `entity` as `announce` does, and to `subjects` besides, who may
-    /// no longer read it: one who left learns so (issue 23). The grants are never stored.
-    fn announce_also_to<T: Stored>(
-        &self,
-        event: GlobalEvent,
-        entity: &T,
-        subjects: impl IntoIterator<Item = Subject>,
-    );
-
     /// Publishes `event` about `entity`, changed from how it was classified as the change began
-    /// (`had`), as `announce_also_to` does, and to whoever was cleared for it then as well, so that
-    /// whoever no longer reaches it learns so (issue 312) - for the writer of a change, which
-    /// cannot tell whether it reclassified the entity.
+    /// (`had`), as `announce` does, and to whoever was cleared for it then as well, so that whoever
+    /// no longer reaches it learns so (issue 312) - for the writer of a change, which cannot tell
+    /// whether it reclassified the entity -; and to `subjects` besides, who may no longer read it:
+    /// one who left learns so (issue 23). The grants are never stored.
     fn announce_changed<T: Stored>(
         &self,
         event: GlobalEvent,
@@ -289,16 +281,7 @@ pub trait Announcing {
 
 impl<P: EventPublisher + ?Sized> Announcing for P {
     fn announce<T: Stored>(&self, event: GlobalEvent, entity: &T) {
-        self.announce_also_to(event, entity, []);
-    }
-
-    fn announce_also_to<T: Stored>(
-        &self,
-        event: GlobalEvent,
-        entity: &T,
-        subjects: impl IntoIterator<Item = Subject>,
-    ) {
-        self.announce_changed(event, entity, None, subjects);
+        self.announce_changed(event, entity, None, []);
     }
 
     fn announce_changed<T: Stored>(
@@ -418,7 +401,7 @@ mod tests {
             &leaving,
         );
         let published = Published::default();
-        published.announce_also_to(left, &channel, [Subject::Actor(leaving)]);
+        published.announce_changed(left, &channel, None, [Subject::Actor(leaving)]);
         assert_eq!(
             *published.0.lock().unwrap(),
             [(
