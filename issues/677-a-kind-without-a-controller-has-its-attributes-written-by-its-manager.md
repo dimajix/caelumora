@@ -106,7 +106,7 @@ Each step is reviewed and committed on its own, on the branch
 - [x] 3. Artifacts: `ArtifactController`
 - [x] 4. A change begun on behalf of whom it is for: `write(ctx)`
 - [x] 5. The setters of the controllers: `set_…`
-- [ ] 6. Skills: `SkillController`
+- [x] 6. Skills: `SkillController`
 - [ ] 7. Teams: `TeamController`
 - [ ] 8. The memory and the notes: a controller per document
 
@@ -240,7 +240,18 @@ impl MemoryController {
    `FoldedDocument`, so that `StoredDocument` names the controller's document alone - as the
    maintainer decided after the review of step 4. No change of behaviour.
 6. **Skills.** `SkillController`, handed out by `SkillManager::controller`; the manager's writes
-   go. Changes: a skill's change drops the entries naming a group that is gone (issue 347).
+   go. Changes: a skill's change drops the entries naming a group that is gone (issue 347). As
+   built: `Skill` keeps its attributes as `SecuredMut`, which `Writing` changes; the
+   `SkillManager` takes the store of groups, which its controllers prune their lists of; the
+   `SkillWriter` of an agent's work answers nothing of `reclassify`, `describe` and `rewrite`, as
+   the setters it calls, since nobody read what they answered; whether a skill may be classified
+   so and its maker is cleared for it is asked by one function, as the skill is made and as it is
+   reclassified (`require_classification`, as the workspaces'). Changes besides: a change is logged
+   as every controller's is; a new classification's flow is asked after the controller is handed
+   out, so that who does not reach the skill learns `NotFound` first; a value that does not fit is
+   reported as the store's `Invalid` (`SkillError::Store`) rather than the skill's, as the
+   artifact's is, which the REST server answers alike and the `update_skill` tool tells the model
+   as a parameter it may correct.
 7. **Teams.** `TeamController`, handed out by `ControllerManager::team_controller`; the
    `GroupManager`'s writes go. Changes: as for skills.
 8. **The memory and the notes: a controller per document**, handed out by their managers;
@@ -265,3 +276,5 @@ impl MemoryController {
   `Writing` holds; a document nobody holds live is begun from as stored, read in the kernel's name.
 - **2026-12-07** — Step 5 done: the setters of the controllers are named `set_…`, and the store's
   document of a state with its journal `JournaledDocument`.
+- **2026-12-07** — Step 6 done: a skill is written by its `SkillController`, handed out by its
+  manager, which makes it.

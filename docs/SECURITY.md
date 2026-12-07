@@ -533,13 +533,13 @@ asks what, in whose name and by which reason is mapped, check by check, in
     channel](#what-enters-a-channel)). Actors ask nothing for what they send.
 4.  **Every act has one owner, and only the owner asks, once**: a tool call the `ToolExecutor` as it
     admits it, a command of an agent the agent as it carries it out, a command of the session the
-    `CommandExecutor`, a secret the `SecretManager`, a skill the `SkillManager`, an answer to an
-    approval request the approver, which holds the request: the channel lets it in by its form
-    alone (rule 3), and the approver asks whether its sender may approve the calls of the agent
-    that asked as it counts it (issues 312, 567). A component reading beyond its channel leaves it
-    to the views, and what a system service keeps - an agent's note, an entry of its memory - to
-    the service, which decides as its writer commits it, and asks a reclassification of its writer
-    in the turn's context.
+    `CommandExecutor`, a secret the `SecretManager`, a skill the `SkillManager` and its controller,
+    an answer to an approval request the approver, which holds the request: the channel lets it in
+    by its form alone (rule 3), and the approver asks whether its sender may approve the calls of
+    the agent that asked as it counts it (issues 312, 567). A component reading beyond its channel
+    leaves it to the views, and what a system service keeps - an agent's note, an entry of its
+    memory - to the service, which decides as its writer commits it, and asks a reclassification of
+    its writer in the turn's context.
 5.  **Offering is not permitting.** The views, a snapshot's flags, the filters of lists, the
     approver's choice of whom to wait for, the visible commands, the event bus and the channel's
     choice of whom it gives an agent's reasoning that is the owner's (issues 628, 630) ask

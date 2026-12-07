@@ -147,15 +147,22 @@ impl SkillWriter for Views {
         manager.create(self.context(), name, scope, description, body, classification).await
     }
 
-    async fn reclassify(&self, id: SkillId, classification: Classification) -> SkillResult<Skill> {
-        self.skill_manager()?.reclassify(self.context(), id, classification).await
+    async fn reclassify(&self, id: SkillId, classification: Classification) -> SkillResult<()> {
+        let ctx = self.context();
+        self.skill_manager()?
+            .controller(ctx, id)
+            .await?
+            .set_classification(ctx, classification)
+            .await
     }
 
-    async fn describe(&self, id: SkillId, description: &str) -> SkillResult<Skill> {
-        self.skill_manager()?.describe(self.context(), id, description).await
+    async fn describe(&self, id: SkillId, description: &str) -> SkillResult<()> {
+        let ctx = self.context();
+        self.skill_manager()?.controller(ctx, id).await?.set_description(ctx, description).await
     }
 
-    async fn rewrite(&self, id: SkillId, body: &str) -> SkillResult<Skill> {
-        self.skill_manager()?.rewrite(self.context(), id, body).await
+    async fn rewrite(&self, id: SkillId, body: &str) -> SkillResult<()> {
+        let ctx = self.context();
+        self.skill_manager()?.controller(ctx, id).await?.set_body(ctx, body).await
     }
 }

@@ -3,10 +3,10 @@
 //! into layers by features (cut 11 of issue 323): without features it is the entity (`skill`) and
 //! the wire types (`wire`), which a client reads; `api` adds what an agent's work does with skills
 //! and what that fails with (`extension`), the crate's part of the kernel's API; `kernel` adds the
-//! one writer of skills (`manager`), how a viewer reaches them, and an agent's work through them
-//! (`view`), the verb of using one (`access`) and the plugin that joins all of it to the kernel
-//! (`plugin`); `library` adds the `skills` component and the library that registers it (`library`);
-//! `server` adds the routes.
+//! one maker of skills (`manager`), the writer of each (`controller`), how a viewer reaches them,
+//! and an agent's work through them (`view`), the verb of using one (`access`) and the plugin that
+//! joins all of it to the kernel (`plugin`); `library` adds the `skills` component and the library
+//! that registers it (`library`); `server` adds the routes.
 
 pub mod skill;
 pub mod wire;
@@ -26,6 +26,8 @@ pub const PROMPTS: &str = include_str!("prompts.yaml");
 pub mod access;
 #[cfg(feature = "library")]
 pub mod component;
+#[cfg(feature = "kernel")]
+pub mod controller;
 #[cfg(feature = "api")]
 pub mod extension;
 #[cfg(feature = "library")]

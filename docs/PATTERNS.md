@@ -97,7 +97,7 @@ every setter enforces all that a change of its own document asks, stores, takes 
 announces it. The shared ones - of an agent, a user, a workspace, a project - are handed out only
 to whom may read their document, as a stored document's is, a plugin's kind's by its plugin's
 manager; a session's and a channel's are reached by their procedures or their loop. Not kept
-yet: teams, skills, the memory and the notes are written by their managers (issue
+yet: teams, the memory and the notes are written by their managers (issue
 [677](../issues/677-a-kind-without-a-controller-has-its-attributes-written-by-its-manager.md)).
 **Not:** asking what concerns other objects - that is the procedure's; a frontend keeping one
 beyond its act.

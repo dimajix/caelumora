@@ -11,7 +11,7 @@ use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
 use caelumora_domain::define_id;
 use caelumora_domain::digest::{Digest, Encoder};
 use caelumora_domain::scope::{Scope, ScopeField, Scoped};
-use caelumora_domain::security::{Secured, SecurityAttributes};
+use caelumora_domain::security::{Secured, SecuredMut, SecurityAttributes};
 use caelumora_domain::session::SessionId;
 use caelumora_domain::snapshot::ScopeSnapshot;
 use caelumora_domain::store::{EntityKind, NoEntity, StoreRecord, Stored, Updatable};
@@ -165,6 +165,12 @@ impl Secured for Skill {
     }
 }
 
+impl SecuredMut for Skill {
+    fn security_attributes_mut(&mut self) -> &mut SecurityAttributes {
+        &mut self.security_attributes
+    }
+}
+
 impl Named for Skill {
     fn rename(&mut self, name: Name) {
         self.name.name = name;
@@ -180,7 +186,7 @@ impl Described for Skill {
 }
 
 /// What a change of the skill says is made into its values here. A new classification is validated
-/// and its flow asked by the `SkillManager` before (issue 638).
+/// and its flow asked by the `SkillController` before (issue 677).
 impl Updatable for Skill {
     type Update = SkillUpdateEvent;
 

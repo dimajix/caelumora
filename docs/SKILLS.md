@@ -118,9 +118,12 @@ given to it to its remote agent with its next call.
 
 ## Where skills are written
 
-*   **The `SkillManager`** (`caelumora_skills::manager`) is the one writer: it makes, changes,
-    deletes, restores and purges skills - stored first, then announced to whoever may read the
-    skill. The plugin offers it as a service of the kernel, which the views and the routes reach; an
+*   **The `SkillManager`** (`caelumora_skills::manager`) makes, deletes, restores and purges
+    skills - stored first, then announced to whoever may read the skill -, and hands out the
+    controller of one to whom reaches it (`SkillManager::controller`): the `SkillController`
+    (`caelumora_skills::controller`) is the one writer of its name, its description, its body and
+    its classification, writing it as stored (issue 677). The plugin offers the manager as a
+    service of the kernel, which the views and the routes reach; an
     agent's work reads skills through the `SkillReader` and writes them through the `SkillWriter`
     the plugin binds to the views of every piece of work of an agent (`Situation::reader`,
     `Turn::writer`, issue 516), in the work's context, and never reaches the manager.
@@ -137,9 +140,9 @@ The crate `caelumora-skills` holds all of it, in layers by feature (issue 323, c
 without features the entity, its body, digest and snapshot (`skill`) and the wire types (`wire`),
 which a client reads; `api` adds what an agent's work does with skills (`extension::SkillReader`,
 `SkillWriter`) and what that fails with (`SkillError`) - the crate's part of the kernel's API;
-`kernel` adds the `SkillManager` (`manager`), the node of a skill (`view::SkillView`, an
-`EntityView`) and what else the views offer of skills (`view::SkillViews`), which serve the reader
-and the writer too, the verb of using a skill
+`kernel` adds the `SkillManager` (`manager`), the `SkillController` (`controller`), the node of a
+skill (`view::SkillView`, an `EntityView`) and what else the views offer of skills
+(`view::SkillViews`), which serve the reader and the writer too, the verb of using a skill
 (`access::USE`), and `SkillsPlugin` (`plugin`), which joins them to the kernel; `library` adds the
 `skills` component (`component`) and `SkillsLibrary` (`library`), which registers it with its
 texts; `server` adds the routes and how a `SkillError` is answered (`routes`). The plugin's side

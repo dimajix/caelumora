@@ -215,7 +215,9 @@ impl SkillScope {
 impl From<SkillError> for ToolError {
     fn from(error: SkillError) -> Self {
         match error {
-            SkillError::Invalid(e) => ToolError::InvalidParameter(e.to_string()),
+            SkillError::Invalid(e) | SkillError::Store(StoreError::Invalid(e)) => {
+                ToolError::InvalidParameter(e.to_string())
+            }
             SkillError::Store(StoreError::NameTaken { .. }) => ToolError::InvalidParameter(
                 "a skill of that name exists there already; update it instead".to_string(),
             ),
