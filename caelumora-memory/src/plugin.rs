@@ -41,7 +41,7 @@ impl Plugin for MemoryPlugin {
         kernel.extend_writers::<dyn MemoryWriter, _, _>(move |session| {
             let manager = Arc::clone(&manager);
             async move {
-                let used = MemoryUse::of_work(session, manager)?;
+                let used = MemoryUse::of_work(session, &manager).await?;
                 Some(Arc::new(used) as Arc<dyn MemoryWriter>)
             }
         })?;

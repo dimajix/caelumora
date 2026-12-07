@@ -78,7 +78,8 @@ out by that `Lifecycle`, a holder's by the one cascade (`procedure::holder`).
 **Not:** verbs named with the kind (`delete_agent`); a kind's attributes written by its manager -
 they are its controller's; a kind's lifecycle changed past its manager;
 companions, holders or what is kept behind ordered by hand; a register of what runs in a manager -
-the sessions that run are the `SessionRegister`'s.
+the sessions that run are the `SessionRegister`'s; the writers the memory's and the notes' managers
+keep are none, they hold what a commit needs.
 [CODING-GUIDELINES.md](CODING-GUIDELINES.md#a-modules-manager)
 
 ### Deleting is an event
@@ -96,9 +97,10 @@ live where running sessions hold it (`LiveDocument`), as stored otherwise (`Stor
 every setter enforces all that a change of its own document asks, stores, takes it over and
 announces it. The shared ones - of an agent, a user, a workspace, a project - are handed out only
 to whom may read their document, as a stored document's is, a plugin's kind's by its plugin's
-manager; a session's and a channel's are reached by their procedures or their loop. Not kept
-yet: the memory and the notes are written by their managers (issue
-[677](../issues/677-a-kind-without-a-controller-has-its-attributes-written-by-its-manager.md)).
+manager; a session's and a channel's are reached by their procedures or their loop. The memory's
+and the notes' hold no document of `Writing`'s but a commit of their own, and are kept by their
+managers, one per document in the instance, as they hold its numbers and its lock - handed out
+without a check, each read and write asked by the store.
 **Not:** asking what concerns other objects - that is the procedure's, but for the companions its
 document has follow each change (`Companion::follow`); a frontend keeping one beyond its act.
 [STORAGE.md](STORAGE.md#controllers)

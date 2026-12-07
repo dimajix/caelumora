@@ -12,6 +12,7 @@
 //! derives from the place of the work - its channel, and its session's privacy as it is when the
 //! change is committed -, never from what the agent side tells.
 
+use crate::controller::MemoryController;
 use crate::extension::{MemoryReader, MemoryWriter};
 use crate::manager::MemoryManager;
 use crate::memory::{AgentMemory, Memory, MemoryChange, MemoryId, MemoryOrigin};
@@ -46,7 +47,7 @@ impl RecalledMemory {
     /// logged.
     pub(crate) async fn of_work(session: &SessionView, manager: &MemoryManager) -> Option<Self> {
         let (agent, here) = work_of(session)?;
-        let memory = match manager.memory_of(session.views().context(), agent).await {
+        let memory = match manager.controller(agent).await.read(session.views().context()).await {
             Ok(memory) => memory,
             Err(e) => {
                 warn!(agent = %agent, "The memory of an agent could not be read: {e}");
@@ -72,18 +73,18 @@ impl MemoryReader for RecalledMemory {
 /// writer.
 pub(crate) struct MemoryUse {
     session: SessionView,
-    agent: AgentId,
     /// Where the work reads from, which every change it commits is made at.
     here: Place,
-    manager: Arc<MemoryManager>,
+    /// The writer of the agent's memory.
+    memory: Arc<MemoryController>,
 }
 
 impl MemoryUse {
     /// The memory the work that reads `session` changes, of its agent; `None` as for
     /// `RecalledMemory::of_work`.
-    pub(crate) fn of_work(session: SessionView, manager: Arc<MemoryManager>) -> Option<Self> {
+    pub(crate) async fn of_work(session: SessionView, manager: &MemoryManager) -> Option<Self> {
         let (agent, here) = work_of(&session)?;
-        Some(Self { session, agent, here, manager })
+        Some(Self { session, here, memory: manager.controller(agent).await })
     }
 
     /// Refuses `classification` for what the work writes if it may not flow into the work's place.
@@ -124,8 +125,8 @@ impl Committing<MemoryChange> for MemoryUse {
     /// is the work's to make: a new entry of a number reserved and never given, nor added before in
     /// `changes`; an entry changed that may be recalled here or was added before in `changes`; each
     /// classified within the work, and reclassified as the policy lets it. Judged under the agent's
-    /// lock, on the memory as `MemoryManager::apply` reads it there - again, where another process
-    /// changed it meanwhile.
+    /// lock, on the memory as `MemoryController::apply` reads it there - again, where another
+    /// process changed it meanwhile.
     ///
     /// Who reserved a number is not kept: a number another turn of the agent reserved and has not
     /// committed yet passes as one of this turn's.
@@ -133,8 +134,8 @@ impl Committing<MemoryChange> for MemoryUse {
         let context = self.session.views().context();
         let origin =
             MemoryOrigin { channel: self.here.channel, session: self.here.session.clone() };
-        self.manager
-            .apply(context, self.agent, origin, after, |memory| {
+        self.memory
+            .apply(context, origin, after, |memory| {
                 let changes = changes.clone();
                 async move {
                     self.check(&memory, &changes).await?;
@@ -160,7 +161,7 @@ impl MemoryUse {
         for MemoryChange(change) in changes {
             match change {
                 Change::Add { id, classification, .. } => {
-                    let reserved = self.manager.is_reserved(self.agent, *id).await?;
+                    let reserved = self.memory.is_reserved(*id).await?;
                     if memory.chain.has_given(*id) || !added.insert(*id) || !reserved {
                         return Err(CommitError::Invalid(format!("entry #{id} is no new one")));
                     }
@@ -188,12 +189,12 @@ impl MemoryUse {
 #[async_trait]
 impl MemoryWriter for MemoryUse {
     async fn reserve_id(&self) -> StoreResult<MemoryId> {
-        self.manager.reserve_id(self.agent).await
+        self.memory.reserve_id().await
     }
 
     async fn may_reclassify(&self, classification: &Classification) -> bool {
         let views = self.session.views();
-        let Ok(memory) = self.manager.memory_of(views.context(), self.agent).await else {
+        let Ok(memory) = self.memory.read(views.context()).await else {
             return false;
         };
         let attributes = &memory.security_attributes;

@@ -152,7 +152,7 @@ Each step is reviewed and committed on its own, on the branch
 - [x] 9. The companions of a document follow every change: `Companion::follow`
 - [x] 10. The companions of the groups of participants made once: `GroupManager::participant_groups`
 - [x] 11. One building block for access changes: `Writing::change_access`
-- [ ] 12. The memory and the notes: a controller per document
+- [x] 12. The memory and the notes: a controller per document
 - [ ] 13. Sharing that changes nothing asks the owner's act first
 
 ### Interfaces
@@ -381,7 +381,15 @@ impl MemoryController {
    store asks them, and tell them so what the lists hold; an artifact's new list and what it hands
    on to the versions are one change of the artifact (`Artifact::set_acl`).
 12. **The memory and the notes: a controller per document**, handed out by their managers;
-   PATTERNS.md *Manager* and *Controller*. No change of behaviour.
+   PATTERNS.md *Manager* and *Controller*. No change of behaviour. As built: the controllers lie in
+   the plugins' crates (`caelumora_memory`'s and `caelumora_notes`' `controller`), as the
+   artifact's and the skill's do, holding what the managers kept per document (`Kept`) and its
+   reading, numbers and commits; the managers keep the lifecycle, hand the controllers out and
+   drop them as their agent or channel is removed - the notes' by agent and channel, also where
+   nothing was noted, so that none stays behind; the notes' manager still reads for the views in
+   the kernel's name (`stored`), without keeping a writer, as a view reads a channel's state; the
+   tests of the commits move to the controllers. STORAGE.md names why these two hold no document of
+   `Writing`'s, are kept per process and are handed out without a check.
 13. **Sharing that changes nothing asks the owner's act first.** `share` and `unshare` of
    `Writing` answer that nothing changes before the store asks whether the caller may change the
    document, so that one who reaches it but may not change it would learn from the answer whom it
@@ -430,3 +438,5 @@ impl MemoryController {
 - **2026-12-07** — Step 11 done: an access change is one building block
   (`Writing::change_access`), which reads off the change what it names anew; `set_access_with`
   goes. Step 13 planned from its review.
+- **2026-12-07** — Step 12 done: the memory of an agent and its notes in a channel are written by
+  a controller per document (`MemoryController`, `NotesController`), handed out by their managers.

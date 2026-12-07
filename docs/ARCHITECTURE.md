@@ -76,12 +76,13 @@ drawn in [CRATES.md](CRATES.md):
     of a channel with what was published in it (issue 328), and the view of a project with what lies
     in it (issue 467). See [TOOLS.md](TOOLS.md#artifacts).
 *   **`caelumora-memory`** - an agent's memory, a plugin and a library built as `caelumora-skills`
-    is: the memory of each agent as a document of its kind, its keeper, the reader and the writer of
-    an agent's work, and the component `agent_memory` (issue 518). See
+    is: the memory of each agent as a document of its kind, its keeper and its writer, the reader
+    and the writer of an agent's work, and the component `agent_memory` (issue 518). See
     [MEMORY.md](MEMORY.md#agent-memory).
 *   **`caelumora-notes`** - an agent's notes in a channel, public and private, a plugin and a
     library built as `caelumora-memory` is: the notes of each agent in each channel as a document
-    of its kind, their keeper, the reader and the writer of an agent's work, the board of a
+    of its kind, their keeper and their writer, the reader and the writer of an agent's work, the
+    board of a
     channel and an agent's private notes as extensions of the views, `/channel notes`, and the
     components `notes` and `private_notes` (issue 607). See [MEMORY.md](MEMORY.md#notes).
 *   **`caelumora-subagents`** - sub-agents, a plugin and a library built as `caelumora-memory` is:
@@ -544,12 +545,11 @@ What changes an entity is split by what it changes:
     participants. A kind whose documents are changed through the kernel has a controller (issue
     677), which stores a change and announces it: holding the document live where running sessions
     hold it - sessions, channels, agents, users, workspaces, projects -, so that the live copy and
-    the store do not disagree, and as stored where nothing does (`StoredDocument`). What it
+    the store do not disagree, and as stored where nothing does (`StoredDocument`) - but the writers
+    of an agent's memory and notes, which keep a commit of their own. What it
     enforces, and to whom it is handed out, is described in [STORAGE.md](STORAGE.md#controllers).
     The kinds of the configuration - personalities, session templates, component bundles - have
-    none: they are written to the store, not changed through the kernel (issue 406). Not kept yet:
-    the memory and the notes are written by their managers (issue
-    [677](../issues/677-a-kind-without-a-controller-has-its-attributes-written-by-its-manager.md)).
+    none: they are written to the store, not changed through the kernel (issue 406).
 
 A **procedure** is a guarded structural change (issue
 [593](../issues/593-every-lifecycle-change-is-guarded-in-a-way-of-its-own.md)): a change of the

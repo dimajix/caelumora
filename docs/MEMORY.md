@@ -67,13 +67,14 @@ and `private_notes` -, which a program lists as it lists the memory (issue 607).
     chain of another channel is written by the agent's actor there. A number names a note in one
     chain, so numbers are shown only for notes of the turn's channel: notes of other channels are
     listed without them, public and private alike.
-*   **Committed after the answer.** The plugin commits a turn's changes when the turn is taken over,
-    after its last message in the history and before `TurnFinished` ends it, so that whoever reacts
-    to the end of the turn reads the notes it left. It checks each, all or none: of the chains of
-    the work's agent in the work's channel alone, a new note of a number reserved and never given, a
-    note changed one that stands, each classified within the work, a reclassification as the policy
-    lets its author (`ReclassifyNote`). What is stored is announced to whoever reads the
-    channel, as its `NOTES_CHANGED`, without content.
+*   **Committed after the answer.** The writer of the agent's notes in the channel
+    (`NotesController`) commits a turn's changes when the turn is taken over, after its last message
+    in the history and before `TurnFinished` ends it, so that whoever reacts to the end of the turn
+    reads the notes it left. It checks each, all or none: of the chains of the work's agent in the
+    work's channel alone, a new note of a number reserved and never given, a note changed one that
+    stands, each classified within the work, a reclassification as the policy lets its author
+    (`ReclassifyNote`). What is stored is announced to whoever reads the channel, as its
+    `NOTES_CHANGED`, without content.
 *   **Reading.** Others read published notes as they are stored, so only notes of finished turns
     are ever seen.
 *   **Prompt part.** A part before the turn's input unless its `position` says otherwise, empty
@@ -164,8 +165,9 @@ skills.
 *   **Prompt part.** A part before the turn's input unless its `position` says otherwise lists what
     may be recalled in the channel, as the memory is now. What it recalls is recorded as the agent's
     private knowledge.
-*   **Taken over on the current state.** A turn's changes are checked and applied by the plugin's
-    manager to the memory as it is stored when the turn is taken over, under a lock per agent, so
+*   **Taken over on the current state.** A turn's changes are checked and applied by the writer of
+    the agent's memory (`MemoryController`) to the memory as it is stored when the turn is taken
+    over, under its lock, so
     that actors of the same agent in other channels and sessions neither lose nor overwrite each
     other's changes; changed meanwhile by another process, the memory is read and checked again.
     What is stored is announced, without what changed, to whoever may read the memory - its
