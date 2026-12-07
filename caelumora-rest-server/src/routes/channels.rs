@@ -725,7 +725,7 @@ pub(super) async fn set_channel_language(
 ) -> Result<Json<ChannelResponse>, ApiError> {
     let (_, channel) = open_channel(&state, &user, session_id, channel_id).await?;
     let context = user.security_context();
-    let changing = channel.controller().update_language(&context, language.as_deref());
+    let changing = channel.controller().set_language(&context, language.as_deref());
     changing.await?;
     Ok(Json(channel_response(&state, &user, session_id, channel_id).await?))
 }
@@ -744,7 +744,7 @@ pub(super) async fn update_channel_approval_rules(
     let (_, channel) = open_channel(&state, &user, session_id, channel_id).await?;
     channel
         .controller()
-        .update_approval_rules(&user.security_context(), rules)
+        .set_approval_rules(&user.security_context(), rules)
         .await
         .map_err(|e| change_error(e.into(), "invalid_rule"))?;
     Ok(Json(channel_response(&state, &user, session_id, channel_id).await?))
@@ -763,7 +763,7 @@ pub(super) async fn update_channel_purpose(
     let (_, channel) = open_channel(&state, &user, session_id, channel_id).await?;
     channel
         .controller()
-        .update_purpose(
+        .set_purpose(
             &user.security_context(),
             payload.summary.as_deref(),
             payload.briefing.as_deref(),

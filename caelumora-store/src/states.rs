@@ -292,7 +292,7 @@ fn failed(kind: StateKind, key: StateKey, what: &str) -> StoreError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::StoredDocument;
+    use crate::JournaledDocument;
     use async_trait::async_trait;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::chain::Position;
@@ -309,7 +309,7 @@ mod tests {
 
     /// A core that keeps one document, as a store with a journal gives it back.
     #[derive(Debug)]
-    struct Journaling(StoredDocument);
+    struct Journaling(JournaledDocument);
 
     #[async_trait]
     impl StateStore for Journaling {
@@ -317,7 +317,7 @@ mod tests {
             &self,
             _kind: StateKind,
             _key: StateKey,
-        ) -> StoreResult<Option<StoredDocument>> {
+        ) -> StoreResult<Option<JournaledDocument>> {
             Ok(Some(self.0.clone()))
         }
 
@@ -414,11 +414,11 @@ mod tests {
         let later = mark(9);
         state.read_up_to(line, later);
         let journal = vec![serde_json::to_value(state.changes()).unwrap()];
-        let store = Journaling(StoredDocument { snapshot, journal });
+        let store = Journaling(JournaledDocument { snapshot, journal });
         let read = get::<UserChannelState>(&store, (user, channel)).await.unwrap();
         assert_eq!(read.expect("stored").read_in(line), Some(later), "the journal replayed");
 
-        let torn = Journaling(StoredDocument {
+        let torn = Journaling(JournaledDocument {
             snapshot: serde_json::to_value(UserChannelState::default()).unwrap(),
             journal: vec![serde_json::json!({ "no": "changes" })],
         });
@@ -433,7 +433,7 @@ mod tests {
         use caelumora_domain::channel::ChannelState;
         let channel = ChannelId::new();
         let snapshot = serde_json::to_value(ChannelState::new(channel)).unwrap();
-        let store = Journaling(StoredDocument { snapshot, journal: Vec::new() });
+        let store = Journaling(JournaledDocument { snapshot, journal: Vec::new() });
         let read = get_document::<ChannelState>(&store, channel.into()).await.unwrap();
         let read = read.expect("stored");
         assert!(read.is_open(ThreadId::line(channel)), "its document read");

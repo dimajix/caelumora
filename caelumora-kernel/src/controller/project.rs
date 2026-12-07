@@ -80,7 +80,7 @@ impl ProjectController {
     /// `NotFound` if the caller does not reach it, `StoreError::Invalid` if the name is no name,
     /// `NameTaken` if another of its kind has it in its scope, otherwise whatever the store
     /// reports, `PermissionDenied` included; it is then unchanged.
-    pub async fn update_name(&self, ctx: &SecurityContext, name: &str) -> ProjectResult<()> {
+    pub async fn set_name(&self, ctx: &SecurityContext, name: &str) -> ProjectResult<()> {
         Ok(self.project.write(ctx).await.rename(name).await?)
     }
 
@@ -91,7 +91,7 @@ impl ProjectController {
     /// `NotFound` if the caller does not reach it, `StoreError::Invalid` if the description does
     /// not fit, otherwise whatever the store reports, `PermissionDenied` included; it is then
     /// unchanged.
-    pub async fn update_description(
+    pub async fn set_description(
         &self,
         ctx: &SecurityContext,
         description: Option<&str>,
@@ -108,7 +108,7 @@ impl ProjectController {
     /// `UnknownMember` for a user that does not exist; `StoreError::Validation` for a session's own
     /// project, which has none; `NotFound` if the caller does not reach it, otherwise whatever the
     /// store reports.
-    pub async fn update_members(
+    pub async fn set_members(
         &self,
         ctx: &SecurityContext,
         members: Vec<UserId>,
@@ -152,11 +152,7 @@ impl ProjectController {
     /// `NotFound` if the caller does not reach it, a `StoreError` - `PermissionDenied` for anyone
     /// but its owner, `Validation` for an entry that names an agent, the system or nobody, or a
     /// group the caller cannot read.
-    pub async fn update_access(
-        &self,
-        ctx: &SecurityContext,
-        acl: Vec<AclEntry>,
-    ) -> ProjectResult<()> {
+    pub async fn set_access(&self, ctx: &SecurityContext, acl: Vec<AclEntry>) -> ProjectResult<()> {
         Ok(self.project.write(ctx).await.set_access(acl).await?)
     }
 
@@ -166,7 +162,7 @@ impl ProjectController {
     /// participants: the session's act was asked.
     ///
     /// # Errors
-    /// As [`Self::update_access`].
+    /// As [`Self::set_access`].
     pub async fn share(
         &self,
         ctx: &SecurityContext,
@@ -180,7 +176,7 @@ impl ProjectController {
     /// there is one: a session that leaves the project, in the kernel's name.
     ///
     /// # Errors
-    /// As [`Self::update_access`].
+    /// As [`Self::set_access`].
     pub async fn unshare(&self, ctx: &SecurityContext, subject: Subject) -> ProjectResult<()> {
         Ok(self.project.write(ctx).await.unshare(subject).await?)
     }

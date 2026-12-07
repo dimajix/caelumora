@@ -55,7 +55,7 @@ use caelumora_store::memory::MemoryStore;
 use caelumora_store::sessions::{SessionLease, SessionLocks};
 use caelumora_store::testing::record_users;
 use caelumora_store::Persistence;
-use caelumora_store::{FoldedDocument, StateWrite, StoredDocument};
+use caelumora_store::{FoldedDocument, JournaledDocument, StateWrite};
 use caelumora_store::{PersistenceBackend, Presence, StateStore};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
@@ -442,7 +442,7 @@ impl StateStore for FailingStates {
         &self,
         kind: StateKind,
         key: StateKey,
-    ) -> StoreResult<Option<StoredDocument>> {
+    ) -> StoreResult<Option<JournaledDocument>> {
         self.store.document(kind, key).await
     }
 

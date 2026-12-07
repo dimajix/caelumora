@@ -105,7 +105,7 @@ Each step is reviewed and committed on its own, on the branch
 - [x] 2. `StoredDocument`, and `Writing` over both
 - [x] 3. Artifacts: `ArtifactController`
 - [x] 4. A change begun on behalf of whom it is for: `write(ctx)`
-- [ ] 5. The setters of the controllers: `set_…`
+- [x] 5. The setters of the controllers: `set_…`
 - [ ] 6. Skills: `SkillController`
 - [ ] 7. Teams: `TeamController`
 - [ ] 8. The memory and the notes: a controller per document
@@ -235,7 +235,10 @@ impl MemoryController {
    (`set_name`, `set_description`, `set_access`, `set_members`, `set_classification`,
    `set_language`, `set_time_zone`, `set_privacy`, `set_purpose`, `set_approval_rules`,
    `set_uses_workspace`, `set_profile`, `set_workspace`, `set_project`), the artifact's
-   `describe` too (`set_description`); STORAGE.md says the rule. No change of behaviour.
+   `describe` too (`set_description`); STORAGE.md says the rule. `caelumora_store::StoredDocument`,
+   a state's document with its journal as a backend keeps it, becomes `JournaledDocument`, beside
+   `FoldedDocument`, so that `StoredDocument` names the controller's document alone - as the
+   maintainer decided after the review of step 4. No change of behaviour.
 6. **Skills.** `SkillController`, handed out by `SkillManager::controller`; the manager's writes
    go. Changes: a skill's change drops the entries naming a group that is gone (issue 347).
 7. **Teams.** `TeamController`, handed out by `ControllerManager::team_controller`; the
@@ -260,3 +263,5 @@ impl MemoryController {
   `set_…`; steps 4 and 5 added for them, skills, teams, the memory and the notes follow as 6 to 8.
 - **2026-12-07** — Step 4 done: a change is begun on behalf of whom it is for, which its
   `Writing` holds; a document nobody holds live is begun from as stored, read in the kernel's name.
+- **2026-12-07** — Step 5 done: the setters of the controllers are named `set_…`, and the store's
+  document of a state with its journal `JournaledDocument`.

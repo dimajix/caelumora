@@ -867,12 +867,16 @@ about the controllers of documents.
 *   **Live state.** A controller of a live document holds its entity for atomic, lock-free reads
     of the current value; one of a stored document holds no copy, and reads it as stored.
 *   **The document's access.** A controller wraps its document so that every change of it is
-    stored and announced, and covers reading it as well: what it lets change by an `update_…` it
-    lets read by a getter of the same name (`name` to `update_name`), beside its id - added as a
-    caller needs it, as one of a field that never changes (`AgentController::personality_id`).
-    `load()` hands out the whole document as a snapshot, an `Arc`, for what no getter covers
-    (issue 659). A controller of a stored document covers no reading: it holds no copy, and its
-    kind is read through the views.
+    stored and announced, and covers reading it as well: what it lets change by a `set_…` it lets
+    read by a getter of the same name (`name` to `set_name`), beside its id - added as a caller
+    needs it, as one of a field that never changes (`AgentController::personality_id`). `load()`
+    hands out the whole document as a snapshot, an `Arc`, for what no getter covers (issue 659). A
+    controller of a stored document covers no reading: it holds no copy, and its kind is read
+    through the views. A setter is named `set_…` after the value it replaces, as Rust names
+    replacing a value, not `update_…`: `update` is the word of a kind's update event, as which a
+    name, a description and an access list are not announced (issue 677). One that replaces
+    nothing keeps its verb (`share`, `add_approval_rule`, `mark_read`), and the building blocks of
+    `Writing` keep the domain's (`rename`, `describe`).
 *   **Its permissions.** Reading through a controller asks nothing: whoever holds it may read.
     The `ControllerManager` hands the controller of an agent, a user, a workspace or a project out
     only to whom may read its document, asked as its store asks it

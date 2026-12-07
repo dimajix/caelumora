@@ -3119,7 +3119,7 @@ async fn a_rule_of_the_channel_asks_for_a_call_its_tool_would_run() {
     built
         .0
         .controller()
-        .update_approval_rules(&SecurityContext::system(), vec![ask])
+        .set_approval_rules(&SecurityContext::system(), vec![ask])
         .await
         .expect("the system may");
 
@@ -3805,7 +3805,7 @@ async fn a_call_with_invalid_arguments_is_answered_without_asking_anyone() {
     built
         .0
         .controller()
-        .update_approval_rules(&SecurityContext::system(), vec![ask])
+        .set_approval_rules(&SecurityContext::system(), vec![ask])
         .await
         .expect("the system may");
     let Stuck { agent, helper, mut events, running, .. } = start(built).await;

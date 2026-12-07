@@ -78,8 +78,7 @@ impl ChannelController {
         self.channel.load().name.clone()
     }
 
-    /// The classification of the channel's contents (issue 133), as `update_classification` sets
-    /// it.
+    /// The classification of the channel's contents (issue 133), as `set_classification` sets it.
     pub(crate) fn classification(&self) -> Classification {
         self.channel.load().classification.clone()
     }
@@ -91,7 +90,7 @@ impl ChannelController {
     /// `StoreError::Invalid` if the name is no name, `NameTaken` if another of its kind has it in
     /// its scope, otherwise whatever the store reports, `PermissionDenied` included; it is then
     /// unchanged.
-    pub async fn update_name(&self, ctx: &SecurityContext, new_name: &str) -> StoreResult<()> {
+    pub async fn set_name(&self, ctx: &SecurityContext, new_name: &str) -> StoreResult<()> {
         self.channel.write(ctx).await.rename(new_name).await
     }
 
@@ -99,7 +98,7 @@ impl ChannelController {
     /// `ctx` (issue 133): asked as `ReclassifyChannel` - its owner's -, the classification one that
     /// can be given at all. For whoever must know it ahead - reclassifying it asks its
     /// participants' clearance after it (`procedure::channel::reclassify`) -, and asked again as it
-    /// is stored (`update_classification`). Answers `anyhow`, as the channel's questions do
+    /// is stored (`set_classification`). Answers `anyhow`, as the channel's questions do
     /// (`channel::require_opening`), since the channel's errors and the session's meet in it.
     ///
     /// # Errors
@@ -122,7 +121,7 @@ impl ChannelController {
     /// # Errors
     /// As `require_reclassifying`; whatever the store reports, `StoreError::PermissionDenied`
     /// included. The channel is then unchanged.
-    pub(crate) async fn update_classification(
+    pub(crate) async fn set_classification(
         &self,
         ctx: &SecurityContext,
         classification: Classification,
@@ -159,7 +158,7 @@ impl ChannelController {
     /// `StoreError::Invalid` if `language` is no language tag, otherwise
     /// whatever the store reports, `StoreError::PermissionDenied` included;
     /// the channel is then unchanged.
-    pub async fn update_language(
+    pub async fn set_language(
         &self,
         ctx: &SecurityContext,
         language: Option<&str>,
@@ -175,11 +174,7 @@ impl ChannelController {
     /// # Errors
     /// Whatever the store reports, `StoreError::PermissionDenied`
     /// included; the channel is then unchanged.
-    pub async fn update_uses_workspace(
-        &self,
-        ctx: &SecurityContext,
-        uses: bool,
-    ) -> StoreResult<()> {
+    pub async fn set_uses_workspace(&self, ctx: &SecurityContext, uses: bool) -> StoreResult<()> {
         self.update(ctx, &ChannelUpdateEvent::UsesWorkspaceChanged(uses)).await
     }
 
@@ -191,7 +186,7 @@ impl ChannelController {
     /// `StoreError::Validation` if a rule does not only ask or deny
     /// (`ApprovalRule::check_restricting`), otherwise whatever the store
     /// reports; the channel is then unchanged.
-    pub async fn update_approval_rules(
+    pub async fn set_approval_rules(
         &self,
         ctx: &SecurityContext,
         rules: Vec<ApprovalRule>,
@@ -301,7 +296,7 @@ impl ChannelController {
     /// # Errors
     /// `StoreError::Invalid` if one does not fit (`Channel::set_purpose`),
     /// otherwise whatever the store reports; the channel is then unchanged.
-    pub async fn update_purpose(
+    pub async fn set_purpose(
         &self,
         ctx: &SecurityContext,
         summary: Option<&str>,
@@ -449,7 +444,7 @@ mod tests {
         let side = session.create_channel(&ctx, spec("side", vec![])).await.unwrap();
 
         let refused =
-            side.controller().update_name(&ctx, "Main").await.expect_err("the session has a main");
+            side.controller().set_name(&ctx, "Main").await.expect_err("the session has a main");
         assert!(matches!(refused, StoreError::NameTaken { entity: "channel" }), "{refused}");
         assert_eq!(side.name().as_str(), "side", "unchanged");
         assert_eq!(
@@ -457,7 +452,7 @@ mod tests {
             "side",
             "also as stored"
         );
-        side.controller().update_name(&ctx, "Side").await.expect("its own name, written otherwise");
+        side.controller().set_name(&ctx, "Side").await.expect("its own name, written otherwise");
         assert_eq!(side.name().as_str(), "Side");
         kernel.stop_session(&SecurityContext::system(), session.id()).await.unwrap();
     }
@@ -477,13 +472,13 @@ mod tests {
 
         let refused = main
             .controller()
-            .update_name(&as_user(bob), "bobs")
+            .set_name(&as_user(bob), "bobs")
             .await
             .expect_err("a contributor may not");
         assert!(is_forbidden(&refused.into()), "refused");
         assert_eq!(main.name(), "main", "unchanged");
 
-        main.controller().update_name(&as_user(alice), "lobby").await.expect("the owner may");
+        main.controller().set_name(&as_user(alice), "lobby").await.expect("the owner may");
         assert_eq!(main.name(), "lobby");
         assert_eq!(
             stores.channels.get(&as_user(alice), main.id()).await.unwrap().name,
@@ -510,10 +505,10 @@ mod tests {
         let kernel = TestKernel { access_policy: Arc::new(refusing), ..Default::default() }.build();
         let (session, ctx, _) = running_session_of_a_user(&kernel).await;
         let main = Arc::clone(&session.channels()[0]);
-        main.controller().update_name(&ctx, "lobby").await.expect("changed as the store allows");
+        main.controller().set_name(&ctx, "lobby").await.expect("changed as the store allows");
 
         let public = Classification::general(Confidentiality::Public);
-        let reclassifying = main.controller().update_classification(&ctx, public.clone());
+        let reclassifying = main.controller().set_classification(&ctx, public.clone());
         let refused = reclassifying.await.expect_err("not reclassified");
         assert!(
             matches!(refused.downcast_ref(), Some(ChannelError::Forbidden { .. })),
@@ -528,7 +523,7 @@ mod tests {
         let main = Arc::clone(&session.channels()[0]);
         let unknown = [Compartment::new("nowhere")];
         let unconfigured = Classification::new(Confidentiality::Internal, unknown).unwrap();
-        let reclassifying = main.controller().update_classification(&ctx, unconfigured);
+        let reclassifying = main.controller().set_classification(&ctx, unconfigured);
         let refused = reclassifying.await.expect_err("no such compartment");
         assert!(
             matches!(refused.downcast_ref(), Some(SessionError::ClassificationRefused(_))),

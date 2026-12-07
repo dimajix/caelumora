@@ -939,8 +939,8 @@ mod tests {
         let controller =
             manager.agent_controller(&SecurityContext::system(), agent.id).await.unwrap();
 
-        controller.update_name(&SecurityContext::system(), "first").await.unwrap();
-        controller.update_name(&SecurityContext::system(), "second").await.unwrap();
+        controller.set_name(&SecurityContext::system(), "first").await.unwrap();
+        controller.set_name(&SecurityContext::system(), "second").await.unwrap();
         // Both announcements come back through the follower, which reads
         // the agent anew as stored each time: the last name stays.
         time::sleep(Duration::from_millis(50)).await;

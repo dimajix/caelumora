@@ -130,7 +130,7 @@ async fn describe_artifact(
 ) -> Result<Json<ArtifactResponse>, ApiError> {
     let ctx = user.security_context();
     let artifact = state.manager.controller(&ctx, artifact_id).await?;
-    artifact.describe(&ctx, request.description.as_deref()).await?;
+    artifact.set_description(&ctx, request.description.as_deref()).await?;
     Ok(Json(owned(&state, &user, artifact_id).await?))
 }
 

@@ -2002,7 +2002,7 @@ async fn a_rule_of_a_place_outweighs_a_persons_rule() {
         .unwrap();
     hers.add_approval_rule(&alice, sleeping(RuleDecision::Allow, Reach::Everywhere)).await.unwrap();
     main.controller()
-        .update_approval_rules(&alice, vec![sleeping(RuleDecision::Ask, Reach::Everywhere)])
+        .set_approval_rules(&alice, vec![sleeping(RuleDecision::Ask, Reach::Everywhere)])
         .await
         .expect("her channel");
 
@@ -2022,7 +2022,7 @@ async fn a_rule_of_a_place_outweighs_a_persons_rule() {
     hers.add_approval_rule(&alice, sleeping(RuleDecision::Allow, Reach::Everywhere)).await.unwrap();
     session
         .controller()
-        .update_approval_rules(&alice, vec![sleeping(RuleDecision::Deny, Reach::Everywhere)])
+        .set_approval_rules(&alice, vec![sleeping(RuleDecision::Deny, Reach::Everywhere)])
         .await
         .expect("her session");
 
@@ -2099,7 +2099,7 @@ async fn a_rule_that_denies_a_command_asks_for_a_line_it_cannot_judge() {
     let alice = World::as_user(world.alice);
     session
         .controller()
-        .update_approval_rules(&alice, vec![commands(&["rm"], RuleDecision::Deny)])
+        .set_approval_rules(&alice, vec![commands(&["rm"], RuleDecision::Deny)])
         .await
         .expect("her session");
     assert!(
@@ -2119,7 +2119,7 @@ async fn a_rule_that_denies_a_command_asks_for_a_line_it_cannot_judge() {
     hers.add_approval_rule(&alice, every_command.clone()).await.unwrap();
     session
         .controller()
-        .update_approval_rules(&alice, vec![commands(&["rm"], RuleDecision::Deny)])
+        .set_approval_rules(&alice, vec![commands(&["rm"], RuleDecision::Deny)])
         .await
         .expect("her session");
     let asked = ask_helper(&world, &main, world.alice).await;
@@ -4015,7 +4015,7 @@ async fn a_session_is_made_in_a_project_as_it_is_put_into_one() {
             "alice: GetSession(alice's) yes",
             "alice: UpdateSession(alice's) yes"
         ]),
-        "put into it last, as `update_project` puts a session: {asked:?}"
+        "put into it last, as `set_project` puts a session: {asked:?}"
     );
 
     let sessions = || async {

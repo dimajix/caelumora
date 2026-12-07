@@ -95,7 +95,7 @@ pub(super) async fn rename_project(
 ) -> Result<Json<ProjectResponse>, ApiError> {
     controller(&state, &user, project_id)
         .await?
-        .update_name(&user.security_context(), &request.name)
+        .set_name(&user.security_context(), &request.name)
         .await?;
     Ok(Json(readable(&state, &user, project_id).await?))
 }
@@ -109,7 +109,7 @@ pub(super) async fn describe_project(
 ) -> Result<Json<ProjectResponse>, ApiError> {
     controller(&state, &user, project_id)
         .await?
-        .update_description(&user.security_context(), request.description.as_deref())
+        .set_description(&user.security_context(), request.description.as_deref())
         .await?;
     Ok(Json(readable(&state, &user, project_id).await?))
 }
@@ -123,7 +123,7 @@ pub(super) async fn set_members(
 ) -> Result<Json<ProjectResponse>, ApiError> {
     controller(&state, &user, project_id)
         .await?
-        .update_members(&user.security_context(), members)
+        .set_members(&user.security_context(), members)
         .await?;
     Ok(Json(readable(&state, &user, project_id).await?))
 }
@@ -137,10 +137,7 @@ pub(super) async fn set_access(
 ) -> Result<Json<ProjectResponse>, ApiError> {
     let acl =
         AccessEntry::acl_of(entries).map_err(|e| ApiError::bad_request("invalid_access", e))?;
-    controller(&state, &user, project_id)
-        .await?
-        .update_access(&user.security_context(), acl)
-        .await?;
+    controller(&state, &user, project_id).await?.set_access(&user.security_context(), acl).await?;
     Ok(Json(readable(&state, &user, project_id).await?))
 }
 

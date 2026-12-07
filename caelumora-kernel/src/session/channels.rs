@@ -585,7 +585,7 @@ mod tests {
             .unwrap();
         assert_eq!(asked.channel().language, language("en"), "the one asked for");
 
-        asked.controller().update_language(&ctx, None).await.expect("the owner changes it");
+        asked.controller().set_language(&ctx, None).await.expect("the owner changes it");
         assert_eq!(asked.channel().language, None);
         let stored = kernel.entity_stores().channels.get(&ctx, asked.id()).await.unwrap();
         assert_eq!(stored.language, None, "stored, not only in memory");
@@ -621,7 +621,7 @@ mod tests {
         };
         assert_eq!(held_in(&following).await, (None, None), "neither holds one");
 
-        session.controller().update_language(&ctx, Some("de")).await.expect("the owner changes it");
+        session.controller().set_language(&ctx, Some("de")).await.expect("the owner changes it");
         assert_eq!(
             held_in(&following).await,
             (None, language("de")),
@@ -635,11 +635,11 @@ mod tests {
         let stored = kernel.entity_stores().sessions.get(&ctx, session.id()).await.unwrap();
         assert_eq!(stored.language, language("de"), "stored, not only in memory");
         assert!(
-            session.controller().update_language(&ctx, Some("no language")).await.is_err(),
+            session.controller().set_language(&ctx, Some("no language")).await.is_err(),
             "no language tag"
         );
 
-        session.controller().update_language(&ctx, None).await.expect("taken back");
+        session.controller().set_language(&ctx, None).await.expect("taken back");
         assert_eq!(held_in(&following).await, (None, None));
         kernel.stop_session(&SecurityContext::system(), session.id()).await.unwrap();
     }
@@ -667,7 +667,7 @@ mod tests {
 
         session
             .controller()
-            .update_time_zone(&ctx, Some("Europe/Berlin"))
+            .set_time_zone(&ctx, Some("Europe/Berlin"))
             .await
             .expect("the owner changes it");
         assert_eq!(
@@ -677,10 +677,10 @@ mod tests {
         let stored = kernel.entity_stores().sessions.get(&ctx, session.id()).await.unwrap();
         assert_eq!(stored.time_zone, Some(berlin), "stored, not only in memory");
         assert!(
-            session.controller().update_time_zone(&ctx, Some("Europe/Atlantis")).await.is_err(),
+            session.controller().set_time_zone(&ctx, Some("Europe/Atlantis")).await.is_err(),
             "no time zone"
         );
-        session.controller().update_time_zone(&ctx, None).await.expect("taken back");
+        session.controller().set_time_zone(&ctx, None).await.expect("taken back");
         assert_eq!(session.session().effective_time_zone(), TimeZone::UTC);
         kernel.stop_session(&SecurityContext::system(), session.id()).await.unwrap();
     }

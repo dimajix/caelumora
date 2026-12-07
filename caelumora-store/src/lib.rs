@@ -501,8 +501,11 @@ pub trait StateStore: Debug + Sync + Send {
     ///
     /// # Errors
     /// If what is kept cannot be read.
-    async fn document(&self, kind: StateKind, key: StateKey)
-        -> StoreResult<Option<StoredDocument>>;
+    async fn document(
+        &self,
+        kind: StateKind,
+        key: StateKey,
+    ) -> StoreResult<Option<JournaledDocument>>;
 
     /// Writes what a put of the state `key` of `kind` brings (`StateWrite`): its parts' additions,
     /// then its document, with whether it has work under way - in one transaction where the backend
@@ -590,7 +593,7 @@ pub trait StateStore: Debug + Sync + Send {
 /// A state's document as a backend keeps it (`StateStore::document`): the state as it was last
 /// written whole, and what changed since, each a put's changes (`Journaled::changes`) as written.
 #[derive(Debug, Clone, PartialEq)]
-pub struct StoredDocument {
+pub struct JournaledDocument {
     /// The state as it was last written whole.
     pub snapshot: Value,
     /// What changed since, oldest first: each line the changes of one put, as written.

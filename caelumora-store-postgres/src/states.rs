@@ -18,7 +18,7 @@ use caelumora_domain::query::{FieldPath, Filter};
 use caelumora_domain::store::state::{ChainReader, Fold, PartKey, StateKey, StateKind};
 use caelumora_domain::store::{StoreError, StoreResult};
 use caelumora_store::states::fold_anew;
-use caelumora_store::{FoldedDocument, StateStore, StateWrite, StoredDocument};
+use caelumora_store::{FoldedDocument, JournaledDocument, StateStore, StateWrite};
 use serde_json::Value;
 use sqlx::types::Json;
 use std::collections::BTreeMap;
@@ -60,7 +60,7 @@ impl StateStore for PostgresStore {
         &self,
         kind: StateKind,
         key: StateKey,
-    ) -> StoreResult<Option<StoredDocument>> {
+    ) -> StoreResult<Option<JournaledDocument>> {
         let name = format!("the {kind} of {key}");
         let statement = format!("SELECT body FROM states WHERE {OF_STATE}");
         let pool = self.connection.pool().await?;
@@ -71,7 +71,7 @@ impl StateStore for PostgresStore {
             .fetch_optional(pool)
             .await
             .map_err(failed(&name))?;
-        Ok(body.map(|snapshot| StoredDocument { snapshot, journal: Vec::new() }))
+        Ok(body.map(|snapshot| JournaledDocument { snapshot, journal: Vec::new() }))
     }
 
     /// The values kept, the chains, what they fold, and the document, in one transaction; what is

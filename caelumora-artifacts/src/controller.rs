@@ -37,7 +37,7 @@ impl ArtifactController {
     /// # Errors
     /// `NotFound` if `ctx` does not reach it, or whatever the store reports - `Invalid` for a
     /// description that does not fit, `PermissionDenied` among it.
-    pub async fn describe(
+    pub async fn set_description(
         &self,
         ctx: &SecurityContext,
         description: Option<&str>,

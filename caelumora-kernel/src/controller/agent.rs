@@ -92,7 +92,7 @@ impl AgentController {
     /// `StoreError::Invalid` if the name is no name, `NameTaken` if another of its kind has it in
     /// its scope, otherwise whatever the store reports, `PermissionDenied` included; it is then
     /// unchanged.
-    pub async fn update_name(&self, ctx: &SecurityContext, new_name: &str) -> StoreResult<()> {
+    pub async fn set_name(&self, ctx: &SecurityContext, new_name: &str) -> StoreResult<()> {
         self.agent.write(ctx).await.rename(new_name).await
     }
 }
@@ -137,7 +137,7 @@ mod tests {
         stores.agents.create(&ctx, &mut agent).await.unwrap();
         let controller = AgentController::new(agent.clone(), None, Arc::new(()), &stores);
 
-        controller.update_name(&ctx, "new_name").await.unwrap();
+        controller.set_name(&ctx, "new_name").await.unwrap();
 
         assert_eq!(controller.name(), "new_name");
         assert_eq!(stores.agents.get(&ctx, agent.id).await.unwrap().name.as_str(), "new_name");

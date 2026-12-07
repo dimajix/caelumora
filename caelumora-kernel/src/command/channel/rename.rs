@@ -35,7 +35,7 @@ impl Command for RenameCommand {
 #[async_trait]
 impl ChannelCommand for RenameCommand {
     /// Runs `/channel rename` with `args`, the new name of the channel the command is issued in
-    /// (`ChannelController::update_name`, which asks `UpdateChannel`). Only the issuer is answered:
+    /// (`ChannelController::set_name`, which asks `UpdateChannel`). Only the issuer is answered:
     /// the channel tells everyone its new name.
     async fn execute(
         &self,
@@ -51,7 +51,7 @@ impl ChannelCommand for RenameCommand {
         context
             .channel
             .controller()
-            .update_name(&context.issuer.security_context(), name)
+            .set_name(&context.issuer.security_context(), name)
             .await
             .map_err(|e| command_error(RENAME_COMMAND_NAME, &e.into()))?;
         Ok(CommandOutput::private(format!("This channel is called {name} now.")))

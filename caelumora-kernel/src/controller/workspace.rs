@@ -276,7 +276,7 @@ impl WorkspaceController {
     /// `NotFound` if the caller does not reach it, `StoreError::Invalid` if the name is no name,
     /// `NameTaken` if another of its kind has it in its scope, otherwise whatever the store
     /// reports, `PermissionDenied` included; it is then unchanged.
-    pub async fn update_name(&self, ctx: &SecurityContext, name: &str) -> WorkspaceResult<()> {
+    pub async fn set_name(&self, ctx: &SecurityContext, name: &str) -> WorkspaceResult<()> {
         Ok(self.workspace.write(ctx).await.rename(name).await?)
     }
 
@@ -287,7 +287,7 @@ impl WorkspaceController {
     /// `NotFound` if the caller does not reach it, `StoreError::Invalid` if the description does
     /// not fit, otherwise whatever the store reports, `PermissionDenied` included; it is then
     /// unchanged.
-    pub async fn update_description(
+    pub async fn set_description(
         &self,
         ctx: &SecurityContext,
         description: Option<&str>,
@@ -305,7 +305,7 @@ impl WorkspaceController {
     /// `NotFound` if the caller does not reach it, `StorageGone` if its storage is no longer
     /// configured, `ClassificationRefused`, `StorageNotCleared` or `NotCleared`, or whatever the
     /// store reports.
-    pub async fn update_classification(
+    pub async fn set_classification(
         &self,
         ctx: &SecurityContext,
         classification: Classification,
@@ -338,7 +338,7 @@ impl WorkspaceController {
     /// `PermissionDenied` for anyone but its owner, `Validation` for an
     /// entry that names an agent, the system or nobody, or a group the
     /// caller cannot read.
-    pub async fn update_access(
+    pub async fn set_access(
         &self,
         ctx: &SecurityContext,
         acl: Vec<AclEntry>,
@@ -351,7 +351,7 @@ impl WorkspaceController {
     /// already grants `subject` as much - one that grants less is widened.
     ///
     /// # Errors
-    /// As [`Self::update_access`].
+    /// As [`Self::set_access`].
     pub async fn share(
         &self,
         ctx: &SecurityContext,

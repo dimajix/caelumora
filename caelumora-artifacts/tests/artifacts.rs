@@ -287,7 +287,7 @@ async fn the_tool_is_offered_where_the_channel_uses_a_workspace() {
     drop(turn);
 
     let alice = World::as_user(world.alice);
-    session.channels()[0].controller().update_uses_workspace(&alice, false).await.unwrap();
+    session.channels()[0].controller().set_uses_workspace(&alice, false).await.unwrap();
     let mut state = AgentChannelState::default();
     let turn = agent_testing::turn(&session, helper, world.alice, &mut state);
     assert_eq!(
@@ -1402,7 +1402,7 @@ async fn an_artifact_of_a_lifted_project_drops_its_channel_once_the_session_is_p
         world.kernel.event_bus().subscribe(alice.clone(), vec![SubscriptionTopic::All]);
     let artifacts = manager(&world);
     let controller = artifacts.controller(&alice, artifact.id).await.expect("still hers");
-    controller.describe(&alice, Some("The report")).await.expect("in the lifted project");
+    controller.set_description(&alice, Some("The report")).await.expect("in the lifted project");
     let described = store(&world).get(&World::system(), artifact.id).await.unwrap();
     let description = Description::new("The report").unwrap();
     hears(&mut alices, [GlobalEvent::described::<Artifact>(&artifact.id, Some(&description))])
@@ -1434,7 +1434,7 @@ async fn an_artifact_of_a_shared_project_outlives_the_session_it_was_published_i
         .project_controller(&alice, project.id)
         .await
         .unwrap()
-        .update_members(&alice, vec![world.bob, world.carol])
+        .set_members(&alice, vec![world.bob, world.carol])
         .await
         .unwrap();
     let docs = world
@@ -1581,7 +1581,7 @@ async fn an_artifact_is_written_by_its_controller_for_whom_reaches_it() {
     let (described, asked) = world
         .asked(async {
             let controller = manager(&world).controller(&alice, artifact.id).await?;
-            controller.describe(&alice, Some("The figures")).await
+            controller.set_description(&alice, Some("The figures")).await
         })
         .await;
     described.expect("hers to describe");

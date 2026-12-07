@@ -67,7 +67,7 @@ impl SessionController {
         self.session.load().name.clone()
     }
 
-    /// The project its results go to (issue 467), as `update_project` sets it.
+    /// The project its results go to (issue 467), as `set_project` sets it.
     pub(crate) fn project(&self) -> ProjectId {
         self.session.load().project
     }
@@ -79,7 +79,7 @@ impl SessionController {
     /// `StoreError::Invalid` if the name is no name, `NameTaken` if another of its kind has it in
     /// its scope, otherwise whatever the store reports, `PermissionDenied` included; it is then
     /// unchanged.
-    pub async fn update_name(&self, ctx: &SecurityContext, new_name: &str) -> StoreResult<()> {
+    pub async fn set_name(&self, ctx: &SecurityContext, new_name: &str) -> StoreResult<()> {
         self.session.write(ctx).await.rename(new_name).await
     }
 
@@ -92,7 +92,7 @@ impl SessionController {
     /// # Errors
     /// `StoreError::Invalid` if `language` is no language tag, otherwise see
     /// [`Self::update`].
-    pub async fn update_language(
+    pub async fn set_language(
         &self,
         ctx: &SecurityContext,
         language: Option<&str>,
@@ -108,7 +108,7 @@ impl SessionController {
     /// # Errors
     /// `StoreError::Invalid` if `time_zone` is no time zone, otherwise see
     /// [`Self::update`].
-    pub async fn update_time_zone(
+    pub async fn set_time_zone(
         &self,
         ctx: &SecurityContext,
         time_zone: Option<&str>,
@@ -123,7 +123,7 @@ impl SessionController {
     ///
     /// # Errors
     /// See [`Self::update`].
-    pub async fn update_privacy(
+    pub async fn set_privacy(
         &self,
         ctx: &SecurityContext,
         privacy: PrivacyConfig,
@@ -139,7 +139,7 @@ impl SessionController {
     /// # Errors
     /// `StoreError::Validation` if a rule does not only ask or deny
     /// (`ApprovalRule::check_restricting`), otherwise see [`Self::update`].
-    pub async fn update_approval_rules(
+    pub async fn set_approval_rules(
         &self,
         ctx: &SecurityContext,
         rules: Vec<ApprovalRule>,
@@ -154,7 +154,7 @@ impl SessionController {
     ///
     /// # Errors
     /// See [`Self::update`].
-    pub async fn update_purpose(
+    pub async fn set_purpose(
         &self,
         ctx: &SecurityContext,
         summary: Option<&str>,
@@ -174,7 +174,7 @@ impl SessionController {
     ///
     /// # Errors
     /// See [`Self::update`].
-    pub(crate) async fn update_workspace(
+    pub(crate) async fn set_workspace(
         &self,
         ctx: &SecurityContext,
         workspace: Option<WorkspaceId>,
@@ -188,7 +188,7 @@ impl SessionController {
     ///
     /// # Errors
     /// See [`Self::update`].
-    pub(crate) async fn update_project(
+    pub(crate) async fn set_project(
         &self,
         ctx: &SecurityContext,
         project: ProjectId,
@@ -401,7 +401,7 @@ mod tests {
         stores.sessions.create(&ctx, &mut session).await.unwrap();
         let controller = controller(session.clone(), Arc::new(()), &stores);
 
-        controller.update_name(&ctx, "renamed").await.unwrap();
+        controller.set_name(&ctx, "renamed").await.unwrap();
 
         assert_eq!(controller.name(), "renamed");
         assert_eq!(stores.sessions.get(&ctx, session.id).await.unwrap().name, "renamed");
@@ -443,7 +443,7 @@ mod tests {
         let controller = controller(session.clone(), Arc::new(()), &stores);
         let stored = || async { stores.sessions.get(&ctx, session.id).await.unwrap().updated_at };
 
-        controller.update_name(&ctx, "renamed").await.unwrap();
+        controller.set_name(&ctx, "renamed").await.unwrap();
         let renamed = stored().await;
         assert!(renamed > long_ago, "by a rename");
         assert_eq!(controller.load().updated_at, renamed, "live as stored");
@@ -495,7 +495,7 @@ mod tests {
         let announced = Arc::new(Announced::default());
         let controller = controller(session.clone(), Arc::<Announced>::clone(&announced), &stores);
 
-        controller.update_purpose(&ctx, Some("Release 2.0"), Some("")).await.unwrap();
+        controller.set_purpose(&ctx, Some("Release 2.0"), Some("")).await.unwrap();
         let stored = stores.sessions.get(&ctx, session.id).await.unwrap();
         assert_eq!(
             (stored.summary.as_ref().map(|s| s.as_str()), stored.briefing),
@@ -507,7 +507,7 @@ mod tests {
         let update = event.about::<Session>().and_then(|(_, c)| c.update::<SessionUpdateEvent>());
         assert!(matches!(update, Some(SessionUpdateEvent::PurposeChanged { .. })), "announced");
 
-        let refused = controller.update_purpose(&ctx, Some("two\nlines"), None).await;
+        let refused = controller.set_purpose(&ctx, Some("two\nlines"), None).await;
         assert!(
             matches!(
                 &refused,
@@ -516,7 +516,7 @@ mod tests {
             "{refused:?}"
         );
 
-        let renamed = controller.update_name(&ctx, " ").await;
+        let renamed = controller.set_name(&ctx, " ").await;
         assert!(
             matches!(&renamed, Err(StoreError::Invalid(ValueError::Blank { field: "name" }))),
             "a name is checked so, too: {renamed:?}"

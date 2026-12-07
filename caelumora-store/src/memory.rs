@@ -3,7 +3,9 @@
 
 use crate::documents::{Document, DocumentOf, DocumentStorage};
 use crate::states::{fold_anew, new_nodes};
-use crate::{FoldedDocument, PersistenceBackend, Presence, StateStore, StateWrite, StoredDocument};
+use crate::{
+    FoldedDocument, JournaledDocument, PersistenceBackend, Presence, StateStore, StateWrite,
+};
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::chain::{Node, Order, Position};
@@ -262,10 +264,10 @@ impl StateStore for MemoryStore {
         &self,
         kind: StateKind,
         key: StateKey,
-    ) -> StoreResult<Option<StoredDocument>> {
+    ) -> StoreResult<Option<JournaledDocument>> {
         Ok(read_lock(&self.states, |states| {
             let kept = states.documents.get(&(kind, key))?;
-            Some(StoredDocument { snapshot: kept.document.clone(), journal: Vec::new() })
+            Some(JournaledDocument { snapshot: kept.document.clone(), journal: Vec::new() })
         }))
     }
 

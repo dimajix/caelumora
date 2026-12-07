@@ -535,7 +535,7 @@ async fn an_agent_is_given_the_times_of_messages_in_its_sessions_time_zone_as_it
 
     let berlin = TimeZone::new("Europe/Berlin").unwrap();
     let session = channel.session_controller_of();
-    session.update_time_zone(&SecurityContext::system(), Some(berlin.as_str())).await.unwrap();
+    session.set_time_zone(&SecurityContext::system(), Some(berlin.as_str())).await.unwrap();
     channel
         .user_actor(alice_of(&context))
         .unwrap()
@@ -563,7 +563,7 @@ async fn an_agent_is_given_the_times_of_messages_in_its_sessions_time_zone_as_it
         "in the session's, once it names one"
     );
 
-    session.update_time_zone(&SecurityContext::system(), Some("Asia/Tokyo")).await.unwrap();
+    session.set_time_zone(&SecurityContext::system(), Some("Asia/Tokyo")).await.unwrap();
     assert_eq!(
         given_for(&channel, agent, &first[0]).await,
         [FOUNDED.to_string(), format!("@alice ({hello}): hello")],

@@ -26,7 +26,7 @@ use caelumora_domain::query::{FieldPath, Filter};
 use caelumora_domain::store::state::{ChainReader, Fold, PartKey, StateKey, StateKind};
 use caelumora_domain::store::{StoreError, StoreResult};
 use caelumora_store::states::fold_anew;
-use caelumora_store::{FoldedDocument, StateStore, StateWrite, StoredDocument};
+use caelumora_store::{FoldedDocument, JournaledDocument, StateStore, StateWrite};
 use futures::TryStreamExt;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
@@ -232,7 +232,7 @@ fn split_entry(name: &str) -> Option<(&str, &str, &str)> {
 /// snapshot. A last line the journal does not end with a newline and that does not parse is what a
 /// crash during an append left, and is dropped; any other line that does not parse is a corrupt
 /// state.
-async fn read_document(path: &Path) -> StoreResult<Option<StoredDocument>> {
+async fn read_document(path: &Path) -> StoreResult<Option<JournaledDocument>> {
     let Some(snapshot) = read_json_opt::<Value>(path).await? else { return Ok(None) };
     let journal = journal_path(path);
     let text = match fs::read_to_string(&journal).await {
@@ -260,7 +260,7 @@ async fn read_document(path: &Path) -> StoreResult<Option<StoredDocument>> {
             }
         }
     }
-    Ok(Some(StoredDocument { snapshot, journal: read }))
+    Ok(Some(JournaledDocument { snapshot, journal: read }))
 }
 
 /// Appends `changes` as one line to the journal at `journal`, which is `len_before` bytes long.
@@ -295,7 +295,7 @@ impl StateStore for JsonStates {
         &self,
         kind: StateKind,
         key: StateKey,
-    ) -> StoreResult<Option<StoredDocument>> {
+    ) -> StoreResult<Option<JournaledDocument>> {
         let path = self.snapshot(kind, key).await?;
         debug!("Reading the state {}", path.display());
         read_document(&path).await

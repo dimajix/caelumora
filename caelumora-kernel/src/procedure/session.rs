@@ -224,7 +224,7 @@ async fn make_from_template(
         });
     }
     if let Some((workspace, _)) = resolved {
-        session_loop.controller().update_workspace(context, Some(workspace)).await?;
+        session_loop.controller().set_workspace(context, Some(workspace)).await?;
         session_loop.follow_workspace().await?;
     }
     let participants = (users, agents);
@@ -432,7 +432,7 @@ type Change = Box<
 >;
 
 /// Changes an attribute of session `id` on behalf of `context`, running or not, by its controller
-/// (`SessionController::update_*`, each asking `UpdateSession` as it stores): held for it against
+/// (`SessionController::set_*`, each asking `UpdateSession` as it stores): held for it against
 /// the other processes, so that the session's one writer stays the process that holds it - one that
 /// another process holds refuses it (`ProcedureError::RunsElsewhere`) -, and one that does not run
 /// is not started (issue 659). Where it runs, its loop reads what it holds of it live. A procedure
@@ -1017,7 +1017,7 @@ impl Procedure for Move {
 /// session exclusively and the project it goes to shared - `Move`, and the creation of a session
 /// (issue 593). Asked first (`project_to_move_to`); nothing where it lies already. The project it
 /// goes to is shared with its participants for reading, or its new own made, before the session is
-/// stored as lying there (`SessionController::update_project`, which asks `UpdateSession`), so that
+/// stored as lying there (`SessionController::set_project`, which asks `UpdateSession`), so that
 /// it never lies where its participants read nothing - taken back by `log` if storing it fails, a
 /// new own marked deleted again, announced so as it was announced made, and purged -; then the
 /// shared project it left has the entry of its participants taken away, in the kernel's name - what
@@ -1064,7 +1064,7 @@ pub(crate) async fn move_to(
         MoveTarget::Own(_) => {}
     }
     let to = target.project().id;
-    session.update_project(context, to).await?;
+    session.set_project(context, to).await?;
     if let Some(left) = left {
         let participants = Subject::Group(GroupId::of_session(session.id()));
         let unsharing = async {
@@ -1240,12 +1240,12 @@ async fn attach(
         require_attachable(kernel.workspace_manager(), context, workspace, id).await?;
     }
     let before = document.workspace;
-    session.update_workspace(context, workspace).await?;
+    session.set_workspace(context, workspace).await?;
     {
         // Its attaching was permitted: taken back in the kernel's name.
         let (session, running) = (Arc::clone(&session), running.clone());
         log.record("attaching a workspace to a session", async move {
-            session.update_workspace(&SecurityContext::system(), before).await?;
+            session.set_workspace(&SecurityContext::system(), before).await?;
             if let Some(running) = running {
                 running.follow_workspace().await?;
             }
@@ -2753,17 +2753,17 @@ mod tests {
         let not_started = || kernel.session_register().running(id).is_none();
         let renaming = |name: &'static str| {
             Update::new(&ctx, id, move |session, context| {
-                Box::pin(async move { session.update_name(&context, name).await })
+                Box::pin(async move { session.set_name(&context, name).await })
             })
         };
 
         kernel.procedures().run(renaming("renamed")).await.expect("renamed");
         let languages = Update::new(&ctx, id, |session, context| {
-            Box::pin(async move { session.update_language(&context, Some("de")).await })
+            Box::pin(async move { session.set_language(&context, Some("de")).await })
         });
         kernel.procedures().run(languages).await.expect("held in German");
         let zones = Update::new(&ctx, id, |session, context| {
-            Box::pin(async move { session.update_time_zone(&context, Some("Europe/Berlin")).await })
+            Box::pin(async move { session.set_time_zone(&context, Some("Europe/Berlin")).await })
         });
         kernel.procedures().run(zones).await.expect("in Berlin's time");
         let changed = stored().await;

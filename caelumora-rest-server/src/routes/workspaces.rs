@@ -117,7 +117,7 @@ pub(super) async fn rename_workspace(
 ) -> Result<Json<WorkspaceResponse>, ApiError> {
     controller(&state, &user, workspace_id)
         .await?
-        .update_name(&user.security_context(), &request.name)
+        .set_name(&user.security_context(), &request.name)
         .await?;
     Ok(Json(owned(&state, &user, workspace_id).await?))
 }
@@ -131,7 +131,7 @@ pub(super) async fn describe_workspace(
 ) -> Result<Json<WorkspaceResponse>, ApiError> {
     controller(&state, &user, workspace_id)
         .await?
-        .update_description(&user.security_context(), request.description.as_deref())
+        .set_description(&user.security_context(), request.description.as_deref())
         .await?;
     Ok(Json(owned(&state, &user, workspace_id).await?))
 }
@@ -145,7 +145,7 @@ pub(super) async fn reclassify_workspace(
 ) -> Result<Json<WorkspaceResponse>, ApiError> {
     controller(&state, &user, workspace_id)
         .await?
-        .update_classification(&user.security_context(), classification)
+        .set_classification(&user.security_context(), classification)
         .await?;
     Ok(Json(owned(&state, &user, workspace_id).await?))
 }
@@ -243,7 +243,7 @@ pub(super) async fn set_access(
         AccessEntry::acl_of(entries).map_err(|e| ApiError::bad_request("invalid_access", e))?;
     controller(&state, &user, workspace_id)
         .await?
-        .update_access(&user.security_context(), acl)
+        .set_access(&user.security_context(), acl)
         .await?;
     Ok(Json(owned(&state, &user, workspace_id).await?))
 }
@@ -283,7 +283,7 @@ pub(super) async fn set_uses_workspace(
 ) -> Result<Json<ChannelResponse>, ApiError> {
     let (_, channel) = open_channel(&state, &user, session_id, channel_id).await?;
     let context = user.security_context();
-    let changing = channel.controller().update_uses_workspace(&context, request.uses);
+    let changing = channel.controller().set_uses_workspace(&context, request.uses);
     changing.await?;
     Ok(Json(channel_response(&state, &user, session_id, channel_id).await?))
 }
