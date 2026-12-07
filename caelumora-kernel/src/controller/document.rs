@@ -18,7 +18,6 @@ use caelumora_domain::value::text::{Described, Description};
 use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext};
 use caelumora_store::EntityStore;
 use std::fmt::{self, Debug};
-use std::slice;
 use std::sync::Arc;
 use tokio::sync::{Mutex, MutexGuard};
 use tracing::{info, warn};
@@ -229,8 +228,8 @@ pub(super) fn log_changed<T: Stored>(ctx: &SecurityContext, document: &T) {
 /// or of a `LiveDocument`, holding its lock: the document to change (`current`, or `reached` as
 /// stored), changed and stored - and taken over live, where it is held so - (`change`, `apply`),
 /// then announced (`announce`, `announce_update`) - or both at once for what every kind keeps
-/// alike, its name, its description and its access list (`rename`, `describe`, `set_access`,
-/// `share`, `unshare`, issue 638), and the members of a kind that has them (`set_members`).
+/// alike, its name, its description and its access lists (`rename`, `describe`, `change_access`
+/// and its uses, issue 638), and the members of a kind that has them (`set_members`).
 pub struct Writing<'a, T: Stored> {
     stored: &'a StoredDocument<T>,
     /// On whose behalf the document is changed: whose reach and permissions are asked.
@@ -399,76 +398,84 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
         Ok(())
     }
 
-    /// Gives the document the access list `acl` (issues 23, 638): reached as the views reach it,
-    /// each group the list newly names read - who names one must read it (issue 286) -, then
-    /// changed as `change` changes it, which is where its owner's act is asked, and announced
-    /// without the list, which only its owner sees (`EntityChange::AccessChanged`): whether the
-    /// caller reads a group tells them nothing of others (issue 312).
+    /// Gives the document the access list `acl` (issues 23, 638), as every change of its lists
+    /// someone asks for is made (`change_access`).
     ///
     /// # Errors
-    /// `StoreError::NotFound` if the caller does not reach it, `Validation` for an entry that names
-    /// an agent, the system or nobody, or a group the caller cannot read; otherwise as `change` -
-    /// `PermissionDenied` for anyone but its owner.
+    /// As `change_access`.
     pub async fn set_access(&mut self, acl: Vec<AclEntry>) -> StoreResult<()> {
-        self.set_access_with(acl, |_, _| {}).await
+        self.change_access(|document| document.security_attributes_mut().acl.clone_from(&acl)).await
     }
 
-    /// Gives the document the access list `acl` as `set_access` does, changing it as well as
-    /// `along` says, given the document before and the list it gets: for what a kind changes of
-    /// its own when its list changes - an artifact's versions read by whom the list newly names.
+    /// Changes the access lists of the document as `change` says (issues 23, 638): reached as the
+    /// views reach it, each group its own list names anew read - who names one must read it (issue
+    /// 286), told by `change` applied to a copy -, then changed as `change` changes it, which is
+    /// where its owner's act is asked, and announced without the lists, which only its owner sees
+    /// (`EntityChange::AccessChanged`): whether the caller reads a group tells them nothing of
+    /// others (issue 312). What a kind changes of its lists besides its own - an artifact's
+    /// versions' - is the kind's `change`.
     ///
     /// # Errors
-    /// As `set_access`.
-    pub async fn set_access_with(
-        &mut self,
-        acl: Vec<AclEntry>,
-        mut along: impl FnMut(&mut T, &[AclEntry]),
-    ) -> StoreResult<()> {
+    /// `StoreError::NotFound` if the caller does not reach it, `Validation` for a group named anew
+    /// that the caller cannot read, or for an entry that names an agent, the system or nobody;
+    /// otherwise as `change` - `PermissionDenied` for anyone but its owner.
+    pub async fn change_access(&mut self, change: impl FnMut(&mut T)) -> StoreResult<()> {
         let reached = self.reached().await?;
-        let had = &reached.security_attributes().acl;
-        require_nameable(self.stored.groups.as_ref(), self.ctx, had, &acl).await?;
-        self.change_access(|document| {
-            along(document, &acl);
-            document.security_attributes_mut().acl = acl.clone();
-        })
-        .await
+        self.change_access_of(&reached, change).await
+    }
+
+    /// Changes the access lists of `reached`, the document as reached, as `change_access` does.
+    async fn change_access_of(
+        &mut self,
+        reached: &T,
+        mut change: impl FnMut(&mut T),
+    ) -> StoreResult<()> {
+        let mut changed = reached.clone();
+        change(&mut changed);
+        let (had, named) = (&reached.security_attributes().acl, &changed.security_attributes().acl);
+        require_nameable(self.stored.groups.as_ref(), self.ctx, had, named).await?;
+        let ((), document) = self
+            .change(|document| {
+                change(document);
+                Ok(())
+            })
+            .await?;
+        self.announce(GlobalEvent::access_changed::<T>(&self.stored.address), &document);
+        Ok(())
     }
 
     /// Gives `subject` an entry of its own in the document's access list that reaches as far as
-    /// `grant`, as `set_access` changes the list (`SecurityAttributes::share`): nothing written nor
-    /// announced if an entry of `subject`'s grants as much already. Of the list alone: whether
-    /// `subject` reaches the document otherwise is the policy's.
+    /// `grant`, as `change_access` changes it (`SecurityAttributes::share`): nothing written nor
+    /// announced if an entry of `subject`'s grants as much already - answered before the store asks
+    /// the owner's act, so that a caller asks whether its caller may change the document first, as
+    /// the procedures do. Of the list alone: whether `subject` reaches the document otherwise is
+    /// the policy's.
     ///
     /// # Errors
-    /// As `set_access`.
+    /// As `change_access`.
     pub(super) async fn share(&mut self, subject: Subject, grant: Grant) -> StoreResult<()> {
         let reached = self.reached().await?;
         if !reached.security_attributes().clone().share(subject, grant) {
             return Ok(());
         }
-        let had = &reached.security_attributes().acl;
-        let entry = AclEntry { subject, grant };
-        let groups = self.stored.groups.as_ref();
-        require_nameable(groups, self.ctx, had, slice::from_ref(&entry)).await?;
-        self.change_access(|document| {
+        self.change_access_of(&reached, |document| {
             document.security_attributes_mut().share(subject, grant);
         })
         .await
     }
 
-    /// Takes the entries of `subject` away from the document's access list, as `set_access` changes
-    /// it (`SecurityAttributes::unshare`): nothing written nor announced if there is none. Of the
-    /// list alone, as `share`.
+    /// Takes the entries of `subject` away from the document's access list, as `change_access`
+    /// changes it (`SecurityAttributes::unshare`): nothing written nor announced if there is none,
+    /// answered before the store asks, as `share`. Of the list alone, as `share`.
     ///
     /// # Errors
-    /// `StoreError::NotFound` if the caller does not reach it; otherwise as `change` -
-    /// `PermissionDenied` for anyone but its owner.
+    /// As `change_access`.
     pub(super) async fn unshare(&mut self, subject: Subject) -> StoreResult<()> {
         let reached = self.reached().await?;
         if !reached.security_attributes().clone().unshare(subject) {
             return Ok(());
         }
-        self.change_access(|document| {
+        self.change_access_of(&reached, |document| {
             document.security_attributes_mut().unshare(subject);
         })
         .await
@@ -508,19 +515,6 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
             })
             .await?;
         self.announce_also_to(document.members_changed(), &document, left);
-        Ok(())
-    }
-
-    /// Changes the document's access list as `change` says, as `change` changes the document,
-    /// and announces that its access list changed.
-    async fn change_access(&mut self, mut change: impl FnMut(&mut T)) -> StoreResult<()> {
-        let ((), document) = self
-            .change(|document| {
-                change(document);
-                Ok(())
-            })
-            .await?;
-        self.announce(GlobalEvent::access_changed::<T>(&self.stored.address), &document);
         Ok(())
     }
 
@@ -647,10 +641,10 @@ mod tests {
         assert_eq!(*acl, [AclEntry { subject: reader, grant: Grant::Read }]);
     }
 
-    /// Issue 677: what a kind changes along with an access list is given the document as it was
-    /// and the list it gets, stored with it, and announced as the list's change alone, once.
+    /// Issue 677: an access change stores every list the change touches and announces it as the
+    /// lists' change, once.
     #[tokio::test]
-    async fn what_changes_along_with_an_access_list_is_stored_and_announced_with_it() {
+    async fn an_access_change_is_stored_and_announced_once() {
         let policies = Policies::permitting_all();
         let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
         let system = SecurityContext::system();
@@ -664,26 +658,20 @@ mod tests {
         let document = LiveDocument::new(agent, Arc::clone(&stores.agents), stores.groups, bus);
         let writer =
             AclEntry { subject: Subject::Actor(ActorId::User(UserId::new())), grant: Grant::Write };
-        let acl = vec![reader, writer];
 
-        let mut seen = Vec::new();
-        let mut writing = document.write(&system).await;
-        writing
-            .set_access_with(acl.clone(), |agent, acl| {
-                seen.push((agent.security_attributes.acl.clone(), acl.to_vec()));
-                agent.rename(Name::new("helper").unwrap());
-            })
+        document
+            .write(&system)
+            .await
+            .change_access(|agent| agent.security_attributes.acl = vec![reader, writer])
             .await
             .unwrap();
-        drop(writing);
 
-        assert_eq!(seen, [(vec![reader], acl.clone())], "the list it had, and the one it gets");
         let stored = stores.agents.get(&system, document.load().id).await.unwrap();
-        assert_eq!((stored.name.name.as_str(), stored.security_attributes.acl), ("helper", acl));
+        assert_eq!(stored.security_attributes.acl, [reader, writer]);
         let heard = events.drain().await;
         let changes: Vec<EntityChange> =
             heard.iter().filter_map(|e| e.about::<Agent>()).map(|(_, c)| c.clone()).collect();
-        assert_eq!(changes, [EntityChange::AccessChanged], "once, as the list's change");
+        assert_eq!(changes, [EntityChange::AccessChanged], "once, as the lists' change");
     }
 
     /// Issue 677: the companions a document is built following follow each change of it, once it

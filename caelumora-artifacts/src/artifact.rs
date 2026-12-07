@@ -221,24 +221,25 @@ impl Artifact {
         grant_reading(&mut self.security_attributes.acl, subject);
     }
 
-    /// Lets whom `acl`, the list it is about to get, newly names read every version there is, if
-    /// `versions` says `Handed` - reading, whatever `acl` grants of the artifact. Whom the list no
-    /// longer names reads no version, since that needs the artifact's list too.
-    pub fn hand_on(&mut self, acl: &[AclEntry], versions: VersionAccess) {
-        if versions == VersionAccess::Kept {
-            return;
-        }
-        let had = &self.security_attributes.acl;
-        let named: Vec<Subject> = acl
-            .iter()
-            .map(|entry| entry.subject)
-            .filter(|subject| !had.iter().any(|entry| entry.subject == *subject))
-            .collect();
-        for version in &mut self.versions {
-            for subject in &named {
-                version.grant_reading(*subject);
+    /// Gives it the access list `acl`, whom the list newly names reading every version there is
+    /// as well if `versions` says `Handed` (`setfacl -R`, issue 339) - reading, whatever `acl`
+    /// grants of the artifact. Whom the list no longer names reads no version, since that needs
+    /// the artifact's list too.
+    pub fn set_acl(&mut self, acl: &[AclEntry], versions: VersionAccess) {
+        if versions == VersionAccess::Handed {
+            let had = &self.security_attributes.acl;
+            let named: Vec<Subject> = acl
+                .iter()
+                .map(|entry| entry.subject)
+                .filter(|subject| !had.iter().any(|entry| entry.subject == *subject))
+                .collect();
+            for version in &mut self.versions {
+                for subject in &named {
+                    version.grant_reading(*subject);
+                }
             }
         }
+        self.security_attributes.acl = acl.to_vec();
     }
 
     /// Adds `version` as its next one, numbered after the latest, and answers its number; whom the
@@ -522,9 +523,11 @@ mod tests {
         };
 
         let mut kept = artifact.clone();
-        kept.hand_on(&acl, VersionAccess::Kept);
+        kept.set_acl(&acl, VersionAccess::Kept);
         assert_eq!(readers(&kept), [vec![], vec![]], "the versions' lists as they were");
-        artifact.hand_on(&acl, VersionAccess::Handed);
+        assert_eq!(kept.security_attributes.acl, acl, "the artifact's list given");
+        artifact.set_acl(&acl, VersionAccess::Handed);
+        assert_eq!(artifact.security_attributes.acl, acl, "alike");
         assert_eq!(readers(&artifact), [vec![bob], vec![bob]], "bob alone, newly named");
         assert!(
             artifact.versions.iter().flat_map(|v| &v.acl).all(|entry| entry.grant == Grant::Read),

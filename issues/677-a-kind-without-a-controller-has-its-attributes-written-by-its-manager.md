@@ -151,8 +151,9 @@ Each step is reviewed and committed on its own, on the branch
 - [x] 8. Members set in one place: `Writing::set_members`
 - [x] 9. The companions of a document follow every change: `Companion::follow`
 - [x] 10. The companions of the groups of participants made once: `GroupManager::participant_groups`
-- [ ] 11. One building block for access changes: `Writing::change_access`
+- [x] 11. One building block for access changes: `Writing::change_access`
 - [ ] 12. The memory and the notes: a controller per document
+- [ ] 13. Sharing that changes nothing asks the owner's act first
 
 ### Interfaces
 
@@ -212,8 +213,7 @@ impl ControllerManager {   // `groups: Arc<Lifecycle<Group>>` becomes `groups: &
         histories: Arc<dyn HistoryStore>, groups: &GroupManager) -> Self;
 }
 // Writing (step 11), `set_access_with` gone
-pub async fn change_access(&mut self, named: &[AclEntry], change: impl FnMut(&mut T))
-    -> StoreResult<()>;
+pub async fn change_access(&mut self, change: impl FnMut(&mut T)) -> StoreResult<()>;
 // Writing (step 4): every method acts on behalf of the context it was begun with - `reached()`,
 // `change(change)`, `apply(update)`, `rename(name)`, `describe(description)`, `set_access(acl)`,
 // `set_access_with(acl, along)`, `share(subject, grant)`, `unshare(subject)`.
@@ -373,9 +373,22 @@ impl MemoryController {
    another crate's by `GroupManager::permitting`, as `Lifecycle::permitting`.
 11. **One building block for access changes.** `Writing::change_access`; `set_access`, `share`,
    `unshare` and the artifact's `set_access` uses of it; `set_access_with` goes; issue 339 notes
-   that handing an access change on to the versions is `setfacl -R`. No change of behaviour.
+   that handing an access change on to the versions is `setfacl -R`. No change of behaviour. As
+   built: `change_access` takes the change alone, and reads off a copy it is applied to which
+   groups it names anew, so that no caller says by hand what issue 286 asks; every access change
+   is stored and announced, `share` and `unshare` keeping their own check that nothing changes -
+   not a check in `change_access`, which would answer one who may not change the lists before the
+   store asks them, and tell them so what the lists hold; an artifact's new list and what it hands
+   on to the versions are one change of the artifact (`Artifact::set_acl`).
 12. **The memory and the notes: a controller per document**, handed out by their managers;
    PATTERNS.md *Manager* and *Controller*. No change of behaviour.
+13. **Sharing that changes nothing asks the owner's act first.** `share` and `unshare` of
+   `Writing` answer that nothing changes before the store asks whether the caller may change the
+   document, so that one who reaches it but may not change it would learn from the answer whom it
+   is shared with; not reachable today - the procedures ask the update first, the rest runs in the
+   kernel's name, no route calls them -, but the public `share` and `unshare` of the workspace's
+   and the project's controllers let a later caller miss it. Found in the review of step 11; the
+   way to close it is planned with the maintainer before the step.
 
 ## History
 
@@ -414,3 +427,6 @@ impl MemoryController {
   changes and the memory and the notes follow as steps 11 and 12.
 - **2026-12-07** — Step 10 done: the companions of the groups of participants are made once, by
   the `GroupManager`, and handed to the lifecycles and the documents alike.
+- **2026-12-07** — Step 11 done: an access change is one building block
+  (`Writing::change_access`), which reads off the change what it names anew; `set_access_with`
+  goes. Step 13 planned from its review.

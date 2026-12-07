@@ -5385,13 +5385,13 @@ async fn a_workspace_is_reached_by_its_list_wherever_one_acts() {
         [Some("bob")],
         "its owner sees whom, by name"
     );
-    assert!(
-        matches!(
-            workspace(&world, docs.id).await.set_access(&bob, Vec::new()).await,
-            Err(WorkspaceError::Store(StoreError::PermissionDenied(_)))
-        ),
-        "a reader does not change the list"
-    );
+    for acl in [Vec::new(), bobs.clone()] {
+        let refused = workspace(&world, docs.id).await.set_access(&bob, acl).await;
+        assert!(
+            matches!(refused, Err(WorkspaceError::Store(StoreError::PermissionDenied(_)))),
+            "a reader does not change the list, nor gives it the one it has, which would tell him"
+        );
+    }
     assert!(
         matches!(
             views(&carol).entity::<WorkspaceView>(docs.id).await,
@@ -5660,6 +5660,13 @@ async fn a_group_is_named_in_an_access_list_only_by_who_reads_it() {
             "carol: GetGroup(alice's) no"
         ]),
         "reached, then the group: her own question"
+    );
+    let project_subject = Subject::Group(project.id);
+    let refused =
+        workspace(&world, hers.id).await.share(&carol, project_subject, Grant::Read).await;
+    assert!(
+        matches!(refused, Err(WorkspaceError::Store(StoreError::Validation(_)))),
+        "nor shared with it entry by entry: {refused:?}"
     );
 }
 

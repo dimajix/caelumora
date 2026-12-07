@@ -46,12 +46,13 @@ impl ArtifactController {
         Ok(())
     }
 
-    /// Gives the artifact the access list `acl` on behalf of `ctx`, as every kind's list is given
-    /// (`Writing::set_access_with`): reached as `ctx` reaches it, each group the list newly names
-    /// read, since who names one must read it (issue 286), then stored, which is where its owner's
-    /// act is asked (`UpdateArtifact`) - whether the caller reads a group tells them nothing of
-    /// others (issue 312) -, and announced without the list, which only its owner sees. Whom the
-    /// list newly names reads its versions as `versions` says (`Artifact::hand_on`).
+    /// Gives the artifact the access list `acl` on behalf of `ctx`, as every change of the lists
+    /// someone asks for is made (`Writing::change_access`): reached as `ctx` reaches it, each group
+    /// the list newly names read, since who names one must read it (issue 286), then stored, which
+    /// is where its owner's act is asked (`UpdateArtifact`) - whether the caller reads a group
+    /// tells them nothing of others (issue 312) -, and announced without the list, which only its
+    /// owner sees. Whom the list newly names reads its versions as `versions` says
+    /// (`Artifact::set_acl`), as `setfacl -R` hands an entry on to a directory's files (issue 339).
     ///
     /// # Errors
     /// `NotFound` if `ctx` does not reach it, or what the store reports - `PermissionDenied`,
@@ -64,7 +65,7 @@ impl ArtifactController {
         versions: VersionAccess,
     ) -> ArtifactResult<()> {
         let mut writing = self.document.write(ctx).await?;
-        writing.set_access_with(acl, |artifact, acl| artifact.hand_on(acl, versions)).await?;
+        writing.change_access(|artifact| artifact.set_acl(&acl, versions)).await?;
         Ok(())
     }
 
