@@ -85,14 +85,14 @@ impl ProjectManager {
     }
 
     /// The own projects of sessions (`OwnProject`): where a procedure finds the own project of a
-    /// session, as the lifecycle of sessions finds it as its companion.
+    /// session, as the lifecycle of sessions finds it as its companion, and has a new one made for
+    /// a session whose own was lifted (`procedure::session::move_to`).
     pub(crate) fn own_projects(&self) -> &OwnProject {
         &self.own_projects
     }
 
     /// The lifecycle of projects, shared ones and the own projects of sessions, by which the
-    /// procedures of a project delete, restore and purge them (`procedure::project`), and a
-    /// session is given a new own once its own was lifted (`procedure::session::move_to`).
+    /// procedures of a project delete, restore and purge them (`procedure::project`).
     pub(crate) fn lifecycle(&self) -> &Arc<Lifecycle<Project>> {
         &self.projects
     }

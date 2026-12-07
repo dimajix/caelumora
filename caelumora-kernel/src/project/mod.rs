@@ -5,8 +5,8 @@
 //! list and where it lies - its controller changes (`controller::ProjectController`). A session's
 //! own project is the session's: made, deleted, restored and purged with the session
 //! (`procedure::session`), by the same lifecycle. A session is put into a project or taken out
-//! into its own by `procedure::session::move_to`, which makes it a new own where its own was
-//! lifted.
+//! into its own by `procedure::session::move_to`, which has `OwnProject` make it a new own where
+//! its own was lifted.
 
 mod manager;
 mod own;

@@ -24,9 +24,9 @@ use caelumora_domain::channel::Channel;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::config::DEFAULT_MAX_FILE_BYTES;
 use caelumora_domain::content::ContentId;
-use caelumora_domain::event::{Announcing, EventPublisher, GlobalEvent};
+use caelumora_domain::event::EventPublisher;
 use caelumora_domain::group::{Group, GroupId};
-use caelumora_domain::project::ProjectId;
+use caelumora_domain::project::{Project, ProjectId};
 use caelumora_domain::removal::Removal;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::security::{SecurityAttributes, Subject};
@@ -90,12 +90,14 @@ fn versions_key_of(artifact: &Artifact) -> ArtifactResult<String> {
 }
 
 pub struct ArtifactManager {
-    /// The lifecycle of artifacts: each deleted, restored and purged by it, announced as each is
-    /// (issue 593); made by publishing, announced with the version it is made with. It is guarded
-    /// by the holders of the scopes artifacts lie in (issue 458) - asked whether an artifact may be
-    /// published into a project's (issue 467) -, and the artifacts go with them
+    /// The lifecycle of artifacts: each made - by publishing its first version, announced with
+    /// it -, deleted, restored and purged by it, announced as each is (issue 593). It is guarded
+    /// by the holders of the scopes artifacts lie in (issue 458) - a new artifact kept only while
+    /// its project is there (issue 467) -, and the artifacts go with them
     /// (`KernelBuilder::scoped_lifecycle`).
     artifacts: Arc<Lifecycle<Artifact>>,
+    /// The projects, reached in the caller's name before anything is published into one.
+    projects: Arc<dyn EntityStore<Project>>,
     /// The groups, which the controllers prune their lists of and ask of a list that names one.
     groups: Arc<dyn EntityStore<Group>>,
     events: Arc<EventBus>,
@@ -143,6 +145,7 @@ impl ArtifactManager {
         let events = Arc::clone(kernel.event_bus());
         Ok(Self {
             artifacts: kernel.scoped_lifecycle(&artifacts, vec![content]),
+            projects: Arc::clone(&kernel.entity_stores().projects),
             groups: Arc::clone(&kernel.entity_stores().groups),
             events,
             policies: kernel.policies().clone(),
@@ -230,7 +233,7 @@ impl ArtifactManager {
             return Err(ArtifactError::InvalidScope);
         };
         let description = Description::optional(description)?;
-        self.artifacts.require_holder(ctx, &name.scope).await?;
+        self.projects.get(ctx, project_id).await?;
         // Found whoever's it is, so that one not the caller's to add to is
         // refused as such rather than taken for a name to make anew.
         let existing = self
@@ -303,6 +306,16 @@ impl ArtifactManager {
             acl: Vec::new(),
         };
         version.grant_reading(participants);
+        // A new artifact is made by its lifecycle: heard made by whoever reads it and its first
+        // version (`Artifact::part_announced`), and kept only while the project is there (issue
+        // 458) - taken back with its content otherwise, which leaves `forget` nothing to remove.
+        // Where the store cannot even mark it deleted as it is taken back, it stays live in a
+        // project deleted meanwhile and `forget` removes its content all the same: it goes with
+        // the project's purge, and is left without content only if the project is restored - a
+        // deletion racing a publication, and a failing store besides. A version is added by the
+        // artifact's controller: one that was there before goes with the project if it was
+        // written first, and is not found by the write otherwise - marked deleted, changed since
+        // it was read (issue 492).
         let made = existing.is_none();
         let stored = match existing {
             Some(artifact) => {
@@ -319,7 +332,7 @@ impl ArtifactManager {
                     version,
                 );
                 artifact.grant_reading(members);
-                let created = self.artifacts.store().create(ctx, &mut artifact).await;
+                let created = self.artifacts.create(ctx, &mut artifact).await;
                 created.map(|()| (artifact, 1)).map_err(ArtifactError::from)
             }
         };
@@ -330,16 +343,6 @@ impl ArtifactManager {
                 return Err(e);
             }
         };
-        // A new one is heard made by whoever reads the artifact and its first version
-        // (`Artifact::part_announced`), as it is made, so that taking it back below balances it
-        // (issue 593); a version added, by its controller. A new artifact is kept only if the
-        // project is still there (issue 458), taken back and announced deleted otherwise; one that
-        // was there before goes with the project if it was written first, and was not found by the
-        // write otherwise - marked deleted, changed since it was read (issue 492).
-        if made {
-            self.events.announce(GlobalEvent::created::<Artifact>(&id), &artifact);
-            self.artifacts.keep_made(&artifact).await?;
-        }
         info!(artifact = %id, version = number, by = %ctx.caller_id, "Artifact published");
         Ok((artifact, number))
     }

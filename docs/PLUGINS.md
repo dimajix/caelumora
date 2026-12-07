@@ -97,8 +97,8 @@ it registers, a plugin
     an artifact's content by the storage it lies in - as it is purged or discarded; for a kind
     that lies in scopes (`scoped_lifecycle`), the lifecycle goes with what holds the scope a
     document lies in, and puts it there only while the holder is there: asked before it writes
-    (`require_creatable`, `require_holder`) and once it has written (`create`, `keep_made`,
-    `restore`), so that nothing is left in the scope of a holder deleted meanwhile (issue 458);
+    (`require_creatable`) and once it has written (`create`, `restore`), so that nothing is left in
+    the scope of a holder deleted meanwhile (issue 458);
 *   makes what it keeps behind an agent or a channel go with it (`keeps_behind`, a `KeptBehind` of
     the kind, which `KeepsBehind`): removed by the `Lifecycle` of the kind when the entity is purged
     or discarded, after what the kernel keeps behind it - an agent's whether it is purged alone or

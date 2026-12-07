@@ -1,10 +1,11 @@
-//! `OwnProject`: a session's own project, found and kept in step with the session (issues 467,
-//! 639). It is the one that lies in the session's scope (`LiesIn<Session> for Project`), under its
-//! fixed name (`Project::own_name`); once lifted into a shared one, it is the session's no longer.
-//! The procedures find it here, and the lifecycle of sessions keeps it as its companion: made with
-//! the session, of the id it names, deleted with its mark, restored before it and purged after what
-//! lies behind it, in the kernel's name, each by the lifecycle of projects, which keeps the group
-//! of its members with it.
+//! `OwnProject`: a session's own project, found, made and kept in step with the session (issues
+//! 467, 639, 680). It is the one that lies in the session's scope (`LiesIn<Session> for Project`),
+//! under its fixed name (`Project::own_name`); once lifted into a shared one, it is the session's
+//! no longer. The procedures find it here, and make a new one here for a session whose own was
+//! lifted; the lifecycle of sessions keeps it as its companion: made with the session, of the id
+//! it names, deleted with its mark, restored before it and purged after what lies behind it, in
+//! the kernel's name, each by the lifecycle of projects, which keeps the group of its members with
+//! it.
 
 use crate::lifecycle::{Companion, Lifecycle};
 use async_trait::async_trait;
@@ -26,6 +27,24 @@ impl OwnProject {
     /// The own projects of sessions, kept by `projects`.
     pub(crate) fn new(projects: &Arc<Lifecycle<Project>>) -> Self {
         Self(Arc::clone(projects))
+    }
+
+    /// Makes a new own project for `session`, whose own was lifted (issue 467) - with the group of
+    /// its members, in the kernel's name -, for the procedure that moves the session into it.
+    ///
+    /// # Errors
+    /// Whatever the store reports; as `Lifecycle::create`.
+    pub(crate) async fn make_anew(&self, session: &Session) -> StoreResult<Project> {
+        self.made(session.new_own_project()).await
+    }
+
+    /// Discards `own`, made a moment ago by `make_anew`, for a procedure that failed after it
+    /// (`Lifecycle::discard`).
+    ///
+    /// # Errors
+    /// Whatever the store reports.
+    pub(crate) async fn discard(&self, own: &Project) -> StoreResult<()> {
+        self.0.discard(own).await
     }
 
     /// The own project of `session`, if it is there - none once it was lifted (issue 467) -, read
@@ -55,6 +74,12 @@ impl OwnProject {
         Ok(deleted.items.into_iter().next())
     }
 
+    /// `own`, made in the kernel's name with the group of its members.
+    async fn made(&self, mut own: Project) -> StoreResult<Project> {
+        self.0.create(&SecurityContext::system(), &mut own).await?;
+        Ok(own)
+    }
+
     /// The own projects of `session`, live and deleted, as they lie in its scope.
     async fn of(&self, session: &Session) -> StoreResult<Vec<Project>> {
         let system = SecurityContext::system();
@@ -73,8 +98,7 @@ impl Companion<Session> for OwnProject {
     /// whoever makes a session names a project of its own, never a shared one, which it is moved
     /// into once it is made (`procedure::session::move_to`).
     async fn make(&self, session: &Session) -> StoreResult<()> {
-        let mut own = session.own_project();
-        self.0.create(&SecurityContext::system(), &mut own).await
+        self.made(session.own_project()).await.map(drop)
     }
 
     /// Marks the own project of `session` deleted with `removal`, with the group of its members.

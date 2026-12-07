@@ -1,6 +1,6 @@
 # 680 — Some documents are made past their lifecycle or its companion
 
-**Status:** open
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -53,4 +53,23 @@ document.
   first, before an artifact is looked up by its name in the kernel's name - a name in a project the
   caller does not read is not to be told by which verb is asked -; how, without `require_holder`,
   is to be decided here.
-
+- **2026-12-07** — Planned with the maintainer, on the branch
+  `issue-680-documents-made-by-their-lifecycle`, in two steps. 1: an artifact is made by
+  `Lifecycle::create`; the project is read first by the store of projects, in the caller's name -
+  reaching the object, as an operation reaches it first, the same question `ScopeHolders::require`
+  asks of a project's scope -, not by `require_creatable`, which asks `CreateArtifact` and would
+  refuse who may add a version but make none. 2: a session's new own project is made and discarded
+  by `OwnProject` (`make_anew`, `discard`); whether a project is a session's own is asked of the
+  project (`Project::is_own_of`) - a predicate on one document, the domain's, beside the condition
+  `LiesIn<Session>` -, not of `OwnProject`, which finds and keeps it in the store.
+- **2026-12-07** — Step 1 done: `ArtifactManager::publish` makes a new artifact by
+  `Lifecycle::create`, and reads the project ahead by the store of projects; `require_holder` is
+  gone, `keep_made` private to `Lifecycle`. One difference: a new artifact taken back as its project
+  went meanwhile has `forget` run after, which finds nothing left to remove - but where the store
+  cannot mark it deleted as it is taken back: then it stays live and loses its content, as it did
+  not before. It goes with the project's purge; only a project restored after keeps an artifact
+  whose version has no content - a deletion racing a publication and a failing store at once.
+- **2026-12-07** — Step 2 done: a session's new own project is made and discarded by `OwnProject`
+  (`make_anew`, `discard`), which `procedure::session::move_to` asks; `project_to_move_to` tells a
+  session's own from another session's and a shared one by `Project::is_own_of`, held together
+  with the condition of what lies in a session by a test. No answer changes.
