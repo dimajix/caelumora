@@ -59,7 +59,9 @@ costs the author more than one that is missing.
 
 Report only what a rule or a principle backs, and name which; no matters of taste, no praise, no
 summary of the change. Tell apart what lies in the change itself, which its author fixes, and what
-lies in the code around it, which goes to the maintainer as a finding. Group what you found:
+lies in the code around it, which its author fixes along the way or leaves to the maintainer, as
+AGENTS.md#findings decides; for a finding around the change, say which of the two you think it is.
+Group what you found:
 
 ```markdown
 ## Rule violations

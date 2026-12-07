@@ -152,8 +152,8 @@ under `## History`), and numbers are never reused.
     and the tests. Where the work adds or changes a public
     interface or raises an architecture question, put the plan before the maintainer and wait for
     the decision.
-4.  **Implement.** Make the change completely: everything it needs, nothing beside it - its tests
-    included.
+4.  **Implement.** Make the change completely: everything it needs, its tests included, and what
+    you find around it fixed as [Findings](#findings) describes - nothing else beside it.
 5.  **Document.** Update the document in `docs/` on the subject, `docs/ARCHITECTURE.md` and/or
     `README.md` where your change changes a concept, a rule or how the parts fit together; what a
     type or method does in detail goes into its doc comments. What belongs where is described in
@@ -176,17 +176,19 @@ under `## History`), and numbers are never reused.
     (`.claude/agents/reviewer.md`) -, telling it the issue and the pattern and interface agreed in
     the plan. What it finds in the change itself - a rule broken, a design finding, a document
     not updated - is fixed, unless it is an architecture question, which goes to the maintainer.
-    What it finds in the code around the change joins your findings, with your assessment; its
-    questions are answered, or passed on to the maintainer.
+    What it finds in the code around the change is handled like your own findings: fixed along the
+    way, or reported with your assessment. Its questions are answered, or passed on to the
+    maintainer.
 7.  **Verify.** Run the tests. Every test passes, as does
     `cargo clippy --workspace --all-targets`.
 8.  **Record.** If the change resolves or advances an issue, update its status in the issue file
     and append a dated entry under `## History`.
 9.  **Report.** Leave the change in the working tree and summarise it: what it changes, what the
-    self-review simplified and what it could not, your findings (below) and the reviewer's, and
-    which stored data has to be deleted, if any. State exactly what was verified and what was not,
-    including skipped database tests, untested target systems and UI changes not checked in a
-    browser. Then wait for the maintainer's review.
+    self-review simplified and what it could not, what was fixed along the way, the findings left
+    to the maintainer (below) - yours and the reviewer's -, and which stored data has to be
+    deleted, if any. State exactly what was verified and what was not, including skipped database
+    tests, untested target systems and UI changes not checked in a browser. Then wait for the
+    maintainer's review.
 
 ## Working together
 
@@ -208,10 +210,26 @@ around the rule.
 ### Findings
 
 What you come across while working that is not clean - too complex, on the wrong object, repeated,
-misnamed, a pattern followed in one place and not in another - is reported: neither fixed on your
-own nor built around. It goes into a section *Findings* of your summary, each with its place
-(`file:line`), what is wrong, and the refactoring you propose. The maintainer decides whether it
-becomes a step before the work, an issue of its own, or nothing.
+misnamed, a pattern followed in one place and not in another, a typo, a document that no longer
+holds - is fixed in the work on the current issue, not built around and not left for later. How
+it is fixed depends on its size:
+
+*   **A small fix** - a typo, a wrong or outdated sentence in a document or a doc comment, a
+    misleading local name - goes into the change it was found in, without a commit of its own.
+*   **A refactoring of the code around** - repeated logic moved to one place, a method moved to
+    the type it belongs to, two implementations aligned - is made on the work's branch in a commit
+    of its own, without behaviour changes, before the change that builds on it (see *Restructure,
+    then extend*). A fault found there is fixed in a commit of its own, with a test that holds the
+    corrected behaviour.
+*   **An architecture question or a larger subject** - one that needs a decision of the maintainer
+    (see [Decisions](#decisions)), changes a public interface the work does not otherwise touch,
+    or would outweigh the work's own change in the diff - is not fixed here. It goes into a
+    section *Findings* of your summary, each with its place (`file:line`), what is wrong, and the
+    refactoring you propose. The maintainer decides whether it becomes a step before the work, an
+    issue of its own, or nothing.
+
+Where a finding lies between these, ask rather than guess. The summary lists what was fixed along
+the way, under *Fixed along the way*, so that nothing changes unseen.
 
 A finding about a rare case says how it arises - which actions, in which order - and how likely it
 is. Documenting the behaviour and holding it by a test is an option beside restructuring; choose by
@@ -239,7 +257,8 @@ committing.
 Work of several steps - a plan whose steps an issue records - is reviewed and committed step by
 step: once a step is done and verified, stop and report it. Only after the maintainer has reviewed
 and accepted it, commit it on the work's branch - one commit per step, so that each stays
-reviewable on its own - and only then begin the next. Apart from that, commit only when asked to.
+reviewable on its own, beside the commits of refactorings made along the way
+([Findings](#findings)) - and only then begin the next. Apart from that, commit only when asked to.
 Do not push unless asked to, except a new issue.
 
 A commit message has a short subject, a blank line, and then the body. Before pushing, run
