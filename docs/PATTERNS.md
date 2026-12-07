@@ -13,7 +13,7 @@ yet says so and names its issue.
 | To ... | use |
 |---|---|
 | keep a new kind of document | [Entity and store](#entity-and-store), [Manager](#manager) |
-| change what an entity is: its name, rules, access | [Controller](#controller); without one, [Manager](#manager); a session's, `procedure::session::Update` |
+| change what an entity is: its name, rules, access | [Controller](#controller); a session's, `procedure::session::Update` |
 | change what a channel's state records | [State controller](#state-controller) |
 | change what has to hold other objects against such changes: a session's or a shared project's lifecycle, a channel, a thread, someone's part | [Procedure](#procedure) |
 | react to what another object announced | [Follower](#follower) |
@@ -74,11 +74,12 @@ The one owner of a kind's lifecycle - `create`, `delete`, `restore`, `purge` -, 
 kind's `Lifecycle`, which it holds: stored and announced, asked ahead, the holder of the scope
 guarded, what is kept behind removed, the companions with it. Where its changes hold objects
 against each other - sessions, their channels, shared projects -, each verb is a procedure carried
-out by that `Lifecycle`, a holder's by the one cascade (`procedure::holder`). An entity without a
-controller has its attributes changed by its manager too.
-**Not:** verbs named with the kind (`delete_agent`); a kind's lifecycle changed past its manager;
+out by that `Lifecycle`, a holder's by the one cascade (`procedure::holder`).
+**Not:** verbs named with the kind (`delete_agent`); a kind's attributes written by its manager -
+they are its controller's; a kind's lifecycle changed past its manager;
 companions, holders or what is kept behind ordered by hand; a register of what runs in a manager -
-the sessions that run are the `SessionRegister`'s.
+the sessions that run are the `SessionRegister`'s; the writers the memory's and the notes' managers
+keep are none, they hold what a commit needs.
 [CODING-GUIDELINES.md](CODING-GUIDELINES.md#a-modules-manager)
 
 ### Deleting is an event
@@ -91,12 +92,17 @@ event, where that is still possible. Not kept yet: a deleted agent rests in its 
 
 ### Controller
 
-Holds an entity live and is the one writer of its attributes; every setter enforces all that a
-change of its own document asks, stores, takes it over and announces it. The shared ones - of an
-agent, a user, a workspace, a project - are handed out only to whom may read their document; a
-session's and a channel's are reached by their procedures or their loop.
-**Not:** asking what concerns other objects - that is the procedure's; a frontend keeping one
-beyond its act.
+The one writer of an entity's attributes, for every kind changed through the kernel: holding it
+live where running sessions hold it (`LiveDocument`), as stored otherwise (`StoredDocument`);
+every setter enforces all that a change of its own document asks, stores, takes it over and
+announces it. The shared ones - of an agent, a user, a workspace, a project - are handed out only
+to whom may read their document, as a stored document's is, a plugin's kind's by its plugin's
+manager; a session's and a channel's are reached by their procedures or their loop. The memory's
+and the notes' hold no document of `Writing`'s but a commit of their own, and are kept by their
+managers, one per document in the instance, as they hold its numbers and its lock - handed out
+without a check, each read and write asked by the store.
+**Not:** asking what concerns other objects - that is the procedure's, but for the companions its
+document has follow each change (`Companion::follow`); a frontend keeping one beyond its act.
 [STORAGE.md](STORAGE.md#controllers)
 
 ### State controller
@@ -206,7 +212,8 @@ A method of one object that a procedure carries a step out by - a controller's, 
 running loop's: it enforces what it does itself and knows nothing of locking or of the other
 objects - but a `Lifecycle`'s of what goes with its document unconditionally: its companions, made,
 announced and taken back with it, and the holder of its scope, asked before and after, which locks
-nothing.
+nothing; and a controller's `Writing`, which has the companions of its document follow each change
+(`Companion::follow`).
 **Not:** a building block that locks, undoes, or announces across objects beyond that.
 [CODING-GUIDELINES.md](CODING-GUIDELINES.md#rules-for-every-change)
 

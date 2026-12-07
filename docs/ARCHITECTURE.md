@@ -76,12 +76,13 @@ drawn in [CRATES.md](CRATES.md):
     of a channel with what was published in it (issue 328), and the view of a project with what lies
     in it (issue 467). See [TOOLS.md](TOOLS.md#artifacts).
 *   **`caelumora-memory`** - an agent's memory, a plugin and a library built as `caelumora-skills`
-    is: the memory of each agent as a document of its kind, its keeper, the reader and the writer of
-    an agent's work, and the component `agent_memory` (issue 518). See
+    is: the memory of each agent as a document of its kind, its keeper and its writer, the reader
+    and the writer of an agent's work, and the component `agent_memory` (issue 518). See
     [MEMORY.md](MEMORY.md#agent-memory).
 *   **`caelumora-notes`** - an agent's notes in a channel, public and private, a plugin and a
     library built as `caelumora-memory` is: the notes of each agent in each channel as a document
-    of its kind, their keeper, the reader and the writer of an agent's work, the board of a
+    of its kind, their keeper and their writer, the reader and the writer of an agent's work, the
+    board of a
     channel and an agent's private notes as extensions of the views, `/channel notes`, and the
     components `notes` and `private_notes` (issue 607). See [MEMORY.md](MEMORY.md#notes).
 *   **`caelumora-subagents`** - sub-agents, a plugin and a library built as `caelumora-memory` is:
@@ -520,11 +521,12 @@ What changes an entity is split by what it changes:
     A kind goes with the holder of its scope - a session, a channel, a project - by three relations
     (issue 639): what lies in it, deleted and restored with it as far as the caller may - what lies
     in the scopes it holds, which the domain says (`LiesIn`), through `ScopedEntities`, and a
-    project's sessions -; its companions, kept in step with it by its `Lifecycle` - the group of
-    its participants or members, a session's own project -, made or restored before it - asked
-    ahead whether the caller may -, so that they hear it made or restored, deleted at once after its
-    mark, and purged after what is kept behind it; and what is kept behind it (`KeptBehind`). The
-    cascade of a holder through them is written once, in the procedures (`procedure::holder`).
+    project's sessions -; its companions - the group of its participants or members, a session's
+    own project -, kept in step with it by its `Lifecycle`, the groups by every change of it too
+    (`Companion::follow`), made or restored before it - asked ahead whether the caller may -, so
+    that they hear it made or restored, deleted at once after its mark, and purged after what is
+    kept behind it; and what is kept behind it (`KeptBehind`). The cascade of a holder through them
+    is written once, in the procedures (`procedure::holder`).
     Where `Lifecycle` ends and a procedure begins: what goes with a document unconditionally, in
     the kernel's name, is its `Lifecycle`'s - its companions wholly, of what is kept behind it the
     removing alone, since whoever keeps it makes it as it needs it; what depends on the caller's
@@ -539,14 +541,15 @@ What changes an entity is split by what it changes:
     channel what it starts, stops and lets in. No procedure announces anything. An undo is a
     change too, and announces what balances what it undoes - a procedure that fails shows what
     happened, its states in between among it (issue 593). A purge announces nothing.
-*   **What it is - its attributes - is its controller's**, where it has one: a name, a description,
-    rules, participants. Sessions, channels, agents, users, workspaces and projects have one, as
-    running sessions hold them live; the controller stores a change and announces it, so that the
-    live copy and the store do not disagree. What it enforces, and to whom it is handed out, is
-    described in [STORAGE.md](STORAGE.md#controllers).
-*   **An entity without a controller** - a group, a skill, an artifact - is held live by nobody,
-    and its manager changes its attributes too. A controller is made for a kind once
-    something holds it live, not for the sake of this split.
+*   **What it is - its attributes - is its controller's**: a name, a description, rules,
+    participants. A kind whose documents are changed through the kernel has a controller (issue
+    677), which stores a change and announces it: holding the document live where running sessions
+    hold it - sessions, channels, agents, users, workspaces, projects -, so that the live copy and
+    the store do not disagree, and as stored where nothing does (`StoredDocument`) - but the writers
+    of an agent's memory and notes, which keep a commit of their own. What it
+    enforces, and to whom it is handed out, is described in [STORAGE.md](STORAGE.md#controllers).
+    The kinds of the configuration - personalities, session templates, component bundles - have
+    none: they are written to the store, not changed through the kernel (issue 406).
 
 A **procedure** is a guarded structural change (issue
 [593](../issues/593-every-lifecycle-change-is-guarded-in-a-way-of-its-own.md)): a change of the

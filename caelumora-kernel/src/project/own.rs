@@ -19,6 +19,7 @@ use caelumora_store::Deleted;
 use std::sync::Arc;
 
 /// A session's own project, kept by the lifecycle of projects.
+#[derive(Debug)]
 pub(crate) struct OwnProject(Arc<Lifecycle<Project>>);
 
 impl OwnProject {

@@ -2,13 +2,11 @@
 
 use super::check_restricting;
 use super::document::LiveDocument;
-use crate::group::keep_participants;
-use crate::lifecycle::Lifecycle;
+use crate::lifecycle::Companion;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::approval::ApprovalRule;
 use caelumora_domain::channel::{ChannelId, Participant};
 use caelumora_domain::event::{EventPublisher, GlobalEvent};
-use caelumora_domain::group::Group;
 use caelumora_domain::privacy::PrivacyConfig;
 use caelumora_domain::project::ProjectId;
 use caelumora_domain::security::Subject;
@@ -16,17 +14,14 @@ use caelumora_domain::session::{Session, SessionId, SessionUpdateEvent};
 use caelumora_domain::store::{StoreError, StoreResult};
 use caelumora_domain::value::name::Name;
 use caelumora_domain::workspace::WorkspaceId;
-use caelumora_security::SecurityContext;
+use caelumora_security::{AccessPolicy, SecurityContext};
 use caelumora_store::EntityStores;
 use std::sync::Arc;
-use tracing::error;
 
 /// The one writer of a session's document.
 #[derive(Debug)]
 pub struct SessionController {
     session: LiveDocument<Session>,
-    /// The lifecycle of groups, by which the group of its participants follows them.
-    groups: Arc<Lifecycle<Group>>,
 }
 
 impl SessionController {
@@ -34,17 +29,18 @@ impl SessionController {
         session: Session,
         event_publisher: Arc<dyn EventPublisher>,
         stores: &EntityStores,
-        groups: &Arc<Lifecycle<Group>>,
+        access_policy: Arc<dyn AccessPolicy>,
+        participants: Arc<dyn Companion<Session>>,
     ) -> Self {
         Self {
             session: LiveDocument::new(
-                session.id,
                 session,
                 Arc::clone(&stores.sessions),
                 Arc::clone(&stores.groups),
+                access_policy,
                 Arc::clone(&event_publisher),
-            ),
-            groups: Arc::clone(groups),
+            )
+            .following(vec![participants]),
         }
     }
 
@@ -68,7 +64,7 @@ impl SessionController {
         self.session.load().name.clone()
     }
 
-    /// The project its results go to (issue 467), as `update_project` sets it.
+    /// The project its results go to (issue 467), as `set_project` sets it.
     pub(crate) fn project(&self) -> ProjectId {
         self.session.load().project
     }
@@ -80,8 +76,8 @@ impl SessionController {
     /// `StoreError::Invalid` if the name is no name, `NameTaken` if another of its kind has it in
     /// its scope, otherwise whatever the store reports, `PermissionDenied` included; it is then
     /// unchanged.
-    pub async fn update_name(&self, ctx: &SecurityContext, new_name: &str) -> StoreResult<()> {
-        self.session.write().await.rename(ctx, new_name).await
+    pub async fn set_name(&self, ctx: &SecurityContext, new_name: &str) -> StoreResult<()> {
+        self.session.write(ctx).await.rename(new_name).await
     }
 
     /// Has the channels of the session that hold no language of their own
@@ -93,7 +89,7 @@ impl SessionController {
     /// # Errors
     /// `StoreError::Invalid` if `language` is no language tag, otherwise see
     /// [`Self::update`].
-    pub async fn update_language(
+    pub async fn set_language(
         &self,
         ctx: &SecurityContext,
         language: Option<&str>,
@@ -109,7 +105,7 @@ impl SessionController {
     /// # Errors
     /// `StoreError::Invalid` if `time_zone` is no time zone, otherwise see
     /// [`Self::update`].
-    pub async fn update_time_zone(
+    pub async fn set_time_zone(
         &self,
         ctx: &SecurityContext,
         time_zone: Option<&str>,
@@ -124,7 +120,7 @@ impl SessionController {
     ///
     /// # Errors
     /// See [`Self::update`].
-    pub async fn update_privacy(
+    pub async fn set_privacy(
         &self,
         ctx: &SecurityContext,
         privacy: PrivacyConfig,
@@ -140,7 +136,7 @@ impl SessionController {
     /// # Errors
     /// `StoreError::Validation` if a rule does not only ask or deny
     /// (`ApprovalRule::check_restricting`), otherwise see [`Self::update`].
-    pub async fn update_approval_rules(
+    pub async fn set_approval_rules(
         &self,
         ctx: &SecurityContext,
         rules: Vec<ApprovalRule>,
@@ -155,7 +151,7 @@ impl SessionController {
     ///
     /// # Errors
     /// See [`Self::update`].
-    pub async fn update_purpose(
+    pub async fn set_purpose(
         &self,
         ctx: &SecurityContext,
         summary: Option<&str>,
@@ -175,7 +171,7 @@ impl SessionController {
     ///
     /// # Errors
     /// See [`Self::update`].
-    pub(crate) async fn update_workspace(
+    pub(crate) async fn set_workspace(
         &self,
         ctx: &SecurityContext,
         workspace: Option<WorkspaceId>,
@@ -189,7 +185,7 @@ impl SessionController {
     ///
     /// # Errors
     /// See [`Self::update`].
-    pub(crate) async fn update_project(
+    pub(crate) async fn set_project(
         &self,
         ctx: &SecurityContext,
         project: ProjectId,
@@ -213,15 +209,14 @@ impl SessionController {
         ctx: &SecurityContext,
         participant: Participant,
     ) -> StoreResult<Session> {
-        let mut writing = self.session.write().await;
+        let mut writing = self.session.write(ctx).await;
         let ((before, joined), session) = writing
-            .change(ctx, |session| {
+            .change(|session| {
                 let before = session.clone();
                 let joined = session.take_in(participant.clone());
                 Ok((before, joined))
             })
             .await?;
-        self.keep_participants(&session).await;
         if joined {
             writing.announce_update(&SessionUpdateEvent::ParticipantJoined(participant), &session);
         }
@@ -243,13 +238,10 @@ impl SessionController {
         participant: ActorId,
         before: &Session,
     ) -> StoreResult<()> {
-        let mut writing = self.session.write().await;
-        let (left, session) = writing
-            .change(&SecurityContext::system(), |session| {
-                Ok(session.undo_take_in(participant, before))
-            })
-            .await?;
-        self.keep_participants(&session).await;
+        let system = SecurityContext::system();
+        let mut writing = self.session.write(&system).await;
+        let (left, session) =
+            writing.change(|session| Ok(session.undo_take_in(participant, before))).await?;
         if left {
             let left = self.left(participant);
             writing.announce_also_to(left, &session, [Subject::Actor(participant)]);
@@ -273,16 +265,15 @@ impl SessionController {
         ctx: &SecurityContext,
         participant: ActorId,
     ) -> StoreResult<Participant> {
-        let mut writing = self.session.write().await;
+        let mut writing = self.session.write(ctx).await;
         let (removed, session) = writing
-            .change(ctx, |session| {
+            .change(|session| {
                 session.let_go(participant).ok_or_else(|| StoreError::NotFound {
                     entity: "participant",
                     id: participant.to_string(),
                 })
             })
             .await?;
-        self.keep_participants(&session).await;
         writing.announce_also_to(self.left(participant), &session, [Subject::Actor(participant)]);
         Ok(removed)
     }
@@ -300,9 +291,9 @@ impl SessionController {
         ctx: &SecurityContext,
         channel: ChannelId,
     ) -> StoreResult<()> {
-        let mut writing = self.session.write().await;
+        let mut writing = self.session.write(ctx).await;
         writing
-            .change(ctx, |session| {
+            .change(|session| {
                 session.channels.push(channel);
                 Ok(())
             })
@@ -322,9 +313,9 @@ impl SessionController {
         ctx: &SecurityContext,
         channel_id: ChannelId,
     ) -> StoreResult<()> {
-        let mut writing = self.session.write().await;
+        let mut writing = self.session.write(ctx).await;
         writing
-            .change(ctx, |session| {
+            .change(|session| {
                 let index =
                     session.channels.iter().position(|c| *c == channel_id).ok_or_else(|| {
                         StoreError::NotFound { entity: "channel", id: channel_id.to_string() }
@@ -353,20 +344,13 @@ impl SessionController {
         let left = SessionUpdateEvent::ParticipantLeft(participant);
         GlobalEvent::updated::<Session>(self.session.address(), &left)
     }
-
-    /// Lets the group of the participants of `session` follow them, in the kernel's name (issue
-    /// 286), as a channel's does: the change was permitted and is stored. A failure is logged and
-    /// corrected by the next change, which derives the group anew.
-    async fn keep_participants(&self, session: &Session) {
-        if let Err(e) = keep_participants(&self.groups, Group::of_session(session)).await {
-            error!(session = %session.id, "The group of the session's participants does not follow them: {e}");
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::group::GroupManager;
+    use crate::lifecycle::Lifecycle;
     use crate::testing::Announced;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::session::testing::bare_session;
@@ -384,15 +368,16 @@ mod tests {
     }
 
     /// The controller of `session` in `stores`, announcing on `events`, the groups of its
-    /// participants kept by a lifecycle of its own.
+    /// participants kept by a manager of its own.
     fn controller(
         session: Session,
         events: Arc<dyn EventPublisher>,
         stores: &EntityStores,
     ) -> SessionController {
-        let policy = Arc::new(AllowAllPolicy::new());
-        let groups = Arc::new(Lifecycle::new(&stores.groups, Arc::clone(&events), policy));
-        SessionController::new(session, events, stores, &groups)
+        let policy: Arc<dyn AccessPolicy> = Arc::new(AllowAllPolicy::new());
+        let lifecycle = Lifecycle::new(&stores.groups, Arc::clone(&events), Arc::clone(&policy));
+        let groups = GroupManager::new(Arc::new(lifecycle));
+        SessionController::new(session, events, stores, policy, groups.participant_groups())
     }
 
     #[tokio::test]
@@ -404,7 +389,7 @@ mod tests {
         stores.sessions.create(&ctx, &mut session).await.unwrap();
         let controller = controller(session.clone(), Arc::new(()), &stores);
 
-        controller.update_name(&ctx, "renamed").await.unwrap();
+        controller.set_name(&ctx, "renamed").await.unwrap();
 
         assert_eq!(controller.name(), "renamed");
         assert_eq!(stores.sessions.get(&ctx, session.id).await.unwrap().name, "renamed");
@@ -446,7 +431,7 @@ mod tests {
         let controller = controller(session.clone(), Arc::new(()), &stores);
         let stored = || async { stores.sessions.get(&ctx, session.id).await.unwrap().updated_at };
 
-        controller.update_name(&ctx, "renamed").await.unwrap();
+        controller.set_name(&ctx, "renamed").await.unwrap();
         let renamed = stored().await;
         assert!(renamed > long_ago, "by a rename");
         assert_eq!(controller.load().updated_at, renamed, "live as stored");
@@ -498,7 +483,7 @@ mod tests {
         let announced = Arc::new(Announced::default());
         let controller = controller(session.clone(), Arc::<Announced>::clone(&announced), &stores);
 
-        controller.update_purpose(&ctx, Some("Release 2.0"), Some("")).await.unwrap();
+        controller.set_purpose(&ctx, Some("Release 2.0"), Some("")).await.unwrap();
         let stored = stores.sessions.get(&ctx, session.id).await.unwrap();
         assert_eq!(
             (stored.summary.as_ref().map(|s| s.as_str()), stored.briefing),
@@ -510,7 +495,7 @@ mod tests {
         let update = event.about::<Session>().and_then(|(_, c)| c.update::<SessionUpdateEvent>());
         assert!(matches!(update, Some(SessionUpdateEvent::PurposeChanged { .. })), "announced");
 
-        let refused = controller.update_purpose(&ctx, Some("two\nlines"), None).await;
+        let refused = controller.set_purpose(&ctx, Some("two\nlines"), None).await;
         assert!(
             matches!(
                 &refused,
@@ -519,7 +504,7 @@ mod tests {
             "{refused:?}"
         );
 
-        let renamed = controller.update_name(&ctx, " ").await;
+        let renamed = controller.set_name(&ctx, " ").await;
         assert!(
             matches!(&renamed, Err(StoreError::Invalid(ValueError::Blank { field: "name" }))),
             "a name is checked so, too: {renamed:?}"

@@ -3,8 +3,7 @@
 use super::check_restricting;
 use super::document::LiveDocument;
 use crate::channel::ChannelError;
-use crate::group::keep_participants;
-use crate::lifecycle::Lifecycle;
+use crate::lifecycle::Companion;
 use crate::session::require_classification;
 use anyhow::Result;
 use caelumora_domain::actor::ActorId;
@@ -15,7 +14,6 @@ use caelumora_domain::channel::{
 };
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::event::{EventPublisher, GlobalEvent};
-use caelumora_domain::group::Group;
 use caelumora_domain::removal::Removal;
 use caelumora_domain::security::Subject;
 use caelumora_domain::store::{StoreError, StoreResult, Stored};
@@ -23,7 +21,6 @@ use caelumora_domain::value::name::Name;
 use caelumora_security::{ActionType, Enforcement, Policies, SecurityContext, RECLASSIFY};
 use caelumora_store::EntityStores;
 use std::sync::Arc;
-use tracing::error;
 
 /// The one writer of a channel's document (issue 70): changes are stored first - where the
 /// permission is checked, on the channel's own attributes, and where the change asks more than the
@@ -32,8 +29,6 @@ use tracing::error;
 #[derive(Debug)]
 pub struct ChannelController {
     channel: LiveDocument<Channel>,
-    /// The lifecycle of groups, by which the group of its participants follows them.
-    groups: Arc<Lifecycle<Group>>,
     /// What a change of its own that the store does not ask is asked of: its reclassifying.
     policies: Policies,
 }
@@ -44,17 +39,17 @@ impl ChannelController {
         event_publisher: Arc<dyn EventPublisher>,
         stores: &EntityStores,
         policies: &Policies,
-        groups: &Arc<Lifecycle<Group>>,
+        participants: Arc<dyn Companion<Channel>>,
     ) -> Self {
         Self {
             channel: LiveDocument::new(
-                (channel.session_id, channel.id),
                 channel,
                 Arc::clone(&stores.channels),
                 Arc::clone(&stores.groups),
+                Arc::clone(policies.access_policy()),
                 Arc::clone(&event_publisher),
-            ),
-            groups: Arc::clone(groups),
+            )
+            .following(vec![participants]),
             policies: policies.clone(),
         }
     }
@@ -79,8 +74,7 @@ impl ChannelController {
         self.channel.load().name.clone()
     }
 
-    /// The classification of the channel's contents (issue 133), as `update_classification` sets
-    /// it.
+    /// The classification of the channel's contents (issue 133), as `set_classification` sets it.
     pub(crate) fn classification(&self) -> Classification {
         self.channel.load().classification.clone()
     }
@@ -92,15 +86,15 @@ impl ChannelController {
     /// `StoreError::Invalid` if the name is no name, `NameTaken` if another of its kind has it in
     /// its scope, otherwise whatever the store reports, `PermissionDenied` included; it is then
     /// unchanged.
-    pub async fn update_name(&self, ctx: &SecurityContext, new_name: &str) -> StoreResult<()> {
-        self.channel.write().await.rename(ctx, new_name).await
+    pub async fn set_name(&self, ctx: &SecurityContext, new_name: &str) -> StoreResult<()> {
+        self.channel.write(ctx).await.rename(new_name).await
     }
 
     /// Nothing if the channel, as it stands, may be reclassified as `classification` on behalf of
     /// `ctx` (issue 133): asked as `ReclassifyChannel` - its owner's -, the classification one that
     /// can be given at all. For whoever must know it ahead - reclassifying it asks its
     /// participants' clearance after it (`procedure::channel::reclassify`) -, and asked again as it
-    /// is stored (`update_classification`). Answers `anyhow`, as the channel's questions do
+    /// is stored (`set_classification`). Answers `anyhow`, as the channel's questions do
     /// (`channel::require_opening`), since the channel's errors and the session's meet in it.
     ///
     /// # Errors
@@ -123,15 +117,15 @@ impl ChannelController {
     /// # Errors
     /// As `require_reclassifying`; whatever the store reports, `StoreError::PermissionDenied`
     /// included. The channel is then unchanged.
-    pub(crate) async fn update_classification(
+    pub(crate) async fn set_classification(
         &self,
         ctx: &SecurityContext,
         classification: Classification,
     ) -> Result<()> {
-        let mut writing = self.channel.write().await;
+        let mut writing = self.channel.write(ctx).await;
         self.asked_reclassifying(&writing.current(), ctx, &classification).await?;
         let event = ChannelUpdateEvent::ClassificationChanged(classification);
-        let channel = writing.apply(ctx, &event).await?;
+        let channel = writing.apply(&event).await?;
         writing.announce_update(&event, &channel);
         Ok(())
     }
@@ -160,7 +154,7 @@ impl ChannelController {
     /// `StoreError::Invalid` if `language` is no language tag, otherwise
     /// whatever the store reports, `StoreError::PermissionDenied` included;
     /// the channel is then unchanged.
-    pub async fn update_language(
+    pub async fn set_language(
         &self,
         ctx: &SecurityContext,
         language: Option<&str>,
@@ -176,11 +170,7 @@ impl ChannelController {
     /// # Errors
     /// Whatever the store reports, `StoreError::PermissionDenied`
     /// included; the channel is then unchanged.
-    pub async fn update_uses_workspace(
-        &self,
-        ctx: &SecurityContext,
-        uses: bool,
-    ) -> StoreResult<()> {
+    pub async fn set_uses_workspace(&self, ctx: &SecurityContext, uses: bool) -> StoreResult<()> {
         self.update(ctx, &ChannelUpdateEvent::UsesWorkspaceChanged(uses)).await
     }
 
@@ -192,7 +182,7 @@ impl ChannelController {
     /// `StoreError::Validation` if a rule does not only ask or deny
     /// (`ApprovalRule::check_restricting`), otherwise whatever the store
     /// reports; the channel is then unchanged.
-    pub async fn update_approval_rules(
+    pub async fn set_approval_rules(
         &self,
         ctx: &SecurityContext,
         rules: Vec<ApprovalRule>,
@@ -219,16 +209,15 @@ impl ChannelController {
         ctx: &SecurityContext,
         participant: Participant,
     ) -> StoreResult<Channel> {
-        let mut writing = self.channel.write().await;
+        let mut writing = self.channel.write(ctx).await;
         let id = participant.actor_id();
         let ((before, joined), channel) = writing
-            .change(ctx, |channel| {
+            .change(|channel| {
                 let before = channel.clone();
                 let joined = channel.take_in(participant.clone());
                 Ok((before, joined))
             })
             .await?;
-        self.keep_participants(&channel).await;
         if let Some(event) = self.joined_or_left_event(id, true).filter(|_| joined) {
             writing.announce(event, &channel);
         }
@@ -250,13 +239,10 @@ impl ChannelController {
         participant: ActorId,
         before: &Channel,
     ) -> StoreResult<()> {
-        let mut writing = self.channel.write().await;
-        let (left, channel) = writing
-            .change(&SecurityContext::system(), |channel| {
-                Ok(channel.undo_take_in(participant, before))
-            })
-            .await?;
-        self.keep_participants(&channel).await;
+        let system = SecurityContext::system();
+        let mut writing = self.channel.write(&system).await;
+        let (left, channel) =
+            writing.change(|channel| Ok(channel.undo_take_in(participant, before))).await?;
         if let Some(event) = self.joined_or_left_event(participant, false).filter(|_| left) {
             writing.announce_also_to(event, &channel, [Subject::Actor(participant)]);
         }
@@ -280,16 +266,15 @@ impl ChannelController {
         participant: ActorId,
         by: ActorId,
     ) -> StoreResult<Participant> {
-        let mut writing = self.channel.write().await;
+        let mut writing = self.channel.write(ctx).await;
         let (removed, channel) = writing
-            .change(ctx, |channel| {
+            .change(|channel| {
                 channel.let_go(participant, Removal::now(by)).ok_or_else(|| StoreError::NotFound {
                     entity: "participant",
                     id: participant.to_string(),
                 })
             })
             .await?;
-        self.keep_participants(&channel).await;
         if let Some(event) = self.joined_or_left_event(participant, false) {
             writing.announce_also_to(event, &channel, [Subject::Actor(participant)]);
         }
@@ -304,7 +289,7 @@ impl ChannelController {
     /// # Errors
     /// `StoreError::Invalid` if one does not fit (`Channel::set_purpose`),
     /// otherwise whatever the store reports; the channel is then unchanged.
-    pub async fn update_purpose(
+    pub async fn set_purpose(
         &self,
         ctx: &SecurityContext,
         summary: Option<&str>,
@@ -371,15 +356,6 @@ impl ChannelController {
                 Some(GlobalEvent::custom::<Channel>(self.channel.address(), name, &participant))
             }
             _ => None,
-        }
-    }
-
-    /// Lets the group of the participants of `channel` follow them, in the kernel's name (issue
-    /// 286): the change of the participants was permitted and is stored. A failure is logged and
-    /// corrected by the next change, which derives the group anew.
-    async fn keep_participants(&self, channel: &Channel) {
-        if let Err(e) = keep_participants(&self.groups, Group::of_channel(channel)).await {
-            error!(channel = %channel.id, "The group of the channel's participants does not follow them: {e}");
         }
     }
 
@@ -452,7 +428,7 @@ mod tests {
         let side = session.create_channel(&ctx, spec("side", vec![])).await.unwrap();
 
         let refused =
-            side.controller().update_name(&ctx, "Main").await.expect_err("the session has a main");
+            side.controller().set_name(&ctx, "Main").await.expect_err("the session has a main");
         assert!(matches!(refused, StoreError::NameTaken { entity: "channel" }), "{refused}");
         assert_eq!(side.name().as_str(), "side", "unchanged");
         assert_eq!(
@@ -460,7 +436,7 @@ mod tests {
             "side",
             "also as stored"
         );
-        side.controller().update_name(&ctx, "Side").await.expect("its own name, written otherwise");
+        side.controller().set_name(&ctx, "Side").await.expect("its own name, written otherwise");
         assert_eq!(side.name().as_str(), "Side");
         kernel.stop_session(&SecurityContext::system(), session.id()).await.unwrap();
     }
@@ -480,13 +456,13 @@ mod tests {
 
         let refused = main
             .controller()
-            .update_name(&as_user(bob), "bobs")
+            .set_name(&as_user(bob), "bobs")
             .await
             .expect_err("a contributor may not");
         assert!(is_forbidden(&refused.into()), "refused");
         assert_eq!(main.name(), "main", "unchanged");
 
-        main.controller().update_name(&as_user(alice), "lobby").await.expect("the owner may");
+        main.controller().set_name(&as_user(alice), "lobby").await.expect("the owner may");
         assert_eq!(main.name(), "lobby");
         assert_eq!(
             stores.channels.get(&as_user(alice), main.id()).await.unwrap().name,
@@ -513,10 +489,10 @@ mod tests {
         let kernel = TestKernel { access_policy: Arc::new(refusing), ..Default::default() }.build();
         let (session, ctx, _) = running_session_of_a_user(&kernel).await;
         let main = Arc::clone(&session.channels()[0]);
-        main.controller().update_name(&ctx, "lobby").await.expect("changed as the store allows");
+        main.controller().set_name(&ctx, "lobby").await.expect("changed as the store allows");
 
         let public = Classification::general(Confidentiality::Public);
-        let reclassifying = main.controller().update_classification(&ctx, public.clone());
+        let reclassifying = main.controller().set_classification(&ctx, public.clone());
         let refused = reclassifying.await.expect_err("not reclassified");
         assert!(
             matches!(refused.downcast_ref(), Some(ChannelError::Forbidden { .. })),
@@ -531,7 +507,7 @@ mod tests {
         let main = Arc::clone(&session.channels()[0]);
         let unknown = [Compartment::new("nowhere")];
         let unconfigured = Classification::new(Confidentiality::Internal, unknown).unwrap();
-        let reclassifying = main.controller().update_classification(&ctx, unconfigured);
+        let reclassifying = main.controller().set_classification(&ctx, unconfigured);
         let refused = reclassifying.await.expect_err("no such compartment");
         assert!(
             matches!(refused.downcast_ref(), Some(SessionError::ClassificationRefused(_))),

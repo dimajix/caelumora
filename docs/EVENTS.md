@@ -151,12 +151,17 @@ by that user. The bus keeps both together internally; subscribers only ever rece
 
 What is classified - a channel and what happens in it, a workspace, a skill, an artifact - is
 published with `publish_classified(event, attributes, classifications)`: its classification as
-well, or, as it is reclassified, the one it had and the one it has (issue 312).
+well, or, as it is reclassified, the one it had and the one it has (issue 312). Both are made of the
+one method every `EventPublisher` implements, `publish_classified_part`, which takes the attributes
+of a part of the entity besides, for an event about the part (below).
 
 An event about an entity as it stands is published with `announce(event, &entity)` (`Announcing`,
 on every `EventPublisher`, issue 351): it reads the attributes and, of a classified kind, the
 classification from the entity, so that what an event reaches is the entity's to say, not its
-caller's. A leave reaches whoever left besides (`announce_also_to`, issue 23). Assembled by hand
+caller's. Where the change concerns a part of it that is read apart - an artifact made with its
+first version, a version published (issue 316) -, the entity says which (`Stored::part_announced`),
+and the event reaches only whoever reads that part too (`publish_classified_part`). A leave reaches
+whoever left besides (`announce_changed`, issue 23). Assembled by hand
 are only the events that reach differently, and say why: a reclassification, with both
 classifications.
 

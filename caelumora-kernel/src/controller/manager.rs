@@ -1,24 +1,30 @@
-//! `ControllerManager`: where the kernel gets its controllers, one per document or state in this
-//! instance (issues 121, 406, 467, 658), and what is read of them or past them: whether an agent
+//! `ControllerManager`: where the kernel gets its controllers - one per document or state held in
+//! this instance, one per hand-out of a team's (issues 121, 406, 467, 658, 677) -, and what is read
+//! of them or past them: whether an agent
 //! exists, which its controller cannot tell, a channel's state where none is kept, and what an
 //! actor is called - with it, how a channel speaks in someone's name.
 
+use super::document::StoredDocument;
 use super::follower::{self, Follows};
 use super::registry::LiveRegistry;
 use super::{
     AgentController, ChannelController, ChannelStateController, LivePersonality, ProjectController,
-    SessionController, UserChannelStateController, UserController, WorkspaceController,
+    SessionController, TeamController, UserChannelStateController, UserController,
+    WorkspaceController,
 };
 use crate::actor::ChannelAnswering;
 use crate::backend::NamedBackends;
 use crate::event::EventBus;
-use crate::lifecycle::Lifecycle;
+use crate::group::{GroupError, GroupManager, GroupResult};
+use crate::lifecycle::Companion;
 use crate::workspace::storage::WorkspaceStorage;
 use caelumora_api::actor::Answering;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{AgentId, PersonalityId};
 use caelumora_domain::channel::{Channel, ChannelId, ChannelState, ThreadId};
-use caelumora_domain::group::Group;
+use caelumora_domain::event::EventPublisher;
+use caelumora_domain::group::GroupId;
+use caelumora_domain::project::Project;
 use caelumora_domain::project::ProjectId;
 use caelumora_domain::security::Secured;
 use caelumora_domain::session::{Session, SessionId};
@@ -33,9 +39,8 @@ use std::convert::Infallible;
 use std::sync::{Arc, OnceLock};
 use tracing::warn;
 
-/// Where the kernel gets its controllers, one per document or state in the instance, in two ways
-/// that differ on purpose - and, beside them, whether an agent exists (`agent_exists`), which the
-/// shared controllers cannot tell:
+/// Where the kernel gets its controllers, in three ways that differ on purpose - and, beside them,
+/// whether an agent exists (`agent_exists`), which the shared controllers cannot tell:
 ///
 /// - `session_controller(document)` and `channel_controller(document)` give the controller of a
 ///   session's or a channel's document - the one that lives, held by a loop of an earlier run, or
@@ -50,6 +55,9 @@ use tracing::warn;
 ///   manager's to decide - and `async` and fallible. So are the controllers of a user's state in
 ///   a channel and of a channel's state (issue 658) - the latter by the controller of the
 ///   channel's document, which it announces through.
+/// - `team_controller(ctx, id)` gives the controller of a team, which nothing holds live (issue
+///   677): made anew at every hand-out, writing the team as stored, to `ctx` only if it reaches
+///   it, read in their name.
 ///
 /// A channel's state is also read without keeping a controller (`read_channel_state`): of the one
 /// that lives, else as stored - what a view or an agent's runtime reads, whether the channel runs
@@ -57,9 +65,11 @@ use tracing::warn;
 #[derive(Debug)]
 pub struct ControllerManager {
     stores: EntityStores,
-    /// The one lifecycle of groups (`GroupManager`), which the controllers of sessions, channels
-    /// and projects keep the groups of their participants by.
-    groups: Arc<Lifecycle<Group>>,
+    /// The companions by which the groups of the participants of sessions, channels and projects
+    /// follow them (`GroupManager::participant_groups`), which their documents are built following.
+    session_participants: Arc<dyn Companion<Session>>,
+    channel_participants: Arc<dyn Companion<Channel>>,
+    project_members: Arc<dyn Companion<Project>>,
     event_bus: Arc<EventBus>,
     /// Who may do what, and what may flow where: a workspace's controller
     /// asks who may change its files, and of a new classification (issue
@@ -94,6 +104,11 @@ pub struct ControllerManager {
 }
 
 impl ControllerManager {
+    /// The manager of the controllers of the documents in `stores`, announcing on `event_bus` and
+    /// asking `policies`; the workspaces' files lie in `storages`, the states and histories of
+    /// channels in `states` and `histories`, and the groups of participants follow sessions,
+    /// channels and projects by the companion `groups` hands out
+    /// (`GroupManager::participant_groups`).
     pub fn new(
         stores: EntityStores,
         event_bus: Arc<EventBus>,
@@ -101,10 +116,12 @@ impl ControllerManager {
         storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
         states: Arc<dyn StateStore>,
         histories: Arc<dyn HistoryStore>,
-        groups: Arc<Lifecycle<Group>>,
+        groups: &GroupManager,
     ) -> Self {
         Self {
-            groups,
+            session_participants: groups.participant_groups(),
+            channel_participants: groups.participant_groups(),
+            project_members: groups.participant_groups(),
             stores,
             event_bus,
             policies: policies.clone(),
@@ -137,7 +154,8 @@ impl ControllerManager {
                 session.clone(),
                 event_bus,
                 &self.stores,
-                &self.groups,
+                Arc::clone(self.policies.access_policy()),
+                Arc::clone(&self.session_participants),
             ))
         };
         let Ok(controller) = self.sessions.get_or_load(session.id, made).await;
@@ -156,7 +174,7 @@ impl ControllerManager {
                 event_bus,
                 &self.stores,
                 policies,
-                &self.groups,
+                Arc::clone(&self.channel_participants),
             );
             Ok::<_, Infallible>(made)
         };
@@ -246,7 +264,8 @@ impl ControllerManager {
                     None => None,
                 };
                 let event_bus = Arc::<EventBus>::clone(&self.event_bus);
-                Ok(AgentController::new(agent, owner, event_bus, &self.stores))
+                let policy = Arc::clone(self.policies.access_policy());
+                Ok(AgentController::new(agent, owner, event_bus, &self.stores, policy))
             })
             .await
     }
@@ -415,12 +434,40 @@ impl ControllerManager {
                     Arc::<EventBus>::clone(&self.event_bus),
                     &self.stores,
                     Arc::clone(self.policies.access_policy()),
-                    &self.groups,
+                    Arc::clone(&self.project_members),
                 ))
             })
             .await?;
         self.require_readable(ctx, &*project.load()).await?;
         Ok(project)
+    }
+
+    /// The controller of team `id` (issue 677), handed out to `ctx` only if it reaches the team -
+    /// read and cleared for, as the views reach it -, made anew at every hand-out, since nothing
+    /// of a team is live; whoever changes the team through it is asked as they do.
+    ///
+    /// # Errors
+    /// `NotFound` if there is no such group, and equally if `ctx` does not reach it; `NotATeam`
+    /// for a group that is no team, which changes with what it belongs to; whatever else the store
+    /// reports.
+    pub async fn team_controller(
+        &self,
+        ctx: &SecurityContext,
+        id: GroupId,
+    ) -> GroupResult<TeamController> {
+        let team = self.stores.groups.get(ctx, id).await?;
+        if !team.is_team() {
+            return Err(GroupError::NotATeam(id));
+        }
+        let events: Arc<dyn EventPublisher> = Arc::<EventBus>::clone(&self.event_bus);
+        let document = StoredDocument::new(
+            &team,
+            Arc::clone(&self.stores.groups),
+            Arc::clone(&self.stores.groups),
+            Arc::clone(self.policies.access_policy()),
+            events,
+        );
+        Ok(TeamController::new(document, Arc::clone(&self.stores.users)))
     }
 
     /// Nothing if `ctx` may read `document`, held by a controller about to be handed out, as its
@@ -496,6 +543,7 @@ impl ControllerManager {
 mod tests {
     use super::*;
     use crate::kernel::owner_context;
+    use crate::lifecycle::Lifecycle;
     use caelumora_api::error::StorageGone;
     use caelumora_api::workspace::WorkspaceError;
     use caelumora_domain::agent::testing::make_personality;
@@ -531,7 +579,9 @@ mod tests {
         let bus = Arc::new(EventBus::new(policies));
         let stores = EntityStores::open(&store, policies).unwrap();
         let events = Arc::<EventBus>::clone(&bus);
-        let groups = Lifecycle::new(&stores.groups, events, Arc::clone(policies.access_policy()));
+        let lifecycle =
+            Lifecycle::new(&stores.groups, events, Arc::clone(policies.access_policy()));
+        let groups = GroupManager::new(Arc::new(lifecycle));
         let manager = ControllerManager::new(
             stores,
             Arc::clone(&bus),
@@ -539,7 +589,7 @@ mod tests {
             Default::default(),
             store.state_store(),
             store.history_store(),
-            Arc::new(groups),
+            &groups,
         );
         (store, bus, manager)
     }
@@ -939,8 +989,8 @@ mod tests {
         let controller =
             manager.agent_controller(&SecurityContext::system(), agent.id).await.unwrap();
 
-        controller.update_name(&SecurityContext::system(), "first").await.unwrap();
-        controller.update_name(&SecurityContext::system(), "second").await.unwrap();
+        controller.set_name(&SecurityContext::system(), "first").await.unwrap();
+        controller.set_name(&SecurityContext::system(), "second").await.unwrap();
         // Both announcements come back through the follower, which reads
         // the agent anew as stored each time: the last name stays.
         time::sleep(Duration::from_millis(50)).await;

@@ -1679,7 +1679,7 @@ mod tests {
         // Set through its controller, as the running session's are.
         let denying = vec![rule("test_tool", RuleDecision::Deny)];
         let system = SecurityContext::system();
-        session.update_approval_rules(&system, denying).await.expect("the rules are changed");
+        session.set_approval_rules(&system, denying).await.expect("the rules are changed");
         let result = executor.execute(&call("test_tool"), None, &mut turn, future::pending()).await;
         assert_eq!(result.status, ToolResultStatus::Forbidden, "as it stands when run");
         assert!(result.started_at.is_none(), "it never ran");

@@ -407,18 +407,18 @@ to it, without a copy of the members in every list. There are three kinds, told 
 group lies:
 
 *   **A team** is made by a user and lies in the global scope or its owner's; it holds users only
-    (an agent is reached through its owner). Its one writer is the `GroupManager`, which leaves
-    every permission to the store.
+    (an agent is reached through its owner). The `GroupManager` makes it, its one writer is its
+    `TeamController` (issue 677); both leave every permission to the store.
 *   **The participants of a session or a channel** lie in its scope and have its id, so that whoever
     names them needs nothing but the session's or channel's id. They hold users and agents; a
     channel's approver is no participant (issue 420). Their one writer is what changes the
     participants, writing in the kernel's name after the change it follows, which is the act that
     was permitted. The group is derived anew from the participants each time, so that a write that
-    failed is corrected by the next. The `GroupManager` refuses to change it.
+    failed is corrected by the next. No `TeamController` is handed out for it.
 *   **The members of a project** lie in its scope and have its id, as the participants of a
     session do. They hold users alone and change with the project's members alone, written by its
-    `ProjectController` after the change it follows, as a channel's participants are; the
-    `GroupManager` refuses to change them, as it refuses every group that is no team.
+    `ProjectController` after the change it follows, as a channel's participants are; no
+    `TeamController` is handed out for them, as for no group that is no team.
 
 The group of the participants of a session or channel goes and comes back with it (issue 348): the
 session's or channel's own list names it, and its members reach it only while the group is there, so
@@ -533,13 +533,13 @@ asks what, in whose name and by which reason is mapped, check by check, in
     channel](#what-enters-a-channel)). Actors ask nothing for what they send.
 4.  **Every act has one owner, and only the owner asks, once**: a tool call the `ToolExecutor` as it
     admits it, a command of an agent the agent as it carries it out, a command of the session the
-    `CommandExecutor`, a secret the `SecretManager`, a skill the `SkillManager`, an answer to an
-    approval request the approver, which holds the request: the channel lets it in by its form
-    alone (rule 3), and the approver asks whether its sender may approve the calls of the agent
-    that asked as it counts it (issues 312, 567). A component reading beyond its channel leaves it
-    to the views, and what a system service keeps - an agent's note, an entry of its memory - to
-    the service, which decides as its writer commits it, and asks a reclassification of its writer
-    in the turn's context.
+    `CommandExecutor`, a secret the `SecretManager`, a skill the `SkillManager` and its controller,
+    an answer to an approval request the approver, which holds the request: the channel lets it in
+    by its form alone (rule 3), and the approver asks whether its sender may approve the calls of
+    the agent that asked as it counts it (issues 312, 567). A component reading beyond its channel
+    leaves it to the views, and what a system service keeps - an agent's note, an entry of its
+    memory - to the service, which decides as its writer commits it, and asks a reclassification of
+    its writer in the turn's context.
 5.  **Offering is not permitting.** The views, a snapshot's flags, the filters of lists, the
     approver's choice of whom to wait for, the visible commands, the event bus and the channel's
     choice of whom it gives an agent's reasoning that is the owner's (issues 628, 630) ask

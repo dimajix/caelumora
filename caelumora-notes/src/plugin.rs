@@ -46,7 +46,7 @@ impl Plugin for NotesPlugin {
         kernel.extend_writers::<dyn NotesWriter, _, _>(move |session| {
             let manager = Arc::clone(&manager);
             async move {
-                let used = NotesUse::of_work(session, manager)?;
+                let used = NotesUse::of_work(session, &manager).await?;
                 Some(Arc::new(used) as Arc<dyn NotesWriter>)
             }
         })?;

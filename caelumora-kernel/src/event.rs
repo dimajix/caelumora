@@ -423,17 +423,14 @@ impl EventSubscription {
 }
 
 impl EventPublisher for EventBus {
-    fn publish(&self, event: GlobalEvent, attributes: SecurityAttributes) {
-        self.publish(event, attributes);
-    }
-
-    fn publish_classified(
+    fn publish_classified_part(
         &self,
         event: GlobalEvent,
         attributes: SecurityAttributes,
+        part: Option<SecurityAttributes>,
         classifications: &[Classification],
     ) {
-        self.publish_classified(event, attributes, classifications);
+        self.dispatch(event, attributes, part, classifications);
     }
 }
 
@@ -509,41 +506,6 @@ impl EventBus {
             tokio::spawn(Arc::clone(&self.dispatcher).run(handed));
             queue
         })
-    }
-
-    /// Publishes `event` about an entity with these `attributes` (see
-    /// `EventPublisher::publish`): to every subscription that follows one of
-    /// its topics and may read that entity.
-    pub fn publish(&self, event: GlobalEvent, attributes: SecurityAttributes) {
-        self.publish_classified(event, attributes, &[]);
-    }
-
-    /// Publishes `event` about an entity with these `attributes`, classified
-    /// as `classifications` says (see `EventPublisher::publish_classified`):
-    /// as `publish` does, and only to a subscription cleared for one of
-    /// them.
-    pub fn publish_classified(
-        &self,
-        event: GlobalEvent,
-        attributes: SecurityAttributes,
-        classifications: &[Classification],
-    ) {
-        self.dispatch(event, attributes, None, classifications);
-    }
-
-    /// Publishes `event` about a part of a classified entity with these
-    /// `attributes` - a version of an artifact (issue 316) -: as
-    /// `publish_classified` does, and only to a subscription that may read
-    /// the part, with `part`, as well. Reading a part needs both, as a file
-    /// in HDFS needs its directory.
-    pub fn publish_classified_part(
-        &self,
-        event: GlobalEvent,
-        attributes: SecurityAttributes,
-        part: SecurityAttributes,
-        classifications: &[Classification],
-    ) {
-        self.dispatch(event, attributes, Some(part), classifications);
     }
 
     /// Hands `event` to the dispatcher with whom it is about; nothing while
@@ -906,7 +868,7 @@ mod tests {
         bus.publish_classified_part(
             GlobalEvent::created::<Workspace>(&WorkspaceId::new()),
             whole,
-            part,
+            Some(part),
             &[],
         );
 

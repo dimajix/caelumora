@@ -601,7 +601,7 @@ mod tests {
     use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::agent::Agent;
     use caelumora_domain::channel::HistoryAccess;
-    use caelumora_domain::event::GlobalEvent;
+    use caelumora_domain::event::{EventPublisher, GlobalEvent};
     use caelumora_domain::security::SecurityAttributes;
     use caelumora_domain::security::{Grant, Subject};
     use caelumora_domain::session::testing::make_session;
@@ -741,7 +741,7 @@ mod tests {
             .agent_controller(&SecurityContext::system(), helper.id)
             .await
             .unwrap();
-        controller.update_name(&ctx, "Assistant").await.expect("renamed");
+        controller.set_name(&ctx, "Assistant").await.expect("renamed");
         // More than a subscription holds, on a topic the session follows and published before it
         // runs again: the announcement of the rename is lost.
         kernel.event_bus().publish_past_capacity(&GlobalEvent::created::<Agent>(&helper.id));
@@ -777,7 +777,7 @@ mod tests {
 
         let refused = session
             .controller()
-            .update_privacy(&as_user(bob.id), PrivacyConfig::SharedAudience)
+            .set_privacy(&as_user(bob.id), PrivacyConfig::SharedAudience)
             .await
             .expect_err("a participant may not");
         assert!(matches!(refused, StoreError::PermissionDenied(_)), "{refused}");
@@ -785,7 +785,7 @@ mod tests {
 
         session
             .controller()
-            .update_privacy(&as_user(alice.id), PrivacyConfig::SharedAudience)
+            .set_privacy(&as_user(alice.id), PrivacyConfig::SharedAudience)
             .await
             .expect("the owner may");
         assert_eq!(session.privacy().policy, PrivacyConfig::SharedAudience);

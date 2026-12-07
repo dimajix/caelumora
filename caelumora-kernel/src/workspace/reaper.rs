@@ -264,6 +264,7 @@ mod tests {
     use crate::workspace::testing::{session_with_workspace, shell_in, WithWorkspace};
     use caelumora_api::workspace::shell::Shell;
     use caelumora_domain::channel::ChannelUpdateEvent;
+    use caelumora_domain::event::EventPublisher;
     use caelumora_domain::workspace::{ProcessStatus, WorkspaceId};
 
     /// A process started by the agent in the session's channel, still running, with its shell.

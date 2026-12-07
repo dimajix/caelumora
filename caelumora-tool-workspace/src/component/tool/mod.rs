@@ -277,7 +277,7 @@ mod tests {
 
         world.session.channels()[0]
             .controller()
-            .update_uses_workspace(&SecurityContext::system(), false)
+            .set_uses_workspace(&SecurityContext::system(), false)
             .await
             .unwrap();
         let mut state = AgentChannelState::default();

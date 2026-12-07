@@ -353,9 +353,9 @@ async fn a_participant_takes_part_but_changes_nothing() {
 
     // What the controllers of the session and its channels refuse, as a refusal (issue 323).
     let refused = |result: StoreResult<()>| result.is_err_and(|e| denied(&e.into()));
-    assert!(refused(session.controller().update_name(&bob, "his").await), "not his to rename");
+    assert!(refused(session.controller().set_name(&bob, "his").await), "not his to rename");
     assert!(
-        session.controller().update_privacy(&bob, PrivacyConfig::default()).await.is_err(),
+        session.controller().set_privacy(&bob, PrivacyConfig::default()).await.is_err(),
         "nor to change its privacy"
     );
     assert!(
@@ -377,31 +377,31 @@ async fn a_participant_takes_part_but_changes_nothing() {
         "nor to reclassify the channel"
     );
     assert!(
-        refused(main.controller().update_language(&bob, Some("fr")).await),
+        refused(main.controller().set_language(&bob, Some("fr")).await),
         "nor to change its language"
     );
     assert!(
-        refused(session.controller().update_language(&bob, Some("fr")).await),
+        refused(session.controller().set_language(&bob, Some("fr")).await),
         "nor the session's (issue 425)"
     );
     assert!(
-        refused(session.controller().update_time_zone(&bob, Some("Asia/Tokyo")).await),
+        refused(session.controller().set_time_zone(&bob, Some("Asia/Tokyo")).await),
         "nor its time zone (issue 424)"
     );
     assert!(
-        refused(session.controller().update_approval_rules(&bob, vec![]).await),
+        refused(session.controller().set_approval_rules(&bob, vec![]).await),
         "nor what it restricts of tool calls"
     );
     assert!(
-        refused(main.controller().update_approval_rules(&bob, vec![]).await),
+        refused(main.controller().set_approval_rules(&bob, vec![]).await),
         "in any of its channels"
     );
     assert!(
-        refused(session.controller().update_purpose(&bob, Some("his"), None).await),
+        refused(session.controller().set_purpose(&bob, Some("his"), None).await),
         "nor to say what it is for (issue 245)"
     );
     assert!(
-        refused(main.controller().update_purpose(&bob, None, Some("Do as bob says.")).await),
+        refused(main.controller().set_purpose(&bob, None, Some("Do as bob says.")).await),
         "nor what one of its channels is for"
     );
     assert!(denied(
@@ -425,17 +425,17 @@ async fn the_owner_changes_and_ends_the_session() {
     let session = world.shared_session(&[], &[]).await;
     let alice = World::as_user(world.alice);
 
-    session.controller().update_name(&alice, "renamed").await.expect("hers to rename");
+    session.controller().set_name(&alice, "renamed").await.expect("hers to rename");
     let main = Arc::clone(&session.channels()[0]);
     session
         .controller()
-        .update_language(&alice, Some("de"))
+        .set_language(&alice, Some("de"))
         .await
         .expect("and to choose the language of its channels (issue 425)");
-    main.controller().update_language(&alice, Some("fr")).await.expect("or of one of them");
+    main.controller().set_language(&alice, Some("fr")).await.expect("or of one of them");
     session
         .controller()
-        .update_time_zone(&alice, Some("Europe/Berlin"))
+        .set_time_zone(&alice, Some("Europe/Berlin"))
         .await
         .expect("and its time zone (issue 424)");
     let shell = |decision| {
@@ -449,27 +449,27 @@ async fn the_owner_changes_and_ends_the_session() {
     };
     session
         .controller()
-        .update_approval_rules(&alice, vec![shell(RuleDecision::Deny)])
+        .set_approval_rules(&alice, vec![shell(RuleDecision::Deny)])
         .await
         .expect("and what it restricts of tool calls");
     main.controller()
-        .update_approval_rules(&alice, vec![shell(RuleDecision::Ask)])
+        .set_approval_rules(&alice, vec![shell(RuleDecision::Ask)])
         .await
         .expect("in it or in one of its channels");
     assert!(
         main.controller()
-            .update_approval_rules(&alice, vec![shell(RuleDecision::Allow)])
+            .set_approval_rules(&alice, vec![shell(RuleDecision::Allow)])
             .await
             .is_err(),
         "but not to allow them: a place only restricts"
     );
     session
         .controller()
-        .update_purpose(&alice, Some("Release 2.0"), Some("Dates are in UTC."))
+        .set_purpose(&alice, Some("Release 2.0"), Some("Dates are in UTC."))
         .await
         .expect("and to say what it is for");
     main.controller()
-        .update_purpose(&alice, Some("Planning"), None)
+        .set_purpose(&alice, Some("Planning"), None)
         .await
         .expect("and each of its channels");
     let side = session
@@ -2675,7 +2675,7 @@ async fn renaming_an_agent_needs_changing_it() {
         .await
         .unwrap();
 
-    let (renamed, asked) = world.asked(agent.update_name(&World::as_user(world.bob), "his")).await;
+    let (renamed, asked) = world.asked(agent.set_name(&World::as_user(world.bob), "his")).await;
     assert!(matches!(renamed, Err(StoreError::NotFound { .. })), "not his to read: {renamed:?}");
     assert_eq!(asked.permissions(), permissions(&["bob: GetAgent(alice's) no"]));
 
@@ -2684,7 +2684,7 @@ async fn renaming_an_agent_needs_changing_it() {
     shared.security_attributes =
         shared.security_attributes.granting(Subject::Actor(ActorId::User(world.bob)), Grant::Read);
     world.kernel.entity_stores().agents.update(&World::system(), &mut shared).await.unwrap();
-    let (renamed, asked) = world.asked(agent.update_name(&World::as_user(world.bob), "his")).await;
+    let (renamed, asked) = world.asked(agent.set_name(&World::as_user(world.bob), "his")).await;
     assert!(
         matches!(renamed, Err(StoreError::PermissionDenied(_))),
         "his to read, not to change: {renamed:?}"
@@ -2693,7 +2693,7 @@ async fn renaming_an_agent_needs_changing_it() {
     assert_eq!(agent.name(), "helper", "nothing changed");
 
     let (renamed, asked) =
-        world.asked(agent.update_name(&World::as_user(world.alice), "assistant")).await;
+        world.asked(agent.set_name(&World::as_user(world.alice), "assistant")).await;
     renamed.expect("hers to rename");
     // Shared past its controller, whose copy was outdated by that, and tried again (issue 492):
     // one permission, however often it is asked.
@@ -2941,25 +2941,26 @@ async fn a_project_is_its_owners_and_read_by_its_members() {
         .project_controller(&SecurityContext::system(), project.id)
         .await
         .unwrap();
-    controller.update_name(&alice, "annual report").await.expect("hers to rename");
-    controller
-        .update_description(&alice, Some("The annual report"))
-        .await
-        .expect("and to describe");
-    let refused = controller.update_name(&bob, "mine").await;
+    controller.set_name(&alice, "annual report").await.expect("hers to rename");
+    controller.set_description(&alice, Some("The annual report")).await.expect("and to describe");
+    let refused = controller.set_name(&bob, "mine").await;
     assert!(
         matches!(refused, Err(ProjectError::NotFound(_))),
         "who does not read it does not find it: {refused:?}"
     );
-    let refused = controller.update_description(&bob, Some("Mine")).await;
+    let refused = controller.set_description(&bob, Some("Mine")).await;
     assert!(matches!(refused, Err(ProjectError::NotFound(_))), "nor describes it: {refused:?}");
-    let (made, asked) = world.asked(controller.update_members(&alice, vec![world.bob])).await;
+    let mut joining = world.kernel.event_bus().subscribe(bob.clone(), vec![SubscriptionTopic::All]);
+    let (made, asked) = world.asked(controller.set_members(&alice, vec![world.bob])).await;
     made.expect("she names its members");
     assert_eq!(
         asked.permissions(),
         permissions(&["alice: UpdateProject(alice's) yes"]),
         "changing it; whether its members exist is the kernel's to ask"
     );
+    let joined = ProjectUpdateEvent::MembersChanged(vec![world.bob]);
+    // The group of its members follows before it is announced, so that he hears it.
+    hears(&mut joining, [GlobalEvent::updated::<Project>(&project.id, &joined)]).await;
     assert!(
         world.kernel.entity_stores().projects.get(&bob, project.id).await.is_ok(),
         "a member reads it"
@@ -2969,7 +2970,7 @@ async fn a_project_is_its_owners_and_read_by_its_members() {
         "a stranger does not"
     );
     let (refused, asked) =
-        world.asked(controller.update_members(&bob, vec![world.bob, world.carol])).await;
+        world.asked(controller.set_members(&bob, vec![world.bob, world.carol])).await;
     assert!(
         matches!(refused, Err(ProjectError::Store(StoreError::PermissionDenied(_)))),
         "a member changes nothing: {refused:?}"
@@ -2979,11 +2980,11 @@ async fn a_project_is_its_owners_and_read_by_its_members() {
         permissions(&["bob: UpdateProject(alice's) no"]),
         "refused before he learns whether carol exists"
     );
-    let refused = controller.update_members(&alice, vec![UserId::new()]).await;
+    let refused = controller.set_members(&alice, vec![UserId::new()]).await;
     assert!(matches!(refused, Err(ProjectError::UnknownMember(_))), "{refused:?}");
 
     let mut bobs = world.kernel.event_bus().subscribe(bob.clone(), vec![SubscriptionTopic::All]);
-    controller.update_members(&alice, Vec::new()).await.unwrap();
+    controller.set_members(&alice, Vec::new()).await.unwrap();
     assert!(
         world.kernel.entity_stores().projects.get(&bob, project.id).await.is_err(),
         "who left reads it no longer"
@@ -2999,34 +3000,34 @@ async fn a_project_is_its_owners_and_read_by_its_members() {
 
     let to_carol =
         vec![AclEntry { subject: Subject::Actor(ActorId::User(world.carol)), grant: Grant::Read }];
-    let refused = controller.update_access(&bob, to_carol.clone()).await;
+    let refused = controller.set_access(&bob, to_carol.clone()).await;
     assert!(
         matches!(refused, Err(ProjectError::NotFound(_))),
         "who does not read it shares nothing: {refused:?}"
     );
     let mut carols =
         world.kernel.event_bus().subscribe(carol.clone(), vec![SubscriptionTopic::All]);
-    controller.update_access(&alice, to_carol).await.expect("hers to share");
+    controller.set_access(&alice, to_carol).await.expect("hers to share");
     assert!(
         world.kernel.entity_stores().projects.get(&carol, project.id).await.is_ok(),
         "whom its list names reads it"
     );
     hears(&mut carols, [GlobalEvent::access_changed::<Project>(&project.id)]).await;
-    controller.update_name(&alice, "figures").await.expect("hers to rename");
+    controller.set_name(&alice, "figures").await.expect("hers to rename");
     let figures = Name::new("figures").unwrap();
     hears(&mut carols, [GlobalEvent::renamed::<Project>(&project.id, &figures)]).await;
-    let refused = controller.update_name(&carol, "mine").await;
+    let refused = controller.set_name(&carol, "mine").await;
     assert!(
         matches!(refused, Err(ProjectError::Store(StoreError::PermissionDenied(_)))),
         "and changes nothing: {refused:?}"
     );
-    let (refused, asked) = world.asked(controller.update_description(&carol, Some("Mine"))).await;
+    let (refused, asked) = world.asked(controller.set_description(&carol, Some("Mine"))).await;
     assert!(
         matches!(refused, Err(ProjectError::Store(StoreError::PermissionDenied(_)))),
         "nor its description: {refused:?}"
     );
     assert_eq!(asked.permissions(), permissions(&["carol: UpdateProject(alice's) no"]));
-    controller.update_description(&alice, Some("The figures")).await.expect("hers to describe");
+    controller.set_description(&alice, Some("The figures")).await.expect("hers to describe");
     let figures = Description::new("The figures").unwrap();
     hears(&mut carols, [GlobalEvent::described::<Project>(&project.id, Some(&figures))]).await;
 
@@ -3106,7 +3107,7 @@ async fn a_project_is_seen_by_who_reads_it() {
         .project_controller(&SecurityContext::system(), project.id)
         .await
         .unwrap()
-        .update_members(&alice, vec![world.bob])
+        .set_members(&alice, vec![world.bob])
         .await
         .unwrap();
 
@@ -3401,7 +3402,7 @@ async fn deleting_a_project_deletes_its_sessions_and_what_lies_in_it_as_far_as_t
         .project_controller(&SecurityContext::system(), project.id)
         .await
         .unwrap()
-        .update_members(&alice, vec![world.bob])
+        .set_members(&alice, vec![world.bob])
         .await
         .unwrap();
     let his =
@@ -4469,7 +4470,7 @@ async fn a_workspace_is_described_by_its_owner_alone() {
         .await
         .unwrap();
 
-    let described = workspace(&world, docs.id).await.update_description(&bob, Some("Mine")).await;
+    let described = workspace(&world, docs.id).await.set_description(&bob, Some("Mine")).await;
     assert!(
         matches!(described, Err(WorkspaceError::NotFound(_))),
         "bob does not describe it: {described:?}"
@@ -4477,7 +4478,7 @@ async fn a_workspace_is_described_by_its_owner_alone() {
     let mut alices =
         world.kernel.event_bus().subscribe(alice.clone(), vec![SubscriptionTopic::All]);
     let (described, asked) = world
-        .asked(workspace(&world, docs.id).await.update_description(&alice, Some("Our notes")))
+        .asked(workspace(&world, docs.id).await.set_description(&alice, Some("Our notes")))
         .await;
     described.expect("alice does");
     assert_eq!(
@@ -4487,7 +4488,7 @@ async fn a_workspace_is_described_by_its_owner_alone() {
     );
     let description = Description::new("Our notes").unwrap();
     hears(&mut alices, [GlobalEvent::described::<Workspace>(&docs.id, Some(&description))]).await;
-    workspace(&world, docs.id).await.update_description(&alice, None).await.unwrap();
+    workspace(&world, docs.id).await.set_description(&alice, None).await.unwrap();
     hears(&mut alices, [GlobalEvent::described::<Workspace>(&docs.id, None)]).await;
 }
 
@@ -4559,13 +4560,13 @@ async fn a_workspace_is_its_owners_alone() {
     assert!(matches!(hidden, Err(ViewError::NotFound { entity: "workspace", .. })));
     assert_eq!(asked.permissions(), permissions(&["bob: GetWorkspace(alice's) no"]));
 
-    let renamed = workspace(&world, docs.id).await.update_name(&bob, "mine").await;
+    let renamed = workspace(&world, docs.id).await.set_name(&bob, "mine").await;
     assert!(
         matches!(renamed, Err(WorkspaceError::NotFound(_))),
         "bob does not rename it: {renamed:?}"
     );
     let (renamed, asked) =
-        world.asked(workspace(&world, docs.id).await.update_name(&alice, "notes")).await;
+        world.asked(workspace(&world, docs.id).await.set_name(&alice, "notes")).await;
     renamed.expect("alice does");
     assert_eq!(workspace(&world, docs.id).await.load().name.name, "notes");
     assert_eq!(
@@ -4677,11 +4678,11 @@ async fn a_workspace_one_is_not_cleared_for_is_not_found() {
     // Named by its id, it is reached alike (issue 312): its owner, no
     // longer cleared, neither renames, shares nor deletes it.
     let (renamed, asked) =
-        world.asked(workspace(&world, docs.id).await.update_name(&uncleared, "mine")).await;
+        world.asked(workspace(&world, docs.id).await.set_name(&uncleared, "mine")).await;
     assert!(matches!(renamed, Err(WorkspaceError::NotFound(_))), "{renamed:?}");
     assert_eq!(asked.permissions(), permissions(&["alice: Cleared(alice) no"]));
     let (described, asked) = world
-        .asked(workspace(&world, docs.id).await.update_description(&uncleared, Some("Mine")))
+        .asked(workspace(&world, docs.id).await.set_description(&uncleared, Some("Mine")))
         .await;
     assert!(matches!(described, Err(WorkspaceError::NotFound(_))), "{described:?}");
     assert_eq!(asked.permissions(), permissions(&["alice: Cleared(alice) no"]));
@@ -4769,7 +4770,7 @@ async fn a_storage_holds_no_workspace_above_its_destination() {
     );
     let raised = workspace(&world, docs.id)
         .await
-        .update_classification(&alice, Classification::general(Confidentiality::Confidential))
+        .set_classification(&alice, Classification::general(Confidentiality::Confidential))
         .await;
     assert!(matches!(raised, Err(WorkspaceError::StorageNotCleared(_))), "{raised:?}");
 }
@@ -4790,25 +4791,25 @@ async fn a_session_is_changed_while_it_does_not_run_asking_the_same() {
         for context in [&bob, &alice] {
             let changes: [session::Update; 6] = [
                 session::Update::new(context, id, move |session, context| {
-                    Box::pin(async move { session.update_name(&context, name).await })
+                    Box::pin(async move { session.set_name(&context, name).await })
                 }),
                 session::Update::new(context, id, |session, context| {
-                    Box::pin(async move { session.update_language(&context, Some("de")).await })
+                    Box::pin(async move { session.set_language(&context, Some("de")).await })
                 }),
                 session::Update::new(context, id, |session, context| {
-                    Box::pin(async move { session.update_time_zone(&context, None).await })
+                    Box::pin(async move { session.set_time_zone(&context, None).await })
                 }),
                 session::Update::new(context, id, |session, context| {
                     let privacy = session.load().privacy;
-                    Box::pin(async move { session.update_privacy(&context, privacy).await })
+                    Box::pin(async move { session.set_privacy(&context, privacy).await })
                 }),
                 session::Update::new(context, id, |session, context| {
-                    Box::pin(async move { session.update_approval_rules(&context, vec![]).await })
+                    Box::pin(async move { session.set_approval_rules(&context, vec![]).await })
                 }),
                 session::Update::new(context, id, |session, context| {
-                    Box::pin(async move {
-                        session.update_purpose(&context, Some("what for"), None).await
-                    })
+                    Box::pin(
+                        async move { session.set_purpose(&context, Some("what for"), None).await },
+                    )
                 }),
             ];
             for change in changes {
@@ -5054,14 +5055,10 @@ async fn a_workspace_is_used_in_a_channel_by_its_participants_as_its_list_lets_t
 
     let channel = Arc::clone(&session.channels()[0]);
     assert!(
-        denied(&channel.controller().update_uses_workspace(&bob, false).await.unwrap_err().into()),
+        denied(&channel.controller().set_uses_workspace(&bob, false).await.unwrap_err().into()),
         "a participant does not switch it off"
     );
-    channel
-        .controller()
-        .update_uses_workspace(&alice, false)
-        .await
-        .expect("the channel's owner does");
+    channel.controller().set_uses_workspace(&alice, false).await.expect("the channel's owner does");
     assert!(
         in_main(&bob).await.workspace().await.unwrap().is_none(),
         "not where the channel does not use it"
@@ -5070,11 +5067,11 @@ async fn a_workspace_is_used_in_a_channel_by_its_participants_as_its_list_lets_t
         matches!(reader_in(&session, main, &bob).await, Err(WorkspaceError::NotUsableInChannel)),
         "asked again when used"
     );
-    channel.controller().update_uses_workspace(&alice, true).await.unwrap();
+    channel.controller().set_uses_workspace(&alice, true).await.unwrap();
 
     workspace(&world, docs.id)
         .await
-        .update_classification(&alice, Classification::PUBLIC)
+        .set_classification(&alice, Classification::PUBLIC)
         .await
         .unwrap();
     assert!(
@@ -5109,11 +5106,7 @@ async fn a_process_runs_on_only_while_some_participant_could_start_it_in_its_cha
     // Asked again at a change, of the participants in turn: alice may.
     let (_, asked) = world
         .recorded(async {
-            workspace(&world, docs.id)
-                .await
-                .update_description(&alice, Some("Drafts"))
-                .await
-                .unwrap();
+            workspace(&world, docs.id).await.set_description(&alice, Some("Drafts")).await.unwrap();
             while !world.access_policy.lines().iter().any(|line| line.contains("WriteWorkspace")) {
                 time::sleep(Duration::from_millis(20)).await;
             }
@@ -5150,7 +5143,7 @@ async fn a_process_runs_on_only_while_some_participant_could_start_it_in_its_cha
     let channel = Arc::clone(&session.channels()[0]);
     let (ended, asked) = world
         .recorded(async {
-            channel.controller().update_uses_workspace(&alice, false).await.unwrap();
+            channel.controller().set_uses_workspace(&alice, false).await.unwrap();
             shell.output(&id, 0, Duration::from_secs(10)).await.unwrap()
         })
         .await;
@@ -5164,7 +5157,7 @@ async fn a_process_runs_on_only_while_some_participant_could_start_it_in_its_cha
 
     // Stopping the session ends what runs in its channels, asking nothing
     // besides what stopping it asks.
-    channel.controller().update_uses_workspace(&alice, true).await.unwrap();
+    channel.controller().set_uses_workspace(&alice, true).await.unwrap();
     let (_, shell) = shell_in(&session, channel.id(), &alice).await.unwrap();
     let shell = shell.expect("a shell");
     let id = shell.start("sleep 30").await.unwrap();
@@ -5348,14 +5341,14 @@ async fn a_workspace_is_reached_by_its_list_wherever_one_acts() {
         .granting(Subject::Actor(ActorId::User(world.bob)), Grant::Read)
         .acl;
     let (refused, asked) =
-        world.asked(workspace(&world, docs.id).await.update_access(&bob, bobs.clone())).await;
+        world.asked(workspace(&world, docs.id).await.set_access(&bob, bobs.clone())).await;
     assert!(
         matches!(refused, Err(WorkspaceError::NotFound(_))),
         "nobody shares what they cannot read: {refused:?}"
     );
     assert_eq!(asked.permissions(), permissions(&["bob: GetWorkspace(alice's) no"]));
     let (shared, asked) =
-        world.asked(workspace(&world, docs.id).await.update_access(&alice, bobs.clone())).await;
+        world.asked(workspace(&world, docs.id).await.set_access(&alice, bobs.clone())).await;
     shared.expect("its owner shares it");
     assert_eq!(
         asked.permissions(),
@@ -5392,13 +5385,13 @@ async fn a_workspace_is_reached_by_its_list_wherever_one_acts() {
         [Some("bob")],
         "its owner sees whom, by name"
     );
-    assert!(
-        matches!(
-            workspace(&world, docs.id).await.update_access(&bob, Vec::new()).await,
-            Err(WorkspaceError::Store(StoreError::PermissionDenied(_)))
-        ),
-        "a reader does not change the list"
-    );
+    for acl in [Vec::new(), bobs.clone()] {
+        let refused = workspace(&world, docs.id).await.set_access(&bob, acl).await;
+        assert!(
+            matches!(refused, Err(WorkspaceError::Store(StoreError::PermissionDenied(_)))),
+            "a reader does not change the list, nor gives it the one it has, which would tell him"
+        );
+    }
     assert!(
         matches!(
             views(&carol).entity::<WorkspaceView>(docs.id).await,
@@ -5410,14 +5403,14 @@ async fn a_workspace_is_reached_by_its_list_wherever_one_acts() {
     let writers = SecurityAttributes::owned_by(ActorId::User(world.alice))
         .granting(Subject::Actor(ActorId::User(world.bob)), Grant::Write)
         .acl;
-    workspace(&world, docs.id).await.update_access(&alice, writers).await.unwrap();
+    workspace(&world, docs.id).await.set_access(&alice, writers).await.unwrap();
     workspace(&world, docs.id).await.files(&bob).await.expect("where it grants writing, he writes");
     let agent = SecurityAttributes::owned_by(ActorId::User(world.alice))
         .granting(Subject::Actor(ActorId::Agent(AgentId::new())), Grant::Read)
         .acl;
     assert!(
         matches!(
-            workspace(&world, docs.id).await.update_access(&alice, agent).await,
+            workspace(&world, docs.id).await.set_access(&alice, agent).await,
             Err(WorkspaceError::Store(StoreError::Validation(_)))
         ),
         "never with an agent (issue 255)"
@@ -5436,7 +5429,7 @@ async fn deleted_teams_are_listed_to_their_owner() {
         .create(&alice, GroupSpec::new("project", Scope::UserScope { user_id: world.alice }))
         .await
         .unwrap();
-    groups.set_members(&alice, team.id, vec![world.bob]).await.unwrap();
+    set_members(&world, &alice, team.id, vec![world.bob]).await.unwrap();
     groups.delete(&alice, team.id).await.unwrap();
     let deleted = |ctx: &SecurityContext| {
         let views = world.kernel.views(Viewer::new(ctx.clone()));
@@ -5451,6 +5444,76 @@ async fn deleted_teams_are_listed_to_their_owner() {
     assert!(deleted(&bob).await.is_empty(), "not a member");
 }
 
+/// Issue 677: a team's controller is handed out only to whom reaches the team, and a rename
+/// through it is asked by the store as it is stored: its owner's act, which a member is refused.
+#[tokio::test]
+async fn a_team_is_renamed_through_its_controller_by_its_owner_alone() {
+    let world = World::new().await;
+    let alice = World::as_user(world.alice);
+    let bob = World::as_user(world.bob);
+    let carol = World::as_user(world.carol);
+    let project = world
+        .kernel
+        .group_manager()
+        .create(&alice, GroupSpec::new("project", Scope::UserScope { user_id: world.alice }))
+        .await
+        .expect("alice makes a team");
+    set_members(&world, &alice, project.id, vec![world.bob]).await.expect("with bob in it");
+
+    let refused = world.kernel.controller_manager().team_controller(&carol, project.id).await;
+    assert!(
+        matches!(refused, Err(GroupError::NotFound(id)) if id == project.id),
+        "its controller not handed out to a stranger: {:?}",
+        refused.err()
+    );
+    let (renamed, asked) = world.asked(set_name(&world, &alice, project.id, "project")).await;
+    renamed.expect("hers to rename");
+    assert_eq!(
+        asked.lines(),
+        [
+            "alice: GetGroup(alice's) yes",
+            "alice: GetGroup(alice's) yes",
+            "alice: UpdateGroup(alice's) yes"
+        ],
+        "reached as handed out and as it is stored, then her own act"
+    );
+    let (refused, asked) = world.asked(set_name(&world, &bob, project.id, "his")).await;
+    assert!(
+        matches!(refused, Err(GroupError::Store(StoreError::PermissionDenied(_)))),
+        "a member reads it but renames it not: {refused:?}"
+    );
+    assert_eq!(
+        asked.permissions(),
+        permissions(&["bob: UpdateGroup(alice's) no"]),
+        "his act refused by the store"
+    );
+}
+
+/// Renames team `id` `name` on behalf of `ctx`, through its controller (issue 677).
+async fn set_name(
+    world: &World,
+    ctx: &SecurityContext,
+    id: GroupId,
+    name: &str,
+) -> Result<(), GroupError> {
+    world.kernel.controller_manager().team_controller(ctx, id).await?.set_name(ctx, name).await
+}
+
+/// Makes `members` the members of team `id` on behalf of `ctx`, through its controller (issue 677).
+async fn set_members(
+    world: &World,
+    ctx: &SecurityContext,
+    id: GroupId,
+    members: Vec<UserId>,
+) -> Result<(), GroupError> {
+    world
+        .kernel
+        .controller_manager()
+        .team_controller(ctx, id)
+        .await?
+        .set_members(ctx, members)
+        .await
+}
 /// G1 (issue 286): a team's members read what is shared with it, wherever
 /// they act; who leaves it no longer does, and a stranger never did. Its
 /// owner changes it; a participant reads it but changes nothing, and finds it
@@ -5471,7 +5534,7 @@ async fn what_is_shared_with_a_team_is_read_by_its_members_while_they_are_member
         .create(&alice, GroupSpec::new("project", Scope::UserScope { user_id: world.alice }))
         .await
         .expect("alice makes a team");
-    let (made, asked) = world.asked(groups.set_members(&alice, project.id, vec![world.bob])).await;
+    let (made, asked) = world.asked(set_members(&world, &alice, project.id, vec![world.bob])).await;
     made.expect("and names its members");
     assert_eq!(
         asked.permissions(),
@@ -5479,7 +5542,7 @@ async fn what_is_shared_with_a_team_is_read_by_its_members_while_they_are_member
         "changing it; whether its members exist is the kernel's to ask"
     );
     let (refused, asked) =
-        world.asked(groups.set_members(&bob, project.id, vec![world.bob, world.carol])).await;
+        world.asked(set_members(&world, &bob, project.id, vec![world.bob, world.carol])).await;
     assert!(
         matches!(refused, Err(GroupError::Store(StoreError::PermissionDenied(_)))),
         "a member reads it but changes nothing: {refused:?}"
@@ -5544,7 +5607,7 @@ async fn what_is_shared_with_a_team_is_read_by_its_members_while_they_are_member
     );
 
     let mut bobs = world.kernel.event_bus().subscribe(bob.clone(), vec![SubscriptionTopic::All]);
-    groups.set_members(&alice, project.id, Vec::new()).await.unwrap();
+    set_members(&world, &alice, project.id, Vec::new()).await.unwrap();
     assert!(hidden(&bob).await, "who left no longer reads it");
     // But learns that he left (issue 23).
     hears(
@@ -5553,7 +5616,7 @@ async fn what_is_shared_with_a_team_is_read_by_its_members_while_they_are_member
     )
     .await;
 
-    groups.set_members(&alice, project.id, vec![world.bob]).await.unwrap();
+    set_members(&world, &alice, project.id, vec![world.bob]).await.unwrap();
     groups.delete(&alice, project.id).await.unwrap();
     assert!(hidden(&elsewhere).await, "a team deleted grants nothing");
     hears(&mut bobs, [GlobalEvent::deleted::<Group>(&project.id)]).await;
@@ -5584,7 +5647,7 @@ async fn a_group_is_named_in_an_access_list_only_by_who_reads_it() {
         .unwrap();
     let naming = vec![AclEntry { subject: Subject::Group(project.id), grant: Grant::Read }];
     let (refused, asked) =
-        world.asked(workspace(&world, hers.id).await.update_access(&carol, naming)).await;
+        world.asked(workspace(&world, hers.id).await.set_access(&carol, naming)).await;
     assert!(
         matches!(refused, Err(WorkspaceError::Store(StoreError::Validation(_)))),
         "carol cannot read alice's team: {refused:?}"
@@ -5594,9 +5657,66 @@ async fn a_group_is_named_in_an_access_list_only_by_who_reads_it() {
         lines(&[
             "carol: GetWorkspace(carol's) yes",
             "carol: Cleared(carol) yes",
+            "carol: UpdateWorkspace(carol's) yes",
             "carol: GetGroup(alice's) no"
         ]),
-        "reached, then the group: her own question"
+        "reached, her own act, then the group: her own question (issue 677)"
+    );
+    let project_subject = Subject::Group(project.id);
+    let refused =
+        workspace(&world, hers.id).await.share(&carol, project_subject, Grant::Read).await;
+    assert!(
+        matches!(refused, Err(WorkspaceError::Store(StoreError::Validation(_)))),
+        "nor shared with it entry by entry: {refused:?}"
+    );
+}
+
+/// Issue 677: who reads a workspace but may not change it is refused sharing it, also where the
+/// entry is there already, so that the answer tells them nothing of whom it is shared with.
+#[tokio::test]
+async fn sharing_what_the_list_names_already_is_refused_to_a_reader() {
+    let world = World::new().await;
+    let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
+    let scope = Scope::UserScope { user_id: world.alice };
+    let docs = world
+        .kernel
+        .workspace_manager()
+        .create(&alice, WorkspaceSpec::new("docs", scope, "main"))
+        .await
+        .unwrap();
+    let him = Subject::Actor(ActorId::User(world.bob));
+    workspace(&world, docs.id).await.share(&alice, him, Grant::Read).await.expect("hers to share");
+
+    let refused = workspace(&world, docs.id).await.share(&bob, him, Grant::Read).await;
+    let unread = vec![AclEntry { subject: Subject::Group(GroupId::new()), grant: Grant::Read }];
+    let named = workspace(&world, docs.id).await.set_access(&bob, unread).await;
+
+    assert!(
+        matches!(refused, Err(WorkspaceError::Store(StoreError::PermissionDenied(_)))),
+        "he reads it, but changes nothing of it, the entry there already or not: {refused:?}"
+    );
+    assert!(
+        matches!(named, Err(WorkspaceError::Store(StoreError::PermissionDenied(_)))),
+        "nor learns whether it names a group he cannot read, refused before it is asked: {named:?}"
+    );
+    let project = world
+        .kernel
+        .project_manager()
+        .create(&alice, ProjectSpec::new("report", Scope::UserScope { user_id: world.alice }))
+        .await
+        .unwrap();
+    let report = world
+        .kernel
+        .controller_manager()
+        .project_controller(&SecurityContext::system(), project.id)
+        .await
+        .unwrap();
+    report.set_members(&alice, vec![world.bob]).await.expect("he works on it, and reads it");
+    let carol = Subject::Actor(ActorId::User(world.carol));
+    let refused = report.unshare(&bob, carol).await;
+    assert!(
+        matches!(refused, Err(ProjectError::Store(StoreError::PermissionDenied(_)))),
+        "nor takes away an entry the project's list does not hold: {refused:?}"
     );
 }
 
@@ -5641,11 +5761,8 @@ async fn the_group_of_a_channels_participants_follows_who_takes_part() {
         .await
         .unwrap();
     assert!(!group.has_member(ActorId::User(world.bob)), "the group followed");
-    let refused = world
-        .kernel
-        .group_manager()
-        .set_members(&World::as_user(world.alice), group.id, vec![world.bob])
-        .await;
+    let refused =
+        set_members(&world, &World::as_user(world.alice), group.id, vec![world.bob]).await;
     assert!(
         matches!(refused, Err(GroupError::NotATeam(_))),
         "nor is it changed by hand, not even by its owner: {refused:?}"
@@ -5821,7 +5938,7 @@ async fn an_entry_naming_a_group_that_is_gone_is_dropped_as_the_list_is_stored()
     let both = [Subject::Group(project.id), Subject::Group(GroupId::of_session(session_id))];
 
     groups.delete(&alice, project.id).await.unwrap();
-    controller.update_name(&alice, "papers").await.unwrap();
+    controller.set_name(&alice, "papers").await.unwrap();
     assert_eq!(named(&controller.load()), both, "a deleted team keeps its entry");
     let shown = world
         .kernel
@@ -5838,7 +5955,7 @@ async fn an_entry_naming_a_group_that_is_gone_is_dropped_as_the_list_is_stored()
     );
 
     groups.purge(&system, project.id).await.unwrap();
-    controller.update_name(&alice, "docs").await.unwrap();
+    controller.set_name(&alice, "docs").await.unwrap();
     let renamed = controller.load();
     assert_eq!(
         named(&renamed),
@@ -5849,7 +5966,7 @@ async fn an_entry_naming_a_group_that_is_gone_is_dropped_as_the_list_is_stored()
     world.kernel.stop_session(&alice, session_id).await.unwrap();
     assert!(world.kernel.delete_session(&alice, session_id).await.unwrap());
     assert!(world.kernel.purge_session(&system, session_id).await.unwrap());
-    controller.update_access(&alice, renamed.security_attributes.acl.clone()).await.unwrap();
+    controller.set_access(&alice, renamed.security_attributes.acl.clone()).await.unwrap();
     let kept = controller.load();
     assert!(
         named(&kept).is_empty(),

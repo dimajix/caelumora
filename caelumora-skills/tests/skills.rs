@@ -30,6 +30,7 @@ use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::{Classification, Confidentiality, Place};
 use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
 use caelumora_domain::event::EntityChange;
+use caelumora_domain::group::GroupId;
 use caelumora_domain::history::testing::{items_of, messages_of};
 use caelumora_domain::history::HistoryEntry;
 use caelumora_domain::message::testing::make_message;
@@ -37,7 +38,7 @@ use caelumora_domain::message::{CallMeasures, Message, MessageId, MessageRole};
 use caelumora_domain::privacy::SessionPrivacy;
 use caelumora_domain::query::Query;
 use caelumora_domain::scope::Scope;
-use caelumora_domain::security::{Grant, SecurityAttributes, Subject};
+use caelumora_domain::security::{AclEntry, Grant, SecurityAttributes, Subject};
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::{StoreError, Stored};
 use caelumora_domain::tool::testing::make_tool_call;
@@ -408,7 +409,9 @@ async fn the_skills_given_are_given_again_where_they_may_still_be_loaded() {
     let mut state = AgentChannelState::default();
     let mut turn = agent_testing::turn(&session, helper, world.alice, &mut state);
     skill_command(&world).await.execute("release-notes", &mut turn).await.expect("given");
-    manager.rewrite(&SecurityContext::system(), kept.id, "1. Collect.\n2. Group.").await.unwrap();
+    let system = SecurityContext::system();
+    let kept_skill = manager.controller(&system, kept.id).await.unwrap();
+    kept_skill.set_body(&system, "1. Collect.\n2. Group.").await.unwrap();
     manager.delete(&SecurityContext::system(), gone.id).await.unwrap();
 
     let again = skills::<dyn KnowledgeRestorer>(&world, json!({}))
@@ -470,7 +473,9 @@ async fn a_skill_that_stands_given_as_it_is_is_not_given_again() {
     let again = skill.execute("release-notes", &mut turn).await.expect("answered");
     assert!(again.text.ends_with(" already."), "{}", again.text);
 
-    manager.rewrite(&SecurityContext::system(), made.id, "1. Collect.\n2. Group.").await.unwrap();
+    let system = SecurityContext::system();
+    let made_skill = manager.controller(&system, made.id).await.unwrap();
+    made_skill.set_body(&system, "1. Collect.\n2. Group.").await.unwrap();
     let changed = call(tools.as_ref(), &mut turn, LOAD_SKILL_TOOL_NAME, load).await.unwrap();
     assert_eq!(changed.value["status"], "loaded", "changed, it is given");
     drop(turn);
@@ -1130,9 +1135,8 @@ async fn a_skill_is_changed_once_more_when_it_was_written_meanwhile() {
         .unwrap();
 
     refusals.store(1, Ordering::SeqCst);
-    let renamed =
-        manager.rename(&system, skill.id, "release-notes").await.expect("changed once more");
-    assert_eq!(renamed.name.name, "release-notes");
+    let controller = manager.controller(&system, skill.id).await.unwrap();
+    controller.set_name(&system, "release-notes").await.expect("changed once more");
     assert_eq!(refusals.load(Ordering::SeqCst), 0, "refused once");
     assert_eq!(
         store
@@ -1171,11 +1175,11 @@ async fn a_skill_is_described_as_every_kind_is_and_never_without_one() {
         .await
         .unwrap();
 
-    let described = manager(&world).describe(&system, skill.id, "How we take notes").await.unwrap();
-    let refused = manager(&world).describe(&system, skill.id, "").await;
+    let controller = manager(&world).controller(&system, skill.id).await.unwrap();
+    controller.set_description(&system, "How we take notes").await.unwrap();
+    let refused = controller.set_description(&system, "").await;
 
-    assert_eq!(described.description.as_str(), "How we take notes");
-    assert!(matches!(refused, Err(SkillError::Invalid(_))), "{refused:?}");
+    assert!(matches!(refused, Err(SkillError::Store(StoreError::Invalid(_)))), "{refused:?}");
     let stored = store(&world).get(&system, skill.id).await.unwrap();
     assert_eq!(stored.description.as_str(), "How we take notes", "left as it was");
     let changes: Vec<EntityChange> = heard
@@ -1188,6 +1192,101 @@ async fn a_skill_is_described_as_every_kind_is_and_never_without_one() {
         changes,
         [EntityChange::Created, EntityChange::Described(Some("How we take notes".to_string()))]
     );
+}
+
+/// Issue 677: a skill's controller is handed out only to whom reaches the skill, and a change
+/// through it is asked by the store as it is stored - pruned, as every kind's change is, of the
+/// entries naming a group that is gone (issue 347).
+#[tokio::test]
+async fn a_skill_is_written_by_its_controller_for_whom_reaches_it() {
+    let world = world().await;
+    let (alice, carol) = (World::as_user(world.alice), World::as_user(world.carol));
+    let system = SecurityContext::system();
+    let skill = manager(&world)
+        .create(
+            &alice,
+            "notes",
+            Scope::UserScope { user_id: world.alice },
+            "How to",
+            "1. Write.",
+            Classification::default(),
+        )
+        .await
+        .expect("hers");
+    let mut gone = store(&world).get(&system, skill.id).await.unwrap();
+    gone.security_attributes
+        .acl
+        .push(AclEntry { subject: Subject::Group(GroupId::new()), grant: Grant::Read });
+    store(&world).update(&system, &mut gone).await.unwrap();
+
+    let refused = manager(&world).controller(&carol, skill.id).await.err();
+    assert!(
+        matches!(refused, Some(SkillError::NotFound(id)) if id == skill.id),
+        "not handed out to who does not reach it: {refused:?}"
+    );
+    let (renamed, asked) = world
+        .asked(async {
+            let controller = manager(&world).controller(&alice, skill.id).await?;
+            controller.set_name(&alice, "release-notes").await
+        })
+        .await;
+    renamed.expect("hers to rename");
+    let reached = ["alice: GetSkill(alice's) yes", "alice: Cleared(alice) yes"];
+    let updated = ["alice: UpdateSkill(alice's) yes"];
+    assert_eq!(
+        asked.lines(),
+        [reached.as_slice(), &reached, &updated].concat(),
+        "reached as handed out and as it is stored, then her own act"
+    );
+    let stored = store(&world).get(&system, skill.id).await.unwrap();
+    assert_eq!(stored.name.name.as_str(), "release-notes");
+    assert!(stored.security_attributes.acl.is_empty(), "the group gone is dropped");
+}
+
+/// Issue 677: a skill is reclassified by its controller, handed out only to whom reaches the skill,
+/// so that who does not learns nothing of the classification asked for; who reaches it is asked
+/// whether they are cleared for the new one before the store asks their act, and changes nothing
+/// if they are not.
+#[tokio::test]
+async fn a_skill_is_reclassified_only_by_whom_reaches_it_and_is_cleared_for_the_new_one() {
+    let world = world().await;
+    let (alice, carol) = (World::as_user(world.alice), World::as_user(world.carol));
+    let system = SecurityContext::system();
+    let skill = manager(&world)
+        .create(
+            &alice,
+            "notes",
+            Scope::UserScope { user_id: world.alice },
+            "How to",
+            "1. Write.",
+            Classification::default(),
+        )
+        .await
+        .expect("hers");
+    let confidential = Classification::general(Confidentiality::Confidential);
+
+    let (refused, asked) = world
+        .asked(async {
+            let controller = manager(&world).controller(&carol, skill.id).await?;
+            controller.set_classification(&carol, confidential.clone()).await
+        })
+        .await;
+    assert!(matches!(refused, Err(SkillError::NotFound(id)) if id == skill.id), "{refused:?}");
+    assert_eq!(asked.lines(), ["carol: GetSkill(alice's) no"], "nothing of the classification");
+    let (uncleared, asked) = world
+        .asked(async {
+            let controller = manager(&world).controller(&alice, skill.id).await?;
+            controller.set_classification(&alice, confidential.clone()).await
+        })
+        .await;
+    assert!(matches!(uncleared, Err(SkillError::NotCleared)), "{uncleared:?}");
+    assert_eq!(
+        asked.lines(),
+        ["alice: GetSkill(alice's) yes", "alice: Cleared(alice) yes", "alice: Cleared(alice) no"],
+        "reached as handed out, then not cleared for the new one - her act never asked"
+    );
+    let stored = store(&world).get(&system, skill.id).await.unwrap();
+    assert_eq!(stored.classification, Classification::default(), "unchanged");
 }
 
 /// Issue 516: the library brings the component, the plugin what it reaches skills by - the library

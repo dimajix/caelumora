@@ -31,8 +31,9 @@ impl Plugin for SkillsPlugin {
         let skills = kernel.entity_store::<Skill>()?;
         let manager = Arc::new(SkillManager::new(
             kernel.scoped_lifecycle(&skills, Vec::new()),
+            Arc::clone(&kernel.entity_stores().groups),
             Arc::clone(kernel.event_bus()),
-            Arc::clone(kernel.confidentiality()),
+            kernel.policies(),
         ));
         kernel.provide(manager)?;
         kernel.extend_readers::<dyn SkillReader, _, _>(|session| async move {

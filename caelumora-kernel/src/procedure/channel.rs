@@ -674,7 +674,7 @@ pub(crate) async fn reclassify(
     {
         kernel.participation().require_cleared(&participant, context, &classification)?;
     }
-    channel.controller().update_classification(context, classification.clone()).await?;
+    channel.controller().set_classification(context, classification.clone()).await?;
     let lowered = !confidentiality.may_publish(context, &document.classification, &classification);
     if let (true, ChannelAt::Running(running)) = (lowered, channel) {
         running.cancel_actors(None);

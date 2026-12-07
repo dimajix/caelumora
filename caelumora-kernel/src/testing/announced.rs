@@ -19,16 +19,13 @@ impl Announced {
 }
 
 impl EventPublisher for Announced {
-    fn publish(&self, event: GlobalEvent, _attributes: SecurityAttributes) {
-        self.0.lock().unwrap().push(event);
-    }
-
-    fn publish_classified(
+    fn publish_classified_part(
         &self,
         event: GlobalEvent,
-        attributes: SecurityAttributes,
+        _attributes: SecurityAttributes,
+        _part: Option<SecurityAttributes>,
         _classifications: &[Classification],
     ) {
-        self.publish(event, attributes);
+        self.0.lock().unwrap().push(event);
     }
 }

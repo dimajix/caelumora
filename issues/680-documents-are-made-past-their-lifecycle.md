@@ -45,3 +45,12 @@ document.
 ## History
 
 - **2026-12-05** — Opened from the findings of issue 639.
+- **2026-12-06** — Taken after issue
+  [677](677-a-kind-without-a-controller-has-its-attributes-written-by-its-manager.md), with the
+  maintainer: a new version of an artifact is added by its controller there, so that `publish`
+  here only makes a new artifact by `Lifecycle::create`. What its events are announced with
+  (`Stored::part_announced`) moved to 677 as its first step. The holder of the project stays read
+  first, before an artifact is looked up by its name in the kernel's name - a name in a project the
+  caller does not read is not to be told by which verb is asked -; how, without `require_holder`,
+  is to be decided here.
+

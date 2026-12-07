@@ -1,12 +1,15 @@
-//! The live documents and states and their one writer each (issues 86, 658): a controller holds
-//! the current `Session`, `Channel`, `Agent`, `User` or `Workspace`, stores a change first - which
-//! is where the permission is checked - and only then takes it over and announces it on the event
+//! The one writer of each document and state, held live or as stored (issues 86, 658, 677): a
+//! controller holds the current `Session`, `Channel`, `Agent`, `User`, `Workspace` or `Project`,
+//! or writes a document nobody holds live as it is stored; it stores a change first - which is
+//! where the permission is checked - and only then takes it over and announces it on the event
 //! bus; or it holds the state of a channel or of a user in one, as below. The documents and states
 //! themselves are the domain's; keeping them live, writing them and announcing is the kernel's.
 //!
-//! Every controller holds its document as a `LiveDocument` (issue 358), which keeps it live, holds
-//! a lock while it is changed, stores it - the store noting when it was changed -, announces it,
-//! and notes each change in the log. The controllers of agents, users, workspaces and projects read
+//! Every controller holds its document as a `LiveDocument` (issue 358), which keeps it live and
+//! holds a lock while it is changed, or, of a kind nobody holds live, as a `StoredDocument` (issue
+//! 677), which begins each change from the document as stored; a change of either is a `Writing`,
+//! which stores it - the store noting when it was changed -, announces it, and notes it in the
+//! log. The controllers of agents, users, workspaces and projects read
 //! their document anew on every change made elsewhere (`SharedController`); a session's and a
 //! channel's are the one writer of their document where the session runs, and follow none (issue
 //! 590). What a controller does besides, it does between the steps of a `Writing`. The user's
@@ -45,6 +48,7 @@ mod project;
 mod registry;
 mod session;
 mod state;
+mod team;
 mod user;
 mod user_channel_state;
 mod workspace;
@@ -52,10 +56,12 @@ mod workspace;
 pub use agent::AgentController;
 pub use channel::ChannelController;
 pub(crate) use channel_state::{Announcements, ChannelStateController};
+pub use document::{StoredDocument, Writing};
 pub use manager::ControllerManager;
 pub use personality::LivePersonality;
 pub use project::ProjectController;
 pub use session::SessionController;
+pub use team::TeamController;
 pub use user::UserController;
 pub use user_channel_state::UserChannelStateController;
 pub use workspace::WorkspaceController;

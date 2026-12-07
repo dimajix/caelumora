@@ -20,15 +20,20 @@
 //!
 //! A group is read by its owner and by its members: its own access list
 //! names the group itself (`Group::new`). Groups hold no groups.
+//!
+//! What has members named by hand and replaced as a whole - a team, the members of a project - is
+//! `Membered`, which the kernel sets alike for both (`Writing::set_members`, issue 677).
 
 use crate::actor::ActorId;
 use crate::channel::{Channel, ChannelId, Participant};
+use crate::event::GlobalEvent;
 use crate::project::{Project, ProjectId};
 use crate::query::{Field, FieldValue, Filter};
 use crate::scope::{Scope, Scoped, ScopedField};
-use crate::security::{Grant, Secured, SecurityAttributes, Subject};
+use crate::security::{Grant, Secured, SecuredMut, SecurityAttributes, Subject};
 use crate::session::{Session, SessionId};
 use crate::store::{EntityKind, NoEntity, StoreRecord, Stored};
+use crate::user::UserId;
 use crate::value::name::{Name, Named, ScopedName};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -320,9 +325,46 @@ impl Secured for Group {
     }
 }
 
+impl SecuredMut for Group {
+    fn security_attributes_mut(&mut self) -> &mut SecurityAttributes {
+        &mut self.security_attributes
+    }
+}
+
 impl Named for Group {
     fn rename(&mut self, name: Name) {
         self.name.name = name;
+    }
+}
+
+/// A document whose members are users named by hand and replaced as a whole - a team, the members
+/// of a project (issues 286, 467) -, as `Writing::set_members` replaces them alike for both.
+pub trait Membered: Stored {
+    /// Its members, as the subjects an event reaches: who leaves is told besides.
+    fn member_subjects(&self) -> Vec<Subject>;
+
+    /// Makes `members` its members.
+    fn set_members(&mut self, members: Vec<UserId>);
+
+    /// The change announced once its members were set - with them where its kind's event says
+    /// them (`ProjectUpdateEvent::MembersChanged`), without where it does not
+    /// (`GroupUpdateEvent::MembersChanged`).
+    fn members_changed(&self) -> GlobalEvent;
+}
+
+/// A team's members are users, named by hand (issue 286); who belongs to the group of the
+/// participants of a session or a channel, or of a project's members, follows what it belongs to.
+impl Membered for Group {
+    fn member_subjects(&self) -> Vec<Subject> {
+        self.members.iter().copied().map(Subject::Actor).collect()
+    }
+
+    fn set_members(&mut self, members: Vec<UserId>) {
+        self.members = members.into_iter().map(ActorId::User).collect();
+    }
+
+    fn members_changed(&self) -> GlobalEvent {
+        GlobalEvent::updated::<Group>(&self.id, &GroupUpdateEvent::MembersChanged)
     }
 }
 

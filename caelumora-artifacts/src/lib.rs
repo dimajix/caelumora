@@ -4,9 +4,10 @@
 //! (`artifact`) and the wire types (`wire`), which a client reads; `api` adds what an agent's work
 //! publishes through and what that fails with (`extension`), the crate's part of the kernel's API;
 //! `kernel` adds the one owner of artifacts and their content (`manager`), kept in the storages of
-//! content of the kernel (issue 282), how a viewer reaches them, and an agent's work through them
-//! (`view`), and the plugin that joins all of it to the kernel (`plugin`); `library` adds the
-//! `artifacts` component and the library that registers it (`library`); `server` adds the routes.
+//! content of the kernel (issue 282), the writer of each (`controller`), how a viewer reaches
+//! them, and an agent's work through them (`view`), and the plugin that joins all of it to the
+//! kernel (`plugin`); `library` adds the `artifacts` component and the library that registers it
+//! (`library`); `server` adds the routes.
 
 pub mod artifact;
 pub mod wire;
@@ -24,6 +25,8 @@ pub const PROMPTS: &str = include_str!("prompts.yaml");
 
 #[cfg(feature = "library")]
 pub mod component;
+#[cfg(feature = "kernel")]
+pub mod controller;
 #[cfg(feature = "api")]
 pub mod extension;
 #[cfg(feature = "library")]

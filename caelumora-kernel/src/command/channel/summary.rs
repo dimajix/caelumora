@@ -36,7 +36,7 @@ impl Command for SummaryCommand {
 #[async_trait]
 impl ChannelCommand for SummaryCommand {
     /// Runs `/channel summary` with `args`: the summary of the channel the command is issued in,
-    /// its briefing kept (`ChannelController::update_purpose`, which asks `UpdateChannel`); an
+    /// its briefing kept (`ChannelController::set_purpose`, which asks `UpdateChannel`); an
     /// empty `args` removes it. Its agents are told from their next turn on. Only the issuer is
     /// answered.
     async fn execute(
@@ -56,7 +56,7 @@ impl ChannelCommand for SummaryCommand {
         context
             .channel
             .controller()
-            .update_purpose(&context.issuer.security_context(), summary, briefing)
+            .set_purpose(&context.issuer.security_context(), summary, briefing)
             .await
             .map_err(|e| command_error(SUMMARY_COMMAND_NAME, &e.into()))?;
         Ok(CommandOutput::private(match summary {

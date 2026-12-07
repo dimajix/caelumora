@@ -95,17 +95,19 @@ impl UserController {
             .with_roles(self.user.load().roles.clone(), None)
     }
 
-    /// Sets how the user introduces themselves and the language they prefer
-    /// (issues 176, 56), on behalf of `ctx`; the rest of the profile stays.
-    /// Stored first - which is where the permission is checked - and only
-    /// then changed live and announced. Answers the profile as it now
-    /// stands.
+    /// Sets how the user introduces themselves and the language they prefer (issues 176, 56), on
+    /// behalf of `ctx`; the rest of the profile stays. Named after the profile, though it replaces
+    /// only this part of what `profile` answers - the part the user edits themselves, their
+    /// answers given in advance kept apart (`add_approval_rule`) -, as the one exception to a
+    /// setter named after the value it replaces (issue 677). Stored first - which is where the
+    /// permission is checked - and only then changed live and announced. Answers the profile as it
+    /// now stands.
     ///
     /// # Errors
     /// `StoreError::Invalid` for an introduction or a language that does
     /// not fit, otherwise whatever the store reports; the profile is then
     /// unchanged.
-    pub async fn update_profile(
+    pub async fn set_profile(
         &self,
         ctx: &SecurityContext,
         introduction: Option<&str>,
@@ -120,10 +122,9 @@ impl UserController {
         .map(|(_, profile)| profile)
     }
 
-    /// Adds `rule` to the user's answers to tool calls given in advance
-    /// (issue 13), on behalf of `ctx`, as `update_profile` changes the
-    /// profile. They answer from the next request on, in every channel of
-    /// the user's in this instance.
+    /// Adds `rule` to the user's answers to tool calls given in advance (issue 13), on behalf of
+    /// `ctx`, as `set_profile` changes the profile. They answer from the next request on, in every
+    /// channel of the user's in this instance.
     ///
     /// # Errors
     /// `StoreError::Validation` for a rule a person may not keep, or one too
@@ -143,8 +144,8 @@ impl UserController {
         .map(|_| ())
     }
 
-    /// Takes the user's rule `id` back (issue 13), on behalf of `ctx`, as
-    /// `update_profile` changes the profile.
+    /// Takes the user's rule `id` back (issue 13), on behalf of `ctx`, as `set_profile` changes the
+    /// profile.
     ///
     /// # Errors
     /// `StoreError::NotFound` if the user has no such rule, otherwise
@@ -318,7 +319,7 @@ mod tests {
             .unwrap();
 
         let profile = controller
-            .update_profile(&hers, Some("I run the budget."), None)
+            .set_profile(&hers, Some("I run the budget."), None)
             .await
             .expect("made again on what was created meanwhile");
         assert_eq!(
@@ -341,7 +342,7 @@ mod tests {
 
         for text in ["I run the budget.", "I run the budget and the team."] {
             let profile = controller
-                .update_profile(&hers, Some(text), None)
+                .set_profile(&hers, Some(text), None)
                 .await
                 .expect("her own, created once and changed after");
             assert_eq!(profile.introduction.as_ref().map(Introduction::as_str), Some(text));
@@ -409,13 +410,13 @@ mod tests {
         let controller =
             controller_in(&store, &policies, &user, Arc::<Announced>::clone(&announced));
 
-        let invalid = controller.update_profile(&as_user(user.id), Some("a\u{1b}[2Jb"), None).await;
+        let invalid = controller.set_profile(&as_user(user.id), Some("a\u{1b}[2Jb"), None).await;
         assert!(matches!(invalid, Err(StoreError::Invalid(_))), "{invalid:?}");
-        let invalid = controller.update_profile(&as_user(user.id), None, Some("Deutsch")).await;
+        let invalid = controller.set_profile(&as_user(user.id), None, Some("Deutsch")).await;
         assert!(matches!(invalid, Err(StoreError::Invalid(_))), "a language, too: {invalid:?}");
 
         let forged =
-            controller.update_profile(&as_user(UserId::new()), Some("I am alice."), None).await;
+            controller.set_profile(&as_user(UserId::new()), Some("I am alice."), None).await;
         assert!(
             matches!(forged, Err(StoreError::PermissionDenied(_))),
             "not by someone else: {forged:?}"
@@ -432,7 +433,7 @@ mod tests {
         let user = make_user("alice");
         let controller = controller_in(&store, &policies, &user, Arc::new(()));
         let hers = as_user(user.id);
-        controller.update_profile(&hers, Some("I run the budget."), None).await.unwrap();
+        controller.set_profile(&hers, Some("I run the budget."), None).await.unwrap();
         let rule = ApprovalRule::new(
             ToolMatcher { tool: "shell".to_string(), arguments: Default::default() },
             RuleDecision::Allow,
@@ -466,7 +467,7 @@ mod tests {
             Some("I run the budget."),
             "the rest stays"
         );
-        controller.update_profile(&hers, None, None).await.unwrap();
+        controller.set_profile(&hers, None, None).await.unwrap();
         assert_eq!(
             controller.profile().approval_rules(),
             slice::from_ref(&rule),

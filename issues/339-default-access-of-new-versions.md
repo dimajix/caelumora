@@ -49,3 +49,12 @@ cannot restrict or widen whom a single version reaches.
 - **2026-10-13** — Opened while deciding issue 316 with the maintainer, as its follow-up: the
   model of an artifact's and a version's lists, both of which reading a version needs, follows
   HDFS and ADLS; their default list for children is this issue.
+- **2026-12-07** — Noted with issue
+  [677](677-a-kind-without-a-controller-has-its-attributes-written-by-its-manager.md): handing an
+  artifact's new entries on to its versions (`VersionAccess::Handed`) is `setfacl -R`, and an
+  access change of an artifact is the change its controller hands `Writing::change_access`, so
+  that `setfacl -d` - the default list - is added there, by what the artifact changes, not in
+  `Writing`. Versions inheriting the artifact's shares, as NTFS does, were weighed and left: they
+  would part the groups of its channels from its shares, make the check of a version and the
+  store's filters depend on a flag of the version and change the stored artifacts, for what this
+  issue's defaults give as well.

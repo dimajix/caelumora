@@ -179,8 +179,9 @@ mod tests {
             Weak::new(),
         );
         let participant = channel.new_participant_runtime(ActorId::Agent(agent.id));
-        let agent =
-            Arc::new(AgentController::new(agent, None, Arc::new(()), kernel.entity_stores()));
+        let policy = Arc::clone(kernel.access_policy());
+        let stores = kernel.entity_stores();
+        let agent = Arc::new(AgentController::new(agent, None, Arc::new(()), stores, policy));
         kinds.build(agent, Arc::new(LivePersonality::new(personality)), participant).await
     }
 

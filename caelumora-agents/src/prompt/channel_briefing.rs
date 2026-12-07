@@ -277,10 +277,10 @@ mod tests {
         let running = session_loop.channel(channel.id).expect("the channel runs");
         running
             .controller()
-            .update_purpose(&system, Some("Planning"), Some("Dates are in UTC."))
+            .set_purpose(&system, Some("Planning"), Some("Dates are in UTC."))
             .await
             .unwrap();
-        running.controller().update_name(&system, "planning").await.unwrap();
+        running.controller().set_name(&system, "planning").await.unwrap();
         let prompt = told(&provider, agent.id, &session_loop, &mut state).await;
         let ours = prompt.text.find("[About this session]").unwrap();
         let its = prompt.text.find("[About this channel]").unwrap();
@@ -292,8 +292,8 @@ mod tests {
             prompt.text
         );
 
-        session_loop.controller().update_purpose(&system, None, None).await.unwrap();
-        session_loop.controller().update_name(&system, "release").await.unwrap();
+        session_loop.controller().set_purpose(&system, None, None).await.unwrap();
+        session_loop.controller().set_name(&system, "release").await.unwrap();
         let prompt = told(&provider, agent.id, &session_loop, &mut state).await;
         assert!(
             prompt.text.contains("This session is called \"release\" and has the id")

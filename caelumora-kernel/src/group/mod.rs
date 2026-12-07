@@ -4,20 +4,21 @@
 //! The participants of a session or a channel are a group an access list names - the session's and
 //! the channel's own, a workspace attached to the session, an artifact published in the channel.
 //! Its one writer is what changes the participants: the lifecycles of sessions and channels as they
-//! make one (`ParticipantGroups`, their companion, issue 639), their controllers as someone joins
-//! or leaves (`keep_participants`). The group is written in the kernel's name after the change of
-//! the participants it follows, which is the act that was permitted; it is derived anew from the
-//! participants each time, so that a write that failed is corrected by the next. The group goes and
-//! comes back with its session or channel, not with what lies in its scope (issue 348): it is a
-//! companion of the session's or the channel's lifecycle (`ParticipantGroups`, issue 639), made,
-//! deleted, restored and purged with it in the kernel's name and announced as a team, so that a
-//! session or channel that is there has its group there, too. The members of a project are a group
-//! kept the same way, with the project (issue 467).
+//! make one (`ParticipantGroups`, their companion, issue 639), and the same companion as someone
+//! joins or leaves, following every change of the document (`Companion::follow`, issue 677). The
+//! group is written in the kernel's name after the change of the participants it follows, which is
+//! the act that was permitted; it is derived anew from the participants each time, so that a write
+//! that failed is corrected by the next change of the participants. The group goes and comes back
+//! with its session or channel, not with what lies in its scope (issue 348): it is a companion of
+//! the session's or the channel's lifecycle (`ParticipantGroups`, issue 639), made, deleted,
+//! restored and purged with it in the kernel's name and announced as a team, so that a session or
+//! channel that is there has its group there, too. The members of a project are a group kept the
+//! same way, with the project (issue 467).
 //!
-//! A team is made and changed by the `GroupManager`, its one writer, which
-//! leaves the permissions to the store - who reads, changes and deletes a
-//! group is the policy's (`GetGroup`, `UpdateGroup`, `DeleteGroup`); the
-//! participants of a session or channel it does not change by hand at all.
+//! A team is made by the `GroupManager` and changed by its controller (`TeamController`, issue
+//! 677), which leave the permissions to the store - who reads, changes and deletes a group is the
+//! policy's (`GetGroup`, `UpdateGroup`, `DeleteGroup`); the participants of a session or channel
+//! are not changed by hand at all.
 //! Reading groups is the views' (`view::GroupView`).
 //!
 //! Whoever names a group in an access list must be able to read it
@@ -31,7 +32,7 @@ mod participants;
 mod spec;
 
 pub use manager::GroupManager;
-pub(crate) use participants::ParticipantGroups;
+pub(crate) use participants::WithParticipants;
 pub use spec::GroupSpec;
 
 use crate::lifecycle::Lifecycle;
@@ -220,14 +221,13 @@ pub(crate) async fn keep_participants(
 
 #[cfg(test)]
 mod tests {
+    use super::participants::ParticipantGroups;
     use super::*;
-    use crate::event::EventBus;
     use crate::lifecycle::Companion;
     use crate::lifecycle::Lifecycle;
     use async_trait::async_trait;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::channel::ChannelId;
-    use caelumora_domain::event::EntityChange;
     use caelumora_domain::group::GroupField;
     use caelumora_domain::query::{Page, Query};
     use caelumora_domain::removal::{Removal, RemovalId};
@@ -237,7 +237,7 @@ mod tests {
     use caelumora_domain::session::SessionId;
     use caelumora_domain::store::Stored;
     use caelumora_domain::value::name::ScopedName;
-    use caelumora_security::{AccessPolicy, AllowAllPolicy, Policies};
+    use caelumora_security::{AllowAllPolicy, Policies};
     use caelumora_store::documents::Document;
     use caelumora_store::memory::MemoryStore;
     use caelumora_store::testing::ContendedStore;
@@ -249,14 +249,6 @@ mod tests {
     /// The lifecycle of the groups `groups` keeps, announcing nothing.
     fn unannounced(groups: &Arc<dyn EntityStore<Group>>) -> Lifecycle<Group> {
         Lifecycle::new(groups, Arc::new(()), Arc::new(AllowAllPolicy::new()))
-    }
-
-    /// The manager of the groups of `stores`, announcing on `events`, as the kernel makes it.
-    fn manager(stores: &EntityStores, events: Arc<EventBus>) -> GroupManager {
-        let policy: Arc<dyn AccessPolicy> = Arc::new(AllowAllPolicy::new());
-        let events_of_groups = Arc::<EventBus>::clone(&events);
-        let groups = Lifecycle::new(&stores.groups, events_of_groups, Arc::clone(&policy));
-        GroupManager::new(Arc::new(groups), stores, events, policy)
     }
 
     /// A store of groups whose deleting and restoring fail once, after as
@@ -432,40 +424,6 @@ mod tests {
         assert_eq!(groups.get(&system, participants.id).await.unwrap().members, [bob]);
     }
 
-    /// Issue 492: a team is changed once more, as it is now, when it was written meanwhile.
-    #[tokio::test]
-    async fn a_team_is_changed_once_more_when_it_was_written_meanwhile() {
-        let (stores, refusals) = ContendedStore::stores(Group::KIND);
-        let stores = EntityStores::open(&stores, &Policies::permitting_all()).unwrap();
-        let events = Arc::new(EventBus::new(&Policies::permitting_all()));
-        let mut heard = events.subscribe_all();
-        let manager = manager(&stores, events);
-        let alice = UserId::new();
-        let hers =
-            SecurityContext::new(ActorId::User(alice), Default::default(), Default::default());
-        let team = manager
-            .create(&hers, GroupSpec::new("Helpers", Scope::UserScope { user_id: alice }))
-            .await
-            .unwrap();
-
-        refusals.store(1, Ordering::SeqCst);
-        let renamed = manager.rename(&hers, team.id, "Experts").await.expect("changed once more");
-        assert_eq!(renamed.name.name, "Experts");
-        assert_eq!(refusals.load(Ordering::SeqCst), 0, "refused once");
-        assert_eq!(stores.groups.get(&hers, team.id).await.unwrap().name.name, "Experts");
-        let changes: Vec<EntityChange> = heard
-            .drain()
-            .await
-            .iter()
-            .filter_map(|event| event.about::<Group>().map(|(_, change)| change.clone()))
-            .collect();
-        assert_eq!(
-            changes,
-            [EntityChange::Created, EntityChange::Renamed("Experts".to_string())],
-            "renamed as every kind is (issue 638)"
-        );
-    }
-
     /// Issues 348, 639: the groups of the participants of a session and its channels go and come
     /// back with it all or none, as its companion: one that fails takes back those done before it,
     /// so that a session still there, or left deleted, has them as it has itself.
@@ -478,9 +436,7 @@ mod tests {
             passing: AtomicUsize::new(usize::MAX),
         });
         let failing_groups: Arc<dyn EntityStore<Group>> = Arc::<Failing>::clone(&failing);
-        let companion = ParticipantGroups::new(&Arc::new(unannounced(&failing_groups)), |s| {
-            Group::of_session(s)
-        });
+        let companion = ParticipantGroups::new(&Arc::new(unannounced(&failing_groups)));
         let system = SecurityContext::system();
         let owner = ActorId::User(UserId::new());
         let session = bare_session(SessionId::new());

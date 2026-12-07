@@ -5,7 +5,7 @@
 //! (`routes::attachment_response`), named as its artifact. Served behind the kernel's login
 //! (`RestPlugin`, issue 328), each handler with the `ArtifactManager` in its state.
 
-use crate::artifact::ArtifactId;
+use crate::artifact::{ArtifactId, VersionAccess};
 use crate::extension::ArtifactError;
 use crate::manager::ArtifactManager;
 use crate::plugin::ArtifactsPlugin;
@@ -128,10 +128,9 @@ async fn describe_artifact(
     user: AuthenticatedUser,
     Json(request): Json<ItemDescriptionRequest>,
 ) -> Result<Json<ArtifactResponse>, ApiError> {
-    state
-        .manager
-        .describe(&user.security_context(), artifact_id, request.description.as_deref())
-        .await?;
+    let ctx = user.security_context();
+    let artifact = state.manager.controller(&ctx, artifact_id).await?;
+    artifact.set_description(&ctx, request.description.as_deref()).await?;
     Ok(Json(owned(&state, &user, artifact_id).await?))
 }
 
@@ -213,7 +212,10 @@ async fn set_access(
 ) -> Result<Json<ArtifactResponse>, ApiError> {
     let acl =
         AccessEntry::acl_of(entries).map_err(|e| ApiError::bad_request("invalid_access", e))?;
-    state.manager.set_access(&user.security_context(), artifact_id, acl, options.versions).await?;
+    let ctx = user.security_context();
+    let artifact = state.manager.controller(&ctx, artifact_id).await?;
+    let versions = if options.versions { VersionAccess::Handed } else { VersionAccess::Kept };
+    artifact.set_access(&ctx, acl, versions).await?;
     Ok(Json(owned(&state, &user, artifact_id).await?))
 }
 

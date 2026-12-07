@@ -57,23 +57,23 @@ pub trait SkillWriter: Send + Sync {
         classification: Classification,
     ) -> SkillResult<Skill>;
 
-    /// Reclassifies skill `id` as a whole (`SkillManager::reclassify`).
+    /// Reclassifies skill `id` as a whole (`SkillController::set_classification`).
     ///
     /// # Errors
-    /// As `SkillManager::reclassify`.
-    async fn reclassify(&self, id: SkillId, classification: Classification) -> SkillResult<Skill>;
+    /// As `SkillManager::controller` and `SkillController::set_classification`.
+    async fn reclassify(&self, id: SkillId, classification: Classification) -> SkillResult<()>;
 
-    /// Says anew what skill `id` is for (`SkillManager::describe`).
+    /// Says anew what skill `id` is for (`SkillController::set_description`).
     ///
     /// # Errors
-    /// As `SkillManager::describe`.
-    async fn describe(&self, id: SkillId, description: &str) -> SkillResult<Skill>;
+    /// As `SkillManager::controller` and `SkillController::set_description`.
+    async fn describe(&self, id: SkillId, description: &str) -> SkillResult<()>;
 
-    /// Writes anew what skill `id` tells the model (`SkillManager::rewrite`).
+    /// Writes anew what skill `id` tells the model (`SkillController::set_body`).
     ///
     /// # Errors
-    /// As `SkillManager::rewrite`.
-    async fn rewrite(&self, id: SkillId, body: &str) -> SkillResult<Skill>;
+    /// As `SkillManager::controller` and `SkillController::set_body`.
+    async fn rewrite(&self, id: SkillId, body: &str) -> SkillResult<()>;
 }
 
 /// What a skill's operations fail with (issue 22).

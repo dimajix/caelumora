@@ -2,22 +2,18 @@
 
 use super::document::LiveDocument;
 use super::follower::SharedController;
-use crate::group::{existing_users, keep_participants};
-use crate::lifecycle::Lifecycle;
+use crate::lifecycle::Companion;
 use crate::project::{ProjectError, ProjectResult};
 use async_trait::async_trait;
-use caelumora_domain::actor::ActorId;
-use caelumora_domain::event::{EventPublisher, GlobalEvent};
-use caelumora_domain::group::Group;
+use caelumora_domain::event::EventPublisher;
 use caelumora_domain::project::{Project, ProjectId, ProjectUpdateEvent};
 use caelumora_domain::scope::Scope;
 use caelumora_domain::security::{AclEntry, Grant, Subject};
-use caelumora_domain::store::{StoreError, StoreResult, Stored};
+use caelumora_domain::store::StoreResult;
 use caelumora_domain::user::{User, UserId};
-use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext};
+use caelumora_security::{AccessPolicy, SecurityContext};
 use caelumora_store::{EntityStore, EntityStores};
 use std::sync::Arc;
-use tracing::error;
 
 /// The live project in this instance (issue 467), shared by everything that uses it - the
 /// sessions that lie in it, a description a running system reads: the one writer of what it is -
@@ -34,11 +30,6 @@ use tracing::error;
 pub struct ProjectController {
     project: LiveDocument<Project>,
     users: Arc<dyn EntityStore<User>>,
-    /// The lifecycle of groups, by which the group of its members follows them; whose groups an
-    /// access list may name is asked of its store.
-    groups: Arc<Lifecycle<Group>>,
-    /// Asked whether the caller may change it before anything of others is asked (issue 312).
-    access_policy: Arc<dyn AccessPolicy>,
 }
 
 impl ProjectController {
@@ -48,19 +39,18 @@ impl ProjectController {
         event_publisher: Arc<dyn EventPublisher>,
         stores: &EntityStores,
         access_policy: Arc<dyn AccessPolicy>,
-        groups: &Arc<Lifecycle<Group>>,
+        participants: Arc<dyn Companion<Project>>,
     ) -> Self {
         Self {
             project: LiveDocument::new(
-                project.id,
                 project,
                 Arc::clone(&stores.projects),
                 Arc::clone(&stores.groups),
+                access_policy,
                 Arc::clone(&event_publisher),
-            ),
+            )
+            .following(vec![participants]),
             users: Arc::clone(&stores.users),
-            groups: Arc::clone(groups),
-            access_policy,
         }
     }
 
@@ -81,8 +71,8 @@ impl ProjectController {
     /// `NotFound` if the caller does not reach it, `StoreError::Invalid` if the name is no name,
     /// `NameTaken` if another of its kind has it in its scope, otherwise whatever the store
     /// reports, `PermissionDenied` included; it is then unchanged.
-    pub async fn update_name(&self, ctx: &SecurityContext, name: &str) -> ProjectResult<()> {
-        Ok(self.project.write().await.rename(ctx, name).await?)
+    pub async fn set_name(&self, ctx: &SecurityContext, name: &str) -> ProjectResult<()> {
+        Ok(self.project.write(ctx).await.rename(name).await?)
     }
 
     /// Says what the project is for, on behalf of `ctx` (`UpdateProject`, asked by the store), as
@@ -92,98 +82,74 @@ impl ProjectController {
     /// `NotFound` if the caller does not reach it, `StoreError::Invalid` if the description does
     /// not fit, otherwise whatever the store reports, `PermissionDenied` included; it is then
     /// unchanged.
-    pub async fn update_description(
+    pub async fn set_description(
         &self,
         ctx: &SecurityContext,
         description: Option<&str>,
     ) -> ProjectResult<()> {
-        Ok(self.project.write().await.describe(ctx, description).await?)
+        Ok(self.project.write(ctx).await.describe(description).await?)
     }
 
-    /// Makes `members` the users who work on the project, on behalf of `ctx`: reached, then asked
-    /// whether they may change it (`UpdateProject`) before whether each member exists is asked in
-    /// the kernel's name (issue 312). The group of its members follows once it is stored, as a
-    /// channel's participants' does; who is no longer among them reads it no longer, and learns so.
+    /// Makes `members` the users who work on the project, on behalf of `ctx`, as members are set
+    /// (`Writing::set_members`): `UpdateProject` asked before whether each member exists (issue
+    /// 312), and again by the store. The group of its members follows once it is stored and before
+    /// it is announced, as a channel's participants' does (`Companion::follow`); who is no longer
+    /// among them reads it no longer, and learns so.
     ///
     /// # Errors
     /// `UnknownMember` for a user that does not exist; `StoreError::Validation` for a session's own
     /// project, which has none; `NotFound` if the caller does not reach it, otherwise whatever the
     /// store reports.
-    pub async fn update_members(
+    pub async fn set_members(
         &self,
         ctx: &SecurityContext,
         members: Vec<UserId>,
     ) -> ProjectResult<()> {
-        let mut writing = self.project.write().await;
-        let project = writing.reached(ctx).await?;
-        self.access_policy
-            .require(
-                ctx,
-                ActionType::update(Project::KIND, &project.security_attributes),
-                StoreError::PermissionDenied,
-            )
-            .await?;
-        let wanted =
-            existing_users(self.users.as_ref(), &members, ProjectError::UnknownMember).await?;
-        let left: Vec<Subject> = project
-            .members
-            .iter()
-            .filter(|member| !wanted.contains(member))
-            .map(|member| Subject::Actor(ActorId::User(*member)))
-            .collect();
-        let event = ProjectUpdateEvent::MembersChanged(wanted);
-        let project = writing.apply(ctx, &event).await?;
-        if let Err(e) = keep_participants(&self.groups, Group::of_project(&project)).await {
-            error!(project = %project.id, "The group of the project's members does not follow them: {e}");
-        }
-        writing.announce_also_to(
-            GlobalEvent::updated::<Project>(&project.id, &event),
-            &project,
-            left,
-        );
+        let mut writing = self.project.write(ctx).await;
+        let users = self.users.as_ref();
+        writing.set_members(users, members, ProjectError::UnknownMember).await?;
         Ok(())
     }
 
-    /// Gives the project the access list `acl` on behalf of `ctx`: reached as the views reach it,
-    /// each group the list newly names read - who names one must read it (issue 286) -, then
-    /// stored, which is where its owner's act is asked (`UpdateProject`). Announced without the
-    /// list, which only its owner sees.
+    /// Gives the project the access list `acl` on behalf of `ctx`, as every access change is made
+    /// (`Writing::change_access`): reached as the views reach it and its owner's act asked
+    /// (`UpdateProject`) before anything of the list is - each group the list newly names read,
+    /// who names one must read it (issue 286) -, then stored, where the store asks the act again.
+    /// Announced without the list, which only its owner sees.
     ///
     /// # Errors
     /// `NotFound` if the caller does not reach it, a `StoreError` - `PermissionDenied` for anyone
     /// but its owner, `Validation` for an entry that names an agent, the system or nobody, or a
     /// group the caller cannot read.
-    pub async fn update_access(
-        &self,
-        ctx: &SecurityContext,
-        acl: Vec<AclEntry>,
-    ) -> ProjectResult<()> {
-        Ok(self.project.write().await.set_access(ctx, acl).await?)
+    pub async fn set_access(&self, ctx: &SecurityContext, acl: Vec<AclEntry>) -> ProjectResult<()> {
+        Ok(self.project.write(ctx).await.set_access(acl).await?)
     }
 
     /// Lets `subject` reach the project as far as `grant` reaches, on behalf of `ctx`: an entry
     /// added to its access list, unless one already grants `subject` as much - one that grants less
-    /// is widened. In the kernel's name where a session shares the project it lies in with its
-    /// participants: the session's act was asked.
+    /// is widened; who may not change the project is refused also where nothing would change. In
+    /// the kernel's name where a session shares the project it lies in with its participants: the
+    /// session's act was asked.
     ///
     /// # Errors
-    /// As [`Self::update_access`].
+    /// As [`Self::set_access`].
     pub async fn share(
         &self,
         ctx: &SecurityContext,
         subject: Subject,
         grant: Grant,
     ) -> ProjectResult<()> {
-        Ok(self.project.write().await.share(ctx, subject, grant).await?)
+        Ok(self.project.write(ctx).await.share(subject, grant).await?)
     }
 
     /// Takes away the entry of `subject` from the project's access list, on behalf of `ctx`, if
-    /// there is one: a session that leaves the project, in the kernel's name.
+    /// there is one - who may not change the project is refused also where there is none: a
+    /// session that leaves the project, in the kernel's name.
     ///
     /// # Errors
-    /// As [`Self::update_access`].
+    /// As [`Self::set_access`].
     pub async fn unshare(&self, ctx: &SecurityContext, subject: Subject) -> ProjectResult<()> {
-        Ok(self.project.write().await.unshare(ctx, subject).await?)
+        Ok(self.project.write(ctx).await.unshare(subject).await?)
     }
 
     /// Lifts a session's own project into `scope` - its owner's or the global one - under `name`,
@@ -206,13 +172,13 @@ impl ProjectController {
         name: &str,
         scope: Scope,
     ) -> ProjectResult<()> {
-        let mut writing = self.project.write().await;
-        let project = writing.reached(ctx).await?;
+        let mut writing = self.project.write(ctx).await;
+        let project = writing.reached().await?;
         if !project.is_own() || !matches!(scope, Scope::GlobalScope | Scope::UserScope { .. }) {
             return Err(ProjectError::InvalidScope);
         }
         let event = ProjectUpdateEvent::Lifted { name: name.to_string(), scope };
-        let project = writing.apply(ctx, &event).await?;
+        let project = writing.apply(&event).await?;
         writing.announce_update(&event, &project);
         Ok(())
     }

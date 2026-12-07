@@ -164,3 +164,8 @@ and 71 (640), 520 step 1 (663), 557 T2 (664), T3 (661) and "a person branches on
   kernel on one entity are verbs of its kind, each saying what entitles one to it (`Entitlement`),
   an agent acting as itself in the place it takes part in; what someone wrote is one action
   (`Authored`). Next: [680](680-documents-are-made-past-their-lifecycle.md).
+- **2026-12-06** —
+  [677](677-a-kind-without-a-controller-has-its-attributes-written-by-its-manager.md) taken before
+  [680](680-documents-are-made-past-their-lifecycle.md), with the maintainer: a new version of an
+  artifact is a write of its controller, which 677 gives every kind with attributes; 680 follows
+  it.

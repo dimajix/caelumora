@@ -38,7 +38,7 @@ pub(super) async fn update_profile(
 ) -> Result<Json<ProfileResponse>, ApiError> {
     let controller = controller_of(&state, &user).await?;
     let profile = controller
-        .update_profile(
+        .set_profile(
             &user.security_context(),
             payload.introduction.as_deref(),
             payload.preferred_language.as_deref(),

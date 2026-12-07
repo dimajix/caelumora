@@ -1,10 +1,11 @@
 //! The one owner of "an artifact and its content" (issue 271): it publishes versions - their
-//! content kept first, then the document, then announced -, deletes, restores and purges them -
-//! also with the project that holds their scope (`scoped`), by their `Lifecycle` -, and is the
-//! only code that keeps content in the key space `artifacts` of the storages of content (issue
-//! 282): a version under `artifacts/<project>/<artifact>/<content>` - a key of its publication's
-//! own, which the version names (issue 492) -, an artifact's versions under
-//! `artifacts/<project>/<artifact>`.
+//! content kept first, then the document, made with its first or added to by its controller
+//! (`ArtifactController`, issue 677), then announced -, deletes, restores and purges them - also
+//! with the project that holds their scope (`scoped`), by their `Lifecycle` -, hands their
+//! controllers out, and is the only code that keeps content in the key space `artifacts` of the
+//! storages of content (issue 282): a version under `artifacts/<project>/<artifact>/<content>` -
+//! a key of its publication's own, which the version names (issue 492) -, an artifact's versions
+//! under `artifacts/<project>/<artifact>`.
 //!
 //! An artifact is published into the scope of the project its session's results go to (issue 467),
 //! made with the first version of its name there and gone with the project: with the session where
@@ -12,7 +13,8 @@
 //! workspace's its first version was copied from; a later version from a workspace classified
 //! otherwise is refused.
 
-use crate::artifact::{Artifact, ArtifactId, ArtifactUpdateEvent, ArtifactVersion};
+use crate::artifact::{Artifact, ArtifactId, ArtifactVersion};
+use crate::controller::ArtifactController;
 use crate::extension::{ArtifactError, ArtifactResult};
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentError, ComponentResult};
@@ -22,30 +24,28 @@ use caelumora_domain::channel::Channel;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::config::DEFAULT_MAX_FILE_BYTES;
 use caelumora_domain::content::ContentId;
-use caelumora_domain::event::{Announcing, GlobalEvent};
+use caelumora_domain::event::{Announcing, EventPublisher, GlobalEvent};
 use caelumora_domain::group::{Group, GroupId};
 use caelumora_domain::project::ProjectId;
 use caelumora_domain::removal::Removal;
 use caelumora_domain::scope::Scope;
-use caelumora_domain::security::{AclEntry, SecuredMut, SecurityAttributes, Subject};
+use caelumora_domain::security::{SecurityAttributes, Subject};
 use caelumora_domain::store::{Address, StoreError, StoreResult, StoreResultExt, Stored};
 use caelumora_domain::value::name::ScopedName;
-use caelumora_domain::value::text::{Described, Description};
+use caelumora_domain::value::text::Description;
 use caelumora_kernel::backend::NamedBackends;
 use caelumora_kernel::behind::KeptBehind;
 use caelumora_kernel::content::{keep_digested, ContentStorage};
+use caelumora_kernel::controller::StoredDocument;
 use caelumora_kernel::event::EventBus;
-use caelumora_kernel::group::{prune_gone_groups, require_nameable};
 use caelumora_kernel::kernel::KernelBuilder;
 use caelumora_kernel::lifecycle::Lifecycle;
 use caelumora_security::confidentiality::ConfidentialityQuestions;
-use caelumora_security::{ActionType, Enforcement, Policies, SecurityContext, WRITE};
+use caelumora_security::{ActionType, Enforcement, Policies, SecurityContext};
 use caelumora_store::EntityStore;
 use chrono::Utc;
 use serde::Deserialize;
 use std::fmt;
-use std::future::Future;
-use std::slice;
 use std::sync::Arc;
 use tracing::{info, warn};
 
@@ -96,6 +96,7 @@ pub struct ArtifactManager {
     /// published into a project's (issue 467) -, and the artifacts go with them
     /// (`KernelBuilder::scoped_lifecycle`).
     artifacts: Arc<Lifecycle<Artifact>>,
+    /// The groups, which the controllers prune their lists of and ask of a list that names one.
     groups: Arc<dyn EntityStore<Group>>,
     events: Arc<EventBus>,
     /// Who may create and write an artifact, and what may flow where (issue 304): into a storage
@@ -153,12 +154,38 @@ impl ArtifactManager {
 
     /// The store of artifacts, which the views read in the viewer's name.
     pub(crate) fn store(&self) -> &dyn EntityStore<Artifact> {
-        self.artifacts.store()
+        self.artifacts.store().as_ref()
     }
 
     /// Whether artifacts can be published: a storage is configured.
     pub fn is_configured(&self) -> bool {
         self.keep_in.is_some()
+    }
+
+    /// The controller of artifact `id` (issue 677), handed out to `ctx` only if it reaches the
+    /// artifact - read and cleared for, as the views reach it -; whoever changes the artifact
+    /// through it is asked as they do.
+    ///
+    /// # Errors
+    /// `NotFound` if there is no such artifact, and equally if `ctx` does not reach it; whatever
+    /// else the store reports.
+    pub async fn controller(
+        &self,
+        ctx: &SecurityContext,
+        id: ArtifactId,
+    ) -> ArtifactResult<ArtifactController> {
+        let artifact = self.artifacts.store().get(ctx, id).await?;
+        Ok(self.controller_of(&artifact))
+    }
+
+    /// The controller of `artifact`, read already by whoever asks for it.
+    fn controller_of(&self, artifact: &Artifact) -> ArtifactController {
+        let groups = Arc::clone(&self.groups);
+        let events: Arc<dyn EventPublisher> = Arc::<EventBus>::clone(&self.events);
+        let store = Arc::clone(self.artifacts.store());
+        let policy = Arc::clone(self.policies.access_policy());
+        let document = StoredDocument::new(artifact, store, groups, policy, events);
+        ArtifactController::new(document, Arc::clone(self.policies.access_policy()))
     }
 
     /// Publishes `content` - its size and its bytes, as a file of a workspace is read -, classified
@@ -169,9 +196,10 @@ impl ArtifactManager {
     /// (`GetProject`) - who reads it publishes into it -, first, unlike a session a workspace is
     /// made in, which is asked after the caller's own verb: whether the caller may add to an
     /// artifact found by name tells whether one of that name lies in the project, which who does
-    /// not read it must not learn. Then its owner may change the artifact, or make it
-    /// (`UpdateArtifact`, `CreateArtifact`), asked before anything is kept; its storage may hold
-    /// what is so classified. Where the content comes from is the caller's (issue 296): read before
+    /// not read it must not learn. Then they may add a version to the artifact - asked ahead of its
+    /// controller, which asks again as it adds it (`WriteArtifact`, `ArtifactController`) -, or
+    /// make it (`CreateArtifact`), asked before anything is kept; its storage may hold what is so
+    /// classified. Where the content comes from is the caller's (issue 296): read before
     /// the artifact's own permission is asked, it gives nothing away to one who could read it. The
     /// caller vouches for `classification`, `channel` and the project of `name`: the workspace the
     /// content was read from, the channel it was reached through and its session's project (the
@@ -188,7 +216,6 @@ impl ArtifactManager {
     /// the store reports - `NotFound` for a project the caller does not read, `PermissionDenied`
     /// for who may make none (`owner_of_new`, issue 641) or not this one, and `NameTaken` among
     /// it.
-    #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
     pub async fn publish(
         &self,
         ctx: &SecurityContext,
@@ -214,14 +241,7 @@ impl ArtifactManager {
             .optional()?;
         let (id, (storage_name, storage)) = match &existing {
             Some(artifact) => {
-                self.policies
-                    .access_policy()
-                    .require(
-                        ctx,
-                        ActionType::custom(Artifact::KIND, &WRITE, &artifact.security_attributes),
-                        StoreError::PermissionDenied,
-                    )
-                    .await?;
+                self.controller_of(artifact).require_adding(ctx, artifact).await?;
                 if artifact.classification != *classification {
                     return Err(ArtifactError::ClassifiedOtherwise(artifact.name.name.to_string()));
                 }
@@ -261,11 +281,11 @@ impl ArtifactManager {
         .await?;
 
         // Read by the participants of the channel it is published in (issues 23, 316) - the group
-        // of its participants (issue 286) -, who read the artifact for it: a draft published where
-        // few are reaches nobody who reads a later version published where many are. The members of
-        // the project read the artifact alone, granted as it is made (issue 467): that it is there,
-        // and the versions published where they took part; an owner who takes that back keeps it
-        // so.
+        // of its participants (issue 286) -, who read the artifact for it
+        // (`Artifact::add_version`): a draft published where few are reaches nobody who reads a
+        // later version published where many are. The members of the project read the artifact
+        // alone, granted as it is made (issue 467): that it is there, and the versions published
+        // where they took part; an owner who takes that back keeps it so.
         let participants = Subject::Group(GroupId::of_channel(channel));
         let members = Subject::Group(GroupId::of_project(project_id));
         // Numbered as the document is written (`Artifact::new`, `Artifact::add_version`).
@@ -285,7 +305,10 @@ impl ArtifactManager {
         version.grant_reading(participants);
         let made = existing.is_none();
         let stored = match existing {
-            Some(artifact) => self.add_version(artifact.id, version, participants).await,
+            Some(artifact) => {
+                let adding = self.controller_of(&artifact).add_version(ctx, version).await;
+                adding.map(|(artifact, number)| (Arc::unwrap_or_clone(artifact), number))
+            }
             None => {
                 let mut artifact = Artifact::new(
                     id,
@@ -295,96 +318,30 @@ impl ArtifactManager {
                     owner,
                     version,
                 );
-                artifact.grant_reading(participants);
                 artifact.grant_reading(members);
-                self.artifacts.store().create(ctx, &mut artifact).await.map(|()| (artifact, 1))
+                let created = self.artifacts.store().create(ctx, &mut artifact).await;
+                created.map(|()| (artifact, 1)).map_err(ArtifactError::from)
             }
         };
         let (artifact, number) = match stored {
             Ok(written) => written,
             Err(e) => {
                 self.forget(storage, project_id, id, content_id, made).await;
-                return Err(e.into());
+                return Err(e);
             }
         };
-        // Heard by whoever reads the artifact and the version - a new one as it is made, so that
-        // taking it back below balances it (issue 593).
-        let event = if made {
-            GlobalEvent::created::<Artifact>(&id)
-        } else {
-            GlobalEvent::updated::<Artifact>(&id, &ArtifactUpdateEvent::VersionPublished(number))
-        };
-        if let Some(version) = artifact.version(number) {
-            self.events.publish_classified_part(
-                event,
-                artifact.security_attributes.clone(),
-                artifact.version_attributes(version),
-                slice::from_ref(&artifact.classification),
-            );
-        }
-        // A new artifact is kept only if the project is still there (issue 458), taken back and
-        // announced deleted otherwise; one that was there before goes with the project if it was
-        // written first, and was not found by the write otherwise - marked deleted, changed since
-        // it was read (issue 492).
+        // A new one is heard made by whoever reads the artifact and its first version
+        // (`Artifact::part_announced`), as it is made, so that taking it back below balances it
+        // (issue 593); a version added, by its controller. A new artifact is kept only if the
+        // project is still there (issue 458), taken back and announced deleted otherwise; one that
+        // was there before goes with the project if it was written first, and was not found by the
+        // write otherwise - marked deleted, changed since it was read (issue 492).
         if made {
+            self.events.announce(GlobalEvent::created::<Artifact>(&id), &artifact);
             self.artifacts.keep_made(&artifact).await?;
         }
         info!(artifact = %id, version = number, by = %ctx.caller_id, "Artifact published");
         Ok((artifact, number))
-    }
-
-    /// Adds `version` to artifact `id`, read by `participants`, in the kernel's name: whoever may
-    /// add a version need not own the artifact (`WriteArtifact`, asked before), and lets the
-    /// channel they publish it in read it. Read as stored and changed by the store
-    /// (`EntityStore::change`), so that a version published meanwhile comes before it. Answers the
-    /// artifact as written, and the version's number.
-    ///
-    /// # Errors
-    /// Whatever the store reports.
-    async fn add_version(
-        &self,
-        id: ArtifactId,
-        version: ArtifactVersion,
-        participants: Subject,
-    ) -> StoreResult<(Artifact, u32)> {
-        let version = &version;
-        let (number, artifact) = self
-            .change(&SecurityContext::system(), id, |mut artifact: Artifact| async move {
-                let number = artifact.add_version(version.clone());
-                artifact.grant_reading(participants);
-                Ok::<_, StoreError>((number, artifact))
-            })
-            .await?;
-        Ok((artifact, number))
-    }
-
-    /// Changes artifact `id` on behalf of `ctx` as `change` says, read and written by the store
-    /// (`EntityStore::change`), which is where the permission is asked - its access list and its
-    /// versions' without the entries naming a group that is gone (issue 347), whatever changed.
-    ///
-    /// # Errors
-    /// What reading, `change` or writing fails with; nothing is written then.
-    async fn change<R, E, F>(
-        &self,
-        ctx: &SecurityContext,
-        id: ArtifactId,
-        mut change: impl FnMut(Artifact) -> F + Send,
-    ) -> Result<(R, Artifact), E>
-    where
-        R: Send,
-        E: From<StoreError> + Send,
-        F: Future<Output = Result<(R, Artifact), E>> + Send,
-    {
-        let groups = self.groups.as_ref();
-        let pruned = |artifact| {
-            let changing = change(artifact);
-            async move {
-                let (answer, mut artifact) = changing.await?;
-                prune_gone_groups(groups, artifact.access_lists_mut()).await;
-                Ok((answer, artifact))
-            }
-        };
-        self.artifacts.store().change(ctx, id, pruned).await
     }
 
     /// Removes what was kept as `content` of artifact `artifact` of `project` for a publication
@@ -434,79 +391,6 @@ impl ArtifactManager {
                 }
                 e => e.into(),
             })
-    }
-
-    /// Gives artifact `id` the access list `acl` (issues 23, 316) on behalf
-    /// of `ctx`: reached by the store, each group the list names newly
-    /// read, since who names one must read it (issue 286), then stored,
-    /// which is where its owner's act is asked (`UpdateArtifact`): whether
-    /// the caller reads a group tells them nothing of others (issue 312).
-    /// With `versions`, whom the list newly names reads every version there
-    /// is as well, as `setfacl -R` hands an entry to a directory's files;
-    /// otherwise the lists of its versions stay as they are. Whom the list
-    /// no longer names reads no version, since that needs the artifact's
-    /// list too.
-    ///
-    /// # Errors
-    /// `NotFound` if there is none the caller may reach, or what the store
-    /// reports - `PermissionDenied`, `Validation` for an entry that names
-    /// an agent, the system or nobody, or a group the caller cannot read.
-    pub async fn set_access(
-        &self,
-        ctx: &SecurityContext,
-        id: ArtifactId,
-        acl: Vec<AclEntry>,
-        versions: bool,
-    ) -> ArtifactResult<Artifact> {
-        let acl = &acl;
-        let ((), artifact) = self
-            .change(ctx, id, |mut artifact: Artifact| async move {
-                let had = &artifact.security_attributes.acl;
-                require_nameable(self.groups.as_ref(), ctx, had, acl).await?;
-                if versions {
-                    let named: Vec<Subject> = acl
-                        .iter()
-                        .map(|entry| entry.subject)
-                        .filter(|subject| !had.iter().any(|entry| entry.subject == *subject))
-                        .collect();
-                    for version in &mut artifact.versions {
-                        for subject in &named {
-                            version.grant_reading(*subject);
-                        }
-                    }
-                }
-                artifact.security_attributes.acl = acl.clone();
-                Ok::<_, ArtifactError>(((), artifact))
-            })
-            .await?;
-        self.events.announce(GlobalEvent::access_changed::<Artifact>(&id), &artifact);
-        info!(artifact = %id, by = %ctx.caller_id, "Artifact's access changed");
-        Ok(artifact)
-    }
-
-    /// Says what artifact `id` is; `None` or empty takes it away (`UpdateArtifact`, its owner's
-    /// act, asked by the store), announced as every kind's description is (issue 638).
-    ///
-    /// # Errors
-    /// `NotFound`, `Invalid` for a description that does not fit, or
-    /// whatever the store reports - `PermissionDenied` among it.
-    pub async fn describe(
-        &self,
-        ctx: &SecurityContext,
-        id: ArtifactId,
-        description: Option<&str>,
-    ) -> ArtifactResult<Artifact> {
-        let description = &Description::optional(description)?;
-        let ((), artifact) = self
-            .change(ctx, id, |mut artifact: Artifact| async move {
-                artifact.describe(description.clone())?;
-                Ok::<_, ArtifactError>(((), artifact))
-            })
-            .await?;
-        self.events
-            .announce(GlobalEvent::described::<Artifact>(&id, description.as_ref()), &artifact);
-        info!(artifact = %id, by = %ctx.caller_id, "Artifact described");
-        Ok(artifact)
     }
 
     /// Deletes artifact `id` (`DeleteArtifact`), its content kept until it

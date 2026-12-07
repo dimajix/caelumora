@@ -250,9 +250,10 @@ with it at once.
 The `ArtifactManager` keeps a version under `artifacts/<project>/<artifact>/<content>` - a
 `ContentId` of the publication's own, which the version names (`ArtifactVersion::content`), so that
 two publications of one artifact at once never share one (issue 492); the number is given as the
-document is written, and an artifact stays in its project - and is the one writer of artifact
-documents: a version's content is kept before the document says it exists, and removed again if the
-document cannot be stored; an artifact is purged with its content, the content first. It knows no
+document is written, and an artifact stays in its project - and is the one maker of artifact
+documents, their versions added by their controller (`ArtifactController`, issue 677): a version's
+content is kept before the document says it exists, and removed again if the document cannot be
+stored; an artifact is purged with its content, the content first. It knows no
 workspace: where the content comes from is its caller's. Artifacts are entities, not state: each has
 its own owner, permissions and a name unique in its scope, and is marked when deleted rather than
 removed; one that is there outlives the session it was published in.
@@ -783,21 +784,24 @@ document as the transcript is (issue 383):
     writes one. In Postgres they are the table `state_kept_values`, keyed by the state, its part
     (the `KeptKind`) and the digest, written with `ON CONFLICT DO NOTHING`.
 
-### An agent's memory has one keeper per process
+### An agent's memory has one writer per process
 
 What an agent remembers across its channels is no state but a document of the memory plugin's kind,
 one per agent (see [MEMORY.md](MEMORY.md#agent-memory)). An agent may run in several channels and
 sessions at once, each with its own actor, whose turns commit to that one document. The plugin's
-`MemoryManager` keeps, per agent, the number the next entry gets and a lock: a turn does not hold
-the memory, it reads what it may recall and stages changes; when it completes, the manager reads the
-document as it is stored then, under the agent's lock, has the turn's changes checked on it, applies
-and stores them, and announces that it did, without what changed. No actor thus overwrites another's
-changes, and every next turn sees them. Numbers for new entries are handed out at once, since turns
-in several channels may remember at the same time; they count on from the document as stored, and a
-commit raises them to what it finds there, so that a process does not fall behind what another
-wrote. Across processes, the document's revision refuses a write made on an outdated one, and the
-manager reads it again, has the turn's changes checked again on it and writes once more, as every
-writer of a document does.
+`MemoryManager` hands out, per agent, the writer of its memory (`MemoryController`, issue 677),
+which keeps the number the next entry gets and a lock: a turn does not hold the memory, it reads
+what it may recall and stages changes; when it completes, the controller reads the document as it is
+stored then, under the agent's lock, has the turn's changes checked on it, applies and stores them,
+and announces that it did, without what changed. No actor thus overwrites another's changes, and
+every next turn sees them. Numbers for new entries are handed out at once, since turns in several
+channels may remember at the same time; they count on from the document as stored, and a commit
+raises them to what it finds there, so that a process does not fall behind what another wrote.
+Across processes, the document's revision refuses a write made on an outdated one, and the
+controller reads it again, has the turn's changes checked again on it and writes once more, as every
+writer of a document does. The notes of an agent in a channel have one writer alike
+(`NotesController`, handed out by the `NotesManager` per agent and channel), with the numbers of
+their two chains and their lock: the actor's turns in the channel's threads may run at once.
 
 ### One writer per state
 
@@ -851,27 +855,40 @@ effect of the `EntityStore`.
 
 ## Controllers
 
-The live state of the entities of a running session is held by controllers
-(`caelumora_kernel::controller`): `SessionController`, `ChannelController`, `AgentController`,
-`UserController`, `WorkspaceController` and `ProjectController`, made by the `ControllerManager`,
-which keeps a personality's `LivePersonality` too, and the controllers of a channel's state and of
-a user's in a channel (below). The domain only defines the documents; keeping them live, writing
-them and announcing changes is the kernel's. What a controller changes and what its entity's manager
+Every document changed through the kernel has a controller, its one writer (issue 677) - the
+kernel's kinds' in `caelumora_kernel::controller`, a plugin's kind's in its plugin, built on the
+same `StoredDocument`. The live state of the entities of a running session is
+held by theirs: `SessionController`, `ChannelController`, `AgentController`, `UserController`,
+`WorkspaceController` and `ProjectController`, made by the `ControllerManager`, which keeps a
+personality's `LivePersonality` too, and the controllers of a channel's state and of a user's in a
+channel (below). A document nobody holds live has a controller that writes it as stored
+(`StoredDocument`). The domain only defines the documents; keeping them live, writing them and
+announcing changes is the kernel's. What a controller changes and what its entity's manager
 does is in [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers). The first six points are
 about the controllers of documents.
 
-*   **Live state.** A controller holds its entity for atomic, lock-free reads of the current value.
+*   **Live state.** A controller of a live document holds its entity for atomic, lock-free reads
+    of the current value; one of a stored document holds no copy, and reads it as stored.
 *   **The document's access.** A controller wraps its document so that every change of it is
-    stored and announced, and covers reading it as well: what it lets change by an `update_…` it
-    lets read by a getter of the same name (`name` to `update_name`), beside its id - added as a
-    caller needs it, as one of a field that never changes (`AgentController::personality_id`).
-    `load()` hands out the whole document as a snapshot, an `Arc`, for what no getter covers
-    (issue 659).
+    stored and announced, and covers reading it as well: what it lets change by a `set_…` it lets
+    read by a getter of the same name (`name` to `set_name`), beside its id - added as a caller
+    needs it, as one of a field that never changes (`AgentController::personality_id`). `load()`
+    hands out the whole document as a snapshot, an `Arc`, for what no getter covers (issue 659). A
+    controller of a stored document covers no reading: it holds no copy, and its kind is read
+    through the views. A setter is named `set_…` after the value it replaces, as Rust names
+    replacing a value, not `update_…`: `update` is the word of a kind's update event, as which a
+    name, a description and an access list are not announced (issue 677). One that replaces
+    nothing keeps its verb (`share`, `add_approval_rule`, `mark_read`), and the building blocks of
+    `Writing` keep the domain's (`rename`, `describe`).
 *   **Its permissions.** Reading through a controller asks nothing: whoever holds it may read.
     The `ControllerManager` hands the controller of an agent, a user, a workspace or a project out
     only to whom may read its document, asked as its store asks it
     (`caelumora_store::require_readable`, issue 659) at every hand-out - the kernel asks in its own
-    name -, and a user's state in a channel to that user alone. A frontend keeps a controller no
+    name -, and a user's state in a channel to that user alone. The controller of a stored
+    document is made anew at every hand-out, since nothing of it is live, and handed out only to
+    whom reaches its document, read in their name - of a kernel's kind by the `ControllerManager`,
+    of a plugin's kind by its plugin's manager (`ArtifactManager::controller`), since the
+    `ControllerManager` knows none. A frontend keeps a controller no
     longer than the act it fetched it for, and reads what it shows through the views: a right taken
     away meanwhile reaches it at the next hand-out.
  The terminal alone keeps the user's own controller while it runs: it acts for
@@ -879,7 +896,10 @@ about the controllers of documents.
     controller are not handed out so: they have a holding process, and are reached through their
     procedures (`procedure::session::Update`) or their running loop. Every setter enforces all that
     a change of its own document asks, in the caller's name, whoever calls it: the verb of its kind,
-    asked by the store as it stores, and a verb or a rule of its own by itself - reclassifying a
+    asked by the store as it stores - and ahead by the `Writing`, of the access policy its document
+    holds, where the change answers or asks of others before it stores: an access change, the
+    members set (`reached_to_change`, issue 677) -, and a verb or a rule of its own by itself -
+    reclassifying a
     channel (`ChannelController::require_reclassifying`), the classification a workspace's storage
     holds. A procedure asks the same ahead where it must know it before it asks or changes anything
     of others - reclassifying a channel asks its participants' clearance after it -, which is the
@@ -889,9 +909,9 @@ about the controllers of documents.
     `LeaveSession`, `LeaveChannel`), asked of the one who comes or goes, is stored in the kernel's
     name.
 *   **One writer.** A controller is the one writer of its document. It holds a write lock while it
-    changes the document, stores the change first - which is where the store asks its permission,
-    beside what the controller asks itself (above) - and
-    only then takes it over live and announces it. Every change of a `LiveDocument` goes through
+    changes a document it holds live, stores the change first - which is where the store asks its
+    permission, beside what the controller asks itself (above) - and only then takes it over live
+    and announces it. Every change of a `LiveDocument` or a `StoredDocument` goes through
     `Writing::change`, and the `UserController` changes the profile alike: one refused as
     outdated - the document was written elsewhere since the controller took it over - is read
     again as stored and applied once more (issue 492).
@@ -899,31 +919,53 @@ about the controllers of documents.
     those of agents, users, workspaces and projects take over changes announced elsewhere (see
     [Following changes](#following-changes)), while a session's and a channel's are the one writer
     of their document in the one instance where the session runs.
-*   **One shape.** Every controller of a document holds it as a `LiveDocument` (issue 358), which
-    does
-    all of the above alike for every kind: a change told by the kind's update event
+*   **One shape.** Every controller of a document holds it as a `LiveDocument` (issue 358), or,
+    of a kind nobody holds live, as a `StoredDocument` (issue 677), which begins each change from
+    the document as stored and keeps no copy - a `LiveDocument` is a `StoredDocument` held live.
+    A change of either is a `Writing`, begun on behalf of whom it is for (`write(ctx)`), whose
+    reach and permissions it asks; a `StoredDocument`'s begins from the document as stored, read in
+    the kernel's name, as a `LiveDocument`'s from its live copy - whether they reach it was asked
+    as the controller was handed out, and is asked again where a change needs it
+    (`Writing::reached`) and by the store. It does alike for every kind what is said of a change
+    above: a change told by the kind's update event
     (`Updatable::apply`, in the domain) is applied, stored - with when it was changed, which the
     store notes as it writes (`Stored::touch`, `updated_at` where a kind keeps it) - without the
     entries of its access lists
     naming a group that is gone (see [SECURITY.md](SECURITY.md#access-lists)), taken over,
     announced - to who reached the document as it was classified and as it is - and logged, once, by
-    the controller. A change of its name, its description or its access list is the
-    `LiveDocument`'s own, alike for every kind (`Writing::rename`, `describe`, `set_access`,
-    `share`, `unshare`, issue 638), and announced as such (`EntityChange::Renamed`, `Described`,
-    `AccessChanged`), not as an event of its kind - an agent,
-    whose changes are all of these, has no update event of its own. What a controller does besides -
-    a group that follows the participants, an event of its own, the checks of a workspace, which is
-    changed as stored rather than as live - it does between the steps of a `Writing`, the change
-    under way. A running channel's and session's loop
-    hands its controller out (`ChannelLoop::controller`, `SessionLoop::controller`), through which
-    their attributes are changed (issue 593). The
+    the controller. A change of its name, its description or its access list is the `Writing`'s
+    own, alike for every kind (`Writing::rename`, `describe`, and `change_access` with its uses
+    `set_access`, `share`, `unshare`, issue 638), and announced as such (`EntityChange::Renamed`,
+    `Described`, `AccessChanged`), not as an event of its kind - an agent, whose changes are all of
+    these, has no update event of its own. So are the members of a team
+    and of a project, users named by hand (`Writing::set_members`, `Membered`): asked
+    whether they may be changed before whether each exists, and told to who left besides, as the
+    kind's own change. What follows every change of a document, once it is stored and before it is
+    announced - the group of the participants of a session, a channel or a project - is a companion
+    of its lifecycle - made once, by the `GroupManager` (`GroupManager::participant_groups`) -
+    which the document is built following (`StoredDocument::following`, `Companion::follow`),
+    whichever setter makes the change. What a controller does besides - an event of its own, the
+    checks of a workspace, which is changed as stored rather than as live - it does between the
+    steps of a `Writing`, the change under way; what it changes of its lists along with the access
+    list - an artifact's versions, read by whom the list newly names - is the change it hands the
+    `Writing` (`change_access`, as every change of its lists someone asks for). A running channel's
+    and session's loop hands its controller out (`ChannelLoop::controller`,
+    `SessionLoop::controller`), through which their attributes are changed (issue 593). The
     `UserController` holds no `LiveDocument`: the user's record belongs to the system and is only
-    kept current, and their profile is created with its first change and announced as it stands,
-    to its user and the kernel alone. The `WorkspaceController` also holds the storage its
-    workspace lies in and the confidentiality policy, which a new classification is asked of. A
-    personality has no controller (issue 406): personalities are changed in the store, and its
-    `LivePersonality` only holds the one copy every running agent of a personality answers from
-    (see below).
+    kept current, and their profile is created with its first change and announced as it stands, to
+    its user and the kernel alone. The `WorkspaceController` also holds the storage its workspace
+    lies in and the confidentiality policy, which a new classification is asked of. A personality
+    has no controller (issue 406): personalities are changed in the store, and its `LivePersonality`
+    only holds the one copy every running agent of a personality answers from (see below).
+*   **The memory and the notes.** The writers of an agent's memory and of its notes in a channel
+    (`MemoryController`, `NotesController`, issue 677) hold neither a `LiveDocument` nor a
+    `StoredDocument`, on purpose: their commit is a protocol of their own - the numbers of new
+    entries handed out before a turn completes, a turn's changes checked on the document as stored
+    under a lock (see [above](#an-agents-memory-has-one-writer-per-process)) -, which `Writing` does
+    not know. Their managers keep them per document for the process, since they hold those numbers
+    and that lock, drop them as their documents are removed, and hand them out without reading
+    ahead - there is no document before the first commit -, so that each read and write of theirs
+    is asked by the store in the work's name, a read too.
 *   **States.** A channel's state and a user's in a channel have controllers of their own, the
     `ChannelStateController` and the `UserChannelStateController` (issue 658), which hold it as a
     `LiveState`: loaded once, changed under its lock and stored with what changed of it, and what

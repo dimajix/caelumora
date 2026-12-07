@@ -14,6 +14,7 @@
 //! work's channel alone, a new note of a number never given, a note changed one that stands, each
 //! classified within the work, a reclassification as the policy lets the author.
 
+use crate::controller::NotesController;
 use crate::extension::{NotesReader, NotesWriter};
 use crate::manager::NotesManager;
 use crate::note::{
@@ -170,7 +171,8 @@ impl NotesRead {
     /// reads from no place, or whose agent's notes cannot be read - which is logged.
     pub(crate) async fn of_work(session: SessionView, manager: Arc<NotesManager>) -> Option<Self> {
         let (agent, here) = work_of(&session)?;
-        let own = match manager.notes_of(session.views().context(), agent, here.channel).await {
+        let notes = manager.controller(agent, here.channel).await;
+        let own = match notes.read(session.views().context()).await {
             Ok(own) => own,
             Err(e) => {
                 warn!(agent = %agent, "The notes of an agent could not be read: {e}");
@@ -242,15 +244,17 @@ pub(crate) struct NotesUse {
     agent: AgentId,
     /// Where the work reads from, whose channel's notes it changes.
     here: Place,
-    manager: Arc<NotesManager>,
+    /// The writer of the agent's notes in the work's channel.
+    notes: Arc<NotesController>,
 }
 
 impl NotesUse {
     /// The notes the work that reads `session` changes, of its agent in its channel; `None` as for
     /// `NotesRead::of_work`.
-    pub(crate) fn of_work(session: SessionView, manager: Arc<NotesManager>) -> Option<Self> {
+    pub(crate) async fn of_work(session: SessionView, manager: &NotesManager) -> Option<Self> {
         let (agent, here) = work_of(&session)?;
-        Some(Self { session, agent, here, manager })
+        let notes = manager.controller(agent, here.channel).await;
+        Some(Self { session, agent, here, notes })
     }
 
     /// Refuses `classification` for what the work writes if it may not flow into the work's place.
@@ -317,8 +321,7 @@ impl NotesUse {
             let kind = *kind;
             match change {
                 Change::Add { id, classification, .. } => {
-                    let at = (self.agent, self.here.channel);
-                    let reserved = self.manager.is_reserved(at, kind, *id).await?;
+                    let reserved = self.notes.is_reserved(kind, *id).await?;
                     if notes.chain(kind).has_given(*id) || !added.insert((kind, *id)) || !reserved {
                         return Err(CommitError::Invalid(format!("note #{id} is no new one")));
                     }
@@ -349,14 +352,14 @@ impl Committing<NoteChange> for NotesUse {
     /// now, if every one is the work's to make: a new note of a number never given in its chain,
     /// nor added before in `changes`; a note changed that stands or was added before in `changes`;
     /// each classified within the work, and reclassified as the policy lets its author. Judged
-    /// under the lock of the notes, on the notes as `NotesManager::apply` reads them there - again,
-    /// where another process changed them meanwhile. Announced to the readers of the channel.
+    /// under the lock of the notes, on the notes as `NotesController::apply` reads them there -
+    /// again, where another process changed them meanwhile. Announced to the readers of the
+    /// channel.
     async fn commit(&self, changes: Vec<NoteChange>, after: MessageId) -> CommitResult<()> {
         let views = self.session.views();
         let channel = self.channel().await?;
-        let at = (self.agent, self.here.channel);
-        self.manager
-            .apply(views.context(), at, after, channel.document(), |notes| {
+        self.notes
+            .apply(views.context(), after, channel.document(), |notes| {
                 let (channel, changes) = (&channel, changes.clone());
                 async move {
                     self.check(channel, &notes, &changes).await?;
@@ -370,7 +373,7 @@ impl Committing<NoteChange> for NotesUse {
 #[async_trait]
 impl NotesWriter for NotesUse {
     async fn reserve_id(&self, kind: NoteKind) -> StoreResult<NoteId> {
-        self.manager.reserve_id(self.agent, self.here.channel, kind).await
+        self.notes.reserve_id(kind).await
     }
 
     async fn may_reclassify(&self, classification: &Classification) -> bool {

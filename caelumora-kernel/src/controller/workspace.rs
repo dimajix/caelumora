@@ -66,10 +66,10 @@ impl WorkspaceController {
     ) -> Self {
         Self {
             workspace: LiveDocument::new(
-                workspace.id,
                 workspace,
                 Arc::clone(&stores.workspaces),
                 Arc::clone(&stores.groups),
+                Arc::clone(policies.access_policy()),
                 event_publisher,
             ),
             storage,
@@ -277,8 +277,8 @@ impl WorkspaceController {
     /// `NotFound` if the caller does not reach it, `StoreError::Invalid` if the name is no name,
     /// `NameTaken` if another of its kind has it in its scope, otherwise whatever the store
     /// reports, `PermissionDenied` included; it is then unchanged.
-    pub async fn update_name(&self, ctx: &SecurityContext, name: &str) -> WorkspaceResult<()> {
-        Ok(self.workspace.write().await.rename(ctx, name).await?)
+    pub async fn set_name(&self, ctx: &SecurityContext, name: &str) -> WorkspaceResult<()> {
+        Ok(self.workspace.write(ctx).await.rename(name).await?)
     }
 
     /// Says what the workspace holds, on behalf of `ctx` (`UpdateWorkspace`, asked by the store),
@@ -288,12 +288,12 @@ impl WorkspaceController {
     /// `NotFound` if the caller does not reach it, `StoreError::Invalid` if the description does
     /// not fit, otherwise whatever the store reports, `PermissionDenied` included; it is then
     /// unchanged.
-    pub async fn update_description(
+    pub async fn set_description(
         &self,
         ctx: &SecurityContext,
         description: Option<&str>,
     ) -> WorkspaceResult<()> {
-        Ok(self.workspace.write().await.describe(ctx, description).await?)
+        Ok(self.workspace.write(ctx).await.describe(description).await?)
     }
 
     /// Reclassifies the workspace as a whole on behalf of `ctx`: lowering releases every file in
@@ -306,13 +306,13 @@ impl WorkspaceController {
     /// `NotFound` if the caller does not reach it, `StorageGone` if its storage is no longer
     /// configured, `ClassificationRefused`, `StorageNotCleared` or `NotCleared`, or whatever the
     /// store reports.
-    pub async fn update_classification(
+    pub async fn set_classification(
         &self,
         ctx: &SecurityContext,
         classification: Classification,
     ) -> WorkspaceResult<()> {
-        let mut writing = self.workspace.write().await;
-        let workspace = writing.reached(ctx).await?;
+        let mut writing = self.workspace.write(ctx).await;
+        let workspace = writing.reached().await?;
         let storage = self.storage(&workspace)?;
         require_classification(
             self.policies.confidentiality().as_ref(),
@@ -322,44 +322,44 @@ impl WorkspaceController {
             &classification,
         )?;
         let event = WorkspaceUpdateEvent::ClassificationChanged(classification);
-        let workspace = writing.apply(ctx, &event).await?;
+        let workspace = writing.apply(&event).await?;
         writing.announce_update(&event, &workspace);
         Ok(())
     }
 
-    /// Gives the workspace the access list `acl` (issue 23) on behalf of
-    /// `ctx`: reached as the views reach it, each group the list newly names
-    /// read - who names one must read it (issue 286) -, then stored, which
-    /// is where its owner's act is asked (`UpdateWorkspace`): whether the
-    /// caller reads a group tells them nothing of others (issue 312).
-    /// Announced without the list, which only its owner sees.
+    /// Gives the workspace the access list `acl` (issue 23) on behalf of `ctx`, as every access
+    /// change is made (`Writing::change_access`): reached as the views reach it and its owner's act
+    /// asked (`UpdateWorkspace`) before anything of the list is - each group the list newly names
+    /// read, who names one must read it (issue 286) -, then stored, where the store asks the act
+    /// again: whether the caller reads a group tells them nothing of others (issue 312). Announced
+    /// without the list, which only its owner sees.
     ///
     /// # Errors
     /// `NotFound` if the caller does not reach it, a `StoreError` -
     /// `PermissionDenied` for anyone but its owner, `Validation` for an
     /// entry that names an agent, the system or nobody, or a group the
     /// caller cannot read.
-    pub async fn update_access(
+    pub async fn set_access(
         &self,
         ctx: &SecurityContext,
         acl: Vec<AclEntry>,
     ) -> WorkspaceResult<()> {
-        Ok(self.workspace.write().await.set_access(ctx, acl).await?)
+        Ok(self.workspace.write(ctx).await.set_access(acl).await?)
     }
 
-    /// Shares the workspace with `subject` as far as `grant` reaches, on
-    /// behalf of `ctx`: an entry added to its access list, unless one
-    /// already grants `subject` as much - one that grants less is widened.
+    /// Shares the workspace with `subject` as far as `grant` reaches, on behalf of `ctx`: an entry
+    /// added to its access list, unless one already grants `subject` as much - one that grants less
+    /// is widened; who may not change the workspace is refused also where nothing would change.
     ///
     /// # Errors
-    /// As [`Self::update_access`].
+    /// As [`Self::set_access`].
     pub async fn share(
         &self,
         ctx: &SecurityContext,
         subject: Subject,
         grant: Grant,
     ) -> WorkspaceResult<()> {
-        Ok(self.workspace.write().await.share(ctx, subject, grant).await?)
+        Ok(self.workspace.write(ctx).await.share(subject, grant).await?)
     }
 
     /// The workspace as `ctx` reaches it, as stored now: read and cleared

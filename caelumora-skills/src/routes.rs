@@ -142,7 +142,8 @@ async fn rename_skill(
     user: AuthenticatedUser,
     Json(request): Json<RenameSkillRequest>,
 ) -> Result<Json<SkillResponse>, ApiError> {
-    state.manager.rename(&user.security_context(), skill_id, &request.name).await?;
+    let ctx = user.security_context();
+    state.manager.controller(&ctx, skill_id).await?.set_name(&ctx, &request.name).await?;
     Ok(Json(readable(&state, &user, skill_id).await?))
 }
 
@@ -153,7 +154,9 @@ async fn describe_skill(
     user: AuthenticatedUser,
     Json(request): Json<SkillDescriptionRequest>,
 ) -> Result<Json<SkillResponse>, ApiError> {
-    state.manager.describe(&user.security_context(), skill_id, &request.description).await?;
+    let ctx = user.security_context();
+    let skill = state.manager.controller(&ctx, skill_id).await?;
+    skill.set_description(&ctx, &request.description).await?;
     Ok(Json(readable(&state, &user, skill_id).await?))
 }
 
@@ -164,7 +167,8 @@ async fn rewrite_skill(
     user: AuthenticatedUser,
     Json(request): Json<SkillBodyRequest>,
 ) -> Result<Json<SkillResponse>, ApiError> {
-    state.manager.rewrite(&user.security_context(), skill_id, &request.body).await?;
+    let ctx = user.security_context();
+    state.manager.controller(&ctx, skill_id).await?.set_body(&ctx, &request.body).await?;
     Ok(Json(readable(&state, &user, skill_id).await?))
 }
 
@@ -175,7 +179,9 @@ async fn reclassify_skill(
     user: AuthenticatedUser,
     Json(classification): Json<Classification>,
 ) -> Result<Json<SkillResponse>, ApiError> {
-    state.manager.reclassify(&user.security_context(), skill_id, classification).await?;
+    let ctx = user.security_context();
+    let skill = state.manager.controller(&ctx, skill_id).await?;
+    skill.set_classification(&ctx, classification).await?;
     Ok(Json(readable(&state, &user, skill_id).await?))
 }
 
