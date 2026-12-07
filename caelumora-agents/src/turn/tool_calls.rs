@@ -1,7 +1,7 @@
 //! The tool calls of a turn's current step (issue 83): registering them with the approvals and the
 //! answers they wait for, settling those a decision, an answer or the leave of whom they asked
-//! settles, recording the results of those that ran, and - once every call has its result - the
-//! tool message that gives them to the model.
+//! settles, marking those that start as running and recording the results of those that ran, and -
+//! once every call has its result - the tool message that gives them to the model.
 //!
 //! The calls are part of the turn's working state (`TurnState::tool_calls`),
 //! stored with it so that a step resumes after a restart. [`ToolCalls`] is a
@@ -22,6 +22,7 @@ use caelumora_domain::tool::{
     ToolCall, ToolCallResult, ToolCallState, ToolCallStatus, ToolResultStatus,
 };
 use caelumora_domain::turn::TurnState;
+use chrono::Utc;
 use std::mem;
 
 /// The tool calls of the current step of a turn, of the agent the turn's
@@ -213,7 +214,7 @@ impl<'t> ToolCalls<'t> {
                 unanswered_result(&self.prompts),
                 label.clone(),
             );
-            finish(call, result);
+            call.finish(result);
         }
         events
     }
@@ -249,11 +250,22 @@ impl<'t> ToolCalls<'t> {
             .collect()
     }
 
+    /// Marks the call at `index` of the step, which may run, as running since now, with the answers
+    /// it runs with (issue 20): stored so before it starts, it is told as having run once it may
+    /// have, not as not executed.
+    pub(crate) fn start(&mut self, index: usize) {
+        let Some(call) = self.turn.tool_calls.get_mut(index) else { return };
+        if let ToolCallStatus::Ready { answers } = &mut call.status {
+            call.status =
+                ToolCallStatus::Running { started_at: Utc::now(), answers: answers.take() };
+        }
+    }
+
     /// Records `result` as what the call at `index` of the step gave, with
     /// the record of the answers it ran with (`finish`).
     pub(crate) fn record(&mut self, index: usize, result: ToolCallResult) {
         if let Some(call) = self.turn.tool_calls.get_mut(index) {
-            finish(call, result);
+            call.finish(result);
         }
     }
 
@@ -270,7 +282,7 @@ impl<'t> ToolCalls<'t> {
                 skipped_result(&self.prompts, by),
                 label,
             );
-            finish(call, result);
+            call.finish(result);
         }
     }
 
@@ -297,7 +309,7 @@ impl<'t> ToolCalls<'t> {
                 content,
                 label.clone(),
             );
-            finish(call, result);
+            call.finish(result);
         }
         (abandoned, self.collect(internal))
     }
@@ -335,17 +347,6 @@ impl<'t> ToolCalls<'t> {
         };
         Some(message)
     }
-}
-
-/// Finishes `call` with `result`, and keeps with it the record of the
-/// answers it was to run with (issue 165), if it had any - unless they are
-/// sensitive (`Answers::record`) -, and of who approved it (issue 419).
-fn finish(call: &mut ToolCallState, mut result: ToolCallResult) {
-    if let ToolCallStatus::Ready { answers: Some(answers) } = &call.status {
-        result.answers = answers.record();
-    }
-    result.approval = call.approval.clone();
-    call.status = ToolCallStatus::Finished(result);
 }
 
 #[cfg(test)]
@@ -688,5 +689,31 @@ mod tests {
         // Bob leaves too: nobody is left to answer.
         assert_eq!(view(&mut turn).left(bob).len(), 2);
         assert!(view(&mut turn).collect(false).is_some(), "every call has its result");
+    }
+
+    #[test]
+    fn a_call_started_is_not_run_again_and_its_result_has_its_start() {
+        let mut turn = a_turn();
+        view(&mut turn).register(vec![ToolCallState::approved(call("first"))]);
+        let to_run = view(&mut turn).to_run();
+        view(&mut turn).start(to_run[0].0);
+        let ToolCallStatus::Running { started_at, .. } = turn.tool_calls[0].status else {
+            panic!("running once started")
+        };
+        assert!(view(&mut turn).to_run().is_empty(), "a running call is not run again");
+
+        let ran = ToolCallResult::of(
+            &to_run[0].1,
+            ToolResultStatus::Ok,
+            "ran".to_string(),
+            Classification::CHANNEL_DEFAULT,
+        );
+        view(&mut turn).record(to_run[0].0, ran);
+        let result = turn.tool_calls[0].result().expect("finished");
+        assert_eq!(
+            result.started_at,
+            Some(started_at),
+            "as it was started, without one of its own"
+        );
     }
 }

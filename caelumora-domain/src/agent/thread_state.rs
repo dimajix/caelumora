@@ -46,13 +46,19 @@ impl AgentThreadState {
     /// takes the finished turn over, `WaitingForUser` keeps waiting, `Cancelling` ends the turn. A
     /// deliberate end never leaves a turn in the store (`stop`, `cancel`, the stop tool).
     ///
-    /// `ExecutingTools` is the exception: a tool may have run without its result being stored, and
-    /// running it again would repeat its effect (issue 20). Every approved call without a result
-    /// is answered as not executed, with what `not_executed` gives of the turn - what the model is
+    /// `ExecutingTools` is the exception: a tool may have run, and running it again would repeat
+    /// its effect (issue 20). Every call is stored as running before it starts and with its result
+    /// as it ends, so a call still found running ran as the agent was cut off and is answered as
+    /// interrupted - it ran, with its start, and may have taken effect -, every call that was ready
+    /// to run as not executed;
+    /// each with what `told` gives of the turn for how it is answered - what the model is
     /// told of it, in the variant the turn was begun with -, so that the next step builds the tool
-    /// message and the model decides again; results already stored stay. Returns how many calls
-    /// were answered so.
-    pub fn prepare_resume(&mut self, not_executed: impl Fn(&TurnState) -> String) -> usize {
+    /// message and the model decides again. Results stored stay. Returns how many calls were
+    /// answered so.
+    pub fn prepare_resume(
+        &mut self,
+        told: impl Fn(&TurnState, ToolResultStatus) -> String,
+    ) -> usize {
         // A command turn is carried out between two stores and never stored under way (issue
         // 269); one found is dropped as its request would have been, unanswered - and so is
         // carrying it out (issue 299).
@@ -64,21 +70,26 @@ impl AgentThreadState {
         else {
             return 0;
         };
-        let mut answered = 0;
-        let not_executed = not_executed(turn);
+        let not_executed = told(turn, ToolResultStatus::NotExecuted);
+        let cut_off = told(turn, ToolResultStatus::Interrupted);
         let classification = turn.work.classification.clone();
+        let mut left_open = 0;
         for call in &mut turn.tool_calls {
-            if matches!(call.status, ToolCallStatus::Ready { .. }) {
-                call.status = ToolCallStatus::Finished(ToolCallResult::of(
-                    &call.tool_call,
-                    ToolResultStatus::NotExecuted,
-                    not_executed.clone(),
-                    classification.clone(),
-                ));
-                answered += 1;
-            }
+            let (status, content) = match call.status {
+                ToolCallStatus::Ready { .. } => (ToolResultStatus::NotExecuted, &not_executed),
+                ToolCallStatus::Running { .. } => (ToolResultStatus::Interrupted, &cut_off),
+                _ => continue,
+            };
+            let result = ToolCallResult::of(
+                &call.tool_call,
+                status,
+                content.clone(),
+                classification.clone(),
+            );
+            call.finish(result);
+            left_open += 1;
         }
-        answered
+        left_open
     }
 
     /// Whether its turn goes on by itself once the channel runs again (issue 388): a turn stored
@@ -95,17 +106,31 @@ impl AgentThreadState {
 mod tests {
     use super::*;
     use crate::actor::ActorId;
-    use crate::approval::ToolMatcher;
+    use crate::approval::{ApprovalDecision, ToolMatcher};
     use crate::confidentiality::Classification;
     use crate::tool::testing::{make_tool_call, make_tool_description};
     use crate::tool::{ToolCall, ToolCallState};
     use crate::turn::CommandRequest;
+    use chrono::Utc;
 
     #[test]
-    fn a_resumed_turn_answers_unfinished_tool_calls_as_not_executed_instead_of_running_them() {
+    fn a_resumed_turn_answers_unfinished_tool_calls_as_not_executed_or_interrupted_instead_of_running_them(
+    ) {
         let tool_call =
             ToolCall { id: None, arguments: serde_json::json!({}), ..make_tool_call("write_note") };
         let ready = ToolCallState::approved(tool_call.clone());
+        let started_at = Utc::now();
+        let approval = vec![ApprovalDecision {
+            by: ActorId::None,
+            name: "Alice".to_string(),
+            by_rule: None,
+            at: started_at,
+        }];
+        let running = ToolCallState {
+            status: ToolCallStatus::Running { started_at, answers: None },
+            approval: approval.clone(),
+            ..ToolCallState::approved(tool_call.clone())
+        };
         let done = ToolCallState::answered(
             tool_call.clone(),
             ToolCallResult::of(
@@ -127,7 +152,7 @@ mod tests {
         let state_in = |step: ActorState| AgentThreadState {
             turn: Some(TurnState {
                 step,
-                tool_calls: vec![ready.clone(), done.clone(), waiting.clone()],
+                tool_calls: vec![ready.clone(), running.clone(), done.clone(), waiting.clone()],
                 ..Default::default()
             }),
             ..Default::default()
@@ -136,17 +161,22 @@ mod tests {
             state.turn.as_ref().map(|t| t.tool_calls.clone()).unwrap_or_default()
         };
 
+        let told = |_: &TurnState, status: ToolResultStatus| format!("{status:?}");
         let mut executing = state_in(ActorState::ExecutingTools);
-        assert_eq!(
-            executing.prepare_resume(|_| "not executed".to_string()),
-            1,
-            "one approved call had no result"
-        );
+        assert_eq!(executing.prepare_resume(told), 2, "two approved calls had no result");
         let executing = calls(&executing);
-        let [unfinished, finished, pending] = executing.as_slice() else { panic!("three calls") };
+        let [unfinished, cut_off, finished, pending] = executing.as_slice() else {
+            panic!("four calls")
+        };
         let unfinished = unfinished.result().expect("answered");
-        assert_eq!(unfinished.status, ToolResultStatus::NotExecuted);
-        assert_eq!(unfinished.content, "not executed", "the model is told what it was given");
+        assert_eq!(unfinished.status, ToolResultStatus::NotExecuted, "it never ran");
+        assert_eq!(unfinished.content, "NotExecuted", "the model is told what it was given");
+        let cut_off = cut_off.result().expect("answered");
+        assert_eq!(cut_off.status, ToolResultStatus::Interrupted, "it may have taken effect");
+        assert_eq!(cut_off.content, "Interrupted", "the model is told what it was given");
+        assert_eq!(cut_off.started_at, Some(started_at), "it ran: told so to a retry (issue 145)");
+        assert_eq!(unfinished.started_at, None, "it never ran");
+        assert_eq!(cut_off.approval, approval, "who approved it is kept (issue 419)");
         assert_eq!(
             finished.result().map(|r| r.content.as_str()),
             Some("done"),
@@ -157,7 +187,7 @@ mod tests {
         // Every other state resumes as it is.
         for other in [ActorState::Planning, ActorState::WaitingForUser, ActorState::Reflecting] {
             let mut state = state_in(other);
-            assert_eq!(state.prepare_resume(|_| "not executed".to_string()), 0, "{other:?}");
+            assert_eq!(state.prepare_resume(told), 0, "{other:?}");
             assert!(matches!(calls(&state)[0].status, ToolCallStatus::Ready { .. }));
             assert_eq!(state.turn.map(|turn| turn.step), Some(other));
         }
@@ -171,7 +201,7 @@ mod tests {
             }),
             ..Default::default()
         };
-        command.prepare_resume(|_| "not executed".to_string());
+        command.prepare_resume(told);
         assert!(command.turn.is_none());
     }
 

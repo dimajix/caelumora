@@ -276,8 +276,9 @@ the record of the answers, nothing raw.
     every frontend closes its form. A cancel or a stop ends the waiting as for an approval.
 
 The turn is the record of what it waits for: a turn resumed after a restart asks again, with the
-same ids. While a call waits to run, its answers are not stored: a call ready to run when its turn
-is resumed is answered as not executed, so nothing is lost.
+same ids. While a call waits to run, and while it runs, its answers are not stored: a call ready to
+run when its turn is resumed is answered as not executed, so nothing is lost; one that was running
+is answered as interrupted, without the record of its answers.
 
 Once the call has finished, its result keeps the record of who answered or declined, and what. The
 record goes with the result into the transcript and the history and is published as the result is,

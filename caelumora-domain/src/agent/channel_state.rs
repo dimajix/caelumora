@@ -22,7 +22,7 @@ use crate::question::QuestionRequest;
 use crate::store;
 use crate::store::state::{Part, State, StateKind};
 use crate::store::Journaled;
-use crate::tool::{ToolCallState, ToolSet};
+use crate::tool::{ToolCallState, ToolResultStatus, ToolSet};
 use crate::transcript::{
     as_they_stand, given_as_they_stand, knowledge_as_seen_whole, parts_as_given, GivenSource,
     Transcript, TranscriptEntry,
@@ -238,10 +238,14 @@ impl AgentChannelState {
     }
 
     /// Makes a loaded state fit to run from (issue 75): its part of every thread
-    /// (`AgentThreadState::prepare_resume`), each told what its model is given of a call not
-    /// executed by `not_executed` of its turn. Returns how many calls were answered so.
-    pub fn prepare_resume(&mut self, not_executed: impl Fn(&TurnState) -> String) -> usize {
-        self.threads.values_mut().map(|part| part.prepare_resume(&not_executed)).sum()
+    /// (`AgentThreadState::prepare_resume`), each told what its model is given of a call left
+    /// without its result by `told` of its turn, for how the call is answered. Returns how many
+    /// calls were answered so.
+    pub fn prepare_resume(
+        &mut self,
+        told: impl Fn(&TurnState, ToolResultStatus) -> String,
+    ) -> usize {
+        self.threads.values_mut().map(|part| part.prepare_resume(&told)).sum()
     }
 
     /// Takes in what it perceived of what others said (issues 196, 206), the same for both kinds of
@@ -1085,12 +1089,16 @@ mod tests {
         state.threads.insert(one, executing());
         state.threads.insert(other, executing());
         // Each told as its own turn says, in the variant it was begun with.
-        let told = |turn: &TurnState| format!("not executed in turn {}", turn.work.turn_id);
+        let told = |turn: &TurnState, _| format!("not executed in turn {}", turn.work.turn_id);
         assert_eq!(state.prepare_resume(told), 2, "a call answered in each thread");
         for thread in [one, other] {
             let turn = state.turn(thread).expect("a turn");
             let answered = turn.tool_calls[0].result().expect("answered");
-            assert_eq!(answered.content, told(turn), "as its own turn says");
+            assert_eq!(
+                answered.content,
+                told(turn, ToolResultStatus::NotExecuted),
+                "as its own turn says"
+            );
         }
     }
 

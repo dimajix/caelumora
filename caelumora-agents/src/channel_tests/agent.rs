@@ -3679,6 +3679,93 @@ async fn an_agent_stopped_while_a_tool_runs_records_the_call_as_stopped_and_goes
     running.abort();
 }
 
+/// Each call is stored as running before it starts and with its result as it ends (issue 20): an
+/// agent cut off in the middle of a tool step keeps the result of the call that ran, tells the
+/// one that was running as interrupted - it may have taken effect -, and only the one that never
+/// started as not executed.
+#[tokio::test]
+async fn an_agent_cut_off_while_a_tool_runs_keeps_what_ran_and_tells_the_running_call_as_interrupted(
+) {
+    use caelumora_domain::tool::{ToolCall, ToolCallStatus};
+
+    let call = Message {
+        role: MessageRole::Assistant,
+        tool_calls: [("1", 0), ("2", 60), ("3", 60)]
+            .into_iter()
+            .map(|(id, seconds)| ToolCall {
+                id: Some(id.to_string()),
+                arguments: serde_json::json!({ "seconds": seconds }),
+                ..make_tool_call("sleep")
+            })
+            .collect(),
+        content: None,
+        ..make_message(MessageId::new())
+    };
+    let components = ComponentConfig {
+        component_nodes: vec![ComponentDescriptor {
+            id: "sleep".to_string(),
+            kind: SLEEP_KIND.to_string(),
+            params: serde_json::json!({}),
+            fail_policy: ComponentFailPolicy::FailClosed,
+        }],
+    };
+    let model = Arc::new(Scripted::new([call, saying("Checked.")]));
+    let Stuck { channel, agent, running, .. } =
+        with_an_agent(Arc::<Scripted>::clone(&model), components).await;
+    let thread = ThreadId::line(channel.id());
+
+    let statuses = |state: &AgentChannelState| {
+        let calls = state.turn(thread).map(|turn| turn.tool_calls.clone()).unwrap_or_default();
+        calls.into_iter().map(|call| call.status).collect::<Vec<_>>()
+    };
+    let stored = time::timeout(Duration::from_secs(5), async {
+        loop {
+            let stored = channel.stored_agent_channel_state(agent).await.unwrap();
+            if matches!(statuses(&stored).get(1), Some(ToolCallStatus::Running { .. })) {
+                break stored;
+            }
+            time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the second call is stored as running");
+    assert!(
+        matches!(
+            statuses(&stored).as_slice(),
+            [
+                ToolCallStatus::Finished(_),
+                ToolCallStatus::Running { .. },
+                ToolCallStatus::Ready { .. }
+            ]
+        ),
+        "the first stored with its result, the third still to run: {:?}",
+        statuses(&stored)
+    );
+
+    // Cut off: the channel and its actors are gone, and built again from the stores.
+    running.abort();
+    let _ = running.await;
+    let (_restarted, mut events, running) = run_again(&channel).await;
+    let finished = answered(&mut events, agent).await;
+    let results: Vec<_> = finished.iter().flat_map(|m| m.tool_results.iter()).collect();
+    assert_eq!(
+        results.iter().map(|r| r.status).collect::<Vec<_>>(),
+        [ToolResultStatus::Ok, ToolResultStatus::Interrupted, ToolResultStatus::NotExecuted],
+        "{finished:?}"
+    );
+    assert!(
+        results[1].content.contains("server stopped or crashed"),
+        "the model is told it may have taken effect: {}",
+        results[1].content
+    );
+    assert!(
+        results[1].started_at.is_some() && results[2].started_at.is_none(),
+        "the second ran, as a retry is told (issue 145); the third never did"
+    );
+    assert_eq!(texts(&finished), ["Checked."], "the turn goes on with the results");
+    running.abort();
+}
+
 #[tokio::test]
 async fn an_idle_agent_stopped_ends_at_once_where_it_stands() {
     let model = Arc::new(Scripted::new([saying("Hello.")]));

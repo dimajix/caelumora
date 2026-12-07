@@ -244,6 +244,10 @@ results:
   not_executed: >-
     This tool call was not executed: the session was stopped or the server restarted before it ran.
     Decide again whether to call it; if its effect matters, check first.
+  # A call found running as its turn is resumed: its agent was cut off while it ran (issue 20).
+  cut_off: >-
+    This tool call was running when the server stopped or crashed, and its result was lost. It may
+    have taken effect in part or in full. Check its effect before calling it again.
   interrupted: >-
     This tool call was interrupted while it ran, because the turn ended. It may have taken effect in
     part or in full. Check its effect before calling it again.

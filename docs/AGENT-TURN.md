@@ -339,7 +339,8 @@ no cancel ends; a sleeping one carries the command out asleep and stays `Sleepin
 ### Storing and resuming
 
 The state is stored after every step, together with the state that comes next: what a crash leaves
-in the store is the step still to do. What a step writes is what changed (see
+in the store is the step still to do. In a tool step it is stored besides as each call starts and
+as it ends. What a step writes is what changed (see
 [STORAGE.md](STORAGE.md#what-a-state-tells-a-store)). When the agent is loaded again, the turn is
 resumed:
 
@@ -350,9 +351,11 @@ resumed:
 *   `WaitingForUser` keeps waiting, set aside (issue 602): of the turns stored, the one that goes
     on by itself runs, the others wait.
 *   `Cancelling` ends the turn.
-*   `ExecutingTools` is the exception. A tool may have run without its result being stored, and
-    running it again would repeat its effect. So every call that was ready to run is answered as
-    *not executed*, and the model decides again.
+*   `ExecutingTools` is the exception, since running a tool again would repeat its effect (issue
+    20). Each call is stored as running before it starts and with its result as it ends, so a
+    call found running ran as the agent was cut off: it is answered as *interrupted*, with when it
+    started - it ran, and may have taken effect -, every call that was ready to run as *not
+    executed*, and the model decides again. Results stored stay.
 
 Unless its **membership** there ended or changed since what it stored began (issue 659): each part
 of a thread belongs to the membership the agent's own join of it began, identified by where that
@@ -369,7 +372,8 @@ to cancel it. Where its participant takes part cannot be read, or nowhere, nothi
 
 What the agent took in is stored with where it stands in its channel's history (`heard`, issue
 223): taking in writes both into the state, so that every store after it - the run loop's after
-each step, a command's, a turn's end - stores them together. When the agent runs again, its inbox
+each step and as each call of a tool step starts and ends, a command's, a turn's end - stores them
+together. When the agent runs again, its inbox
 opens there: what was delivered to it and not stored - a message, a request, a change, a command, a
 decision - is read from the history again, and what was stored is not. Nothing is taken in twice,
 and nothing has to be idempotent for it (issue 385). The answers to questions are no part of the

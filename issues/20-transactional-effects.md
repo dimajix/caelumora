@@ -67,3 +67,8 @@ coherent if there is a defined notion of what a turn did.
   effect or only read, which branching and idempotency would both need, goes with this issue; it
   becomes an issue of its own when something needs it - the first step of
   [226](226-concurrent-tool-calls.md), say, which changes what a tool returns.
+- **2026-12-07** — The call a crash cut off has a defined outcome now
+  ([667](667-an-agents-state-machine-is-implicit.md), step 1): every call is stored as running,
+  with when it started, before it runs, and one found so as its turn resumes is answered as
+  interrupted, with that start - told as having run, as a dropped call is. The question of this
+  issue stays as it was rejected.

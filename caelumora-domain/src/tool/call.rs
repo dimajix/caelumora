@@ -84,9 +84,10 @@ pub enum ToolResultStatus {
     /// 148), or the server restarted or the session was stopped before it
     /// ran (issues 75, 377).
     NotExecuted,
-    /// The tool ran, but was interrupted before it ended: the turn that made
-    /// the call was cancelled or stopped meanwhile (issue 161). What it did
-    /// before is done; whether it took effect is unknown.
+    /// The tool ran, but was interrupted before it ended: the turn that made the call was
+    /// cancelled or stopped meanwhile (issue 161), a user interrupted it (issue 276), or its agent
+    /// was cut off while it ran (issue 20). What it did before is done; whether it took effect is
+    /// unknown.
     Interrupted,
     /// No tool of that name exists.
     UnknownTool,
@@ -262,6 +263,16 @@ pub enum ToolCallStatus {
         #[serde(skip)]
         answers: Option<Answers>,
     },
+    /// It runs since `started_at`, with the `answers` it was started with (issue 20): stored so
+    /// before it starts, so that a call found so as its turn is resumed - its agent cut off while
+    /// it ran - is told as one that ran and may have taken effect, not as one that did not run.
+    /// The answers are not stored, as those of a call ready to run are not: one cut off while it
+    /// ran is resumed without the record of them.
+    Running {
+        started_at: DateTime<Utc>,
+        #[serde(skip)]
+        answers: Option<Answers>,
+    },
     /// It ended - ran, or was answered before it ran - with its one result
     /// (issue 100).
     Finished(ToolCallResult),
@@ -305,6 +316,29 @@ impl ToolCallState {
     /// `tool_call`, answered with `result` before it ran: it is not run.
     pub fn answered(tool_call: ToolCall, result: ToolCallResult) -> Self {
         Self { tool_call, status: ToolCallStatus::Finished(result), approval: Vec::new() }
+    }
+
+    /// Ends it with `result`, its one result (issue 100), which keeps the record of the answers it
+    /// was to run with (issue 165), if it had any - unless they are sensitive
+    /// (`Answers::record`) -, of who approved it (issue 419), and of when it started if it was
+    /// running and `result` does not say: what is told as having run is what has a start (issue
+    /// 145).
+    pub fn finish(&mut self, mut result: ToolCallResult) {
+        let answers = match &self.status {
+            ToolCallStatus::Ready { answers } => answers.as_ref(),
+            ToolCallStatus::Running { started_at, answers } => {
+                result.started_at = result.started_at.or(Some(*started_at));
+                answers.as_ref()
+            }
+            ToolCallStatus::WaitingApproval { .. }
+            | ToolCallStatus::WaitingUser { .. }
+            | ToolCallStatus::Finished(_) => None,
+        };
+        if let Some(answers) = answers {
+            result.answers = answers.record();
+        }
+        result.approval = self.approval.clone();
+        self.status = ToolCallStatus::Finished(result);
     }
 
     /// Its result, once it ended.

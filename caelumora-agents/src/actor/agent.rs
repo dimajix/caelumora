@@ -8,7 +8,7 @@ use crate::error::failure_message;
 use crate::message::apply_stage_processors;
 use crate::message::{EmitOutProcessor, PerceiveInProcessor};
 use crate::prompt::ContextProvider;
-use crate::tool::{not_executed_result, ToolExecutor, ToolProvider};
+use crate::tool::{cut_off_result, not_executed_result, ToolExecutor, ToolProvider};
 use crate::turn::{CommittedTurn, Turn, MAX_MODEL_CALLS};
 use anyhow::{anyhow, Context, Error, Result};
 use async_trait::async_trait;
@@ -31,7 +31,7 @@ use caelumora_domain::confidentiality::{Classification, Visibility};
 use caelumora_domain::history::Heard;
 use caelumora_domain::message::{Message, MessageEvent, MessageRole};
 use caelumora_domain::plan::PlanProgress;
-use caelumora_domain::tool::{ToolCall, ToolCallState, ToolSet};
+use caelumora_domain::tool::{ToolCall, ToolCallState, ToolResultStatus, ToolSet};
 use caelumora_domain::transcript::TranscriptEntry;
 use caelumora_domain::turn::GivenUpReason;
 use caelumora_domain::turn::TurnState;
@@ -87,11 +87,18 @@ impl AgentActor {
         let prompts = Arc::clone(actor_runtime.prompts());
         let resume = |state: &mut AgentChannelState| {
             // In the variant each turn was begun with.
-            let not_executed = state.prepare_resume(|turn| {
-                not_executed_result(&turn.work.context.frame.profile.texts(&prompts))
+            let left_open = state.prepare_resume(|turn, status| {
+                let texts = turn.work.context.frame.profile.texts(&prompts);
+                match status {
+                    ToolResultStatus::Interrupted => cut_off_result(&texts),
+                    _ => not_executed_result(&texts),
+                }
             });
-            if not_executed > 0 {
-                warn!("Agent {} in channel {}: {} approved tool calls were not executed before it stopped; the model is told", agent_id, channel_id, not_executed);
+            if left_open > 0 {
+                warn!(
+                    "Agent {} in channel {}: {} approved tool calls had no result when it stopped; the model is told",
+                    agent_id, channel_id, left_open
+                );
             }
         };
         let (body, components) = AgentBody::build(
@@ -907,15 +914,18 @@ impl AgentActor {
         Ok(ActorState::Planning)
     }
 
-    /// Runs any tool calls that are ready (Approved, or newly-approved on resume
-    /// from WaitingForUser). Loops back to Planning once all calls for this
-    /// step have results, or parks in WaitingForUser if some are still
-    /// Pending.
+    /// Runs any tool calls that are ready (Approved, or newly-approved on resume from
+    /// WaitingForUser), one after another, each stored as running before it starts and with its
+    /// result as it ends (issue 20): a cut-off leaves a call that may have run, not one told as
+    /// not executed, and loses no result - as far as storing succeeds, whose failure is logged.
+    /// Loops back to Planning once all calls for this step have results, or parks in
+    /// WaitingForUser if some are still Pending.
     async fn handle_executing_tools(
         &self,
-        turn: &mut Turn<'_>,
+        state: &mut AgentChannelState,
         output: &dyn EventSender,
     ) -> Result<ActorState> {
+        let mut turn = self.turn_under_way(state)?;
         // Captured before running the calls: a `create_plan` call among them
         // sets the plan as a side effect of executing it, and the result
         // must be classified against the state that produced the call (same
@@ -942,21 +952,29 @@ impl AgentActor {
                 return Ok(ActorState::ExecutingTools);
             }
             let mut interrupt = call.id.as_ref().and_then(|id| by_user.remove(id));
-            if let Some(by) = interrupt.as_mut().and_then(|interrupt| interrupt.try_recv().ok()) {
+            let skipped = interrupt.as_mut().and_then(|interrupt| interrupt.try_recv().ok());
+            let mut turn = self.turn_under_way(state)?;
+            if let Some(by) = skipped {
                 turn.tool_calls().skip(index, &by);
+                self.body.store(state).await;
                 continue;
             }
+            turn.tool_calls().start(index);
+            self.body.store(state).await;
+            let mut turn = self.turn_under_way(state)?;
             let result = self
                 .tool_executor
                 .execute(
                     &call,
                     answers.as_ref(),
-                    turn,
+                    &mut turn,
                     interruption(&self.body.control, cancelled.clone(), interrupt),
                 )
                 .await;
             turn.tool_calls().record(index, result);
+            self.body.store(state).await;
         }
+        let mut turn = self.turn_under_way(state)?;
         // Once every call has its result, the turn keeps the tool message for
         // the model (issue 83). A tool result is only ever "final" (shown as
         // the real answer) when it's not part of executing an in-progress
@@ -1213,13 +1231,9 @@ impl Actor for AgentActor {
                     ActorState::Planning => {
                         Some(self.handle_planning(&mut state, &mut rx, &*output).await?)
                     }
-                    ActorState::ExecutingTools => Some(
-                        self.handle_executing_tools(
-                            &mut self.turn_under_way(&mut state)?,
-                            &*output,
-                        )
-                        .await?,
-                    ),
+                    ActorState::ExecutingTools => {
+                        Some(self.handle_executing_tools(&mut state, &*output).await?)
+                    }
                     ActorState::Busy => Some(self.handle_busy(&mut state, &*output).await?),
                     ActorState::Cancelling => {
                         Some(self.handle_cancelling(&mut state, &*output).await?)

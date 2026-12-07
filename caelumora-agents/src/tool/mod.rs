@@ -437,13 +437,18 @@ pub(crate) fn unanswered_result(prompts: &PromptTexts) -> String {
     unsuccessful_result(ToolResultStatus::NotExecuted, result_text(prompts, "unanswered", ()))
 }
 
-/// The result for a call that was approved but has no result when its
-/// agent is loaded again (issue 75): the server or the session stopped
-/// before the call ran (issue 377), or before its result was stored. The
-/// executor cannot tell which, so it never runs the call again - the model
-/// decides.
+/// The result for a call that was approved but had not started when its agent was loaded again
+/// (issue 75): the server or the session stopped before the call ran (issue 377). Never run then -
+/// the model decides.
 pub(crate) fn not_executed_result(prompts: &PromptTexts) -> String {
     unsuccessful_result(ToolResultStatus::NotExecuted, result_text(prompts, "not_executed", ()))
+}
+
+/// The result for a call that was running when its agent was cut off - the server stopped or
+/// crashed - (issue 20), found so as its turn is resumed: it may have taken effect, and is never
+/// run again - the model checks before it calls it again.
+pub(crate) fn cut_off_result(prompts: &PromptTexts) -> String {
+    unsuccessful_result(ToolResultStatus::Interrupted, result_text(prompts, "cut_off", ()))
 }
 
 /// The result for a call that was running when its turn was cancelled or

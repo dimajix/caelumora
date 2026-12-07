@@ -105,3 +105,6 @@ decision puts the turn's step into the course's loop.
   issue's: both lie in running a tool step and storing it, which is 667's.
 - **2026-12-04** — Priority raised to medium with the maintainer: it is part of the same rebuild as
   667.
+- **2026-12-07** — Decided with the maintainer: carried out as step 3 of 667, on its branch, after
+  the two faults of 667 and before the interfaces of the steps change (667, Steps): the course's
+  loop is the state the machine matches over.

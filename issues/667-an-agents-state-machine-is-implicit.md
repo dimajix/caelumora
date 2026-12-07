@@ -187,6 +187,46 @@ another stays a step of its own, without a change of behaviour ("restructure, th
 - For 643: its facet would give out the projection of where the agent stands, per thread, rather
   than `ActorState` as a `TurnStep`.
 
+## Steps (2026-12-07, with the maintainer)
+
+Every step of today's agent lends the agent's state to what it calls, through `Turn<'_>`: the
+model call (`ToolExecutor::admit`, `say`, `show`), `Tool::execute` (56 implementations),
+`ActivityProvider::carry_out`, `AgentCommand::execute`, and beginning a turn. The machine cannot
+hold the state and decide a signal on it while a step has it lent, so the interfaces of the steps
+change before the machine, as a step of their own. What a tool reads of its turn is more than the
+prototype's `TurnView`: the results of the turn's earlier calls and its calling message
+(`Turn::tool_results`, `Turn::calling_message`, the sub-agents), the attachments its transcript
+names (`AgentChannelState::attachments`), what was last known of a place (`last_known`, the
+workspace's file tools), and what the turn put aside.
+
+1. A call is stored as running before it starts and with its result as it ends; one that ran as
+   the agent was cut off is told as maybe run, one still to run as not executed. In today's code.
+2. No call runs before an earlier one that has not ended: every call conflicts with every other
+   until step 7, so the calls of one answer run in their order. In today's code.
+3. The course of 668 in the turn's stored state, in place of its plan, its counts, its calls and
+   `requested_state`; `TurnState::step` stays for today's run loop until step 5.
+4. The steps are given their input as data and bring their output as data: `Tool::execute` takes
+   a view of its turn and `ToolOutput` carries what the call changes; activities and commands
+   alike. Today's run loop writes what they bring. Its interface is put before the maintainer
+   first.
+5. The machine and its shell for the `AgentActor`, in place of `AgentActor::run`, `CallInterrupts`
+   and the turn's token. `Reflecting` and `Cancelling` are no longer told (web UI, REST API).
+6. The external agent on the same shell; `RunControl` goes.
+7. `Tool::accesses(params)`: the calls of one answer run in parallel where they do not conflict.
+8. The prototype is removed, and "not kept yet" of `PATTERNS.md` with it.
+
+**A synchronous answer** - of `cancel`, `retry_turn`, `interrupt_tool_call`, and the reads
+`state`, `turn_under_way`, `answering_in` - stays true by the machine and the state behind one
+`std::sync::Mutex`, which the shell and the methods of `Actor` move alike. A signal is taken under
+the lock (`on_signal`), what it asks for is queued for the shell in the order of the moves, and the
+method answers once its decision is in the state: before it is stored, before a step is broken off,
+before the turn's end is told. The lock is never held across an `await`: a move is computation
+alone, and nothing asynchronous - perceiving, building a context, admitting a call - is part of
+one. The time a method waits is that of the longest move, of which cloning what is stored is the
+part to measure (step 5). A signal sent to the shell with its answer awaited was rejected: the
+methods of `Actor` would become asynchronous, and the channel's loop, awaiting an agent's answer,
+could wait for an agent that waits to hand it its output.
+
 ## Done when
 
 - An agent's state is data, one level per concept; what is said, what is asked of it and the end
@@ -217,3 +257,12 @@ another stays a step of its own, without a change of behaviour ("restructure, th
   restructuring it with its behaviour kept (Goal above), so that "behaviour unchanged" of "done
   when" no longer holds. The two faults named in the entry before are this issue's, fixed by the
   rebuild.
+- **2026-12-07** — The steps of carrying the design over decided with the maintainer (Steps
+  above): the two faults fixed first in today's code, 668 as step 3, the interfaces of the steps
+  before the machine, the external agent within this issue, and the lock that keeps a synchronous
+  answer true.
+- **2026-12-07** — Step 1 done: every call of a tool step is stored as running, with when it
+  started (`ToolCallStatus::Running`), before it runs, and with its result as it ends; a call
+  found running as its turn resumes is answered as interrupted, with its start, one still to run
+  as not executed. Finishing a call is one method of the domain (`ToolCallState::finish`), which
+  `prepare_resume` uses too, so that a call cut off keeps who approved it.
