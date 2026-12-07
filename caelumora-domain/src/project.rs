@@ -16,7 +16,7 @@ use crate::group::{GroupId, Membered};
 use crate::query::{FieldValue, Filter};
 use crate::scope::{Holder, Scope, ScopeField, Scoped};
 use crate::security::{Grant, Secured, SecuredMut, SecurityAttributes, Subject};
-use crate::session::SessionId;
+use crate::session::{Session, SessionId};
 use crate::store::{EntityKind, NoEntity, StoreRecord, Stored, Updatable};
 use crate::user::UserId;
 use crate::value::name::{Name, Named, ScopedName};
@@ -123,6 +123,13 @@ impl Project {
     /// Whether it is a session's own: it lies in the session's scope.
     pub fn is_own(&self) -> bool {
         matches!(self.name.scope, Scope::SessionScope { .. })
+    }
+
+    /// Whether it is the own project of `session`: it lies in the session's scope. It agrees with
+    /// the condition of what lies there (`LiesIn<Session>`) for every project the domain admits,
+    /// since none lies in a channel's scope, which that condition finds as well.
+    pub fn is_own_of(&self, session: &Session) -> bool {
+        self.name.scope == session.holds()
     }
 }
 
@@ -277,10 +284,31 @@ impl Scoped for Project {
 mod tests {
     use super::*;
     use crate::channel::ChannelId;
+    use crate::scope::LiesIn;
     use crate::security::AclEntry;
+    use crate::session::testing::make_session;
 
     fn shared(scope: Scope, owner: UserId) -> Project {
         Project::new(ScopedName::new("report", scope).unwrap(), ActorId::User(owner))
+    }
+
+    /// Issue 680: the own project of a session is what the condition of what lies in the session
+    /// finds - not another session's own, nor a shared one.
+    #[test]
+    fn the_own_project_of_a_session_is_what_lies_in_it() {
+        let alice = UserId::new();
+        let session = make_session("work", alice);
+        let projects = [
+            Project::own_of(session.id, ActorId::User(alice)),
+            Project::own_of(SessionId::new(), ActorId::User(alice)),
+            shared(Scope::UserScope { user_id: alice }, alice),
+        ];
+        let lying_in = Project::lying_in(&session);
+        for project in &projects {
+            let document = serde_json::to_value(project).unwrap();
+            assert_eq!(lying_in.matches(&document), project.is_own_of(&session), "{project:?}");
+        }
+        assert!(projects[0].is_own_of(&session), "its own");
     }
 
     /// The condition of the shared projects meets exactly those that are no session's own.

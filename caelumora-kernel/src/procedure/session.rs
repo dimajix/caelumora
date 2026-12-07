@@ -38,7 +38,7 @@ use caelumora_domain::channel::Channel;
 use caelumora_domain::group::GroupId;
 use caelumora_domain::project::{Project, ProjectId};
 use caelumora_domain::removal::Removal;
-use caelumora_domain::scope::{Holder, Scope};
+use caelumora_domain::scope::Scope;
 use caelumora_domain::security::{Grant, Subject};
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::state::State;
@@ -1034,7 +1034,7 @@ pub(crate) async fn move_to(
     project: Option<ProjectId>,
 ) -> Result<(), SessionError> {
     let found = project_to_move_to(kernel, session, context, project).await?;
-    let Some(mut target) = found else {
+    let Some(target) = found else {
         return Ok(());
     };
     let controllers = kernel.controller_manager();
@@ -1042,15 +1042,16 @@ pub(crate) async fn move_to(
     let lying_in = session.project();
     let left = kernel.entity_stores().projects.get(&system, lying_in).await.optional()?;
     let left = left.filter(|left| !left.is_own());
-    match &mut target {
-        MoveTarget::NewOwn(own) => {
-            // With the group of its members, in the kernel's name.
+    let to = match target {
+        MoveTarget::NewOwn => {
             let projects = kernel.project_manager();
-            projects.lifecycle().create(&SecurityContext::system(), own).await?;
-            let (projects, own) = (Arc::clone(projects), own.clone());
+            let own = projects.own_projects().make_anew(&session.load()).await?;
+            let to = own.id;
+            let projects = Arc::clone(projects);
             log.record("making a session's own project", async move {
-                Ok(projects.lifecycle().discard(&own).await?)
+                Ok(projects.own_projects().discard(&own).await?)
             });
+            to
         }
         MoveTarget::Shared(shared) => {
             let participants = Subject::Group(GroupId::of_session(session.id()));
@@ -1060,10 +1061,10 @@ pub(crate) async fn move_to(
             log.record("sharing a project with a session's participants", async move {
                 Ok(controller.unshare(&SecurityContext::system(), participants).await?)
             });
+            shared.id
         }
-        MoveTarget::Own(_) => {}
-    }
-    let to = target.project().id;
+        MoveTarget::Own(own) => own.id,
+    };
     session.set_project(context, to).await?;
     if let Some(left) = left {
         let participants = Subject::Group(GroupId::of_session(session.id()));
@@ -1304,19 +1305,9 @@ enum MoveTarget {
     Shared(Project),
     /// Its own, which its participants read already.
     Own(Project),
-    /// A new own project, made first - the one in its scope was lifted (issue 467).
-    NewOwn(Project),
-}
-
-impl MoveTarget {
-    /// The project it names.
-    fn project(&self) -> &Project {
-        match self {
-            MoveTarget::Shared(project)
-            | MoveTarget::Own(project)
-            | MoveTarget::NewOwn(project) => project,
-        }
-    }
+    /// A new own project, made first (`OwnProject::make_anew`) - the one in its scope was lifted
+    /// (issue 467).
+    NewOwn,
 }
 
 /// The project `session` is to be put into on behalf of `context` - the shared project `project`,
@@ -1341,21 +1332,24 @@ async fn project_to_move_to(
     let target = match project {
         Some(id) => {
             let target = stores.projects.get(context, id).await.map_err(ProjectError::from)?;
-            let theirs = document.holds();
             match target {
-                own if own.is_own() && own.name.scope != theirs => {
+                own if own.is_own_of(&document) => MoveTarget::Own(own),
+                others if others.is_own() => {
                     return Err(SessionError::ProjectOutOfScope(id).into());
                 }
-                own if own.is_own() => MoveTarget::Own(own),
                 shared => MoveTarget::Shared(shared),
             }
         }
         None => match kernel.project_manager().own_projects().find(&document).await? {
             Some(own) => MoveTarget::Own(own),
-            None => MoveTarget::NewOwn(document.new_own_project()),
+            None => MoveTarget::NewOwn,
         },
     };
-    Ok((target.project().id != document.project).then_some(target))
+    let lies_there = match &target {
+        MoveTarget::Shared(project) | MoveTarget::Own(project) => project.id == document.project,
+        MoveTarget::NewOwn => false,
+    };
+    Ok((!lies_there).then_some(target))
 }
 
 /// Stops every session that runs as Caelumora ends (issue 297), as `Stop` stops one, all at once -

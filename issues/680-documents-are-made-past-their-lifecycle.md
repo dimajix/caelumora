@@ -1,6 +1,6 @@
 # 680 — Some documents are made past their lifecycle or its companion
 
-**Status:** in progress
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -69,3 +69,7 @@ document.
   cannot mark it deleted as it is taken back: then it stays live and loses its content, as it did
   not before. It goes with the project's purge; only a project restored after keeps an artifact
   whose version has no content - a deletion racing a publication and a failing store at once.
+- **2026-12-07** — Step 2 done: a session's new own project is made and discarded by `OwnProject`
+  (`make_anew`, `discard`), which `procedure::session::move_to` asks; `project_to_move_to` tells a
+  session's own from another session's and a shared one by `Project::is_own_of`, held together
+  with the condition of what lies in a session by a test. No answer changes.
