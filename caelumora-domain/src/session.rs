@@ -262,9 +262,9 @@ impl Session {
         unlisted
     }
 
-    /// Lets `actor` go (issue 590): out of its participants, so that the group of its participants
-    /// follows it where it is stored. Their invitation stays used up: coming back takes an entry
-    /// that is not. `None` if they take no part: only then is no leave announced.
+    /// Lets `actor` go (issue 590): out of its participants, whom the group of its participants
+    /// lets go before it is stored (issue 679). Their invitation stays used up: coming back takes
+    /// an entry that is not. `None` if they take no part: only then is no leave announced.
     pub fn let_go(&mut self, actor: ActorId) -> Option<Participant> {
         let index = self.participants.iter().position(|p| p.actor_id() == actor)?;
         Some(self.participants.remove(index))

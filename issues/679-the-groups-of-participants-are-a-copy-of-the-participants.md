@@ -1,6 +1,6 @@
 # 679 — The groups of participants are a copy of the participants
 
-**Status:** open
+**Status:** done
 **Type:** bug
 **Priority:** medium
 **Area:** Identity and access management
@@ -78,3 +78,50 @@ that code fails.
   reason in SECURITY.md, the test that a failed write of the group is corrected by the next - the
   tests of `group/mod.rs` cover a group left deleted and one written or made meanwhile, not a write
   that fails -, and the gap where someone is removed, added to this issue.
+- **2026-12-07** — Since issue
+  [677](677-a-kind-without-a-controller-has-its-attributes-written-by-its-manager.md) no controller
+  keeps a group of participants by hand: the documents of sessions, channels and projects are built
+  following their one companion (`ParticipantGroups`, made once by the `GroupManager`), which
+  follows every change of them once it is stored and before it is announced (`Companion::follow`,
+  in `Writing::change`), and only where the participants changed - so that a failed write of the
+  group is corrected by the next change of the participants. The copy costs less than the
+  *Considerations* say, which strengthens keeping it. The gap where someone is removed is
+  unchanged: the change stored first, a failure of the group only warned of. But it is now to be
+  closed in one place, `Writing::change` and the companion, rather than in three controllers.
+- **2026-12-07** — Decided with the maintainer: who is let go from a session or a channel is let go
+  from its group first, by the controller that holds the document's writing meanwhile, so that
+  nothing else changes who takes part in between; a group that cannot be written refuses the
+  removal, and one put back where the removal fails (`ParticipantGroups::removing`). Rejected
+  first: the same as a generic step of every change before it is stored (`Companion::precede`, in
+  `Writing::change`), built and taken back - it wrote the group before the store asked the
+  caller's act, so that a participant refused the removal of themselves met `NotFound`, and its
+  undo, from a document the store had not confirmed, could restore a deleted group or put back one
+  removed elsewhere; making it sound would have taken two more steps of `Companion` for a rare
+  case. Members taken from a project keep the gap, named in SECURITY.md (*Groups*) - the second
+  point of *Done when* changed for them by this decision.
+- **2026-12-07** — Decided with the maintainer, on the review of the change: who removes
+  themselves - whom the context acts for (`principal_id`), as `LetGo::leaving` takes out - leaves
+  (`Exit::removing`, in `LetGo::removed` and `LetGoFromThread::removed`), asked as leaving.
+  Removed by themselves, one whose reach came from the group alone - an access list that grants
+  the participants' group `Write` - lost it as the group let them go first, and the store then
+  found no session or channel to change. Rejected: storing every removal in the kernel's
+  name (the store's second ask given up for all), and naming the case as it stood.
+- **2026-12-07** — Done:
+  - `ParticipantGroups::removing` lets one go from the stored group alone, nothing else of it
+    changed, and touches no group that is not there; `let_go_from_session` takes only the
+    controller's own `NotFound` of the participant for one out already, no longer the store's.
+  - The session's and the channel's `remove_participant` and `roll_back_participant_addition`
+    call it, a rollback only where it takes them out.
+  - The removal from a channel asks `UpdateChannel` before (`require_exit_from_channel`), as the
+    session's asks `UpdateSession`; letting go from a thread no longer asks it a second time.
+  - `GroupManager::participant_groups` hands out the companion as `ParticipantGroups`, which the
+    `ControllerManager` keeps once.
+  - SECURITY.md (*Groups*) says why the groups are stored.
+  - Held by the tests `a_removal_is_stored_only_once_the_group_lets_go` (also that a failed write
+    after an addition is corrected by the next change),
+    `a_rollback_lets_go_from_the_group_only_whom_it_takes_out`,
+    `a_channel_lets_go_from_its_group_first`, `the_group_lets_go_first_and_takes_back_what_fails`,
+    `only_who_may_change_a_channel_adds_or_removes_its_participants` and, in the security suite,
+    `removing_someone_from_a_channel_asks_update_channel_before_the_group_lets_go`,
+    `who_removes_themselves_leaves` and
+    `a_participant_is_taken_into_a_thread_and_let_go_from_it_as_the_channel_lets_them`.

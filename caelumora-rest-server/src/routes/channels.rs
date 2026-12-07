@@ -407,7 +407,7 @@ pub(super) async fn get_participant_usage(
 }
 
 /// Removes the user or agent `aid` from the channel (issue 46). Only who may change the channel
-/// may do it.
+/// may do it; who removes themselves leaves it, asked as leaving (`Exit::removing`, issue 679).
 pub(super) async fn remove_participant(
     State(state): State<Arc<AppState>>,
     Path((session_id, channel_id, ActorPath(participant))): Path<(SessionId, ChannelId, ActorPath)>,
@@ -450,7 +450,8 @@ pub(super) async fn add_thread_participant(
 }
 
 /// Lets participant `aid` go from the thread `tid` of the channel alone (issue 602), staying in its
-/// other threads. Only who may change the channel may do it.
+/// other threads. Only who may change the channel may do it; who removes themselves leaves it,
+/// asked as leaving (`Exit::removing`, issue 679).
 pub(super) async fn remove_thread_participant(
     State(state): State<Arc<AppState>>,
     Path((session_id, channel_id, thread, ActorPath(participant))): Path<(

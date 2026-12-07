@@ -31,7 +31,8 @@ session template lies there.
 A **shared project** lies in the global scope or its owner's. Its **members** are users who work on
 it; their group (`GroupId::of_project`, named `members`, in the project's scope) is what its access
 list names for reading, and it follows them as the participants' group of a session follows its
-participants. Who leaves reads the project no longer, and is told so.
+participants - but for who leaves, whom it lets go after the project is stored, not before (see
+[SECURITY.md](SECURITY.md#groups)). Who leaves reads the project no longer, and is told so.
 
 ## Every session has a project
 

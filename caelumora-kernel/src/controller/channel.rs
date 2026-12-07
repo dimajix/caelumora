@@ -3,7 +3,7 @@
 use super::check_restricting;
 use super::document::LiveDocument;
 use crate::channel::ChannelError;
-use crate::lifecycle::Companion;
+use crate::group::ParticipantGroups;
 use crate::session::require_classification;
 use anyhow::Result;
 use caelumora_domain::actor::ActorId;
@@ -31,6 +31,9 @@ pub struct ChannelController {
     channel: LiveDocument<Channel>,
     /// What a change of its own that the store does not ask is asked of: its reclassifying.
     policies: Policies,
+    /// The groups of participants, which follow the channel's document, and which taking someone
+    /// out of it takes them out of first (`ParticipantGroups::removing`, issue 679).
+    participants: Arc<ParticipantGroups>,
 }
 
 impl ChannelController {
@@ -39,7 +42,7 @@ impl ChannelController {
         event_publisher: Arc<dyn EventPublisher>,
         stores: &EntityStores,
         policies: &Policies,
-        participants: Arc<dyn Companion<Channel>>,
+        participants: Arc<ParticipantGroups>,
     ) -> Self {
         Self {
             channel: LiveDocument::new(
@@ -49,8 +52,9 @@ impl ChannelController {
                 Arc::clone(policies.access_policy()),
                 Arc::clone(&event_publisher),
             )
-            .following(vec![participants]),
+            .following(vec![Arc::<ParticipantGroups>::clone(&participants)]),
             policies: policies.clone(),
+            participants,
         }
     }
 
@@ -227,13 +231,14 @@ impl ChannelController {
     /// Rolls back adding `participant` (`add_participant`), in the kernel's name - adding it was
     /// permitted -, as `before`, the channel as it was before, had them (`Channel::undo_take_in`):
     /// out of it again, a former participant again if they were one, their invitation given back;
-    /// nothing if they were let go meanwhile. The group of its participants follows, and a leave
-    /// is announced where the addition announced a join that changed who is listed. Unlike the
-    /// other `roll_back_…` steps it answers what the store reports, for its caller to log, as the
-    /// controller's other operations do.
+    /// nothing if they were let go meanwhile. Taken out of the group of its participants first
+    /// where they were not listed before, as one removed is (`ParticipantGroups::removing`, issue
+    /// 679), and a leave is announced where the addition announced a join that changed who is
+    /// listed. Unlike the other `roll_back_…` steps it answers what the store reports, for its
+    /// caller to log, as the controller's other operations do.
     ///
     /// # Errors
-    /// Whatever the store reports; the channel is then unchanged.
+    /// What writing the group or the store reports; the channel is then unchanged.
     pub(crate) async fn roll_back_participant_addition(
         &self,
         participant: ActorId,
@@ -241,8 +246,12 @@ impl ChannelController {
     ) -> StoreResult<()> {
         let system = SecurityContext::system();
         let mut writing = self.channel.write(&system).await;
-        let (left, channel) =
-            writing.change(|channel| Ok(channel.undo_take_in(participant, before))).await?;
+        let rolling_back = writing.change(|channel| Ok(channel.undo_take_in(participant, before)));
+        let (left, channel) = if before.lists(participant) {
+            rolling_back.await?
+        } else {
+            self.participants.removing(&*self.channel.load(), participant, rolling_back).await?
+        };
         if let Some(event) = self.joined_or_left_event(participant, false).filter(|_| left) {
             writing.announce_also_to(event, &channel, [Subject::Actor(participant)]);
         }
@@ -251,15 +260,18 @@ impl ChannelController {
 
     /// Removes `participant` from the channel on behalf of `ctx` (issue 46) and returns it: let go
     /// as `Channel::let_go` lets one go, kept as a former participant, removed by `by` now (issue
-    /// 164): who removed them, which need not be `ctx`'s caller, in whose name it is stored. The
-    /// announcement (`channel::LEFT`) is delivered to whoever was removed besides the participants
-    /// (issue 23): they are no participant any more when it is delivered. Whether they may leave by
-    /// their own act (`LeaveChannel`) is the caller's to have asked (`procedure::participant`),
+    /// 164): who removed them, which need not be `ctx`'s caller, in whose name it is stored. Taken
+    /// out of the group of its participants first (`ParticipantGroups::removing`, issue 679), so
+    /// that a group that cannot be written refuses it. The announcement (`channel::LEFT`) is
+    /// delivered to whoever was removed besides the participants (issue 23): they are no
+    /// participant any more when it is delivered. Whether they may be removed (`UpdateChannel`) or
+    /// leave by their own act (`LeaveChannel`) is the caller's to have asked
+    /// (`procedure::participant`) - before, as the group lets them go before the store asks -,
     /// which stores one who leaves in the kernel's name.
     ///
     /// # Errors
-    /// `StoreError::NotFound` if `participant` takes no part in the channel;
-    /// whatever the store reports otherwise.
+    /// `StoreError::NotFound` if `participant` takes no part in the channel; what writing the group
+    /// or the store reports otherwise. The channel is then unchanged.
     pub(crate) async fn remove_participant(
         &self,
         ctx: &SecurityContext,
@@ -267,14 +279,14 @@ impl ChannelController {
         by: ActorId,
     ) -> StoreResult<Participant> {
         let mut writing = self.channel.write(ctx).await;
-        let (removed, channel) = writing
-            .change(|channel| {
-                channel.let_go(participant, Removal::now(by)).ok_or_else(|| StoreError::NotFound {
-                    entity: "participant",
-                    id: participant.to_string(),
-                })
+        let letting_go = writing.change(|channel| {
+            channel.let_go(participant, Removal::now(by)).ok_or_else(|| StoreError::NotFound {
+                entity: "participant",
+                id: participant.to_string(),
             })
-            .await?;
+        });
+        let (removed, channel) =
+            self.participants.removing(&*self.channel.load(), participant, letting_go).await?;
         if let Some(event) = self.joined_or_left_event(participant, false) {
             writing.announce_also_to(event, &channel, [Subject::Actor(participant)]);
         }

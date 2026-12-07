@@ -15,8 +15,7 @@ use super::{
 use crate::actor::ChannelAnswering;
 use crate::backend::NamedBackends;
 use crate::event::EventBus;
-use crate::group::{GroupError, GroupManager, GroupResult};
-use crate::lifecycle::Companion;
+use crate::group::{GroupError, GroupManager, GroupResult, ParticipantGroups};
 use crate::workspace::storage::WorkspaceStorage;
 use caelumora_api::actor::Answering;
 use caelumora_domain::actor::ActorId;
@@ -24,7 +23,6 @@ use caelumora_domain::agent::{AgentId, PersonalityId};
 use caelumora_domain::channel::{Channel, ChannelId, ChannelState, ThreadId};
 use caelumora_domain::event::EventPublisher;
 use caelumora_domain::group::GroupId;
-use caelumora_domain::project::Project;
 use caelumora_domain::project::ProjectId;
 use caelumora_domain::security::Secured;
 use caelumora_domain::session::{Session, SessionId};
@@ -65,11 +63,9 @@ use tracing::warn;
 #[derive(Debug)]
 pub struct ControllerManager {
     stores: EntityStores,
-    /// The companions by which the groups of the participants of sessions, channels and projects
+    /// The companion by which the groups of the participants of sessions, channels and projects
     /// follow them (`GroupManager::participant_groups`), which their documents are built following.
-    session_participants: Arc<dyn Companion<Session>>,
-    channel_participants: Arc<dyn Companion<Channel>>,
-    project_members: Arc<dyn Companion<Project>>,
+    participants: Arc<ParticipantGroups>,
     event_bus: Arc<EventBus>,
     /// Who may do what, and what may flow where: a workspace's controller
     /// asks who may change its files, and of a new classification (issue
@@ -119,9 +115,7 @@ impl ControllerManager {
         groups: &GroupManager,
     ) -> Self {
         Self {
-            session_participants: groups.participant_groups(),
-            channel_participants: groups.participant_groups(),
-            project_members: groups.participant_groups(),
+            participants: groups.participant_groups(),
             stores,
             event_bus,
             policies: policies.clone(),
@@ -155,7 +149,7 @@ impl ControllerManager {
                 event_bus,
                 &self.stores,
                 Arc::clone(self.policies.access_policy()),
-                Arc::clone(&self.session_participants),
+                Arc::clone(&self.participants),
             ))
         };
         let Ok(controller) = self.sessions.get_or_load(session.id, made).await;
@@ -174,7 +168,7 @@ impl ControllerManager {
                 event_bus,
                 &self.stores,
                 policies,
-                Arc::clone(&self.channel_participants),
+                Arc::clone(&self.participants),
             );
             Ok::<_, Infallible>(made)
         };
@@ -434,7 +428,7 @@ impl ControllerManager {
                     Arc::<EventBus>::clone(&self.event_bus),
                     &self.stores,
                     Arc::clone(self.policies.access_policy()),
-                    Arc::clone(&self.project_members),
+                    Arc::<ParticipantGroups>::clone(&self.participants),
                 ))
             })
             .await?;

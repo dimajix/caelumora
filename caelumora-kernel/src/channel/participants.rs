@@ -529,6 +529,7 @@ mod tests {
         Channel, ChannelId, HistoryAccess, ThreadId, ThreadOrigin, JOINED, LEFT,
     };
     use caelumora_domain::confidentiality::Classification;
+    use caelumora_domain::group::GroupId;
     use caelumora_domain::history::{HistoryEntry, Reader};
     use caelumora_domain::message::MessageId;
     use caelumora_domain::security::{Grant, Subject};
@@ -1140,11 +1141,15 @@ mod tests {
             .expect_err("a participant may not");
         assert!(is_forbidden(&refused), "{refused}");
         let refused = channel
-            .remove_participant(&as_user(bob_id), bob_id)
+            .remove_participant(&as_user(bob_id), alice_id)
             .await
             .expect_err("nor remove anyone");
         assert!(is_forbidden(&refused), "{refused}");
         assert_eq!(channel.participants().len(), 2, "alice and bob, unchanged");
+        // Issue 679: refused before the group of its participants lets anyone go.
+        let group = GroupId::of_channel(channel.id());
+        let group = kernel.entity_stores().groups.get(&SecurityContext::system(), group).await;
+        assert!(group.unwrap().has_member(alice_id), "alice still in the group");
 
         channel
             .add_participant(&as_user(alice_id), carol_id, HistoryAccess::None)

@@ -948,7 +948,7 @@ async fn a_participant_is_taken_into_a_thread_and_let_go_from_it_as_the_channel_
     taken.expect("alice may change it");
     assert_eq!(asked.permissions(), permissions(&["alice: UpdateChannel(alice's) yes"]));
 
-    let (left, asked) = world.asked(session.let_go_from_thread(&bob, id, thread, his)).await;
+    let (left, asked) = world.asked(session.let_go_from_thread(&bob, id, thread, hers)).await;
     assert!(denied(&left.expect_err("bob may not change the channel")));
     assert_eq!(asked.permissions(), permissions(&["bob: UpdateChannel(alice's) no"]));
     let (left, asked) = world.asked(session.leave_thread(&bob, id, thread, his)).await;
@@ -965,6 +965,11 @@ async fn a_participant_is_taken_into_a_thread_and_let_go_from_it_as_the_channel_
     let (removed, asked) = world.asked(session.let_go_from_thread(&alice, id, thread, his)).await;
     removed.expect("alice may change the channel");
     assert_eq!(asked.permissions(), permissions(&["alice: UpdateChannel(alice's) yes"]));
+    session.join_thread(&bob, id, thread, his).await.expect("bob joins it again");
+    let (left, asked) = world.asked(session.let_go_from_thread(&bob, id, thread, his)).await;
+    left.expect("bob removing himself leaves it");
+    // Issue 679: who removes themselves leaves, asked as leaving.
+    assert_eq!(asked.permissions(), permissions(&["bob: LeaveChannel(alice's) yes"]));
 
     let refused = session
         .open_thread(&bob, id, ThreadSpec { founders: vec![hers], ..ThreadSpec::new(at_the_line) })
@@ -6351,6 +6356,86 @@ async fn leaving_asks_leave_channel_in_the_context_of_who_leaves() {
     assert!(main.user_actor(world.bob).is_none(), "out of the channel");
     assert!(session.session().takes_part(ActorId::User(world.bob)), "still in the session");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+}
+
+/// Issue 679: who removes themselves leaves - asked as leaving (`LeaveChannel`, `LeaveSession`),
+/// not whether they may change the channel or the session -, as the group of the participants
+/// lets them go first: their reach is not asked once it lets them go.
+#[tokio::test]
+async fn who_removes_themselves_leaves() {
+    let world = World::new().await;
+    let session = world.session_of(&[world.bob, world.carol], &[], &[]).await;
+    let main = Arc::clone(&session.channels()[0]);
+    let bob = World::as_user(world.bob);
+    let carol = World::as_user(world.carol);
+    let groups = world.entity_store::<Group>();
+
+    let (left, asked) = world.asked(main.remove_participant(&bob, ActorId::User(world.bob))).await;
+    let asked = asked.lines();
+    left.expect("his own act");
+    let questions = [
+        "bob: GetSession(alice's) yes",
+        "bob: GetChannel(alice's) yes",
+        "bob: Cleared(bob) yes",
+        "bob: LeaveChannel(alice's) yes",
+    ];
+    assert_eq!(asked, lines(&questions), "{asked:#?}");
+    let group = groups.get(&World::system(), GroupId::of_channel(main.id())).await.unwrap();
+    assert!(!group.has_member(ActorId::User(world.bob)), "out of the channel's group");
+
+    let carol_id = ActorId::User(world.carol);
+    let (left, asked) = world.asked(session.remove_participant(&carol, carol_id)).await;
+    let asked = asked.lines();
+    left.expect("her own act");
+    let questions = ["carol: GetSession(alice's) yes", "carol: LeaveSession(alice's) yes"];
+    assert_eq!(asked, lines(&questions), "{asked:#?}");
+    assert!(!session.session().takes_part(carol_id), "out of the session");
+}
+
+/// Issue 679: removing someone from a channel asks whoever removes them `UpdateChannel` before
+/// anything of the one removed - before the group of its participants lets them go -, and again as
+/// the store stores the channel: one refused leaves the group as it was.
+#[tokio::test]
+async fn removing_someone_from_a_channel_asks_update_channel_before_the_group_lets_go() {
+    let world = World::new().await;
+    let session = world.session_of(&[world.bob, world.carol], &[], &[]).await;
+    let main = Arc::clone(&session.channels()[0]);
+    let alice = World::as_user(world.alice);
+    let carol = World::as_user(world.carol);
+    let bob = ActorId::User(world.bob);
+    let groups = world.entity_store::<Group>();
+    let group = GroupId::of_channel(main.id());
+
+    let (refused, asked) = world.asked(main.remove_participant(&carol, bob)).await;
+    let asked = asked.lines();
+    let refused = refused.expect_err("not hers to change");
+    assert!(matches!(refused.downcast_ref(), Some(StoreError::PermissionDenied(_))), "{refused}");
+    let questions = [
+        "carol: GetSession(alice's) yes",
+        "carol: GetChannel(alice's) yes",
+        "carol: Cleared(carol) yes",
+        "carol: UpdateChannel(alice's) no",
+    ];
+    assert_eq!(asked, lines(&questions), "{asked:#?}");
+    let stored = groups.get(&World::system(), group).await.unwrap();
+    assert!(stored.has_member(bob), "the group as it was");
+
+    let (removed, asked) = world.asked(main.remove_participant(&alice, bob)).await;
+    let asked = asked.lines();
+    removed.expect("hers to change");
+    let questions = [
+        "alice: GetSession(alice's) yes",
+        "alice: GetChannel(alice's) yes",
+        "alice: Cleared(alice) yes",
+        // Asked first, then by the store as it stores the channel.
+        "alice: UpdateChannel(alice's) yes",
+        "alice: GetChannel(alice's) yes",
+        "alice: Cleared(alice) yes",
+        "alice: UpdateChannel(alice's) yes",
+    ];
+    assert_eq!(asked, lines(&questions), "{asked:#?}");
+    let stored = groups.get(&World::system(), group).await.unwrap();
+    assert!(!stored.has_member(bob), "out of the group");
 }
 
 /// Letting someone go from a session (issue 590) asks `UpdateSession` of whoever lets them go,

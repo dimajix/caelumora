@@ -2,7 +2,7 @@
 
 use super::check_restricting;
 use super::document::LiveDocument;
-use crate::lifecycle::Companion;
+use crate::group::ParticipantGroups;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::approval::ApprovalRule;
 use caelumora_domain::channel::{ChannelId, Participant};
@@ -22,6 +22,9 @@ use std::sync::Arc;
 #[derive(Debug)]
 pub struct SessionController {
     session: LiveDocument<Session>,
+    /// The groups of participants, which follow the session's document, and which taking someone
+    /// out of it takes them out of first (`ParticipantGroups::removing`, issue 679).
+    participants: Arc<ParticipantGroups>,
 }
 
 impl SessionController {
@@ -30,7 +33,7 @@ impl SessionController {
         event_publisher: Arc<dyn EventPublisher>,
         stores: &EntityStores,
         access_policy: Arc<dyn AccessPolicy>,
-        participants: Arc<dyn Companion<Session>>,
+        participants: Arc<ParticipantGroups>,
     ) -> Self {
         Self {
             session: LiveDocument::new(
@@ -40,7 +43,8 @@ impl SessionController {
                 access_policy,
                 Arc::clone(&event_publisher),
             )
-            .following(vec![participants]),
+            .following(vec![Arc::<ParticipantGroups>::clone(&participants)]),
+            participants,
         }
     }
 
@@ -226,13 +230,15 @@ impl SessionController {
     /// Rolls back taking `participant` in (`add_participant`, issue 590), in the kernel's name -
     /// taking them in was permitted -, as `before`, the session as it was before, had them
     /// (`Session::undo_take_in`): out of it again unless listed before, their invitation given
-    /// back; nothing if they were let go meanwhile. The group of its participants follows, and a
-    /// leave is announced where who is listed changed - to the one taken out as well, as when
-    /// someone is let go. Like the channel's (`ChannelController::roll_back_participant_addition`)
-    /// it answers what the store reports, for its caller to log.
+    /// back; nothing if they were let go meanwhile. Taken out of the group of its participants
+    /// first where they were not listed before, as one let go is (`ParticipantGroups::removing`,
+    /// issue 679), and a leave is announced where who is listed changed - to the one taken out as
+    /// well, as when someone is let go. Like the channel's
+    /// (`ChannelController::roll_back_participant_addition`) it answers what the store reports, for
+    /// its caller to log.
     ///
     /// # Errors
-    /// Whatever the store reports; the session is then unchanged.
+    /// What writing the group or the store reports; the session is then unchanged.
     pub(crate) async fn roll_back_participant_addition(
         &self,
         participant: ActorId,
@@ -240,8 +246,12 @@ impl SessionController {
     ) -> StoreResult<()> {
         let system = SecurityContext::system();
         let mut writing = self.session.write(&system).await;
-        let (left, session) =
-            writing.change(|session| Ok(session.undo_take_in(participant, before))).await?;
+        let rolling_back = writing.change(|session| Ok(session.undo_take_in(participant, before)));
+        let (left, session) = if before.takes_part(participant) {
+            rolling_back.await?
+        } else {
+            self.participants.removing(&*self.session.load(), participant, rolling_back).await?
+        };
         if left {
             let left = self.left(participant);
             writing.announce_also_to(left, &session, [Subject::Actor(participant)]);
@@ -251,29 +261,31 @@ impl SessionController {
 
     /// Lets `participant` go from the session on behalf of `ctx` (issue 590), as `Session::let_go`
     /// lets one go, and returns it: stored first, on behalf of whoever may change it
-    /// (`UpdateSession`) or of the kernel for one who left by their own act, then taken over. The
-    /// group of its participants follows, and the announcement (`ParticipantLeft`) is delivered to
-    /// whoever was let go besides the participants: they no longer read the session when it is
-    /// delivered. Whether they may be let go is the caller's to have asked, and so is letting them
-    /// go from its channels.
+    /// (`UpdateSession`) or of the kernel for one who left by their own act, then taken over. Taken
+    /// out of the group of its participants first (`ParticipantGroups::removing`, issue 679), so
+    /// that a group that cannot be written refuses it, and the announcement (`ParticipantLeft`) is
+    /// delivered to whoever was let go besides the participants: they no longer read the session
+    /// when it is delivered. Whether they may be let go is the caller's to have asked - before, as
+    /// the group lets them go before the store asks -, and so is letting them go from its
+    /// channels.
     ///
     /// # Errors
-    /// `StoreError::NotFound` if `participant` takes no part in the session; whatever the store
-    /// reports otherwise. The session is then unchanged.
+    /// `StoreError::NotFound` if `participant` takes no part in the session; what writing the group
+    /// or the store reports otherwise. The session is then unchanged.
     pub(crate) async fn remove_participant(
         &self,
         ctx: &SecurityContext,
         participant: ActorId,
     ) -> StoreResult<Participant> {
         let mut writing = self.session.write(ctx).await;
-        let (removed, session) = writing
-            .change(|session| {
-                session.let_go(participant).ok_or_else(|| StoreError::NotFound {
-                    entity: "participant",
-                    id: participant.to_string(),
-                })
+        let letting_go = writing.change(|session| {
+            session.let_go(participant).ok_or_else(|| StoreError::NotFound {
+                entity: "participant",
+                id: participant.to_string(),
             })
-            .await?;
+        });
+        let (removed, session) =
+            self.participants.removing(&*self.session.load(), participant, letting_go).await?;
         writing.announce_also_to(self.left(participant), &session, [Subject::Actor(participant)]);
         Ok(removed)
     }
