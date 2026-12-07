@@ -1,6 +1,5 @@
 //! `WorkspaceManager`: making, deleting, restoring and purging workspaces (issues 251, 253) -
-//! stored first, then announced -, each with its place in its storage, and reaching them for the
-//! kernel's other operations.
+//! stored first, then announced -, each with its place in its storage.
 
 use super::{require_classification, WorkspaceSpec};
 use crate::backend::NamedBackends;
@@ -10,11 +9,12 @@ use crate::scoped::found_or_made;
 use crate::workspace::storage::WorkspaceStorage;
 use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
 use caelumora_domain::removal::Removal;
-use caelumora_domain::store::{StoreError, StoreResultExt, Stored};
+use caelumora_domain::store::{StoreError, StoreResultExt};
 use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::value::text::Description;
 use caelumora_domain::workspace::{Workspace, WorkspaceId};
-use caelumora_security::{ActionType, Enforcement, Policies, SecurityContext};
+use caelumora_security::confidentiality::ConfidentialityPolicy;
+use caelumora_security::SecurityContext;
 use std::fmt;
 use std::sync::Arc;
 use tracing::info;
@@ -25,9 +25,9 @@ pub struct WorkspaceManager {
     /// with its place. Shared with the workspaces' scopes, which go with their holders
     /// (`ScopedEntities`).
     workspaces: Arc<Lifecycle<Workspace>>,
-    /// Who may make and change a workspace in a scope, and what may flow where and who is cleared
-    /// for what (issue 304).
-    policies: Policies,
+    /// Whether a workspace's classification is one at all, may flow into the storage it is made
+    /// in, and is one whom it is made for is cleared for (`require_classification`, issue 304).
+    confidentiality: Arc<dyn ConfidentialityPolicy>,
     /// The storages, by name, in which it makes places - and which remove them, as what is kept
     /// behind a workspace (`KeptBehind`) -; shared with the `ControllerManager`, which gives a
     /// workspace's controller its own, and the `ProcessReaper`.
@@ -43,13 +43,14 @@ impl fmt::Debug for WorkspaceManager {
 impl WorkspaceManager {
     /// The manager of the workspaces `workspaces` keeps, whose files lie in `storages`, by their
     /// names - the storages its configuration names, made as backends (issue 324), which remove
-    /// the places as the workspaces' lifecycle purges them -, asked by `policies`.
+    /// the places as the workspaces' lifecycle purges them -, a new one's classification asked of
+    /// `confidentiality`.
     pub(crate) fn new(
         workspaces: Arc<Lifecycle<Workspace>>,
-        policies: &Policies,
+        confidentiality: Arc<dyn ConfidentialityPolicy>,
         storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
     ) -> Self {
-        Self { workspaces, policies: policies.clone(), storages }
+        Self { workspaces, confidentiality, storages }
     }
 
     /// The configured storages, by name, each with whether its workspaces
@@ -93,7 +94,7 @@ impl WorkspaceManager {
             Workspace::new(ScopedName::new(&name, scope)?, &storage_name, classification, owner);
         workspace.description = Description::optional(description.as_deref())?;
         require_classification(
-            self.policies.confidentiality().as_ref(),
+            self.confidentiality.as_ref(),
             ctx,
             &storage_name,
             storage.as_ref(),
@@ -150,10 +151,8 @@ impl WorkspaceManager {
     /// # Errors
     /// Whatever the store reports, `PermissionDenied` included.
     pub async fn delete(&self, ctx: &SecurityContext, id: WorkspaceId) -> WorkspaceResult<bool> {
-        let workspace = match self.reached(ctx, id).await {
-            Ok(workspace) => workspace,
-            Err(WorkspaceError::NotFound(_)) => return Ok(false),
-            Err(e) => return Err(e),
+        let Some(workspace) = self.workspaces.store().get(ctx, id).await.optional()? else {
+            return Ok(false);
         };
         if !self.workspaces.delete(ctx, &workspace, &Removal::now(ctx.caller_id)).await? {
             return Ok(false);
@@ -195,40 +194,6 @@ impl WorkspaceManager {
             info!(workspace = %id, by = %ctx.caller_id, "Workspace purged");
         }
         Ok(purged)
-    }
-
-    /// Workspace `id` as `ctx` reaches it, as the views reach it: by the
-    /// store - its access list lets them read it (`GetWorkspace`) and they
-    /// are cleared for its classification (issues 304, 322).
-    ///
-    /// # Errors
-    /// `NotFound` if there is none they may read or are cleared for, so
-    /// that nothing can be probed; or whatever else the store reports.
-    async fn reached(&self, ctx: &SecurityContext, id: WorkspaceId) -> WorkspaceResult<Workspace> {
-        self.workspaces.store().get(ctx, id).await.map_err(WorkspaceError::from)
-    }
-
-    /// Workspace `id` as `ctx` reaches it to attach it to a session (issue 253): reached as
-    /// [`Self::reached`] reaches it, and theirs to attach (`UpdateWorkspace` - its owner, issue
-    /// 251, decision 12).
-    ///
-    /// # Errors
-    /// As [`Self::reached`]; `StoreError::PermissionDenied` if they may not change it.
-    pub(crate) async fn reached_to_attach(
-        &self,
-        ctx: &SecurityContext,
-        id: WorkspaceId,
-    ) -> WorkspaceResult<Workspace> {
-        let workspace = self.reached(ctx, id).await?;
-        self.policies
-            .access_policy()
-            .require(
-                ctx,
-                ActionType::update(Workspace::KIND, &workspace.security_attributes),
-                StoreError::PermissionDenied,
-            )
-            .await?;
-        Ok(workspace)
     }
 }
 

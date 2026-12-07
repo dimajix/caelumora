@@ -25,7 +25,6 @@ use crate::kernel::{ChannelRuntime, Kernel};
 use crate::procedure::{ProcedureError, ProcedureExecutor};
 use crate::scoped::ScopeNotEmpty;
 use crate::view::{Viewer, Views};
-use crate::workspace::WorkspaceManager;
 use anyhow::{anyhow, Result};
 use arc_swap::ArcSwapOption;
 use caelumora_api::component::ComponentError;
@@ -38,7 +37,6 @@ use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::event::{Announcing, EntityChange, GlobalEvent};
 use caelumora_domain::privacy::SessionPrivacy;
 use caelumora_domain::project::ProjectId;
-use caelumora_domain::scope::Scope;
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt};
 use caelumora_domain::template::SessionTemplateId;
@@ -308,26 +306,6 @@ pub struct SessionLoop {
     /// What the participants it takes in are followed by on `subscription` (issue 590), from
     /// wherever it takes them in.
     following: Following,
-}
-
-/// Asks whether `context` may attach the workspace `id` to the session `session_id` (issue 253):
-/// theirs to attach as `WorkspaceManager::reached_to_attach` reaches it, it must lie where the
-/// session may use it, not in another session's scope. Whether they may change the session is the
-/// caller's to ask - or not, for a session they are making (issue 266).
-///
-/// # Errors
-/// What `WorkspaceManager::reached_to_attach` reports; `SessionError::WorkspaceOutOfScope`.
-pub(crate) async fn require_attachable(
-    workspaces: &WorkspaceManager,
-    context: &SecurityContext,
-    id: WorkspaceId,
-    session_id: SessionId,
-) -> Result<()> {
-    let shared = workspaces.reached_to_attach(context, id).await?;
-    if !shared.name.scope.admits(&Scope::SessionScope { session_id }) {
-        return Err(SessionError::WorkspaceOutOfScope(id).into());
-    }
-    Ok(())
 }
 
 /// The controller of the workspace `id` attached to session `session_id`,
