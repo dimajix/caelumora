@@ -5657,9 +5657,10 @@ async fn a_group_is_named_in_an_access_list_only_by_who_reads_it() {
         lines(&[
             "carol: GetWorkspace(carol's) yes",
             "carol: Cleared(carol) yes",
+            "carol: UpdateWorkspace(carol's) yes",
             "carol: GetGroup(alice's) no"
         ]),
-        "reached, then the group: her own question"
+        "reached, her own act, then the group: her own question (issue 677)"
     );
     let project_subject = Subject::Group(project.id);
     let refused =
@@ -5667,6 +5668,55 @@ async fn a_group_is_named_in_an_access_list_only_by_who_reads_it() {
     assert!(
         matches!(refused, Err(WorkspaceError::Store(StoreError::Validation(_)))),
         "nor shared with it entry by entry: {refused:?}"
+    );
+}
+
+/// Issue 677: who reads a workspace but may not change it is refused sharing it, also where the
+/// entry is there already, so that the answer tells them nothing of whom it is shared with.
+#[tokio::test]
+async fn sharing_what_the_list_names_already_is_refused_to_a_reader() {
+    let world = World::new().await;
+    let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
+    let scope = Scope::UserScope { user_id: world.alice };
+    let docs = world
+        .kernel
+        .workspace_manager()
+        .create(&alice, WorkspaceSpec::new("docs", scope, "main"))
+        .await
+        .unwrap();
+    let him = Subject::Actor(ActorId::User(world.bob));
+    workspace(&world, docs.id).await.share(&alice, him, Grant::Read).await.expect("hers to share");
+
+    let refused = workspace(&world, docs.id).await.share(&bob, him, Grant::Read).await;
+    let unread = vec![AclEntry { subject: Subject::Group(GroupId::new()), grant: Grant::Read }];
+    let named = workspace(&world, docs.id).await.set_access(&bob, unread).await;
+
+    assert!(
+        matches!(refused, Err(WorkspaceError::Store(StoreError::PermissionDenied(_)))),
+        "he reads it, but changes nothing of it, the entry there already or not: {refused:?}"
+    );
+    assert!(
+        matches!(named, Err(WorkspaceError::Store(StoreError::PermissionDenied(_)))),
+        "nor learns whether it names a group he cannot read, refused before it is asked: {named:?}"
+    );
+    let project = world
+        .kernel
+        .project_manager()
+        .create(&alice, ProjectSpec::new("report", Scope::UserScope { user_id: world.alice }))
+        .await
+        .unwrap();
+    let report = world
+        .kernel
+        .controller_manager()
+        .project_controller(&SecurityContext::system(), project.id)
+        .await
+        .unwrap();
+    report.set_members(&alice, vec![world.bob]).await.expect("he works on it, and reads it");
+    let carol = Subject::Actor(ActorId::User(world.carol));
+    let refused = report.unshare(&bob, carol).await;
+    assert!(
+        matches!(refused, Err(ProjectError::Store(StoreError::PermissionDenied(_)))),
+        "nor takes away an entry the project's list does not hold: {refused:?}"
     );
 }
 

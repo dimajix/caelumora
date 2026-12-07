@@ -221,8 +221,10 @@ impl ChannelRuntime {
         let event_bus = kernel.event_bus();
         let groups = kernel.group_manager();
         let events = Arc::<EventBus>::clone(event_bus);
-        let session = SessionController::new(session, events, stores, groups.participant_groups());
         let policies = kernel.policies();
+        let policy = Arc::clone(policies.access_policy());
+        let participants = groups.participant_groups();
+        let session = SessionController::new(session, events, stores, policy, participants);
         let events = Arc::<EventBus>::clone(event_bus);
         let participants = groups.participant_groups();
         let channel = ChannelController::new(channel, events, stores, policies, participants);

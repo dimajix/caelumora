@@ -6,7 +6,7 @@ use super::document::StoredDocument;
 use crate::group::{GroupError, GroupResult};
 use caelumora_domain::group::Group;
 use caelumora_domain::user::{User, UserId};
-use caelumora_security::{AccessPolicy, SecurityContext};
+use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
 use std::fmt;
 use std::sync::Arc;
@@ -18,9 +18,6 @@ pub struct TeamController {
     team: StoredDocument<Group>,
     /// The users, whether each member named exists is asked of, in the kernel's name.
     users: Arc<dyn EntityStore<User>>,
-    /// Asked whether the caller may change the team before anything of others is asked (issue
-    /// 312).
-    access_policy: Arc<dyn AccessPolicy>,
 }
 
 impl fmt::Debug for TeamController {
@@ -30,14 +27,9 @@ impl fmt::Debug for TeamController {
 }
 
 impl TeamController {
-    /// The writer of `team`, whose members are looked up in `users` and whose changes
-    /// `access_policy` is asked of ahead.
-    pub(super) fn new(
-        team: StoredDocument<Group>,
-        users: Arc<dyn EntityStore<User>>,
-        access_policy: Arc<dyn AccessPolicy>,
-    ) -> Self {
-        Self { team, users, access_policy }
+    /// The writer of `team`, whose members are looked up in `users`.
+    pub(super) fn new(team: StoredDocument<Group>, users: Arc<dyn EntityStore<User>>) -> Self {
+        Self { team, users }
     }
 
     /// Renames the team `name` on behalf of `ctx` (`UpdateGroup`), as every kind is renamed
@@ -64,10 +56,8 @@ impl TeamController {
         ctx: &SecurityContext,
         members: Vec<UserId>,
     ) -> GroupResult<()> {
-        let users = self.users.as_ref();
-        let policy = self.access_policy.as_ref();
         let mut writing = self.team.write(ctx).await?;
-        writing.set_members(policy, users, members, GroupError::UnknownMember).await?;
+        writing.set_members(self.users.as_ref(), members, GroupError::UnknownMember).await?;
         Ok(())
     }
 }
@@ -91,9 +81,10 @@ mod tests {
     fn controller(team: &Group, stores: &EntityStores, events: &Arc<EventBus>) -> TeamController {
         let events: Arc<dyn EventPublisher> = Arc::<EventBus>::clone(events);
         let groups = Arc::clone(&stores.groups);
-        let document = StoredDocument::new(team, Arc::clone(&stores.groups), groups, events);
         let policy = Arc::new(OwnershipPolicy::new());
-        TeamController::new(document, Arc::clone(&stores.users), policy)
+        let document =
+            StoredDocument::new(team, Arc::clone(&stores.groups), groups, policy, events);
+        TeamController::new(document, Arc::clone(&stores.users))
     }
 
     /// The team `name` of `owner`, stored in `stores`.

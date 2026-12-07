@@ -183,7 +183,8 @@ impl ArtifactManager {
         let groups = Arc::clone(&self.groups);
         let events: Arc<dyn EventPublisher> = Arc::<EventBus>::clone(&self.events);
         let store = Arc::clone(self.artifacts.store());
-        let document = StoredDocument::new(artifact, store, groups, events);
+        let policy = Arc::clone(self.policies.access_policy());
+        let document = StoredDocument::new(artifact, store, groups, policy, events);
         ArtifactController::new(document, Arc::clone(self.policies.access_policy()))
     }
 

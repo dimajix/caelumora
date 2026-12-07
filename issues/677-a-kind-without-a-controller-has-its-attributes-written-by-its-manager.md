@@ -153,7 +153,7 @@ Each step is reviewed and committed on its own, on the branch
 - [x] 10. The companions of the groups of participants made once: `GroupManager::participant_groups`
 - [x] 11. One building block for access changes: `Writing::change_access`
 - [x] 12. The memory and the notes: a controller per document
-- [ ] 13. Sharing that changes nothing asks the owner's act first
+- [x] 13. Sharing that changes nothing asks the owner's act first
 
 ### Interfaces
 
@@ -396,7 +396,20 @@ impl MemoryController {
    is shared with; not reachable today - the procedures ask the update first, the rest runs in the
    kernel's name, no route calls them -, but the public `share` and `unshare` of the workspace's
    and the project's controllers let a later caller miss it. Found in the review of step 11; the
-   way to close it is planned with the maintainer before the step.
+   way to close it is planned with the maintainer before the step. As built, as decided then: a
+   document holds the access policy beside its store and its groups (`StoredDocument::new`,
+   `LiveDocument::new`), and `Writing` asks it where it answers, or asks of others, before the
+   store asks (`reached_to_change`) - `share` and `unshare` before whether anything changes,
+   `set_members` before whether the members exist -, rather than a parameter of each, or a check
+   the store would offer of the policy's; the agent's and the session's controllers are given the
+   policy for it, the skills' manager the policies, and the team's and the project's controllers
+   keep none of their own. The review found `set_access` answering alike - `require_nameable`
+   before the store asked, so that whether a group the caller cannot read is named already showed
+   in the answer, by REST -; `change_access` asks the owner's act first as well. Changes: who may
+   not change a workspace, a project or an artifact is refused any access change of it with
+   `PermissionDenied` before anything of the list is answered or asked - also where nothing would
+   change; `Update…` is asked ahead and by the store. `AgentController::new` is the crate's, as
+   its signature changes anyway.
 
 ## History
 
@@ -440,3 +453,5 @@ impl MemoryController {
   goes. Step 13 planned from its review.
 - **2026-12-07** — Step 12 done: the memory of an agent and its notes in a channel are written by
   a controller per document (`MemoryController`, `NotesController`), handed out by their managers.
+- **2026-12-07** — Step 13 done: a document holds the access policy, which `Writing` asks before
+  it answers that sharing changes nothing, or asks whether new members exist.

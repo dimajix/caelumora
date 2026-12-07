@@ -30,8 +30,6 @@ use std::sync::Arc;
 pub struct ProjectController {
     project: LiveDocument<Project>,
     users: Arc<dyn EntityStore<User>>,
-    /// Asked whether the caller may change it before anything of others is asked (issue 312).
-    access_policy: Arc<dyn AccessPolicy>,
 }
 
 impl ProjectController {
@@ -48,11 +46,11 @@ impl ProjectController {
                 project,
                 Arc::clone(&stores.projects),
                 Arc::clone(&stores.groups),
+                access_policy,
                 Arc::clone(&event_publisher),
             )
             .following(vec![participants]),
             users: Arc::clone(&stores.users),
-            access_policy,
         }
     }
 
@@ -107,17 +105,17 @@ impl ProjectController {
         ctx: &SecurityContext,
         members: Vec<UserId>,
     ) -> ProjectResult<()> {
-        let users = self.users.as_ref();
-        let policy = self.access_policy.as_ref();
         let mut writing = self.project.write(ctx).await;
-        writing.set_members(policy, users, members, ProjectError::UnknownMember).await?;
+        let users = self.users.as_ref();
+        writing.set_members(users, members, ProjectError::UnknownMember).await?;
         Ok(())
     }
 
-    /// Gives the project the access list `acl` on behalf of `ctx`: reached as the views reach it,
-    /// each group the list newly names read - who names one must read it (issue 286) -, then
-    /// stored, which is where its owner's act is asked (`UpdateProject`). Announced without the
-    /// list, which only its owner sees.
+    /// Gives the project the access list `acl` on behalf of `ctx`, as every access change is made
+    /// (`Writing::change_access`): reached as the views reach it and its owner's act asked
+    /// (`UpdateProject`) before anything of the list is - each group the list newly names read,
+    /// who names one must read it (issue 286) -, then stored, where the store asks the act again.
+    /// Announced without the list, which only its owner sees.
     ///
     /// # Errors
     /// `NotFound` if the caller does not reach it, a `StoreError` - `PermissionDenied` for anyone
@@ -129,8 +127,9 @@ impl ProjectController {
 
     /// Lets `subject` reach the project as far as `grant` reaches, on behalf of `ctx`: an entry
     /// added to its access list, unless one already grants `subject` as much - one that grants less
-    /// is widened. In the kernel's name where a session shares the project it lies in with its
-    /// participants: the session's act was asked.
+    /// is widened; who may not change the project is refused also where nothing would change. In
+    /// the kernel's name where a session shares the project it lies in with its participants: the
+    /// session's act was asked.
     ///
     /// # Errors
     /// As [`Self::set_access`].
@@ -144,7 +143,8 @@ impl ProjectController {
     }
 
     /// Takes away the entry of `subject` from the project's access list, on behalf of `ctx`, if
-    /// there is one: a session that leaves the project, in the kernel's name.
+    /// there is one - who may not change the project is refused also where there is none: a
+    /// session that leaves the project, in the kernel's name.
     ///
     /// # Errors
     /// As [`Self::set_access`].

@@ -186,8 +186,9 @@ impl AgentRuntime {
             ScopedName::new("agent", Scope::GlobalScope).expect("a test's name of an agent is one");
         let owner = ActorId::User(UserId::new());
         let agent = Agent { id, ..Agent::new(name, personality.id, owner) };
-        let stores = participant.kernel().entity_stores();
-        let agent = AgentController::new(agent, None, Arc::new(()), stores);
+        let kernel = participant.kernel();
+        let policy = Arc::clone(kernel.access_policy());
+        let agent = AgentController::new(agent, None, Arc::new(()), kernel.entity_stores(), policy);
         (Arc::new(agent), Arc::new(LivePersonality::new(personality)))
     }
 }

@@ -1598,11 +1598,12 @@ async fn an_artifact_is_written_by_its_controller_for_whom_reaches_it() {
     let (shared, asked) =
         world.asked(set_access(&world, &alice, artifact.id, acl, VersionAccess::Kept)).await;
     shared.expect("hers to share");
-    let reached_again_and_updated = [reached.as_slice(), &reached_and_updated].concat();
+    let updated = ["alice: UpdateArtifact(alice's) yes".to_string()];
+    let asked_ahead = [reached.as_slice(), &reached, &updated, &reached, &updated].concat();
     assert_eq!(
         asked.lines(),
-        reached_again_and_updated,
-        "shared alike, naming no group anew, but reached as the list's change begins too"
+        asked_ahead,
+        "shared alike, naming no group anew, but reached and her own act asked ahead too (issue 677)"
     );
 }
 

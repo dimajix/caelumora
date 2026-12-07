@@ -896,7 +896,10 @@ about the controllers of documents.
     controller are not handed out so: they have a holding process, and are reached through their
     procedures (`procedure::session::Update`) or their running loop. Every setter enforces all that
     a change of its own document asks, in the caller's name, whoever calls it: the verb of its kind,
-    asked by the store as it stores, and a verb or a rule of its own by itself - reclassifying a
+    asked by the store as it stores - and ahead by the `Writing`, of the access policy its document
+    holds, where the change answers or asks of others before it stores: an access change, the
+    members set (`reached_to_change`, issue 677) -, and a verb or a rule of its own by itself -
+    reclassifying a
     channel (`ChannelController::require_reclassifying`), the classification a workspace's storage
     holds. A procedure asks the same ahead where it must know it before it asks or changes anything
     of others - reclassifying a channel asks its participants' clearance after it -, which is the

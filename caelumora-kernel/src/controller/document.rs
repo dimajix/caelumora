@@ -23,8 +23,9 @@ use tokio::sync::{Mutex, MutexGuard};
 use tracing::{info, warn};
 
 /// A document as its controller writes it, read as stored (issue 677): where it lies, the store it
-/// is written to, the groups whose being gone its access lists are pruned of, where its changes are
-/// announced, and the companions that follow each of them. A controller of a kind nobody holds live
+/// is written to, the groups whose being gone its access lists are pruned of, the access policy a
+/// change asks ahead of the store, where its changes are announced, and the companions that follow
+/// each of them. A controller of a kind nobody holds live
 /// (a team, a skill, an artifact) holds it as it is: each change begun from the document as stored,
 /// then changed, stored and announced by a `Writing`, nothing ordering two changes in this instance
 /// but their revisions, each stored on the one it read (issue 492). A `LiveDocument` holds it live.
@@ -33,6 +34,9 @@ pub struct StoredDocument<T: Stored> {
     address: Address<T>,
     store: Arc<dyn EntityStore<T>>,
     groups: Arc<dyn EntityStore<Group>>,
+    /// Asked whether whom a change is for may make it where the change answers, or asks of
+    /// others, before the store asks it (`Writing::reached_to_change`, issue 312).
+    access_policy: Arc<dyn AccessPolicy>,
     event_publisher: Arc<dyn EventPublisher>,
     /// What follows every change of it, once stored and before it is announced
     /// (`Companion::follow`, issue 677): the group of its participants, as its lifecycle keeps it.
@@ -47,16 +51,19 @@ impl<T: Stored> Debug for StoredDocument<T> {
 }
 
 impl<T: Stored + SecuredMut> StoredDocument<T> {
-    /// The stored `document`, written to `store` and announced through `event_publisher`; whether
-    /// a group its access lists name is gone is looked up in `groups`.
+    /// The stored `document`, written to `store`, a change asked of `access_policy` where the
+    /// writer asks ahead of the store, and announced through `event_publisher`; whether a group its
+    /// access lists name is gone is looked up in `groups`.
     pub fn new(
         document: &T,
         store: Arc<dyn EntityStore<T>>,
         groups: Arc<dyn EntityStore<Group>>,
+        access_policy: Arc<dyn AccessPolicy>,
         event_publisher: Arc<dyn EventPublisher>,
     ) -> Self {
         let (id, address) = (document.id(), document.address());
-        Self { id, address, store, groups, event_publisher, companions: Vec::new() }
+        let companions = Vec::new();
+        Self { id, address, store, groups, access_policy, event_publisher, companions }
     }
 
     /// The document, followed by `companions` at every change, once it is stored and before it
@@ -109,16 +116,18 @@ impl<T: Stored + Debug> Debug for LiveDocument<T> {
 }
 
 impl<T: Stored + SecuredMut> LiveDocument<T> {
-    /// `document`, written to `store` and announced through `event_publisher`; whether a group its
-    /// access lists name is gone is looked up in `groups`.
+    /// `document`, written to `store`, a change asked of `access_policy` where the writer asks
+    /// ahead of the store, and announced through `event_publisher`; whether a group its access
+    /// lists name is gone is looked up in `groups`.
     pub(super) fn new(
         document: T,
         store: Arc<dyn EntityStore<T>>,
         groups: Arc<dyn EntityStore<Group>>,
+        access_policy: Arc<dyn AccessPolicy>,
         event_publisher: Arc<dyn EventPublisher>,
     ) -> Self {
         Self {
-            stored: StoredDocument::new(&document, store, groups, event_publisher),
+            stored: StoredDocument::new(&document, store, groups, access_policy, event_publisher),
             current: ArcSwap::from_pointee(document),
             write_lock: Mutex::new(()),
         }
@@ -408,20 +417,35 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
     }
 
     /// Changes the access lists of the document as `change` says (issues 23, 638): reached as the
-    /// views reach it, each group its own list names anew read - who names one must read it (issue
-    /// 286), told by `change` applied to a copy -, then changed as `change` changes it, which is
-    /// where its owner's act is asked, and announced without the lists, which only its owner sees
-    /// (`EntityChange::AccessChanged`): whether the caller reads a group tells them nothing of
-    /// others (issue 312). What a kind changes of its lists besides its own - an artifact's
-    /// versions' - is the kind's `change`.
+    /// views reach it and its owner's act asked (`reached_to_change`), so that who may not change
+    /// the lists learns nothing of them from the answer (issue 312); each group its own list names
+    /// anew read - who names one must read it (issue 286), told by `change` applied to a copy -;
+    /// then changed as `change` changes it, where the store asks the owner's act again, and
+    /// announced without the lists, which only its owner sees (`EntityChange::AccessChanged`).
+    /// What a kind changes of its lists besides its own - an artifact's versions' - is the kind's
+    /// `change`.
     ///
     /// # Errors
-    /// `StoreError::NotFound` if the caller does not reach it, `Validation` for a group named anew
-    /// that the caller cannot read, or for an entry that names an agent, the system or nobody;
-    /// otherwise as `change` - `PermissionDenied` for anyone but its owner.
+    /// `StoreError::NotFound` if the caller does not reach it, `PermissionDenied` for anyone but
+    /// its owner, `Validation` for a group named anew that the caller cannot read, or for an entry
+    /// that names an agent, the system or nobody; otherwise as `change`.
     pub async fn change_access(&mut self, change: impl FnMut(&mut T)) -> StoreResult<()> {
-        let reached = self.reached().await?;
+        let reached = self.reached_to_change().await?;
         self.change_access_of(&reached, change).await
+    }
+
+    /// The document as whom it is changed for reaches it now (`reached`), once asked whether they
+    /// may change it (`ActionType::update`): for a change that asks anything of others, or answers
+    /// before the store asks, after the caller's own act (issue 312).
+    ///
+    /// # Errors
+    /// As `reached`, or `PermissionDenied` if they may not change it.
+    async fn reached_to_change(&mut self) -> StoreResult<T> {
+        let reached = self.reached().await?;
+        let changing = ActionType::update(T::KIND, reached.security_attributes());
+        let policy = self.stored.access_policy.as_ref();
+        policy.require(self.ctx, changing, StoreError::PermissionDenied).await?;
+        Ok(reached)
     }
 
     /// Changes the access lists of `reached`, the document as reached, as `change_access` does.
@@ -445,16 +469,16 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
     }
 
     /// Gives `subject` an entry of its own in the document's access list that reaches as far as
-    /// `grant`, as `change_access` changes it (`SecurityAttributes::share`): nothing written nor
-    /// announced if an entry of `subject`'s grants as much already - answered before the store asks
-    /// the owner's act, so that a caller asks whether its caller may change the document first, as
-    /// the procedures do. Of the list alone: whether `subject` reaches the document otherwise is
-    /// the policy's.
+    /// `grant`, as `change_access` changes it (`SecurityAttributes::share`), once asked whether
+    /// whom it is changed for may change it (`reached_to_change`): nothing written nor announced if
+    /// an entry of `subject`'s grants as much already, which who may not change the document does
+    /// not learn so. Of the list alone: whether `subject` reaches the document otherwise is the
+    /// policy's.
     ///
     /// # Errors
-    /// As `change_access`.
+    /// As `change_access`, `PermissionDenied` for anyone but its owner also where nothing changes.
     pub(super) async fn share(&mut self, subject: Subject, grant: Grant) -> StoreResult<()> {
-        let reached = self.reached().await?;
+        let reached = self.reached_to_change().await?;
         if !reached.security_attributes().clone().share(subject, grant) {
             return Ok(());
         }
@@ -464,14 +488,14 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
         .await
     }
 
-    /// Takes the entries of `subject` away from the document's access list, as `change_access`
-    /// changes it (`SecurityAttributes::unshare`): nothing written nor announced if there is none,
-    /// answered before the store asks, as `share`. Of the list alone, as `share`.
+    /// Takes the entries of `subject` away from the document's access list, as `share` changes it
+    /// (`SecurityAttributes::unshare`): nothing written nor announced if there is none. Of the list
+    /// alone, as `share`.
     ///
     /// # Errors
-    /// As `change_access`.
+    /// As `share`.
     pub(super) async fn unshare(&mut self, subject: Subject) -> StoreResult<()> {
-        let reached = self.reached().await?;
+        let reached = self.reached_to_change().await?;
         if !reached.security_attributes().clone().unshare(subject) {
             return Ok(());
         }
@@ -485,8 +509,8 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
     /// it, asked whether whom it is changed for may change it (`ActionType::update`) before whether
     /// each member exists is asked of `users` in the kernel's name (issue 312), changed as `change`
     /// changes it, and announced to whoever reads it and to who left besides
-    /// (`Membered::members_changed`). The policy and the users are handed to it rather than held
-    /// by every document, since only the kinds that have members need them (issue 677).
+    /// (`Membered::members_changed`). The users are handed to it rather than held by every
+    /// document, since only the kinds that have members need them (issue 677).
     ///
     /// # Errors
     /// What `unknown` makes of a user that does not exist; `StoreError::NotFound` if whom it is
@@ -494,7 +518,6 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
     /// `change`.
     pub(super) async fn set_members<E: From<StoreError>>(
         &mut self,
-        access_policy: &dyn AccessPolicy,
         users: &dyn EntityStore<User>,
         members: Vec<UserId>,
         unknown: impl FnOnce(UserId) -> E,
@@ -502,9 +525,7 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
     where
         T: Membered,
     {
-        let reached = self.reached().await?;
-        let changing = ActionType::update(T::KIND, reached.security_attributes());
-        access_policy.require(self.ctx, changing, StoreError::PermissionDenied).await?;
+        self.reached_to_change().await?;
         let wanted = existing_users(users, &members, unknown).await?;
         let (left, document) = self
             .change(|document| {
@@ -585,8 +606,8 @@ mod tests {
     /// access list the entries naming a group that is gone (issue 347), and keeps the others.
     #[tokio::test]
     async fn a_change_drops_the_entries_naming_a_group_that_is_gone() {
-        let stores =
-            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
+        let policies = Policies::permitting_all();
+        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
         let system = SecurityContext::system();
         let owner = UserId::new();
         let mut team = Group::team(
@@ -601,8 +622,13 @@ mod tests {
             agent.security_attributes.acl.push(AclEntry { subject, grant: Grant::Read });
         }
         stores.agents.create(&system, &mut agent).await.unwrap();
-        let document =
-            LiveDocument::new(agent, Arc::clone(&stores.agents), stores.groups, Arc::new(()));
+        let document = LiveDocument::new(
+            agent,
+            Arc::clone(&stores.agents),
+            stores.groups,
+            Arc::clone(policies.access_policy()),
+            Arc::new(()),
+        );
 
         let ((), changed) = document.write(&system).await.change(|_| Ok(())).await.unwrap();
 
@@ -625,7 +651,13 @@ mod tests {
         stores.agents.create(&system, &mut agent).await.unwrap();
         let bus = Arc::new(EventBus::new(&policies));
         let mut events = bus.subscribe_all();
-        let document = LiveDocument::new(agent, Arc::clone(&stores.agents), stores.groups, bus);
+        let document = LiveDocument::new(
+            agent,
+            Arc::clone(&stores.agents),
+            stores.groups,
+            Arc::clone(policies.access_policy()),
+            bus,
+        );
         let reader = Subject::Actor(ActorId::User(UserId::new()));
         let nobody = Subject::Actor(ActorId::User(UserId::new()));
 
@@ -655,7 +687,13 @@ mod tests {
         stores.agents.create(&system, &mut agent).await.unwrap();
         let bus = Arc::new(EventBus::new(&policies));
         let mut events = bus.subscribe_all();
-        let document = LiveDocument::new(agent, Arc::clone(&stores.agents), stores.groups, bus);
+        let document = LiveDocument::new(
+            agent,
+            Arc::clone(&stores.agents),
+            stores.groups,
+            Arc::clone(policies.access_policy()),
+            bus,
+        );
         let writer =
             AclEntry { subject: Subject::Actor(ActorId::User(UserId::new())), grant: Grant::Write };
 
@@ -678,17 +716,22 @@ mod tests {
     /// is stored and before it is announced - given the document as it was and as it is.
     #[tokio::test]
     async fn a_documents_companions_follow_each_change_before_it_is_announced() {
-        let stores =
-            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
+        let policies = Policies::permitting_all();
+        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
         let system = SecurityContext::system();
         let mut agent = assistant();
         stores.agents.create(&system, &mut agent).await.unwrap();
         let log = Arc::new(Logged::default());
         let companion: Arc<dyn Companion<Agent>> = Arc::<Logged>::clone(&log);
         let publisher: Arc<dyn EventPublisher> = Arc::<Logged>::clone(&log);
-        let document =
-            LiveDocument::new(agent, Arc::clone(&stores.agents), stores.groups, publisher)
-                .following(vec![companion]);
+        let document = LiveDocument::new(
+            agent,
+            Arc::clone(&stores.agents),
+            stores.groups,
+            Arc::clone(policies.access_policy()),
+            publisher,
+        )
+        .following(vec![companion]);
 
         document.write(&system).await.rename("helper").await.unwrap();
 
@@ -748,7 +791,13 @@ mod tests {
         stores.agents.create(&system, &mut agent).await.unwrap();
         let bus = Arc::new(EventBus::new(&policies));
         let mut events = bus.subscribe_all();
-        let document = LiveDocument::new(agent, Arc::clone(&stores.agents), stores.groups, bus);
+        let document = LiveDocument::new(
+            agent,
+            Arc::clone(&stores.agents),
+            stores.groups,
+            Arc::clone(policies.access_policy()),
+            bus,
+        );
 
         document.write(&system).await.rename("helper").await.unwrap();
         assert_eq!(document.load().name, ScopedName::new("helper", Scope::GlobalScope).unwrap());
@@ -773,7 +822,13 @@ mod tests {
         stores.projects.create(&system, &mut project).await.unwrap();
         let bus = Arc::new(EventBus::new(&policies));
         let mut events = bus.subscribe_all();
-        let document = LiveDocument::new(project, Arc::clone(&stores.projects), stores.groups, bus);
+        let document = LiveDocument::new(
+            project,
+            Arc::clone(&stores.projects),
+            stores.groups,
+            Arc::clone(policies.access_policy()),
+            bus,
+        );
 
         document.write(&system).await.describe(Some("The figures")).await.unwrap();
         let refused = document.write(&system).await.describe(Some("two\nlines")).await;
@@ -800,10 +855,16 @@ mod tests {
     #[tokio::test]
     async fn taking_over_what_is_stored_waits_for_a_change_under_way() {
         let mut agent = assistant();
-        let stores =
-            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
+        let policies = Policies::permitting_all();
+        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
         stores.agents.create(&SecurityContext::system(), &mut agent).await.unwrap();
-        let document = LiveDocument::new(agent, stores.agents, stores.groups, Arc::new(()));
+        let document = LiveDocument::new(
+            agent,
+            stores.agents,
+            stores.groups,
+            Arc::clone(policies.access_policy()),
+            Arc::new(()),
+        );
 
         let system = SecurityContext::system();
         let writing = document.write(&system).await;
@@ -831,7 +892,13 @@ mod tests {
         stores.agents.create(&system, &mut agent).await.unwrap();
         let bus = Arc::new(EventBus::new(&policies));
         let mut events = bus.subscribe_all();
-        let document = StoredDocument::new(&agent, Arc::clone(&stores.agents), stores.groups, bus);
+        let document = StoredDocument::new(
+            &agent,
+            Arc::clone(&stores.agents),
+            stores.groups,
+            Arc::clone(policies.access_policy()),
+            bus,
+        );
 
         let mut writing = document.write(&system).await.unwrap();
         let reader = Subject::Actor(ActorId::User(UserId::new()));
@@ -863,7 +930,13 @@ mod tests {
         let mut agent = assistant();
         stores.agents.create(&system, &mut agent).await.unwrap();
         let agents = Arc::clone(&stores.agents);
-        let document = StoredDocument::new(&agent, agents, stores.groups, Arc::new(()));
+        let document = StoredDocument::new(
+            &agent,
+            agents,
+            stores.groups,
+            Arc::clone(policies.access_policy()),
+            Arc::new(()),
+        );
         let stranger =
             SecurityContext::new(ActorId::User(UserId::new()), SessionId::new(), ChannelId::new());
 
@@ -900,7 +973,13 @@ mod tests {
         let announced = Arc::new(Classified::default());
         let publisher: Arc<dyn EventPublisher> = Arc::<Classified>::clone(&announced);
         let workspaces = Arc::clone(&stores.workspaces);
-        let document = StoredDocument::new(&workspace, workspaces, stores.groups, publisher);
+        let document = StoredDocument::new(
+            &workspace,
+            workspaces,
+            stores.groups,
+            Arc::clone(policies.access_policy()),
+            publisher,
+        );
         let internal = Classification::general(Confidentiality::Internal);
         let confidential = Classification::general(Confidentiality::Confidential);
 

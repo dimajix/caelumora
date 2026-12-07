@@ -154,6 +154,7 @@ impl ControllerManager {
                 session.clone(),
                 event_bus,
                 &self.stores,
+                Arc::clone(self.policies.access_policy()),
                 Arc::clone(&self.session_participants),
             ))
         };
@@ -263,7 +264,8 @@ impl ControllerManager {
                     None => None,
                 };
                 let event_bus = Arc::<EventBus>::clone(&self.event_bus);
-                Ok(AgentController::new(agent, owner, event_bus, &self.stores))
+                let policy = Arc::clone(self.policies.access_policy());
+                Ok(AgentController::new(agent, owner, event_bus, &self.stores, policy))
             })
             .await
     }
@@ -457,11 +459,15 @@ impl ControllerManager {
         if !team.is_team() {
             return Err(GroupError::NotATeam(id));
         }
-        let groups = Arc::clone(&self.stores.groups);
         let events: Arc<dyn EventPublisher> = Arc::<EventBus>::clone(&self.event_bus);
-        let document = StoredDocument::new(&team, Arc::clone(&self.stores.groups), groups, events);
-        let users = Arc::clone(&self.stores.users);
-        Ok(TeamController::new(document, users, Arc::clone(self.policies.access_policy())))
+        let document = StoredDocument::new(
+            &team,
+            Arc::clone(&self.stores.groups),
+            Arc::clone(&self.stores.groups),
+            Arc::clone(self.policies.access_policy()),
+            events,
+        );
+        Ok(TeamController::new(document, Arc::clone(&self.stores.users)))
     }
 
     /// Nothing if `ctx` may read `document`, held by a controller about to be handed out, as its

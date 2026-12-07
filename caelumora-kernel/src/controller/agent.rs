@@ -11,7 +11,7 @@ use caelumora_domain::role::RoleId;
 use caelumora_domain::security::SecurityAttributes;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::StoreResult;
-use caelumora_security::SecurityContext;
+use caelumora_security::{AccessPolicy, SecurityContext};
 use caelumora_store::EntityStores;
 use std::sync::Arc;
 
@@ -28,17 +28,19 @@ pub struct AgentController {
 impl AgentController {
     /// The live `agent`, owned by the user `owner` holds, if any. Made by
     /// the `ControllerManager`, which keeps one per agent.
-    pub fn new(
+    pub(crate) fn new(
         agent: Agent,
         owner: Option<Arc<UserController>>,
         event_publisher: Arc<dyn EventPublisher>,
         stores: &EntityStores,
+        access_policy: Arc<dyn AccessPolicy>,
     ) -> Self {
         Self {
             agent: LiveDocument::new(
                 agent,
                 Arc::clone(&stores.agents),
                 Arc::clone(&stores.groups),
+                access_policy,
                 event_publisher,
             ),
             owner,
@@ -120,7 +122,7 @@ mod tests {
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::name::ScopedName;
-    use caelumora_security::Policies;
+    use caelumora_security::{AllowAllPolicy, Policies};
     use caelumora_store::Persistence;
 
     #[tokio::test]
@@ -135,7 +137,8 @@ mod tests {
         let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
         let ctx = SecurityContext::default();
         stores.agents.create(&ctx, &mut agent).await.unwrap();
-        let controller = AgentController::new(agent.clone(), None, Arc::new(()), &stores);
+        let policy = Arc::new(AllowAllPolicy::new());
+        let controller = AgentController::new(agent.clone(), None, Arc::new(()), &stores, policy);
 
         controller.set_name(&ctx, "new_name").await.unwrap();
 
@@ -167,8 +170,9 @@ mod tests {
             personality.id,
             ActorId::User(alice.id),
         );
+        let policy = Arc::new(AllowAllPolicy::new());
         let controller =
-            AgentController::new(agent, Some(Arc::clone(&owner)), Arc::new(()), &stores);
+            AgentController::new(agent, Some(Arc::clone(&owner)), Arc::new(()), &stores, policy);
         let (session, channel) = (Default::default(), Default::default());
 
         let context = controller.security_context(session, channel, personality.limiting_roles());

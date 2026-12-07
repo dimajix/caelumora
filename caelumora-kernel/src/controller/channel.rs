@@ -46,6 +46,7 @@ impl ChannelController {
                 channel,
                 Arc::clone(&stores.channels),
                 Arc::clone(&stores.groups),
+                Arc::clone(policies.access_policy()),
                 Arc::clone(&event_publisher),
             )
             .following(vec![participants]),

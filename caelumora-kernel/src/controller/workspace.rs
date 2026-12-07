@@ -69,6 +69,7 @@ impl WorkspaceController {
                 workspace,
                 Arc::clone(&stores.workspaces),
                 Arc::clone(&stores.groups),
+                Arc::clone(policies.access_policy()),
                 event_publisher,
             ),
             storage,
@@ -326,12 +327,12 @@ impl WorkspaceController {
         Ok(())
     }
 
-    /// Gives the workspace the access list `acl` (issue 23) on behalf of
-    /// `ctx`: reached as the views reach it, each group the list newly names
-    /// read - who names one must read it (issue 286) -, then stored, which
-    /// is where its owner's act is asked (`UpdateWorkspace`): whether the
-    /// caller reads a group tells them nothing of others (issue 312).
-    /// Announced without the list, which only its owner sees.
+    /// Gives the workspace the access list `acl` (issue 23) on behalf of `ctx`, as every access
+    /// change is made (`Writing::change_access`): reached as the views reach it and its owner's act
+    /// asked (`UpdateWorkspace`) before anything of the list is - each group the list newly names
+    /// read, who names one must read it (issue 286) -, then stored, where the store asks the act
+    /// again: whether the caller reads a group tells them nothing of others (issue 312). Announced
+    /// without the list, which only its owner sees.
     ///
     /// # Errors
     /// `NotFound` if the caller does not reach it, a `StoreError` -
@@ -346,9 +347,9 @@ impl WorkspaceController {
         Ok(self.workspace.write(ctx).await.set_access(acl).await?)
     }
 
-    /// Shares the workspace with `subject` as far as `grant` reaches, on
-    /// behalf of `ctx`: an entry added to its access list, unless one
-    /// already grants `subject` as much - one that grants less is widened.
+    /// Shares the workspace with `subject` as far as `grant` reaches, on behalf of `ctx`: an entry
+    /// added to its access list, unless one already grants `subject` as much - one that grants less
+    /// is widened; who may not change the workspace is refused also where nothing would change.
     ///
     /// # Errors
     /// As [`Self::set_access`].

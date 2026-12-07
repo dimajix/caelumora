@@ -14,7 +14,7 @@ use caelumora_domain::session::{Session, SessionId, SessionUpdateEvent};
 use caelumora_domain::store::{StoreError, StoreResult};
 use caelumora_domain::value::name::Name;
 use caelumora_domain::workspace::WorkspaceId;
-use caelumora_security::SecurityContext;
+use caelumora_security::{AccessPolicy, SecurityContext};
 use caelumora_store::EntityStores;
 use std::sync::Arc;
 
@@ -29,6 +29,7 @@ impl SessionController {
         session: Session,
         event_publisher: Arc<dyn EventPublisher>,
         stores: &EntityStores,
+        access_policy: Arc<dyn AccessPolicy>,
         participants: Arc<dyn Companion<Session>>,
     ) -> Self {
         Self {
@@ -36,6 +37,7 @@ impl SessionController {
                 session,
                 Arc::clone(&stores.sessions),
                 Arc::clone(&stores.groups),
+                access_policy,
                 Arc::clone(&event_publisher),
             )
             .following(vec![participants]),
@@ -372,10 +374,10 @@ mod tests {
         events: Arc<dyn EventPublisher>,
         stores: &EntityStores,
     ) -> SessionController {
-        let policy = Arc::new(AllowAllPolicy::new());
-        let lifecycle = Lifecycle::new(&stores.groups, Arc::clone(&events), policy);
+        let policy: Arc<dyn AccessPolicy> = Arc::new(AllowAllPolicy::new());
+        let lifecycle = Lifecycle::new(&stores.groups, Arc::clone(&events), Arc::clone(&policy));
         let groups = GroupManager::new(Arc::new(lifecycle));
-        SessionController::new(session, events, stores, groups.participant_groups())
+        SessionController::new(session, events, stores, policy, groups.participant_groups())
     }
 
     #[tokio::test]

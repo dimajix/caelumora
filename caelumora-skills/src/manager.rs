@@ -25,7 +25,7 @@ use caelumora_domain::value::text::Description;
 use caelumora_kernel::controller::StoredDocument;
 use caelumora_kernel::event::EventBus;
 use caelumora_kernel::lifecycle::Lifecycle;
-use caelumora_security::confidentiality::ConfidentialityPolicy;
+use caelumora_security::Policies;
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
 use std::fmt;
@@ -40,8 +40,9 @@ pub struct SkillManager {
     /// The groups, which the controllers prune their lists of.
     groups: Arc<dyn EntityStore<Group>>,
     events: Arc<EventBus>,
-    /// What may flow where, and who is cleared for what (issue 304).
-    confidentiality: Arc<dyn ConfidentialityPolicy>,
+    /// Who may do what, which the controllers' documents ask where they ask ahead of the store,
+    /// and what may flow where and who is cleared for what (issue 304).
+    policies: Policies,
 }
 
 impl fmt::Debug for SkillManager {
@@ -52,16 +53,17 @@ impl fmt::Debug for SkillManager {
 
 impl SkillManager {
     /// Who may do what is asked by the store of `skills`, which every write goes through - the
-    /// clearance for a skill reached included (issue 322); the manager and the controllers ask the
-    /// flow alone (issue 304), announcing on `events`; whether a group a skill's list names is
-    /// gone is looked up in `groups`.
+    /// clearance for a skill reached included (issue 322) -, and of `policies` by a controller's
+    /// document where it asks ahead of the store; what may flow where the manager and the
+    /// controllers ask of `policies` themselves (issue 304); announcing on `events`; whether a
+    /// group a skill's list names is gone is looked up in `groups`.
     pub fn new(
         skills: Arc<Lifecycle<Skill>>,
         groups: Arc<dyn EntityStore<Group>>,
         events: Arc<EventBus>,
-        confidentiality: Arc<dyn ConfidentialityPolicy>,
+        policies: &Policies,
     ) -> Self {
-        Self { skills, groups, events, confidentiality }
+        Self { skills, groups, events, policies: policies.clone() }
     }
 
     /// The store of skills, which the views read (`SkillView`, the `SkillReader`).
@@ -96,7 +98,8 @@ impl SkillManager {
             classification,
             owner,
         );
-        require_classification(self.confidentiality.as_ref(), ctx, &skill.classification)?;
+        let confidentiality = self.policies.confidentiality().as_ref();
+        require_classification(confidentiality, ctx, &skill.classification)?;
         // Making it asked before the session is read, in the caller's name, who learns nothing
         // they could not read; the store asks again.
         self.skills.require_creatable(ctx, &skill).await?;
@@ -120,8 +123,10 @@ impl SkillManager {
         let skill = self.skills.store().get(ctx, id).await?;
         let groups = Arc::clone(&self.groups);
         let events: Arc<dyn EventPublisher> = Arc::<EventBus>::clone(&self.events);
-        let document = StoredDocument::new(&skill, Arc::clone(self.skills.store()), groups, events);
-        Ok(SkillController::new(document, Arc::clone(&self.confidentiality)))
+        let policy = Arc::clone(self.policies.access_policy());
+        let store = Arc::clone(self.skills.store());
+        let document = StoredDocument::new(&skill, store, groups, policy, events);
+        Ok(SkillController::new(document, Arc::clone(self.policies.confidentiality())))
     }
 
     /// Deletes skill `id` (`DeleteSkill`): marked, kept. `false` if there
