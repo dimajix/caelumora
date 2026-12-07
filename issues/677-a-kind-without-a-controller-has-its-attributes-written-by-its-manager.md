@@ -1,6 +1,6 @@
 # 677 — A kind without a controller has its attributes written by its manager
 
-**Status:** in progress
+**Status:** done
 **Type:** refactoring
 **Priority:** low
 **Area:** Code structure
@@ -133,6 +133,22 @@ and paired with its kind in both places:
   its participants' (`WithParticipants`). The `ControllerManager` is given the `GroupManager` rather
   than the lifecycle of groups. Not the three companions as parameters of their own, which would
   take the `ControllerManager`'s constructor past what clippy lets.
+
+With the maintainer on 2026-12-07, after step 13, two findings of its review weighed and left:
+
+- **The access policy held by a document and by its controller beside it** - the workspace's,
+  the channel's, the artifact's and the skill's controllers keep the policies they ask verbs and
+  flows of their own by, while their document holds the access policy `Writing` asks ahead of the
+  store. Not the document holding all `Policies` and its controller asking through it: the double
+  is one `Arc` of one service, used by two users, not a parameter passed on past its owner; the
+  change would touch every place a document is built again, give the documents of agents, teams,
+  projects and sessions a confidentiality policy nobody uses, and open the document's services to
+  its controllers - the code not simpler afterwards, only otherwise spread.
+- **`WorkspaceManager::reached_to_attach` beside `Writing::reached_to_change`** - both read a
+  workspace and ask `UpdateWorkspace` ahead. Not the attaching reached through the workspace's
+  controller: it would read once more at every attaching, bind it to the `ControllerManager`, and
+  ask `UpdateWorkspace` as often, since sharing the workspace asks it ahead anyway - some eight
+  lines saved for that.
 
 ## Plan
 
@@ -455,3 +471,9 @@ impl MemoryController {
   a controller per document (`MemoryController`, `NotesController`), handed out by their managers.
 - **2026-12-07** — Step 13 done: a document holds the access policy, which `Writing` asks before
   it answers that sharing changes nothing, or asks whether new members exist.
+- **2026-12-07** — Done: every kind changed through the kernel has a controller - teams, skills
+  and artifacts writing as stored, the memory and the notes a controller per document -, its
+  manager owning its lifecycle alone; two findings of the last review weighed and left
+  (*Decided*). Opened from the steps: issues
+  [683](683-rest-handlers-that-replace-a-value-are-named-two-ways.md) and
+  [684](684-plugins-keep-their-controllers-past-the-kernels-registry.md).
