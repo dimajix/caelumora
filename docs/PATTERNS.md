@@ -33,7 +33,7 @@ Who may use what: each layer uses what its row names, and that only through what
 | **Frontends** - REST server, terminal | views to read; procedures to change structure; managers for the lifecycle of kinds without procedures; a controller of an agent, a user, a workspace or a project for one act; the running channel they opened (`channel_for`), for what they do in it | a store, a policy; a controller kept beyond its act - but the terminal its user's own |
 | **Views** | the stores and loops they reach, asking at every edge in the viewer's name | anything that acts |
 | **Entry points** - frontends, commands, a plugin's writer, the session follower | procedures, carried out by the `ProcedureExecutor` | carrying out a structural change by the building blocks themselves |
-| **Procedures** | the `Lifecycle` of a kind, controllers, the objects found (`SessionAt`, `ChannelAt`) and their building blocks | another procedure; announcing anything |
+| **Procedures** | the `Lifecycle` of a kind, controllers, the objects found (`SessionAt`, `ChannelAt`) and their building blocks; the stores, to read | another procedure; announcing anything |
 | **Running objects** - `SessionLoop`, `ChannelLoop`, actors | the controllers of their own objects | acting on other resources for their callers; a second account of what a controller holds |
 | **Managers and controllers** | stores, event bus, policies - held, not fetched | a view or a loop as parameter: they take coordinates or documents |
 | **Stores** | backends, the `Policies` | - |

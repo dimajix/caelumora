@@ -1,6 +1,6 @@
 # 681 — Managers answer questions that are not the maker's
 
-**Status:** open
+**Status:** in progress
 **Type:** refactoring
 **Priority:** low
 **Area:** Code structure
@@ -38,3 +38,20 @@ rebuild what the owner should offer (AGENTS.md, *A clear and consistent public A
 ## History
 
 - **2026-12-05** — Opened from the findings of issue 639.
+- **2026-12-07** — Decided with the maintainer, on the branch
+  `issue-681-managers-answer-only-as-makers`, in three steps. Step 3 is narrowed away:
+  `ArtifactManager::content_of` stays, as `AttachmentManager::content_of` does. The views read a
+  *document* in the viewer's name, by its store; the content behind a document has no store that
+  asks, and is read by the owner of its key space for whom the view let through - the decision of
+  issue 292, which the kernel's attachments follow (`ChannelView::attachment`). Moving it would
+  carry the key scheme out of its owner, and give attachments a second way of reading beside the
+  one their manager needs itself. Step 2 waits: no store is offered as a service - the kernel's
+  views reach the kernel's stores crate-internally (`Views::stores`) -, so that offering a
+  plugin's would reach further than the kernel's; the views reaching every kind's store
+  generically, by its type, is issue [685](685-the-views-find-each-kinds-store-by-hand.md), which
+  weighs `NotesManager::stored`, a read of documents for the views, as well.
+- **2026-12-07** — Step 1 done: attaching a workspace is asked by the procedure that attaches it
+  (`require_attachable` in `procedure::session`, from the store and by `Enforcement::require`),
+  not by the `WorkspaceManager`, whose `reached_to_attach` is gone; the manager holds the
+  confidentiality policy alone, the only one it still asks. No answer changes: the security suites
+  hold them as they were.

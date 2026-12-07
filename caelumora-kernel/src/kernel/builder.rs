@@ -311,8 +311,11 @@ impl KernelBuilder {
             .keeping_behind(vec![places])
             .guarded(&scope_holders),
         );
-        let workspaces =
-            Arc::new(WorkspaceManager::new(Arc::clone(&workspace_lifecycle), &policies, storages));
+        let workspaces = Arc::new(WorkspaceManager::new(
+            Arc::clone(&workspace_lifecycle),
+            Arc::clone(&confidentiality),
+            storages,
+        ));
         let content_storages = Arc::new(backends.make_named::<dyn ContentStorage>(
             "storage of content",
             &config.content.storage,

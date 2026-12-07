@@ -78,9 +78,9 @@ it registers, a plugin
     with its kind it binds to the views of that work (`extend_readers`, `extend_writers`, below),
     and pairs a writer with the kind of change a turn stages for it (`commits`, below);
 *   registers its component kinds (`components()`), as `register_all` does for the kernel's;
-*   dds the texts it gives models to the prompt catalogue (`prompts()`, issue 57), under a namespace
-    of its own, from a file it compiles in - `decision` from its `src/prompts.yaml`, as a library
-    adds its own (`LibraryBuilder::add_prompts`): the agents' `agents`, from
+*   adds the texts it gives models to the prompt catalogue (`prompts()`, issue 57), under a
+    namespace of its own, from a file it compiles in - `decision` from its `src/prompts.yaml`, as a
+    library adds its own (`LibraryBuilder::add_prompts`): the agents' `agents`, from
     `caelumora-agents/src/prompts.yaml`; `skills`, `compaction`, `tool_workspace`, `artifacts`,
     `memory`, `notes`, `tool_image`, `tool_attachment` and `tool_web` from a `src/prompts.yaml` of
     their own -; its component kinds that write for a model use the catalogue as a service (see

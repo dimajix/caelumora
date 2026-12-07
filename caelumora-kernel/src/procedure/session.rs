@@ -25,20 +25,20 @@ use crate::kernel::Kernel;
 use crate::lifecycle::Lifecycle;
 use crate::project::ProjectError;
 use crate::session::{
-    require_attachable, require_classification, Found, SessionError, SessionLoop, SessionRegister,
-    SessionSpec,
+    require_classification, Found, SessionError, SessionLoop, SessionRegister, SessionSpec,
 };
 use crate::template::{
     resolve_participants, resolve_workspace, take_in_participants, TemplateParticipants,
 };
 use anyhow::{Error, Result};
 use async_trait::async_trait;
+use caelumora_api::workspace::WorkspaceError;
 use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::channel::Channel;
 use caelumora_domain::group::GroupId;
 use caelumora_domain::project::{Project, ProjectId};
 use caelumora_domain::removal::Removal;
-use caelumora_domain::scope::Holder;
+use caelumora_domain::scope::{Holder, Scope};
 use caelumora_domain::security::{Grant, Subject};
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::state::State;
@@ -49,7 +49,7 @@ use caelumora_domain::template::{
 use caelumora_domain::value::language::Language;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::value::time_zone::TimeZone;
-use caelumora_domain::workspace::{WorkspaceChoice, WorkspaceId};
+use caelumora_domain::workspace::{Workspace, WorkspaceChoice, WorkspaceId};
 use caelumora_security::{ActionType, Enforcement, SecurityContext, STOP};
 use caelumora_store::Deleted;
 use futures::future::{join_all, BoxFuture};
@@ -196,7 +196,7 @@ async fn make_from_template(
     let workspaces = kernel.workspace_manager();
     let existing = match &spec.workspace {
         Some(WorkspaceChoice::Existing { id: chosen, .. }) => {
-            require_attachable(workspaces, context, *chosen, id).await?;
+            require_attachable(kernel, context, *chosen, id).await?;
             Some(*chosen)
         }
         _ => None,
@@ -1237,7 +1237,7 @@ async fn attach(
     let changing = ActionType::update(Session::KIND, &document.security_attributes);
     kernel.access_policy().require(context, changing, StoreError::PermissionDenied).await?;
     if let Some(workspace) = workspace {
-        require_attachable(kernel.workspace_manager(), context, workspace, id).await?;
+        require_attachable(kernel, context, workspace, id).await?;
     }
     let before = document.workspace;
     session.set_workspace(context, workspace).await?;
@@ -1262,6 +1262,37 @@ async fn attach(
         controller.share(context, participants, grant).await.map_err(Error::from)?;
     }
     info!(session = %id, workspace = ?workspace, by = %context.caller_id, "Session's workspace changed");
+    Ok(())
+}
+
+/// Asks whether `context` may attach the workspace `id` to the session `session_id` (issue 253),
+/// as the session is made or later: reached as the views reach it, by the store - its access list
+/// lets them read it (`GetWorkspace`) and they are cleared for its classification (issues 304,
+/// 322) -, theirs to attach (`UpdateWorkspace`: its owner, issue 251, decision 12), and lying
+/// where the session may use it, not in another session's scope. Whether they may change the
+/// session is the caller's to ask - or not, for a session they are making (issue 266).
+///
+/// # Errors
+/// `SessionError::Failed` with `WorkspaceError::NotFound` if there is none they may read or are
+/// cleared for, so that nothing can be probed, with `WorkspaceError::Store(PermissionDenied)` if
+/// they may not change it, or with whatever else the store reports;
+/// `SessionError::WorkspaceOutOfScope`.
+async fn require_attachable(
+    kernel: &Kernel,
+    context: &SecurityContext,
+    id: WorkspaceId,
+    session_id: SessionId,
+) -> Result<(), SessionError> {
+    let reached = async {
+        let workspace = kernel.entity_stores().workspaces.get(context, id).await?;
+        let changing = ActionType::update(Workspace::KIND, &workspace.security_attributes);
+        kernel.access_policy().require(context, changing, StoreError::PermissionDenied).await?;
+        Ok::<_, WorkspaceError>(workspace)
+    };
+    let workspace = reached.await.map_err(Error::from)?;
+    if !workspace.name.scope.admits(&Scope::SessionScope { session_id }) {
+        return Err(SessionError::WorkspaceOutOfScope(id));
+    }
     Ok(())
 }
 
