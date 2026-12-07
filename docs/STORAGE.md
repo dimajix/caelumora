@@ -250,9 +250,10 @@ with it at once.
 The `ArtifactManager` keeps a version under `artifacts/<project>/<artifact>/<content>` - a
 `ContentId` of the publication's own, which the version names (`ArtifactVersion::content`), so that
 two publications of one artifact at once never share one (issue 492); the number is given as the
-document is written, and an artifact stays in its project - and is the one writer of artifact
-documents: a version's content is kept before the document says it exists, and removed again if the
-document cannot be stored; an artifact is purged with its content, the content first. It knows no
+document is written, and an artifact stays in its project - and is the one maker of artifact
+documents, their versions added by their controller (`ArtifactController`, issue 677): a version's
+content is kept before the document says it exists, and removed again if the document cannot be
+stored; an artifact is purged with its content, the content first. It knows no
 workspace: where the content comes from is its caller's. Artifacts are entities, not state: each has
 its own owner, permissions and a name unique in its scope, and is marked when deleted rather than
 removed; one that is there outlives the session it was published in.
@@ -851,8 +852,9 @@ effect of the `EntityStore`.
 
 ## Controllers
 
-Every document changed through the kernel has a controller, its one writer
-(`caelumora_kernel::controller`, issue 677). The live state of the entities of a running session is
+Every document changed through the kernel has a controller, its one writer (issue 677) - the
+kernel's kinds' in `caelumora_kernel::controller`, a plugin's kind's in its plugin, built on the
+same `StoredDocument`. The live state of the entities of a running session is
 held by theirs: `SessionController`, `ChannelController`, `AgentController`, `UserController`,
 `WorkspaceController` and `ProjectController`, made by the `ControllerManager`, which keeps a
 personality's `LivePersonality` too, and the controllers of a channel's state and of a user's in a
@@ -869,12 +871,17 @@ about the controllers of documents.
     lets read by a getter of the same name (`name` to `update_name`), beside its id - added as a
     caller needs it, as one of a field that never changes (`AgentController::personality_id`).
     `load()` hands out the whole document as a snapshot, an `Arc`, for what no getter covers
-    (issue 659).
+    (issue 659). A controller of a stored document covers no reading: it holds no copy, and its
+    kind is read through the views.
 *   **Its permissions.** Reading through a controller asks nothing: whoever holds it may read.
     The `ControllerManager` hands the controller of an agent, a user, a workspace or a project out
     only to whom may read its document, asked as its store asks it
     (`caelumora_store::require_readable`, issue 659) at every hand-out - the kernel asks in its own
-    name -, and a user's state in a channel to that user alone. A frontend keeps a controller no
+    name -, and a user's state in a channel to that user alone. The controller of a stored
+    document is made anew at every hand-out, since nothing of it is live, and handed out only to
+    whom reaches its document, read in their name - of a kernel's kind by the `ControllerManager`,
+    of a plugin's kind by its plugin's manager (`ArtifactManager::controller`), since the
+    `ControllerManager` knows none. A frontend keeps a controller no
     longer than the act it fetched it for, and reads what it shows through the views: a right taken
     away meanwhile reaches it at the next hand-out.
  The terminal alone keeps the user's own controller while it runs: it acts for
@@ -919,7 +926,9 @@ about the controllers of documents.
     whose changes are all of these, has no update event of its own. What a controller does besides -
     a group that follows the participants, an event of its own, the checks of a workspace, which is
     changed as stored rather than as live - it does between the steps of a `Writing`, the change
-    under way. A running channel's and session's loop
+    under way; what it changes along with the access list - an artifact's versions, read by whom
+    the list newly names - it hands the `Writing` (`set_access_with`). A running channel's and
+    session's loop
     hands its controller out (`ChannelLoop::controller`, `SessionLoop::controller`), through which
     their attributes are changed (issue 593). The
     `UserController` holds no `LiveDocument`: the user's record belongs to the system and is only

@@ -7,7 +7,7 @@ use arc_swap::ArcSwap;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::event::{Announcing, EventPublisher, GlobalEvent};
 use caelumora_domain::group::Group;
-use caelumora_domain::security::{AclEntry, Grant, SecuredMut, SecurityAttributes, Subject};
+use caelumora_domain::security::{AclEntry, Grant, SecuredMut, Subject};
 use caelumora_domain::store::{Address, StoreResult, StoreResultExt, Stored, Updatable};
 use caelumora_domain::value::name::{Name, Named};
 use caelumora_domain::value::text::{Described, Description};
@@ -231,7 +231,7 @@ impl<'a, T: Stored + SecuredMut> Writing<'a, T> {
 
 impl<T: Stored + SecuredMut> Writing<'_, T> {
     /// A copy of the document as it stands, to change.
-    pub(super) fn current(&self) -> T {
+    pub fn current(&self) -> T {
         (*self.current).clone()
     }
 
@@ -371,10 +371,29 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
         ctx: &SecurityContext,
         acl: Vec<AclEntry>,
     ) -> StoreResult<()> {
+        self.set_access_with(ctx, acl, |_, _| {}).await
+    }
+
+    /// Gives the document the access list `acl` as `set_access` does, changing it as well as
+    /// `along` says, given the document before and the list it gets: for what a kind changes of
+    /// its own when its list changes - an artifact's versions read by whom the list newly names.
+    ///
+    /// # Errors
+    /// As `set_access`.
+    pub async fn set_access_with(
+        &mut self,
+        ctx: &SecurityContext,
+        acl: Vec<AclEntry>,
+        mut along: impl FnMut(&mut T, &[AclEntry]),
+    ) -> StoreResult<()> {
         let reached = self.reached(ctx).await?;
         let had = &reached.security_attributes().acl;
         require_nameable(self.stored.groups.as_ref(), ctx, had, &acl).await?;
-        self.change_access(ctx, |attributes| attributes.acl = acl.clone()).await
+        self.change_access(ctx, |document| {
+            along(document, &acl);
+            document.security_attributes_mut().acl = acl.clone();
+        })
+        .await
     }
 
     /// Gives `subject` an entry of its own in the document's access list that reaches as far as
@@ -397,8 +416,8 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
         let had = &reached.security_attributes().acl;
         let entry = AclEntry { subject, grant };
         require_nameable(self.stored.groups.as_ref(), ctx, had, slice::from_ref(&entry)).await?;
-        self.change_access(ctx, |attributes| {
-            attributes.share(subject, grant);
+        self.change_access(ctx, |document| {
+            document.security_attributes_mut().share(subject, grant);
         })
         .await
     }
@@ -419,22 +438,22 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
         if !reached.security_attributes().clone().unshare(subject) {
             return Ok(());
         }
-        self.change_access(ctx, |attributes| {
-            attributes.unshare(subject);
+        self.change_access(ctx, |document| {
+            document.security_attributes_mut().unshare(subject);
         })
         .await
     }
 
-    /// Changes the document's security attributes as `change` says, as `change` changes the
-    /// document, and announces that its access list changed.
+    /// Changes the document's access list as `change` says, as `change` changes the document,
+    /// and announces that its access list changed.
     async fn change_access(
         &mut self,
         ctx: &SecurityContext,
-        mut change: impl FnMut(&mut SecurityAttributes),
+        mut change: impl FnMut(&mut T),
     ) -> StoreResult<()> {
         let ((), document) = self
             .change(ctx, |document| {
-                change(document.security_attributes_mut());
+                change(document);
                 Ok(())
             })
             .await?;
@@ -484,6 +503,7 @@ mod tests {
     use caelumora_domain::group::GroupId;
     use caelumora_domain::project::Project;
     use caelumora_domain::scope::Scope;
+    use caelumora_domain::security::SecurityAttributes;
     use caelumora_domain::session::SessionId;
     use caelumora_domain::store::StoreError;
     use caelumora_domain::user::UserId;
@@ -561,6 +581,45 @@ mod tests {
         assert_eq!(changes, [EntityChange::AccessChanged], "once, for the one change");
         let acl = &document.load().security_attributes.acl;
         assert_eq!(*acl, [AclEntry { subject: reader, grant: Grant::Read }]);
+    }
+
+    /// Issue 677: what a kind changes along with an access list is given the document as it was
+    /// and the list it gets, stored with it, and announced as the list's change alone, once.
+    #[tokio::test]
+    async fn what_changes_along_with_an_access_list_is_stored_and_announced_with_it() {
+        let policies = Policies::permitting_all();
+        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let system = SecurityContext::system();
+        let mut agent = assistant();
+        let reader =
+            AclEntry { subject: Subject::Actor(ActorId::User(UserId::new())), grant: Grant::Read };
+        agent.security_attributes.acl.push(reader);
+        stores.agents.create(&system, &mut agent).await.unwrap();
+        let bus = Arc::new(EventBus::new(&policies));
+        let mut events = bus.subscribe_all();
+        let document = LiveDocument::new(agent, Arc::clone(&stores.agents), stores.groups, bus);
+        let writer =
+            AclEntry { subject: Subject::Actor(ActorId::User(UserId::new())), grant: Grant::Write };
+        let acl = vec![reader, writer];
+
+        let mut seen = Vec::new();
+        let mut writing = document.write().await;
+        writing
+            .set_access_with(&system, acl.clone(), |agent, acl| {
+                seen.push((agent.security_attributes.acl.clone(), acl.to_vec()));
+                agent.rename(Name::new("helper").unwrap());
+            })
+            .await
+            .unwrap();
+        drop(writing);
+
+        assert_eq!(seen, [(vec![reader], acl.clone())], "the list it had, and the one it gets");
+        let stored = stores.agents.get(&system, document.load().id).await.unwrap();
+        assert_eq!((stored.name.name.as_str(), stored.security_attributes.acl), ("helper", acl));
+        let heard = events.drain().await;
+        let changes: Vec<EntityChange> =
+            heard.iter().filter_map(|e| e.about::<Agent>()).map(|(_, c)| c.clone()).collect();
+        assert_eq!(changes, [EntityChange::AccessChanged], "once, as the list's change");
     }
 
     /// Issue 638: renaming a document announces its new name, alike for every kind, and keeps it

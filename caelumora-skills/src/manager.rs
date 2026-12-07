@@ -59,7 +59,7 @@ impl SkillManager {
 
     /// The store of skills, which the views read (`SkillView`, the `SkillReader`).
     pub(crate) fn store(&self) -> &dyn EntityStore<Skill> {
-        self.skills.store()
+        self.skills.store().as_ref()
     }
 
     /// Whether the one `ctx` acts for is cleared for `classification`: what

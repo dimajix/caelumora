@@ -148,8 +148,8 @@ impl<T: Stored> Lifecycle<T> {
     }
 
     /// The store of the kind, for what is read and changed of it apart from its lifecycle.
-    pub fn store(&self) -> &dyn EntityStore<T> {
-        self.store.as_ref()
+    pub fn store(&self) -> &Arc<dyn EntityStore<T>> {
+        &self.store
     }
 
     /// Requires that `ctx` may make `document`: `Create…` of its kind with its attributes, then

@@ -27,7 +27,7 @@ use caelumora_api::error::StorageGone;
 use caelumora_api::reader::ViewError;
 use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_artifacts::artifact::{
-    Artifact, ArtifactId, ArtifactUpdateEvent, PublicationSnapshot,
+    Artifact, ArtifactId, ArtifactUpdateEvent, PublicationSnapshot, VersionAccess,
 };
 use caelumora_artifacts::component::{
     ARTIFACTS_KIND, ARTIFACT_PUBLISH_PRESENTATION, PUBLISH_ARTIFACT,
@@ -99,6 +99,18 @@ async fn world() -> World {
 /// The one owner of artifacts of `world`.
 fn manager(world: &World) -> Arc<ArtifactManager> {
     Arc::clone(world.kernel.services().get::<ArtifactManager>().expect("a service of the plugin"))
+}
+
+/// Gives artifact `id` the access list `acl` on behalf of `ctx`, through its controller, handed on
+/// to its versions as `versions` says.
+async fn set_access(
+    world: &World,
+    ctx: &SecurityContext,
+    id: ArtifactId,
+    acl: Vec<AclEntry>,
+    versions: VersionAccess,
+) -> Result<(), ArtifactError> {
+    manager(world).controller(ctx, id).await?.set_access(ctx, acl, versions).await
 }
 
 /// The store of artifacts of `world`, as the plugin has it.
@@ -773,12 +785,10 @@ async fn an_artifact_shared_with_a_team_is_among_its_members_artifacts() {
     let the_team = AclEntry { subject: Subject::Group(project.id), grant: Grant::Read };
     let with_the_team =
         |artifact: &Artifact| [artifact.security_attributes.acl.clone(), vec![the_team]].concat();
-    manager(&world)
-        .set_access(&alice, whole.id, with_the_team(&whole), true)
+    set_access(&world, &alice, whole.id, with_the_team(&whole), VersionAccess::Handed)
         .await
         .expect("shared with the team, with its versions");
-    manager(&world)
-        .set_access(&alice, alone.id, with_the_team(&alone), false)
+    set_access(&world, &alice, alone.id, with_the_team(&alone), VersionAccess::Kept)
         .await
         .expect("shared with the team alone");
 
@@ -845,7 +855,6 @@ async fn read_version(world: &World, ctx: &SecurityContext, id: ArtifactId, numb
 async fn an_artifact_is_published_in_a_channel_for_its_publisher_and_read_by_who_reads_the_channel()
 {
     let world = world().await;
-    let artifacts = manager(&world);
     let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
     let docs = world
         .kernel
@@ -895,10 +904,8 @@ async fn an_artifact_is_published_in_a_channel_for_its_publisher_and_read_by_who
         world.asked(publish(&world, &alice, session_id, main, &at, "report.csv", None)).await;
     let asked = asked.lines();
     assert_eq!(published.expect("a second version").1, 2);
-    assert!(
-        asked.contains(&"alice: WriteArtifact(alice's) yes".to_string()),
-        "added to as hers: {asked:?}"
-    );
+    let adding = asked.iter().filter(|line| *line == "alice: WriteArtifact(alice's) yes");
+    assert_eq!(adding.count(), 2, "added to as hers, asked ahead and again: {asked:?}");
 
     assert_eq!(
         read_version(&world, &alice, artifact.id, 1).await,
@@ -970,12 +977,15 @@ async fn an_artifact_is_published_in_a_channel_for_its_publisher_and_read_by_who
     }
     .granting(Subject::Actor(ActorId::User(world.bob)), Grant::Write)
     .acl;
-    let refused = artifacts.set_access(&bob, artifact.id, writers.clone(), true).await;
+    let refused =
+        set_access(&world, &bob, artifact.id, writers.clone(), VersionAccess::Handed).await;
     assert!(
         matches!(refused, Err(ArtifactError::Store(StoreError::PermissionDenied(_)))),
         "nor shares it - refused, since he reads it (issue 316): {refused:?}"
     );
-    artifacts.set_access(&alice, artifact.id, writers, true).await.expect("its owner shares it");
+    set_access(&world, &alice, artifact.id, writers, VersionAccess::Handed)
+        .await
+        .expect("its owner shares it");
     assert_eq!(listed(&bob).await, [artifact.id], "shared with him by name, it is among his");
     let (added, third) = publish(&world, &bob, session_id, main, &at, "report.csv", None)
         .await
@@ -1044,7 +1054,7 @@ async fn an_artifact_goes_with_its_session_only_as_far_as_whoever_deletes_it_may
     let to_her =
         AclEntry { subject: Subject::Actor(ActorId::User(world.alice)), grant: Grant::Read };
     let acl = [his.security_attributes.acl.clone(), vec![to_her]].concat();
-    manager(&world).set_access(&bob, his.id, acl, true).await.expect("his to share");
+    set_access(&world, &bob, his.id, acl, VersionAccess::Handed).await.expect("his to share");
 
     let (refused, asked) = world.asked(world.kernel.delete_session(&alice, session_id)).await;
     let refused = refused.expect_err("bob's artifact is left");
@@ -1324,7 +1334,7 @@ async fn drafts_of_an_artifact_stay_with_the_channel_they_were_published_in() {
         vec![AclEntry { subject: Subject::Actor(ActorId::User(world.carol)), grant: Grant::Read }],
     ]
     .concat();
-    manager(&world).set_access(&alice, artifact.id, shared, true).await.unwrap();
+    set_access(&world, &alice, artifact.id, shared, VersionAccess::Handed).await.unwrap();
     let theirs = world
         .kernel
         .views(Viewer::new(carol.clone()))
@@ -1390,10 +1400,10 @@ async fn an_artifact_of_a_lifted_project_drops_its_channel_once_the_session_is_p
     assert!(world.kernel.purge_session(&World::system(), session_id).await.unwrap());
     let mut alices =
         world.kernel.event_bus().subscribe(alice.clone(), vec![SubscriptionTopic::All]);
-    let described = manager(&world)
-        .describe(&alice, artifact.id, Some("The report"))
-        .await
-        .expect("still hers, in the lifted project");
+    let artifacts = manager(&world);
+    let controller = artifacts.controller(&alice, artifact.id).await.expect("still hers");
+    controller.describe(&alice, Some("The report")).await.expect("in the lifted project");
+    let described = store(&world).get(&World::system(), artifact.id).await.unwrap();
     let description = Description::new("The report").unwrap();
     hears(&mut alices, [GlobalEvent::described::<Artifact>(&artifact.id, Some(&description))])
         .await;
@@ -1531,6 +1541,67 @@ async fn publishing_into_a_project_needs_reading_it() {
     assert!(
         matches!(refused, Err(ArtifactError::InvalidScope)),
         "nor anywhere but in a project: {refused:?}"
+    );
+}
+
+/// Issue 677: an artifact's controller is handed out only to whom reaches the artifact, and
+/// what it writes is asked as reaching it once more, then by the store as it is stored.
+#[tokio::test]
+async fn an_artifact_is_written_by_its_controller_for_whom_reaches_it() {
+    let world = world().await;
+    let (alice, carol) = (World::as_user(world.alice), World::as_user(world.carol));
+    let hers = world
+        .kernel
+        .project_manager()
+        .create(&alice, ProjectSpec::new("hers", Scope::UserScope { user_id: world.alice }))
+        .await
+        .unwrap();
+    let internal = Classification::general(Confidentiality::Internal);
+    let name = ScopedName::new("r.csv", hers.holds()).unwrap();
+    let channel = (SessionId::new(), ChannelId::new());
+    let (artifact, _) = manager(&world)
+        .publish(&alice, channel, (3, file("a,b")), &internal, &name, None)
+        .await
+        .expect("into her project");
+
+    let refused = manager(&world).controller(&carol, artifact.id).await.err();
+    assert!(
+        matches!(refused, Some(ArtifactError::NotFound(id)) if id == artifact.id),
+        "not handed out to who does not reach it: {refused:?}"
+    );
+    let reached =
+        ["alice: GetArtifact(alice's) yes".to_string(), "alice: Cleared(alice) yes".to_string()];
+    let reached_and_updated = [
+        reached.as_slice(),
+        reached.as_slice(),
+        reached.as_slice(),
+        &["alice: UpdateArtifact(alice's) yes".to_string()],
+    ]
+    .concat();
+    let (described, asked) = world
+        .asked(async {
+            let controller = manager(&world).controller(&alice, artifact.id).await?;
+            controller.describe(&alice, Some("The figures")).await
+        })
+        .await;
+    described.expect("hers to describe");
+    assert_eq!(
+        asked.lines(),
+        reached_and_updated,
+        "reached as handed out, as the change begins and as it is stored, then her own act"
+    );
+    let to_carol =
+        AclEntry { subject: Subject::Actor(ActorId::User(world.carol)), grant: Grant::Read };
+    let stored = store(&world).get(&World::system(), artifact.id).await.unwrap();
+    let acl = [stored.security_attributes.acl, vec![to_carol]].concat();
+    let (shared, asked) =
+        world.asked(set_access(&world, &alice, artifact.id, acl, VersionAccess::Kept)).await;
+    shared.expect("hers to share");
+    let reached_again_and_updated = [reached.as_slice(), &reached_and_updated].concat();
+    assert_eq!(
+        asked.lines(),
+        reached_again_and_updated,
+        "shared alike, naming no group anew, but reached once more as the list's change begins"
     );
 }
 

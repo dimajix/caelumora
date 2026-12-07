@@ -87,7 +87,7 @@ Each step is reviewed and committed on its own, on the branch
 
 - [x] 1. The part an event is announced with
 - [x] 2. `StoredDocument`, and `Writing` over both
-- [ ] 3. Artifacts: `ArtifactController`
+- [x] 3. Artifacts: `ArtifactController`
 - [ ] 4. Skills: `SkillController`
 - [ ] 5. Teams: `TeamController`
 - [ ] 6. The memory and the notes: a controller per document
@@ -185,7 +185,21 @@ impl MemoryController {
 3. **Artifacts.** `ArtifactController`, handed out by `ArtifactManager::controller`; a new
    version in `publish` by `add_version` - `WriteArtifact` asked ahead by `publish`, again by the
    controller -; the manager's `change`, `describe`, `set_access` and `add_version` go. No change
-   of behaviour.
+   of behaviour. As built: whom a new list newly names reads the versions by `Artifact::hand_on`,
+   handed to `Writing::set_access_with` - `set_access` with what a kind changes along with its
+   list -, as `VersionAccess` says rather than a flag (`set_access(…, versions: VersionAccess)`),
+   as the maintainer decided after the review; whom a version's list names reads the artifact as
+   it is added (`Artifact::add_version`, `Artifact::new` alike), so that neither `publish` nor the
+   controller grants it; `Lifecycle::store` answers the `Arc`, which a manager hands a stored
+   document, and `Writing::current` is public, of which `add_version` asks `WriteArtifact`.
+   Changes: `WriteArtifact` is asked twice for a version of an existing artifact, ahead and by
+   the controller, and taken back between the two refuses the version, whose content is
+   forgotten; describing reads the artifact three times (hand-out, begun as stored, store),
+   sharing four, since `Writing::set_access` reads a stored document again after `write` - a
+   finding, to be taken before step 4; a change is logged as every controller's is; a description
+   that does not fit is the store's `Invalid`, found after the controller is handed out, so that
+   who does not reach the artifact learns `NotFound`; a list changed elsewhere meanwhile is not
+   asked `require_nameable` again, as for every kind.
 4. **Skills.** `SkillController`, handed out by `SkillManager::controller`; the manager's writes
    go. Changes: a skill's change drops the entries naming a group that is gone (issue 347).
 5. **Teams.** `TeamController`, handed out by `ControllerManager::team_controller`; the
@@ -203,3 +217,5 @@ impl MemoryController {
   of it too (`Stored::part_announced`); `EventPublisher` has one method.
 - **2026-12-06** — Step 2 done: a document nobody holds live is written as stored
   (`StoredDocument`), a `LiveDocument` is one held live, and `Writing` changes either.
+- **2026-12-06** — Step 3 done: an artifact is written by its `ArtifactController`, handed out by
+  its manager, which makes it; a version is added by the controller.

@@ -40,6 +40,16 @@ pub enum ArtifactUpdateEvent {
     VersionPublished(u32),
 }
 
+/// What an artifact's new access list hands on to its versions (issue 316).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VersionAccess {
+    /// Whom the list newly names reads every version there is as well, as `setfacl -R` hands an
+    /// entry to a directory's files.
+    Handed,
+    /// The lists of its versions stay as they are.
+    Kept,
+}
+
 /// What a query of artifacts may name (issue 293), each where it lies in
 /// an artifact as it is stored. Those of a version lie within an element of
 /// `Versions`, those of an entry within an element of `Acl` or `VersionAcl`.
@@ -152,32 +162,32 @@ pub struct ArtifactVersion {
 }
 
 impl Artifact {
-    /// A new artifact `id` of `owner`, of `name` where it lies, in
-    /// `storage`, classified `classification`, with its first version
-    /// `first`, whose number is set to 1. The id is given, since its content
-    /// is stored by it before the document is.
+    /// A new artifact `id` of `owner`, of `name` where it lies, in `storage`, classified
+    /// `classification`, with its first version `first`, added as `add_version` adds one. The id
+    /// is given, since its content is stored by it before the document is.
     pub fn new(
         id: ArtifactId,
         name: ScopedName,
         storage: impl Into<String>,
         classification: Classification,
         owner: ActorId,
-        mut first: ArtifactVersion,
+        first: ArtifactVersion,
     ) -> Self {
         let now = Utc::now();
-        first.number = 1;
-        Self {
+        let mut artifact = Self {
             id,
             name,
             storage: storage.into(),
             description: None,
             classification,
-            versions: vec![first],
+            versions: Vec::new(),
             security_attributes: SecurityAttributes::owned_by(owner),
             created_at: now,
             updated_at: now,
             record: StoreRecord::default(),
-        }
+        };
+        artifact.add_version(first);
+        artifact
     }
 
     /// The project it lies in (issue 467); `None` only for a document that could not be stored
@@ -211,9 +221,32 @@ impl Artifact {
         grant_reading(&mut self.security_attributes.acl, subject);
     }
 
-    /// Adds `version` as its next one, numbered after the latest, and
-    /// answers its number.
+    /// Lets whom `acl`, the list it is about to get, newly names read every version there is, if
+    /// `versions` says `Handed` - reading, whatever `acl` grants of the artifact. Whom the list no
+    /// longer names reads no version, since that needs the artifact's list too.
+    pub fn hand_on(&mut self, acl: &[AclEntry], versions: VersionAccess) {
+        if versions == VersionAccess::Kept {
+            return;
+        }
+        let had = &self.security_attributes.acl;
+        let named: Vec<Subject> = acl
+            .iter()
+            .map(|entry| entry.subject)
+            .filter(|subject| !had.iter().any(|entry| entry.subject == *subject))
+            .collect();
+        for version in &mut self.versions {
+            for subject in &named {
+                version.grant_reading(*subject);
+            }
+        }
+    }
+
+    /// Adds `version` as its next one, numbered after the latest, and answers its number; whom the
+    /// version's list names reads the artifact (`grant_reading`).
     pub fn add_version(&mut self, mut version: ArtifactVersion) -> u32 {
+        for entry in &version.acl {
+            self.grant_reading(entry.subject);
+        }
         version.number = self.latest().map_or(1, |latest| latest.number + 1);
         let number = version.number;
         self.versions.push(version);
@@ -469,6 +502,36 @@ mod tests {
         }
     }
 
+    /// Issue 316: a new access list hands whom it newly names every version, if it is to - not
+    /// whom the artifact's list named already, whose reading of a version stays its own.
+    #[test]
+    fn a_new_access_list_hands_on_whom_it_newly_names() {
+        let mut artifact =
+            artifact(Scope::ProjectScope { project_id: ProjectId::new() }, UserId::new());
+        artifact.add_version(version(b"a,b\n1,2", SessionId::new()));
+        let team = Subject::Group(GroupId::new());
+        let bob = Subject::Actor(ActorId::User(UserId::new()));
+        artifact.grant_reading(team);
+        let acl = [
+            AclEntry { subject: team, grant: Grant::Read },
+            AclEntry { subject: bob, grant: Grant::Write },
+        ];
+        let readers = |artifact: &Artifact| -> Vec<Vec<Subject>> {
+            let subjects = |v: &ArtifactVersion| v.acl.iter().map(|entry| entry.subject).collect();
+            artifact.versions.iter().map(subjects).collect()
+        };
+
+        let mut kept = artifact.clone();
+        kept.hand_on(&acl, VersionAccess::Kept);
+        assert_eq!(readers(&kept), [vec![], vec![]], "the versions' lists as they were");
+        artifact.hand_on(&acl, VersionAccess::Handed);
+        assert_eq!(readers(&artifact), [vec![bob], vec![bob]], "bob alone, newly named");
+        assert!(
+            artifact.versions.iter().flat_map(|v| &v.acl).all(|entry| entry.grant == Grant::Read),
+            "reading a version, whatever the list grants of the artifact"
+        );
+    }
+
     #[test]
     fn versions_are_numbered_from_one_and_kept() {
         let session_id = SessionId::new();
@@ -521,12 +584,16 @@ mod tests {
             ActorId::User(alice),
             "its owner, the artifact's"
         );
-        assert_eq!(shared.security_attributes.acl, [bobs], "the artifact's list is its own");
-        shared.grant_reading(Subject::Actor(ActorId::User(bob)));
-        shared.grant_reading(Subject::Group(team));
         assert_eq!(
             shared.security_attributes.acl,
-            [bobs, read_by(team)],
+            [read_by(team), bobs],
+            "who reads the version added reads the artifact; its list is its own besides"
+        );
+        shared.grant_reading(Subject::Actor(ActorId::User(bob)));
+        shared.grant_reading(Subject::Group(drafts));
+        assert_eq!(
+            shared.security_attributes.acl,
+            [read_by(team), bobs, read_by(drafts)],
             "reading granted once, where it was not"
         );
         assert!(shared.validate().is_ok());
