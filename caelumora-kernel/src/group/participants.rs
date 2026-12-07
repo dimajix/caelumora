@@ -88,6 +88,18 @@ impl<H: Holder> Companion<H> for ParticipantGroups<H> {
         .await
     }
 
+    /// Lets the group of `holder`'s participants follow them where the change of `had` into
+    /// `holder` changed them (`keep_participants`): its participants' change was permitted and is
+    /// stored. Corrected by the next change of the participants, which derives the group anew,
+    /// where it fails.
+    async fn follow(&self, had: &H, holder: &H) -> StoreResult<()> {
+        let group = (self.group_of)(holder);
+        if (self.group_of)(had).members == group.members {
+            return Ok(());
+        }
+        keep_participants(&self.groups, group).await
+    }
+
     /// Removes the group of `holder`'s participants for good; those of a session's channels go
     /// with the channels.
     async fn purge(&self, holder: &H) -> StoreResult<()> {

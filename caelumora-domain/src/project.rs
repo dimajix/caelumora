@@ -11,7 +11,8 @@
 //! it; their group (`GroupId::of_project`) is what its access list names.
 
 use crate::actor::ActorId;
-use crate::group::GroupId;
+use crate::event::GlobalEvent;
+use crate::group::{GroupId, Membered};
 use crate::query::{FieldValue, Filter};
 use crate::scope::{Holder, Scope, ScopeField, Scoped};
 use crate::security::{Grant, Secured, SecuredMut, SecurityAttributes, Subject};
@@ -200,6 +201,22 @@ impl Filter<ScopeField> {
     }
 }
 
+/// A project's members are users who work on it (issue 467); the group of its members follows them.
+impl Membered for Project {
+    fn member_subjects(&self) -> Vec<Subject> {
+        self.members.iter().map(|member| Subject::Actor(ActorId::User(*member))).collect()
+    }
+
+    fn set_members(&mut self, members: Vec<UserId>) {
+        self.members = members;
+    }
+
+    fn members_changed(&self) -> GlobalEvent {
+        let changed = ProjectUpdateEvent::MembersChanged(self.members.clone());
+        GlobalEvent::updated::<Project>(&self.id, &changed)
+    }
+}
+
 impl Named for Project {
     fn rename(&mut self, name: Name) {
         self.name.name = name;
@@ -222,7 +239,7 @@ impl Updatable for Project {
 
     fn apply(&mut self, event: &ProjectUpdateEvent) -> Result<(), ValueError> {
         match event {
-            ProjectUpdateEvent::MembersChanged(members) => self.members.clone_from(members),
+            ProjectUpdateEvent::MembersChanged(members) => self.set_members(members.clone()),
             ProjectUpdateEvent::Lifted { name, scope } => {
                 self.name = ScopedName::new(name, scope.clone())?
             }

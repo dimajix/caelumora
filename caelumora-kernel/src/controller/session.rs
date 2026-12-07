@@ -2,7 +2,7 @@
 
 use super::check_restricting;
 use super::document::LiveDocument;
-use crate::group::keep_participants;
+use crate::group::ParticipantGroups;
 use crate::lifecycle::Lifecycle;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::approval::ApprovalRule;
@@ -19,14 +19,11 @@ use caelumora_domain::workspace::WorkspaceId;
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStores;
 use std::sync::Arc;
-use tracing::error;
 
 /// The one writer of a session's document.
 #[derive(Debug)]
 pub struct SessionController {
     session: LiveDocument<Session>,
-    /// The lifecycle of groups, by which the group of its participants follows them.
-    groups: Arc<Lifecycle<Group>>,
 }
 
 impl SessionController {
@@ -42,8 +39,8 @@ impl SessionController {
                 Arc::clone(&stores.sessions),
                 Arc::clone(&stores.groups),
                 Arc::clone(&event_publisher),
-            ),
-            groups: Arc::clone(groups),
+            )
+            .following(vec![Arc::new(ParticipantGroups::new(groups, Group::of_session))]),
         }
     }
 
@@ -220,7 +217,6 @@ impl SessionController {
                 Ok((before, joined))
             })
             .await?;
-        self.keep_participants(&session).await;
         if joined {
             writing.announce_update(&SessionUpdateEvent::ParticipantJoined(participant), &session);
         }
@@ -246,7 +242,6 @@ impl SessionController {
         let mut writing = self.session.write(&system).await;
         let (left, session) =
             writing.change(|session| Ok(session.undo_take_in(participant, before))).await?;
-        self.keep_participants(&session).await;
         if left {
             let left = self.left(participant);
             writing.announce_also_to(left, &session, [Subject::Actor(participant)]);
@@ -279,7 +274,6 @@ impl SessionController {
                 })
             })
             .await?;
-        self.keep_participants(&session).await;
         writing.announce_also_to(self.left(participant), &session, [Subject::Actor(participant)]);
         Ok(removed)
     }
@@ -349,15 +343,6 @@ impl SessionController {
     fn left(&self, participant: ActorId) -> GlobalEvent {
         let left = SessionUpdateEvent::ParticipantLeft(participant);
         GlobalEvent::updated::<Session>(self.session.address(), &left)
-    }
-
-    /// Lets the group of the participants of `session` follow them, in the kernel's name (issue
-    /// 286), as a channel's does: the change was permitted and is stored. A failure is logged and
-    /// corrected by the next change, which derives the group anew.
-    async fn keep_participants(&self, session: &Session) {
-        if let Err(e) = keep_participants(&self.groups, Group::of_session(session)).await {
-            error!(session = %session.id, "The group of the session's participants does not follow them: {e}");
-        }
     }
 }
 

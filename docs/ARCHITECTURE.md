@@ -520,11 +520,12 @@ What changes an entity is split by what it changes:
     A kind goes with the holder of its scope - a session, a channel, a project - by three relations
     (issue 639): what lies in it, deleted and restored with it as far as the caller may - what lies
     in the scopes it holds, which the domain says (`LiesIn`), through `ScopedEntities`, and a
-    project's sessions -; its companions, kept in step with it by its `Lifecycle` - the group of
-    its participants or members, a session's own project -, made or restored before it - asked
-    ahead whether the caller may -, so that they hear it made or restored, deleted at once after its
-    mark, and purged after what is kept behind it; and what is kept behind it (`KeptBehind`). The
-    cascade of a holder through them is written once, in the procedures (`procedure::holder`).
+    project's sessions -; its companions - the group of its participants or members, a session's
+    own project -, kept in step with it by its `Lifecycle`, the groups by every change of it too
+    (`Companion::follow`), made or restored before it - asked ahead whether the caller may -, so
+    that they hear it made or restored, deleted at once after its mark, and purged after what is
+    kept behind it; and what is kept behind it (`KeptBehind`). The cascade of a holder through them
+    is written once, in the procedures (`procedure::holder`).
     Where `Lifecycle` ends and a procedure begins: what goes with a document unconditionally, in
     the kernel's name, is its `Lifecycle`'s - its companions wholly, of what is kept behind it the
     removing alone, since whoever keeps it makes it as it needs it; what depends on the caller's

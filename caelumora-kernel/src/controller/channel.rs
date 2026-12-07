@@ -3,7 +3,7 @@
 use super::check_restricting;
 use super::document::LiveDocument;
 use crate::channel::ChannelError;
-use crate::group::keep_participants;
+use crate::group::ParticipantGroups;
 use crate::lifecycle::Lifecycle;
 use crate::session::require_classification;
 use anyhow::Result;
@@ -23,7 +23,6 @@ use caelumora_domain::value::name::Name;
 use caelumora_security::{ActionType, Enforcement, Policies, SecurityContext, RECLASSIFY};
 use caelumora_store::EntityStores;
 use std::sync::Arc;
-use tracing::error;
 
 /// The one writer of a channel's document (issue 70): changes are stored first - where the
 /// permission is checked, on the channel's own attributes, and where the change asks more than the
@@ -32,8 +31,6 @@ use tracing::error;
 #[derive(Debug)]
 pub struct ChannelController {
     channel: LiveDocument<Channel>,
-    /// The lifecycle of groups, by which the group of its participants follows them.
-    groups: Arc<Lifecycle<Group>>,
     /// What a change of its own that the store does not ask is asked of: its reclassifying.
     policies: Policies,
 }
@@ -52,8 +49,8 @@ impl ChannelController {
                 Arc::clone(&stores.channels),
                 Arc::clone(&stores.groups),
                 Arc::clone(&event_publisher),
-            ),
-            groups: Arc::clone(groups),
+            )
+            .following(vec![Arc::new(ParticipantGroups::new(groups, Group::of_channel))]),
             policies: policies.clone(),
         }
     }
@@ -222,7 +219,6 @@ impl ChannelController {
                 Ok((before, joined))
             })
             .await?;
-        self.keep_participants(&channel).await;
         if let Some(event) = self.joined_or_left_event(id, true).filter(|_| joined) {
             writing.announce(event, &channel);
         }
@@ -248,7 +244,6 @@ impl ChannelController {
         let mut writing = self.channel.write(&system).await;
         let (left, channel) =
             writing.change(|channel| Ok(channel.undo_take_in(participant, before))).await?;
-        self.keep_participants(&channel).await;
         if let Some(event) = self.joined_or_left_event(participant, false).filter(|_| left) {
             writing.announce_also_to(event, &channel, [Subject::Actor(participant)]);
         }
@@ -281,7 +276,6 @@ impl ChannelController {
                 })
             })
             .await?;
-        self.keep_participants(&channel).await;
         if let Some(event) = self.joined_or_left_event(participant, false) {
             writing.announce_also_to(event, &channel, [Subject::Actor(participant)]);
         }
@@ -363,15 +357,6 @@ impl ChannelController {
                 Some(GlobalEvent::custom::<Channel>(self.channel.address(), name, &participant))
             }
             _ => None,
-        }
-    }
-
-    /// Lets the group of the participants of `channel` follow them, in the kernel's name (issue
-    /// 286): the change of the participants was permitted and is stored. A failure is logged and
-    /// corrected by the next change, which derives the group anew.
-    async fn keep_participants(&self, channel: &Channel) {
-        if let Err(e) = keep_participants(&self.groups, Group::of_channel(channel)).await {
-            error!(channel = %channel.id, "The group of the channel's participants does not follow them: {e}");
         }
     }
 

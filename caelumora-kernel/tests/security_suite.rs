@@ -2950,6 +2950,7 @@ async fn a_project_is_its_owners_and_read_by_its_members() {
     );
     let refused = controller.set_description(&bob, Some("Mine")).await;
     assert!(matches!(refused, Err(ProjectError::NotFound(_))), "nor describes it: {refused:?}");
+    let mut joining = world.kernel.event_bus().subscribe(bob.clone(), vec![SubscriptionTopic::All]);
     let (made, asked) = world.asked(controller.set_members(&alice, vec![world.bob])).await;
     made.expect("she names its members");
     assert_eq!(
@@ -2957,6 +2958,9 @@ async fn a_project_is_its_owners_and_read_by_its_members() {
         permissions(&["alice: UpdateProject(alice's) yes"]),
         "changing it; whether its members exist is the kernel's to ask"
     );
+    let joined = ProjectUpdateEvent::MembersChanged(vec![world.bob]);
+    // The group of its members follows before it is announced, so that he hears it.
+    hears(&mut joining, [GlobalEvent::updated::<Project>(&project.id, &joined)]).await;
     assert!(
         world.kernel.entity_stores().projects.get(&bob, project.id).await.is_ok(),
         "a member reads it"

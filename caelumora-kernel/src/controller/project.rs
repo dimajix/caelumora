@@ -2,22 +2,20 @@
 
 use super::document::LiveDocument;
 use super::follower::SharedController;
-use crate::group::{existing_users, keep_participants};
+use crate::group::ParticipantGroups;
 use crate::lifecycle::Lifecycle;
 use crate::project::{ProjectError, ProjectResult};
 use async_trait::async_trait;
-use caelumora_domain::actor::ActorId;
-use caelumora_domain::event::{EventPublisher, GlobalEvent};
+use caelumora_domain::event::EventPublisher;
 use caelumora_domain::group::Group;
 use caelumora_domain::project::{Project, ProjectId, ProjectUpdateEvent};
 use caelumora_domain::scope::Scope;
 use caelumora_domain::security::{AclEntry, Grant, Subject};
-use caelumora_domain::store::{StoreError, StoreResult, Stored};
+use caelumora_domain::store::StoreResult;
 use caelumora_domain::user::{User, UserId};
-use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext};
+use caelumora_security::{AccessPolicy, SecurityContext};
 use caelumora_store::{EntityStore, EntityStores};
 use std::sync::Arc;
-use tracing::error;
 
 /// The live project in this instance (issue 467), shared by everything that uses it - the
 /// sessions that lie in it, a description a running system reads: the one writer of what it is -
@@ -34,9 +32,6 @@ use tracing::error;
 pub struct ProjectController {
     project: LiveDocument<Project>,
     users: Arc<dyn EntityStore<User>>,
-    /// The lifecycle of groups, by which the group of its members follows them; whose groups an
-    /// access list may name is asked of its store.
-    groups: Arc<Lifecycle<Group>>,
     /// Asked whether the caller may change it before anything of others is asked (issue 312).
     access_policy: Arc<dyn AccessPolicy>,
 }
@@ -56,9 +51,9 @@ impl ProjectController {
                 Arc::clone(&stores.projects),
                 Arc::clone(&stores.groups),
                 Arc::clone(&event_publisher),
-            ),
+            )
+            .following(vec![Arc::new(ParticipantGroups::new(groups, Group::of_project))]),
             users: Arc::clone(&stores.users),
-            groups: Arc::clone(groups),
             access_policy,
         }
     }
@@ -99,10 +94,11 @@ impl ProjectController {
         Ok(self.project.write(ctx).await.describe(description).await?)
     }
 
-    /// Makes `members` the users who work on the project, on behalf of `ctx`: reached, then asked
-    /// whether they may change it (`UpdateProject`) before whether each member exists is asked in
-    /// the kernel's name (issue 312). The group of its members follows once it is stored, as a
-    /// channel's participants' does; who is no longer among them reads it no longer, and learns so.
+    /// Makes `members` the users who work on the project, on behalf of `ctx`, as members are set
+    /// (`Writing::set_members`): `UpdateProject` asked before whether each member exists (issue
+    /// 312), and again by the store. The group of its members follows once it is stored and before
+    /// it is announced, as a channel's participants' does (`Companion::follow`); who is no longer
+    /// among them reads it no longer, and learns so.
     ///
     /// # Errors
     /// `UnknownMember` for a user that does not exist; `StoreError::Validation` for a session's own
@@ -113,33 +109,10 @@ impl ProjectController {
         ctx: &SecurityContext,
         members: Vec<UserId>,
     ) -> ProjectResult<()> {
+        let users = self.users.as_ref();
+        let policy = self.access_policy.as_ref();
         let mut writing = self.project.write(ctx).await;
-        let project = writing.reached().await?;
-        self.access_policy
-            .require(
-                ctx,
-                ActionType::update(Project::KIND, &project.security_attributes),
-                StoreError::PermissionDenied,
-            )
-            .await?;
-        let wanted =
-            existing_users(self.users.as_ref(), &members, ProjectError::UnknownMember).await?;
-        let left: Vec<Subject> = project
-            .members
-            .iter()
-            .filter(|member| !wanted.contains(member))
-            .map(|member| Subject::Actor(ActorId::User(*member)))
-            .collect();
-        let event = ProjectUpdateEvent::MembersChanged(wanted);
-        let project = writing.apply(&event).await?;
-        if let Err(e) = keep_participants(&self.groups, Group::of_project(&project)).await {
-            error!(project = %project.id, "The group of the project's members does not follow them: {e}");
-        }
-        writing.announce_also_to(
-            GlobalEvent::updated::<Project>(&project.id, &event),
-            &project,
-            left,
-        );
+        writing.set_members(policy, users, members, ProjectError::UnknownMember).await?;
         Ok(())
     }
 

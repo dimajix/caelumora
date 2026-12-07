@@ -7,7 +7,9 @@
 //! A companion - the groups of participants of a session, a channel or a project, a session's own
 //! project - is made and restored before the document, asked ahead whether the caller may,
 //! deleted at once after its mark, and purged after what lies behind it; each step that fails takes
-//! back what was done of it (`all_or_nothing`).
+//! back what was done of it (`all_or_nothing`). A companion that keeps in step with its document -
+//! the group of the participants - follows every change of it as well, by the document it is
+//! handed to (`Companion::follow`, `StoredDocument`, issue 677).
 //!
 //! The guard of the holder (issue 458) asks before anything is written (`require_creatable`,
 //! `require_holder`) and once it is (`keep_made`, and as a document is restored): a holder is
@@ -56,7 +58,8 @@ pub struct Lifecycle<T: Stored> {
 /// 639): the groups of the participants lying in the scope of a session, a channel or a project,
 /// and a session's own project. Made and restored before the document - so that who reads it by
 /// its group hears it made or restored -, deleted at once after its mark, and purged after what
-/// lies behind it.
+/// lies behind it; one that keeps in step with its document follows every change of it, by the
+/// document's `Writing` (`follow`, issue 677).
 #[async_trait]
 pub(crate) trait Companion<T: Stored>: Send + Sync {
     /// Makes the companion of `document`, before it is stored.
@@ -83,6 +86,17 @@ pub(crate) trait Companion<T: Stored>: Send + Sync {
     /// # Errors
     /// Whatever the store reports.
     async fn purge(&self, document: &T) -> StoreResult<()>;
+
+    /// Keeps the companion of `document` in step with a change of it (issue 677), once the change
+    /// is stored and before it is announced - `had` the document as the change began -, as the
+    /// document it is handed to has it follow every change (`StoredDocument::following`); nothing
+    /// where the change did not touch what it follows, and nothing by default.
+    ///
+    /// # Errors
+    /// Whatever the store reports; the change is stored by then.
+    async fn follow(&self, _had: &T, _document: &T) -> StoreResult<()> {
+        Ok(())
+    }
 
     /// The scopes it holds for `document`, whose content goes with `document` - a session's own
     /// project's -, live or deleted; none by default.

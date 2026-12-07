@@ -2,35 +2,42 @@
 //! sessions hold it (`LiveDocument`), read as stored where nothing does (`StoredDocument`), and
 //! the `Writing` of a change of it, alike for both.
 
-use crate::group::{prune_gone_groups, require_nameable};
+use crate::group::{existing_users, prune_gone_groups, require_nameable};
+use crate::lifecycle::Companion;
 use arc_swap::ArcSwap;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::event::{Announcing, EventPublisher, GlobalEvent};
-use caelumora_domain::group::Group;
+use caelumora_domain::group::{Group, Membered};
 use caelumora_domain::security::{AclEntry, Grant, SecuredMut, Subject};
-use caelumora_domain::store::{Address, StoreResult, StoreResultExt, Stored, Updatable};
+use caelumora_domain::store::{
+    Address, StoreError, StoreResult, StoreResultExt, Stored, Updatable,
+};
+use caelumora_domain::user::{User, UserId};
 use caelumora_domain::value::name::{Name, Named};
 use caelumora_domain::value::text::{Described, Description};
-use caelumora_security::SecurityContext;
+use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext};
 use caelumora_store::EntityStore;
 use std::fmt::{self, Debug};
 use std::slice;
 use std::sync::Arc;
 use tokio::sync::{Mutex, MutexGuard};
-use tracing::info;
+use tracing::{info, warn};
 
 /// A document as its controller writes it, read as stored (issue 677): where it lies, the store it
-/// is written to, the groups whose being gone its access lists are pruned of, and where its
-/// changes are announced. A controller of a kind nobody holds live - a team, a skill, an
-/// artifact - holds it as it is: each change begun from the document as stored, then changed,
-/// stored and announced by a `Writing`, nothing ordering two changes in this instance but their
-/// revisions, each stored on the one it read (issue 492). A `LiveDocument` holds it live.
+/// is written to, the groups whose being gone its access lists are pruned of, where its changes are
+/// announced, and the companions that follow each of them. A controller of a kind nobody holds live
+/// (a team, a skill, an artifact) holds it as it is: each change begun from the document as stored,
+/// then changed, stored and announced by a `Writing`, nothing ordering two changes in this instance
+/// but their revisions, each stored on the one it read (issue 492). A `LiveDocument` holds it live.
 pub struct StoredDocument<T: Stored> {
     id: T::Id,
     address: Address<T>,
     store: Arc<dyn EntityStore<T>>,
     groups: Arc<dyn EntityStore<Group>>,
     event_publisher: Arc<dyn EventPublisher>,
+    /// What follows every change of it, once stored and before it is announced
+    /// (`Companion::follow`, issue 677): the group of its participants, as its lifecycle keeps it.
+    companions: Vec<Arc<dyn Companion<T>>>,
 }
 
 impl<T: Stored> Debug for StoredDocument<T> {
@@ -50,7 +57,14 @@ impl<T: Stored + SecuredMut> StoredDocument<T> {
         event_publisher: Arc<dyn EventPublisher>,
     ) -> Self {
         let (id, address) = (document.id(), document.address());
-        Self { id, address, store, groups, event_publisher }
+        Self { id, address, store, groups, event_publisher, companions: Vec::new() }
+    }
+
+    /// The document, followed by `companions` at every change, once it is stored and before it
+    /// is announced (`Companion::follow`) - the group of its participants, say.
+    fn following(mut self, companions: Vec<Arc<dyn Companion<T>>>) -> Self {
+        self.companions = companions;
+        self
     }
 
     /// Begins a change of the document on behalf of `ctx`, from the document as stored now, read
@@ -80,8 +94,9 @@ impl<T: Stored + SecuredMut> StoredDocument<T> {
 /// is checked (issue 11) -, then taken over live and announced. The revision keeps a change from
 /// overwriting another (issue 492); the lock held meanwhile keeps the live copy and the
 /// announcements in the order the changes were stored. Every change drops from its access lists
-/// the entries naming a group that is gone (issue 347). What a controller does besides - a group
-/// that follows the participants, an event of its own - it does between the steps of a `Writing`.
+/// the entries naming a group that is gone (issue 347), and is followed by the companions it was
+/// built following (`StoredDocument::following`) - the group of its participants. What a
+/// controller does besides - an event of its own - it does between the steps of a `Writing`.
 pub(super) struct LiveDocument<T: Stored> {
     stored: StoredDocument<T>,
     current: ArcSwap<T>,
@@ -108,6 +123,13 @@ impl<T: Stored + SecuredMut> LiveDocument<T> {
             current: ArcSwap::from_pointee(document),
             write_lock: Mutex::new(()),
         }
+    }
+
+    /// The document, followed by `companions` at every change, as a `StoredDocument` is
+    /// (`StoredDocument::following`).
+    pub(super) fn following(mut self, companions: Vec<Arc<dyn Companion<T>>>) -> Self {
+        self.stored = self.stored.following(companions);
+        self
     }
 
     /// Where it lies: its id, or the id of the entity it lies in and its
@@ -208,7 +230,7 @@ pub(super) fn log_changed<T: Stored>(ctx: &SecurityContext, document: &T) {
 /// stored), changed and stored - and taken over live, where it is held so - (`change`, `apply`),
 /// then announced (`announce`, `announce_update`) - or both at once for what every kind keeps
 /// alike, its name, its description and its access list (`rename`, `describe`, `set_access`,
-/// `share`, `unshare`, issue 638).
+/// `share`, `unshare`, issue 638), and the members of a kind that has them (`set_members`).
 pub struct Writing<'a, T: Stored> {
     stored: &'a StoredDocument<T>,
     /// On whose behalf the document is changed: whose reach and permissions are asked.
@@ -280,10 +302,11 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
     /// Changes the document as `change` says: applied to a copy of the document as it stands, its
     /// access lists without the entries naming a group that is gone (`prune_gone_groups`, issue
     /// 347), stored, which notes when it was changed - which is where the permission is checked -
-    /// and taken over, live where it is held so; not yet announced. Changed elsewhere meanwhile
-    /// (`StoreError::Outdated`, issue 492), the document is read again as stored, in the kernel's
-    /// name - which the change then begins from, as `reached` begins it - and `change` applied once
-    /// more, to that alone. Answers what `change` answered, and the document as it now stands.
+    /// and taken over, live where it is held so, its companions following it (`Companion::follow`);
+    /// not yet announced. Changed elsewhere meanwhile (`StoreError::Outdated`, issue 492), the
+    /// document is read again as stored, in the kernel's name - which the change then begins from,
+    /// as `reached` begins it - and `change` applied once more, to that alone. Answers what
+    /// `change` answered, and the document as it now stands.
     ///
     /// # Errors
     /// What `change` reports, or whatever the store reports,
@@ -295,6 +318,7 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
     ) -> StoreResult<(R, Arc<T>)> {
         let ctx = self.ctx;
         loop {
+            let had = Arc::clone(&self.current);
             let mut document = self.current();
             let answer = change(&mut document)?;
             prune_gone_groups(self.stored.groups.as_ref(), document.access_lists_mut()).await;
@@ -305,7 +329,19 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
             log_changed(ctx, &document);
             let document = Arc::new(document);
             self.hold(Arc::clone(&document));
+            self.follow(&had, &document).await;
             return Ok((answer, document));
+        }
+    }
+
+    /// Has the companions of the document follow its change from `had` (`Companion::follow`):
+    /// stored by then, so that one that fails is logged, and corrected by a later change.
+    async fn follow(&self, had: &T, document: &T) {
+        for companion in &self.stored.companions {
+            if let Err(e) = companion.follow(had, document).await {
+                let id = document.id();
+                warn!(kind = %T::KIND, %id, "A companion does not follow the change: {e}");
+            }
         }
     }
 
@@ -438,6 +474,43 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
         .await
     }
 
+    /// Makes `members` the members of the document (issues 286, 467): reached as the views reach
+    /// it, asked whether whom it is changed for may change it (`ActionType::update`) before whether
+    /// each member exists is asked of `users` in the kernel's name (issue 312), changed as `change`
+    /// changes it, and announced to whoever reads it and to who left besides
+    /// (`Membered::members_changed`). The policy and the users are handed to it rather than held
+    /// by every document, since only the kinds that have members need them (issue 677).
+    ///
+    /// # Errors
+    /// What `unknown` makes of a user that does not exist; `StoreError::NotFound` if whom it is
+    /// changed for does not reach it, `PermissionDenied` if they may not change it, otherwise as
+    /// `change`.
+    pub(super) async fn set_members<E: From<StoreError>>(
+        &mut self,
+        access_policy: &dyn AccessPolicy,
+        users: &dyn EntityStore<User>,
+        members: Vec<UserId>,
+        unknown: impl FnOnce(UserId) -> E,
+    ) -> Result<(), E>
+    where
+        T: Membered,
+    {
+        let reached = self.reached().await?;
+        let changing = ActionType::update(T::KIND, reached.security_attributes());
+        access_policy.require(self.ctx, changing, StoreError::PermissionDenied).await?;
+        let wanted = existing_users(users, &members, unknown).await?;
+        let (left, document) = self
+            .change(|document| {
+                let had = document.member_subjects();
+                document.set_members(wanted.clone());
+                let now = document.member_subjects();
+                Ok(had.into_iter().filter(|member| !now.contains(member)).collect::<Vec<_>>())
+            })
+            .await?;
+        self.announce_also_to(document.members_changed(), &document, left);
+        Ok(())
+    }
+
     /// Changes the document's access list as `change` says, as `change` changes the document,
     /// and announces that its access list changed.
     async fn change_access(&mut self, mut change: impl FnMut(&mut T)) -> StoreResult<()> {
@@ -492,6 +565,7 @@ mod tests {
     use caelumora_domain::event::EntityChange;
     use caelumora_domain::group::GroupId;
     use caelumora_domain::project::Project;
+    use caelumora_domain::removal::Removal;
     use caelumora_domain::scope::Scope;
     use caelumora_domain::security::SecurityAttributes;
     use caelumora_domain::session::SessionId;
@@ -610,6 +684,69 @@ mod tests {
         let changes: Vec<EntityChange> =
             heard.iter().filter_map(|e| e.about::<Agent>()).map(|(_, c)| c.clone()).collect();
         assert_eq!(changes, [EntityChange::AccessChanged], "once, as the list's change");
+    }
+
+    /// Issue 677: the companions a document is built following follow each change of it, once it
+    /// is stored and before it is announced - given the document as it was and as it is.
+    #[tokio::test]
+    async fn a_documents_companions_follow_each_change_before_it_is_announced() {
+        let stores =
+            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
+        let system = SecurityContext::system();
+        let mut agent = assistant();
+        stores.agents.create(&system, &mut agent).await.unwrap();
+        let log = Arc::new(Logged::default());
+        let companion: Arc<dyn Companion<Agent>> = Arc::<Logged>::clone(&log);
+        let publisher: Arc<dyn EventPublisher> = Arc::<Logged>::clone(&log);
+        let document =
+            LiveDocument::new(agent, Arc::clone(&stores.agents), stores.groups, publisher)
+                .following(vec![companion]);
+
+        document.write(&system).await.rename("helper").await.unwrap();
+
+        let logged = log.0.lock().unwrap().clone();
+        assert_eq!(logged, ["followed assistant to helper", "announced"], "followed, then told");
+    }
+
+    /// Records, in order, what it followed as a companion and what was announced.
+    #[derive(Debug, Default)]
+    struct Logged(Mutex<Vec<String>>);
+
+    #[async_trait::async_trait]
+    impl Companion<Agent> for Logged {
+        async fn make(&self, _document: &Agent) -> StoreResult<()> {
+            Ok(())
+        }
+
+        async fn delete(&self, _document: &Agent, _removal: &Removal) -> StoreResult<()> {
+            Ok(())
+        }
+
+        async fn restore(&self, _document: &Agent, _removal: &Removal) -> StoreResult<()> {
+            Ok(())
+        }
+
+        async fn purge(&self, _document: &Agent) -> StoreResult<()> {
+            Ok(())
+        }
+
+        async fn follow(&self, had: &Agent, document: &Agent) -> StoreResult<()> {
+            let followed = format!("followed {} to {}", had.name.name, document.name.name);
+            self.0.lock().unwrap().push(followed);
+            Ok(())
+        }
+    }
+
+    impl EventPublisher for Logged {
+        fn publish_classified_part(
+            &self,
+            _event: GlobalEvent,
+            _attributes: SecurityAttributes,
+            _part: Option<SecurityAttributes>,
+            _classifications: &[Classification],
+        ) {
+            self.0.lock().unwrap().push("announced".to_string());
+        }
     }
 
     /// Issue 638: renaming a document announces its new name, alike for every kind, and keeps it

@@ -94,6 +94,35 @@ With the maintainer on 2026-12-07, after step 3:
   `add_approval_rule`, `mark_read`); the building blocks of `Writing` keep the domain's (`rename`,
   `describe`).
 
+With the maintainer on 2026-12-07, after step 7:
+
+- **Members are set in one place**: a team's and a project's members - users named by hand and
+  replaced as a whole - are set by `Writing::set_members`, a building block as `rename`,
+  `describe` and `set_access` are, over a trait of the domain beside `Named` and `Described`
+  (`Membered`): reached, asked whether whom it is changed for may change it before whether each
+  member exists is asked (issue 312), stored and announced to who left besides. The policy and
+  the store of users are handed to it, as only these two kinds need them. Not a function beside
+  `existing_users` for the first half alone, which would leave who left and the announcing
+  twice.
+
+With the maintainer on 2026-12-07, after the review of step 8, which found that what follows a
+change - a project's group of its members - was handed to `set_members` as a parameter of its own,
+and an artifact's versions to `set_access_with` as another:
+
+- **The companions of a document follow every change of it**: the companions of its lifecycle
+  (`Companion`, issue 639) - the groups of participants - are handed to the document as it is
+  built and follow each change once it is stored and before it is announced
+  (`Companion::follow`), whichever setter makes it, rather than being kept by hand by each
+  controller between the steps of a `Writing`.
+- **An access change is one building block** (`Writing::change_access`): reached, the groups it
+  names anew asked (`require_nameable`), changed as the kind says and announced as
+  `AccessChanged`; `set_access`, `share` and `unshare` are uses of it, and an artifact builds its
+  own on it, touching the lists of its versions where asked (`setfacl -R`) - and, with issue
+  [339](339-default-access-of-new-versions.md), its default list (`setfacl -d`). Not versions
+  inheriting the artifact's shares (NTFS), which would part the groups of its channels from its
+  shares, make the check of a version and the store's filters depend on a flag of the version, and
+  change the stored artifacts - for what issue 339's defaults give as well.
+
 ## Plan
 
 Each step is reviewed and committed on its own, on the branch
@@ -108,7 +137,10 @@ Each step is reviewed and committed on its own, on the branch
 - [x] 5. The setters of the controllers: `set_…`
 - [x] 6. Skills: `SkillController`
 - [x] 7. Teams: `TeamController`
-- [ ] 8. The memory and the notes: a controller per document
+- [x] 8. Members set in one place: `Writing::set_members`
+- [x] 9. The companions of a document follow every change: `Companion::follow`
+- [ ] 10. One building block for access changes: `Writing::change_access`
+- [ ] 11. The memory and the notes: a controller per document
 
 ### Interfaces
 
@@ -137,6 +169,26 @@ impl<T: Stored + SecuredMut> LiveDocument<T> {
     /// Begins a change of the document on behalf of `ctx`, holding its lock (step 4).
     pub(super) async fn write<'a>(&'a self, ctx: &'a SecurityContext) -> Writing<'a, T>;
 }
+// caelumora-domain, beside Named and Described (step 8)
+/// A document whose members are users named by hand and replaced as a whole - a team, the
+/// members of a project (issues 286, 467).
+pub trait Membered: Stored {
+    fn member_subjects(&self) -> Vec<Subject>;
+    fn set_members(&mut self, members: Vec<UserId>);
+    fn members_changed(&self) -> GlobalEvent;
+}
+// Writing (step 8)
+pub(super) async fn set_members<E: From<StoreError>>(&mut self, access_policy: &dyn AccessPolicy,
+    users: &dyn EntityStore<User>, members: Vec<UserId>, unknown: impl FnOnce(UserId) -> E)
+    -> Result<(), E> where T: Membered;
+// caelumora-kernel, trait Companion (step 9)
+async fn follow(&self, _had: &T, _document: &T) -> StoreResult<()> { Ok(()) }
+impl<T: Stored + SecuredMut> LiveDocument<T> {
+    pub(super) fn following(self, companions: Vec<Arc<dyn Companion<T>>>) -> Self;
+}
+// Writing (step 10), `set_access_with` gone
+pub async fn change_access(&mut self, named: &[AclEntry], change: impl FnMut(&mut T))
+    -> StoreResult<()>;
 // Writing (step 4): every method acts on behalf of the context it was begun with - `reached()`,
 // `change(change)`, `apply(update)`, `rename(name)`, `describe(description)`, `set_access(acl)`,
 // `set_access_with(acl, along)`, `share(subject, grant)`, `unshare(subject)`.
@@ -261,7 +313,31 @@ impl MemoryController {
    `set_members` reaches the team before it asks anything of others, as a project's does.
    Changes besides: a change is logged as every controller's is; the setters answer nothing, as
    every controller's, where the manager's answered the team, which no caller read.
-8. **The memory and the notes: a controller per document**, handed out by their managers;
+8. **Members set in one place.** `Membered`, implemented by `Group` and `Project`;
+   `Writing::set_members`, which `TeamController::set_members` is one call of and
+   `ProjectController::set_members` calls before the group of its members follows - since the
+   review, the group follows by step 9, and step 8 is committed with it. No change of behaviour.
+   As built: `Membered` lies beside `Group`, in `caelumora_domain::group`, whose module docs name
+   it; `members_changed` takes no members, since it is asked of the document once they are set;
+   `set_members` answers nothing, the members' group following by step 9.
+9. **The companions of a document follow every change.** `Companion::follow`, the groups of
+   participants keeping their group where the participants changed; the documents of sessions,
+   channels and projects built following the companions of their lifecycles; the controllers'
+   calls of `keep_participants` go. No change of behaviour: a project's group of its members
+   follows before the change is announced, as it did and as a channel's and a session's do. As
+   built:
+   the controllers of sessions, channels and projects build the companion they follow
+   (`ParticipantGroups`) of the lifecycle of groups they are given, as the kernel builds it for
+   the lifecycles: the `ControllerManager` is made before those lifecycles, which take what
+   plugins keep behind a document, so `Lifecycle::companions` went unused and is not added;
+   `following` takes the companions by value, and only `LiveDocument::following` is the crate's,
+   no document written as stored having companions yet. A group follows only where the
+   participants changed, so that a failed write of it is corrected by the next change of the
+   participants; a companion that fails is warned of by `Writing::change`.
+10. **One building block for access changes.** `Writing::change_access`; `set_access`, `share`,
+   `unshare` and the artifact's `set_access` uses of it; `set_access_with` goes; issue 339 notes
+   that handing an access change on to the versions is `setfacl -R`. No change of behaviour.
+11. **The memory and the notes: a controller per document**, handed out by their managers;
    PATTERNS.md *Manager* and *Controller*. No change of behaviour.
 
 ## History
@@ -287,3 +363,12 @@ impl MemoryController {
   manager, which makes it.
 - **2026-12-07** — Step 7 done: a team is written by its `TeamController`, handed out by the
   `ControllerManager`; the `GroupManager` makes it.
+- **2026-12-07** — Decided with the maintainer after step 7 (*Decided*): members are set in one
+  place, step 8; the memory and the notes follow as step 9.
+- **2026-12-07** — Decided with the maintainer after the review of step 8 (*Decided*): the
+  companions of a document follow every change of it (step 9), and an access change is one
+  building block (step 10); versions inheriting the artifact's shares were weighed and left, issue
+  339's defaults giving as much more simply. The memory and the notes follow as step 11.
+- **2026-12-07** — Steps 8 and 9 done: a team's and a project's members are set in one place
+  (`Writing::set_members`, over `Membered`), and the companions of a document follow every change
+  of it (`Companion::follow`), the groups of participants among them.

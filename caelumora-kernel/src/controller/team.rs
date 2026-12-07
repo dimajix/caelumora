@@ -3,14 +3,10 @@
 //! makes, deletes, restores and purges teams; the `ControllerManager` hands their controllers out.
 
 use super::document::StoredDocument;
-use crate::group::{existing_users, GroupError, GroupResult};
-use caelumora_domain::actor::ActorId;
-use caelumora_domain::event::GlobalEvent;
-use caelumora_domain::group::{Group, GroupUpdateEvent};
-use caelumora_domain::security::Subject;
-use caelumora_domain::store::{StoreError, Stored};
+use crate::group::{GroupError, GroupResult};
+use caelumora_domain::group::Group;
 use caelumora_domain::user::{User, UserId};
-use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext};
+use caelumora_security::{AccessPolicy, SecurityContext};
 use caelumora_store::EntityStore;
 use std::fmt;
 use std::sync::Arc;
@@ -55,10 +51,10 @@ impl TeamController {
         Ok(())
     }
 
-    /// Makes `members` the members of the team, on behalf of `ctx`: reached as the views reach it,
-    /// then asked whether they may change it (`UpdateGroup`) before whether each member exists is
-    /// asked in the kernel's name (issue 312), then stored, where the store asks it again. Who is
-    /// no longer among them no longer reads what was shared with it, and learns so.
+    /// Makes `members` the members of the team, on behalf of `ctx`, as members are set
+    /// (`Writing::set_members`): `UpdateGroup` asked before whether each member exists (issue 312),
+    /// and again by the store. Who is no longer among them no longer reads what was shared with it,
+    /// and learns so.
     ///
     /// # Errors
     /// `UnknownMember` for a user that does not exist; `NotFound` if `ctx` does not reach it,
@@ -68,27 +64,10 @@ impl TeamController {
         ctx: &SecurityContext,
         members: Vec<UserId>,
     ) -> GroupResult<()> {
+        let users = self.users.as_ref();
+        let policy = self.access_policy.as_ref();
         let mut writing = self.team.write(ctx).await?;
-        let team = writing.reached().await?;
-        let changing = ActionType::update(Group::KIND, &team.security_attributes);
-        self.access_policy.require(ctx, changing, StoreError::PermissionDenied).await?;
-        let wanted =
-            existing_users(self.users.as_ref(), &members, GroupError::UnknownMember).await?;
-        let wanted: Vec<ActorId> = wanted.into_iter().map(ActorId::User).collect();
-        let (left, team) = writing
-            .change(|team| {
-                let left: Vec<Subject> = team
-                    .members
-                    .iter()
-                    .filter(|member| !wanted.contains(member))
-                    .map(|member| Subject::Actor(*member))
-                    .collect();
-                team.members = wanted.clone();
-                Ok(left)
-            })
-            .await?;
-        let changed = GlobalEvent::updated::<Group>(&team.id, &GroupUpdateEvent::MembersChanged);
-        writing.announce_also_to(changed, &team, left);
+        writing.set_members(policy, users, members, GroupError::UnknownMember).await?;
         Ok(())
     }
 }
@@ -97,8 +76,11 @@ impl TeamController {
 mod tests {
     use super::*;
     use crate::event::{EventBus, SubscriptionTopic};
-    use caelumora_domain::event::{EntityChange, EventPublisher};
+    use caelumora_domain::actor::ActorId;
+    use caelumora_domain::event::{EntityChange, EventPublisher, GlobalEvent};
+    use caelumora_domain::group::GroupUpdateEvent;
     use caelumora_domain::scope::Scope;
+    use caelumora_domain::store::Stored;
     use caelumora_domain::value::name::{Name, ScopedName};
     use caelumora_security::{OwnershipPolicy, Policies};
     use caelumora_store::testing::ContendedStore;

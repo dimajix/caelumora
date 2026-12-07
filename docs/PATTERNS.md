@@ -99,8 +99,8 @@ to whom may read their document, as a stored document's is, a plugin's kind's by
 manager; a session's and a channel's are reached by their procedures or their loop. Not kept
 yet: the memory and the notes are written by their managers (issue
 [677](../issues/677-a-kind-without-a-controller-has-its-attributes-written-by-its-manager.md)).
-**Not:** asking what concerns other objects - that is the procedure's; a frontend keeping one
-beyond its act.
+**Not:** asking what concerns other objects - that is the procedure's, but for the companions its
+document has follow each change (`Companion::follow`); a frontend keeping one beyond its act.
 [STORAGE.md](STORAGE.md#controllers)
 
 ### State controller
@@ -210,7 +210,8 @@ A method of one object that a procedure carries a step out by - a controller's, 
 running loop's: it enforces what it does itself and knows nothing of locking or of the other
 objects - but a `Lifecycle`'s of what goes with its document unconditionally: its companions, made,
 announced and taken back with it, and the holder of its scope, asked before and after, which locks
-nothing.
+nothing; and a controller's `Writing`, which has the companions of its document follow each change
+(`Companion::follow`).
 **Not:** a building block that locks, undoes, or announces across objects beyond that.
 [CODING-GUIDELINES.md](CODING-GUIDELINES.md#rules-for-every-change)
 

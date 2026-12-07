@@ -275,16 +275,16 @@ it the Rust files a commit adds or changes.
 
 A manager is the one owner of the lifecycle of a kind - it makes, deletes, restores and purges it:
 `AgentManager`, `WorkspaceManager`, `GroupManager`, `ControllerManager`, `UserManager`; of a
-lifecycle that is procedures', the `ProjectManager` and the `SessionManager` keep the lifecycles
-the procedures carry the change out by (below), and the `ProjectManager` what makes a shared
-project. The kind's `Lifecycle<T>` is the manager's tool, and complete: it stores and announces,
-asks ahead, guards the holder of the scope, removes what is kept behind (`KeptBehind`) and keeps
-the companions in step (issue 639); the manager says only what its kind adds - the document made
-from its spec with the services of its kind, the rules of its kind on the verbs, its error type -
-and orders none of that by hand. What runs is no manager's: the sessions that run are the
-`SessionRegister`'s, a register, which makes and deletes nothing. The manager lives in its
-module's `manager.rs`, declared `mod manager;` and exported from `mod.rs` with `pub use
-manager::XyzManager;`, so that it is imported by its module's path
+lifecycle that is procedures', the `ProjectManager` and the `SessionManager` keep the lifecycles the
+procedures carry the change out by (below), and the `ProjectManager` what makes a shared project.
+The kind's `Lifecycle<T>` is the manager's tool, and complete: it stores and announces, asks ahead,
+guards the holder of the scope, removes what is kept behind (`KeptBehind`) and keeps the companions
+in step (issue 639) - and its documents have them follow every change (issue 677); the manager says
+only what its kind adds - the document made from its spec with the services of its kind, the rules
+of its kind on the verbs, its error type - and orders none of that by hand. What runs is no
+manager's: the sessions that run are the `SessionRegister`'s, a register, which makes and deletes
+nothing. The manager lives in its module's `manager.rs`, declared `mod manager;` and exported from
+`mod.rs` with `pub use manager::XyzManager;`, so that it is imported by its module's path
 (`crate::workspace::WorkspaceManager`). `mod.rs` holds the module's description, its error type,
 what its parts share, and its exports, so that the manager's methods and tests do not bury them.
 Test helpers the module offers to other modules' tests are its `testing.rs` (issue 364). Its error

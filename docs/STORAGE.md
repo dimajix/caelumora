@@ -931,21 +931,25 @@ about the controllers of documents.
     own, alike for every kind (`Writing::rename`, `describe`, `set_access`,
     `share`, `unshare`, issue 638), and announced as such (`EntityChange::Renamed`, `Described`,
     `AccessChanged`), not as an event of its kind - an agent,
-    whose changes are all of these, has no update event of its own. What a controller does besides -
-    a group that follows the participants, an event of its own, the checks of a workspace, which is
-    changed as stored rather than as live - it does between the steps of a `Writing`, the change
-    under way; what it changes along with the access list - an artifact's versions, read by whom
-    the list newly names - it hands the `Writing` (`set_access_with`). A running channel's and
-    session's loop
-    hands its controller out (`ChannelLoop::controller`, `SessionLoop::controller`), through which
-    their attributes are changed (issue 593). The
-    `UserController` holds no `LiveDocument`: the user's record belongs to the system and is only
-    kept current, and their profile is created with its first change and announced as it stands,
-    to its user and the kernel alone. The `WorkspaceController` also holds the storage its
-    workspace lies in and the confidentiality policy, which a new classification is asked of. A
-    personality has no controller (issue 406): personalities are changed in the store, and its
-    `LivePersonality` only holds the one copy every running agent of a personality answers from
-    (see below).
+    whose changes are all of these, has no update event of its own. So are the members of a team
+    and of a project, users named by hand (`Writing::set_members`, `Membered`): asked
+    whether they may be changed before whether each exists, and told to who left besides, as the
+    kind's own change. What follows every change of a document, once it is stored and before it is
+    announced - the group of the participants of a session, a channel or a project - is a companion
+    of its lifecycle, which the document is built following (`StoredDocument::following`,
+    `Companion::follow`), whichever setter makes the change. What a controller does besides - an
+    event of its own, the checks of a workspace, which is changed as stored rather than as live -
+    it does between the steps of a `Writing`, the change under way; what it changes along with the
+    access list - an artifact's versions, read by whom the list newly names - it hands the
+    `Writing` (`set_access_with`). A running channel's and session's loop hands its controller out
+    (`ChannelLoop::controller`, `SessionLoop::controller`), through which their attributes are
+    changed (issue 593). The `UserController` holds no `LiveDocument`: the user's record belongs to
+    the system and is only kept current, and their profile is created with its first change and
+    announced as it stands, to its user and the kernel alone. The `WorkspaceController` also holds
+    the storage its workspace lies in and the confidentiality policy, which a new classification is
+    asked of. A personality has no controller (issue 406): personalities are changed in the store,
+    and its `LivePersonality` only holds the one copy every running agent of a personality answers
+    from (see below).
 *   **States.** A channel's state and a user's in a channel have controllers of their own, the
     `ChannelStateController` and the `UserChannelStateController` (issue 658), which hold it as a
     `LiveState`: loaded once, changed under its lock and stored with what changed of it, and what
