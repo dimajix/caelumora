@@ -716,6 +716,7 @@ issues are kept is described in [README.md](README.md); those open or in progres
 | [680](680-documents-are-made-past-their-lifecycle.md) | open | An artifact is made past `Lifecycle::create`, which offers `require_holder` and `keep_made` for it alone, and a session's new own project is made and discarded by hand past `OwnProject`, so that two kinds still order by hand what their lifecycle does for every other. |
 | [681](681-managers-answer-questions-that-are-not-the-makers.md) | open | `WorkspaceManager::reached_to_attach` answers an access question, the `store()` accessors of the `SkillManager` and the `ArtifactManager` let their views read past them, and `ArtifactManager::content_of` is a read, so that managers carry what belongs to the views or the policy. |
 | [682](682-what-is-left-of-the-session-manager.md) | open | After issue 639 the `SessionManager` holds the lifecycles of sessions and channels and nothing else, `SessionRegister::kernel` hands out the kernel only for the undo of a session's creation, and `Compensation` logs an undo that fails by its step's name alone, without the ids that the undos written by hand logged. |
+| [683](683-rest-handlers-that-replace-a-value-are-named-two-ways.md) | open | The handlers of the REST server that replace a value of a session, a channel or the profile are named `set_…` for some values and `update_…` for others, though issue 677 names every controller's setter `set_…`, and the private `update_project` runs the procedure `Move` rather than setting anything. |
 
 ## Integrations
 
