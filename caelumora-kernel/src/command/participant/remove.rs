@@ -46,7 +46,8 @@ impl ChannelCommand for RemoveCommand {
     /// `/participant list` lists (`taking_part`) and can be named (`named_participants`), found by
     /// name or handle (`named_one`), also one that cannot run - from the channel, not from the
     /// session (`LetGo::removed` with the channel), which asks whether the issuer may change the
-    /// channel. Only the issuer is answered: the channel tells everyone that someone left.
+    /// channel, or whether they may leave it where they remove themselves (`Exit::removing`). Only
+    /// the issuer is answered: the channel tells everyone that someone left.
     async fn execute(
         &self,
         args: &str,

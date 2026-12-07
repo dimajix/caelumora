@@ -198,6 +198,20 @@ pub enum Exit {
 }
 
 impl Exit {
+    /// How `participant` goes out when `context` removes them: by their own act where `context`
+    /// acts for them (`principal_id`), as `LetGo::leaving` takes out whom it acts for - who removes
+    /// themselves leaves, asked as leaving (issue 679), since letting them go from the group of
+    /// participants first would leave them nothing they reach the session or channel by where only
+    /// the group lets them change it; from a thread, which no group follows, so that removing
+    /// oneself is asked one way everywhere -; removed by whoever may change it otherwise.
+    pub(crate) fn removing(context: &SecurityContext, participant: ActorId) -> Self {
+        if context.principal_id == participant {
+            Exit::Leaving
+        } else {
+            Exit::Removed
+        }
+    }
+
     /// In whose name the one who goes out is stored, on behalf of `context`: whoever removes them;
     /// the kernel's for one who leaves, once that was permitted.
     fn storing(self, context: &SecurityContext) -> SecurityContext {
@@ -211,14 +225,15 @@ impl Exit {
 impl LetGo {
     /// Lets `participant` go on behalf of `context`, who may change the session - from it and every
     /// channel of it (`let_go_from_session`) -, or with `from` the channel - from it alone
-    /// (`let_go_from_channel`).
+    /// (`let_go_from_channel`); one who removes themselves leaves (`Exit::removing`).
     pub fn removed(
         context: &SecurityContext,
         session: SessionId,
         participant: ActorId,
         from: Option<ChannelId>,
     ) -> Self {
-        Self { context: context.clone(), session, participant, from, exit: Exit::Removed }
+        let exit = Exit::removing(context, participant);
+        Self { context: context.clone(), session, participant, from, exit }
     }
 
     /// Takes `participant` - whom `context` acts for, or their own agent - out by their own act:
@@ -368,7 +383,8 @@ pub struct LetGoFromThread {
 
 impl LetGoFromThread {
     /// Lets `participant` go from `thread` of `channel` of `session` on behalf of `context`, who
-    /// may change the channel (`let_go_from_thread`).
+    /// may change the channel (`let_go_from_thread`); one who removes themselves leaves
+    /// (`Exit::removing`).
     pub fn removed(
         context: &SecurityContext,
         session: SessionId,
@@ -376,8 +392,9 @@ impl LetGoFromThread {
         thread: ThreadId,
         participant: ActorId,
     ) -> Self {
+        let exit = Exit::removing(context, participant);
         let context = context.clone();
-        Self { context, session, channel, thread, participant, exit: Exit::Removed }
+        Self { context, session, channel, thread, participant, exit }
     }
 
     /// Takes `participant` - whom `context` acts for, or their own agent - out of `thread` of
@@ -862,7 +879,8 @@ pub(crate) async fn let_go_from_session(
     let channels = session.channels(kernel).await?;
     require_exit_from_session(kernel, &document, &channels, context, participant, exit).await?;
     match session.controller().remove_participant(&exit.storing(context), participant).await {
-        Ok(_) | Err(StoreError::NotFound { .. }) => {}
+        // Out of the session already - not the store's `NotFound` of the session itself.
+        Ok(_) | Err(StoreError::NotFound { entity: "participant", .. }) => {}
         Err(error) => return Err(error.into()),
     }
     // Letting them go from the session was permitted; storing in its channels is the kernel's.
@@ -959,7 +977,8 @@ async fn require_exit_from_session(
 /// asked as the channel asks it (`require_exit_from_channel`), then taken out (`let_go_out_of`):
 /// in a channel that runs until its actor ended, in one that does not their leave recorded at
 /// once. Stored in the name the way says (`Exit::storing`) - whoever removes them asked as
-/// `UpdateChannel` as it is stored.
+/// `UpdateChannel` before, as the group of its participants lets them go before it is stored
+/// (issue 679), and again as it is stored.
 ///
 /// # Errors
 /// As `require_exit_from_channel`; whatever storing the channel or its history reports.
@@ -976,14 +995,16 @@ pub(crate) async fn let_go_from_channel(
 }
 
 /// Nothing if `participant` may go out of `channel` on behalf of `context` by the way `exit` says
-/// (`let_go_from_channel`): the channel lists them; by their own act, whether leaving
-/// (`LeaveChannel`) is permitted in the participant's own context, an agent's by its owner, as
-/// joining is (`require_entry`). Whether it could run is not asked: an agent whose personality was
-/// withdrawn is taken out by its owner. One that cannot be resolved, a deleted agent resting in the
-/// channel, cannot leave: whoever may change the channel removes it - asked as the channel is
-/// stored (`let_go_out_of`).
+/// (`let_go_from_channel`): removed, whether whoever removes them may change the channel
+/// (`UpdateChannel`), before anything of the one removed, as `let_go_from_session` asks; the
+/// channel lists them; by their own act, whether leaving (`LeaveChannel`) is permitted in the
+/// participant's own context, an agent's by its owner, as joining is (`require_entry`). Whether it
+/// could run is not asked: an agent whose personality was withdrawn is taken out by its owner. One
+/// that cannot be resolved, a deleted agent resting in the channel, cannot leave: whoever may
+/// change the channel removes it.
 ///
 /// # Errors
+/// `StoreError::PermissionDenied` if whoever removes them may not change the channel;
 /// `ChannelError::NotAParticipant`; `ChannelError::Forbidden` if they may not leave; what
 /// resolving the participant reports (`ResolvedParticipant::resolve`).
 async fn require_exit_from_channel(
@@ -993,6 +1014,10 @@ async fn require_exit_from_channel(
     participant: ActorId,
     exit: Exit,
 ) -> Result<()> {
+    if exit == Exit::Removed {
+        let changing = ActionType::update(Channel::KIND, &channel.security_attributes);
+        kernel.access_policy().require(context, changing, StoreError::PermissionDenied).await?;
+    }
     let listed = listed_in(channel, participant)?;
     if exit == Exit::Leaving {
         let id = channel.id;
@@ -1249,10 +1274,8 @@ async fn resolve_in(
 ///
 /// # Errors
 /// As `require_exit_from_channel`, `ChannelLoop::let_go_from_thread` and
-/// `ChannelStateController::leave_thread`;
-/// `StoreError::PermissionDenied` if whoever removes them may not change the channel;
-/// `ChannelError::Stopped` if the channel stopped before it announced the
-/// leave.
+/// `ChannelStateController::leave_thread`; `ChannelError::Stopped` if the channel stopped before it
+/// announced the leave.
 pub(crate) async fn let_go_from_thread(
     kernel: &Kernel,
     channel: &ChannelAt,
@@ -1262,10 +1285,6 @@ pub(crate) async fn let_go_from_thread(
     exit: Exit,
 ) -> Result<(), SessionError> {
     let document = channel.controller().load();
-    if exit == Exit::Removed {
-        let changing = ActionType::update(Channel::KIND, &document.security_attributes);
-        kernel.access_policy().require(context, changing, StoreError::PermissionDenied).await?;
-    }
     require_exit_from_channel(kernel, &document, context, participant, exit).await?;
     match channel {
         ChannelAt::Running(running) => {

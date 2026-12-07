@@ -277,8 +277,9 @@ pub(super) async fn add_participant(
 }
 
 /// Lets the user or agent `aid` go from session `id` (issue 590): out of the session and every
-/// channel of it, by whoever may change the session. `404 participant_not_found` for one who takes
-/// part in neither.
+/// channel of it, by whoever may change the session - who removes themselves leaves it, asked as
+/// leaving (`Exit::removing`, issue 679). `404 participant_not_found` for one who takes part in
+/// neither.
 pub(super) async fn remove_participant(
     State(state): State<Arc<AppState>>,
     Path((session_id, ActorPath(participant))): Path<(SessionId, ActorPath)>,

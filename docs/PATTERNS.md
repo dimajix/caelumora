@@ -102,7 +102,9 @@ and the notes' hold no document of `Writing`'s but a commit of their own, and ar
 managers, one per document in the instance, as they hold its numbers and its lock - handed out
 without a check, each read and write asked by the store.
 **Not:** asking what concerns other objects - that is the procedure's, but for the companions its
-document has follow each change (`Companion::follow`); a frontend keeping one beyond its act.
+document has follow each change (`Companion::follow`), and a session's or channel's taking one
+it lets go out of the group of its participants first (`ParticipantGroups::removing`); a frontend
+keeping one beyond its act.
 [STORAGE.md](STORAGE.md#controllers)
 
 ### State controller
@@ -213,7 +215,9 @@ running loop's: it enforces what it does itself and knows nothing of locking or 
 objects - but a `Lifecycle`'s of what goes with its document unconditionally: its companions, made,
 announced and taken back with it, and the holder of its scope, asked before and after, which locks
 nothing; and a controller's `Writing`, which has the companions of its document follow each change
-(`Companion::follow`).
+(`Companion::follow`) - and the controller of a session or a channel, which lets one it removes go
+from the group of its participants first and puts them back where the removal fails
+(`ParticipantGroups::removing`, issue 679).
 **Not:** a building block that locks, undoes, or announces across objects beyond that.
 [CODING-GUIDELINES.md](CODING-GUIDELINES.md#rules-for-every-change)
 

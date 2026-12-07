@@ -413,12 +413,28 @@ group lies:
     names them needs nothing but the session's or channel's id. They hold users and agents; a
     channel's approver is no participant (issue 420). Their one writer is what changes the
     participants, writing in the kernel's name after the change it follows, which is the act that
-    was permitted. The group is derived anew from the participants each time, so that a write that
-    failed is corrected by the next. No `TeamController` is handed out for it.
+    was permitted - a group written first would grant one the change then refuses. Who is let go,
+    though, the group lets go first, while the session's or channel's controller holds its writing
+    (`ParticipantGroups::removing`, issue 679): so that one removed reaches nothing by it once the
+    removal is stored, and a group that cannot be written refuses the removal; whether the removal
+    is permitted is asked before. The group is derived anew from the participants each time, so
+    that a write that failed after an addition is corrected by the next. No `TeamController` is
+    handed out for it.
 *   **The members of a project** lie in its scope and have its id, as the participants of a
-    session do. They hold users alone and change with the project's members alone, written by its
-    `ProjectController` after the change it follows, as a channel's participants are; no
-    `TeamController` is handed out for them, as for no group that is no team.
+    session do. They hold users alone and change with the project's members alone, written after
+    the change it follows, also where it takes members away (issue 679): where writing the group
+    then fails - the store failing between the two writes, which is rare -, one taken away keeps
+    what the group grants until the members change next. No `TeamController` is handed out for
+    them, as for no group that is no team.
+
+The groups of participants and members are stored, a copy of what their session, channel or
+project holds, rather than resolved from it when the policy is asked (issue 679): so that teams and
+participants alike are one `Subject::Group`, resolved by `Memberships` from one store, and the
+store's filter by access in Postgres a join of one table of groups - resolved from its holder, it
+would take a subject per kind of holder or a lookup in four stores, three more tables in that
+filter, each with participants of its own shape, and the policy reading sessions, channels and
+projects, deleted ones too. The copy costs one companion of their lifecycles and their documents
+(`ParticipantGroups`).
 
 The group of the participants of a session or channel goes and comes back with it (issue 348): the
 session's or channel's own list names it, and its members reach it only while the group is there, so

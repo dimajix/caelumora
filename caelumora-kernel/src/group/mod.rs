@@ -7,13 +7,15 @@
 //! make one (`ParticipantGroups`, their companion, issue 639), and the same companion as someone
 //! joins or leaves, following every change of the document (`Companion::follow`, issue 677). The
 //! group is written in the kernel's name after the change of the participants it follows, which is
-//! the act that was permitted; it is derived anew from the participants each time, so that a write
-//! that failed is corrected by the next change of the participants. The group goes and comes back
-//! with its session or channel, not with what lies in its scope (issue 348): it is a companion of
-//! the session's or the channel's lifecycle (`ParticipantGroups`, issue 639), made, deleted,
-//! restored and purged with it in the kernel's name and announced as a team, so that a session or
-//! channel that is there has its group there, too. The members of a project are a group kept the
-//! same way, with the project (issue 467).
+//! the act that was permitted - but for who is let go, whom it lets go first
+//! (`ParticipantGroups::removing`, issue 679); it is derived anew from the participants each time,
+//! so that a write that failed is corrected by the next change of the participants. The group goes
+//! and comes back with its session or channel, not with what lies in its scope (issue 348): it is a
+//! companion of the session's or the channel's lifecycle (`ParticipantGroups`, issue 639), made,
+//! deleted, restored and purged with it in the kernel's name and announced as a team, so that a
+//! session or channel that is there has its group there, too. The members of a project are a group
+//! kept the same way, with the project (issue 467), but for who leaves, whom it lets go after the
+//! project is stored.
 //!
 //! A team is made by the `GroupManager` and changed by its controller (`TeamController`, issue
 //! 677), which leave the permissions to the store - who reads, changes and deletes a group is the
@@ -32,7 +34,7 @@ mod participants;
 mod spec;
 
 pub use manager::GroupManager;
-pub(crate) use participants::WithParticipants;
+pub(crate) use participants::ParticipantGroups;
 pub use spec::GroupSpec;
 
 use crate::lifecycle::Lifecycle;
@@ -221,13 +223,14 @@ pub(crate) async fn keep_participants(
 
 #[cfg(test)]
 mod tests {
-    use super::participants::ParticipantGroups;
     use super::*;
+    use crate::controller::{ChannelController, SessionController};
     use crate::lifecycle::Companion;
     use crate::lifecycle::Lifecycle;
     use async_trait::async_trait;
     use caelumora_domain::actor::ActorId;
-    use caelumora_domain::channel::ChannelId;
+    use caelumora_domain::channel::testing::bare_channel;
+    use caelumora_domain::channel::{ChannelId, Participant};
     use caelumora_domain::group::GroupField;
     use caelumora_domain::query::{Page, Query};
     use caelumora_domain::removal::{Removal, RemovalId};
@@ -243,7 +246,7 @@ mod tests {
     use caelumora_store::testing::ContendedStore;
     use caelumora_store::{Deleted, EntityStores, Persistence, PersistenceBackend};
     use serde_json::Value;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::Arc;
 
     /// The lifecycle of the groups `groups` keeps, announcing nothing.
@@ -252,15 +255,33 @@ mod tests {
     }
 
     /// A store of groups whose deleting and restoring fail once, after as
-    /// many as `passing` let through - counted down past zero, never again;
-    /// otherwise as `inner`.
+    /// many as `passing` let through - counted down past zero, never again -,
+    /// and whose writing fails while `writes_fail` is set; otherwise as `inner`.
     #[derive(Debug)]
     struct Failing {
         inner: Arc<dyn EntityStore<Group>>,
         passing: AtomicUsize,
+        writes_fail: AtomicBool,
     }
 
     impl Failing {
+        /// A store of groups failing as `inner` never does, until told to.
+        fn on(inner: &Arc<dyn EntityStore<Group>>) -> Self {
+            Self {
+                inner: Arc::clone(inner),
+                passing: AtomicUsize::new(usize::MAX),
+                writes_fail: AtomicBool::new(false),
+            }
+        }
+
+        /// Whether writing now fails.
+        fn writing(&self) -> StoreResult<()> {
+            if self.writes_fail.load(Ordering::SeqCst) {
+                return Err(StoreError::Backend("failing".to_string()));
+            }
+            Ok(())
+        }
+
         /// Whether the deleting or restoring now is the one to fail.
         fn fails(&self) -> StoreResult<()> {
             match self.passing.fetch_sub(1, Ordering::SeqCst) {
@@ -273,6 +294,7 @@ mod tests {
     #[async_trait]
     impl EntityStore<Group> for Failing {
         async fn create(&self, ctx: &SecurityContext, value: &mut Group) -> StoreResult<()> {
+            self.writing()?;
             self.inner.create(ctx, value).await
         }
         fn owner_of_new(&self, ctx: &SecurityContext) -> StoreResult<ActorId> {
@@ -282,6 +304,7 @@ mod tests {
             self.inner.get(ctx, id).await
         }
         async fn update(&self, ctx: &SecurityContext, value: &mut Group) -> StoreResult<()> {
+            self.writing()?;
             self.inner.update(ctx, value).await
         }
         async fn delete(
@@ -424,6 +447,170 @@ mod tests {
         assert_eq!(groups.get(&system, participants.id).await.unwrap().members, [bob]);
     }
 
+    /// Issue 679: one removed from a session is removed only once its group lets them go, so that a
+    /// group that cannot be written fails the removal rather than leaving them what it grants;
+    /// one added whose group cannot be written joins it with the next change of the participants.
+    #[tokio::test]
+    async fn a_removal_is_stored_only_once_the_group_lets_go() {
+        let stores =
+            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
+        let failing = Arc::new(Failing::on(&stores.groups));
+        let groups: Arc<dyn EntityStore<Group>> = Arc::<Failing>::clone(&failing);
+        let manager = GroupManager::new(Arc::new(unannounced(&groups)));
+        let system = SecurityContext::system();
+        // The session's document alone: what is tested is how its controller stores a change.
+        let mut session = bare_session(SessionId::new());
+        stores.sessions.create(&system, &mut session).await.unwrap();
+        let policy = Arc::new(AllowAllPolicy::new());
+        let participants = manager.participant_groups();
+        let controller =
+            SessionController::new(session.clone(), Arc::new(()), &stores, policy, participants);
+        let (bob, carol, dave) = (UserId::new(), UserId::new(), UserId::new());
+        controller.add_participant(&system, Participant::User(bob)).await.unwrap();
+        let group = |groups: Arc<dyn EntityStore<Group>>| async move {
+            groups.get(&SecurityContext::system(), GroupId::of_session(session.id)).await.unwrap()
+        };
+
+        failing.writes_fail.store(true, Ordering::SeqCst);
+        let refused = controller.remove_participant(&system, ActorId::User(bob)).await;
+        controller.add_participant(&system, Participant::User(carol)).await.unwrap();
+        failing.writes_fail.store(false, Ordering::SeqCst);
+        let lacking = group(Arc::clone(&stores.groups)).await;
+        controller.add_participant(&system, Participant::User(dave)).await.unwrap();
+
+        assert!(refused.is_err(), "the group not written, nor is the removal");
+        let stored = stores.sessions.get(&system, session.id).await.unwrap();
+        assert!(stored.takes_part(ActorId::User(bob)), "bob still takes part");
+        assert!(lacking.has_member(ActorId::User(bob)), "and is in the group, as he takes part");
+        assert!(!lacking.has_member(ActorId::User(carol)), "carol joined, her group not written");
+        let corrected = group(Arc::clone(&stores.groups)).await;
+        for (user, name) in [(bob, "bob"), (carol, "carol"), (dave, "dave")] {
+            assert!(corrected.has_member(ActorId::User(user)), "{name}, with the next change");
+        }
+    }
+
+    /// Issue 679: a rollback of taking someone in lets them go from the group first only where it
+    /// takes them out - one listed before stays in it -, and fails where the group cannot be
+    /// written, leaving them in the session and the group.
+    #[tokio::test]
+    async fn a_rollback_lets_go_from_the_group_only_whom_it_takes_out() {
+        let stores =
+            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
+        let failing = Arc::new(Failing::on(&stores.groups));
+        let groups: Arc<dyn EntityStore<Group>> = Arc::<Failing>::clone(&failing);
+        let manager = GroupManager::new(Arc::new(unannounced(&groups)));
+        let system = SecurityContext::system();
+        // The session's document alone: what is tested is how its controller stores a change.
+        let mut session = bare_session(SessionId::new());
+        stores.sessions.create(&system, &mut session).await.unwrap();
+        let policy = Arc::new(AllowAllPolicy::new());
+        let participants = manager.participant_groups();
+        let controller =
+            SessionController::new(session.clone(), Arc::new(()), &stores, policy, participants);
+        let (bob, carol) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
+        controller.add_participant(&system, Participant::of(bob).unwrap()).await.unwrap();
+        let listed_before = controller.add_participant(&system, Participant::of(bob).unwrap());
+        let listed_before = listed_before.await.unwrap();
+        let unlisted_before = controller.add_participant(&system, Participant::of(carol).unwrap());
+        let unlisted_before = unlisted_before.await.unwrap();
+        let group_id = GroupId::of_session(session.id);
+
+        controller.roll_back_participant_addition(bob, &listed_before).await.unwrap();
+        failing.writes_fail.store(true, Ordering::SeqCst);
+        let refused = controller.roll_back_participant_addition(carol, &unlisted_before).await;
+        failing.writes_fail.store(false, Ordering::SeqCst);
+
+        let group = stores.groups.get(&system, group_id).await.unwrap();
+        assert!(group.has_member(bob), "bob was listed before, and stays in the group");
+        assert!(refused.is_err(), "the group not written, nor is the rollback");
+        let stored = stores.sessions.get(&system, session.id).await.unwrap();
+        assert!(stored.takes_part(carol) && group.has_member(carol), "carol stays, in both");
+    }
+
+    /// Issue 679: one removed from a channel is let go from its group first, as from a session's:
+    /// a group that cannot be written refuses the removal, and a rollback of taking someone in lets
+    /// go from the group only whom it takes out.
+    #[tokio::test]
+    async fn a_channel_lets_go_from_its_group_first() {
+        let stores =
+            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
+        let failing = Arc::new(Failing::on(&stores.groups));
+        let groups: Arc<dyn EntityStore<Group>> = Arc::<Failing>::clone(&failing);
+        let manager = GroupManager::new(Arc::new(unannounced(&groups)));
+        let system = SecurityContext::system();
+        // The channel's document alone: what is tested is how its controller stores a change.
+        let mut channel = bare_channel(SessionId::new());
+        stores.channels.create(&system, &mut channel).await.unwrap();
+        let policies = Policies::permitting_all();
+        let participants = manager.participant_groups();
+        let controller =
+            ChannelController::new(channel.clone(), Arc::new(()), &stores, &policies, participants);
+        let bob = ActorId::User(UserId::new());
+        controller.add_participant(&system, Participant::of(bob).unwrap()).await.unwrap();
+        let listed_before = controller.add_participant(&system, Participant::of(bob).unwrap());
+        let listed_before = listed_before.await.unwrap();
+
+        controller.roll_back_participant_addition(bob, &listed_before).await.unwrap();
+        failing.writes_fail.store(true, Ordering::SeqCst);
+        let refused = controller.remove_participant(&system, bob, bob).await;
+        failing.writes_fail.store(false, Ordering::SeqCst);
+
+        let group = stores.groups.get(&system, GroupId::of_channel(channel.id)).await.unwrap();
+        assert!(refused.is_err(), "the group not written, nor is the removal");
+        let stored = stores.channels.get(&system, channel.id).await.unwrap();
+        assert!(stored.lists(bob) && group.has_member(bob), "bob stays, in both");
+    }
+
+    /// Issue 679: who is let go from the group of participants first is put back where the
+    /// removal fails, and the removal is not carried out where the group cannot be written; nothing
+    /// else of the group changes - one who joined it meanwhile stays -, and a group that is not
+    /// there is not made.
+    #[tokio::test]
+    async fn the_group_lets_go_first_and_takes_back_what_fails() {
+        let stores =
+            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
+        let failing = Arc::new(Failing::on(&stores.groups));
+        let groups: Arc<dyn EntityStore<Group>> = Arc::<Failing>::clone(&failing);
+        let manager = GroupManager::new(Arc::new(unannounced(&groups)));
+        let participants = manager.participant_groups();
+        let system = SecurityContext::system();
+        let alice = ActorId::User(UserId::new());
+        let bob = ActorId::User(UserId::new());
+        let carol = ActorId::User(UserId::new());
+        let mut session = bare_session(SessionId::new());
+        session.participants = vec![Participant::of(alice).unwrap(), Participant::of(bob).unwrap()];
+        let mut group = Group::of_session(&session);
+        stores.groups.create(&system, &mut group).await.unwrap();
+        let members = || async { stores.groups.get(&system, group.id).await.unwrap().members };
+        let failed = || async { Err::<(), _>(StoreError::Backend("failing".to_string())) };
+
+        let undone = participants.removing(&session, bob, failed()).await;
+        let after_undone = members().await;
+        failing.writes_fail.store(true, Ordering::SeqCst);
+        let carried_out = AtomicBool::new(false);
+        let refused = participants.removing(&session, bob, async {
+            carried_out.store(true, Ordering::SeqCst);
+            Ok(())
+        });
+        let refused = refused.await;
+        failing.writes_fail.store(false, Ordering::SeqCst);
+        let meanwhile = async {
+            let mut joined = stores.groups.get(&system, group.id).await?;
+            joined.members.push(carol);
+            stores.groups.update(&system, &mut joined).await
+        };
+        participants.removing(&session, bob, meanwhile).await.unwrap();
+        let elsewhere = bare_session(SessionId::new());
+        participants.removing(&elsewhere, bob, async { Ok(()) }).await.unwrap();
+
+        assert!(undone.is_err(), "the removal failed");
+        assert_eq!(after_undone, [alice, bob], "bob back where the removal failed");
+        assert!(refused.is_err() && !carried_out.load(Ordering::SeqCst), "not without the group");
+        assert_eq!(members().await, [alice, carol], "bob let go, carol joined meanwhile");
+        let made = stores.groups.get(&system, GroupId::of_session(elsewhere.id)).await;
+        assert!(matches!(made, Err(StoreError::NotFound { .. })), "a group not there is not made");
+    }
+
     /// Issues 348, 639: the groups of the participants of a session and its channels go and come
     /// back with it all or none, as its companion: one that fails takes back those done before it,
     /// so that a session still there, or left deleted, has them as it has itself.
@@ -431,10 +618,7 @@ mod tests {
     async fn the_participants_go_and_come_back_all_or_none() {
         let stores =
             EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
-        let failing = Arc::new(Failing {
-            inner: Arc::clone(&stores.groups),
-            passing: AtomicUsize::new(usize::MAX),
-        });
+        let failing = Arc::new(Failing::on(&stores.groups));
         let failing_groups: Arc<dyn EntityStore<Group>> = Arc::<Failing>::clone(&failing);
         let companion = ParticipantGroups::new(&Arc::new(unannounced(&failing_groups)));
         let system = SecurityContext::system();

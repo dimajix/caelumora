@@ -944,7 +944,9 @@ about the controllers of documents.
     announced - the group of the participants of a session, a channel or a project - is a companion
     of its lifecycle - made once, by the `GroupManager` (`GroupManager::participant_groups`) -
     which the document is built following (`StoredDocument::following`, `Companion::follow`),
-    whichever setter makes the change. What a controller does besides - an event of its own, the
+    whichever setter makes the change; one a session's or a channel's controller removes, the
+    group lets go first, and puts back where the removal fails (`ParticipantGroups::removing`,
+    issue 679). What a controller does besides - an event of its own, the
     checks of a workspace, which is changed as stored rather than as live - it does between the
     steps of a `Writing`, the change under way; what it changes of its lists along with the access
     list - an artifact's versions, read by whom the list newly names - is the change it hands the

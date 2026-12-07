@@ -655,7 +655,7 @@ impl ChannelLoop {
         context: &SecurityContext,
         participant: ActorId,
     ) -> Result<()> {
-        self.let_go_by(context, participant, Exit::Removed).await
+        self.let_go_by(context, participant, Exit::removing(context, participant)).await
     }
 
     /// Takes `participant` out of the channel by their own act, as `LetGo::leaving` does.

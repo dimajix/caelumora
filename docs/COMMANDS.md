@@ -177,26 +177,25 @@ the session read in, too (`UserActor::security_context`): `/agent wakeup` asks f
 asks nothing of the policy either. `/participant add` asks what taking someone in asks
 (`procedure::participant::TakeIn::added`: `UpdateSession` unless they are in the session already,
 `UpdateChannel`), `/participant remove` what reading the channel and taking someone out of it ask
-(`LetGo::removed` with the channel: `UpdateChannel`), `/agent create` what making an agent asks
-(`AgentManager::create`), and `/agent delete` what reading the session's agents and deleting one ask
-(`AgentManager::delete`: `DeleteAgent`), so whoever reads the channel sees them, and those without
-the right are refused on running them. `/participant list` asks what reading the channel asks, as
-its view does, and `/agent list` what reading the session's agents asks (`SessionView::agents`): an
-agent the issuer may not read is neither listed nor deleted by name. `/agent usage` asks what
-reading the channel asks, as `/participant list` does - nothing of the agents themselves
-(`ParticipantView::usage`). `/channel list`, `/channel describe` and `/channel notes` ask what
-reading the session's channels asks - the notes nothing of the agents that wrote them
-(`AgentNotesBoard`, of the notes' plugin) -, and `/channel rename`, `summary` and `briefing` what
-changing the channel they are issued in asks (`UpdateChannel`).
-`/channel create` asks what making a channel asks (`procedure::channel::Create`: `CreateChannel`,
-`UpdateSession`), with the issuer alone in it, `/channel delete` what reading the channel named and
-deleting it ask (`procedure::channel::Delete`: `DeleteChannel`, `UpdateSession`), and
-`/channel join` what joining it asks, through the session (`TakeIn::joining`: `JoinChannel`).
-`/channel leave` asks what leaving asks (`LetGo::leaving`: `LeaveChannel`), and with an agent
-named what reading the channel asks besides. `/workspace run` asks what an agent's command asks in
-the workspace, in the issuer's name (`WorkspaceController::shell_in`): reading the session and the
-channel, the workspace usable there, `WriteWorkspace`; and its call what every message asks as the
-channel admits it.
+(`LetGo::removed` with the channel: `UpdateChannel`, `LeaveChannel` for oneself), `/agent create`
+what making an agent asks (`AgentManager::create`), and `/agent delete` what reading the session's
+agents and deleting one ask (`AgentManager::delete`: `DeleteAgent`), so whoever reads the channel
+sees them, and those without the right are refused on running them. `/participant list` asks what
+reading the channel asks, as its view does, and `/agent list` what reading the session's agents asks
+(`SessionView::agents`): an agent the issuer may not read is neither listed nor deleted by name.
+`/agent usage` asks what reading the channel asks, as `/participant list` does - nothing of the
+agents themselves (`ParticipantView::usage`). `/channel list`, `/channel describe` and `/channel
+notes` ask what reading the session's channels asks - the notes nothing of the agents that wrote
+them (`AgentNotesBoard`, of the notes' plugin) -, and `/channel rename`, `summary` and `briefing`
+what changing the channel they are issued in asks (`UpdateChannel`). `/channel create` asks what
+making a channel asks (`procedure::channel::Create`: `CreateChannel`, `UpdateSession`), with the
+issuer alone in it, `/channel delete` what reading the channel named and deleting it ask
+(`procedure::channel::Delete`: `DeleteChannel`, `UpdateSession`), and `/channel join` what joining
+it asks, through the session (`TakeIn::joining`: `JoinChannel`). `/channel leave` asks what leaving
+asks (`LetGo::leaving`: `LeaveChannel`), and with an agent named what reading the channel asks
+besides. `/workspace run` asks what an agent's command asks in the workspace, in the issuer's name
+(`WorkspaceController::shell_in`): reading the session and the channel, the workspace usable there,
+`WriteWorkspace`; and its call what every message asks as the channel admits it.
 
 A command is issued in a thread of its channel (`CommandContext::thread`, issue 602), the one its
 issuer names, the line where none is named: what it sends happens there. A `/participant nudge` asks

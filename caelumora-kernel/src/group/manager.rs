@@ -5,8 +5,8 @@
 //! the documents of those kinds alike (`participant_groups`).
 
 use super::participants::ParticipantGroups;
-use super::{GroupError, GroupResult, GroupSpec, WithParticipants};
-use crate::lifecycle::{Companion, Lifecycle};
+use super::{GroupError, GroupResult, GroupSpec};
+use crate::lifecycle::Lifecycle;
 use caelumora_domain::group::{Group, GroupId};
 use caelumora_domain::removal::Removal;
 use caelumora_domain::store::StoreResultExt;
@@ -42,10 +42,12 @@ impl GroupManager {
         Self { participant_groups: Arc::new(ParticipantGroups::new(&groups)), groups }
     }
 
-    /// The companion by which the group of `H`'s participants follows it - a session's, a
-    /// channel's, a project's members' -: the one its lifecycle and its documents are given.
-    pub(crate) fn participant_groups<H: WithParticipants>(&self) -> Arc<dyn Companion<H>> {
-        Arc::<ParticipantGroups>::clone(&self.participant_groups)
+    /// The companion by which the groups of participants follow what they belong to - a
+    /// session's, a channel's, a project's members' -: the one their lifecycles and their
+    /// documents are given, and by which the controllers of sessions and channels let someone go
+    /// from the group first (`ParticipantGroups::removing`).
+    pub(crate) fn participant_groups(&self) -> Arc<ParticipantGroups> {
+        Arc::clone(&self.participant_groups)
     }
 
     /// Makes the team `spec` asks for, of the user `ctx` acts for - in the global scope or their
