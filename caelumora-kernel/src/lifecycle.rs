@@ -11,8 +11,8 @@
 //! the group of the participants - follows every change of it as well, by the document it is
 //! handed to (`Companion::follow`, `StoredDocument`, issue 677).
 //!
-//! The guard of the holder (issue 458) asks before anything is written (`require_creatable`,
-//! `require_holder`) and once it is (`keep_made`, and as a document is restored): a holder is
+//! The guard of the holder (issue 458) asks before anything is written (`require_creatable`) and
+//! once it is (`keep_made`, as a document is made, and as it is restored): a holder is
 //! marked deleted before its scope is gone through, so that who asks afterwards is refused, and
 //! what was written meanwhile is taken back - made, purged with what is kept behind it; restored,
 //! marked deleted again with the mark it carried.
@@ -167,29 +167,17 @@ impl<T: Stored> Lifecycle<T> {
     }
 
     /// Requires that `ctx` may make `document`: `Create…` of its kind with its attributes, then
-    /// the holder of its scope there and readable to them (`require_holder`) - for a manager that
-    /// asks it before anything else is read (issue 312); `create` and the store ask again.
+    /// the holder of its scope there and readable to them (`ScopeHolders::require`) - for a manager
+    /// that asks it before anything else is read (issue 312); `create` and the store ask again.
     ///
     /// # Errors
-    /// `StoreError::PermissionDenied` if they may not make it; as `require_holder`.
+    /// `StoreError::PermissionDenied` if they may not make it; `StoreError::NotFound` for a holder
+    /// `ctx` may not read or that is deleted.
     pub async fn require_creatable(&self, ctx: &SecurityContext, document: &T) -> StoreResult<()> {
         let creating = ActionType::create(T::KIND, document.security_attributes());
         self.policy.require(ctx, creating, StoreError::PermissionDenied).await?;
         match &self.guard {
             Some(guard) => guard.holders.require(ctx, &(guard.scope_of)(document)).await,
-            None => Ok(()),
-        }
-    }
-
-    /// Requires that the holder of `scope` - a session, a channel, a project - is there and `ctx`
-    /// may read it, as something is put there (`ScopeHolders::require`): for a document of the kind
-    /// to be made, or a part of one added; nothing for a kind without a scope.
-    ///
-    /// # Errors
-    /// `StoreError::NotFound` for a holder `ctx` may not read or that is deleted.
-    pub async fn require_holder(&self, ctx: &SecurityContext, scope: &Scope) -> StoreResult<()> {
-        match &self.guard {
-            Some(guard) => guard.holders.require(ctx, scope).await,
             None => Ok(()),
         }
     }
@@ -233,13 +221,11 @@ impl<T: Stored> Lifecycle<T> {
     /// the scope, it would be left behind. Taken back as a holder's purge takes it: marked deleted,
     /// announced so as it was announced made, then purged with what is kept behind it, so that if
     /// removing fails, it stays deleted and goes with the holder's purge; purged meanwhile
-    /// with the holder, what is kept behind it is removed alone. For `create`, and for a maker
-    /// that stores and announces a new document itself (the artifacts', whose making is announced
-    /// to the readers of its first version).
+    /// with the holder, what is kept behind it is removed alone.
     ///
     /// # Errors
     /// `StoreError::NotFound` for the holder if it went, or whatever taking back reports.
-    pub async fn keep_made(&self, document: &T) -> StoreResult<()> {
+    async fn keep_made(&self, document: &T) -> StoreResult<()> {
         let Some(guard) = &self.guard else { return Ok(()) };
         let Err(gone) = guard.holders.still_there(&(guard.scope_of)(document)).await else {
             return Ok(());

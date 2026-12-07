@@ -574,8 +574,7 @@ mod tests {
         let in_session = Scope::SessionScope { session_id: session.id };
 
         let mut kept = bundle("kept", &in_session);
-        stores.component_bundles.create(&system, &mut kept).await.unwrap();
-        bundles.keep_made(&kept).await.expect("its session is there");
+        bundles.create(&system, &mut kept).await.expect("its session is there");
         let alone = Removal::now(ActorId::System);
         stores.component_bundles.delete(&system, kept.id, &alone).await.unwrap();
         bundles.restore(&system, kept.id).await.expect("still there");
@@ -585,8 +584,7 @@ mod tests {
         stores.sessions.delete(&system, session.id, &mark).await.unwrap();
         stores.component_bundles.delete(&system, kept.id, &mark).await.unwrap();
         let mut late = bundle("late", &in_session);
-        stores.component_bundles.create(&system, &mut late).await.unwrap();
-        let refused = bundles.keep_made(&late).await;
+        let refused = bundles.create(&system, &mut late).await;
         assert!(matches!(refused, Err(StoreError::NotFound { .. })), "made too late: {refused:?}");
         assert!(
             stores.component_bundles.get_deleted(&system, late.id).await.is_err(),
