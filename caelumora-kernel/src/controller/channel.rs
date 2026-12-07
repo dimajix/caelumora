@@ -92,7 +92,7 @@ impl ChannelController {
     /// its scope, otherwise whatever the store reports, `PermissionDenied` included; it is then
     /// unchanged.
     pub async fn update_name(&self, ctx: &SecurityContext, new_name: &str) -> StoreResult<()> {
-        self.channel.write().await.rename(ctx, new_name).await
+        self.channel.write(ctx).await.rename(new_name).await
     }
 
     /// Nothing if the channel, as it stands, may be reclassified as `classification` on behalf of
@@ -127,10 +127,10 @@ impl ChannelController {
         ctx: &SecurityContext,
         classification: Classification,
     ) -> Result<()> {
-        let mut writing = self.channel.write().await;
+        let mut writing = self.channel.write(ctx).await;
         self.asked_reclassifying(&writing.current(), ctx, &classification).await?;
         let event = ChannelUpdateEvent::ClassificationChanged(classification);
-        let channel = writing.apply(ctx, &event).await?;
+        let channel = writing.apply(&event).await?;
         writing.announce_update(&event, &channel);
         Ok(())
     }
@@ -218,10 +218,10 @@ impl ChannelController {
         ctx: &SecurityContext,
         participant: Participant,
     ) -> StoreResult<Channel> {
-        let mut writing = self.channel.write().await;
+        let mut writing = self.channel.write(ctx).await;
         let id = participant.actor_id();
         let ((before, joined), channel) = writing
-            .change(ctx, |channel| {
+            .change(|channel| {
                 let before = channel.clone();
                 let joined = channel.take_in(participant.clone());
                 Ok((before, joined))
@@ -249,12 +249,10 @@ impl ChannelController {
         participant: ActorId,
         before: &Channel,
     ) -> StoreResult<()> {
-        let mut writing = self.channel.write().await;
-        let (left, channel) = writing
-            .change(&SecurityContext::system(), |channel| {
-                Ok(channel.undo_take_in(participant, before))
-            })
-            .await?;
+        let system = SecurityContext::system();
+        let mut writing = self.channel.write(&system).await;
+        let (left, channel) =
+            writing.change(|channel| Ok(channel.undo_take_in(participant, before))).await?;
         self.keep_participants(&channel).await;
         if let Some(event) = self.joined_or_left_event(participant, false).filter(|_| left) {
             writing.announce_also_to(event, &channel, [Subject::Actor(participant)]);
@@ -279,9 +277,9 @@ impl ChannelController {
         participant: ActorId,
         by: ActorId,
     ) -> StoreResult<Participant> {
-        let mut writing = self.channel.write().await;
+        let mut writing = self.channel.write(ctx).await;
         let (removed, channel) = writing
-            .change(ctx, |channel| {
+            .change(|channel| {
                 channel.let_go(participant, Removal::now(by)).ok_or_else(|| StoreError::NotFound {
                     entity: "participant",
                     id: participant.to_string(),

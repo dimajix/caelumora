@@ -277,7 +277,7 @@ impl WorkspaceController {
     /// `NameTaken` if another of its kind has it in its scope, otherwise whatever the store
     /// reports, `PermissionDenied` included; it is then unchanged.
     pub async fn update_name(&self, ctx: &SecurityContext, name: &str) -> WorkspaceResult<()> {
-        Ok(self.workspace.write().await.rename(ctx, name).await?)
+        Ok(self.workspace.write(ctx).await.rename(name).await?)
     }
 
     /// Says what the workspace holds, on behalf of `ctx` (`UpdateWorkspace`, asked by the store),
@@ -292,7 +292,7 @@ impl WorkspaceController {
         ctx: &SecurityContext,
         description: Option<&str>,
     ) -> WorkspaceResult<()> {
-        Ok(self.workspace.write().await.describe(ctx, description).await?)
+        Ok(self.workspace.write(ctx).await.describe(description).await?)
     }
 
     /// Reclassifies the workspace as a whole on behalf of `ctx`: lowering releases every file in
@@ -310,8 +310,8 @@ impl WorkspaceController {
         ctx: &SecurityContext,
         classification: Classification,
     ) -> WorkspaceResult<()> {
-        let mut writing = self.workspace.write().await;
-        let workspace = writing.reached(ctx).await?;
+        let mut writing = self.workspace.write(ctx).await;
+        let workspace = writing.reached().await?;
         let storage = self.storage(&workspace)?;
         require_classification(
             self.policies.confidentiality().as_ref(),
@@ -321,7 +321,7 @@ impl WorkspaceController {
             &classification,
         )?;
         let event = WorkspaceUpdateEvent::ClassificationChanged(classification);
-        let workspace = writing.apply(ctx, &event).await?;
+        let workspace = writing.apply(&event).await?;
         writing.announce_update(&event, &workspace);
         Ok(())
     }
@@ -343,7 +343,7 @@ impl WorkspaceController {
         ctx: &SecurityContext,
         acl: Vec<AclEntry>,
     ) -> WorkspaceResult<()> {
-        Ok(self.workspace.write().await.set_access(ctx, acl).await?)
+        Ok(self.workspace.write(ctx).await.set_access(acl).await?)
     }
 
     /// Shares the workspace with `subject` as far as `grant` reaches, on
@@ -358,7 +358,7 @@ impl WorkspaceController {
         subject: Subject,
         grant: Grant,
     ) -> WorkspaceResult<()> {
-        Ok(self.workspace.write().await.share(ctx, subject, grant).await?)
+        Ok(self.workspace.write(ctx).await.share(subject, grant).await?)
     }
 
     /// The workspace as `ctx` reaches it, as stored now: read and cleared

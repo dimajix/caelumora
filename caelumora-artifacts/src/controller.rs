@@ -42,7 +42,7 @@ impl ArtifactController {
         ctx: &SecurityContext,
         description: Option<&str>,
     ) -> ArtifactResult<()> {
-        self.document.write(ctx).await?.describe(ctx, description).await?;
+        self.document.write(ctx).await?.describe(description).await?;
         Ok(())
     }
 
@@ -64,7 +64,7 @@ impl ArtifactController {
         versions: VersionAccess,
     ) -> ArtifactResult<()> {
         let mut writing = self.document.write(ctx).await?;
-        writing.set_access_with(ctx, acl, |artifact, acl| artifact.hand_on(acl, versions)).await?;
+        writing.set_access_with(acl, |artifact, acl| artifact.hand_on(acl, versions)).await?;
         Ok(())
     }
 
@@ -105,7 +105,7 @@ impl ArtifactController {
         let mut writing = self.document.write(&system).await?;
         self.require_adding(ctx, &writing.current()).await?;
         let (number, artifact) =
-            writing.change(&system, |artifact| Ok(artifact.add_version(version.clone()))).await?;
+            writing.change(|artifact| Ok(artifact.add_version(version.clone()))).await?;
         let published = ArtifactUpdateEvent::VersionPublished(number);
         writing.announce(GlobalEvent::updated::<Artifact>(&artifact.id, &published), &artifact);
         Ok((artifact, number))

@@ -912,7 +912,11 @@ about the controllers of documents.
 *   **One shape.** Every controller of a document holds it as a `LiveDocument` (issue 358), or,
     of a kind nobody holds live, as a `StoredDocument` (issue 677), which begins each change from
     the document as stored and keeps no copy - a `LiveDocument` is a `StoredDocument` held live.
-    A change of either is a `Writing`, which does alike for every kind what is said of a change
+    A change of either is a `Writing`, begun on behalf of whom it is for (`write(ctx)`), whose
+    reach and permissions it asks; a `StoredDocument`'s begins from the document as stored, read in
+    the kernel's name, as a `LiveDocument`'s from its live copy - whether they reach it was asked
+    as the controller was handed out, and is asked again where a change needs it
+    (`Writing::reached`) and by the store. It does alike for every kind what is said of a change
     above: a change told by the kind's update event
     (`Updatable::apply`, in the domain) is applied, stored - with when it was changed, which the
     store notes as it writes (`Stored::touch`, `updated_at` where a kind keeps it) - without the

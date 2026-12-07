@@ -80,7 +80,7 @@ impl SessionController {
     /// its scope, otherwise whatever the store reports, `PermissionDenied` included; it is then
     /// unchanged.
     pub async fn update_name(&self, ctx: &SecurityContext, new_name: &str) -> StoreResult<()> {
-        self.session.write().await.rename(ctx, new_name).await
+        self.session.write(ctx).await.rename(new_name).await
     }
 
     /// Has the channels of the session that hold no language of their own
@@ -212,9 +212,9 @@ impl SessionController {
         ctx: &SecurityContext,
         participant: Participant,
     ) -> StoreResult<Session> {
-        let mut writing = self.session.write().await;
+        let mut writing = self.session.write(ctx).await;
         let ((before, joined), session) = writing
-            .change(ctx, |session| {
+            .change(|session| {
                 let before = session.clone();
                 let joined = session.take_in(participant.clone());
                 Ok((before, joined))
@@ -242,12 +242,10 @@ impl SessionController {
         participant: ActorId,
         before: &Session,
     ) -> StoreResult<()> {
-        let mut writing = self.session.write().await;
-        let (left, session) = writing
-            .change(&SecurityContext::system(), |session| {
-                Ok(session.undo_take_in(participant, before))
-            })
-            .await?;
+        let system = SecurityContext::system();
+        let mut writing = self.session.write(&system).await;
+        let (left, session) =
+            writing.change(|session| Ok(session.undo_take_in(participant, before))).await?;
         self.keep_participants(&session).await;
         if left {
             let left = self.left(participant);
@@ -272,9 +270,9 @@ impl SessionController {
         ctx: &SecurityContext,
         participant: ActorId,
     ) -> StoreResult<Participant> {
-        let mut writing = self.session.write().await;
+        let mut writing = self.session.write(ctx).await;
         let (removed, session) = writing
-            .change(ctx, |session| {
+            .change(|session| {
                 session.let_go(participant).ok_or_else(|| StoreError::NotFound {
                     entity: "participant",
                     id: participant.to_string(),
@@ -299,9 +297,9 @@ impl SessionController {
         ctx: &SecurityContext,
         channel: ChannelId,
     ) -> StoreResult<()> {
-        let mut writing = self.session.write().await;
+        let mut writing = self.session.write(ctx).await;
         writing
-            .change(ctx, |session| {
+            .change(|session| {
                 session.channels.push(channel);
                 Ok(())
             })
@@ -321,9 +319,9 @@ impl SessionController {
         ctx: &SecurityContext,
         channel_id: ChannelId,
     ) -> StoreResult<()> {
-        let mut writing = self.session.write().await;
+        let mut writing = self.session.write(ctx).await;
         writing
-            .change(ctx, |session| {
+            .change(|session| {
                 let index =
                     session.channels.iter().position(|c| *c == channel_id).ok_or_else(|| {
                         StoreError::NotFound { entity: "channel", id: channel_id.to_string() }

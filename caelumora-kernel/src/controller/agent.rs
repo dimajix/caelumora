@@ -93,7 +93,7 @@ impl AgentController {
     /// its scope, otherwise whatever the store reports, `PermissionDenied` included; it is then
     /// unchanged.
     pub async fn update_name(&self, ctx: &SecurityContext, new_name: &str) -> StoreResult<()> {
-        self.agent.write().await.rename(ctx, new_name).await
+        self.agent.write(ctx).await.rename(new_name).await
     }
 }
 

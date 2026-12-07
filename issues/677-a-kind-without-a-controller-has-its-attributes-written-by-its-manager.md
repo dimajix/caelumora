@@ -78,6 +78,22 @@ With the maintainer on 2026-12-06:
   1 of issue [680](680-documents-are-made-past-their-lifecycle.md) moves here, since a version
   added by the `ArtifactController` is announced by `Writing`.
 
+With the maintainer on 2026-12-07, after step 3:
+
+- **A change is begun on behalf of whom it is for, held by its `Writing`**: `write(ctx)` of
+  either document, and no method of `Writing` takes a context of its own. A `StoredDocument`
+  begins from the document as stored, read in the kernel's name, as a `LiveDocument` reads
+  nothing to begin: who reaches it was asked as its controller was handed out, and is asked again
+  where a change needs it (`Writing::reached`) and by the store. No `Writing` acts in two names
+  today; one that would needs a method of its own.
+- **A controller's setters are named `set_…`**, after the value they replace, with a getter of
+  the same name (`name` to `set_name`), not `update_…`: `update` is the word of a kind's update
+  event (`Updatable`, `GlobalEvent::updated`), as which a name, a description and an access list
+  are not announced (issue 638), and `set_` is Rust's for replacing a value, of a file or a socket
+  too (`File::set_len`). Setters that replace nothing keep their verb (`share`,
+  `add_approval_rule`, `mark_read`); the building blocks of `Writing` keep the domain's (`rename`,
+  `describe`).
+
 ## Plan
 
 Each step is reviewed and committed on its own, on the branch
@@ -88,9 +104,11 @@ Each step is reviewed and committed on its own, on the branch
 - [x] 1. The part an event is announced with
 - [x] 2. `StoredDocument`, and `Writing` over both
 - [x] 3. Artifacts: `ArtifactController`
-- [ ] 4. Skills: `SkillController`
-- [ ] 5. Teams: `TeamController`
-- [ ] 6. The memory and the notes: a controller per document
+- [x] 4. A change begun on behalf of whom it is for: `write(ctx)`
+- [ ] 5. The setters of the controllers: `set_…`
+- [ ] 6. Skills: `SkillController`
+- [ ] 7. Teams: `TeamController`
+- [ ] 8. The memory and the notes: a controller per document
 
 ### Interfaces
 
@@ -112,16 +130,23 @@ pub struct StoredDocument<T: Stored>;
 impl<T: Stored + SecuredMut> StoredDocument<T> {
     pub fn new(document: &T, store: Arc<dyn EntityStore<T>>,
         groups: Arc<dyn EntityStore<Group>>, events: Arc<dyn EventPublisher>) -> Self;
-    /// Begins a change of the document as `ctx` reaches it in the store now.
-    pub async fn write(&self, ctx: &SecurityContext) -> StoreResult<Writing<'_, T>>;
+    /// Begins a change of the document on behalf of `ctx`, from the document as stored (step 4).
+    pub async fn write<'a>(&'a self, ctx: &'a SecurityContext) -> StoreResult<Writing<'a, T>>;
 }
+impl<T: Stored + SecuredMut> LiveDocument<T> {
+    /// Begins a change of the document on behalf of `ctx`, holding its lock (step 4).
+    pub(super) async fn write<'a>(&'a self, ctx: &'a SecurityContext) -> Writing<'a, T>;
+}
+// Writing (step 4): every method acts on behalf of the context it was begun with - `reached()`,
+// `change(change)`, `apply(update)`, `rename(name)`, `describe(description)`, `set_access(acl)`,
+// `set_access_with(acl, along)`, `share(subject, grant)`, `unshare(subject)`.
 
 impl ControllerManager {
     pub async fn team_controller(&self, ctx: &SecurityContext, id: GroupId)
         -> GroupResult<TeamController>;
 }
 impl TeamController {
-    pub async fn rename(&self, ctx: &SecurityContext, name: &str) -> GroupResult<()>;
+    pub async fn set_name(&self, ctx: &SecurityContext, name: &str) -> GroupResult<()>;
     pub async fn set_members(&self, ctx: &SecurityContext, members: Vec<UserId>)
         -> GroupResult<()>;
 }
@@ -131,10 +156,11 @@ impl SkillManager {
         -> SkillResult<SkillController>;
 }
 impl SkillController {
-    pub async fn rename(&self, ctx: &SecurityContext, name: &str) -> SkillResult<()>;
-    pub async fn describe(&self, ctx: &SecurityContext, description: &str) -> SkillResult<()>;
-    pub async fn rewrite(&self, ctx: &SecurityContext, body: &str) -> SkillResult<()>;
-    pub async fn reclassify(&self, ctx: &SecurityContext, classification: Classification)
+    pub async fn set_name(&self, ctx: &SecurityContext, name: &str) -> SkillResult<()>;
+    pub async fn set_description(&self, ctx: &SecurityContext, description: &str)
+        -> SkillResult<()>;
+    pub async fn set_body(&self, ctx: &SecurityContext, body: &str) -> SkillResult<()>;
+    pub async fn set_classification(&self, ctx: &SecurityContext, classification: Classification)
         -> SkillResult<()>;
 }
 
@@ -143,10 +169,10 @@ impl ArtifactManager {
         -> ArtifactResult<ArtifactController>;
 }
 impl ArtifactController {
-    pub async fn describe(&self, ctx: &SecurityContext, description: Option<&str>)
+    pub async fn set_description(&self, ctx: &SecurityContext, description: Option<&str>)
         -> ArtifactResult<()>;
-    pub async fn set_access(&self, ctx: &SecurityContext, acl: Vec<AclEntry>, versions: bool)
-        -> ArtifactResult<()>;
+    pub async fn set_access(&self, ctx: &SecurityContext, acl: Vec<AclEntry>,
+        versions: VersionAccess) -> ArtifactResult<()>;
     pub(crate) async fn add_version(&self, ctx: &SecurityContext, version: ArtifactVersion)
         -> ArtifactResult<(Arc<Artifact>, u32)>;
 }
@@ -178,9 +204,9 @@ impl MemoryController {
    id an `Address` does not give, and `LiveDocument::new` no longer takes its address apart;
    `Writing` announces by `Announcing::announce_changed` - the classification the change began
    with, and the part it concerns asked in one place -, as decided after the review of step 1;
-   of `Writing`, what the controllers of steps 3 and 4 use is public, `share`, `unshare` and
+   of `Writing`, what the controllers of steps 3 and 6 use is public, `share`, `unshare` and
    `announce_also_to` are the kernel's controllers' alone; PATTERNS.md *Controller* says the rule
-   with this step, as ARCHITECTURE.md does, naming what is not kept yet. Step 5 takes
+   with this step, as ARCHITECTURE.md does, naming what is not kept yet. Step 7 takes
    `Announcing::announce_also_to` away, whose last caller is the `GroupManager`.
 3. **Artifacts.** `ArtifactController`, handed out by `ArtifactManager::controller`; a new
    version in `publish` by `add_version` - `WriteArtifact` asked ahead by `publish`, again by the
@@ -200,11 +226,21 @@ impl MemoryController {
    that does not fit is the store's `Invalid`, found after the controller is handed out, so that
    who does not reach the artifact learns `NotFound`; a list changed elsewhere meanwhile is not
    asked `require_nameable` again, as for every kind.
-4. **Skills.** `SkillController`, handed out by `SkillManager::controller`; the manager's writes
+4. **A change begun on behalf of whom it is for.** `LiveDocument::write(ctx)` and
+   `StoredDocument::write(ctx)`, the context held by the `Writing`, whose methods take none; a
+   `StoredDocument` begins from the document as stored, read in the kernel's name. Changes: an
+   artifact is read once less as it is described or shared - as a workspace and a project are, as
+   its controller is handed out, where a change needs it, and by the store.
+5. **The setters of the controllers.** `update_…` becomes `set_…` in every controller
+   (`set_name`, `set_description`, `set_access`, `set_members`, `set_classification`,
+   `set_language`, `set_time_zone`, `set_privacy`, `set_purpose`, `set_approval_rules`,
+   `set_uses_workspace`, `set_profile`, `set_workspace`, `set_project`), the artifact's
+   `describe` too (`set_description`); STORAGE.md says the rule. No change of behaviour.
+6. **Skills.** `SkillController`, handed out by `SkillManager::controller`; the manager's writes
    go. Changes: a skill's change drops the entries naming a group that is gone (issue 347).
-5. **Teams.** `TeamController`, handed out by `ControllerManager::team_controller`; the
+7. **Teams.** `TeamController`, handed out by `ControllerManager::team_controller`; the
    `GroupManager`'s writes go. Changes: as for skills.
-6. **The memory and the notes: a controller per document**, handed out by their managers;
+8. **The memory and the notes: a controller per document**, handed out by their managers;
    PATTERNS.md *Manager* and *Controller*. No change of behaviour.
 
 ## History
@@ -219,3 +255,8 @@ impl MemoryController {
   (`StoredDocument`), a `LiveDocument` is one held live, and `Writing` changes either.
 - **2026-12-06** — Step 3 done: an artifact is written by its `ArtifactController`, handed out by
   its manager, which makes it; a version is added by the controller.
+- **2026-12-07** — Decided with the maintainer after step 3 (*Decided*): a change is begun on
+  behalf of whom it is for, held by its `Writing`, and the setters of the controllers are named
+  `set_…`; steps 4 and 5 added for them, skills, teams, the memory and the notes follow as 6 to 8.
+- **2026-12-07** — Step 4 done: a change is begun on behalf of whom it is for, which its
+  `Writing` holds; a document nobody holds live is begun from as stored, read in the kernel's name.

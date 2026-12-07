@@ -81,7 +81,7 @@ impl ProjectController {
     /// `NameTaken` if another of its kind has it in its scope, otherwise whatever the store
     /// reports, `PermissionDenied` included; it is then unchanged.
     pub async fn update_name(&self, ctx: &SecurityContext, name: &str) -> ProjectResult<()> {
-        Ok(self.project.write().await.rename(ctx, name).await?)
+        Ok(self.project.write(ctx).await.rename(name).await?)
     }
 
     /// Says what the project is for, on behalf of `ctx` (`UpdateProject`, asked by the store), as
@@ -96,7 +96,7 @@ impl ProjectController {
         ctx: &SecurityContext,
         description: Option<&str>,
     ) -> ProjectResult<()> {
-        Ok(self.project.write().await.describe(ctx, description).await?)
+        Ok(self.project.write(ctx).await.describe(description).await?)
     }
 
     /// Makes `members` the users who work on the project, on behalf of `ctx`: reached, then asked
@@ -113,8 +113,8 @@ impl ProjectController {
         ctx: &SecurityContext,
         members: Vec<UserId>,
     ) -> ProjectResult<()> {
-        let mut writing = self.project.write().await;
-        let project = writing.reached(ctx).await?;
+        let mut writing = self.project.write(ctx).await;
+        let project = writing.reached().await?;
         self.access_policy
             .require(
                 ctx,
@@ -131,7 +131,7 @@ impl ProjectController {
             .map(|member| Subject::Actor(ActorId::User(*member)))
             .collect();
         let event = ProjectUpdateEvent::MembersChanged(wanted);
-        let project = writing.apply(ctx, &event).await?;
+        let project = writing.apply(&event).await?;
         if let Err(e) = keep_participants(&self.groups, Group::of_project(&project)).await {
             error!(project = %project.id, "The group of the project's members does not follow them: {e}");
         }
@@ -157,7 +157,7 @@ impl ProjectController {
         ctx: &SecurityContext,
         acl: Vec<AclEntry>,
     ) -> ProjectResult<()> {
-        Ok(self.project.write().await.set_access(ctx, acl).await?)
+        Ok(self.project.write(ctx).await.set_access(acl).await?)
     }
 
     /// Lets `subject` reach the project as far as `grant` reaches, on behalf of `ctx`: an entry
@@ -173,7 +173,7 @@ impl ProjectController {
         subject: Subject,
         grant: Grant,
     ) -> ProjectResult<()> {
-        Ok(self.project.write().await.share(ctx, subject, grant).await?)
+        Ok(self.project.write(ctx).await.share(subject, grant).await?)
     }
 
     /// Takes away the entry of `subject` from the project's access list, on behalf of `ctx`, if
@@ -182,7 +182,7 @@ impl ProjectController {
     /// # Errors
     /// As [`Self::update_access`].
     pub async fn unshare(&self, ctx: &SecurityContext, subject: Subject) -> ProjectResult<()> {
-        Ok(self.project.write().await.unshare(ctx, subject).await?)
+        Ok(self.project.write(ctx).await.unshare(subject).await?)
     }
 
     /// Lifts a session's own project into `scope` - its owner's or the global one - under `name`,
@@ -205,13 +205,13 @@ impl ProjectController {
         name: &str,
         scope: Scope,
     ) -> ProjectResult<()> {
-        let mut writing = self.project.write().await;
-        let project = writing.reached(ctx).await?;
+        let mut writing = self.project.write(ctx).await;
+        let project = writing.reached().await?;
         if !project.is_own() || !matches!(scope, Scope::GlobalScope | Scope::UserScope { .. }) {
             return Err(ProjectError::InvalidScope);
         }
         let event = ProjectUpdateEvent::Lifted { name: name.to_string(), scope };
-        let project = writing.apply(ctx, &event).await?;
+        let project = writing.apply(&event).await?;
         writing.announce_update(&event, &project);
         Ok(())
     }

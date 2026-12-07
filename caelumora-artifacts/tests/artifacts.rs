@@ -1544,8 +1544,9 @@ async fn publishing_into_a_project_needs_reading_it() {
     );
 }
 
-/// Issue 677: an artifact's controller is handed out only to whom reaches the artifact, and
-/// what it writes is asked as reaching it once more, then by the store as it is stored.
+/// Issue 677: an artifact's controller is handed out only to whom reaches the artifact, and what
+/// it writes is asked by the store as it is stored - a change of its list reached once more before
+/// that.
 #[tokio::test]
 async fn an_artifact_is_written_by_its_controller_for_whom_reaches_it() {
     let world = world().await;
@@ -1574,7 +1575,6 @@ async fn an_artifact_is_written_by_its_controller_for_whom_reaches_it() {
     let reached_and_updated = [
         reached.as_slice(),
         reached.as_slice(),
-        reached.as_slice(),
         &["alice: UpdateArtifact(alice's) yes".to_string()],
     ]
     .concat();
@@ -1588,7 +1588,7 @@ async fn an_artifact_is_written_by_its_controller_for_whom_reaches_it() {
     assert_eq!(
         asked.lines(),
         reached_and_updated,
-        "reached as handed out, as the change begins and as it is stored, then her own act"
+        "reached as handed out and as it is stored, then her own act"
     );
     let to_carol =
         AclEntry { subject: Subject::Actor(ActorId::User(world.carol)), grant: Grant::Read };
@@ -1601,7 +1601,7 @@ async fn an_artifact_is_written_by_its_controller_for_whom_reaches_it() {
     assert_eq!(
         asked.lines(),
         reached_again_and_updated,
-        "shared alike, naming no group anew, but reached once more as the list's change begins"
+        "shared alike, naming no group anew, but reached as the list's change begins too"
     );
 }
 
