@@ -12,7 +12,7 @@ use crate::command::AgentCommand;
 use crate::message::PerceiveInProcessor;
 use crate::prompt::ContextProvider;
 use crate::situation::Situation;
-use crate::turn::Turn;
+use crate::turn::TurnUnderWay;
 use anyhow::{Context, Result};
 use caelumora_api::actor::Answering;
 use caelumora_api::command::CommandProvider;
@@ -219,8 +219,8 @@ impl AgentBody {
         &self,
         state: &'s mut AgentChannelState,
         thread: ThreadId,
-    ) -> Option<Turn<'s>> {
-        Turn::of(state, thread, Arc::clone(&self.runtime))
+    ) -> Option<TurnUnderWay<'s>> {
+        TurnUnderWay::of(state, thread, Arc::clone(&self.runtime))
     }
 
     /// Begins a turn of `work` in `thread` of `state` (`AgentChannelState::begin_turn`), as the

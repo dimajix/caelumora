@@ -24,7 +24,7 @@ use caelumora_agents::tool::{
     text_argument, tool_text, FixedTools, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
     NOTE_PRESENTATION,
 };
-use caelumora_agents::turn::TurnView;
+use caelumora_agents::turn::Turn;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::actor::ActorId;
@@ -175,7 +175,7 @@ impl Tool for WriteNoteTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (id, change) = TurnNotes::note(turn, self.kind, text_argument(params)?).await?;
         let status = match self.kind {
@@ -205,7 +205,7 @@ impl Tool for UpdateNoteTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let id: NoteId = id_argument(params)?;
         let updated = TurnNotes::update(turn, self.kind, id, text_argument(params)?).await?;
@@ -233,7 +233,7 @@ impl Tool for RevokeNoteTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let id: NoteId = id_argument(params)?;
         let revoked = TurnNotes::revoke(turn, self.kind, id).await?;
@@ -261,7 +261,7 @@ impl Tool for ReclassifyNoteTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let id: NoteId = id_argument(params)?;
         let classification = classification_argument(params)?;
@@ -292,7 +292,7 @@ impl Tool for ReadNotesTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         #[derive(Deserialize)]
         struct Asked {

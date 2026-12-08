@@ -5,8 +5,8 @@
 //!
 //! The calls are part of the turn's working state, the tool step its course stands in (`ToolStep`),
 //! stored with it so that a step resumes after a restart. [`ToolCalls`] is a view on them that
-//! `Turn::tool_calls` hands out for one use at a time: running a call needs the whole turn, which a
-//! longer-lived view would hold. Running is the actor's - it owns the executor.
+//! `TurnUnderWay::tool_calls` hands out for one use at a time: running a call needs the whole turn,
+//! which a longer-lived view would hold. Running is the actor's - it owns the executor.
 
 use crate::tool::{
     abandoned_result, declined_result, denied_result, skipped_result, timed_out_result,
@@ -319,7 +319,7 @@ impl<'t> ToolCalls<'t> {
 
     /// Once every call has its result, collects the step: takes it out of the turn, whose loop
     /// asks the model next, and makes the tool message that gives the results to the model, for
-    /// the turn to say (`Turn::close_step`) - `internal` like the step that made the calls.
+    /// the turn to say (`TurnUnderWay::close_step`) - `internal` like the step that made the calls.
     /// Returns the message and the step, whose calls tell the course how it goes on and whose
     /// `after_step` follows the message. `None` while a call has no result yet, and outside a
     /// tool step: there is nothing to give.
@@ -328,8 +328,9 @@ impl<'t> ToolCalls<'t> {
             return None;
         }
         let step = self.turn.course_mut()?.active_mut().take_tools()?;
-        // What a call asked of the course is the step's, read from its calls (`Turn::collected`):
-        // the message holds what the model is given, and the record of it.
+        // What a call asked of the course is the step's, read from its calls
+        // (`TurnUnderWay::collected`): the message holds what the model is given, and the record of
+        // it.
         let results = step.calls.iter().filter_map(ToolCallState::result);
         let tool_results: Vec<_> =
             results.map(|result| ToolCallResult { steering: None, ..result.clone() }).collect();

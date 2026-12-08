@@ -13,7 +13,7 @@ use crate::tool::{
     arguments, described, tool_text, FixedTools, Tool, ToolError, ToolOutput, ToolProvider,
     ToolResult,
 };
-use crate::turn::TurnView;
+use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
@@ -92,7 +92,7 @@ impl Tool for ReadHistoryTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         #[derive(Deserialize)]
         struct Asked {

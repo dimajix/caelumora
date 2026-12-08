@@ -7,7 +7,7 @@ use super::MOVE_FILE;
 use super::{changing_alike, knowing, known, path};
 use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, Tool, ToolError, ToolOutput, ToolResult};
-use caelumora_agents::turn::TurnView;
+use caelumora_agents::turn::Turn;
 use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_api::workspace::StorageError;
 use caelumora_domain::approval::ToolMatcher;
@@ -76,7 +76,7 @@ impl Tool for MoveFileTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, files) = changing(turn).await?;
         let Move { from, to } = arguments(params)?;

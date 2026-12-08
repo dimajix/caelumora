@@ -435,7 +435,7 @@ read from the running loop.
 
 Two kinds of viewer walk the same steps: a user, who reads what they may read and are cleared for,
 and an agent, which reads from its channel by the confidentiality rules, through the view of its
-turn (`TurnView`) its components are called with. The REST server reads through the views and
+turn (`Turn`) its components are called with. The REST server reads through the views and
 answers with their snapshots; the components read through readers of them (`SessionReader`, issue
 516), which offer what an agent's work reads and nothing of the views' policies, managers or
 context; neither asks the policy itself.
@@ -686,7 +686,7 @@ authority - are entries of [PATTERNS.md](PATTERNS.md); the ones below need the o
     [PLUGINS.md](PLUGINS.md#what-a-plugin-is)). A library is not a program: the programs
     (`caelumora-app`, `caelumora` of `caelumora-tui`) link the kernel, its plugins and the
     libraries, and choose which are in. A library sees the kernel through the kernel's API alone -
-    an actor its `ActorRuntime`, a component its `ComponentContext` and the `TurnView` it is called
+    an actor its `ActorRuntime`, a component its `ComponentContext` and the `Turn` it is called
     with -, and the kernel checks every call through it in the name of the actor it gave
     it to. A library builds no `SecurityContext`, asks no policy and holds no manager, no store and
     no controller of the kernel: what it needs decided, it asks the kernel to decide. A library

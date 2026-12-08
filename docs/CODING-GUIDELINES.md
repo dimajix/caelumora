@@ -53,7 +53,7 @@ against this list, rule by rule, before it is reported (the self-review of
 *   A library of the agent side - `caelumora-agents`, a crate that brings an agent's components -
     links `caelumora-api`, the domain and other libraries, never the kernel, `caelumora-security` or
     `caelumora-store` - but as a dev-dependency, for the world of its tests -: it registers through
-    its `LibraryBuilder` alone, asks the kernel through `ActorRuntime`, `Situation` and `TurnView`,
+    its `LibraryBuilder` alone, asks the kernel through `ActorRuntime`, `Situation` and `Turn`,
     and reads through the readers ([ARCHITECTURE.md](ARCHITECTURE.md#principles);
     `scripts/library-deps.sh` checks its dependencies).
 *   A new action that acts in someone's name, or a change to what an action asks, comes with its
@@ -328,10 +328,10 @@ parts has no `Default`; one without has nothing but `Default` (`SessionSpec`).
 ### Small return values
 
 A function that returns two values, called from a few places close to it - inside its module or
-crate, not a public API - returns a tuple, not a type made for it: `Turn::full_context` returns
-`(messages, tools)`, and the caller names the parts where it destructures them. A type that only
-bundles a return value is one more name to read and keep. A type is worth it once the value has a
-meaning of its own: it gets methods, travels further than its caller, is stored or serialized, has
+crate, not a public API - returns a tuple, not a type made for it: `TurnUnderWay::full_context`
+returns `(messages, tools)`, and the caller names the parts where it destructures them. A type that
+only bundles a return value is one more name to read and keep. A type is worth it once the value has
+a meaning of its own: it gets methods, travels further than its caller, is stored or serialized, has
 more than two parts, or its parts have the same type and could be swapped unnoticed.
 
 One exception: what builds several new documents at once for its one caller to store returns

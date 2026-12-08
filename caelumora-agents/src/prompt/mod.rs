@@ -199,7 +199,7 @@ fn judged<T>(
 /// once, at the start of its work (issue 214): the prompt parts, where they
 /// go, and the knowledge from other places they hold. It only answers; the
 /// caller takes in what it answered, both at once - a turn with
-/// `Turn::set_context`, an external agent's work with
+/// `TurnUnderWay::set_context`, an external agent's work with
 /// `Work::take_in_context` (issue 285). An agent has exactly one
 /// (`ComponentRegistry::single`, issue 98): the component of its
 /// personality that provides it, or the default - `turn_context`,

@@ -6,7 +6,7 @@
 //! plan whose instructions a compaction replaced is named again (`name_plan_again`). What the
 //! course keeps is the domain's (`Course`); the tools themselves change nothing of the turn.
 
-use super::Turn;
+use super::TurnUnderWay;
 use crate::prompt::NAMESPACE;
 use caelumora_domain::actor::ActorEvent;
 use caelumora_domain::context::PromptAt;
@@ -22,7 +22,7 @@ use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::mem;
 
-impl Turn<'_> {
+impl TurnUnderWay<'_> {
     /// The plan in play and where it stands, if any.
     pub(crate) fn plan(&self) -> Option<(&Plan, PlanProgress)> {
         self.current().course()?.plan()
@@ -60,10 +60,10 @@ impl Turn<'_> {
         Ok(events)
     }
 
-    /// A tool step of `calls` was collected, its tool message said (`Turn::close_step`): what its
-    /// successful calls ask of the course (`ToolCallResult::steering`) is taken, in their order -
-    /// a plan adopted, or steps added to the plan in play (`adopt`), the turn's end decided.
-    /// Returns the events to announce.
+    /// A tool step of `calls` was collected, its tool message said (`TurnUnderWay::close_step`):
+    /// what its successful calls ask of the course (`ToolCallResult::steering`) is taken, in their
+    /// order - a plan adopted, or steps added to the plan in play (`adopt`), the turn's end
+    /// decided. Returns the events to announce.
     ///
     /// # Errors
     /// As `advance`.
@@ -209,7 +209,7 @@ fn steering(call: &ToolCallState) -> Option<&Steering> {
 /// How many steps the plan of `turn` has once its current step is collected - those of the plan
 /// in play and those the calls of the step that ended propose, which it adopts then -,
 /// `None` where there is none in play and none proposed: what a further `create_plan` call checks
-/// the size of a plan by (issue 412), through the view of its turn (`TurnView::planned_steps`).
+/// the size of a plan by (issue 412), through the view of its turn (`Turn::planned_steps`).
 pub(super) fn planned_steps(turn: &TurnState) -> Option<usize> {
     let in_play = turn.course().and_then(Course::plan).map(|(plan, _)| plan.steps.len());
     let step = turn.tool_step().map(|step| step.calls.as_slice());
@@ -223,7 +223,7 @@ pub(super) fn planned_steps(turn: &TurnState) -> Option<usize> {
 }
 
 /// The digests of every text of a plan, and its overview where it stands
-/// (`Turn::plan_wording`).
+/// (`TurnUnderWay::plan_wording`).
 pub(super) type PlanWording = (HashSet<Digest>, String);
 
 /// The text `key` of `prompts` for a plan (issue 57), rendered with
@@ -347,17 +347,17 @@ mod tests {
 
     /// Has `turn` adopt a plan of `steps`, as a tool step whose `create_plan` call succeeded
     /// is collected; the events to announce.
-    fn adopt(turn: &mut Turn, steps: &[&str]) -> Vec<ActorEvent> {
+    fn adopt(turn: &mut TurnUnderWay, steps: &[&str]) -> Vec<ActorEvent> {
         turn.collected(&[proposing(steps)]).unwrap()
     }
 
     /// Where the plan of `turn` stands.
-    fn at(turn: &Turn) -> Option<PlanProgress> {
+    fn at(turn: &TurnUnderWay) -> Option<PlanProgress> {
         turn.plan().map(|(_, at)| at)
     }
 
     /// What the model of `turn` is given, as role and text.
-    fn given(turn: &mut Turn) -> Vec<(MessageRole, String)> {
+    fn given(turn: &mut TurnUnderWay) -> Vec<(MessageRole, String)> {
         executor::block_on(turn.full_context())
             .unwrap()
             .0
@@ -373,7 +373,7 @@ mod tests {
             ThreadId::default(),
             Message { content: Some("do it".to_string()), ..make_message(MessageId::new()) },
         );
-        let mut turn = Turn::begun(AgentId::default(), &mut state);
+        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut state);
         turn.set_context(Vec::new(), Vec::new());
         let kinds = |events: &[ActorEvent]| events.iter().map(ActorEvent::kind).collect::<Vec<_>>();
         assert_eq!(kinds(&adopt(&mut turn, &["first", "second"])), ["PlanStepStarted"]);
@@ -411,9 +411,9 @@ mod tests {
     #[test]
     fn each_step_of_a_plan_and_its_final_answer_may_call_the_model_as_often_as_a_turn() {
         let mut state = AgentChannelState::default();
-        let mut turn = Turn::begun(AgentId::default(), &mut state);
+        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut state);
         turn.set_context(Vec::new(), Vec::new());
-        let use_up = |turn: &mut Turn| {
+        let use_up = |turn: &mut TurnUnderWay| {
             while turn.may_call_model() {
                 turn.count_model_call();
             }
@@ -437,7 +437,7 @@ mod tests {
     #[test]
     fn a_plan_finalizes_once_its_steps_are_done_and_its_final_answer_ends_the_turn() {
         let mut state = AgentChannelState::default();
-        let mut turn = Turn::begun(AgentId::default(), &mut state);
+        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut state);
         assert!(turn.answered().unwrap().is_empty(), "no plan, nothing to move on");
         assert_eq!(
             turn.ending(),
@@ -446,7 +446,7 @@ mod tests {
         );
 
         let mut state = AgentChannelState::default();
-        let mut turn = Turn::begun(AgentId::default(), &mut state);
+        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut state);
         adopt(&mut turn, &["first", "second"]);
         assert!(turn.internal(), "a step of a plan is internal");
         turn.answered().unwrap();
@@ -494,7 +494,7 @@ mod tests {
                 )
                 .given_as(keeps_system),
             );
-            let mut turn = Turn::under_way(agent, &mut state);
+            let mut turn = TurnUnderWay::under_way(agent, &mut state);
             turn.set_context(
                 vec![PromptPart {
                     text: "Be brief.".to_string(),
@@ -557,7 +557,7 @@ mod tests {
             Work::new(EventContext::default(), None, Classification::default(), Default::default())
                 .given_as(keeps_system),
         );
-        let mut turn = Turn::under_way(agent, &mut state);
+        let mut turn = TurnUnderWay::under_way(agent, &mut state);
         turn.set_context(Vec::new(), Vec::new());
         assert_eq!(given(&mut turn).len(), 3, "a later turn is not given them");
     }
@@ -565,7 +565,7 @@ mod tests {
     #[test]
     fn an_empty_plan_finalizes_at_once() {
         let mut state = AgentChannelState::default();
-        let mut turn = Turn::begun(AgentId::default(), &mut state);
+        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut state);
         assert!(adopt(&mut turn, &[]).is_empty(), "no step to announce");
         assert_eq!(at(&turn), Some(PlanProgress::Finalizing));
     }
@@ -575,7 +575,7 @@ mod tests {
     #[test]
     fn the_course_takes_what_the_calls_ask_of_it_not_their_names() {
         let mut state = AgentChannelState::default();
-        let mut turn = Turn::begun(AgentId::default(), &mut state);
+        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut state);
         let named_so = [ended("stop", None), ended("create_plan", None)];
         assert!(turn.collected(&named_so).unwrap().is_empty());
         assert!(turn.plan().is_none() && turn.ending().is_none(), "nothing asked of the course");
@@ -593,7 +593,7 @@ mod tests {
     #[test]
     fn steps_proposed_again_are_added_and_worked_on_once_the_plan_was_finalizing() {
         let mut state = AgentChannelState::default();
-        let mut turn = Turn::begun(AgentId::default(), &mut state);
+        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut state);
         adopt(&mut turn, &["first"]);
         assert!(adopt(&mut turn, &["second"]).is_empty(), "added while a step is under way");
         assert_eq!(turn.plan().map(|(plan, _)| plan.steps.len()), Some(2));
@@ -610,7 +610,7 @@ mod tests {
     #[test]
     fn the_steps_planned_count_the_plan_in_play_and_what_the_step_proposes() {
         let mut state = AgentChannelState::default();
-        let mut turn = Turn::begun(AgentId::default(), &mut state);
+        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut state);
         assert_eq!(turn.view().planned_steps(), None, "no plan");
         let calls = vec![proposing(&[]), ToolCallState::approved(make_tool_call("run"))];
         turn.tool_calls().register(MessageId::new(), calls);
@@ -628,11 +628,11 @@ mod tests {
     #[test]
     fn a_new_turn_clears_a_stale_plan() {
         let mut agent_channel_state = AgentChannelState::default();
-        let mut turn = Turn::begun(AgentId::default(), &mut agent_channel_state);
+        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel_state);
         adopt(&mut turn, &["step 1"]);
         assert!(turn.plan().is_some());
 
-        let turn = Turn::begun(AgentId::default(), &mut agent_channel_state);
+        let turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel_state);
         assert!(turn.plan().is_none());
     }
 
@@ -643,7 +643,7 @@ mod tests {
             ThreadId::default(),
             Message { content: Some("do it".to_string()), ..make_message(MessageId::new()) },
         );
-        let mut turn = Turn::begun(AgentId::default(), &mut state);
+        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut state);
         turn.set_context(Vec::new(), Vec::new());
         adopt(&mut turn, &["first", "second"]);
         turn.push_message(message("did the first"));

@@ -28,7 +28,7 @@ impl AgentBody {
     /// a command it does not carry out it answers `CommandFailed`.
     ///
     /// Carried out, what the command brought is taken over, whole or not at all
-    /// (`Turn::take_command_output`), the turn is taken over - what was staged
+    /// (`TurnUnderWay::take_command_output`), the turn is taken over - what was staged
     /// applied, the command recorded before the turn's end - and stored, and
     /// the agent answers `CommandExecuted`, to the issuer alone for a private
     /// answer. Not carried out - also where what replaces the start of the

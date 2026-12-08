@@ -3,7 +3,7 @@
 //! (`caelumora_kernel::command`), which the kernel keeps (issue 370). Who may ask an agent for one
 //! is decided at its channel's door (issue 516).
 
-use crate::turn::{TurnChanges, TurnView};
+use crate::turn::{Turn, TurnChanges};
 use async_trait::async_trait;
 use caelumora_api::command::{Command, CommandResult};
 use caelumora_domain::agent::{Branch, BranchReplacement};
@@ -31,7 +31,7 @@ pub trait AgentCommand: Command {
     async fn execute(
         &self,
         args: &str,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
         branch: &Branch<'_>,
     ) -> CommandResult<AgentCommandOutput>;
 }

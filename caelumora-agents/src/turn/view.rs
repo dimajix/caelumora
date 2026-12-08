@@ -3,7 +3,7 @@
 //! the results of its calls so far, what the agent knew and was given, what its model is given
 //! along, and what it acts by in the turn's name.
 //!
-//! A [`TurnView`] changes nothing of the turn: what a step changes of it - what it stages for a
+//! A [`Turn`] changes nothing of the turn: what a step changes of it - what it stages for a
 //! system service, what it gives the agent to read, what it puts aside for the answer - comes with
 //! its output (`ToolOutput`, `AgentCommandOutput`), which the agent takes over as the step
 //! succeeds - a call's where the model is given its result. What a step does in the world - a file
@@ -35,7 +35,7 @@ use std::sync::Arc;
 /// given: what it reads of the turn, and what it acts by in the turn's name - never a change of
 /// the turn.
 #[derive(Debug, Clone, Copy)]
-pub struct TurnView<'a> {
+pub struct Turn<'a> {
     agent_name: &'a str,
     /// The thread the turn runs in: whose branch of the agent's transcript it reads.
     thread: ThreadId,
@@ -44,7 +44,7 @@ pub struct TurnView<'a> {
     runtime: &'a dyn ActorRuntime,
 }
 
-impl<'a> TurnView<'a> {
+impl<'a> Turn<'a> {
     /// The view of `turn`, under way in `thread` of `agent_channel_state`, of the agent called
     /// `agent_name`, acting through `runtime`.
     pub(super) fn new(
@@ -206,7 +206,7 @@ impl<'a> TurnView<'a> {
 #[cfg(test)]
 mod tests {
     use crate::turn::testing::message;
-    use crate::turn::Turn;
+    use crate::turn::TurnUnderWay;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::confidentiality::Classification;
@@ -220,7 +220,7 @@ mod tests {
     #[tokio::test]
     async fn the_calling_message_is_the_one_carrying_the_calls_of_the_step() {
         let mut state = AgentChannelState::default();
-        let mut turn = Turn::begun(AgentId::new(), &mut state);
+        let mut turn = TurnUnderWay::begun(AgentId::new(), &mut state);
         let ready = || ToolCallState::approved(make_tool_call("start_subagent"));
         assert_eq!(turn.view().calling_message(), None, "outside a step of calls");
 
@@ -250,7 +250,7 @@ mod tests {
         let mut state = AgentChannelState::default();
         let before = Message { turn_id: Some(TurnId::new()), ..step("a turn before") };
         state.said(ThreadId::default(), before);
-        let mut turn = Turn::begun(AgentId::new(), &mut state);
+        let mut turn = TurnUnderWay::begun(AgentId::new(), &mut state);
         turn.say(step("first step"), &Discard).await.unwrap();
         let ended = ToolCallState::answered(call.clone(), result("current step"));
         turn.tool_calls()

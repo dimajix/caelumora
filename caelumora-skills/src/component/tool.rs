@@ -24,7 +24,7 @@ use caelumora_agents::tool::{
     arguments, described, tool_text, ApprovalMode, FixedTools, Tool, ToolError, ToolOutput,
     ToolResult,
 };
-use caelumora_agents::turn::TurnView;
+use caelumora_agents::turn::Turn;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::prompt_catalogue::PromptError;
@@ -132,12 +132,12 @@ pub(super) fn tools(
 }
 
 /// The skills a tool of `turn` may load (`reader_in`).
-async fn tool_reader(turn: &TurnView<'_>) -> Result<Arc<dyn SkillReader>, ToolError> {
+async fn tool_reader(turn: &Turn<'_>) -> Result<Arc<dyn SkillReader>, ToolError> {
     reader_in(&turn.situation()).await.ok_or_else(no_session)
 }
 
-/// What a tool of `turn` writes skills by (`TurnView::writer`, issue 516).
-async fn tool_writer(turn: &TurnView<'_>) -> Result<Arc<dyn SkillWriter>, ToolError> {
+/// What a tool of `turn` writes skills by (`Turn::writer`, issue 516).
+async fn tool_writer(turn: &Turn<'_>) -> Result<Arc<dyn SkillWriter>, ToolError> {
     turn.writer::<dyn SkillWriter>().await.ok_or_else(no_session)
 }
 
@@ -257,7 +257,7 @@ impl Tool for ListSkillsTool {
         &self,
         _params: &Value,
         _answers: Option<&Answers>,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let skills = tool_reader(turn).await?.usable_skills().await?;
         let listed: Vec<Value> = skills.iter().map(|s| serde_json::json!({ "name": s.name.name.as_str(), "description": s.description.as_str(), "skill_id": s.id })).collect();
@@ -286,7 +286,7 @@ impl Tool for LoadSkillTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         #[derive(Deserialize)]
         struct Load {
@@ -335,7 +335,7 @@ impl Tool for CreateSkillTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let Create { name, description, body, scope } = arguments(params)?;
         let skills = tool_writer(turn).await?;
@@ -381,7 +381,7 @@ impl Tool for UpdateSkillTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let Update { name, description, body } = Update::of(params)?;
         let skill = tool_reader(turn).await?.usable_skill_named(name.trim()).await?;

@@ -12,7 +12,7 @@ use crate::command::AgentCommand;
 use crate::library::{register_components, AgentsLibrary};
 use crate::prompt::{NAMESPACE, PROMPTS};
 use crate::tool::{Tool, ToolOutput, ToolProvider, ToolResult};
-use crate::turn::{Turn, TurnChanges};
+use crate::turn::{TurnChanges, TurnUnderWay};
 use anyhow::Result;
 use async_trait::async_trait;
 use caelumora_api::command::CommandResult;
@@ -77,7 +77,7 @@ pub fn turn<'a>(
     agent: AgentId,
     owner: UserId,
     state: &'a mut AgentChannelState,
-) -> Turn<'a> {
+) -> TurnUnderWay<'a> {
     let channel = &session.channels()[0];
     let line = ThreadId::line(channel.id());
     // On the owner's word; with the rights the kernel builds for the agent (issue 516).
@@ -90,8 +90,12 @@ pub fn turn<'a>(
             Default::default(),
         ),
     );
-    Turn::of(state, line, agent_runtime(participant_runtime_in(channel, ActorId::Agent(agent))))
-        .expect("a turn was begun")
+    TurnUnderWay::of(
+        state,
+        line,
+        agent_runtime(participant_runtime_in(channel, ActorId::Agent(agent))),
+    )
+    .expect("a turn was begun")
 }
 
 /// What `provider` offers in a turn that reaches no channel (issue 290) -
@@ -103,7 +107,7 @@ pub async fn offered_anywhere(provider: &dyn ToolProvider) -> Result<Vec<ToolDes
         Work::new(Default::default(), None, Default::default(), Default::default()),
     );
     let Some(turn) =
-        Turn::of(&mut state, ThreadId::default(), detached_actor_runtime(AgentId::new()))
+        TurnUnderWay::of(&mut state, ThreadId::default(), detached_actor_runtime(AgentId::new()))
     else {
         return Err("no turn was begun".to_string());
     };
@@ -128,7 +132,8 @@ pub async fn executed_anywhere(
         Work::new(Default::default(), None, Default::default(), Default::default()),
     );
     let runtime = detached_actor_runtime(AgentId::new());
-    let turn = Turn::of(&mut state, ThreadId::default(), runtime).expect("a turn was begun");
+    let turn =
+        TurnUnderWay::of(&mut state, ThreadId::default(), runtime).expect("a turn was begun");
     tool_named(provider, name).execute(&params, None, &turn.view()).await
 }
 
@@ -527,16 +532,16 @@ fn register_model(
 
 /// What tests of other crates do with a turn, under names of their own -
 /// the turn's API is not widened by them.
-impl Turn<'_> {
-    /// Records `message` as said in the turn (`Turn::push_message`), without
+impl TurnUnderWay<'_> {
+    /// Records `message` as said in the turn (`TurnUnderWay::push_message`), without
     /// telling the channel: a transcript for a component to work on.
     pub fn record_said(&mut self, message: Message) -> Message {
         self.push_message(message)
     }
 
     /// Carries out a call of `tool` with `params` and `answers` in the turn as its `ToolExecutor`
-    /// does once the call may run: on the turn's view, what it changes of the turn taken over
-    /// where it succeeds (`Turn::take_changes`, issue 667) - for a test of what a tool does in a
+    /// does once the call may run: on the turn's view, what it changes of the turn taken over where
+    /// it succeeds (`TurnUnderWay::take_changes`, issue 667) - for a test of what a tool does in a
     /// turn, past the executor's checks.
     ///
     /// # Errors
@@ -554,7 +559,8 @@ impl Turn<'_> {
 
     /// Carries out `command` with `args` in the turn, as the agent's body does once its channel
     /// admitted it: on the turn's view and branch, what it brings taken over where it succeeds
-    /// (`Turn::take_command_output`, issue 667) - for a test of what a command does in a turn.
+    /// (`TurnUnderWay::take_command_output`, issue 667) - for a test of what a command does in a
+    /// turn.
     ///
     /// # Errors
     /// What the command fails with, or taking over what it brought.
@@ -568,7 +574,7 @@ impl Turn<'_> {
     }
 
     /// Records `change` as staged in the turn, as the output of a step that succeeded stages it
-    /// (`Turn::take_changes`).
+    /// (`TurnUnderWay::take_changes`).
     ///
     /// # Errors
     /// If it cannot be kept with the turn.
@@ -579,27 +585,28 @@ impl Turn<'_> {
         Ok(())
     }
 
-    /// Records `message` as given to the agent in the turn (`Turn::give`), as the knowledge
+    /// Records `message` as given to the agent in the turn (`TurnUnderWay::give`), as the knowledge
     /// `knowledge` if it is: a transcript for a component to work on.
     pub fn record_given(&mut self, message: Message, knowledge: Option<KnowledgeRef>) {
         self.give(message, knowledge);
     }
 
-    /// Sets what the turn's `ContextProvider` assembled (`Turn::set_context`).
+    /// Sets what the turn's `ContextProvider` assembled (`TurnUnderWay::set_context`).
     pub fn record_context(&mut self, parts: Vec<PromptPart>, knowledge: Vec<KnowledgeRef>) {
         self.set_context(parts, knowledge);
     }
 
-    /// Writes `replacement` as the actor writes what an activity replaces (`Turn::compact`).
+    /// Writes `replacement` as the actor writes what an activity replaces
+    /// (`TurnUnderWay::compact`).
     ///
     /// # Errors
-    /// As `Turn::compact`.
+    /// As `TurnUnderWay::compact`.
     pub fn record_compacted(&mut self, replacement: BranchReplacement) -> Result<()> {
         self.compact(replacement)
     }
 
-    /// Takes the turn over as its actor does once it completes (`Turn::commit`), its last events
-    /// sent nowhere: what has the kernel commit what a test staged on it (issue 518).
+    /// Takes the turn over as its actor does once it completes (`TurnUnderWay::commit`), its last
+    /// events sent nowhere: what has the kernel commit what a test staged on it (issue 518).
     pub async fn take_over(self) {
         self.commit(false, &Discard).await;
     }
@@ -607,7 +614,7 @@ impl Turn<'_> {
 
 /// How the tests of this crate begin a turn, or take up one they began, past its own API.
 #[cfg(test)]
-impl<'a> Turn<'a> {
+impl<'a> TurnUnderWay<'a> {
     /// A turn begun on `agent_channel_state` with a default context, no
     /// tools and the default profile, as `under_way` - what a test needs to
     /// work in one.
@@ -636,7 +643,10 @@ impl<'a> Turn<'a> {
 
 /// A turn of the agent of `with` in its channel, begun in `state`: where a
 /// test of a tool on the workspace calls it.
-pub fn workspace_turn<'a>(with: &WithWorkspace, state: &'a mut AgentChannelState) -> Turn<'a> {
+pub fn workspace_turn<'a>(
+    with: &WithWorkspace,
+    state: &'a mut AgentChannelState,
+) -> TurnUnderWay<'a> {
     let channel = &with.session.channels()[0];
     // On the owner's word; with the rights the kernel builds for the agent, a participant of the
     // channel (issue 516).
@@ -652,5 +662,5 @@ pub fn workspace_turn<'a>(with: &WithWorkspace, state: &'a mut AgentChannelState
         ),
     );
     let runtime = agent_runtime(participant_runtime_in(channel, ActorId::Agent(with.agent)));
-    Turn::of(state, line, runtime).expect("a turn was begun")
+    TurnUnderWay::of(state, line, runtime).expect("a turn was begun")
 }

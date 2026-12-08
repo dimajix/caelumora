@@ -12,7 +12,7 @@ use super::{next, of_workspace, shell, tool, Use, UsingTool};
 use crate::component::WorkspaceParams;
 use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, Tool, ToolError, ToolOutput, ToolResult};
-use caelumora_agents::turn::TurnView;
+use caelumora_agents::turn::Turn;
 use caelumora_api::workspace::shell::{
     kill_on_drop, run_description, RUN_COMMAND, SHELL_PRESENTATION,
 };
@@ -180,7 +180,7 @@ impl Tool for RunCommandTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, shell) = shell(turn).await?;
         let Run { command, wait_secs } = arguments(params)?;
@@ -223,7 +223,7 @@ impl Tool for CommandOutputTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, shell) = shell(turn).await?;
         let Follow { id, offset, wait_secs } = arguments(params)?;
@@ -258,7 +258,7 @@ impl Tool for KillCommandTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, shell) = shell(turn).await?;
         let Follow { id, offset, .. } = arguments(params)?;

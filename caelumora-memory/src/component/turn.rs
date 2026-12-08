@@ -12,7 +12,7 @@
 use crate::extension::{MemoryReader, MemoryWriter};
 use crate::memory::{MemoryChange, MemoryId};
 use caelumora_agents::tool::{ToolError, ToolResult};
-use caelumora_agents::turn::TurnView;
+use caelumora_agents::turn::Turn;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::ledger::Change;
 use std::sync::Arc;
@@ -35,7 +35,7 @@ impl TurnMemory {
     /// `ExecutionFailed` where the memory cannot be reached - a turn in no session -, or no number
     /// can be reserved.
     pub(crate) async fn remember(
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
         text: String,
     ) -> ToolResult<(MemoryId, MemoryChange)> {
         let reserved = Self::writer(turn).await?.reserve_id().await;
@@ -54,7 +54,7 @@ impl TurnMemory {
     /// # Errors
     /// `ExecutionFailed` where what the turn staged cannot be read.
     pub(crate) async fn update(
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
         id: MemoryId,
         text: String,
     ) -> ToolResult<Option<MemoryChange>> {
@@ -70,10 +70,7 @@ impl TurnMemory {
     ///
     /// # Errors
     /// As `update`.
-    pub(crate) async fn forget(
-        turn: &TurnView<'_>,
-        id: MemoryId,
-    ) -> ToolResult<Option<MemoryChange>> {
+    pub(crate) async fn forget(turn: &Turn<'_>, id: MemoryId) -> ToolResult<Option<MemoryChange>> {
         let known = Self::knows(turn, id).await?;
         Ok(known.then_some(MemoryChange(Change::Remove { id })))
     }
@@ -87,7 +84,7 @@ impl TurnMemory {
     /// `InvalidParameter` if there is no such entry here, `PermissionDenied` if the policy refuses,
     /// or as `remember` and `update`.
     pub(crate) async fn reclassify(
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
         id: MemoryId,
         classification: Classification,
     ) -> ToolResult<MemoryChange> {
@@ -106,7 +103,7 @@ impl TurnMemory {
 
     /// Whether entry `id` stands as the turn sees it, and is the turn's to change: recalled here
     /// (`MemoryReader::recalled`), or remembered in the turn - and not forgotten in it since.
-    async fn knows(turn: &TurnView<'_>, id: MemoryId) -> ToolResult<bool> {
+    async fn knows(turn: &Turn<'_>, id: MemoryId) -> ToolResult<bool> {
         let reader = turn.situation().reader::<dyn MemoryReader>().await;
         let mut known = reader.is_some_and(|memory| memory.recalled().iter().any(|m| m.id == id));
         let staged = turn.staged::<MemoryChange>().map_err(|e| {
@@ -123,7 +120,7 @@ impl TurnMemory {
     }
 
     /// The writer of the agent's memory bound to the turn's work.
-    async fn writer(turn: &TurnView<'_>) -> ToolResult<Arc<dyn MemoryWriter>> {
+    async fn writer(turn: &Turn<'_>) -> ToolResult<Arc<dyn MemoryWriter>> {
         turn.writer::<dyn MemoryWriter>()
             .await
             .ok_or_else(|| ToolError::ExecutionFailed("your memory cannot be reached here".into()))

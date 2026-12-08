@@ -11,7 +11,7 @@
 use caelumora_agents::command::{AgentCommand, AgentCommandOutput};
 use caelumora_agents::library::AgentsLibrary;
 use caelumora_agents::testing::{about_agent_commands, agent_runtime, calling, register_scripted};
-use caelumora_agents::turn::TurnView;
+use caelumora_agents::turn::Turn;
 use caelumora_api::command::CommandError;
 use caelumora_api::command::{Command, CommandProvider, CommandResult};
 use caelumora_api::component::{ComponentFacets, ComponentKind};
@@ -680,7 +680,7 @@ impl AgentCommand for Noting {
     async fn execute(
         &self,
         args: &str,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
         _branch: &Branch<'_>,
     ) -> CommandResult<AgentCommandOutput> {
         let failed = |reason: String| CommandError::Failed { command: "jot".to_string(), reason };

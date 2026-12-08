@@ -4,7 +4,7 @@
 //! there, or attaches one to its next message. Each reads the message that carries the attachment
 //! as it stands, through the view of the agent's channel: one a change removed is not found, and
 //! its label is the current one. What `attach` attaches, it has copied in its turn's name
-//! (`TurnView::copy_attachment`); what `copy_attachment` copies, the workspace's files write none
+//! (`Turn::copy_attachment`); what `copy_attachment` copies, the workspace's files write none
 //! larger than its storage takes (issue 516).
 
 use super::{AttachmentsComponent, ATTACHMENTS_KIND};
@@ -15,7 +15,7 @@ use caelumora_agents::tool::{
     arguments, described, page_of, page_parameters, tool_text, workspace_reader, workspace_writer,
     TextPosition, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
 };
-use caelumora_agents::turn::TurnView;
+use caelumora_agents::turn::Turn;
 use caelumora_api::content::ByteStream;
 use caelumora_api::error::ContentError;
 use caelumora_api::reader::ChannelReader;
@@ -108,7 +108,7 @@ fn reference() -> (&'static str, ToolParameters) {
 ///
 /// # Errors
 /// `InvalidParameter` if its transcript numbered none so.
-fn attachment_named(turn: &TurnView<'_>, reference: &str) -> ToolResult<(MessageId, ContentId)> {
+fn attachment_named(turn: &Turn<'_>, reference: &str) -> ToolResult<(MessageId, ContentId)> {
     turn.attachment_named(reference).ok_or_else(|| {
         ToolError::InvalidParameter(format!(
             "there is no attachment '{reference}' in this conversation"
@@ -123,7 +123,7 @@ fn attachment_named(turn: &TurnView<'_>, reference: &str) -> ToolResult<(Message
 /// As `attachment_named`; `ExecutionFailed` if the turn is in no channel, and what reading the
 /// channel reports.
 async fn place_of(
-    turn: &TurnView<'_>,
+    turn: &Turn<'_>,
     reference: &str,
 ) -> ToolResult<((MessageId, ContentId), Box<dyn ChannelReader>)> {
     let place = attachment_named(turn, reference)?;
@@ -140,7 +140,7 @@ async fn place_of(
 ///
 /// # Errors
 /// As `place_of`; `InvalidParameter` if its message no longer carries it.
-async fn attachment(turn: &TurnView<'_>, reference: &str) -> ToolResult<ContentRef> {
+async fn attachment(turn: &Turn<'_>, reference: &str) -> ToolResult<ContentRef> {
     let ((message, id), channel) = place_of(turn, reference).await?;
     Ok(channel.attachment(message, id).await?)
 }
@@ -150,7 +150,7 @@ async fn attachment(turn: &TurnView<'_>, reference: &str) -> ToolResult<ContentR
 /// # Errors
 /// As `attachment`; `ExecutionFailed` if its storage fails.
 async fn attachment_content(
-    turn: &TurnView<'_>,
+    turn: &Turn<'_>,
     reference: &str,
 ) -> ToolResult<(ContentRef, ByteStream)> {
     let ((message, id), channel) = place_of(turn, reference).await?;
@@ -213,7 +213,7 @@ impl Tool for ViewAttachmentTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let Named { reference } = arguments(params)?;
         let attachment = attachment(turn, &reference).await?;
@@ -260,7 +260,7 @@ impl Tool for ReadAttachmentTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let Read { reference, start_line, start_offset, line_count } = arguments(params)?;
         let (attachment, content) = attachment_content(turn, &reference).await?;
@@ -316,7 +316,7 @@ impl Tool for CopyAttachmentTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let CopyTo { reference, path } = arguments(params)?;
         // A workspace used in the channel takes what the channel holds: the attachment's
@@ -381,7 +381,7 @@ impl Tool for AttachTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let Named { reference } = arguments(params)?;
         let (message, id) = attachment_named(turn, &reference)?;
@@ -398,7 +398,7 @@ mod tests {
     use crate::testing::prompts;
     use bytes::Bytes;
     use caelumora_agents::testing::{self, agent_runtime};
-    use caelumora_agents::turn::Turn;
+    use caelumora_agents::turn::TurnUnderWay;
     use caelumora_api::content::ByteStream;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
@@ -774,7 +774,7 @@ mod tests {
             begun.work.context.frame.profile =
                 ModelProfile { max_images: 4, ..ModelProfile::default() };
         }
-        let seeing = Turn::of(
+        let seeing = TurnUnderWay::of(
             &mut state,
             ThreadId::line(session.channels()[0].id()),
             agent_runtime(participant_runtime_in(&session.channels()[0], ActorId::Agent(helper))),

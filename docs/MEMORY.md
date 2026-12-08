@@ -24,7 +24,7 @@ All three kinds of memory work alike:
 *   **What the turn sees** is the entries as they stand with the turn's own staged changes in them.
     An entry revoked in the turn that wrote it is revoked like any other: both changes are taken
     over, and its number is used up.
-*   **The logic is a wrapper around the turn.** `Turn` knows nothing of notes or memory; the
+*   **The logic is a wrapper around the turn.** `TurnUnderWay` knows nothing of notes or memory; the
     notes' `TurnNotes` and the memory's `TurnMemory` hold the logic, and the components use them.
     What may be read of them, and which of a turn's changes are applied, their plugins decide.
 *   **Every read is recorded** as knowledge (see [Recording what was
@@ -223,14 +223,14 @@ once per channel its recalled entries were written in; the channel's history up 
 where; an entity - a skill loaded into the turn as a whole, a file or directory of the session's
 workspace by its place within it, its path.
 
-A read is recorded with the turn (`Turn::record_knowledge`) and goes into the `ContextRef` of every
-message produced after it. A `PromptProvider` returns the knowledge its part contains with the part,
-so prompt parts record their reads as well; a tool returns what it read with its output, which the
-`ToolExecutor` records and keeps on the result as well, so that the transcript holds it (see
-[TOOLS.md](TOOLS.md)). What the transcript holds is read back too: the file tools write a file only
-as the agent last knew it (`AgentChannelState::last_known`), and a compaction gives again what the
-agent knew whole in the part it replaces (see [AGENT-TURN.md](AGENT-TURN.md#compaction)). What was
-read is shown with the context of a message (see
+A read is recorded with the turn (`TurnUnderWay::record_knowledge`) and goes into the `ContextRef`
+of every message produced after it. A `PromptProvider` returns the knowledge its part contains with
+the part, so prompt parts record their reads as well; a tool returns what it read with its output,
+which the `ToolExecutor` records and keeps on the result as well, so that the transcript holds it
+(see [TOOLS.md](TOOLS.md)). What the transcript holds is read back too: the file tools write a file
+only as the agent last knew it (`AgentChannelState::last_known`), and a compaction gives again what
+the agent knew whole in the part it replaces (see [AGENT-TURN.md](AGENT-TURN.md#compaction)). What
+was read is shown with the context of a message (see
 [AGENT-TURN.md](AGENT-TURN.md#asking-what-an-agent-saw)). A turn that read private notes or memory
 has seen private knowledge, which whoever records the reading marks so (`KnowledgeRef::private`),
 and which makes its reasoning private (see [CONFIDENTIALITY.md](CONFIDENTIALITY.md)).
@@ -261,6 +261,6 @@ Two technical words are not tiers: **state** is the container the `StateStore` k
 context and turn state live *in* state), as opposed to **entities** in the `EntityStore` - the
 notes and the memory among them; and
 the structs named `…Context` (`SecurityContext`, `EventContext`, `ComponentContext`,
-`CommandContext`, `Turn`) are *operation contexts*, the circumstances an operation runs in,
+`CommandContext`, `TurnUnderWay`) are *operation contexts*, the circumstances an operation runs in,
 unrelated to the model's context. In prose, "context" alone always means the model's context; the
 others are named in full.

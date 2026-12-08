@@ -11,7 +11,7 @@ use super::{nothing_to_compact, CompactionComponent};
 use async_trait::async_trait;
 use caelumora_agents::activity::{ActivityError, ActivityOutput, ActivityProvider};
 use caelumora_agents::situation::Situation;
-use caelumora_agents::turn::TurnView;
+use caelumora_agents::turn::Turn;
 use caelumora_domain::agent::Branch;
 use std::sync::atomic::Ordering;
 use tracing::info;
@@ -41,7 +41,7 @@ impl ActivityProvider for CompactionComponent {
 
     async fn carry_out(
         &self,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
         branch: &Branch<'_>,
     ) -> Result<ActivityOutput, ActivityError> {
         let compacted = self.compact(turn, branch).await.map_err(|e| {

@@ -1,11 +1,11 @@
-//! How a turn ends: taken over when it completes (`Turn::commit`), or
-//! given up when it fails or is stopped (`Turn::give_up`, issue 145). Either
+//! How a turn ends: taken over when it completes (`TurnUnderWay::commit`), or
+//! given up when it fails or is stopped (`TurnUnderWay::give_up`, issue 145). Either
 //! way its messages stay where they were said, followed by its end (issue
 //! 258). Both use the turn up and return what is still needed of it: the
 //! contexts its last events are sent in (`Answering`) and the tool calls it
 //! abandoned.
 
-use super::Turn;
+use super::TurnUnderWay;
 use crate::tool::TurnEnd;
 use crate::turn::tool_calls::ToolCalls;
 use caelumora_api::actor::Answering;
@@ -26,12 +26,12 @@ pub(crate) struct CommittedTurn {
     /// What its answer is sent with: the context the turn had (issue 85).
     pub(crate) answering: Answering,
     /// The tool calls that had no result when it ended, answered as not
-    /// executed (`Turn::abandon_tool_calls`, issue 148): their approval
+    /// executed (`TurnUnderWay::abandon_tool_calls`, issue 148): their approval
     /// requests are to be withdrawn.
     pub(crate) abandoned_calls: Vec<ToolCallState>,
 }
 
-impl Turn<'_> {
+impl TurnUnderWay<'_> {
     /// Takes the completed turn over and ends it (issues 06, 17, 47, 62, 65):
     ///
     /// - its answer is what it said that is not internal, kept with the turn
@@ -123,7 +123,7 @@ impl Turn<'_> {
     /// abandoned.
     ///
     /// The turn is ending: a failed send is logged, not returned. The
-    /// message is kept all the same (`Turn::say`).
+    /// message is kept all the same (`TurnUnderWay::say`).
     async fn abandon_tool_calls(
         &mut self,
         end: TurnEnd<'_>,
@@ -172,8 +172,12 @@ mod tests {
 
     /// A turn begun on `state`, whose model called `tool` with `arguments`;
     /// the call ran if `ran`.
-    fn a_turn_that_called<'a>(state: &'a mut AgentChannelState, tool: &str, ran: bool) -> Turn<'a> {
-        let mut turn = Turn::begun(AgentId::default(), state);
+    fn a_turn_that_called<'a>(
+        state: &'a mut AgentChannelState,
+        tool: &str,
+        ran: bool,
+    ) -> TurnUnderWay<'a> {
+        let mut turn = TurnUnderWay::begun(AgentId::default(), state);
         let call = ToolCall {
             id: Some("1".to_string()),
             arguments: serde_json::json!({ "to": "bob" }),
@@ -233,7 +237,7 @@ mod tests {
 
     /// What the model of the next turn begun on `state` is given.
     fn given_next(state: &mut AgentChannelState) -> Vec<Message> {
-        let mut turn = Turn::begun(AgentId::default(), state);
+        let mut turn = TurnUnderWay::begun(AgentId::default(), state);
         executor::block_on(turn.full_context()).expect("resolved").0
     }
 
@@ -283,9 +287,9 @@ mod tests {
 
     /// A turn begun on `state`, whose model called `send_mail` and `delete`
     /// in one step: `send_mail` ran, `delete` waits for its approval.
-    fn a_turn_with_an_open_step(state: &mut AgentChannelState) -> Turn<'_> {
+    fn a_turn_with_an_open_step(state: &mut AgentChannelState) -> TurnUnderWay<'_> {
         use caelumora_domain::approval::ToolMatcher;
-        let mut turn = Turn::begun(AgentId::default(), state);
+        let mut turn = TurnUnderWay::begun(AgentId::default(), state);
         let call = |id: &str, name: &str| ToolCall {
             id: Some(id.to_string()),
             arguments: serde_json::json!({ "to": "bob" }),
@@ -389,7 +393,7 @@ mod tests {
     #[tokio::test]
     async fn a_turn_given_up_before_it_said_anything_leaves_its_end() {
         let mut state = a_state_with("hello");
-        let turn = Turn::begun(AgentId::default(), &mut state);
+        let turn = TurnUnderWay::begun(AgentId::default(), &mut state);
         turn.give_up(GivenUpReason::Left, &Discard).await;
         assert_eq!(
             given_up_turns(&state, ThreadId::default()).len(),
@@ -403,7 +407,7 @@ mod tests {
     #[tokio::test]
     async fn committing_a_turn_answers_with_its_final_messages_and_clears_its_work() {
         let mut agent_channel_state = AgentChannelState::default();
-        let mut turn = Turn::begun(AgentId::default(), &mut agent_channel_state);
+        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel_state);
 
         let mut internal = message("working on it");
         internal.internal = true;
@@ -430,7 +434,7 @@ mod tests {
     #[tokio::test]
     async fn a_turn_compacted_while_under_way_answers_with_all_it_said_and_nothing_else() {
         let mut agent_channel_state = AgentChannelState::default();
-        let mut turn = Turn::begun(AgentId::default(), &mut agent_channel_state);
+        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel_state);
         let first = message("first");
         let second = message("second");
         turn.push_message(first.clone());

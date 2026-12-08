@@ -1,6 +1,6 @@
 //! What a step of a turn changes of it (issue 667): a tool's call or a command reads its turn and
 //! changes nothing of it itself; what it changes it brings as [`TurnChanges`], which the agent
-//! takes over as the step succeeds (`Turn::take_changes`), and drops where it fails.
+//! takes over as the step succeeds (`TurnUnderWay::take_changes`), and drops where it fails.
 
 use caelumora_domain::content::ContentRef;
 use caelumora_domain::context::KnowledgeRef;
@@ -27,7 +27,7 @@ impl TurnChanges {
     }
 
     /// Gives `message` to read, as the knowledge `knowledge` if it is knowledge - not a second
-    /// time where it is given already (`TurnView::given_already`).
+    /// time where it is given already (`Turn::given_already`).
     pub fn give(&mut self, message: Message, knowledge: Option<KnowledgeRef>) {
         self.given.push((message, knowledge));
     }

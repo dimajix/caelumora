@@ -98,7 +98,7 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 mod tests {
     use super::*;
     use crate::testing;
-    use crate::turn::Turn;
+    use crate::turn::TurnUnderWay;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::tool::testing::make_tool_description;
@@ -122,7 +122,7 @@ mod tests {
             ),
         );
         state.offer_tools(ThreadId::default(), sets);
-        let turn = Turn::under_way(AgentId::new(), &mut state);
+        let turn = TurnUnderWay::under_way(AgentId::new(), &mut state);
         let provider =
             ToolSetsComponent { position: PromptPosition::Start, prompts: testing::prompts() };
         provider.get_prompt(&turn.situation()).await.unwrap()

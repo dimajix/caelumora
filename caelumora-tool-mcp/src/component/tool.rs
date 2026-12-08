@@ -18,7 +18,7 @@ use async_trait::async_trait;
 use caelumora_agents::tool::{
     cut_to_preview, Tool, ToolError, ToolOutput, ToolResult, ToolSource, Undiscovered,
 };
-use caelumora_agents::turn::TurnView;
+use caelumora_agents::turn::Turn;
 use caelumora_api::cache::ExpiringCache;
 use caelumora_domain::question::Answers;
 use caelumora_domain::remote::RemoteEndpoint;
@@ -260,7 +260,7 @@ impl Tool for McpTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let server = &self.server;
         let name = &self.description.name;

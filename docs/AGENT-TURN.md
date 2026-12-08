@@ -1,9 +1,9 @@
 # The Agent Turn
 
-How an agent answers: the cycle its `AgentActor` runs, the `Turn` it works on, how a turn survives a
-crash, and how it can be told afterwards what the model saw. What an agent remembers beyond a turn -
-notes, private notes, memory - is described in [MEMORY.md](MEMORY.md); the components that take part
-in a turn in [COMPONENTS.md](COMPONENTS.md); tools in
+How an agent answers: the cycle its `AgentActor` runs, the `TurnUnderWay` it works on, how a turn
+survives a crash, and how it can be told afterwards what the model saw. What an agent remembers
+beyond a turn - notes, private notes, memory - is described in [MEMORY.md](MEMORY.md); the
+components that take part in a turn in [COMPONENTS.md](COMPONENTS.md); tools in
 [TOOLS.md](TOOLS.md), approvals in [APPROVALS.md](APPROVALS.md).
 
 ## The cognitive cycle
@@ -84,7 +84,7 @@ its thread (see [The transcript as a tree](#the-transcript-as-a-tree)):
     ends the turn. The actor knows no activity by name: what one does and when it is due is its
     component's. An activity changes nothing itself (issue 667): it reads the branch it works on
     (`Branch`) and the view of its turn, and brings what came of it and what replaces the start of
-    its branch (`ActivityOutput`), which the actor writes once it is done (`Turn::compact`).
+    its branch (`ActivityOutput`), which the actor writes once it is done (`TurnUnderWay::compact`).
 *   **`ExecutingTools`** runs the calls that are ready, one after another in the order the model
     made them, up to the first that waits for a person: what the model asks for in one answer may
     count on the order of their effects, so no call runs before an earlier one that has not ended
@@ -175,15 +175,15 @@ Every message passes the agent's `EmitOutProcessor`s and is published through th
 out what only the agent's owner may see (see [CONFIDENTIALITY.md](CONFIDENTIALITY.md)). A message
 they drop is not said, and the calls it carries are not run: a call runs only with the message that
 carries it, which its step keeps (`ToolStep::message`) and a call reads while it runs
-(`TurnView::calling_message`, issue 557), labelled as it left the processors; a step whose message
-was dropped ends as one answered without calls does. A processor fails as every component does (see
+(`Turn::calling_message`, issue 557), labelled as it left the processors; a step whose message was
+dropped ends as one answered without calls does. A processor fails as every component does (see
 [COMPONENTS.md](COMPONENTS.md)): failing closed, it gives the turn up. A complete message is *said*
-(`Turn::say`): kept in the turn, then published, so that the channel learns of every message the
-turn keeps as it is made; its answer - a message of the model calling no tools, not a step of a
+(`TurnUnderWay::say`): kept in the turn, then published, so that the channel learns of every message
+the turn keeps as it is made; its answer - a message of the model calling no tools, not a step of a
 plan, with words or without - carries what the turn put aside to attach (`ToolOutput::put_aside`,
 issue 282), which the channel claims as it claims an upload. A partial one is only *shown*
-(`Turn::show`). Both take the actor's output as a parameter: the turn is handed to every component
-working in it, and none of them is to speak in the agent's name.
+(`TurnUnderWay::show`). Both take the actor's output as a parameter: only the actor speaks in the
+agent's name, no component working in the turn.
 
 While a plan runs, the messages of its steps are *internal*: kept like every message and published
 as intermediate, but heard by no other participant and not the answer. The answer after the last
@@ -204,7 +204,7 @@ for - by `stop`, `bye`, `silence` - decides that the turn ends with its step. Th
 change nothing of the turn: they ask with their output (`ToolOutput::steer`). What a plan may cost
 is bounded by its steps: `create_plan` refuses a plan of more than `Plan::MAX_STEPS`, those planned
 already included - by the plan in play and by the calls of its step that succeeded
-(`TurnView::planned_steps`) -, and the plan stays as it was.
+(`Turn::planned_steps`) -, and the plan stays as it was.
 
 The agent announces its state to the users as it changes (`StateChanged`), each state once, in its
 own context rather than a turn's: its state is the agent's, not part of an answer. It announces it
@@ -214,19 +214,20 @@ the run loop's: the channel wakes a sleeping agent itself, synchronously, becaus
 deciding right after whom to ask, leaves the sleeping out; the run loop is notified and announces
 `Idle`.
 
-## The `Turn`
+## The `TurnUnderWay`
 
 The agent's state in its channel is its `AgentChannelState` - history, transcript, the texts of its
 prompt parts; its notes and its memory across channels plugins keep, system services the turn
-reaches through their readers and writers (see [MEMORY.md](MEMORY.md)). A `Turn` is the
-handle to the state in its channel while a turn is under way, and only then: between turns the actor
-works on the state itself, and taking a turn over or giving it up uses the handle up.
+reaches through their readers and writers (see [MEMORY.md](MEMORY.md)). A `TurnUnderWay` is what the
+actor works on the state in its channel through while a turn is under way, and only then: between
+turns the actor works on the state itself, and taking a turn over or giving it up uses it up. No
+component is handed it: a step of the turn reads the turn's view (`Turn`, issue 667).
 
 What a turn does to the state - beginning, saying something, finishing, giving up - is a rule of the
 state, kept with it in the domain (`AgentChannelState::begin_turn`, `offer_tools`, `said`,
 `finish_turn`, `give_up_turn`), each given the thread it happens in: the transcript holds the branch
-of every thread, so these stay on `AgentChannelState`. `Turn` calls these and does what runs around
-them.
+of every thread, so these stay on `AgentChannelState`. `TurnUnderWay` calls these and does what runs
+around them.
 
 The working state of a turn is one value per thread, the `turn` of the agent's part of the thread
 (`AgentThreadState`, issue 602), `None` between turns - beside what its calls there used
@@ -260,30 +261,31 @@ the state knows: the transcript the turn begins with (`AgentChannelState::begin_
 The rest is the turn's own: the changes staged for system services, its course - the tool calls,
 the plan - and how it ends, once decided.
 
-**The turn's situation** (`Turn::situation`, issue 399) is what is read of it: where the piece of
-work stands and what it sees from there - who works, in which channel and session, in whose name,
-bound by which classification, what it has seen so far (its label), the tools it was offered, and
-its session to navigate. A `Situation` is what every piece of work of an agent has, so an external
-agent's work has one too. It holds none of the agent's state in its channel (issue 667): what reads
-that state is given it by the actor beside the situation - the `ContextProvider` the state, an
-activity the branch of the transcript it works on (`Turn::branch`, a `Branch`) -, and a tool's call
-never reads the agent's transcript. The `Turn` reads through it and passes none of it on: its own
-methods change something - stage, say, give, compact -, act in the channel, or read what only the
-turn holds (its id, how it ends). A tool's call is given the turn's view instead (`Turn::view`, a
-`TurnView`, issue 667): the situation, what the turn staged, its plan, the results of its calls so
-far, what the agent knew and was given - read, never changed; what a call changes of the turn comes
-with its output, which the executor takes over (see [TOOLS.md](TOOLS.md#tools)). An activity is
-given the view and its branch, and brings what replaces the start of the branch, which the actor
-writes (`ActivityOutput`, `Turn::compact`). A command is given the view and the branch as well, and
-brings what it answers, what it changes of the turn and what replaces the start of the branch, which
-the agent takes over as it succeeded (`AgentCommandOutput`, `Turn::take_command_output`). No
-component is handed the `Turn` itself (issue 667).
+**The turn's situation** (`TurnUnderWay::situation`, issue 399) is what is read of it: where the
+piece of work stands and what it sees from there - who works, in which channel and session, in whose
+name, bound by which classification, what it has seen so far (its label), the tools it was offered,
+and its session to navigate. A `Situation` is what every piece of work of an agent has, so an
+external agent's work has one too. It holds none of the agent's state in its channel (issue 667):
+what reads that state is given it by the actor beside the situation - the `ContextProvider` the
+state, an activity the branch of the transcript it works on (`TurnUnderWay::branch`, a `Branch`) -,
+and a tool's call never reads the agent's transcript. The `TurnUnderWay` reads through it and passes
+none of it on: its own methods change something - stage, say, give, compact -, act in the channel,
+or read what only the turn holds (its id, how it ends). A tool's call is given the turn's view
+instead (`TurnUnderWay::view`, a `Turn`, issue 667): the situation, what the turn staged, its plan,
+the results of its calls so far, what the agent knew and was given - read, never changed; what a
+call changes of the turn comes with its output, which the executor takes over (see
+[TOOLS.md](TOOLS.md#tools)). An activity is given the view and its branch, and brings what replaces
+the start of the branch, which the actor writes (`ActivityOutput`, `TurnUnderWay::compact`). A
+command is given the view and the branch as well, and brings what it answers, what it changes of the
+turn and what replaces the start of the branch, which the agent takes over as it succeeded
+(`AgentCommandOutput`, `TurnUnderWay::take_command_output`). No component is handed the
+`TurnUnderWay` itself (issue 667).
 
 **The turn's id** is given when it begins and stored with it, so that a turn resumed after a restart
 is the same turn. Every message the turn produces carries it (`Message::turn_id`), so which messages
 belong to one turn can be told from the messages alone. It is not covered by the digest, and a
 modification does not take it over: a changed message stays in the turn it was produced in. What
-the turn's calls gave so far (`TurnView::tool_results`, issue 616) is read by it: the results of its
+the turn's calls gave so far (`Turn::tool_results`, issue 616) is read by it: the results of its
 earlier steps from its messages in the transcript, those of the current step from its calls - a
 step a compaction replaced in the middle of the turn is not among them.
 
@@ -299,7 +301,7 @@ change them or run commands, through its writer the turn's view hands out (`Work
 `shell`). A system service's extensions are cut the same way (issue 516, see
 [PLUGINS.md](PLUGINS.md#what-a-system-service-offers-an-agents-work)): what the work reads by is the
 situation's to hand out (`Situation::reader`, the skills' `SkillReader`), what it acts by the turn's
-view (`TurnView::writer`, the `SkillWriter`, the `ArtifactPublisher`) - each bound to the views of
+view (`Turn::writer`, the `SkillWriter`, the `ArtifactPublisher`) - each bound to the views of
 the work, asking `GetSession` as `session` does, `None` where the work reaches no session or may not
 read it, and asked for where it is used. All are reached through the actor's `ActorRuntime`, which
 the situation and the turn hold and which their components never see: they are given their methods
@@ -314,15 +316,15 @@ writer bound to commit that kind when the turn completes (`ActorRuntime::commit_
 *   **Beginning** fixes the turn's id, envelope, authority and classification. The classification
     and the publication hold for the whole turn, so that what it reads, publishes and remembers is
     judged alike even if the channel's level changes meanwhile.
-*   **Taking a turn over** (`Turn::commit`) records its end, `TurnFinished`, after its messages -
-    which are in the transcript and history since they were said - has the kernel commit what it
-    staged for system services, kind by kind - what cannot be committed is logged and lost, not the
-    turn -, and clears the working state.
-*   **Giving a turn up** (`Turn::give_up`) - failed, left, asked for again, at the limit of model
-    calls - unsays nothing: its messages stay where they were said, and its end follows,
+*   **Taking a turn over** (`TurnUnderWay::commit`) records its end, `TurnFinished`, after its
+    messages - which are in the transcript and history since they were said - has the kernel commit
+    what it staged for system services, kind by kind - what cannot be committed is logged and lost,
+    not the turn -, and clears the working state.
+*   **Giving a turn up** (`TurnUnderWay::give_up`) - failed, left, asked for again, at the limit of
+    model calls - unsays nothing: its messages stay where they were said, and its end follows,
     `TurnGivenUp` with the reason. Nothing it staged is applied. What its tools did stays done;
-    calls still without a result are answered as not executed. The model is told why the turn
-    ended by a fixed text that says nothing of the conversation.
+    calls still without a result are answered as not executed. The model is told why the turn ended
+    by a fixed text that says nothing of the conversation.
 
 A turn that no longer flows into its channel - the channel was lowered below it - is given up as
 `Lowered`, whatever ended it, and of it the model is given only which tools it called and how they
@@ -340,33 +342,33 @@ with the publication the turn had and withdraws the approval requests of the cal
 external agent publishes its answers through the same `Answering`.
 
 **A message given** to the agent to read - a skill a participant or the model loaded, the summary of
-a compaction - is recorded by `Turn::give`, the summary by the compaction that writes it
-(`Turn::compact`): into the transcript as a `Given` entry, which keeps what knowledge it is, if it
-is knowledge - of an entity, `KnowledgeSource::Entity { kind, id, place, digest }` (issue 323) - and
-none for a summary (issue 389); into the history without a context, since the agent did not produce
-it. It is not published, the turn has seen it, and its digest is that of the message - framed as
-given to read ([what is given to read](#what-is-given-to-read)), but no other entry holds a message
-of its id. A tool's call or a command gives what it gives with its output, taken over as it ends
-(`ToolOutput::give`, `AgentCommandOutput::give`), but nothing may stand between the calls of a step
-and their results, which the models refuse: while the calls run, what is given is put aside with the
-step (`ToolStep::after_step`) and written right after the step's tool message - and so is a leave
-noted while the turn waits for a person, and a change of a message of the whole channel
+a compaction - is recorded by `TurnUnderWay::give`, the summary by the compaction that writes it
+(`TurnUnderWay::compact`): into the transcript as a `Given` entry, which keeps what knowledge it is,
+if it is knowledge - of an entity, `KnowledgeSource::Entity { kind, id, place, digest }` (issue
+323) - and none for a summary (issue 389); into the history without a context, since the agent did
+not produce it. It is not published, the turn has seen it, and its digest is that of the message -
+framed as given to read ([what is given to read](#what-is-given-to-read)), but no other entry holds
+a message of its id. A tool's call or a command gives what it gives with its output, taken over as
+it ends (`ToolOutput::give`, `AgentCommandOutput::give`), but nothing may stand between the calls of
+a step and their results, which the models refuse: while the calls run, what is given is put aside
+with the step (`ToolStep::after_step`) and written right after the step's tool message - and so is a
+leave noted while the turn waits for a person, and a change of a message of the whole channel
 (`AgentChannelState::record_change`, issue 602). Knowledge that stands given already - the same,
 with the same text and classification, as the model is given it or put aside - is not given a second
-time: `Turn::give` records it with the turn and answers that it gave nothing, as a prompt part that
-stands is not given again; a tool or a command that tells so asks before
-(`TurnView::given_already`).
+time: `TurnUnderWay::give` records it with the turn and answers that it gave nothing, as a prompt
+part that stands is not given again; a tool or a command that tells so asks before
+(`Turn::given_already`).
 
 ### A command turn
 
 A command turn carries out a command a user asked the agent for, rather than answering
 (`AgentChannelState::begin_command_turn`): no tools, the command kept with the turn, and what the
 component that carries it out changes comes with its output, as a tool's does, taken over as the
-command succeeded (`Turn::take_command_output`). Taken over, it records the command carried out and
-by whom it was asked; not carried out, it is dropped without a trace. It announces no answer, is not
-the turn a cancel or a retry reaches, and is never stored under way. Admitted, it tells the issuer
-alone that it began. An awake agent stands at `CarryingOutCommand` meanwhile, which no cancel ends;
-a sleeping one carries the command out asleep and stays `Sleeping`. See
+command succeeded (`TurnUnderWay::take_command_output`). Taken over, it records the command carried
+out and by whom it was asked; not carried out, it is dropped without a trace. It announces no
+answer, is not the turn a cancel or a retry reaches, and is never stored under way. Admitted, it
+tells the issuer alone that it began. An awake agent stands at `CarryingOutCommand` meanwhile, which
+no cancel ends; a sleeping one carries the command out asleep and stays `Sleeping`. See
 [COMMANDS.md](COMMANDS.md#commands-of-an-agent).
 
 ### Storing and resuming
@@ -499,7 +501,7 @@ name, read again from the history as it was before - it does not take in
 (`AgentBody::is_unfollowed`) - so what was delivered of a thread before its leave goes on that
 thread's branch, though taken in after the channel announced the leave; a nudge, a request to
 answer again and a command are of a thread the agent takes part in, which the channel asks as it
-admits them. A turn runs on the branch it was begun on (`Turn::of`,
+admits them. A turn runs on the branch it was begun on (`TurnUnderWay::of`,
 `Situation::branch_thread_id`), and the actor keeps the thread of the turn that runs or ran last
 (`RunControl::thread`). Taking in goes by branch: a request to respond on another branch than the
 one to be answered ends the batch and waits, unheard, for a turn of its own; during a turn and as it
@@ -710,15 +712,15 @@ of the agent's transcript.
 *   **Given along** is an image, to a model that sees (`ModelProfile::max_images`,
     `ModelProfile::gives_along`), of the newest `max_images` of its context (issue 465), which the
     resolver marks once before anything is worded (`ContextResolver`, `ContentRef::left_out`), so
-    that the note, the estimate, the label and what is loaded agree; the others are noted alone,
-    a result that showed one too, and `view_attachment` makes one the newest again. It is given
-    in the message it is attached to, or with the result of the tool that gave or showed it (see
-    [TOOLS.md](TOOLS.md#content-a-tool-gives-its-model),
-    [attachments](TOOLS.md#attachments)), with its content, for every call. Before each call the
-    turn has the content put on what is given along (`Turn::full_context`, `TurnView::given_along`,
-    through `ActorRuntime::load_attachments`), from a cache of the process
-    (`attachments.cache_bytes`) or the storage, checked against its digest. One that cannot be
-    read fails the call: a model told of an image it is not given makes one up.
+    that the note, the estimate, the label and what is loaded agree; the others are noted alone, a
+    result that showed one too, and `view_attachment` makes one the newest again. It is given in the
+    message it is attached to, or with the result of the tool that gave or showed it (see
+    [TOOLS.md](TOOLS.md#content-a-tool-gives-its-model), [attachments](TOOLS.md#attachments)), with
+    its content, for every call. Before each call the turn has the content put on what is given
+    along (`TurnUnderWay::full_context`, `Turn::load_attachments`, through
+    `ActorRuntime::load_attachments`), from a cache of the process (`attachments.cache_bytes`) or
+    the storage, checked against its digest. One that cannot be read fails the call: a model told of
+    an image it is not given makes one up.
 *   **Its label** counts for the turn as the model is given the attachment along - the turn sees it
     then -, not as it is heard: the note tells what its message says.
 *   An image given along counts as 768 tokens in how full a context is estimated.
@@ -760,8 +762,8 @@ no durations, and only a message shows them.
 ### Compaction
 
 All of this relies on nothing ever being removed from the transcript. A compaction
-(`AgentChannelState::compact`, through `Turn::compact`, given a `BranchReplacement`) produces a new
-context that came from the old one but does not continue it:
+(`AgentChannelState::compact`, through `TurnUnderWay::compact`, given a `BranchReplacement`)
+produces a new context that came from the old one but does not continue it:
 
 *   **A branch of its own.** The transcript begins anew from the root with what replaces the older
     messages - a summary, what is given again, each a `Given` entry, the summary without a source -,
@@ -776,7 +778,7 @@ context that came from the old one but does not continue it:
     the part kept is copied as it stands after the replacement (`Transcript::carried_over`, issue
     537): what replaces the older messages leaves it as it is. A plan whose instructions were
     replaced is named again where its current step stood: its steps, which are done and which is
-    under way, then the instruction (`Turn::compact`).
+    under way, then the instruction (`TurnUnderWay::compact`).
 *   **So is the brief under way.** The brief the agent works on - the last given on its branch
     after which no turn ended, as the delegate takes the first turn that ends after a brief as the
     one answering it - is copied as it stands after the replacement, framed as a brief, however
@@ -836,10 +838,10 @@ entity read whole - a `Given` entry of the transcript whose source is a `Knowled
 place within the entity where it has one. A `KnowledgeRestorer` (issue 323), a facet that names its
 kind, answers which of the knowledge of that kind it can give again and as what text. Still known
 means seen as the model sees it, the same entity, or the same place within it, whatever was read of
-it - unlike what stands given for `Turn::give`, which compares the text: a compaction gives again
-what it takes away, not what changed since, which the model loads or reads anew if it needs it. It
-is given again as whoever first gave it: a skill alice gave with `/skill` as alice's, framed as
-given by alice, one the model loaded as the agent's. Whether the agent still needs it is the
+it - unlike what stands given for `TurnUnderWay::give`, which compares the text: a compaction gives
+again what it takes away, not what changed since, which the model loads or reads anew if it needs
+it. It is given again as whoever first gave it: a skill alice gave with `/skill` as alice's, framed
+as given by alice, one the model loaded as the agent's. Whether the agent still needs it is the
 strategy's to answer (issue 413): it is told what can be given again, by kind and name, and the work
 still open is what it reads. `summary_compaction` has the summary leave its text out and asks its
 model after the summary which of it the work still needs; an answer it cannot read, or no answer at
@@ -852,10 +854,9 @@ compaction nor its strategy knows a kind itself. What is given again takes at mo
 between `keep` and `threshold`, leaving the other half for the replacement and what the context
 holds besides the transcript, so that a compaction does not give again what puts the context above
 its threshold and is compacted again at once: what the agent knew last comes first, whatever its
-kind, and each that still fits after one that did not. The strategy is
-asked only about what fits, so that its replacement covers the rest. `/compact` tells the channel
-what was given again, what was no longer needed and what found no room, by kind and name, and how
-much could no longer be given.
+kind, and each that still fits after one that did not. The strategy is asked only about what fits,
+so that its replacement covers the rest. `/compact` tells the channel what was given again, what was
+no longer needed and what found no room, by kind and name, and how much could no longer be given.
 
 ## Prompt parts
 
@@ -913,9 +914,9 @@ on lines of their own, `+%}` where one ends a line of text - are at the top of e
 The `ContextProvider` only answers: given the turn's `Situation` and the agent's state in its
 channel, it returns the prompt parts, each where it goes, and the knowledge they hold - the state
 tells where the turn's input stands, and what an external agent was given -, and the actor sets both
-at once (`Turn::set_context`). It runs once, at the start of a turn, so a part stays in place across
-the tool loop. When it fails, the turn fails, whatever its fail policy: without a context there is
-nothing to give the model.
+at once (`TurnUnderWay::set_context`). It runs once, at the start of a turn, so a part stays in
+place across the tool loop. When it fails, the turn fails, whatever its fail policy: without a
+context there is nothing to give the model.
 
 ### Parts and their position
 
@@ -956,10 +957,10 @@ fails open is left out of that turn with a warning; one that fails closed fails 
 `Given`, left out means taken back: the next turn gives it again, and the cache is lost from where
 it stood, as for a change.
 
-A `PromptProvider` is given a `Situation` (`Turn::situation`), what every piece of work of an agent
-has, so the same providers serve an external agent as well. What only reads takes a `Situation`;
-a tool's call, an activity and a command read the turn's view and bring what they change with
-their output (issue 667).
+A `PromptProvider` is given a `Situation` (`TurnUnderWay::situation`), what every piece of work of
+an agent has, so the same providers serve an external agent as well. What only reads takes a
+`Situation`; a tool's call, an activity and a command read the turn's view and bring what they
+change with their output (issue 667).
 
 The agents bring four parts of their own, which a personality wires in as components. They go into
 the system prompt by default, since they change rarely.
@@ -1059,9 +1060,10 @@ the library `caelumora-tool-workspace` ([TOOLS.md](TOOLS.md#the-workspace)).
 
 While a plan is executed, the turn tells the model which step to work on next and, after the last,
 to write the final answer, as the plan is adopted and as a step's answer without calls finishes it
-(`Turn::collected`, `Turn::answered`). Such an instruction is a prompt part placed after
-the messages the turn has produced so far - never between a tool call and its result. It is given
-again within its turn, never to later turns, which see the plan through the `create_plan` call.
+(`TurnUnderWay::collected`, `TurnUnderWay::answered`). Such an instruction is a prompt part placed
+after the messages the turn has produced so far - never between a tool call and its result. It is
+given again within its turn, never to later turns, which see the plan through the `create_plan`
+call.
 
 ### Why the agent was asked
 

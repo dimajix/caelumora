@@ -3,15 +3,15 @@
 //! tools it was offered, and its session to navigate. A piece of work is a turn of an agent run
 //! here or an external agent's exchange with its remote agent - both a `Work` in the domain; a
 //! [`Situation`] is what both kinds have. What only a turn has - staged changes, tool calls, the
-//! plan, what it says and does in its channel - is `Turn`'s, which reads through its situation
-//! (`Turn::situation`) and passes none of it on.
+//! plan, what it says and does in its channel - is `TurnUnderWay`'s, which reads through its
+//! situation (`TurnUnderWay::situation`) and passes none of it on.
 //!
 //! A situation holds none of the agent's state in its channel (issue 667): a tool's call reads
 //! where its work stands, never the agent's transcript. What reads that state is given it beside
 //! the situation: the `ContextProvider` the state, an activity the branch it works on (`Branch`).
 //!
 //! Components that only read - a `PromptProvider`, a `ToolProvider` asked what it offers - are
-//! given a `Situation` rather than a `Turn`, so that they serve both kinds of agent.
+//! given a `Situation` rather than a `TurnUnderWay`, so that they serve both kinds of agent.
 
 use caelumora_api::reader::{ChannelReader, SessionReader, ViewResult};
 use caelumora_api::runtime::ActorRuntime;
@@ -141,12 +141,12 @@ impl<'a> Situation<'a> {
     /// what of the plugin's service the work reads by - the skills' `SkillReader`, say -, in its
     /// context. Asked for where it is used and not kept: it acts in the context of the call. `None`
     /// if none is bound, if it is not offered here, or where the work reaches no session or may not
-    /// read it. What acts is the turn's (`TurnView::writer`).
+    /// read it. What acts is the turn's (`Turn::writer`).
     pub async fn reader<T: ?Sized + Send + Sync + 'static>(&self) -> Option<Arc<T>> {
         self.runtime.reader(self.initiator(), self.work.classification.clone()).await
     }
 
-    /// Whether a turn of this work would be given the writer `T` bound to it (`TurnView::writer`):
+    /// Whether a turn of this work would be given the writer `T` bound to it (`Turn::writer`):
     /// what a tool provider asks before it offers what acts by it (issue 516), handed nothing.
     pub async fn has_writer<T: ?Sized + Send + Sync + 'static>(&self) -> bool {
         let classification = self.work.classification.clone();

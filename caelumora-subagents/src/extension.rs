@@ -1,7 +1,7 @@
 //! The part of the kernel's API that is sub-agents' (issue 558): what an agent's work does with
 //! them - starts one on a brief, asks it again, ends it -, and what that fails with. A writer bound
 //! by the plugin to every piece of work of an agent (`SubagentsPlugin`), handed out where the work
-//! acts (`TurnView::writer`), so that it acts in the work's context: the agent the giver, its owner
+//! acts (`Turn::writer`), so that it acts in the work's context: the agent the giver, its owner
 //! the owner of what it starts.
 
 use async_trait::async_trait;

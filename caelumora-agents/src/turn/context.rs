@@ -3,7 +3,7 @@
 //! parts placed in it - each kept once by digest - and the tools the turn
 //! offers, resolved the way a recorded message's context is.
 
-use super::Turn;
+use super::TurnUnderWay;
 use anyhow::{Context, Result};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::confidentiality::Classification;
@@ -16,7 +16,7 @@ use caelumora_domain::tool::{ToolDescription, ToolSet};
 /// What fails a call of the model whose attachments given along cannot be read.
 const GIVEN_ALONG: &str = "an attachment the model is to be given cannot be read";
 
-impl Turn<'_> {
+impl TurnUnderWay<'_> {
     /// What the model is given for the next step - its messages and the
     /// tools it is offered: the transcript, continued
     /// by the messages the turn produced so far, with the prompt parts where
@@ -25,7 +25,7 @@ impl Turn<'_> {
     /// tools the turn offers (issue 137). Resolved from the turn's context the
     /// way a recorded message's context is (`ContextResolver`, issue 136),
     /// so the two cannot diverge. The attachments the model is given along
-    /// carry their content (`TurnView::load_attachments`).
+    /// carry their content (`Turn::load_attachments`).
     ///
     /// # Errors
     /// If the context names what the agent's state does not hold, or an
@@ -226,7 +226,7 @@ mod tests {
                     Work::new(Default::default(), None, channel_classification, Default::default())
                         .given_as(profile),
                 );
-                let mut turn = Turn::of(&mut state, line, agent_runtime(runtime)).unwrap();
+                let mut turn = TurnUnderWay::of(&mut state, line, agent_runtime(runtime)).unwrap();
                 let context = turn.full_context().await.map(|(messages, _)| messages);
                 (context, turn.situation().label())
             }
@@ -292,7 +292,7 @@ mod tests {
                 )
                 .given_as(profile(ReasoningHistory::CurrentTurn)),
             );
-            let mut turn = Turn::under_way(agent, &mut state);
+            let mut turn = TurnUnderWay::under_way(agent, &mut state);
             turn.set_context(Vec::new(), Vec::new());
             let first = turn.push_message(first.clone());
             assert_eq!(
@@ -336,7 +336,7 @@ mod tests {
             Work::new(EventContext::default(), None, Classification::default(), Default::default())
                 .given_as(profile(ReasoningHistory::Always)),
         );
-        let mut turn = Turn::under_way(agent, &mut state);
+        let mut turn = TurnUnderWay::under_way(agent, &mut state);
         turn.set_context(Vec::new(), Vec::new());
         turn.push_message(third);
         assert_eq!(
@@ -380,7 +380,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let (first, second) = {
-            let mut turn = Turn::begun(agent, &mut state);
+            let mut turn = TurnUnderWay::begun(agent, &mut state);
             turn.set_context(vec![system()], Vec::new());
             let (given, _) = turn.full_context().await.unwrap();
             assert_eq!(given.len(), 2, "the prompt is given to the model as a message");
@@ -414,7 +414,7 @@ mod tests {
             private: false,
         };
         let (before, after) = {
-            let mut turn = Turn::begun(agent, &mut state);
+            let mut turn = TurnUnderWay::begun(agent, &mut state);
             let before = turn.push_message(before.clone());
             turn.record_knowledge(read.clone());
             turn.record_knowledge(read.clone());
@@ -430,7 +430,7 @@ mod tests {
 
         // The same prompt in another turn is kept once.
         {
-            let mut turn = Turn::begun(agent, &mut state);
+            let mut turn = TurnUnderWay::begun(agent, &mut state);
             turn.set_context(vec![system()], Vec::new());
         }
         assert_eq!(state.prompts.len(), 1);
@@ -465,7 +465,7 @@ mod tests {
                     Work::new(Default::default(), None, Default::default(), Default::default()),
                 );
                 state.offer_tools(ThreadId::default(), sets);
-                let mut turn = Turn::under_way(agent, state);
+                let mut turn = TurnUnderWay::under_way(agent, state);
                 let (_, offered) = executor::block_on(turn.full_context()).unwrap();
                 assert_eq!(offered, tools, "the model is offered what the turn began with");
                 let sent: Vec<Message> =
@@ -559,7 +559,7 @@ mod tests {
         let mut state = AgentChannelState::default();
         state.perceive(ThreadId::default(), vec![heard("hello")]);
         {
-            let mut turn = Turn::begun(agent, &mut state);
+            let mut turn = TurnUnderWay::begun(agent, &mut state);
             turn.set_context(time_and_rules("[Rules]\nBe brief."), Vec::new());
             let (messages, _) = turn.full_context().await.unwrap();
             assert_eq!(
@@ -576,7 +576,7 @@ mod tests {
         }
 
         state.perceive(ThreadId::default(), vec![heard("again")]);
-        let mut turn = Turn::begun(agent, &mut state);
+        let mut turn = TurnUnderWay::begun(agent, &mut state);
         turn.set_context(time_and_rules("[Rules]\nBe brief."), Vec::new());
         let (messages, _) = turn.full_context().await.unwrap();
         assert_eq!(
@@ -592,7 +592,7 @@ mod tests {
         state.thread_mut(ThreadId::default()).turn = None;
 
         state.perceive(ThreadId::default(), vec![heard("once more")]);
-        let mut turn = Turn::begun(agent, &mut state);
+        let mut turn = TurnUnderWay::begun(agent, &mut state);
         turn.set_context(time_and_rules("[Rules]\nBe very brief."), Vec::new());
         let (messages, _) = turn.full_context().await.unwrap();
         assert_eq!(
@@ -608,8 +608,8 @@ mod tests {
     }
 
     /// What a summary of the branch of `turn` up to `last` is written of, as a compaction gives
-    /// it its model (`Branch::conversation_until`, `TurnView::messages_of`).
-    async fn conversation_until(turn: &Turn<'_>, last: Digest) -> Vec<Message> {
+    /// it its model (`Branch::conversation_until`, `Turn::messages_of`).
+    async fn conversation_until(turn: &TurnUnderWay<'_>, last: Digest) -> Vec<Message> {
         let items = turn.branch().conversation_until(last).unwrap().expect("an entry of it");
         let mut messages = turn.view().messages_of(items);
         turn.view().load_attachments(&mut messages).await.unwrap();
@@ -625,12 +625,12 @@ mod tests {
         let mut state = AgentChannelState::default();
         state.perceive(ThreadId::default(), vec![heard("hello")]);
         {
-            let mut turn = Turn::begun(agent, &mut state);
+            let mut turn = TurnUnderWay::begun(agent, &mut state);
             turn.set_context(time_and_rules("[Rules]\nBe brief."), Vec::new());
             turn.commit(false, &Discard).await;
         }
         state.perceive(ThreadId::default(), vec![heard("again")]);
-        let mut turn = Turn::begun(agent, &mut state);
+        let mut turn = TurnUnderWay::begun(agent, &mut state);
         turn.set_context(time_and_rules("[Rules]\nBe very brief."), Vec::new());
         let transcript = &turn.agent_channel_state().transcript;
         let head = transcript.digest(ThreadId::default()).unwrap();
@@ -658,9 +658,9 @@ mod tests {
         let agent = AgentId::new();
         let mut state = AgentChannelState::default();
         state.given_brief(ThreadId::default(), heard("Find the bug."));
-        Turn::begun(agent, &mut state).commit(false, &Discard).await;
+        TurnUnderWay::begun(agent, &mut state).commit(false, &Discard).await;
         state.given_brief(ThreadId::default(), heard("Fix it."));
-        let mut turn = Turn::begun(agent, &mut state);
+        let mut turn = TurnUnderWay::begun(agent, &mut state);
         turn.set_context(Vec::new(), Vec::new());
         let head = turn.agent_channel_state().transcript.digest(ThreadId::default()).unwrap();
 

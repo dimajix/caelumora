@@ -33,7 +33,7 @@ use caelumora_agents::prompt::{
 };
 use caelumora_agents::situation::Situation;
 use caelumora_agents::tool::{tool_text, FixedTools, ToolProvider};
-use caelumora_agents::turn::TurnView;
+use caelumora_agents::turn::Turn;
 use caelumora_api::command::{Command, CommandError, CommandProvider, CommandResult};
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
@@ -154,7 +154,7 @@ impl AgentCommand for PrivateNotesCommand {
     async fn execute(
         &self,
         _args: &str,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
         _branch: &Branch<'_>,
     ) -> CommandResult<AgentCommandOutput> {
         let Some(reader) = turn.situation().reader::<dyn NotesReader>().await else {

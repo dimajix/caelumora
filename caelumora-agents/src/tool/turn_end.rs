@@ -3,7 +3,7 @@
 
 use crate::prompt::{texts_of, writing_for_the_model, NAMESPACE};
 use crate::tool::{described, tool_text, FixedTools, Tool, ToolOutput, ToolProvider, ToolResult};
-use crate::turn::TurnView;
+use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
@@ -49,7 +49,7 @@ impl Tool for TurnEndTool {
         &self,
         _params: &Value,
         _answers: Option<&Answers>,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         // What the model is told, and what the log says the agent is made to do.
         let (status, logged) = match self.landing {
@@ -105,14 +105,14 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 mod tests {
     use super::*;
     use crate::testing;
-    use crate::turn::Turn;
+    use crate::turn::TurnUnderWay;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use serde_json::json;
 
     /// What a turn-end tool `name` asks of the course, and what it tells the model.
     async fn ending(provider: &FixedTools, name: &str) -> (Option<Landing>, Value) {
         let mut agent_channel_state = AgentChannelState::default();
-        let turn = Turn::begun(AgentId::default(), &mut agent_channel_state);
+        let turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel_state);
         let output = testing::tool_named(provider, name)
             .execute(&json!({}), None, &turn.view())
             .await

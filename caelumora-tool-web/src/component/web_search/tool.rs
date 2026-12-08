@@ -7,7 +7,7 @@ use super::{tavily, Found, Provider, SearchError, WEB_SEARCH_KIND};
 use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, described, Tool, ToolError, ToolOutput, ToolResult};
-use caelumora_agents::turn::TurnView;
+use caelumora_agents::turn::Turn;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
@@ -130,7 +130,7 @@ impl Tool for SearchWebTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let Search { query, max_results } = arguments(params)?;
         if query.trim().is_empty() {
@@ -160,7 +160,7 @@ mod tests {
     use axum::routing::post;
     use axum::{Json, Router};
     use caelumora_agents::testing::detached_actor_runtime;
-    use caelumora_agents::turn::Turn;
+    use caelumora_agents::turn::TurnUnderWay;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::remote::RemoteEndpoint;
@@ -313,9 +313,12 @@ mod tests {
             ThreadId::default(),
             Work::new(Default::default(), None, Default::default(), Default::default()),
         );
-        let turn =
-            Turn::of(&mut state, ThreadId::default(), detached_actor_runtime(AgentId::new()))
-                .unwrap();
+        let turn = TurnUnderWay::of(
+            &mut state,
+            ThreadId::default(),
+            detached_actor_runtime(AgentId::new()),
+        )
+        .unwrap();
         for params in [
             json!({ "query": "tokio", "max_results": 0 }),
             json!({ "query": "tokio", "max_results": MAX_RESULTS + 1 }),

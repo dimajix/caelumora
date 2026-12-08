@@ -128,7 +128,7 @@ mod tests {
     use super::*;
     use crate::testing::{described_tools, offered_anywhere};
     use crate::tool::{ToolOutput, ToolResult};
-    use crate::turn::TurnView;
+    use crate::turn::Turn;
     use caelumora_domain::confidentiality::Confidentiality;
     use caelumora_domain::question::Answers;
     use caelumora_domain::tool::testing::make_tool_description;
@@ -166,7 +166,7 @@ mod tests {
             &self,
             _params: &Value,
             _answers: Option<&Answers>,
-            _turn: &TurnView<'_>,
+            _turn: &Turn<'_>,
         ) -> ToolResult<ToolOutput> {
             Ok(Value::Null.into())
         }

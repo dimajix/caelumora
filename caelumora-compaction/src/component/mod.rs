@@ -19,7 +19,7 @@ use crate::compactor::Compactor;
 use crate::{CompactionError, CompactionStrategy, KnowledgeRestorer};
 use caelumora_agents::activity::ActivityProvider;
 use caelumora_agents::command::AgentCommand;
-use caelumora_agents::turn::TurnView;
+use caelumora_agents::turn::Turn;
 use caelumora_api::command::CommandProvider;
 use caelumora_api::component::{ComponentError, ComponentResult, Params};
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
@@ -102,7 +102,7 @@ impl CompactionComponent {
     /// and what replaces the start of the branch, or `None` if there was nothing to compact.
     async fn compact(
         &self,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
         branch: &Branch<'_>,
     ) -> Result<Option<(String, BranchReplacement)>, CompactionError> {
         let compacted = self.compactor.compact(turn, branch).await?;

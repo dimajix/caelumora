@@ -12,7 +12,7 @@
 use crate::extension::{NotesReader, NotesWriter};
 use crate::note::{NoteChange, NoteId, NoteKind, Notes};
 use caelumora_agents::tool::{ToolError, ToolResult};
-use caelumora_agents::turn::TurnView;
+use caelumora_agents::turn::Turn;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::ledger::{Change, Staged};
 use std::sync::Arc;
@@ -27,10 +27,7 @@ impl TurnNotes {
     ///
     /// # Errors
     /// `ExecutionFailed` where the notes cannot be reached, or what the turn staged be read.
-    pub(crate) async fn effective(
-        turn: &TurnView<'_>,
-        kind: NoteKind,
-    ) -> ToolResult<Staged<Notes>> {
+    pub(crate) async fn effective(turn: &Turn<'_>, kind: NoteKind) -> ToolResult<Staged<Notes>> {
         let reader = Self::reader(turn).await?;
         let staged = Self::staged(turn, kind)?;
         Ok(reader.own(kind).with_staged(staged.iter().map(|change| (change, ()))))
@@ -45,7 +42,7 @@ impl TurnNotes {
     /// # Errors
     /// `ExecutionFailed` where the notes cannot be reached, or no number can be reserved.
     pub(crate) async fn note(
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
         kind: NoteKind,
         text: String,
     ) -> ToolResult<(NoteId, NoteChange)> {
@@ -64,7 +61,7 @@ impl TurnNotes {
     /// # Errors
     /// As `effective`.
     pub(crate) async fn update(
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
         kind: NoteKind,
         id: NoteId,
         text: String,
@@ -83,7 +80,7 @@ impl TurnNotes {
     /// # Errors
     /// As `effective`.
     pub(crate) async fn revoke(
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
         kind: NoteKind,
         id: NoteId,
     ) -> ToolResult<Option<NoteChange>> {
@@ -100,7 +97,7 @@ impl TurnNotes {
     /// `InvalidParameter` if there is no such note, `PermissionDenied` if the policy refuses, or as
     /// `note` and `effective`.
     pub(crate) async fn reclassify(
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
         kind: NoteKind,
         id: NoteId,
         classification: Classification,
@@ -119,7 +116,7 @@ impl TurnNotes {
     }
 
     /// The reader of the notes bound to the turn's work.
-    async fn reader(turn: &TurnView<'_>) -> ToolResult<Arc<dyn NotesReader>> {
+    async fn reader(turn: &Turn<'_>) -> ToolResult<Arc<dyn NotesReader>> {
         turn.situation()
             .reader::<dyn NotesReader>()
             .await
@@ -127,7 +124,7 @@ impl TurnNotes {
     }
 
     /// The writer of the notes bound to the turn's work.
-    async fn writer(turn: &TurnView<'_>) -> ToolResult<Arc<dyn NotesWriter>> {
+    async fn writer(turn: &Turn<'_>) -> ToolResult<Arc<dyn NotesWriter>> {
         turn.writer::<dyn NotesWriter>()
             .await
             .ok_or_else(|| ToolError::ExecutionFailed("your notes cannot be reached here".into()))
@@ -135,7 +132,7 @@ impl TurnNotes {
 
     /// The changes of `kind` the turn staged so far. A change taken back within the turn is taken
     /// back by another change, not dropped (issue 156).
-    fn staged(turn: &TurnView<'_>, kind: NoteKind) -> ToolResult<Vec<Change<NoteId>>> {
+    fn staged(turn: &Turn<'_>, kind: NoteKind) -> ToolResult<Vec<Change<NoteId>>> {
         let staged = turn.staged::<NoteChange>().map_err(|e| {
             ToolError::ExecutionFailed(format!("what the turn noted cannot be read: {e}"))
         })?;
@@ -150,7 +147,7 @@ mod tests {
     use crate::plugin::NotesPlugin;
     use caelumora_agents::library::AgentsLibrary;
     use caelumora_agents::testing::agent_runtime;
-    use caelumora_agents::turn::Turn;
+    use caelumora_agents::turn::TurnUnderWay;
     use caelumora_domain::actor::{ActorId, EventContext};
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::channel::ThreadId;
@@ -176,26 +173,26 @@ mod tests {
         main: &Arc<ChannelLoop>,
         helper: AgentId,
         state: &'a mut AgentChannelState,
-    ) -> Turn<'a> {
+    ) -> TurnUnderWay<'a> {
         let line = ThreadId::line(main.id());
         let asked = ActorId::User(world.alice);
         let context = EventContext::new(main.session_id(), main.id(), asked, String::new());
         let work = Work::new(context, None, main.classification(), Default::default());
         state.begin_turn(line, work);
         let runtime = agent_runtime(participant_runtime_in(main, ActorId::Agent(helper)));
-        Turn::of(state, line, runtime).expect("a turn was begun")
+        TurnUnderWay::of(state, line, runtime).expect("a turn was begun")
     }
 
     /// Notes `text` in the chain of `kind` in `turn`, the change staged as the executor takes over
     /// the output of a call: its number.
-    async fn note(turn: &mut Turn<'_>, kind: NoteKind, text: &str) -> NoteId {
+    async fn note(turn: &mut TurnUnderWay<'_>, kind: NoteKind, text: &str) -> NoteId {
         let (id, change) = TurnNotes::note(&turn.view(), kind, text.into()).await.unwrap();
         turn.record_staged(&change).unwrap();
         id
     }
 
     /// Stages `change` on `turn`, if there is one: whether there was.
-    fn staged(turn: &mut Turn<'_>, change: Option<NoteChange>) -> bool {
+    fn staged(turn: &mut TurnUnderWay<'_>, change: Option<NoteChange>) -> bool {
         change.map(|change| turn.record_staged(&change).unwrap()).is_some()
     }
 

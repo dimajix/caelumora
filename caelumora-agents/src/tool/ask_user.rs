@@ -12,7 +12,7 @@ use crate::tool::{
     arguments, described, tool_text, FixedTools, Tool, ToolError, ToolOutput, ToolProvider,
     ToolResult,
 };
-use crate::turn::TurnView;
+use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
@@ -114,7 +114,7 @@ impl Tool for AskUserTool {
         &self,
         _params: &Value,
         answers: Option<&Answers>,
-        _turn: &TurnView<'_>,
+        _turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         // The executor runs it only with its answers.
         let answers = answers.ok_or_else(|| {
@@ -150,7 +150,7 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 mod tests {
     use super::*;
     use crate::testing;
-    use crate::turn::Turn;
+    use crate::turn::TurnUnderWay;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::question::Response;
@@ -199,7 +199,7 @@ mod tests {
     async fn its_result_is_the_answers_as_given() {
         let tool = testing::tool_named(&tools(&testing::prompts()).unwrap(), ASK_USER_TOOL_NAME);
         let mut state = AgentChannelState::default();
-        let turn = Turn::begun(AgentId::default(), &mut state);
+        let turn = TurnUnderWay::begun(AgentId::default(), &mut state);
         let params = serde_json::json!({ "questions": [{ "header": "Name", "question": "Who?" }, { "header": "Ok", "question": "Go on?", "choices": [{ "label": "yes" }, { "label": "no" }] }], "ask": ["@alice"] });
         let questions = tool.questions(&params).unwrap().expect("it asks");
         let answers = Answers {

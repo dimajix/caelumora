@@ -4,7 +4,7 @@
 use super::{CompactionComponent, DEFAULT_THRESHOLD};
 use crate::compactor::Compactor;
 use crate::testing::Scripted;
-use caelumora_agents::turn::Turn;
+use caelumora_agents::turn::TurnUnderWay;
 use caelumora_domain::agent::AgentId;
 use std::sync::Arc;
 
@@ -15,7 +15,7 @@ pub(super) fn component(strategy: &Arc<Scripted>) -> CompactionComponent {
 }
 
 /// What the turn of an agent that heard `u1` did before it compacts.
-pub(super) type Before = fn(&mut Turn<'_>, AgentId);
+pub(super) type Before = fn(&mut TurnUnderWay<'_>, AgentId);
 
 /// Nothing done in the turn: nothing to compact, beside `two_calls`.
-pub(super) fn nothing(_: &mut Turn<'_>, _: AgentId) {}
+pub(super) fn nothing(_: &mut TurnUnderWay<'_>, _: AgentId) {}

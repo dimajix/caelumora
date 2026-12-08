@@ -337,19 +337,19 @@ between them they hold:
     not declare. They are the kernel's `Services`, which the views and a plugin's routes reach as
     well. A component of a library declares no policy and no manager of the kernel: what it needs
     decided, or a secret, it asks of the kernel through the view of the turn it is called in
-    (`TurnView`) and the `Situation` it is called with (issue 516, see
+    (`Turn`) and the `Situation` it is called with (issue 516, see
     [PLUGINS.md](PLUGINS.md#what-a-component-kind-outside-the-kernel-may-use));
 *   nothing of the session: what a component reads of it - other channels, their notes and
-    histories, what its agent may recall - it reads through the `TurnView` it is called with (see
+    histories, what its agent may recall - it reads through the `Turn` it is called with (see
     [MEMORY.md](MEMORY.md#reading-other-channels));
 *   and, internally, the graph being built, through which each component reaches the others -
     those that provide a facet its kind needs.
 
 Components are not given their actor's `ActorRuntime`: through it they could store the actor's state
-or act as the actor past the `TurnView` they are called with. What a component may use
+or act as the actor past the `Turn` they are called with. What a component may use
 is exactly what its context holds, and a service it needs is declared by its kind, which is where it
 shows who may use what. A service of the kernel that acts in someone's name takes the security
-context with each call; a component of a library asks the kernel through its `TurnView` and its
+context with each call; a component of a library asks the kernel through its `Turn` and its
 `Situation`, which name only the initiator of the work, and the kernel builds the context of
 the call (issue 516).
 

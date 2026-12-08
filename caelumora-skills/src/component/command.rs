@@ -8,7 +8,7 @@ use super::{reader_in, SkillsComponent};
 use crate::extension::{SkillError, SkillReader};
 use async_trait::async_trait;
 use caelumora_agents::command::{AgentCommand, AgentCommandOutput};
-use caelumora_agents::turn::TurnView;
+use caelumora_agents::turn::Turn;
 use caelumora_api::command::{Command, CommandError, CommandResult};
 use caelumora_domain::agent::Branch;
 use caelumora_domain::command::{CommandDescription, CommandOutput, CommandParameter};
@@ -50,7 +50,7 @@ fn command_error(command: &str, error: SkillError) -> CommandError {
 ///
 /// # Errors
 /// `CommandError::Failed` if the agent reaches no session.
-async fn usable_in(command: &str, turn: &TurnView<'_>) -> CommandResult<Arc<dyn SkillReader>> {
+async fn usable_in(command: &str, turn: &Turn<'_>) -> CommandResult<Arc<dyn SkillReader>> {
     reader_in(&turn.situation()).await.ok_or_else(|| CommandError::Failed {
         command: command.to_string(),
         reason: "the agent is in no session".to_string(),
@@ -90,7 +90,7 @@ impl AgentCommand for SkillCommand {
     async fn execute(
         &self,
         args: &str,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
         _branch: &Branch<'_>,
     ) -> CommandResult<AgentCommandOutput> {
         let name = SKILL_COMMAND_NAME;
@@ -153,7 +153,7 @@ impl AgentCommand for SkillsCommand {
     async fn execute(
         &self,
         _args: &str,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
         _branch: &Branch<'_>,
     ) -> CommandResult<AgentCommandOutput> {
         let name = SKILLS_COMMAND_NAME;

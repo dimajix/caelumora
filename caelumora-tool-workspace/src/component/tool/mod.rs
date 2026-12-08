@@ -36,7 +36,7 @@ use caelumora_agents::tool::{
     described, workspace_reader, workspace_writer, Tool, ToolError, ToolOutput, ToolProvider,
     ToolResult,
 };
-use caelumora_agents::turn::TurnView;
+use caelumora_agents::turn::Turn;
 use caelumora_api::workspace::files::{WorkspaceFiles, WorkspaceFilesReader};
 use caelumora_api::workspace::shell::Shell;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
@@ -122,7 +122,7 @@ pub(super) enum Use {
 ///
 /// # Errors
 /// What reaching it failed with.
-async fn reading(turn: &TurnView<'_>) -> ToolResult<(Workspace, Arc<dyn WorkspaceFilesReader>)> {
+async fn reading(turn: &Turn<'_>) -> ToolResult<(Workspace, Arc<dyn WorkspaceFilesReader>)> {
     Ok(workspace_reader(&turn.situation()).await?.files().await?)
 }
 
@@ -131,7 +131,7 @@ async fn reading(turn: &TurnView<'_>) -> ToolResult<(Workspace, Arc<dyn Workspac
 ///
 /// # Errors
 /// What reaching it failed with.
-async fn changing(turn: &TurnView<'_>) -> ToolResult<(Workspace, Arc<dyn WorkspaceFiles>)> {
+async fn changing(turn: &Turn<'_>) -> ToolResult<(Workspace, Arc<dyn WorkspaceFiles>)> {
     Ok(workspace_writer(turn).await?.files().await?)
 }
 
@@ -141,7 +141,7 @@ async fn changing(turn: &TurnView<'_>) -> ToolResult<(Workspace, Arc<dyn Workspa
 ///
 /// # Errors
 /// What reaching it failed with; `ExecutionFailed` where its storage gives no shell.
-async fn shell(turn: &TurnView<'_>) -> ToolResult<(Workspace, Arc<dyn Shell>)> {
+async fn shell(turn: &Turn<'_>) -> ToolResult<(Workspace, Arc<dyn Shell>)> {
     let (workspace, shell) = workspace_writer(turn).await?.shell().await?;
     let shell = shell.ok_or_else(|| {
         ToolError::ExecutionFailed("the workspace's storage gives it no shell".to_string())

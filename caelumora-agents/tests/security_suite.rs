@@ -33,7 +33,7 @@ use caelumora_agents::testing::{
 use caelumora_agents::tool::echo::ECHO_KIND;
 use caelumora_agents::tool::sleep::SLEEP_KIND;
 use caelumora_agents::tool::{FixedTools, Tool, ToolOutput, ToolProvider, ToolResult};
-use caelumora_agents::turn::TurnView;
+use caelumora_agents::turn::Turn;
 use caelumora_api::command::{Command, CommandError, CommandProvider, CommandResult};
 use caelumora_api::component::{ComponentFacets, ComponentKind, Params};
 use caelumora_api::model::{LanguageModelClient, ModelProfileProvider, ModelResult};
@@ -775,7 +775,7 @@ impl Tool for Keeping {
         &self,
         _: &Value,
         _: Option<&Answers>,
-        _: &TurnView<'_>,
+        _: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         Ok(serde_json::json!({}).into())
     }
@@ -1528,7 +1528,7 @@ impl Tool for Asking {
         &self,
         _: &Value,
         answers: Option<&Answers>,
-        _: &TurnView<'_>,
+        _: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         Ok(serde_json::json!({ "answered": answers.is_some() }).into())
     }
@@ -1853,7 +1853,7 @@ impl Tool for Commands {
         &self,
         _: &Value,
         _: Option<&Answers>,
-        _: &TurnView<'_>,
+        _: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         Ok(serde_json::json!({}).into())
     }
@@ -2309,7 +2309,7 @@ impl Tool for Outward {
         &self,
         _: &Value,
         _: Option<&Answers>,
-        _: &TurnView<'_>,
+        _: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         panic!("a withheld tool is never run")
     }
@@ -4536,7 +4536,7 @@ impl AgentCommand for Commanded {
     async fn execute(
         &self,
         _args: &str,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
         _branch: &Branch<'_>,
     ) -> CommandResult<AgentCommandOutput> {
         let _ = turn.situation().session().await;

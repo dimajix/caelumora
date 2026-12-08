@@ -14,7 +14,7 @@ use caelumora_agents::tool::{
     arguments, described, page_of, page_parameters, KeepWholeAbove, TextPosition, Tool, ToolError,
     ToolOutput, ToolResult,
 };
-use caelumora_agents::turn::TurnView;
+use caelumora_agents::turn::Turn;
 use caelumora_domain::approval::{ArgumentMatcher, ToolMatcher};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
@@ -134,7 +134,7 @@ impl Tool for FetchPageTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let Fetch { url, start_line, start_offset, line_count } = arguments(params)?;
         let page = self.client.fetch(&url).await?;
@@ -194,7 +194,7 @@ mod tests {
         ONCE_MODEL_KIND,
     };
     use caelumora_agents::tool::{ApprovalMode, ToolProvider};
-    use caelumora_agents::turn::Turn;
+    use caelumora_agents::turn::TurnUnderWay;
     use caelumora_api::component::{ComponentFacets, ComponentKind};
     use caelumora_domain::actor::ActorEvent;
     use caelumora_domain::agent::{AgentChannelState, AgentId, Personality};
@@ -234,9 +234,12 @@ mod tests {
             ThreadId::default(),
             Work::new(Default::default(), None, Default::default(), Default::default()),
         );
-        let turn =
-            Turn::of(&mut state, ThreadId::default(), detached_actor_runtime(AgentId::new()))
-                .unwrap();
+        let turn = TurnUnderWay::of(
+            &mut state,
+            ThreadId::default(),
+            detached_actor_runtime(AgentId::new()),
+        )
+        .unwrap();
         tool.execute(&params, None, &turn.view()).await
     }
 

@@ -9,7 +9,7 @@ use crate::message::apply_stage_processors;
 use crate::message::{EmitOutProcessor, PerceiveInProcessor};
 use crate::prompt::ContextProvider;
 use crate::tool::{cut_off_result, not_executed_result, ToolExecutor, ToolProvider};
-use crate::turn::{CommittedTurn, Turn, MAX_MODEL_CALLS};
+use crate::turn::{CommittedTurn, TurnUnderWay, MAX_MODEL_CALLS};
 use anyhow::{anyhow, Context, Error, Result};
 use async_trait::async_trait;
 use caelumora_api::actor::{Actor, Answering};
@@ -141,13 +141,13 @@ impl AgentActor {
 
     /// The turn under way in `state`, as its steps work with it, in the thread of the turn that
     /// runs or ran last (`RunControl::thread`); `None` between turns.
-    fn turn<'s>(&self, state: &'s mut AgentChannelState) -> Option<Turn<'s>> {
+    fn turn<'s>(&self, state: &'s mut AgentChannelState) -> Option<TurnUnderWay<'s>> {
         self.body.turn(state, self.body.control.thread()?)
     }
 
     /// The turn under way in `state`, for a step of a turn. Without one - a step of a turn is
     /// stored with the turn (`TurnState::standing`) - the step fails as a turn's step does.
-    fn turn_under_way<'s>(&self, state: &'s mut AgentChannelState) -> Result<Turn<'s>> {
+    fn turn_under_way<'s>(&self, state: &'s mut AgentChannelState) -> Result<TurnUnderWay<'s>> {
         self.turn(state).ok_or_else(|| {
             anyhow!("Agent {} has no turn under way in {:?}", self.id(), self.body.control.state())
         })
@@ -683,7 +683,7 @@ impl AgentActor {
     /// as an answer no longer open is.
     fn decided(
         &self,
-        turn: &mut Turn<'_>,
+        turn: &mut TurnUnderWay<'_>,
         response: ApprovalVerdict,
         decision: ApprovalStatus,
     ) -> Option<Vec<ActorEvent>> {
@@ -706,7 +706,7 @@ impl AgentActor {
     async fn request_approvals(
         &self,
         message: &mut Message,
-        turn: &mut Turn<'_>,
+        turn: &mut TurnUnderWay<'_>,
         output: &dyn EventSender,
     ) -> Result<()> {
         if message.tool_calls.is_empty() {
@@ -726,7 +726,11 @@ impl AgentActor {
     /// the turn is their record, the approver holds them only in memory and
     /// starts empty after a restart. The same ids as before, so that the
     /// approver, should it still hold them, only announces them again.
-    async fn request_pending(&self, turn: &mut Turn<'_>, output: &dyn EventSender) -> Result<()> {
+    async fn request_pending(
+        &self,
+        turn: &mut TurnUnderWay<'_>,
+        output: &dyn EventSender,
+    ) -> Result<()> {
         for request in turn.tool_calls().requests() {
             turn.send_event(request, output).await?;
         }
@@ -741,10 +745,11 @@ impl AgentActor {
     /// call it will not make, and the agent lands in `Idle`.
     ///
     /// A message is "final" (shown to the user as the answer) exactly when it isn't part of
-    /// executing an in-progress plan (`Turn::internal`: not yet at the final answer) - ordinary
-    /// tool calls, pre-plan research, and the `create_plan` call itself are all shown like any
-    /// other message, same as a personality with no planning capability at all. Anything internal
-    /// instead gets `IntermediatePartialGenerated`/`IntermediateMessageGenerated` instead of the
+    /// executing an in-progress plan (`TurnUnderWay::internal`: not yet at the final answer) -
+    /// ordinary tool calls, pre-plan research, and the `create_plan` call itself are all shown like
+    /// any other message, same as a personality with no planning capability at all. Anything
+    /// internal instead gets `IntermediatePartialGenerated`/`IntermediateMessageGenerated` instead
+    /// of the
     /// `Partial`/`Complete` variants: kept in the transcript and the history like every message
     /// (issues 258, 260), but heard by no other participant and not part of the answer.
     async fn handle_planning(
@@ -828,7 +833,7 @@ impl AgentActor {
                         turn.say(message, output).await?;
                     }
                     // An answer without tool calls ends a step of a plan - the next one begins
-                    // with another model call - or the answer (`Turn::answered`).
+                    // with another model call - or the answer (`TurnUnderWay::answered`).
                     if converged {
                         for event in turn.answered()? {
                             turn.send_event(event, output).await?;
@@ -853,7 +858,10 @@ impl AgentActor {
 
     /// The first of its activities due before the next model call of `turn`
     /// that the turn did not try since its last call (issue 464).
-    fn due_activity(&self, turn: &Turn<'_>) -> Option<&ComponentImpl<dyn ActivityProvider>> {
+    fn due_activity(
+        &self,
+        turn: &TurnUnderWay<'_>,
+    ) -> Option<&ComponentImpl<dyn ActivityProvider>> {
         let situation = turn.situation();
         let branch = turn.branch();
         self.activities.iter().find(|activity| {
@@ -1024,9 +1032,9 @@ async fn withdraw_requests(
 
 /// Makes `message` of the model the agent's: its sender, its turn (issue 235) - partial ones too,
 /// which the turn never keeps - its labels (`label`), and whether it is internal - part of
-/// executing a plan (`Turn::internal`); the final answer after the last step is not, and must reach
-/// the user live. `reasoning_visibility` as for `label`.
-fn stamp(message: &mut Message, turn: &Turn, reasoning_visibility: Visibility) {
+/// executing a plan (`TurnUnderWay::internal`); the final answer after the last step is not, and
+/// must reach the user live. `reasoning_visibility` as for `label`.
+fn stamp(message: &mut Message, turn: &TurnUnderWay, reasoning_visibility: Visibility) {
     message.sender_name = turn.agent_name().to_string();
     message.sender_id = ActorId::Agent(turn.situation().agent_id());
     message.turn_id = Some(turn.turn_id());
@@ -1049,7 +1057,7 @@ fn stamp(message: &mut Message, turn: &Turn, reasoning_visibility: Visibility) {
 /// the join of what the turn has seen, knowledge read from other channels included, at most the
 /// channel's classification. The tools are those the turn began with, which the model was offered
 /// (issue 137).
-fn label(message: &mut Message, turn: &Turn, reasoning_visibility: Visibility) {
+fn label(message: &mut Message, turn: &TurnUnderWay, reasoning_visibility: Visibility) {
     for call in &mut message.tool_calls {
         let declared = turn.tools().find(|t| t.name == call.function_name);
         call.visibility = declared.map(|t| t.visibility).unwrap_or_default();
@@ -1454,7 +1462,7 @@ mod tests {
                 ],
             )],
         );
-        let mut turn = Turn::under_way(agent, &mut agent_channel_state);
+        let mut turn = TurnUnderWay::under_way(agent, &mut agent_channel_state);
 
         let mut partial = answer(&[]);
         stamp(&mut partial, &turn, Visibility::Channel);
@@ -1515,7 +1523,7 @@ mod tests {
             ];
             agent_channel_state
                 .offer_tools(ThreadId::default(), vec![ToolSet::new("tools", "some tools", tools)]);
-            let mut turn = Turn::under_way(agent, &mut agent_channel_state);
+            let mut turn = TurnUnderWay::under_way(agent, &mut agent_channel_state);
             if private_knowledge {
                 turn.record_knowledge(KnowledgeRef {
                     channel: turn.situation().channel_id(),

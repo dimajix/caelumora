@@ -2,16 +2,16 @@
 //! facet of its components - compacting its context -: the counterpart of the commands it carries
 //! out when asked (`command`).
 //!
-//! The actor asks its activities before every call of its model whether one is due, and carries
-//! out the first one due in the state `Busy`, telling the channel that it does so
-//! (`ActivityStarted`) and what came of it (`ActivityFinished`); then it asks again, until none is
-//! due, and makes the call. Each is tried at most once before a call (`Turn::try_activity`). An
-//! activity reads the branch of the agent's transcript it works on and the view of its turn, and
-//! changes nothing (issue 667): how it replaces the start of its branch comes with its output,
-//! which the actor writes; where the agent goes on after it - its next call - is the actor's.
+//! The actor asks its activities before every call of its model whether one is due, and carries out
+//! the first one due in the state `Busy`, telling the channel that it does so (`ActivityStarted`)
+//! and what came of it (`ActivityFinished`); then it asks again, until none is due, and makes the
+//! call. Each is tried at most once before a call (`TurnUnderWay::try_activity`). An activity reads
+//! the branch of the agent's transcript it works on and the view of its turn, and changes nothing
+//! (issue 667): how it replaces the start of its branch comes with its output, which the actor
+//! writes; where the agent goes on after it - its next call - is the actor's.
 
 use crate::situation::Situation;
-use crate::turn::TurnView;
+use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_domain::agent::{Branch, BranchReplacement};
 use std::fmt::Debug;
@@ -32,13 +32,13 @@ pub trait ActivityProvider: Send + Sync + Debug {
     /// `ActivityError` if it could not be carried out; the turn ends then, given up as failed.
     async fn carry_out(
         &self,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
         branch: &Branch<'_>,
     ) -> Result<ActivityOutput, ActivityError>;
 }
 
 /// What an activity brings (issue 667): what came of it, in words for the channel, and how it
-/// replaces the start of its branch, if it does - which the actor writes (`Turn::compact`).
+/// replaces the start of its branch, if it does - which the actor writes (`TurnUnderWay::compact`).
 #[derive(Debug)]
 pub struct ActivityOutput {
     pub told: String,

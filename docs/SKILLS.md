@@ -127,7 +127,7 @@ given to it to its remote agent with its next call.
     service of the kernel, which the views and the routes reach; an
     agent's work reads skills through the `SkillReader` and writes them through the `SkillWriter`
     the plugin binds to the views of every piece of work of an agent (`Situation::reader`,
-    `TurnView::writer`, issue 516), in the work's context, and never reaches the manager.
+    `Turn::writer`, issue 516), in the work's context, and never reaches the manager.
 *   **REST** lets a user manage skills (see [REST-SERVER.md](REST-SERVER.md)); one of a session's
     scope is written by an agent in it.
 *   **The web UI** lists them and shows one on a page of its own, where its owner edits it (see

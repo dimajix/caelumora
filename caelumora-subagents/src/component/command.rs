@@ -10,7 +10,7 @@ use crate::extension::{ErrorClass, SubAgentError, SubAgentWriter};
 use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_agents::command::{AgentCommand, AgentCommandOutput};
-use caelumora_agents::turn::TurnView;
+use caelumora_agents::turn::Turn;
 use caelumora_api::command::{Command, CommandError, CommandResult};
 use caelumora_domain::agent::Branch;
 use caelumora_domain::channel::{ThreadId, ThreadOrigin};
@@ -125,7 +125,7 @@ impl AgentCommand for SubagentCommand {
     async fn execute(
         &self,
         args: &str,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
         _branch: &Branch<'_>,
     ) -> CommandResult<AgentCommandOutput> {
         let (personality, brief) = self.read(args)?;

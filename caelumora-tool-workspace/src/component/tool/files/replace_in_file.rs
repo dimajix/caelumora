@@ -7,7 +7,7 @@ use super::REPLACE_IN_FILE;
 use super::{changing_alike, of_file, path, text, unchanged, write};
 use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, Tool, ToolError, ToolOutput, ToolResult};
-use caelumora_agents::turn::TurnView;
+use caelumora_agents::turn::Turn;
 use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
@@ -77,7 +77,7 @@ impl Tool for ReplaceInFileTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, files) = changing(turn).await?;
         let Replace { path: at, old_text, new_text, replace_all } = arguments(params)?;

@@ -6,7 +6,7 @@ use crate::tool::{
     arguments, described, tool_text, FixedTools, Tool, ToolError, ToolOutput, ToolProvider,
     ToolResult,
 };
-use crate::turn::TurnView;
+use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
@@ -43,7 +43,7 @@ impl Tool for CalculateTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         #[derive(Deserialize)]
         struct Expression {
@@ -107,7 +107,7 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 mod tests {
     use super::*;
     use crate::testing;
-    use crate::turn::Turn;
+    use crate::turn::TurnUnderWay;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use serde_json::json;
     use std::f64::consts::{E, PI};
@@ -117,7 +117,7 @@ mod tests {
         let calculate =
             testing::tool_named(&tools(&testing::prompts()).unwrap(), CALCULATE_TOOL_NAME);
         let mut agent_channel_state = AgentChannelState::default();
-        let turn = Turn::begun(AgentId::default(), &mut agent_channel_state);
+        let turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel_state);
 
         let cases = vec![
             // The examples of the description of `expression`.
@@ -157,7 +157,7 @@ mod tests {
         let calculate =
             testing::tool_named(&tools(&testing::prompts()).unwrap(), CALCULATE_TOOL_NAME);
         let mut agent_channel_state = AgentChannelState::default();
-        let turn = Turn::begun(AgentId::default(), &mut agent_channel_state);
+        let turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel_state);
 
         let too_deep = format!("{}1{}", "(".repeat(33), ")".repeat(33));
         let cases = [

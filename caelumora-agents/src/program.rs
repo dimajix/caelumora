@@ -109,7 +109,7 @@ impl PromptProvider for ProgramLogComponent {
 mod tests {
     use super::*;
     use crate::library::AgentsLibrary;
-    use crate::turn::Turn;
+    use crate::turn::TurnUnderWay;
     use caelumora_domain::actor::{ActorId, EventContext};
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::channel::ChannelId;
@@ -152,7 +152,7 @@ mod tests {
                 Default::default(),
             ),
         );
-        let turn = Turn::under_way(AgentId::new(), &mut state);
+        let turn = TurnUnderWay::under_way(AgentId::new(), &mut state);
         let prompt = part.get_prompt(&turn.situation()).await.unwrap();
         assert!(
             prompt.text.contains("/var/log/caelumora/tui.log")

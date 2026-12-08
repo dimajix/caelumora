@@ -4,7 +4,7 @@
 use crate::{CompactionError, CompactionStrategy, Replacement, NAMESPACE, PROMPTS};
 use async_trait::async_trait;
 use caelumora_agents::testing;
-use caelumora_agents::turn::{Turn, TurnView};
+use caelumora_agents::turn::{Turn, TurnUnderWay};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::AgentId;
 use caelumora_domain::confidentiality::Classification;
@@ -74,7 +74,7 @@ impl Scripted {
 impl CompactionStrategy for Scripted {
     async fn replace(
         &self,
-        _: &TurnView<'_>,
+        _: &Turn<'_>,
         part: Vec<Message>,
         given: &[String],
     ) -> Result<Replacement, CompactionError> {
@@ -106,7 +106,7 @@ impl CompactionStrategy for Scripted {
 
 /// Records in `turn` two calls of `agent`'s model, each with its result, long enough that a
 /// compaction keeping a tenth of the context replaces the first.
-pub(super) fn two_calls(turn: &mut Turn<'_>, agent: AgentId) {
+pub(super) fn two_calls(turn: &mut TurnUnderWay<'_>, agent: AgentId) {
     for (content, role) in [
         ("a", MessageRole::Assistant),
         ("r", MessageRole::Tool),

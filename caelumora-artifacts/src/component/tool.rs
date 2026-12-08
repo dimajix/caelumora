@@ -18,7 +18,7 @@ use caelumora_agents::situation::Situation;
 use caelumora_agents::tool::{
     arguments, described, workspace_reader, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
 };
-use caelumora_agents::turn::TurnView;
+use caelumora_agents::turn::Turn;
 use caelumora_api::error::ContentError;
 use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
@@ -142,7 +142,7 @@ impl Tool for PublishArtifactTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let Publish { path, name, description } = arguments(params)?;
         let at = WorkspacePath::parse(&path)?;

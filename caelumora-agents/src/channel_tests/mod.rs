@@ -16,7 +16,7 @@ use crate::prompt::{ContextError, PositionParams, Prompt, PromptPosition, Prompt
 use crate::situation::Situation;
 use crate::testing::Scripted;
 use crate::tool::{FixedTools, Tool, ToolError, ToolOutput, ToolProvider, ToolResult};
-use crate::turn::TurnView;
+use crate::turn::Turn;
 use anyhow::Result;
 use caelumora_api::command::CommandError;
 use caelumora_api::command::{Command, CommandProvider, CommandResult};
@@ -430,7 +430,7 @@ fn register_whispering_tool(registry: &mut ComponentRegistry) -> Result<(), Regi
 }
 
 /// Registers `test_calling_tool`: the tool `calling`, which answers which message calls it
-/// (`TurnView::calling_message`, issue 557).
+/// (`Turn::calling_message`, issue 557).
 fn register_calling_tool(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
     registry.register(
         ComponentKind::new("test_calling_tool").provides::<dyn ToolProvider>(),
@@ -457,7 +457,7 @@ impl Tool for Calling {
         &self,
         _params: &Value,
         _answers: Option<&Answers>,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         Ok(serde_json::json!({ "calling": turn.calling_message() }).into())
     }
@@ -489,7 +489,7 @@ impl Tool for Whispering {
         &self,
         _params: &Value,
         _answers: Option<&Answers>,
-        _turn: &TurnView<'_>,
+        _turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         Ok(serde_json::json!("psst").into())
     }
@@ -583,7 +583,7 @@ impl Tool for Asking {
         &self,
         _params: &Value,
         answers: Option<&Answers>,
-        _turn: &TurnView<'_>,
+        _turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let answers =
             answers.ok_or_else(|| ToolError::ExecutionFailed("no answers".to_string()))?;
@@ -635,7 +635,7 @@ impl AgentCommand for Marking {
     async fn execute(
         &self,
         args: &str,
-        _turn: &TurnView<'_>,
+        _turn: &Turn<'_>,
         _branch: &Branch<'_>,
     ) -> CommandResult<AgentCommandOutput> {
         if args == "fail" {
@@ -677,7 +677,7 @@ impl ActivityProvider for Tidying {
 
     async fn carry_out(
         &self,
-        _: &TurnView<'_>,
+        _: &Turn<'_>,
         _: &Branch<'_>,
     ) -> Result<ActivityOutput, ActivityError> {
         Ok(ActivityOutput { told: format!("{} done", self.0), replacement: None })
@@ -701,7 +701,7 @@ impl ActivityProvider for Hanging {
 
     async fn carry_out(
         &self,
-        _: &TurnView<'_>,
+        _: &Turn<'_>,
         _: &Branch<'_>,
     ) -> Result<ActivityOutput, ActivityError> {
         future::pending().await

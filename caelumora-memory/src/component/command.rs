@@ -5,7 +5,7 @@ use crate::extension::MemoryReader;
 use crate::memory::Memory;
 use async_trait::async_trait;
 use caelumora_agents::command::{AgentCommand, AgentCommandOutput};
-use caelumora_agents::turn::TurnView;
+use caelumora_agents::turn::Turn;
 use caelumora_api::command::{Command, CommandError, CommandResult};
 use caelumora_domain::agent::Branch;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
@@ -47,7 +47,7 @@ impl AgentCommand for MemoryCommand {
     async fn execute(
         &self,
         _args: &str,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
         _branch: &Branch<'_>,
     ) -> CommandResult<AgentCommandOutput> {
         // None where the work reaches no session or its memory cannot be read.

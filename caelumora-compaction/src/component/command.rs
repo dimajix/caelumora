@@ -4,7 +4,7 @@
 use super::{nothing_to_compact, CompactionComponent};
 use async_trait::async_trait;
 use caelumora_agents::command::{AgentCommand, AgentCommandOutput};
-use caelumora_agents::turn::TurnView;
+use caelumora_agents::turn::Turn;
 use caelumora_api::command::{Command, CommandError, CommandResult};
 use caelumora_domain::agent::Branch;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
@@ -49,7 +49,7 @@ impl AgentCommand for CompactCommand {
     async fn execute(
         &self,
         _args: &str,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
         branch: &Branch<'_>,
     ) -> CommandResult<AgentCommandOutput> {
         let name = COMPACT_COMMAND_NAME;

@@ -341,3 +341,6 @@ could wait for an agent that waits to hand it its output.
   brings is taken over whole or not at all: the replacement first, which alone can fail. The
   builder `AgentCommandOutput::stage` agreed was left out, as no command stages; a test command
   stages through `TurnChanges::stage`.
+- **2026-12-08** — Renamed, as the maintainer decided the target: the view a step of a turn is given
+  is the `Turn`, and what the actor works on a turn through is the `TurnUnderWay` - in the code and
+  the documents, not in the issues, which keep the names of their time. No behaviour changes.

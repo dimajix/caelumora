@@ -154,7 +154,7 @@ mod tests {
     use super::*;
     use crate::prompt::system_prompt::SystemPromptComponent;
     use crate::prompt::Prompt;
-    use crate::turn::Turn;
+    use crate::turn::TurnUnderWay;
     use anyhow::Result;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::channel::ThreadId;
@@ -178,7 +178,7 @@ mod tests {
 
     /// What `provider` answers for `turn`, set in it as the agent's actor
     /// sets it.
-    async fn assemble(provider: &TurnContextProvider, turn: &mut Turn<'_>) -> Result<()> {
+    async fn assemble(provider: &TurnContextProvider, turn: &mut TurnUnderWay<'_>) -> Result<()> {
         let (parts, knowledge) =
             provider.current_context(&turn.situation(), turn.agent_channel_state()).await?;
         turn.set_context(parts, knowledge);
@@ -199,7 +199,7 @@ mod tests {
     #[tokio::test]
     async fn a_failing_prompt_part_is_left_out_or_fails_the_turn_as_its_component_says() {
         let mut agent_channel_state = AgentChannelState::default();
-        let mut turn = Turn::begun(AgentId::new(), &mut agent_channel_state);
+        let mut turn = TurnUnderWay::begun(AgentId::new(), &mut agent_channel_state);
         let brief = || {
             part(
                 Arc::new(SystemPromptComponent {
@@ -260,7 +260,7 @@ mod tests {
                 ),
             ],
         };
-        let contents = |turn: &mut Turn| {
+        let contents = |turn: &mut TurnUnderWay| {
             executor::block_on(turn.full_context())
                 .unwrap()
                 .0
@@ -274,7 +274,7 @@ mod tests {
         let mut question = message("question");
         question.role = MessageRole::User;
         agent_channel_state.perceive(ThreadId::default(), vec![earlier, question]);
-        let mut turn = Turn::begun(agent_id, &mut agent_channel_state);
+        let mut turn = TurnUnderWay::begun(agent_id, &mut agent_channel_state);
         assemble(&provider, &mut turn).await.unwrap();
         assert_eq!(
             contents(&mut turn),
@@ -291,7 +291,7 @@ mod tests {
         let mut own = message("my answer");
         own.sender_id = ActorId::Agent(agent_id);
         agent_channel_state.perceive(ThreadId::default(), vec![own]);
-        let mut turn = Turn::begun(agent_id, &mut agent_channel_state);
+        let mut turn = TurnUnderWay::begun(agent_id, &mut agent_channel_state);
         assemble(&provider, &mut turn).await.unwrap();
         assert_eq!(
             contents(&mut turn).last().map(String::as_str),
@@ -315,7 +315,7 @@ mod tests {
             prompt_providers: vec![given("rules", "Be brief."), given("empty", "  ")],
         };
         let mut agent_channel_state = AgentChannelState::default();
-        let turn = Turn::begun(AgentId::new(), &mut agent_channel_state);
+        let turn = TurnUnderWay::begun(AgentId::new(), &mut agent_channel_state);
         let (parts, _) =
             provider.current_context(&turn.situation(), turn.agent_channel_state()).await.unwrap();
         assert_eq!(
@@ -347,7 +347,7 @@ mod tests {
         };
         let mut agent_channel_state = AgentChannelState::default();
         agent_channel_state.transcript.push(ThreadId::default(), message("hello"));
-        let turn = Turn::begun(AgentId::new(), &mut agent_channel_state);
+        let turn = TurnUnderWay::begun(AgentId::new(), &mut agent_channel_state);
         let (parts, _) =
             provider.current_context(&turn.situation(), turn.agent_channel_state()).await.unwrap();
         let placed: Vec<_> = parts.iter().map(|p| p.placement.clone()).collect();
@@ -400,7 +400,7 @@ mod tests {
             ],
         };
         let before = agent_channel_state.transcript.end();
-        let mut turn = Turn::begun(agent_id, &mut agent_channel_state);
+        let mut turn = TurnUnderWay::begun(agent_id, &mut agent_channel_state);
         assemble(&provider, &mut turn).await.unwrap();
         let contents: Vec<_> = turn
             .full_context()

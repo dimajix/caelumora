@@ -15,7 +15,7 @@ use caelumora_agents::tool::{
     classification_argument, described, id_argument, reclassify_parameters, text_argument,
     tool_text, FixedTools, Tool, ToolError, ToolOutput, ToolResult,
 };
-use caelumora_agents::turn::TurnView;
+use caelumora_agents::turn::Turn;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
 use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolVisibility};
@@ -123,7 +123,7 @@ impl Tool for RememberTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (id, change) = TurnMemory::remember(turn, text_argument(params)?).await?;
         ToolOutput::of_turn(serde_json::json!({ "status": "remembered", "id": id.0 }), turn)
@@ -148,7 +148,7 @@ impl Tool for UpdateMemoryTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let id: MemoryId = id_argument(params)?;
         let text = text_argument(params)?;
@@ -178,7 +178,7 @@ impl Tool for ForgetTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let id: MemoryId = id_argument(params)?;
         let Some(change) = TurnMemory::forget(turn, id).await? else {
@@ -208,7 +208,7 @@ impl Tool for ReclassifyMemoryTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let id: MemoryId = id_argument(params)?;
         let classification = classification_argument(params)?;

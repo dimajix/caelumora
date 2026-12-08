@@ -229,7 +229,7 @@ does with its kind it offers as **extensions**, by one pattern:
 
 *   **Two faces.** What the work reads by is a **reader** (`SkillReader`), handed out where it reads
     (`Situation::reader`); what it acts by is a **writer** (`SkillWriter`, `ArtifactPublisher`),
-    handed out where it acts (`TurnView::writer`). So a prompt part cannot write a skill, as the
+    handed out where it acts (`Turn::writer`). So a prompt part cannot write a skill, as the
     workspace's files are read through the situation and changed through the turn's view. Whether
     there is a writer, without being given it, the situation answers (`has_writer`) - for a tool
     provider that offers what acts by it.
@@ -294,11 +294,11 @@ plugin or a library depends on:
     what it reads it reads through the readers (`Situation::session`, `SessionReader`). What it
     needs of another crate it declares as the trait that crate offers for it, or, of a system
     service, as the extension it reads or writes by: a reader its situation hands out
-    (`Situation::reader`), a writer its turn's view (`TurnView::writer`).
+    (`Situation::reader`), a writer its turn's view (`Turn::writer`).
 *   **The facets it offers**, with what their signatures name: for tools `ToolProvider`, `Tool`
     and `FixedTools` - or, for tools discovered of its remote side, `DiscoveredTools` over its
     `ToolSource`, with `Undiscovered` -, `ToolOutput`, `ToolError` and `ToolResult`,
-    `ApprovalMode`, and the `TurnView` a call reads its turn through;
+    `ApprovalMode`, and the `Turn` a call reads its turn through;
     for an external agent `ExternalAgent`, `OutboundMessage` and `Said`, `ExternalEvent`,
     `ExternalStream`, `ExternalAgentError` and `ExternalAgentResult`; for a user command of a
     session, which only a plugin brings, `CommandProvider<dyn ChannelCommand>`, the

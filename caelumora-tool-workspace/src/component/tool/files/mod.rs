@@ -37,7 +37,7 @@ use crate::component::WorkspaceParams;
 use bytes::Bytes;
 use caelumora_agents::situation::Situation;
 use caelumora_agents::tool::{Tool, ToolError, ToolOutput, ToolResult};
-use caelumora_agents::turn::TurnView;
+use caelumora_agents::turn::Turn;
 use caelumora_api::content::ByteStream;
 use caelumora_api::workspace::files::{WorkspaceFiles, WorkspaceFilesReader, WorkspacePath};
 use caelumora_domain::approval::{ArgumentMatcher, ToolMatcher};
@@ -211,7 +211,7 @@ fn unchanged(at: &WorkspacePath, known: Digest, now: Digest) -> ToolResult<()> {
 /// `value`, which a tool gave of the file `at` of `workspace`, with what the work in `turn` knows
 /// of it now, as of `digest` (`known`), classified as the workspace.
 fn of_file(
-    turn: &TurnView<'_>,
+    turn: &Turn<'_>,
     workspace: Workspace,
     at: &WorkspacePath,
     digest: Option<Digest>,
@@ -275,7 +275,7 @@ mod tests {
     use crate::component::testing::component;
     use caelumora_agents::testing::{tool_named, workspace_turn};
     use caelumora_agents::tool::ToolProvider;
-    use caelumora_agents::turn::Turn;
+    use caelumora_agents::turn::TurnUnderWay;
     use caelumora_domain::agent::AgentChannelState;
     use caelumora_domain::digest;
     use caelumora_domain::digest::Digest;
@@ -461,7 +461,7 @@ mod tests {
 
     /// What `output` knows, kept on the transcript of `turn` with a result of its call, as the
     /// executor keeps it (issue 538).
-    fn kept(turn: &mut Turn<'_>, output: ToolOutput) {
+    fn kept(turn: &mut TurnUnderWay<'_>, output: ToolOutput) {
         let call = ToolCall { id: Some("1".to_string()), ..make_tool_call("tool") };
         let result =
             ToolCallResult::of(&call, ToolResultStatus::Ok, String::new(), Classification::PUBLIC);

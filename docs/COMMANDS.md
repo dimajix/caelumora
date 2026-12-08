@@ -278,7 +278,7 @@ external agent alike.
 
 *   **Contributed by components.** A component of the personality offers them as `AgentCommand`s
     (`CommandProvider<dyn AgentCommand>`), as a tool is offered, carried out in a turn of the
-    agent's own, reading it through its view (`TurnView`) as a tool's call does.
+    agent's own, reading it through its view (`Turn`) as a tool's call does.
     Which commands an agent carries out follows from its personality alone. Two that a line could
     not tell apart, or one that a line could not tell from a command of the session, keep the
     agent from starting.

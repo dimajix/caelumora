@@ -16,7 +16,7 @@ use caelumora_agents::testing::{
     saying, tool_named,
 };
 use caelumora_agents::tool::{ToolError, ToolOutput, ToolProvider, ToolResult};
-use caelumora_agents::turn::Turn;
+use caelumora_agents::turn::TurnUnderWay;
 use caelumora_api::command::CommandProvider;
 use caelumora_api::reader::ViewError;
 use caelumora_compaction::component::COMPACTION_KIND;
@@ -112,7 +112,7 @@ async fn with_an_agent(world: &World) -> (Arc<SessionLoop>, AgentId) {
 
 async fn call(
     provider: &dyn ToolProvider,
-    turn: &mut Turn<'_>,
+    turn: &mut TurnUnderWay<'_>,
     name: &str,
     params: Value,
 ) -> ToolResult<ToolOutput> {

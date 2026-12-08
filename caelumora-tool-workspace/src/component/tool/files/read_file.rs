@@ -9,7 +9,7 @@ use crate::component::WorkspaceParams;
 use async_trait::async_trait;
 use caelumora_agents::tool::page_parameters;
 use caelumora_agents::tool::{arguments, page_of, TextPosition, Tool, ToolOutput, ToolResult};
-use caelumora_agents::turn::TurnView;
+use caelumora_agents::turn::Turn;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
 use caelumora_domain::tool::ToolDescription;
@@ -75,7 +75,7 @@ impl Tool for ReadFileTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, files) = reading(turn).await?;
         let Read { path: at, start_line, start_offset, line_count } = arguments(params)?;

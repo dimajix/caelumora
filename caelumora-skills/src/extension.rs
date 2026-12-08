@@ -3,7 +3,7 @@
 //! and writes those of its owner (`SkillWriter`) - the plugin's service a library reaches, its two
 //! faces bound by the plugin to the views of every piece of work, so that they act in the work's
 //! context: the reader handed out where the work reads (`Situation::reader`), the writer where it
-//! acts (`TurnView::writer`). The component of skills names these traits, never the `SkillManager`
+//! acts (`Turn::writer`). The component of skills names these traits, never the `SkillManager`
 //! or the views. Their error, `SkillError`, is the one error of skills, which the manager, the
 //! views and the routes answer in as well.
 

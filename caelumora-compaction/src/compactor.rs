@@ -12,12 +12,12 @@
 //! first (issue 542); the strategy is asked only about what fits, so that it summarises the rest.
 //! A compaction changes nothing (issue 667): it works on the branch it is given (`Branch`) and
 //! brings what replaces its start (`BranchReplacement`), which the agent writes at once
-//! (`Turn::compact`).
+//! (`TurnUnderWay::compact`).
 
 use crate::cut::Cut;
 use crate::{Compaction, CompactionError, CompactionStrategy, GivenAgain, KnowledgeRestorer};
 use caelumora_agents::situation::Situation;
-use caelumora_agents::turn::TurnView;
+use caelumora_agents::turn::Turn;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{Branch, BranchReplacement};
 use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
@@ -59,7 +59,7 @@ impl Compactor {
     /// strategy fail with.
     pub(crate) async fn compact(
         &self,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
         branch: &Branch<'_>,
     ) -> Result<Option<(Compaction, BranchReplacement)>, CompactionError> {
         let Some((cut, size)) = self.cut(turn, branch)? else {
@@ -103,7 +103,7 @@ impl Compactor {
                 sender_id: giver.sender_id,
                 sender_name: giver.sender_name.clone(),
                 content: Some(again.text.clone()),
-                // Given in the turn, as `Turn::give` gives.
+                // Given in the turn, as `TurnUnderWay::give` gives.
                 turn_id: Some(turn.turn_id()),
                 ..Message::new(
                     again.knowledge.classification.clone().unwrap_or_else(|| label.clone()),
@@ -129,7 +129,7 @@ impl Compactor {
     /// there is nothing to replace.
     fn cut(
         &self,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
         branch: &Branch<'_>,
     ) -> Result<Option<(Cut, u64)>, CompactionError> {
         let (positions, _) =
@@ -223,7 +223,7 @@ mod tests {
     use crate::testing::{heard, two_calls, Scripted, SUMMARY};
     use async_trait::async_trait;
     use caelumora_agents::testing::{agent_runtime, workspace_turn};
-    use caelumora_agents::turn::Turn;
+    use caelumora_agents::turn::TurnUnderWay;
     use caelumora_domain::actor::EventContext;
     use caelumora_domain::agent::AgentChannelState;
     use caelumora_domain::channel::ThreadId;
@@ -309,10 +309,10 @@ mod tests {
     }
 
     /// What `compactor` compacts of the context of `turn`'s agent, its replacement written as the
-    /// agent's actor writes it (`Turn::compact`).
+    /// agent's actor writes it (`TurnUnderWay::compact`).
     async fn compacted(
         compactor: &Compactor,
-        turn: &mut Turn<'_>,
+        turn: &mut TurnUnderWay<'_>,
     ) -> Result<Option<Compaction>, CompactionError> {
         let Some((compaction, replacement)) =
             compactor.compact(&turn.view(), &turn.branch()).await?
@@ -910,7 +910,7 @@ mod tests {
         let compactor = compactor(&strategy, Vec::new());
         let runtime = agent_runtime(participant_runtime_in(channel, ActorId::Agent(world.agent)));
         let line = ThreadId::line(channel.id());
-        let mut turn = Turn::of(&mut state, line, runtime).expect("a turn was begun");
+        let mut turn = TurnUnderWay::of(&mut state, line, runtime).expect("a turn was begun");
         two_calls(&mut turn, world.agent);
         compacted(&compactor, &mut turn).await.expect("compacted");
         drop(turn);

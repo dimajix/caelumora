@@ -1,19 +1,19 @@
 //! The turn of an agent: what one cognitive cycle of an `AgentActor` works
 //! with (see `docs/AGENT-TURN.md`).
 //!
-//! A [`Turn`] is what an agent's actor works on a turn through: on the agent's state in its
+//! A [`TurnUnderWay`] is what an agent's actor works on a turn through: on the agent's state in its
 //! channel, and while a turn runs on that turn's working state, the `turn` of the agent's part of
 //! its thread (`AgentThreadState::turn`, issues 85, 602) - the context and prompt parts the model
 //! is given and where they came from, pending tool calls and the plan, the changes not yet taken
 //! over; what it says goes into the transcript and the history at once (issue 260) -, and stages
 //! what it changes of a system service - the agent's notes, its memory -, which the kernel commits
 //! when it completes (issues 518, 607). No component is handed it (issue 667): a step of the turn,
-//! a tool's call, an activity or a command, reads the turn's view (`TurnView`) and brings what it
+//! a tool's call, an activity or a command, reads the turn's view (`Turn`) and brings what it
 //! changes as data (`TurnChanges`), which the actor takes over. A turn is begun on the agent's
-//! state (`AgentChannelState::begin_turn`); a `Turn` is had only while one is under way
-//! (`Turn::of`), and ending it uses it up.
+//! state (`AgentChannelState::begin_turn`); a `TurnUnderWay` is had only while one is under way
+//! (`TurnUnderWay::of`), and ending it uses it up.
 //!
-//! This file holds the handle and what the actor works with; the rest of a
+//! This file holds the type and what the actor works with; the rest of a
 //! turn's logic is in a file per subject:
 //!
 //! - `ending` - taking the turn over (`commit`) and giving it up (`give_up`,
@@ -23,7 +23,7 @@
 //! - `course` - how the turn's course goes on as a step ends: the plain loop,
 //!   the plan in play and its progress (issue 668);
 //! - `view` - what a step of the turn - a tool's call, an activity, a command -
-//!   reads of the turn, which changes nothing of it (`TurnView`, issue 667);
+//!   reads of the turn, which changes nothing of it (`Turn`, issue 667);
 //! - `changes` - what such a step brings of what it changes (`TurnChanges`);
 //!
 //! the bookkeeping of a step's tool calls is in `tool_calls` (issue 83).
@@ -43,7 +43,7 @@ mod view;
 
 pub use changes::TurnChanges;
 pub(crate) use ending::CommittedTurn;
-pub use view::TurnView;
+pub use view::Turn;
 
 use crate::command::AgentCommandOutput;
 use crate::situation::Situation;
@@ -77,7 +77,7 @@ static NO_TURN: LazyLock<TurnState> = LazyLock::new(TurnState::default);
 pub(crate) const MAX_MODEL_CALLS: u32 = 25;
 
 #[derive(Debug)]
-pub struct Turn<'a> {
+pub struct TurnUnderWay<'a> {
     agent_id: AgentId,
     agent_name: String,
     agent_channel_state: &'a mut AgentChannelState,
@@ -92,7 +92,7 @@ pub struct Turn<'a> {
     runtime: Arc<dyn ActorRuntime>,
 }
 
-impl<'a> Turn<'a> {
+impl<'a> TurnUnderWay<'a> {
     /// The turn under way in `thread` of `agent_channel_state` of the agent of `runtime`, as a
     /// step of its run loop works with it; `None` between turns there. A turn is begun on the
     /// state (`AgentChannelState::begin_turn`), and ended through its handle (`commit`,
@@ -135,8 +135,8 @@ impl<'a> Turn<'a> {
 
     /// The view of the turn a step of it is given - a tool's call, an activity, a command (issue
     /// 667): what it reads of the turn, and what it acts by in the turn's name.
-    pub fn view(&self) -> TurnView<'_> {
-        TurnView::new(
+    pub fn view(&self) -> Turn<'_> {
+        Turn::new(
             &self.agent_name,
             self.thread,
             self.agent_channel_state,
@@ -145,7 +145,7 @@ impl<'a> Turn<'a> {
         )
     }
 
-    /// The working state of the turn under way. A `Turn` is only had while
+    /// The working state of the turn under way. A `TurnUnderWay` is only had while
     /// one is (`of`); the empty one it falls back to cannot be reached.
     fn current(&self) -> &TurnState {
         self.agent_channel_state.turn(self.thread).unwrap_or(&NO_TURN)
@@ -285,7 +285,7 @@ impl<'a> Turn<'a> {
     }
 
     /// The tool calls of the current step (issue 83): a view that keeps
-    /// their bookkeeping off `Turn`. Short-lived on purpose - running a call
+    /// their bookkeeping off `TurnUnderWay`. Short-lived on purpose - running a call
     /// needs the whole turn in between.
     pub(crate) fn tool_calls(&mut self) -> ToolCalls<'_> {
         let texts = self.situation().texts();
@@ -435,7 +435,7 @@ fn event_for(message: Message, partial: bool) -> ActorEvent {
 /// What tests of this crate and of others do with a turn that only the turn reaches, under names of
 /// their own - its API is not widened by them.
 #[cfg(any(test, feature = "test-support"))]
-impl Turn<'_> {
+impl TurnUnderWay<'_> {
     /// Records that the turn has seen what is classified `classification`: what it writes from
     /// now on is classified at least so (`Work::see`).
     pub fn record_seen(&mut self, classification: &Classification) {
@@ -499,14 +499,18 @@ mod tests {
         let mut state = AgentChannelState::default();
         state.begin_turn(elsewhere, Work::default());
         let runtime = testing::detached_actor_runtime(agent);
-        let mut turn = Turn::of(&mut state, elsewhere, runtime).expect("a turn was begun");
+        let mut turn = TurnUnderWay::of(&mut state, elsewhere, runtime).expect("a turn was begun");
         assert_eq!(turn.situation().branch_thread_id(), elsewhere);
         turn.push_message(Message { sender_id: ActorId::Agent(agent), ..message("said") });
         drop(turn);
         assert_eq!(state.transcript.messages(elsewhere).len(), 1, "on its branch");
         assert!(state.transcript.messages(ThreadId::default()).is_empty(), "on no other");
-        assert!(Turn::of(&mut state, ThreadId::default(), testing::detached_actor_runtime(agent))
-            .is_none());
+        assert!(TurnUnderWay::of(
+            &mut state,
+            ThreadId::default(),
+            testing::detached_actor_runtime(agent)
+        )
+        .is_none());
     }
 
     fn message_classified(classification: &Classification) -> Message {
@@ -520,7 +524,7 @@ mod tests {
     #[test]
     fn a_resumed_turn_keeps_its_count_of_model_calls() {
         let mut state = AgentChannelState::default();
-        let mut turn = Turn::begun(AgentId::default(), &mut state);
+        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut state);
         for _ in 1..MAX_MODEL_CALLS {
             assert!(turn.may_call_model());
             turn.count_model_call();
@@ -529,7 +533,7 @@ mod tests {
         // Stored and loaded again, as after a restart.
         let stored = serde_json::to_value(&state).unwrap();
         let mut state: AgentChannelState = serde_json::from_value(stored).unwrap();
-        let mut turn = Turn::under_way(AgentId::default(), &mut state);
+        let mut turn = TurnUnderWay::under_way(AgentId::default(), &mut state);
         assert!(turn.may_call_model(), "the last one it may make");
         turn.count_model_call();
         assert!(!turn.may_call_model(), "the limit holds across the restart");
@@ -547,7 +551,7 @@ mod tests {
             ThreadId::default(),
             Work::new(Default::default(), None, Default::default(), Default::default()),
         );
-        let mut turn = Turn::under_way(AgentId::new(), &mut state);
+        let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut state);
         let aside = make_content_ref("a.png", b"a");
         let mut changes = TurnChanges::default();
         changes.put_aside(aside.clone());
@@ -591,7 +595,7 @@ mod tests {
     fn what_a_command_brings_is_taken_over_whole_or_not_at_all() {
         use caelumora_domain::digest;
         let mut state = AgentChannelState::default();
-        let mut turn = Turn::begun(AgentId::new(), &mut state);
+        let mut turn = TurnUnderWay::begun(AgentId::new(), &mut state);
         turn.push_message(message("said"));
         let brought = |keep_from| {
             let replacement = BranchReplacement {
@@ -630,7 +634,7 @@ mod tests {
             ThreadId::default(),
             Work::new(Default::default(), None, Default::default(), Default::default()),
         );
-        let mut turn = Turn::under_way(AgentId::new(), &mut state);
+        let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut state);
 
         let call = ToolCall {
             id: Some("1".to_string()),
@@ -700,7 +704,7 @@ mod tests {
             ThreadId::default(),
             Work::new(EventContext::default(), None, confidential.clone(), Default::default()),
         );
-        let mut turn = Turn::under_way(AgentId::new(), &mut state);
+        let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut state);
         assert_eq!(turn.situation().label(), Classification::PUBLIC, "a public transcript");
 
         turn.set_context(
@@ -717,7 +721,7 @@ mod tests {
         );
         assert_eq!(turn.situation().label(), Classification::PUBLIC);
         state.perceive(ThreadId::default(), vec![said(&internal, "Our numbers are good.")]);
-        let mut turn = Turn::under_way(AgentId::new(), &mut state);
+        let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut state);
         assert_eq!(turn.situation().label(), internal, "what others said during the turn");
         turn.set_context(
             vec![PromptPart {

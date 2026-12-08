@@ -10,7 +10,7 @@ use crate::tool::{
     arguments, described, tool_text, FixedTools, Tool, ToolError, ToolOutput, ToolProvider,
     ToolResult,
 };
-use crate::turn::TurnView;
+use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentError, ComponentResult, Params};
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
@@ -125,7 +125,7 @@ impl Tool for SleepTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         #[derive(Deserialize)]
         struct Asked {
@@ -162,7 +162,7 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 mod tests {
     use super::*;
     use crate::testing;
-    use crate::turn::Turn;
+    use crate::turn::TurnUnderWay;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use std::time::Instant;
 
@@ -171,7 +171,7 @@ mod tests {
         let tool =
             testing::tool_named(&tools(0.05, false, &testing::prompts()).unwrap(), SLEEP_TOOL_NAME);
         let mut state = AgentChannelState::default();
-        let turn = Turn::begun(AgentId::default(), &mut state);
+        let turn = TurnUnderWay::begun(AgentId::default(), &mut state);
 
         let started = Instant::now();
         let slept = tool.execute(&Value::Null, None, &turn.view()).await.unwrap();

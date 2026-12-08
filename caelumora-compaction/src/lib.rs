@@ -29,7 +29,7 @@ mod testing;
 
 use async_trait::async_trait;
 use caelumora_agents::situation::Situation;
-use caelumora_agents::turn::TurnView;
+use caelumora_agents::turn::Turn;
 use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
 use caelumora_domain::message::{CallMeasures, Message};
 use caelumora_domain::prompt_catalogue::PromptError;
@@ -59,7 +59,7 @@ pub trait CompactionStrategy: Send + Sync + Debug {
     /// `Prompt` if a text it asks with cannot be had.
     async fn replace(
         &self,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
         part: Vec<Message>,
         given: &[String],
     ) -> Result<Replacement, CompactionError>;

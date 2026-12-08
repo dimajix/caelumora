@@ -11,7 +11,7 @@ use crate::tool::{
     arguments, described, tool_text, FixedTools, Tool, ToolError, ToolOutput, ToolProvider,
     ToolResult,
 };
-use crate::turn::TurnView;
+use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
@@ -62,7 +62,7 @@ impl PlanningComponent {
 /// a rule of a place that asks for it (issue 13), and `describe` shows them the plan. `execute`
 /// parses the plan and checks its size, and changes nothing of the turn: the turn adopts the plan
 /// from the successful call as its step is collected - as its plan, or as steps added to the plan
-/// in progress (`Turn::collected`, issue 668).
+/// in progress (`TurnUnderWay::collected`, issue 668).
 #[derive(Debug)]
 struct CreatePlanTool {
     description: ToolDescription,
@@ -158,7 +158,7 @@ impl Tool for CreatePlanTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &TurnView<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let incoming = parse_plan(params)?;
         // A plan larger than a plan may be is the model's to correct; the
@@ -172,7 +172,7 @@ impl Tool for CreatePlanTool {
             )));
         }
         // What it answers tells nothing. The turn adopts the plan the successful call asks of its
-        // course as its step is collected (`Turn::collected`, issue 668).
+        // course as its step is collected (`TurnUnderWay::collected`, issue 668).
         let status = if planned.is_some() { "steps_added" } else { "accepted" };
         let output = ToolOutput::of_turn(serde_json::json!({ "status": status }), turn);
         Ok(output.steer(Steering::Plan(incoming)))
@@ -214,7 +214,7 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 mod tests {
     use super::*;
     use crate::testing;
-    use crate::turn::Turn;
+    use crate::turn::TurnUnderWay;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::message::MessageId;
     use caelumora_domain::tool::testing::make_tool_call;
@@ -261,7 +261,7 @@ mod tests {
     async fn create_plan_accepts_a_plan_and_changes_nothing_of_the_turn() {
         let create_plan = create_plan();
         let mut agent_channel_state = AgentChannelState::default();
-        let turn = Turn::begun(AgentId::default(), &mut agent_channel_state);
+        let turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel_state);
 
         let params = json!({
             "summary": "Investigate and fix the bug",
@@ -282,7 +282,7 @@ mod tests {
     async fn create_plan_adds_steps_once_a_plan_is_planned() {
         let create_plan = create_plan();
         let mut agent_channel_state = AgentChannelState::default();
-        let mut turn = Turn::begun(AgentId::default(), &mut agent_channel_state);
+        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel_state);
         let params = json!({ "summary": "more", "steps": [ { "description": "second" } ] });
         let earlier =
             succeeded(json!({ "summary": "first", "steps": [ { "description": "first" } ] }));
@@ -299,7 +299,7 @@ mod tests {
     async fn create_plan_tool_execute_rejects_malformed_arguments() {
         let create_plan = create_plan();
         let mut agent_channel_state = AgentChannelState::default();
-        let turn = Turn::begun(AgentId::default(), &mut agent_channel_state);
+        let turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel_state);
 
         let result = create_plan.execute(&json!({}), None, &turn.view()).await;
         assert!(
@@ -313,7 +313,7 @@ mod tests {
     async fn a_plan_has_at_most_its_number_of_steps_those_planned_included() {
         let create_plan = create_plan();
         let mut agent_channel_state = AgentChannelState::default();
-        let mut turn = Turn::begun(AgentId::default(), &mut agent_channel_state);
+        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel_state);
         let steps = |n: usize| json!({ "summary": "work", "steps": (0..n).map(|i| json!({ "description": format!("step {i}") })).collect::<Vec<_>>() });
 
         let result = create_plan.execute(&steps(Plan::MAX_STEPS + 1), None, &turn.view()).await;
@@ -362,7 +362,7 @@ mod tests {
     #[tokio::test]
     async fn create_plan_tool_contributes_the_planning_system_prompt() {
         let mut state = AgentChannelState::default();
-        let turn = Turn::begun(Default::default(), &mut state);
+        let turn = TurnUnderWay::begun(Default::default(), &mut state);
         let prompt = PlanningComponent::new(PromptPosition::Start, testing::prompts())
             .get_prompt(&turn.situation())
             .await
