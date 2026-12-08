@@ -115,3 +115,6 @@ decision puts the turn's step into the course's loop.
   (`Turn::collected`); an answer without calls goes on by `Turn::answered`; what is internal is
   `Course::internal`. The run loop still asks for an activity due before a model call, until the
   machine of 667 takes it over.
+- **2026-12-08** — With step 4a′ of 667: a call asks the course with its output
+  (`ToolOutput::steer`, a `Steering`), kept with its result, and the course takes that, no longer
+  the names of `create_plan` and the turn-end tools.

@@ -16,6 +16,7 @@ use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::confidentiality::Classification;
+use caelumora_domain::course::Steering;
 use caelumora_domain::plan::{Plan, PlanId, PlanStep};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
@@ -137,7 +138,7 @@ struct CreatePlanStepArg {
 /// The plan `args` describe. Arguments that do not describe one are the
 /// model's to correct - `InvalidParameter`, not a failure of the tool
 /// (issue 82) - and serde's message says what is wrong with them.
-pub(crate) fn parse_plan(args: &Value) -> ToolResult<Plan> {
+fn parse_plan(args: &Value) -> ToolResult<Plan> {
     let args: CreatePlanArgs = arguments(args)?;
 
     Ok(Plan {
@@ -170,10 +171,11 @@ impl Tool for CreatePlanTool {
                 Plan::MAX_STEPS
             )));
         }
-        // What it answers tells nothing. The turn adopts the plan from the successful call as its
-        // step is collected (`Turn::collected`, issue 668).
+        // What it answers tells nothing. The turn adopts the plan the successful call asks of its
+        // course as its step is collected (`Turn::collected`, issue 668).
         let status = if planned.is_some() { "steps_added" } else { "accepted" };
-        Ok(ToolOutput::of_turn(serde_json::json!({ "status": status }), turn))
+        let output = ToolOutput::of_turn(serde_json::json!({ "status": status }), turn);
+        Ok(output.steer(Steering::Plan(incoming)))
     }
 
     fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
@@ -234,8 +236,10 @@ mod tests {
         assert_eq!(create_plan().description().presentation, PLAN_PRESENTATION);
     }
 
-    /// A call of `create_plan` with `params` that succeeded, as a step holds it once it ran.
+    /// A call of `create_plan` with `params` that succeeded, as a step holds it once it ran: asking
+    /// the course to adopt its plan.
     fn succeeded(params: Value) -> ToolCallState {
+        let plan = parse_plan(&params).expect("a plan");
         let call = ToolCall {
             id: Some("1".to_string()),
             arguments: params,
@@ -247,7 +251,10 @@ mod tests {
             String::new(),
             Classification::default(),
         );
-        ToolCallState::answered(call, result)
+        ToolCallState::answered(
+            call,
+            ToolCallResult { steering: Some(Steering::Plan(plan)), ..result },
+        )
     }
 
     #[tokio::test]
@@ -266,6 +273,8 @@ mod tests {
 
         let result = create_plan.execute(&params, None, &turn.view()).await.expect("accepted");
         assert_eq!(result.value["status"], "accepted");
+        let Some(Steering::Plan(plan)) = result.steering else { panic!("asks for its plan") };
+        assert_eq!(plan.steps.len(), 2, "the plan it was given");
         assert!(turn.plan().is_none(), "adopted as its step is collected, not by the tool");
     }
 

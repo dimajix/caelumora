@@ -40,6 +40,7 @@ use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::confidentiality::{Classification, Compartment, Confidentiality};
 use caelumora_domain::content::ContentRef;
 use caelumora_domain::context::KnowledgeRef;
+use caelumora_domain::course::Steering;
 use caelumora_domain::message::Message;
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::{Answers, Questions};
@@ -213,7 +214,8 @@ impl From<StorageError> for ToolError {
 /// model is given the result - a call that fails, is broken off or whose result is withheld leaves
 /// nothing: what it stages for a system service, committed with the turn (issue 518), what it
 /// gives the agent to read, after the step (issue 389), and the attachments it puts aside for the
-/// turn's answer (issue 282).
+/// turn's answer (issue 282). And what it asks of the turn's course (issue 668), which goes with
+/// the result where the model is given it (`ToolCallResult::steering`).
 #[derive(Debug, Clone)]
 pub struct ToolOutput {
     pub value: Value,
@@ -224,6 +226,7 @@ pub struct ToolOutput {
     pub staged: StagedChanges,
     pub given: Vec<(Message, Option<KnowledgeRef>)>,
     pub put_aside: Vec<ContentRef>,
+    pub steering: Option<Steering>,
 }
 
 impl ToolOutput {
@@ -261,6 +264,12 @@ impl ToolOutput {
         self.put_aside.push(attachment);
         self
     }
+
+    /// The output asking `steering` of the turn's course: a plan adopted, the turn's end.
+    pub fn steer(mut self, steering: Steering) -> Self {
+        self.steering = Some(steering);
+        self
+    }
 }
 
 /// A value the tool does not classify.
@@ -275,6 +284,7 @@ impl From<Value> for ToolOutput {
             staged: StagedChanges::default(),
             given: Vec::new(),
             put_aside: Vec::new(),
+            steering: None,
         }
     }
 }
@@ -951,8 +961,9 @@ impl ToolExecutor {
     /// its context in the channel). The files it gave are kept as the result's (`keep`, issue 512)
     /// only where it is not withheld; what cannot be kept fails the call. What it read or wrote is
     /// recorded with `turn` and kept on the result where the model is given the result (issue
-    /// 538), and what it changes of `turn` taken over there (`Turn::take_changes`, issue 667) -
-    /// neither where it is withheld or fails.
+    /// 538), what it changes of `turn` taken over there (`Turn::take_changes`, issue 667), and
+    /// what it asks of the course kept on the result (issue 668) - none of it where it is withheld
+    /// or fails.
     async fn admitted(
         &self,
         call: &ToolCall,
@@ -991,6 +1002,7 @@ impl ToolExecutor {
                         files,
                         shown: output.shown,
                         knowledge: output.knowledge,
+                        steering: output.steering,
                         ..ToolCallResult::of(call, ToolResultStatus::Ok, content, classification)
                     }
                 }
@@ -1196,6 +1208,7 @@ mod tests {
     use caelumora_domain::content::testing::make_content_ref;
     use caelumora_domain::content::ContentId;
     use caelumora_domain::context::{ContextRef, FrameRef, KnowledgeSource};
+    use caelumora_domain::course::Landing;
     use caelumora_domain::digest;
     use caelumora_domain::digest::Digest;
     use caelumora_domain::message::testing::make_message;
@@ -2248,17 +2261,19 @@ mod tests {
     }
 
     /// `output` with what a tool changes of its turn: a change staged, a message given, an
-    /// attachment put aside.
+    /// attachment put aside - and asking the turn's course to end the turn.
     fn changed(output: ToolOutput) -> ToolOutput {
         let given =
             Message { content: Some("given".to_string()), ..make_message(MessageId::new()) };
         let output = output.stage(&Noted("noted".to_string())).expect("can be kept");
-        output.give(given, None).put_aside(make_content_ref("a.png", b"a"))
+        let output = output.give(given, None).put_aside(make_content_ref("a.png", b"a"));
+        output.steer(Steering::End { then: Landing::Awake })
     }
 
     /// Issue 667: what a call changes of its turn - what it stages, what it gives to read, what it
     /// puts aside for the answer - is taken over where the model is given its result, and not
-    /// where it is withheld, or where what it gave its model cannot be kept.
+    /// where it is withheld, or where what it gave its model cannot be kept; and what it asks of
+    /// the course goes with its result there alone (issue 668).
     #[tokio::test]
     async fn what_a_call_changes_of_its_turn_is_taken_over_only_where_its_result_is_given() {
         let executor = with_hr().await;
@@ -2271,9 +2286,14 @@ mod tests {
         let drawing = call("changing_drawing_tool");
         let not_kept = executor.execute(&drawing, None, &mut turn, future::pending()).await;
         assert_eq!(not_kept.status, ToolResultStatus::Failed, "no channel keeps the image");
+        assert!(withheld.steering.is_none() && not_kept.steering.is_none(), "asking nothing");
         let changed =
             executor.execute(&call("changing_tool"), None, &mut turn, future::pending()).await;
         assert_eq!(changed.status, ToolResultStatus::Ok, "{}", changed.content);
+        assert!(
+            matches!(changed.steering, Some(Steering::End { then: Landing::Awake })),
+            "asking the course with its result"
+        );
 
         drop(turn);
         let state = agent_channel_state.turn(ThreadId::default()).unwrap();

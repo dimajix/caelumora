@@ -1,18 +1,16 @@
 //! How the course of a turn goes on as a step ends, and how its plan is worded for the model
 //! (issue 668): an answer without calls ends the plain loop or a step of the plan in play, and the
 //! plan moves on - the instruction for its next step placed for the model, or the final answer
-//! asked for -; a tool step collected adopts the plans its successful `create_plan` calls propose
-//! and ends the turn where a turn-end tool succeeded; and a plan whose instructions a compaction
-//! replaced is named again (`name_plan_again`). What the course keeps is the domain's (`Course`);
-//! the tools themselves change nothing of the turn.
+//! asked for -; a tool step collected takes what its successful calls ask of the course
+//! (`Steering`): it adopts the plans they propose and ends the turn where one asks it to; and a
+//! plan whose instructions a compaction replaced is named again (`name_plan_again`). What the
+//! course keeps is the domain's (`Course`); the tools themselves change nothing of the turn.
 
 use super::Turn;
-use crate::components::planning::{parse_plan, CREATE_PLAN_TOOL_NAME};
 use crate::prompt::NAMESPACE;
-use crate::tool::turn_end::landing_of;
 use caelumora_domain::actor::ActorEvent;
 use caelumora_domain::context::PromptAt;
-use caelumora_domain::course::{Course, Ending, Landing, Loop};
+use caelumora_domain::course::{Course, Ending, Landing, Loop, Steering};
 use caelumora_domain::digest::{prompt, Digest};
 use caelumora_domain::message::MessageRole;
 use caelumora_domain::plan::{Plan, PlanProgress, PlanStep};
@@ -63,9 +61,9 @@ impl Turn<'_> {
     }
 
     /// A tool step of `calls` was collected, its tool message said (`Turn::close_step`): what its
-    /// successful calls ask of the course is taken, in their order - a plan adopted, or steps
-    /// added to the plan in play (`adopt`), the turn's end decided by a turn-end tool
-    /// (`landing_of`). Returns the events to announce.
+    /// successful calls ask of the course (`ToolCallResult::steering`) is taken, in their order -
+    /// a plan adopted, or steps added to the plan in play (`adopt`), the turn's end decided.
+    /// Returns the events to announce.
     ///
     /// # Errors
     /// As `advance`.
@@ -75,10 +73,10 @@ impl Turn<'_> {
     ) -> Result<Vec<ActorEvent>, PromptError> {
         let mut events = Vec::new();
         for call in calls {
-            if let Some(plan) = proposed_plan(call) {
-                events.extend(self.adopt(plan)?);
-            } else if let Some(then) = succeeded(call).and_then(landing_of) {
-                self.end_as(Ending::Done { then });
+            match steering(call) {
+                Some(Steering::Plan(plan)) => events.extend(self.adopt(plan.clone())?),
+                Some(Steering::End { then }) => self.end_as(Ending::Done { then: *then }),
+                None => {}
             }
         }
         Ok(events)
@@ -202,29 +200,26 @@ impl Turn<'_> {
     }
 }
 
-/// The name of the tool `call` called, if it ran and succeeded: the calls the course takes.
-fn succeeded(call: &ToolCallState) -> Option<&str> {
-    let result = call.result().filter(|result| result.status.is_ok())?;
-    Some(result.tool_name.as_str())
+/// What `call` asks of the course, if it ended asking anything: only a call that succeeded does
+/// (`ToolExecutor`).
+fn steering(call: &ToolCallState) -> Option<&Steering> {
+    call.result()?.steering.as_ref()
 }
 
 /// How many steps the plan of `turn` has once its current step is collected - those of the plan
-/// in play and those the successful `create_plan` calls of the step add, which it adopts then -,
+/// in play and those the calls of the step that ended propose, which it adopts then -,
 /// `None` where there is none in play and none proposed: what a further `create_plan` call checks
 /// the size of a plan by (issue 412), through the view of its turn (`TurnView::planned_steps`).
 pub(super) fn planned_steps(turn: &TurnState) -> Option<usize> {
     let in_play = turn.course().and_then(Course::plan).map(|(plan, _)| plan.steps.len());
     let step = turn.tool_step().map(|step| step.calls.as_slice());
-    let proposed = step.unwrap_or_default().iter().filter_map(proposed_plan);
-    let mut planned = in_play.into_iter().chain(proposed.map(|plan| plan.steps.len())).peekable();
+    let proposed = step.unwrap_or_default().iter().filter_map(|call| match steering(call) {
+        Some(Steering::Plan(plan)) => Some(plan.steps.len()),
+        _ => None,
+    });
+    let mut planned = in_play.into_iter().chain(proposed).peekable();
     planned.peek()?;
     Some(planned.sum())
-}
-
-/// The plan `call` proposes, if it is a successful call of `create_plan`.
-fn proposed_plan(call: &ToolCallState) -> Option<Plan> {
-    succeeded(call).filter(|tool| *tool == CREATE_PLAN_TOOL_NAME)?;
-    parse_plan(&call.tool_call.arguments).ok()
 }
 
 /// The digests of every text of a plan, and its overview where it stands
@@ -313,7 +308,6 @@ fn plan_texts(prompts: &PromptTexts, plan: &Plan) -> Result<Vec<String>, PromptE
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tool::turn_end::STOP_TOOL_NAME;
     use crate::turn::testing::{message, seen};
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::actor::EventContext;
@@ -324,24 +318,30 @@ mod tests {
     use caelumora_domain::context::{ContextItem, Placement, PromptAt, PromptPart};
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::{Message, MessageId};
+    use caelumora_domain::plan::PlanId;
     use caelumora_domain::tool::testing::make_tool_call;
-    use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolCallStatus, ToolResultStatus};
+    use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
     use caelumora_domain::work::Work;
     use caelumora_kernel::testing::Discard;
     use futures::executor;
 
-    /// A call of `tool` with `arguments` that ended as `status`.
-    fn ended(tool: &str, arguments: serde_json::Value, status: ToolResultStatus) -> ToolCallState {
-        let call = ToolCall { id: Some(tool.to_string()), arguments, ..make_tool_call(tool) };
-        let result = ToolCallResult::of(&call, status, String::new(), Classification::default());
-        ToolCallState::answered(call, result)
+    /// A successful call of `tool` asking `steering` of the course.
+    fn ended(tool: &str, steering: Option<Steering>) -> ToolCallState {
+        let call = ToolCall { id: Some(tool.to_string()), ..make_tool_call(tool) };
+        let result = ToolCallResult::of(
+            &call,
+            ToolResultStatus::Ok,
+            String::new(),
+            Classification::default(),
+        );
+        ToolCallState::answered(call, ToolCallResult { steering, ..result })
     }
 
-    /// A successful call of `create_plan` proposing `steps`.
+    /// A successful call proposing a plan of `steps`.
     fn proposing(steps: &[&str]) -> ToolCallState {
-        let steps: Vec<_> = steps.iter().map(|d| serde_json::json!({ "description": d })).collect();
-        let arguments = serde_json::json!({ "summary": "do the thing", "steps": steps });
-        ended(CREATE_PLAN_TOOL_NAME, arguments, ToolResultStatus::Ok)
+        let steps = steps.iter().map(|d| PlanStep { description: d.to_string() }).collect();
+        let plan = Plan { id: PlanId::new(), summary: "do the thing".to_string(), steps };
+        ended("create_plan", Some(Steering::Plan(plan)))
     }
 
     /// Has `turn` adopt a plan of `steps`, as a tool step whose `create_plan` call succeeded
@@ -569,22 +569,17 @@ mod tests {
         assert_eq!(at(&turn), Some(PlanProgress::Finalizing));
     }
 
+    /// Issue 668: the course takes what the calls asked of it, never what they are named - a call
+    /// named `stop` that asks nothing ends nothing.
     #[test]
-    fn only_successful_calls_ask_the_course_for_a_plan_or_the_turns_end() {
+    fn the_course_takes_what_the_calls_ask_of_it_not_their_names() {
         let mut state = AgentChannelState::default();
         let mut turn = Turn::begun(AgentId::default(), &mut state);
-        let failed = ToolCallState {
-            status: ToolCallStatus::Finished(ToolCallResult {
-                status: ToolResultStatus::InvalidArguments,
-                ..proposing(&["first"]).result().unwrap().clone()
-            }),
-            ..proposing(&["first"])
-        };
-        let stop_denied = ended(STOP_TOOL_NAME, serde_json::json!({}), ToolResultStatus::Denied);
-        assert!(turn.collected(&[failed, stop_denied]).unwrap().is_empty());
+        let named_so = [ended("stop", None), ended("create_plan", None)];
+        assert!(turn.collected(&named_so).unwrap().is_empty());
         assert!(turn.plan().is_none() && turn.ending().is_none(), "nothing asked of the course");
 
-        let stop = ended(STOP_TOOL_NAME, serde_json::json!({}), ToolResultStatus::Ok);
+        let stop = ended("ending", Some(Steering::End { then: Landing::Asleep }));
         turn.collected(&[proposing(&["first"]), stop]).unwrap();
         assert_eq!(at(&turn), Some(PlanProgress::Step(0)), "the plan adopted");
         assert_eq!(

@@ -188,18 +188,19 @@ as intermediate, but heard by no other participant and not the answer. The answe
 step is. The instructions for the steps are prompt parts, not messages (see [Instructions within a
 turn](#instructions-within-a-turn)).
 
-How a turn works towards its answer is its **course** (`Course`, issue 668): the plain loop of
-model calls and tools, or a plan worked through, each of whose steps, and its final answer, runs a
-loop of its own (`Loop`) - which may call the model `MAX_MODEL_CALLS` times, as a turn without a
-plan may (issue 412). A step that would call it once more gives the turn up, as a turn does. A
-loop stands at the step that comes next (`LoopStep`): the model is to be asked, an activity is to
-be carried out first, or the calls of the model's last answer are to run or be collected
-(`ToolStep`). The course knows no tool but by what its successful calls ask of it, as their step is
-collected, after its tool message: a `create_plan` call that succeeded makes its plan the turn's,
-or adds its steps to the plan in play - worked on at once if the plan was finalizing -, and a
-successful call of a turn-end tool (`stop`, `bye`, `silence`, `TURN_END_TOOLS`) decides that the
-turn ends with its step. The tools themselves change nothing of the turn. What a plan may cost is
-bounded by its steps: `create_plan` refuses a plan of more than `Plan::MAX_STEPS`, those planned
+How a turn works towards its answer is its **course** (`Course`, issue 668): the plain loop of model
+calls and tools, or a plan worked through, each of whose steps, and its final answer, runs a loop of
+its own (`Loop`) - which may call the model `MAX_MODEL_CALLS` times, as a turn without a plan may
+(issue 412). A step that would call it once more gives the turn up, as a turn does. A loop stands at
+the step that comes next (`LoopStep`): the model is to be asked, an activity is to be carried out
+first, or the calls of the model's last answer are to run or be collected (`ToolStep`). The course
+knows no tool, not even by its name, but by what its successful calls ask of it, as their step is
+collected, after its tool message (`Steering`, kept with a call's result,
+`ToolCallResult::steering`): a plan proposed - by `create_plan` - becomes the turn's, or adds its
+steps to the plan in play - worked on at once if the plan was finalizing -, and the turn's end asked
+for - by `stop`, `bye`, `silence` - decides that the turn ends with its step. The tools themselves
+change nothing of the turn: they ask with their output (`ToolOutput::steer`). What a plan may cost
+is bounded by its steps: `create_plan` refuses a plan of more than `Plan::MAX_STEPS`, those planned
 already included - by the plan in play and by the calls of its step that succeeded
 (`TurnView::planned_steps`) -, and the plan stays as it was.
 

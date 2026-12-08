@@ -305,3 +305,11 @@ could wait for an agent that waits to hand it its output.
   handle another, in a commit of its own, as the maintainer decided the target. That the course
   knows `create_plan` and the turn-end tools by name (step 3) is not resolved by 4a: what the
   output of a call asks of the course is put before the maintainer.
+- **2026-12-08** — Step 4a′ done, decided with the maintainer: what a successful call asks of its
+  turn's course comes with its output (`ToolOutput::steer`, a `Steering`: a plan proposed, the
+  turn's end with where the agent lands) and is kept with its result (`ToolCallResult::steering`),
+  only where the model is given the result. The course takes it from the results of a step as it
+  is collected, and `planned_steps` counts the plans asked for: it no longer knows `create_plan`
+  and the turn-end tools by name, so that a tool of another component named `stop` ends nothing -
+  the limit of step 3 resolved. What a call asks of the course stays with the step's calls: the
+  step's tool message holds none of it.

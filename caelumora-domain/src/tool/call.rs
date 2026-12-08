@@ -8,6 +8,7 @@ use crate::approval::{ApprovalDecision, ApprovalId, ToolMatcher};
 use crate::confidentiality::Classification;
 use crate::content::ContentRef;
 use crate::context::KnowledgeRef;
+use crate::course::Steering;
 use crate::question::{Answers, QuestionId, Questions};
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
@@ -178,6 +179,12 @@ pub struct ToolCallResult {
     /// agent saw reads it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub knowledge: Vec<KnowledgeRef>,
+    /// What the call asks of its turn's course (issue 668), where it succeeded and its tool asks
+    /// anything (`ToolOutput::steer`): kept with the call in its turn's tool step, and read by the
+    /// course as the step is collected - no part of the step's tool message, so never given to the
+    /// model, nor recorded in the channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steering: Option<Steering>,
 }
 
 impl ToolCallResult {
@@ -205,6 +212,7 @@ impl ToolCallResult {
             files: Vec::new(),
             shown: Vec::new(),
             knowledge: Vec::new(),
+            steering: None,
         }
     }
 }
@@ -418,6 +426,36 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(ready.status, ToolCallStatus::Ready { answers: None }));
+    }
+
+    /// Issue 668: what a call asks of its course is stored with its result, read back as it was -
+    /// a plan, the turn's end -, and not written where it asks nothing.
+    #[test]
+    fn what_a_call_asks_of_its_course_is_stored_with_its_result() {
+        use crate::course::{Landing, Steering};
+        use crate::plan::{Plan, PlanId, PlanStep};
+        let ended = |steering| ToolCallResult {
+            steering,
+            ..ToolCallResult::of(
+                &make_tool_call("t"),
+                ToolResultStatus::Ok,
+                "{}".to_string(),
+                Default::default(),
+            )
+        };
+        let read = |result: &ToolCallResult| -> ToolCallResult {
+            serde_json::from_value(serde_json::to_value(result).unwrap()).unwrap()
+        };
+        let steps = vec![PlanStep { description: "first".to_string() }];
+        let plan = Plan { id: PlanId::new(), summary: "work".to_string(), steps };
+        let Some(Steering::Plan(stored)) = read(&ended(Some(Steering::Plan(plan)))).steering else {
+            panic!("a plan")
+        };
+        assert_eq!((stored.summary.as_str(), stored.steps.len()), ("work", 1));
+        let end = read(&ended(Some(Steering::End { then: Landing::Asleep }))).steering;
+        assert!(matches!(end, Some(Steering::End { then: Landing::Asleep })), "{end:?}");
+        let plain = serde_json::to_value(ended(None)).unwrap();
+        assert!(plain.get("steering").is_none(), "nothing asked is not written");
     }
 
     /// A status is written as the content of a result the tool did not give, with its message

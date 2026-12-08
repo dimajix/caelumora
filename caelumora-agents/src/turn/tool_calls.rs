@@ -328,8 +328,11 @@ impl<'t> ToolCalls<'t> {
             return None;
         }
         let step = self.turn.course_mut()?.active_mut().take_tools()?;
+        // What a call asked of the course is the step's, read from its calls (`Turn::collected`):
+        // the message holds what the model is given, and the record of it.
+        let results = step.calls.iter().filter_map(ToolCallState::result);
         let tool_results: Vec<_> =
-            step.calls.iter().filter_map(ToolCallState::result).cloned().collect();
+            results.map(|result| ToolCallResult { steering: None, ..result.clone() }).collect();
         // The model sees the results from here on (issue 168).
         for result in &tool_results {
             self.turn.work.see(&result.classification);
@@ -720,6 +723,23 @@ mod tests {
         // Bob leaves too: nobody is left to answer.
         assert_eq!(view(&mut turn).left(bob).len(), 2);
         assert!(view(&mut turn).collect(false).is_some(), "every call has its result");
+    }
+
+    /// Issue 668: what a call asked of the course stays with the step's calls, for the course, and
+    /// is no part of the tool message, which holds what the model is given and its record.
+    #[test]
+    fn what_a_call_asks_of_the_course_is_no_part_of_the_tool_message() {
+        use caelumora_domain::course::{Landing, Steering};
+        let mut turn = a_turn();
+        let call = call("ending");
+        let result = ToolCallResult {
+            steering: Some(Steering::End { then: Landing::Awake }),
+            ..ToolCallResult::of(&call, ToolResultStatus::Ok, String::new(), Default::default())
+        };
+        view(&mut turn).register(MessageId::new(), vec![ToolCallState::answered(call, result)]);
+        let (message, step) = view(&mut turn).collect(false).expect("every call has its result");
+        assert!(message.tool_results[0].steering.is_none(), "not in the message");
+        assert!(step.calls[0].result().is_some_and(|r| r.steering.is_some()), "the step's");
     }
 
     #[test]

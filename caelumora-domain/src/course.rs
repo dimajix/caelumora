@@ -5,10 +5,10 @@
 //!
 //! A loop stands at the step that comes next (`LoopStep`): the model is to be asked, an activity
 //! due is to be carried out first (issue 284), or the calls of the model's last answer are to run,
-//! wait for a person, or are to be collected (`ToolStep`). What the course does as a step ends - a
-//! plan adopted from a `create_plan` call, the next step of a plan, the turn's end asked for by a
-//! tool - is the agent's (`caelumora_agents::turn`); what is kept of it is here, so that a turn
-//! resumes where it stood after a restart (issue 85).
+//! wait for a person, or are to be collected (`ToolStep`). What a successful call asks of the
+//! course is its `Steering`. What the course does as a step ends - a plan adopted, the next step of
+//! a plan, the turn's end asked for - is the agent's (`caelumora_agents::turn`); what is kept of it
+//! is here, so that a turn resumes where it stood after a restart (issue 85).
 
 use crate::actor::ActorState;
 use crate::context::KnowledgeRef;
@@ -54,6 +54,19 @@ pub enum Landing {
     Awake,
     /// Asleep, as a turn-end tool asks (`stop`, `bye`): it answers nothing until it is woken.
     Asleep,
+}
+
+/// What a successful call asks of its turn's course (issue 668): to adopt a plan, or to end the
+/// turn with its step - kept with the call's result (`ToolCallResult::steering`), which the
+/// course reads as the step is collected, after a restart too. Only what a tool's output asks
+/// (`ToolOutput::steer`), never what a call is named.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Steering {
+    /// A plan proposed: adopted as the turn's, or added to the plan in play.
+    Plan(Plan),
+    /// The turn ends with its step; the agent lands as `then` says.
+    End { then: Landing },
 }
 
 /// How an answering turn works towards its answer.

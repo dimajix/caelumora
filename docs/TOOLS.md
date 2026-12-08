@@ -34,7 +34,8 @@ given to it already (`last_known`, `given_already`), the attachments its transcr
 the agent's transcript itself. What a call changes of its turn comes with its output, and the
 executor takes it over where the model is given the result: what it stages for a system service
 (`ToolOutput::stage`), what it gives the agent to read (`give`), what it puts aside for the answer
-(`put_aside`). A call that fails, is broken off or whose result is withheld leaves nothing of it.
+(`put_aside`), and what it asks of the turn's course (`steer`: a plan, the turn's end, issue 668),
+kept with its result. A call that fails, is broken off or whose result is withheld leaves nothing.
 What a call does in the world - a file written, a request sent - it does itself, through the writers
 the view hands out in the turn's name (`TurnView::writer`), and that is not undone
 ([20](../issues/20-transactional-effects.md)).
@@ -519,9 +520,10 @@ skills in [SKILLS.md](SKILLS.md).
 `stop`, `bye` and `silence` end the turn with the current tool step: after `stop` and `bye` the
 agent sleeps, after `silence` it stays idle without an answer. `create_plan` submits a multi-step
 plan of at most `Plan::MAX_STEPS` steps; a plan in progress is extended, not replaced. Neither
-changes the turn itself: the turn's course takes what their successful calls ask of it as their
-step is collected (see [AGENT-TURN.md](AGENT-TURN.md#what-leaves-the-agent)). `sleep`
-waits at most 60 seconds, for testing a cancel or a stop while a tool runs.
+changes the turn itself: each asks it of the turn's course with its output (`ToolOutput::steer`,
+issue 668), which the course takes from their successful calls as their step is collected - by
+what they ask, never by their names (see [AGENT-TURN.md](AGENT-TURN.md#what-leaves-the-agent)).
+`sleep` waits at most 60 seconds, for testing a cancel or a stop while a tool runs.
 
 ### The workspace
 
