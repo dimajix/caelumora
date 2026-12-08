@@ -28,8 +28,7 @@ use caelumora_api::model::{LanguageModelClient, ModelProfileProvider, ModelResul
 use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, Rejection};
 use caelumora_domain::actor::{EventContext, RetryTarget};
 use caelumora_domain::agent::testing::make_personality;
-use caelumora_domain::agent::{AgentId, HearsDuringTurn, Personality};
-use caelumora_domain::chain::Position;
+use caelumora_domain::agent::{AgentChannelState, AgentId, HearsDuringTurn, Personality};
 use caelumora_domain::channel::{Channel, Participant};
 use caelumora_domain::command::{CommandDescription, CommandOutput, CommandParameter};
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor, ComponentFailPolicy};
@@ -60,6 +59,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::convert::Infallible;
 use std::future;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
@@ -333,26 +333,26 @@ impl MessageProcessor for NoSecrets {
 
 impl PerceiveInProcessor for NoSecrets {}
 
-/// A prompt part that changes with every message the agent hears: how
-/// many entries its transcript was given, on every branch - also an
-/// external agent's, which begins anew with every call.
-#[derive(Debug)]
-struct HeardCount;
+/// A prompt part that changes every time it is asked: how often it was, the first time 1.
+#[derive(Debug, Default)]
+struct AskedCount {
+    asked: AtomicUsize,
+}
 
 #[async_trait::async_trait]
-impl PromptProvider for HeardCount {
-    async fn get_prompt(&self, situation: &Situation<'_>) -> Result<Prompt, ContextError> {
-        Ok(Prompt::from(format!("[Heard]\n{}", situation.agent_channel_state().transcript.end())))
+impl PromptProvider for AskedCount {
+    async fn get_prompt(&self, _: &Situation<'_>) -> Result<Prompt, ContextError> {
+        let asked = self.asked.fetch_add(1, Ordering::Relaxed) + 1;
+        Ok(Prompt::from(format!("[Asked]\n{asked}")))
     }
 }
 
-/// A prompt part that holds something only while its agent's transcript
-/// was given two entries at most - for the first call of an external agent
-/// `external_channel` builds, the first turn of an agent run here -, at
-/// `position`, and its withdrawal (issue 537).
+/// A prompt part that holds something only the first time it is asked - for the first call of an
+/// external agent `external_channel` builds -, at `position`, and its withdrawal (issue 537).
 #[derive(Debug)]
 struct FirstOnly {
     position: PromptPosition,
+    asked: AtomicBool,
 }
 
 /// Registers `test_dropping_calls`: emit processors that drop every message calling the tool
@@ -494,7 +494,8 @@ fn register_first_only(registry: &mut ComponentRegistry) -> Result<(), Registere
         |descriptor, _context| {
             let position = PositionParams::position_of(&descriptor.params, PromptPosition::Start)?;
             let mut facets = ComponentFacets::empty();
-            facets.insert::<dyn PromptProvider>(Arc::new(FirstOnly { position }));
+            let first_only = FirstOnly { position, asked: AtomicBool::new(false) };
+            facets.insert::<dyn PromptProvider>(Arc::new(first_only));
             Ok(facets)
         },
     )
@@ -506,8 +507,8 @@ impl PromptProvider for FirstOnly {
         self.position
     }
 
-    async fn get_prompt(&self, situation: &Situation<'_>) -> Result<Prompt, ContextError> {
-        let first = situation.agent_channel_state().transcript.end() <= Position::new(2);
+    async fn get_prompt(&self, _: &Situation<'_>) -> Result<Prompt, ContextError> {
+        let first = !self.asked.swap(true, Ordering::Relaxed);
         Ok(Prompt::from(if first { "[Rules]\nBe brief.".to_string() } else { String::new() }))
     }
 
@@ -629,7 +630,7 @@ impl ActivityProvider for Tidying {
         &self.0
     }
 
-    fn is_due(&self, _: &Situation<'_>) -> bool {
+    fn is_due(&self, _: &Situation<'_>, _: &AgentChannelState) -> bool {
         true
     }
 
@@ -649,7 +650,7 @@ impl ActivityProvider for Hanging {
         "hanging"
     }
 
-    fn is_due(&self, _: &Situation<'_>) -> bool {
+    fn is_due(&self, _: &Situation<'_>, _: &AgentChannelState) -> bool {
         true
     }
 

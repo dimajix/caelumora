@@ -258,9 +258,11 @@ the plan - and how it ends, once decided.
 
 **The turn's situation** (`Turn::situation`, issue 399) is what is read of it: where the piece of
 work stands and what it sees from there - who works, in which channel and session, in whose name,
-bound by which classification, what it has seen so far (its label), the agent's state in its
-channel, the tools it was offered, and its session to navigate. A `Situation` is what every piece of
-work of an agent has, so an external agent's work has one too. The `Turn` reads through it and
+bound by which classification, what it has seen so far (its label), the tools it was offered, and
+its session to navigate. A `Situation` is what every piece of work of an agent has, so an external
+agent's work has one too. It holds none of the agent's state in its channel (issue 667): what reads
+that state - the `ContextProvider`, an activity deciding whether it is due - is given it beside the
+situation, and a tool's call never reads the agent's transcript. The `Turn` reads through it and
 passes none of it on: its own methods change something - stage, say, give, compact -, act in the
 channel, or read what only the turn holds (its id, what it staged, how it ends, the results of its
 calls so far).
@@ -890,8 +892,10 @@ on lines of their own, `+%}` where one ends a line of text - are at the top of e
 
 ### The `ContextProvider`
 
-The `ContextProvider` only answers: given the turn's `Situation`, it returns the prompt
-parts, each where it goes, and the knowledge they hold, and the actor sets both at once
+The `ContextProvider` only answers: given the turn's `Situation` and the agent's state in its
+channel, it returns the prompt parts, each where it goes, and the knowledge they hold - the state
+tells where the turn's input stands, and what an external agent was given -, and the actor sets
+both at once
 (`Turn::set_context`). It runs once, at the start of a turn, so a part stays in place across the
 tool loop. When it fails, the turn fails, whatever its fail policy: without a context there is
 nothing to give the model.

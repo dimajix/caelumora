@@ -29,6 +29,7 @@ use caelumora_api::component::{ComponentImpl, ComponentResult, Params};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::model::ModelProfileProvider;
 use caelumora_api::reader::ViewError;
+use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, PromptPart};
 use caelumora_domain::prompt_catalogue::{PromptCatalogue, PromptError, PromptTexts};
@@ -207,8 +208,9 @@ fn judged<T>(
 /// refused.
 #[async_trait]
 pub trait ContextProvider: Send + Sync + Debug {
-    /// The prompt parts for `situation`, each where it goes, and the knowledge
-    /// they hold.
+    /// The prompt parts for `situation`, each where it goes, and the knowledge they hold - read
+    /// from `state`, the agent's in its channel, where it decides where a part goes, or whether
+    /// one is withdrawn.
     ///
     /// # Errors
     /// `ContextError` if what the model is to be given cannot be had - a
@@ -216,6 +218,7 @@ pub trait ContextProvider: Send + Sync + Debug {
     async fn current_context(
         &self,
         situation: &Situation<'_>,
+        state: &AgentChannelState,
     ) -> Result<(Vec<PromptPart>, Vec<KnowledgeRef>), ContextError>;
 }
 
@@ -309,7 +312,7 @@ mod tests {
     use caelumora_api::component::{ComponentError, ComponentFacets};
     use caelumora_api::model::{LanguageModelClient, ModelResult};
     use caelumora_domain::actor::ActorId;
-    use caelumora_domain::agent::{AgentChannelState, AgentId};
+    use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::testing::bare_channel;
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
@@ -481,9 +484,8 @@ mod tests {
             ActorId::Agent(AgentId::new()),
         ));
         let work = Work::default().given_as(Gemma.profile());
-        let state = AgentChannelState::default();
         let thread = ThreadId::line(actor_runtime.channel_id());
-        let situation = Situation::new(&work, thread, &state, &*actor_runtime);
+        let situation = Situation::new(&work, thread, &[], &*actor_runtime);
         let time = built.get_all::<dyn PromptProvider>().unwrap().remove(0);
         assert!(
             time.get_prompt(&situation).await.unwrap().text.starts_with("[Now]\n"),
@@ -495,7 +497,7 @@ mod tests {
         );
         let elsewhere = Work::default();
         assert!(
-            denied_result(&Situation::new(&elsewhere, thread, &state, &*actor_runtime).texts())
+            denied_result(&Situation::new(&elsewhere, thread, &[], &*actor_runtime).texts())
                 .contains("The user declined"),
             "work of another profile, as it"
         );

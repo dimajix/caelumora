@@ -12,6 +12,7 @@
 use crate::situation::Situation;
 use crate::turn::Turn;
 use async_trait::async_trait;
+use caelumora_domain::agent::AgentChannelState;
 use std::fmt::Debug;
 
 /// What a component does of the agent's own accord before a model call (issue 284) - compacting
@@ -21,8 +22,9 @@ pub trait ActivityProvider: Send + Sync + Debug {
     /// What it does, as its channel is told it begins - "compacting its context".
     fn activity(&self) -> &str;
 
-    /// Whether it is due before the next model call of `situation`.
-    fn is_due(&self, situation: &Situation<'_>) -> bool;
+    /// Whether it is due before the next model call of `situation`, the agent's state in its
+    /// channel as `state` holds it.
+    fn is_due(&self, situation: &Situation<'_>, state: &AgentChannelState) -> bool;
 
     /// Carries it out on `turn`: what came of it, in words for the channel.
     ///

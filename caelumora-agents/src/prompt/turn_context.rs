@@ -11,6 +11,7 @@ use caelumora_api::component::ComponentImpl;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::actor::ActorId;
+use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, Placement, PromptAt, PromptPart};
 use caelumora_domain::message::MessageRole;
@@ -35,6 +36,7 @@ impl ContextProvider for TurnContextProvider {
     async fn current_context(
         &self,
         situation: &Situation<'_>,
+        state: &AgentChannelState,
     ) -> Result<(Vec<PromptPart>, Vec<KnowledgeRef>), ContextError> {
         let mut start = Vec::new();
         let mut before_input = Vec::new();
@@ -66,7 +68,7 @@ impl ContextProvider for TurnContextProvider {
         // what is read last, then what is given into the transcript.
         let mut parts = Vec::with_capacity(3 + given.len());
         parts.extend(framed(start, MessageRole::System, PromptAt::Start));
-        parts.extend(framed(before_input, MessageRole::User, before_the_input(situation)));
+        parts.extend(framed(before_input, MessageRole::User, before_the_input(situation, state)));
         parts.extend(framed(end, MessageRole::User, PromptAt::End));
         parts.extend(given);
         Ok((parts, knowledge))
@@ -97,8 +99,8 @@ fn framed(
 /// transcript. A part given into the transcript is no input, nor the agent's
 /// own words (issue 537): it is passed over in looking for the input, as a
 /// turn answering anew finds one after it.
-fn before_the_input(situation: &Situation<'_>) -> PromptAt {
-    let transcript = &situation.agent_channel_state().transcript;
+fn before_the_input(situation: &Situation<'_>, state: &AgentChannelState) -> PromptAt {
+    let transcript = &state.transcript;
     let mut messages = transcript
         .entries(situation.branch_thread_id())
         .rev()
@@ -177,7 +179,8 @@ mod tests {
     /// What `provider` answers for `turn`, set in it as the agent's actor
     /// sets it.
     async fn assemble(provider: &TurnContextProvider, turn: &mut Turn<'_>) -> Result<()> {
-        let (parts, knowledge) = provider.current_context(&turn.situation()).await?;
+        let (parts, knowledge) =
+            provider.current_context(&turn.situation(), turn.agent_channel_state()).await?;
         turn.set_context(parts, knowledge);
         Ok(())
     }
@@ -279,7 +282,7 @@ mod tests {
             "the system prompt first, the notes before the turn's input"
         );
         assert_eq!(
-            turn.situation().agent_channel_state().transcript.messages(ThreadId::default()).len(),
+            turn.agent_channel_state().transcript.messages(ThreadId::default()).len(),
             2,
             "prompt parts are never stored in the context"
         );
@@ -313,7 +316,8 @@ mod tests {
         };
         let mut agent_channel_state = AgentChannelState::default();
         let turn = Turn::begun(AgentId::new(), &mut agent_channel_state);
-        let (parts, _) = provider.current_context(&turn.situation()).await.unwrap();
+        let (parts, _) =
+            provider.current_context(&turn.situation(), turn.agent_channel_state()).await.unwrap();
         assert_eq!(
             parts,
             [PromptPart {
@@ -344,7 +348,8 @@ mod tests {
         let mut agent_channel_state = AgentChannelState::default();
         agent_channel_state.transcript.push(ThreadId::default(), message("hello"));
         let turn = Turn::begun(AgentId::new(), &mut agent_channel_state);
-        let (parts, _) = provider.current_context(&turn.situation()).await.unwrap();
+        let (parts, _) =
+            provider.current_context(&turn.situation(), turn.agent_channel_state()).await.unwrap();
         let placed: Vec<_> = parts.iter().map(|p| p.placement.clone()).collect();
         assert_eq!(
             placed,

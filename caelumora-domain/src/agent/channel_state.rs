@@ -184,6 +184,14 @@ impl AgentChannelState {
         self.transcript.start_anew(thread);
     }
 
+    /// The tool sets `work` began with, as its model is offered them (issue 194): kept by the
+    /// digest its context names (`offered_tools`). None for work that offers no tools, an external
+    /// agent's.
+    pub fn tool_sets(&self, work: &Work) -> &[ToolSet] {
+        let offered = work.context.frame.tools.and_then(|digest| self.offered_tools.get(&digest));
+        offered.map(Vec::as_slice).unwrap_or_default()
+    }
+
     /// The turn under way in `thread`, `None` between turns there.
     pub fn turn(&self, thread: ThreadId) -> Option<&TurnState> {
         self.thread(thread).and_then(|part| part.turn.as_ref())

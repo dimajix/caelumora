@@ -379,8 +379,7 @@ mod tests {
         assert_eq!(at(&turn), Some(PlanProgress::Step(1)));
         assert!(turn.ending().is_none(), "the turn goes on");
         assert!(
-            turn.situation()
-                .agent_channel_state()
+            turn.agent_channel_state()
                 .transcript
                 .messages(ThreadId::default())
                 .iter()
@@ -644,7 +643,6 @@ mod tests {
         turn.answered().unwrap();
         turn.push_message(message("working on the second"));
         let at_first = turn
-            .situation()
             .agent_channel_state()
             .transcript
             .entries(ThreadId::default())
@@ -660,7 +658,6 @@ mod tests {
 
         // From its last message: the head is where the compaction's part ends.
         let kept_from = turn
-            .situation()
             .agent_channel_state()
             .transcript
             .entries(ThreadId::default())

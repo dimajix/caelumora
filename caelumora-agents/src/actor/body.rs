@@ -326,29 +326,29 @@ impl AgentBody {
     }
 
     /// The situation of `work` on the branch of `thread`, as the agent's components read it, with
-    /// its `state` in the channel - for work that is no turn of `state`, as an external agent's
-    /// answer is.
+    /// the tools it was offered as its `state` in the channel keeps them - for work that is no turn
+    /// of `state`, as an external agent's answer is.
     pub(super) fn situation<'a>(
         &'a self,
         work: &'a Work,
         thread: ThreadId,
         state: &'a AgentChannelState,
     ) -> Situation<'a> {
-        Situation::new(work, thread, state, &*self.runtime)
+        Situation::new(work, thread, state.tool_sets(work), &*self.runtime)
     }
 
-    /// The prompt parts and the knowledge they hold that its context
-    /// provider assembles for `situation`, whatever its fail policy: without a
-    /// context there is nothing to give the mind. Parts that may be left
-    /// out are the prompt providers', each by its own policy.
+    /// The prompt parts and the knowledge they hold that its context provider assembles for
+    /// `situation` from `state`, whatever its fail policy: without a context there is nothing to
+    /// give the mind. Parts that may be left out are the prompt providers', each by its own policy.
     ///
     /// # Errors
     /// If the context provider cannot assemble them.
     pub(super) async fn current_context(
         &self,
         situation: &Situation<'_>,
+        state: &AgentChannelState,
     ) -> Result<(Vec<PromptPart>, Vec<KnowledgeRef>)> {
-        self.context_provider.current_context(situation).await.with_context(|| {
+        self.context_provider.current_context(situation, state).await.with_context(|| {
             format!("component '{}' could not assemble the context", self.context_provider.id)
         })
     }

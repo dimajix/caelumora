@@ -107,7 +107,15 @@ impl<'a> Turn<'a> {
     /// what components that only read are given, as an external agent's
     /// work gives it too.
     pub fn situation(&self) -> Situation<'_> {
-        Situation::new(&self.current().work, self.thread, self.agent_channel_state, &*self.runtime)
+        let work = &self.current().work;
+        let tool_sets = self.agent_channel_state.tool_sets(work);
+        Situation::new(work, self.thread, tool_sets, &*self.runtime)
+    }
+
+    /// The agent's state in its channel as it stands, the turn's working state in it: what the
+    /// turn's context is assembled from (`ContextProvider`), and what an activity reads.
+    pub fn agent_channel_state(&self) -> &AgentChannelState {
+        self.agent_channel_state
     }
 
     /// The writer `T` a plugin or the kernel binds to the turn's work (`ActorRuntime::writer`,
@@ -709,8 +717,7 @@ mod tests {
             other => panic!("expected the turn's end, got {other:?}"),
         }
         assert_eq!(
-            turn.situation()
-                .agent_channel_state()
+            turn.agent_channel_state()
                 .transcript
                 .messages(ThreadId::default())
                 .last()
@@ -771,8 +778,7 @@ mod tests {
             "a part that does not say counts as the channel"
         );
         assert_eq!(
-            turn.situation()
-                .agent_channel_state()
+            turn.agent_channel_state()
                 .turn(turn.situation().branch_thread_id())
                 .unwrap()
                 .work

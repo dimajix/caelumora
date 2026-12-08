@@ -120,7 +120,7 @@ mod tests {
             .get_prompt(&Situation::new(
                 &work,
                 ThreadId::default(),
-                &state,
+                state.tool_sets(&work),
                 &*detached_actor_runtime(AgentId::new()),
             ))
             .await

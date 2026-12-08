@@ -18,6 +18,7 @@ use async_trait::async_trait;
 use caelumora_api::component::ComponentImpl;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
+use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, Placement, PromptAt, PromptPart};
 use caelumora_domain::message::MessageRole;
@@ -38,6 +39,7 @@ impl ContextProvider for ExternalContextProvider {
     async fn current_context(
         &self,
         situation: &Situation<'_>,
+        state: &AgentChannelState,
     ) -> Result<(Vec<PromptPart>, Vec<KnowledgeRef>), ContextError> {
         let mut parts = Vec::new();
         let mut knowledge = Vec::new();
@@ -47,7 +49,7 @@ impl ContextProvider for ExternalContextProvider {
             if !text.is_empty() {
                 knowledge.extend(contribution.knowledge);
                 parts.push(part(provider, text, contribution.classification));
-            } else if situation.agent_channel_state().remote.has_given_any(&provider.id) {
+            } else if state.remote.has_given_any(&provider.id) {
                 if let Some(withdrawn) = withdrawal_for(provider)? {
                     parts.push(part(provider, withdrawn.trim(), Some(Classification::PUBLIC)));
                 }
@@ -134,12 +136,15 @@ mod tests {
         let state = AgentChannelState::default();
         let work = Work::default();
         let (parts, knowledge) = provider
-            .current_context(&Situation::new(
-                &work,
-                ThreadId::default(),
+            .current_context(
+                &Situation::new(
+                    &work,
+                    ThreadId::default(),
+                    &[],
+                    &*detached_actor_runtime(AgentId::new()),
+                ),
                 &state,
-                &*detached_actor_runtime(AgentId::new()),
-            ))
+            )
             .await
             .unwrap();
 
@@ -176,7 +181,7 @@ mod tests {
         let work = Work::default();
         let runtime = detached_actor_runtime(AgentId::new());
         provider
-            .current_context(&Situation::new(&work, ThreadId::default(), state, &*runtime))
+            .current_context(&Situation::new(&work, ThreadId::default(), &[], &*runtime), state)
             .await
             .unwrap()
             .0

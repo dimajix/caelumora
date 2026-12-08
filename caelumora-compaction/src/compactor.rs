@@ -124,10 +124,9 @@ impl Compactor {
     /// with that size - of the context as it stands where none is known; `None` if there is
     /// nothing to replace.
     fn cut(&self, turn: &Turn<'_>) -> Result<Option<(Cut, u64)>, CompactionError> {
-        let situation = turn.situation();
+        let (situation, state) = (turn.situation(), turn.agent_channel_state());
         let (positions, _) =
-            situation.token_positions()?.ok_or(CompactionError::TranscriptUnreadable)?;
-        let state = situation.agent_channel_state();
+            situation.token_positions(state)?.ok_or(CompactionError::TranscriptUnreadable)?;
         let size = state
             .thread(situation.branch_thread_id())
             .and_then(|part| part.used)

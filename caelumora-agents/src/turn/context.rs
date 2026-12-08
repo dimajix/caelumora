@@ -691,7 +691,7 @@ mod tests {
         state.perceive(ThreadId::default(), vec![heard("again")]);
         let mut turn = Turn::begun(agent, &mut state);
         turn.set_context(time_and_rules("[Rules]\nBe very brief."), Vec::new());
-        let transcript = &turn.situation().agent_channel_state().transcript;
+        let transcript = &turn.agent_channel_state().transcript;
         let head = transcript.digest(ThreadId::default()).unwrap();
         let again = transcript
             .entries(ThreadId::default())
@@ -721,8 +721,7 @@ mod tests {
         state.given_brief(ThreadId::default(), heard("Fix it."));
         let mut turn = Turn::begun(agent, &mut state);
         turn.set_context(Vec::new(), Vec::new());
-        let head =
-            turn.situation().agent_channel_state().transcript.digest(ThreadId::default()).unwrap();
+        let head = turn.agent_channel_state().transcript.digest(ThreadId::default()).unwrap();
 
         let summarised = turn.conversation_until(head).await.unwrap();
 

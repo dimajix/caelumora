@@ -180,7 +180,8 @@ impl AgentActor {
             turn_id
         );
         turn.send_event(ActorEvent::ResponseStarted { turn_id }, output).await?;
-        let (parts, knowledge) = self.body.current_context(&turn.situation()).await?;
+        let state = turn.agent_channel_state();
+        let (parts, knowledge) = self.body.current_context(&turn.situation(), state).await?;
         turn.set_context(parts, knowledge);
         Ok(())
     }
@@ -853,10 +854,10 @@ impl AgentActor {
     /// The first of its activities due before the next model call of `turn`
     /// that the turn did not try since its last call (issue 464).
     fn due_activity(&self, turn: &Turn<'_>) -> Option<&ComponentImpl<dyn ActivityProvider>> {
-        let situation = turn.situation();
-        self.activities
-            .iter()
-            .find(|activity| !turn.tried_activity(&activity.id) && activity.is_due(&situation))
+        let (situation, state) = (turn.situation(), turn.agent_channel_state());
+        self.activities.iter().find(|activity| {
+            !turn.tried_activity(&activity.id) && activity.is_due(&situation, state)
+        })
     }
 
     /// Carries out the activity due before the next model call of the turn

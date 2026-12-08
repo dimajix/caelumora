@@ -12,6 +12,7 @@ use async_trait::async_trait;
 use caelumora_agents::activity::{ActivityError, ActivityProvider};
 use caelumora_agents::situation::Situation;
 use caelumora_agents::turn::Turn;
+use caelumora_domain::agent::AgentChannelState;
 use std::sync::atomic::Ordering;
 use tracing::info;
 
@@ -24,11 +25,11 @@ impl ActivityProvider for CompactionComponent {
         ACTIVITY
     }
 
-    fn is_due(&self, situation: &Situation<'_>) -> bool {
+    fn is_due(&self, situation: &Situation<'_>, state: &AgentChannelState) -> bool {
         // A text that cannot be had fails the next call of the model, not this.
-        let Ok(Some((positions, true))) = situation.token_positions() else { return false };
+        let Ok(Some((positions, true))) = situation.token_positions(state) else { return false };
         let tokens = positions.last().copied().unwrap_or(0);
-        let part = situation.agent_channel_state().thread(situation.branch_thread_id());
+        let part = state.thread(situation.branch_thread_id());
         let size = part.and_then(|part| part.used).and_then(|usage| usage.context_size);
         let Some(size) = size.filter(|size| *size > 0) else {
             if !self.told_no_size.swap(true, Ordering::Relaxed) {
@@ -110,7 +111,10 @@ mod tests {
         let mut state = AgentChannelState::default();
         state.perceive(ThreadId::line(world.session.channels()[0].id()), vec![heard("hello")]);
         let mut turn = workspace_turn(&world, &mut state);
-        assert!(!component.is_due(&turn.situation()), "nothing measured");
+        assert!(
+            !component.is_due(&turn.situation(), turn.agent_channel_state()),
+            "nothing measured"
+        );
 
         let call = |prompt: u64, size: Option<u64>| Message {
             sender_id: ActorId::Agent(world.agent),
@@ -126,10 +130,13 @@ mod tests {
             ..make_message(MessageId::new())
         };
         turn.record_said(call(700, Some(1000)));
-        assert!(!component.is_due(&turn.situation()), "701 of 1000");
+        assert!(!component.is_due(&turn.situation(), turn.agent_channel_state()), "701 of 1000");
         turn.record_said(call(800, Some(1000)));
-        assert!(component.is_due(&turn.situation()), "801 of 1000");
+        assert!(component.is_due(&turn.situation(), turn.agent_channel_state()), "801 of 1000");
         turn.record_said(call(900, None));
-        assert!(!component.is_due(&turn.situation()), "nothing to measure against without a size");
+        assert!(
+            !component.is_due(&turn.situation(), turn.agent_channel_state()),
+            "nothing to measure against without a size"
+        );
     }
 }

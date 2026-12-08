@@ -215,8 +215,8 @@ impl ExternalAgentActor {
         state: &AgentChannelState,
         work: &mut Work,
     ) -> Result<Vec<(String, PromptPart)>> {
-        let (parts, knowledge) =
-            self.body.current_context(&self.body.situation(work, self.thread(), state)).await?;
+        let situation = self.body.situation(work, self.thread(), state);
+        let (parts, knowledge) = self.body.current_context(&situation, state).await?;
         work.take_in_context(&parts, knowledge);
         let mut pending = self.pending_prompts();
         // A part whose component gives none now is not given: what it said no longer holds.

@@ -109,7 +109,7 @@ fn reference() -> (&'static str, ToolParameters) {
 /// # Errors
 /// `InvalidParameter` if its transcript numbered none so.
 fn attachment_named(turn: &Turn<'_>, reference: &str) -> ToolResult<(MessageId, ContentId)> {
-    turn.situation().agent_channel_state().attachments.named(reference).ok_or_else(|| {
+    turn.agent_channel_state().attachments.named(reference).ok_or_else(|| {
         ToolError::InvalidParameter(format!(
             "there is no attachment '{reference}' in this conversation"
         ))
@@ -723,7 +723,6 @@ mod tests {
         let told = tool_text(&prompts(), NAMESPACE, ATTACHMENTS_KIND, "attached", ()).unwrap();
         assert_eq!(attached.value["attached"], told, "says what it did");
         let aside: Vec<ContentRef> = turn
-            .situation()
             .agent_channel_state()
             .turn(turn.situation().branch_thread_id())
             .unwrap()

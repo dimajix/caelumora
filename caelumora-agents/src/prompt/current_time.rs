@@ -88,7 +88,7 @@ mod tests {
     use super::*;
     use crate::testing;
     use crate::testing::detached_actor_runtime;
-    use caelumora_domain::agent::{AgentChannelState, AgentId};
+    use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::value::time_zone::TimeZone;
     use caelumora_domain::work::Work;
@@ -102,12 +102,11 @@ mod tests {
     async fn told(provider: &CurrentTimeComponent, zone: TimeZone) -> Prompt {
         let mut work = Work::default();
         work.context.frame.time_zone = zone;
-        let state = AgentChannelState::default();
         provider
             .get_prompt(&Situation::new(
                 &work,
                 ThreadId::default(),
-                &state,
+                &[],
                 &*detached_actor_runtime(AgentId::new()),
             ))
             .await
