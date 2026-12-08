@@ -84,7 +84,8 @@ its thread (see [The transcript as a tree](#the-transcript-as-a-tree)):
     ends the turn. The actor knows no activity by name: what one does and when it is due is its
     component's. An activity changes nothing itself (issue 667): it reads the branch it works on
     (`Branch`) and the view of its turn, and brings what came of it and what replaces the start of
-    its branch (`ActivityOutput`), which the actor writes once it is done (`TurnUnderWay::compact`).
+    its branch (`ActivityOutput`), which the actor writes once it is done
+    (`TurnUnderWay::take_activity_output`).
 *   **`ExecutingTools`** runs the calls that are ready, one after another in the order the model
     made them, up to the first that waits for a person: what the model asks for in one answer may
     count on the order of their effects, so no call runs before an earlier one that has not ended
@@ -275,11 +276,11 @@ instead (`TurnUnderWay::view`, a `Turn`, issue 667): the situation, what the tur
 the results of its calls so far, what the agent knew and was given - read, never changed; what a
 call changes of the turn comes with its output, which the executor takes over (see
 [TOOLS.md](TOOLS.md#tools)). An activity is given the view and its branch, and brings what replaces
-the start of the branch, which the actor writes (`ActivityOutput`, `TurnUnderWay::compact`). A
-command is given the view and the branch as well, and brings what it answers, what it changes of the
-turn and what replaces the start of the branch, which the agent takes over as it succeeded
-(`AgentCommandOutput`, `TurnUnderWay::take_command_output`). No component is handed the
-`TurnUnderWay` itself (issue 667).
+the start of the branch, which the actor writes (`ActivityOutput`,
+`TurnUnderWay::take_activity_output`). A command is given the view and the branch as well, and
+brings what it answers, what it changes of the turn and what replaces the start of the branch, which
+the agent takes over as it succeeded (`AgentCommandOutput`, `TurnUnderWay::take_command_output`). No
+component is handed the `TurnUnderWay` itself (issue 667).
 
 **The turn's id** is given when it begins and stored with it, so that a turn resumed after a restart
 is the same turn. Every message the turn produces carries it (`Message::turn_id`), so which messages

@@ -344,3 +344,6 @@ could wait for an agent that waits to hand it its output.
 - **2026-12-08** — Renamed, as the maintainer decided the target: the view a step of a turn is given
   is the `Turn`, and what the actor works on a turn through is the `TurnUnderWay` - in the code and
   the documents, not in the issues, which keep the names of their time. No behaviour changes.
+- **2026-12-08** — Refactored, no behaviour changes: what an activity and what a command bring is
+  taken over in one place, the `TurnUnderWay` (`take_activity_output`, `take_command_output`),
+  rather than the activity's replacement in the actor.

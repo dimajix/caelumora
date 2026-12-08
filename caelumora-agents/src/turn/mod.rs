@@ -45,6 +45,7 @@ pub use changes::TurnChanges;
 pub(crate) use ending::CommittedTurn;
 pub use view::Turn;
 
+use crate::activity::{ActivityError, ActivityOutput};
 use crate::command::AgentCommandOutput;
 use crate::situation::Situation;
 use anyhow::{Context, Result};
@@ -322,6 +323,27 @@ impl<'a> TurnUnderWay<'a> {
         for (message, knowledge) in given {
             self.give(message, knowledge);
         }
+    }
+
+    /// Takes over what the activity `activity`, carried out in the turn, brought (issue 667): what
+    /// replaces the start of the turn's branch (`compact`), written once it is done, as a whole.
+    /// Returns what came of it, in words for the channel.
+    ///
+    /// # Errors
+    /// `ActivityError::Failed`, told to the users as the activity would tell its own failure, if
+    /// what replaces the start of the branch cannot be written; nothing is taken over then.
+    pub(crate) fn take_activity_output(
+        &mut self,
+        activity: &str,
+        done: ActivityOutput,
+    ) -> Result<String, ActivityError> {
+        let ActivityOutput { told, replacement } = done;
+        if let Some(replacement) = replacement {
+            self.compact(replacement).map_err(|e| {
+                ActivityError::Failed(format!("{}, {activity}: {e:#}", self.agent_name))
+            })?;
+        }
+        Ok(told)
     }
 
     /// Takes over what the command `command`, carried out in the turn, brought (issue 667), all of

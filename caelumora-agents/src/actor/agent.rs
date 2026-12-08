@@ -2,7 +2,7 @@ use super::body::retry_target;
 use super::body::AgentBody;
 use super::call_interrupts::{interruption, CallInterrupts};
 use super::run_control::{Aside, Interrupt};
-use crate::activity::{ActivityError, ActivityOutput, ActivityProvider};
+use crate::activity::ActivityProvider;
 use crate::command::AgentCommand;
 use crate::error::failure_message;
 use crate::message::apply_stage_processors;
@@ -910,15 +910,8 @@ impl AgentActor {
             carried_out = activity.carry_out(&view, &branch) => carried_out,
         };
         let failed = || format!("component '{}' failed at {}", activity.id, name);
-        let ActivityOutput { told, replacement } = carried_out.with_context(failed)?;
-        // What it replaces of the branch is written once it is done, as a whole (issue 667); one
-        // that cannot be is the activity's failure, told to the users as it would tell its own.
-        if let Some(replacement) = replacement {
-            let agent_name = turn.agent_name().to_string();
-            turn.compact(replacement)
-                .map_err(|e| ActivityError::Failed(format!("{agent_name}, {name}: {e:#}")))
-                .with_context(failed)?;
-        }
+        let done = carried_out.with_context(failed)?;
+        let told = turn.take_activity_output(&name, done).with_context(failed)?;
         // Tried once it is done, not as it begins: one cut short by a stop is
         // carried out again as the turn resumes in `Busy`.
         turn.try_activity(&activity.id);

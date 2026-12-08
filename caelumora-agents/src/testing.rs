@@ -596,7 +596,7 @@ impl TurnUnderWay<'_> {
         self.set_context(parts, knowledge);
     }
 
-    /// Writes `replacement` as the actor writes what an activity replaces
+    /// Writes `replacement` as the actor writes what an activity or a command replaces
     /// (`TurnUnderWay::compact`).
     ///
     /// # Errors

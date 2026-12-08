@@ -38,7 +38,8 @@ pub trait ActivityProvider: Send + Sync + Debug {
 }
 
 /// What an activity brings (issue 667): what came of it, in words for the channel, and how it
-/// replaces the start of its branch, if it does - which the actor writes (`TurnUnderWay::compact`).
+/// replaces the start of its branch, if it does - which the actor writes
+/// (`TurnUnderWay::take_activity_output`).
 #[derive(Debug)]
 pub struct ActivityOutput {
     pub told: String,
