@@ -37,7 +37,7 @@ Who may use what: each layer uses what its row names, and that only through what
 | **Running objects** - `SessionLoop`, `ChannelLoop`, actors | the controllers of their own objects | acting on other resources for their callers; a second account of what a controller holds |
 | **Managers and controllers** | stores, event bus, policies - held, not fetched | a view or a loop as parameter: they take coordinates or documents |
 | **Stores** | backends, the `Policies` | - |
-| **Agent side** - libraries | the kernel's API alone: `ActorRuntime`, `ComponentContext`, `Situation`, `Turn`, readers and writers | the kernel, `caelumora-security`, `caelumora-store` (`scripts/library-deps.sh`) |
+| **Agent side** - libraries | the kernel's API alone: `ActorRuntime`, `ComponentContext`, `Situation`, `Turn`, `TurnView`, readers and writers | the kernel, `caelumora-security`, `caelumora-store` (`scripts/library-deps.sh`) |
 
 Details: [ARCHITECTURE.md](ARCHITECTURE.md),
 [CODING-GUIDELINES.md](CODING-GUIDELINES.md#running-objects-and-their-entities).

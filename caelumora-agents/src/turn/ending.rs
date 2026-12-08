@@ -309,7 +309,7 @@ mod tests {
                 None,
             ),
         ];
-        turn.tool_calls().register(states);
+        turn.tool_calls().register(MessageId::new(), states);
         let (id, ran, _) = turn.tool_calls().to_run().remove(0);
         let mut result = ToolCallResult::of(
             &ran,

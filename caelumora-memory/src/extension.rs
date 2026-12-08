@@ -21,9 +21,9 @@ pub trait MemoryReader: Send + Sync {
     fn digest(&self) -> Option<Digest>;
 }
 
-/// What a turn changes of its agent's memory. The changes themselves the turn stages
-/// (`Turn::stage`), and the plugin commits them when the turn completes, deriving where each was
-/// made from the place of the work.
+/// What a turn changes of its agent's memory. The changes themselves a tool's call stages with its
+/// output (`ToolOutput::stage`), and the plugin commits them when the turn completes, deriving
+/// where each was made from the place of the work.
 #[async_trait]
 pub trait MemoryWriter: Committing<MemoryChange> {
     /// A number for a new entry, never handed out before: reserved at once, since the agent's

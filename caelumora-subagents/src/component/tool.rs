@@ -13,7 +13,7 @@ use caelumora_agents::situation::Situation;
 use caelumora_agents::tool::{
     arguments, described, tool_text, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
 };
-use caelumora_agents::turn::Turn;
+use caelumora_agents::turn::TurnView;
 use caelumora_domain::channel::{ThreadId, ThreadOrigin};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
@@ -61,7 +61,7 @@ struct Briefed {
 
 /// Whether `turn` gave the sub-agent of `thread` a brief already (issue 616): a call of
 /// `start_subagent` or `ask_subagent` naming it, which succeeded.
-fn briefed_in(turn: &Turn<'_>, thread: ThreadId) -> bool {
+fn briefed_in(turn: &TurnView<'_>, thread: ThreadId) -> bool {
     turn.tool_results().iter().any(|result| {
         [START_SUBAGENT, ASK_SUBAGENT].contains(&result.tool_name.as_str())
             && result.status.is_ok()
@@ -84,7 +84,7 @@ impl From<SubAgentError> for ToolError {
 }
 
 /// The writer bound to the turn's work.
-async fn writer(turn: &Turn<'_>) -> ToolResult<Arc<dyn SubAgentWriter>> {
+async fn writer(turn: &TurnView<'_>) -> ToolResult<Arc<dyn SubAgentWriter>> {
     turn.writer::<dyn SubAgentWriter>()
         .await
         .ok_or_else(|| ToolError::ExecutionFailed("no sub-agent can be started here".to_string()))
@@ -160,7 +160,7 @@ impl Tool for StartSubagentTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &TurnView<'_>,
     ) -> ToolResult<ToolOutput> {
         let Start { personality, brief } = arguments(params)?;
         let known = Name::new(&personality).is_ok_and(|named| self.personalities.contains(&named));
@@ -219,7 +219,7 @@ impl Tool for AskSubagentTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &TurnView<'_>,
     ) -> ToolResult<ToolOutput> {
         let Ask { thread, text } = arguments(params)?;
         // Never answered within the turn: the answer is given to read between turns.
@@ -264,7 +264,7 @@ impl Tool for EndSubagentTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &TurnView<'_>,
     ) -> ToolResult<ToolOutput> {
         let End { thread } = arguments(params)?;
         writer(turn).await?.end(thread).await?;

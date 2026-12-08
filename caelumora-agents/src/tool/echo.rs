@@ -2,7 +2,7 @@
 
 use crate::prompt::{texts_of, writing_for_the_model, NAMESPACE};
 use crate::tool::{described, tool_text, FixedTools, Tool, ToolOutput, ToolProvider, ToolResult};
-use crate::turn::Turn;
+use crate::turn::TurnView;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
@@ -32,7 +32,7 @@ impl Tool for EchoTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &TurnView<'_>,
     ) -> ToolResult<ToolOutput> {
         Ok(ToolOutput::of_turn(params.clone(), turn))
     }

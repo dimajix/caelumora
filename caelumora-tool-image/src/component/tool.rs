@@ -5,7 +5,7 @@ use super::IMAGE_GENERATION_KIND;
 use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, described, Tool, ToolError, ToolOutput, ToolResult};
-use caelumora_agents::turn::Turn;
+use caelumora_agents::turn::TurnView;
 use caelumora_api::image::{Image, ImageModelClient, ImageRequest};
 use caelumora_domain::content;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
@@ -128,7 +128,7 @@ impl Tool for GenerateImageTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &TurnView<'_>,
     ) -> ToolResult<ToolOutput> {
         let Call { model, prompt, negative_prompt, width, height, seed } = arguments(params)?;
         let model = self.model(model.as_deref())?;
@@ -165,6 +165,7 @@ mod tests {
     use caelumora_agents::testing::detached_actor_runtime;
     use caelumora_agents::testing::tool_named;
     use caelumora_agents::tool::{FixedTools, ToolProvider};
+    use caelumora_agents::turn::Turn;
     use caelumora_api::component::{ComponentResult, Params};
     use caelumora_api::model::{ModelError, ModelResult};
     use caelumora_domain::actor::ActorId;
@@ -223,10 +224,10 @@ mod tests {
             ThreadId::default(),
             Work::new(Default::default(), None, Default::default(), Default::default()),
         );
-        let mut turn =
+        let turn =
             Turn::of(&mut state, ThreadId::default(), detached_actor_runtime(AgentId::default()))
                 .expect("a turn was begun");
-        tool_named(tool, GENERATE_IMAGE).execute(&params, None, &mut turn).await
+        tool_named(tool, GENERATE_IMAGE).execute(&params, None, &turn.view()).await
     }
 
     #[tokio::test]

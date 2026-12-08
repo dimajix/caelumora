@@ -22,7 +22,7 @@ pub use page::{page_of, page_parameters, TextPage, TextPosition};
 
 use crate::prompt::NAMESPACE;
 use crate::situation::Situation;
-use crate::turn::Turn;
+use crate::turn::{Turn, TurnView};
 use async_trait::async_trait;
 use caelumora_api::component::LibraryComponents;
 use caelumora_api::component::{ComponentImpl, ComponentResult};
@@ -40,13 +40,14 @@ use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::confidentiality::{Classification, Compartment, Confidentiality};
 use caelumora_domain::content::ContentRef;
 use caelumora_domain::context::KnowledgeRef;
+use caelumora_domain::message::Message;
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::{Answers, Questions};
 use caelumora_domain::tool::{
     ToolCall, ToolCallResult, ToolCallState, ToolContent, ToolDescription, ToolParameters,
     ToolPresentation, ToolResultStatus, ToolSet, ToolVisibility,
 };
-use caelumora_domain::turn::GivenUpReason;
+use caelumora_domain::turn::{GivenUpReason, StagedChange, StagedChanges};
 use chrono::Utc;
 use providers::ToolProviders;
 use serde::de::DeserializeOwned;
@@ -207,13 +208,22 @@ impl From<StorageError> for ToolError {
 /// as the result's (`ToolCallResult::files`). And what the tool read for it (issue 538), which the
 /// executor records with the turn and keeps on the result (`ToolCallResult::knowledge`) where the
 /// model is given it.
-#[derive(Debug, Clone, PartialEq)]
+///
+/// And what the call changes of its turn (issue 667), which the executor takes over only where the
+/// model is given the result - a call that fails, is broken off or whose result is withheld leaves
+/// nothing: what it stages for a system service, committed with the turn (issue 518), what it
+/// gives the agent to read, after the step (issue 389), and the attachments it puts aside for the
+/// turn's answer (issue 282).
+#[derive(Debug, Clone)]
 pub struct ToolOutput {
     pub value: Value,
     pub classification: Option<Classification>,
     pub shown: Vec<ContentRef>,
     pub files: Vec<ToolContent>,
     pub knowledge: Vec<KnowledgeRef>,
+    pub staged: StagedChanges,
+    pub given: Vec<(Message, Option<KnowledgeRef>)>,
+    pub put_aside: Vec<ContentRef>,
 }
 
 impl ToolOutput {
@@ -224,8 +234,32 @@ impl ToolOutput {
 
     /// `value`, which tells only what the model asked for - derived from the arguments, or of what
     /// the turn was given -, classified as the turn's label (issue 168).
-    pub fn of_turn(value: Value, turn: &Turn<'_>) -> Self {
+    pub fn of_turn(value: Value, turn: &TurnView<'_>) -> Self {
         Self::classified(value, turn.situation().label())
+    }
+
+    /// The output with `change` staged for its system service after what it staged before.
+    ///
+    /// # Errors
+    /// `ExecutionFailed` if the change cannot be written to be kept with the turn.
+    pub fn stage<C: StagedChange>(mut self, change: &C) -> ToolResult<Self> {
+        self.staged
+            .push(change)
+            .map_err(|e| ToolError::ExecutionFailed(format!("the change cannot be kept: {e}")))?;
+        Ok(self)
+    }
+
+    /// The output with `message` given the agent to read, as the knowledge `knowledge` if it is
+    /// knowledge - not a second time where it is given already (`TurnView::given_already`).
+    pub fn give(mut self, message: Message, knowledge: Option<KnowledgeRef>) -> Self {
+        self.given.push((message, knowledge));
+        self
+    }
+
+    /// The output with `attachment` put aside for the turn's answer.
+    pub fn put_aside(mut self, attachment: ContentRef) -> Self {
+        self.put_aside.push(attachment);
+        self
     }
 }
 
@@ -238,6 +272,9 @@ impl From<Value> for ToolOutput {
             shown: Vec::new(),
             files: Vec::new(),
             knowledge: Vec::new(),
+            staged: StagedChanges::default(),
+            given: Vec::new(),
+            put_aside: Vec::new(),
         }
     }
 }
@@ -599,12 +636,13 @@ pub trait Tool: Send + Sync + Debug {
     fn description(&self) -> &ToolDescription;
 
     /// Carries a call out with `params` - with the `answers` to the questions it asked for the
-    /// call (`questions`), if it asked any.
+    /// call (`questions`), if it asked any -, reading its turn through `turn`: what it changes of
+    /// the turn comes with its output (issue 667).
     async fn execute(
         &self,
         params: &Value,
         answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &TurnView<'_>,
     ) -> ToolResult<ToolOutput>;
 
     /// What a call with `params` asks a person before it runs (issue 165): the answers are handed
@@ -709,11 +747,11 @@ pub async fn workspace_reader(
 }
 
 /// The writer of the workspace a tool of `turn` changes the files of and runs commands in
-/// (`Turn::writer`, issue 516).
+/// (`TurnView::writer`, issue 516).
 ///
 /// # Errors
 /// `NotUsableInChannel` where the work may use none.
-pub async fn workspace_writer(turn: &Turn<'_>) -> WorkspaceResult<Arc<dyn WorkspaceWriter>> {
+pub async fn workspace_writer(turn: &TurnView<'_>) -> WorkspaceResult<Arc<dyn WorkspaceWriter>> {
     turn.writer::<dyn WorkspaceWriter>().await.ok_or(WorkspaceError::NotUsableInChannel)
 }
 
@@ -859,10 +897,11 @@ impl ToolExecutor {
             return self.failed(call, ToolError::UnknownTool(call.function_name.clone()), turn);
         };
         let started_at = Utc::now();
+        let view = turn.view();
         // A tool that is done when it is interrupted has its result.
         let ran = tokio::select! {
             biased;
-            outcome = tool.execute(&call.arguments, answers, turn) => Ok(outcome),
+            outcome = tool.execute(&call.arguments, answers, &view) => Ok(outcome),
             interruption = interrupted => Err(interruption),
         };
         let finished_at = Utc::now();
@@ -912,7 +951,8 @@ impl ToolExecutor {
     /// its context in the channel). The files it gave are kept as the result's (`keep`, issue 512)
     /// only where it is not withheld; what cannot be kept fails the call. What it read or wrote is
     /// recorded with `turn` and kept on the result where the model is given the result (issue
-    /// 538), and neither where it is withheld or fails.
+    /// 538), and what it changes of `turn` taken over there (`Turn::take_changes`, issue 667) -
+    /// neither where it is withheld or fails.
     async fn admitted(
         &self,
         call: &ToolCall,
@@ -946,6 +986,7 @@ impl ToolExecutor {
                     for read in &output.knowledge {
                         turn.record_knowledge(read.clone());
                     }
+                    turn.take_changes(output.staged, output.given, output.put_aside);
                     ToolCallResult {
                         files,
                         shown: output.shown,
@@ -1157,6 +1198,8 @@ mod tests {
     use caelumora_domain::context::{ContextRef, FrameRef, KnowledgeSource};
     use caelumora_domain::digest;
     use caelumora_domain::digest::Digest;
+    use caelumora_domain::message::testing::make_message;
+    use caelumora_domain::message::MessageId;
     use caelumora_domain::session::testing::bare_session;
     use caelumora_domain::session::{Session, SessionId};
     use caelumora_domain::tool::testing::{make_tool_call, make_tool_description};
@@ -1261,7 +1304,7 @@ mod tests {
     #[derive(Debug)]
     struct Answering {
         description: ToolDescription,
-        answer: fn(&Turn<'_>) -> ToolOutput,
+        answer: fn(&TurnView<'_>) -> ToolOutput,
     }
 
     #[async_trait]
@@ -1273,7 +1316,7 @@ mod tests {
             &self,
             _params: &Value,
             _answers: Option<&Answers>,
-            turn: &mut Turn<'_>,
+            turn: &TurnView<'_>,
         ) -> ToolResult<ToolOutput> {
             Ok((self.answer)(turn))
         }
@@ -1292,7 +1335,7 @@ mod tests {
             &self,
             _params: &Value,
             _answers: Option<&Answers>,
-            _turn: &mut Turn<'_>,
+            _turn: &TurnView<'_>,
         ) -> ToolResult<ToolOutput> {
             future::pending().await
         }
@@ -1311,7 +1354,7 @@ mod tests {
             &self,
             _params: &Value,
             _answers: Option<&Answers>,
-            _turn: &mut Turn<'_>,
+            _turn: &TurnView<'_>,
         ) -> ToolResult<ToolOutput> {
             Ok(json!({ "done": true }).into())
         }
@@ -1341,7 +1384,9 @@ mod tests {
     /// HR's; `configured_tool` does not classify, but is configured as HR's;
     /// `hanging_tool` never ends; `showing_tool` shows an attachment of the channel's,
     /// `showing_hr_tool` one of HR's (issue 282); `reading_tool` read the channel's history,
-    /// `reading_hr_tool` read it too and classifies its result as HR's (issue 538). Each asks for
+    /// `reading_hr_tool` read it too and classifies its result as HR's (issue 538); `changing_tool`
+    /// stages, gives and puts aside (`changed`), `changing_hr_tool` too, classifying its result as
+    /// HR's, and `changing_drawing_tool` too, giving its model an image (issue 667). Each asks for
     /// approval if `requires_approval`.
     fn mock_tools(requires_approval: bool) -> FixedTools {
         let answering = |name: &str, classification, answer| -> Arc<dyn Tool> {
@@ -1374,12 +1419,20 @@ mod tests {
                     knowledge: vec![history_read(turn, Some(digest::prompt("hr")))],
                     ..ToolOutput::classified(json!({"read": true}), hr())
                 }),
+                answering("changing_tool", None, |_| changed(json!({"changed": true}).into())),
+                answering("changing_hr_tool", None, |_| {
+                    changed(ToolOutput::classified(json!({"changed": true}), hr()))
+                }),
+                answering("changing_drawing_tool", None, |_| {
+                    let file = ToolContent { name: "a.png".to_string(), bytes: Bytes::from(PNG) };
+                    changed(ToolOutput { files: vec![file], ..json!({"changed": true}).into() })
+                }),
             ],
         )
     }
 
     /// That the work of `turn` read its channel's history as of `digest`.
-    fn history_read(turn: &Turn<'_>, digest: Option<Digest>) -> KnowledgeRef {
+    fn history_read(turn: &TurnView<'_>, digest: Option<Digest>) -> KnowledgeRef {
         KnowledgeRef {
             channel: turn.situation().channel_id(),
             session: turn.situation().session_id(),
@@ -2184,6 +2237,51 @@ mod tests {
             matches!(recorded.as_slice(), [k] if k.source == history),
             "and with the turn, but what was withheld: {recorded:?}"
         );
+    }
+
+    /// A change a tool stages in the tests.
+    #[derive(Debug, PartialEq, Serialize, Deserialize)]
+    struct Noted(String);
+
+    impl StagedChange for Noted {
+        const KIND: &'static str = "test_noted";
+    }
+
+    /// `output` with what a tool changes of its turn: a change staged, a message given, an
+    /// attachment put aside.
+    fn changed(output: ToolOutput) -> ToolOutput {
+        let given =
+            Message { content: Some("given".to_string()), ..make_message(MessageId::new()) };
+        let output = output.stage(&Noted("noted".to_string())).expect("can be kept");
+        output.give(given, None).put_aside(make_content_ref("a.png", b"a"))
+    }
+
+    /// Issue 667: what a call changes of its turn - what it stages, what it gives to read, what it
+    /// puts aside for the answer - is taken over where the model is given its result, and not
+    /// where it is withheld, or where what it gave its model cannot be kept.
+    #[tokio::test]
+    async fn what_a_call_changes_of_its_turn_is_taken_over_only_where_its_result_is_given() {
+        let executor = with_hr().await;
+        let mut agent_channel_state = agent_turn(&executor).await;
+        let mut turn = Turn::under_way(AgentId::new(), &mut agent_channel_state);
+
+        let withheld =
+            executor.execute(&call("changing_hr_tool"), None, &mut turn, future::pending()).await;
+        assert_eq!(withheld.status, ToolResultStatus::Withheld);
+        let drawing = call("changing_drawing_tool");
+        let not_kept = executor.execute(&drawing, None, &mut turn, future::pending()).await;
+        assert_eq!(not_kept.status, ToolResultStatus::Failed, "no channel keeps the image");
+        let changed =
+            executor.execute(&call("changing_tool"), None, &mut turn, future::pending()).await;
+        assert_eq!(changed.status, ToolResultStatus::Ok, "{}", changed.content);
+
+        drop(turn);
+        let state = agent_channel_state.turn(ThreadId::default()).unwrap();
+        assert_eq!(state.staged.of::<Noted>().unwrap(), [Noted("noted".to_string())], "once");
+        assert_eq!(state.attachments.len(), 1, "put aside once");
+        let given = agent_channel_state.transcript.messages(ThreadId::default());
+        let given: Vec<_> = given.iter().filter_map(|m| m.content.as_deref()).collect();
+        assert_eq!(given, ["given"], "given once");
     }
 
     const PNG: &[u8] = b"\x89PNG\r\n\x1a\nthe rest";

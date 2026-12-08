@@ -12,7 +12,7 @@
 
 use crate::actor::ActorState;
 use crate::context::KnowledgeRef;
-use crate::message::Message;
+use crate::message::{Message, MessageId};
 use crate::plan::{Plan, PlanProgress};
 use crate::tool::{ToolCallState, ToolCallStatus};
 use crate::transcript::TranscriptEntry;
@@ -96,8 +96,11 @@ pub enum LoopStep {
 
 /// A tool step (issue 83): the calls of the model's last answer, with their approvals and
 /// results, and what came to the turn while they had no results yet.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolStep {
+    /// The message of the turn that carries the calls (issue 557): what a call that opens a thread
+    /// hangs it at.
+    pub message: MessageId,
     pub calls: Vec<ToolCallState>,
     /// What came to the turn while its calls had no results, in order: written after the step's
     /// tool message, since nothing may stand between calls and their results (issue 389).
@@ -195,6 +198,11 @@ impl Course {
 }
 
 impl ToolStep {
+    /// The step of `calls`, carried by `message`, with nothing put aside yet.
+    pub fn new(message: MessageId, calls: Vec<ToolCallState>) -> Self {
+        Self { message, calls, after_step: Vec::new() }
+    }
+
     /// The calls that may run now, each with its place in the step, in the order the model made
     /// them: those ready to run before the first call that has neither ended nor is ready - one
     /// waiting for a person, or running. What the model asks for in one answer may count on the
@@ -249,11 +257,13 @@ impl TurnKind {
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing {
     use super::{Course, Loop, LoopStep, ToolStep, TurnKind};
+    use crate::message::MessageId;
     use crate::tool::ToolCallState;
 
-    /// An answering turn whose plain loop stands in a tool step of `calls`, nothing put aside.
+    /// An answering turn whose plain loop stands in a tool step of `calls`, carried by a message
+    /// of its own, nothing put aside.
     pub fn in_tools(calls: Vec<ToolCallState>) -> TurnKind {
-        let step = LoopStep::Tools(ToolStep { calls, after_step: Vec::new() });
+        let step = LoopStep::Tools(ToolStep::new(MessageId::new(), calls));
         TurnKind::Answer { course: Course::Loop(Loop { step, ..Loop::default() }), ending: None }
     }
 }
@@ -283,15 +293,15 @@ mod tests {
 
     #[test]
     fn the_calls_that_may_run_are_those_ready_before_the_first_that_waits() {
-        let step =
-            ToolStep { calls: vec![finished(), ready(), waiting(), ready()], ..Default::default() };
+        let step_of = |calls| ToolStep::new(MessageId::new(), calls);
+        let step = step_of(vec![finished(), ready(), waiting(), ready()]);
         let may_run: Vec<usize> = step.ready().map(|(at, _)| at).collect();
         assert_eq!(may_run, [1], "none behind the call that waits");
         assert!(!step.waits(), "one may run");
 
-        let step = ToolStep { calls: vec![finished(), waiting(), ready()], ..Default::default() };
+        let step = step_of(vec![finished(), waiting(), ready()]);
         assert!(step.waits(), "nothing may run, and not every call has its result");
-        let step = ToolStep { calls: vec![finished()], ..Default::default() };
+        let step = step_of(vec![finished()]);
         assert!(!step.waits() && step.finished(), "to be collected");
     }
 

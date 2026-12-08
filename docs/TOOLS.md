@@ -25,6 +25,20 @@ the model is not told of it, but the default `matcher` derives from it a rule on
 begins with ([APPROVALS.md](APPROVALS.md#rules-on-commands)). A tool that knows more of what makes
 two calls alike says better than the default.
 
+**A call reads its turn, and changes nothing of it** (issue
+[667](../issues/667-an-agents-state-machine-is-implicit.md)). It is given a view of its turn
+(`TurnView`): where the turn's work stands (`Situation`), what the turn staged, how many steps its
+plan has (`planned_steps`), the results of its calls so far and the message whose calls run
+(`tool_results`, `calling_message`), what the agent last knew of a place and whether something is
+given to it already (`last_known`, `given_already`), the attachments its transcript numbers - never
+the agent's transcript itself. What a call changes of its turn comes with its output, and the
+executor takes it over where the model is given the result: what it stages for a system service
+(`ToolOutput::stage`), what it gives the agent to read (`give`), what it puts aside for the answer
+(`put_aside`). A call that fails, is broken off or whose result is withheld leaves nothing of it.
+What a call does in the world - a file written, a request sent - it does itself, through the writers
+the view hands out in the turn's name (`TurnView::writer`), and that is not undone
+([20](../issues/20-transactional-effects.md)).
+
 What a call does, as its tool describes it, is the call's: the agent stamps it on the call as the
 executor admits it (`ToolCall::description`, issue 586), whoever decides on the call is shown it,
 and a frontend shows it with the call as its presentation allows (the web UI's, in
@@ -151,7 +165,8 @@ workspace](#the-workspace)).
 Dropping a future is all the stopping a tool gets: none of its code runs after the `await` it stood
 at, and what the future holds is released. A tool therefore:
 
-*   expects to be dropped at any `await`, and never leaves the turn half changed across one;
+*   expects to be dropped at any `await`: what it changes of its turn comes with its output, so
+    a call dropped changes nothing of it, but what it did in the world stays done;
 *   binds whatever it starts to its own future: a task it spawns is aborted on drop (a plain
     `JoinHandle` only detaches it), a child process is killed on drop, and work on a thread of its
     own cannot be interrupted at all;
@@ -193,10 +208,11 @@ that answered for them where one did, and when (`ToolCallResult::approval`, see
 [APPROVALS.md](APPROVALS.md#what-is-recorded-of-an-approval)); a call that asked questions, how they
 were answered (`answers`). Both are for the record and never given to the model.
 
-A tool may give the agent something to read besides its result (`Turn::give`) - a skill it loaded,
-say, with the knowledge it is. It is written after the results of the step, since nothing may stand
-between the calls and their results (see
-[AGENT-TURN.md](AGENT-TURN.md#beginning-and-ending-a-turn)).
+A tool may give the agent something to read besides its result (`ToolOutput::give`) - a skill it
+loaded, say, with the knowledge it is. It is written after the results of the step, since nothing
+may stand between the calls and their results (see
+[AGENT-TURN.md](AGENT-TURN.md#beginning-and-ending-a-turn)); knowledge given already is not given
+again, which a tool that tells so asks first (`TurnView::given_already`).
 
 What a tool read for its result - a file by its place, a channel's history, notes - it gives with
 its output (`ToolOutput::knowledge`), never records itself (issue 538). The executor records it with
@@ -227,7 +243,7 @@ is kept this way, beside a preview of 4 KiB whose `next` says how the whole is r
 
 What cannot be kept fails the call, after the tool acted. So a tool that keeps something nobody
 configured it to keep - the original of a page fetched - asks first whether its turn would keep
-it with the files it hands over anyway (`Turn::can_keep_content`): what `create_content` checks
+it with the files it hands over anyway (`TurnView::can_keep_content`): what `create_content` checks
 before it keeps anything - the caller, the number of files, their names and sizes, the
 classification and the storage -, keeping nothing. Where the answer is no, it hands the file not
 over, and the call goes on as if it had none. A yes holds but for a storage that fails.
@@ -606,10 +622,10 @@ where a workspace may be written to.
 *   `copy_attachment` writes an attachment into the workspace the turn may use, to be worked on
     there: a document converted, data processed. A workspace used in the channel takes what the
     channel holds. It writes, so it is always asked.
-*   `attach` puts a copy aside for the turn's next answer (`Turn::put_aside`), under an id and a key
-    of its own (`AttachmentManager::copy`), so that what an agent shows of what it heard is its
-    message's own. What a turn put aside is not stored: a turn resumed after a restart has lost it,
-    not its answer. Its calls are presented `quiet`: the answer shows what was attached.
+*   `attach` puts a copy aside for the turn's next answer (`ToolOutput::put_aside`), under an id
+    and a key of its own (`AttachmentManager::copy`), so that what an agent shows of what it heard
+    is its message's own. What a turn put aside is not stored: a turn resumed after a restart has
+    lost it, not its answer. Its calls are presented `quiet`: the answer shows what was attached.
 
 Each result is classified as the attachment, `copy_attachment`'s as the workspace; nothing is
 recorded as knowledge besides - the result in the transcript is what was read.
@@ -672,7 +688,7 @@ before it answered, what a sub-agent is given waits behind the brief and is answ
 its own. In the turn that gave it a brief, by `start_subagent` or `ask_subagent`, the tool refuses
 to ask it - its answer cannot come before that turn ends -, told the model as a failure with what
 to do instead (issue 616): the tool reads what the turn did from the results of its calls
-(`Turn::tool_results`), and the channel's delegation stays a queue of briefs for every giver. A
+(`TurnView::tool_results`), and the channel's delegation stays a queue of briefs for every giver. A
 sub-agent may be an external agent too (issue 591): where its remote task outlives the request it
 was given the brief in, the agent is first given back that the answer follows - no word of its own
 due on that -, and the task's end later as the answer.

@@ -1783,6 +1783,48 @@ async fn a_call_an_emit_processor_changes_runs_as_it_changed_it() {
     running.abort();
 }
 
+/// Issue 557: a call reads as its calling message the message of the model that carries it, as it
+/// was said.
+#[tokio::test]
+async fn a_call_reads_the_message_that_carries_it_as_its_calling_message() {
+    use caelumora_domain::tool::ToolCall;
+
+    let calling = Message {
+        role: MessageRole::Assistant,
+        tool_calls: vec![ToolCall {
+            id: Some("1".to_string()),
+            arguments: serde_json::json!({}),
+            ..make_tool_call("calling")
+        }],
+        content: None,
+        ..make_message(MessageId::new())
+    };
+    let answer = Message {
+        role: MessageRole::Assistant,
+        content: Some("Done.".to_string()),
+        ..make_message(MessageId::new())
+    };
+    let components = ComponentConfig {
+        component_nodes: vec![ComponentDescriptor::new("calling", "test_calling_tool")],
+    };
+    let model = Scripted::new([calling.clone(), answer]);
+    let Stuck { channel, agent, mut events, running, .. } =
+        with_an_agent(Arc::new(model), components).await;
+
+    answered(&mut events, agent).await;
+    let stored = channel.stored_agent_channel_state(agent).await.unwrap();
+    let said = stored.transcript.messages(ThreadId::line(channel.id()));
+    let carrying: Vec<_> = said.iter().filter(|m| !m.tool_calls.is_empty()).map(|m| m.id).collect();
+    assert_eq!(carrying, [calling.id], "said with the id the model gave it");
+    let results: Vec<Value> = said
+        .iter()
+        .flat_map(|m| m.tool_results.iter())
+        .map(|r| serde_json::from_str(&r.content).unwrap())
+        .collect();
+    assert_eq!(results, [serde_json::json!({ "calling": calling.id })]);
+    running.abort();
+}
+
 /// Issue 557: an emit processor that fails closed gives the turn up, as every error of a turn does,
 /// as soon as a message streams; one that fails open is left out, and the message is said as it
 /// was.

@@ -116,7 +116,7 @@ async fn call(
     name: &str,
     params: Value,
 ) -> ToolResult<ToolOutput> {
-    tool_named(provider, name).execute(&params, None, turn).await
+    turn.call(&*tool_named(provider, name), &params, None).await
 }
 
 // --- The component --------------------------------------------------------
@@ -745,8 +745,8 @@ async fn a_skills_writer_is_handed_out_where_the_work_acts_its_reader_where_it_r
     assert!(turn.situation().reader::<dyn SkillReader>().await.is_some(), "read where it reads");
     assert!(turn.situation().reader::<dyn SkillWriter>().await.is_none(), "but not written by");
     assert!(turn.situation().has_writer::<dyn SkillWriter>().await, "though there is one");
-    assert!(turn.writer::<dyn SkillWriter>().await.is_some(), "written where it acts");
-    assert!(turn.writer::<dyn SkillReader>().await.is_none(), "a reader is no writer");
+    assert!(turn.view().writer::<dyn SkillWriter>().await.is_some(), "written where it acts");
+    assert!(turn.view().writer::<dyn SkillReader>().await.is_none(), "a reader is no writer");
     drop(turn);
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }

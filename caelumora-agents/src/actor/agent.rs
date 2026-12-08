@@ -31,7 +31,7 @@ use caelumora_domain::confidentiality::{Classification, Visibility};
 use caelumora_domain::course::{Ending, Landing, ToolStep};
 use caelumora_domain::history::Heard;
 use caelumora_domain::message::{Message, MessageEvent, MessageRole};
-use caelumora_domain::tool::{ToolCall, ToolCallState, ToolResultStatus, ToolSet};
+use caelumora_domain::tool::{ToolCallState, ToolResultStatus, ToolSet};
 use caelumora_domain::transcript::TranscriptEntry;
 use caelumora_domain::turn::GivenUpReason;
 use caelumora_domain::turn::TurnState;
@@ -699,24 +699,24 @@ impl AgentActor {
         events
     }
 
-    /// Takes the `tool_calls` of a message as it leaves the agent into the turn as the tool guard
-    /// admits them (`ToolExecutor::admit`), stamped with their descriptions as the message carrying
-    /// them is said, and asks for the approvals they wait for. Only records them: whether the turn
-    /// goes on to run them or waits is `handle_executing_tools`'s to decide.
+    /// Takes the tool calls of `message` as it leaves the agent into the turn as the tool guard
+    /// admits them (`ToolExecutor::admit`), stamped with their descriptions as the message is
+    /// said, and asks for the approvals they wait for. Only records them: whether the turn goes on
+    /// to run them or waits is `handle_executing_tools`'s to decide.
     async fn request_approvals(
         &self,
-        tool_calls: &mut [ToolCall],
+        message: &mut Message,
         turn: &mut Turn<'_>,
         output: &dyn EventSender,
     ) -> Result<()> {
-        if tool_calls.is_empty() {
+        if message.tool_calls.is_empty() {
             return Ok(());
         }
-        let mut states = Vec::with_capacity(tool_calls.len());
-        for call in tool_calls {
+        let mut states = Vec::with_capacity(message.tool_calls.len());
+        for call in &mut message.tool_calls {
             states.push(self.tool_executor.admit(call, turn).await);
         }
-        for request in turn.tool_calls().register(states) {
+        for request in turn.tool_calls().register(message.id, states) {
             turn.send_event(request, output).await?;
         }
         Ok(())
@@ -824,7 +824,7 @@ impl AgentActor {
                     let converged = processed.as_ref().is_none_or(|m| m.tool_calls.is_empty());
                     if let Some(mut message) = processed {
                         label(&mut message, turn, self.body.reasoning_visibility());
-                        self.request_approvals(&mut message.tool_calls, turn, output).await?;
+                        self.request_approvals(&mut message, turn, output).await?;
                         turn.say(message, output).await?;
                     }
                     // An answer without tool calls ends a step of a plan - the next one begins
@@ -854,7 +854,8 @@ impl AgentActor {
     /// The first of its activities due before the next model call of `turn`
     /// that the turn did not try since its last call (issue 464).
     fn due_activity(&self, turn: &Turn<'_>) -> Option<&ComponentImpl<dyn ActivityProvider>> {
-        let (situation, state) = (turn.situation(), turn.agent_channel_state());
+        let situation = turn.situation();
+        let state = turn.agent_channel_state();
         self.activities.iter().find(|activity| {
             !turn.tried_activity(&activity.id) && activity.is_due(&situation, state)
         })
@@ -975,7 +976,7 @@ impl AgentActor {
         // what the successful calls ask of the course - a plan adopted after the message that
         // answers its `create_plan` call, never between that call and its result, or the turn's
         // end asked by a turn-end tool (issue 668).
-        let Some((tool_message, ToolStep { calls, after_step })) =
+        let Some((tool_message, ToolStep { calls, after_step, .. })) =
             turn.tool_calls().collect(internal)
         else {
             return Ok(ActorState::WaitingForUser);
@@ -1395,7 +1396,7 @@ mod tests {
     use caelumora_domain::message::MessageId;
     use caelumora_domain::store::EntityKind;
     use caelumora_domain::tool::testing::{make_tool_call, make_tool_description};
-    use caelumora_domain::tool::{ToolDescription, ToolSet, ToolVisibility};
+    use caelumora_domain::tool::{ToolCall, ToolDescription, ToolSet, ToolVisibility};
 
     fn tool(name: &str, visibility: ToolVisibility) -> ToolDescription {
         ToolDescription { visibility, ..make_tool_description(name) }

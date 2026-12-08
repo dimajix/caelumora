@@ -123,7 +123,7 @@ impl AgentCommand for SubagentCommand {
     /// issued in; one whose start cannot be told to the agent is ended again.
     async fn execute(&self, args: &str, turn: &mut Turn<'_>) -> CommandResult<CommandOutput> {
         let (personality, brief) = self.read(args)?;
-        let writer = turn.writer::<dyn SubAgentWriter>().await;
+        let writer = turn.view().writer::<dyn SubAgentWriter>().await;
         let writer =
             writer.ok_or_else(|| failed("no sub-agent can be started here".to_string()))?;
         let situation = turn.situation();

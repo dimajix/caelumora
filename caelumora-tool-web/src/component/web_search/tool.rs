@@ -7,7 +7,7 @@ use super::{tavily, Found, Provider, SearchError, WEB_SEARCH_KIND};
 use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, described, Tool, ToolError, ToolOutput, ToolResult};
-use caelumora_agents::turn::Turn;
+use caelumora_agents::turn::TurnView;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
@@ -130,7 +130,7 @@ impl Tool for SearchWebTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &TurnView<'_>,
     ) -> ToolResult<ToolOutput> {
         let Search { query, max_results } = arguments(params)?;
         if query.trim().is_empty() {
@@ -160,6 +160,7 @@ mod tests {
     use axum::routing::post;
     use axum::{Json, Router};
     use caelumora_agents::testing::detached_actor_runtime;
+    use caelumora_agents::turn::Turn;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::remote::RemoteEndpoint;
@@ -312,7 +313,7 @@ mod tests {
             ThreadId::default(),
             Work::new(Default::default(), None, Default::default(), Default::default()),
         );
-        let mut turn =
+        let turn =
             Turn::of(&mut state, ThreadId::default(), detached_actor_runtime(AgentId::new()))
                 .unwrap();
         for params in [
@@ -320,13 +321,13 @@ mod tests {
             json!({ "query": "tokio", "max_results": MAX_RESULTS + 1 }),
             json!({ "query": " " }),
         ] {
-            let refused = component.execute(&params, None, &mut turn).await;
+            let refused = component.execute(&params, None, &turn.view()).await;
             assert!(matches!(refused, Err(ToolError::InvalidParameter(_))), "{refused:?}");
         }
         assert!(asked.lock().unwrap().is_empty(), "nothing asked");
         // The key is resolved of the secrets of whoever acts in the turn: here, there are none.
         let params = json!({ "query": "tokio" });
-        let unresolved = component.execute(&params, None, &mut turn).await;
+        let unresolved = component.execute(&params, None, &turn.view()).await;
         assert!(
             matches!(&unresolved, Err(ToolError::ExecutionFailed(m)) if m.contains("TAVILY_KEY")),
             "{unresolved:?}"

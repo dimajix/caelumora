@@ -35,8 +35,9 @@ mod write_file;
 use super::{of_workspace, Use, UsingTool};
 use crate::component::WorkspaceParams;
 use bytes::Bytes;
+use caelumora_agents::situation::Situation;
 use caelumora_agents::tool::{Tool, ToolError, ToolOutput, ToolResult};
-use caelumora_agents::turn::Turn;
+use caelumora_agents::turn::TurnView;
 use caelumora_api::content::ByteStream;
 use caelumora_api::workspace::files::{WorkspaceFiles, WorkspaceFilesReader, WorkspacePath};
 use caelumora_domain::approval::{ArgumentMatcher, ToolMatcher};
@@ -210,13 +211,13 @@ fn unchanged(at: &WorkspacePath, known: Digest, now: Digest) -> ToolResult<()> {
 /// `value`, which a tool gave of the file `at` of `workspace`, with what the work in `turn` knows
 /// of it now, as of `digest` (`known`), classified as the workspace.
 fn of_file(
-    turn: &Turn<'_>,
+    turn: &TurnView<'_>,
     workspace: Workspace,
     at: &WorkspacePath,
     digest: Option<Digest>,
     value: Value,
 ) -> ToolOutput {
-    let knew = known(turn, (workspace.id, &workspace.classification), at, digest);
+    let knew = known(&turn.situation(), (workspace.id, &workspace.classification), at, digest);
     of_workspace(knowing(value, [knew]), workspace)
 }
 
@@ -225,29 +226,22 @@ fn knowing(value: Value, knowledge: impl IntoIterator<Item = KnowledgeRef>) -> T
     ToolOutput { knowledge: knowledge.into_iter().collect(), ..value.into() }
 }
 
-/// That the work in `turn` knows `at` in the files of `workspace` - its id and its
+/// That the work in `situation` knows `at` in the files of `workspace` - its id and its
 /// classification - (issue 538), as of `digest` where a file was read or written whole: what it
 /// knows of it now.
 pub(in crate::component) fn known(
-    turn: &Turn<'_>,
+    situation: &Situation<'_>,
     (id, classification): (WorkspaceId, &Classification),
     at: &WorkspacePath,
     digest: Option<Digest>,
 ) -> KnowledgeRef {
     KnowledgeRef {
-        channel: turn.situation().channel_id(),
-        session: turn.situation().session_id(),
+        channel: situation.channel_id(),
+        session: situation.session_id(),
         source: KnowledgeSource::within::<Workspace>(id, at.to_string(), digest),
         classification: Some(classification.clone()),
         private: false,
     }
-}
-
-/// The digest the agent of `turn` last knew the file `at` of `workspace` by, if it knew it (issue
-/// 538).
-fn last_known(turn: &Turn<'_>, workspace: &Workspace, at: &WorkspacePath) -> Option<Digest> {
-    let (thread, state) = (turn.situation().branch_thread_id(), turn.agent_channel_state());
-    state.last_known::<Workspace>(thread, workspace.id, &at.to_string())
 }
 
 /// What the tests of the file tools share.
@@ -281,6 +275,7 @@ mod tests {
     use crate::component::testing::component;
     use caelumora_agents::testing::{tool_named, workspace_turn};
     use caelumora_agents::tool::ToolProvider;
+    use caelumora_agents::turn::Turn;
     use caelumora_domain::agent::AgentChannelState;
     use caelumora_domain::digest;
     use caelumora_domain::digest::Digest;
@@ -298,7 +293,7 @@ mod tests {
     async fn files_are_written_listed_read_searched_replaced_and_deleted() {
         let world = session_with_workspace().await;
         let mut state = AgentChannelState::default();
-        let mut turn = workspace_turn(&world, &mut state);
+        let turn = workspace_turn(&world, &mut state);
         let tool = component(json!({}));
         let run = |name: &'static str, params: Value| (name, params);
         // What each call that succeeded gives with its value, the executor records (issue 538).
@@ -312,7 +307,8 @@ mod tests {
             run(WRITE_FILE, json!({ "path": "docs/notes.txt", "content": "a side step\n" })),
         ];
         for (name, params) in calls {
-            let written = tool_named(&tool, name).execute(&params, None, &mut turn).await.unwrap();
+            let written =
+                tool_named(&tool, name).execute(&params, None, &turn.view()).await.unwrap();
             assert_eq!(written.classification.as_ref(), Some(&world.workspace.classification));
             known.extend(written.knowledge);
         }
@@ -322,7 +318,7 @@ mod tests {
         );
 
         let listed = tool_named(&tool, LIST_FILES)
-            .execute(&json!({ "path": "docs" }), None, &mut turn)
+            .execute(&json!({ "path": "docs" }), None, &turn.view())
             .await
             .unwrap();
         known.extend(listed.knowledge);
@@ -339,7 +335,7 @@ mod tests {
             .execute(
                 &json!({ "path": "docs/plan.md", "start_line": 2, "line_count": 1 }),
                 None,
-                &mut turn,
+                &turn.view(),
             )
             .await
             .unwrap();
@@ -351,7 +347,7 @@ mod tests {
         );
 
         let found = tool_named(&tool, GREP_FILES)
-            .execute(&json!({ "pattern": "step$" }), None, &mut turn)
+            .execute(&json!({ "pattern": "step$" }), None, &turn.view())
             .await
             .unwrap();
         known.extend(found.knowledge);
@@ -376,7 +372,7 @@ mod tests {
             .execute(
                 &json!({ "path": "docs/plan.md", "old_text": "step", "new_text": "move" }),
                 None,
-                &mut turn,
+                &turn.view(),
             )
             .await;
         assert!(
@@ -386,10 +382,10 @@ mod tests {
             ),
             "{ambiguous:?}"
         );
-        let replaced = tool_named(&tool, REPLACE_IN_FILE).execute(&json!({ "path": "docs/plan.md", "old_text": "first step", "new_text": "first move" }), None, &mut turn).await.unwrap();
+        let replaced = tool_named(&tool, REPLACE_IN_FILE).execute(&json!({ "path": "docs/plan.md", "old_text": "first step", "new_text": "first move" }), None, &turn.view()).await.unwrap();
         assert_eq!(replaced.value["replacements"], 1);
         known.extend(replaced.knowledge);
-        let replaced = tool_named(&tool, REPLACE_IN_FILE).execute(&json!({ "path": "docs/plan.md", "old_text": "step", "new_text": "stride", "replace_all": true }), None, &mut turn).await.unwrap();
+        let replaced = tool_named(&tool, REPLACE_IN_FILE).execute(&json!({ "path": "docs/plan.md", "old_text": "step", "new_text": "stride", "replace_all": true }), None, &turn.view()).await.unwrap();
         known.extend(replaced.knowledge);
         assert_eq!(
             fs::read_to_string(world.dir().join("docs/plan.md")).unwrap(),
@@ -399,13 +395,13 @@ mod tests {
             .execute(
                 &json!({ "path": "docs/plan.md", "old_text": "nowhere", "new_text": "x" }),
                 None,
-                &mut turn,
+                &turn.view(),
             )
             .await;
         assert!(matches!(absent, Err(ToolError::InvalidParameter(_))));
 
         let not_empty = tool_named(&tool, DELETE_FILE)
-            .execute(&json!({ "path": "docs" }), None, &mut turn)
+            .execute(&json!({ "path": "docs" }), None, &turn.view())
             .await;
         assert!(
             matches!(
@@ -415,12 +411,12 @@ mod tests {
             "{not_empty:?}"
         );
         tool_named(&tool, DELETE_FILE)
-            .execute(&json!({ "path": "docs/notes.txt" }), None, &mut turn)
+            .execute(&json!({ "path": "docs/notes.txt" }), None, &turn.view())
             .await
             .unwrap();
         assert!(!world.dir().join("docs/notes.txt").exists());
         let outside = tool_named(&tool, READ_FILE)
-            .execute(&json!({ "path": "../secret" }), None, &mut turn)
+            .execute(&json!({ "path": "../secret" }), None, &turn.view())
             .await;
         assert!(matches!(outside, Err(ToolError::InvalidParameter(_))), "the model's to correct");
 
@@ -501,63 +497,69 @@ mod tests {
             |old: &str, new: &str| json!({ "path": "a.txt", "old_text": old, "new_text": new });
 
         let written =
-            tool_named(&tool, WRITE_FILE).execute(&write("a.txt", "one"), None, &mut turn).await;
+            tool_named(&tool, WRITE_FILE).execute(&write("a.txt", "one"), None, &turn.view()).await;
         kept(&mut turn, written.unwrap());
         fs::write(file("a.txt"), "two").unwrap();
-        let refused =
-            tool_named(&tool, WRITE_FILE).execute(&write("a.txt", "three"), None, &mut turn).await;
+        let refused = tool_named(&tool, WRITE_FILE)
+            .execute(&write("a.txt", "three"), None, &turn.view())
+            .await;
         assert!(changed(&refused), "changed since written: {refused:?}");
         let refused = tool_named(&tool, REPLACE_IN_FILE)
-            .execute(&replace("two", "four"), None, &mut turn)
+            .execute(&replace("two", "four"), None, &turn.view())
             .await;
         assert!(changed(&refused), "nor replaced in: {refused:?}");
         let searched = json!({ "pattern": "two", "path": "a.txt" });
-        let searched = tool_named(&tool, GREP_FILES).execute(&searched, None, &mut turn).await;
+        let searched = tool_named(&tool, GREP_FILES).execute(&searched, None, &turn.view()).await;
         kept(&mut turn, searched.unwrap());
-        let refused =
-            tool_named(&tool, WRITE_FILE).execute(&write("a.txt", "three"), None, &mut turn).await;
+        let refused = tool_named(&tool, WRITE_FILE)
+            .execute(&write("a.txt", "three"), None, &turn.view())
+            .await;
         assert!(changed(&refused), "a search is no reading: {refused:?}");
         assert_eq!(fs::read_to_string(file("a.txt")).unwrap(), "two", "as the other left it");
 
         let read = tool_named(&tool, READ_FILE)
-            .execute(&json!({ "path": "a.txt" }), None, &mut turn)
+            .execute(&json!({ "path": "a.txt" }), None, &turn.view())
             .await;
         kept(&mut turn, read.unwrap());
         let replaced = tool_named(&tool, REPLACE_IN_FILE)
-            .execute(&replace("two", "four"), None, &mut turn)
+            .execute(&replace("two", "four"), None, &turn.view())
             .await;
         kept(&mut turn, replaced.unwrap());
-        let written =
-            tool_named(&tool, WRITE_FILE).execute(&write("a.txt", "five"), None, &mut turn).await;
+        let written = tool_named(&tool, WRITE_FILE)
+            .execute(&write("a.txt", "five"), None, &turn.view())
+            .await;
         assert!(written.is_ok(), "read again, and changed by itself since: {written:?}");
         kept(&mut turn, written.unwrap());
         assert_eq!(fs::read_to_string(file("a.txt")).unwrap(), "five");
 
         let deleted = tool_named(&tool, DELETE_FILE)
-            .execute(&json!({ "path": "a.txt" }), None, &mut turn)
+            .execute(&json!({ "path": "a.txt" }), None, &turn.view())
             .await;
         kept(&mut turn, deleted.unwrap());
         fs::write(file("a.txt"), "theirs").unwrap();
         let refused =
-            tool_named(&tool, WRITE_FILE).execute(&write("a.txt", "six"), None, &mut turn).await;
+            tool_named(&tool, WRITE_FILE).execute(&write("a.txt", "six"), None, &turn.view()).await;
         assert!(changed(&refused), "made anew by another: {refused:?}");
         fs::remove_file(file("a.txt")).unwrap();
-        let written =
-            tool_named(&tool, WRITE_FILE).execute(&write("a.txt", "seven"), None, &mut turn).await;
+        let written = tool_named(&tool, WRITE_FILE)
+            .execute(&write("a.txt", "seven"), None, &turn.view())
+            .await;
         assert!(written.is_ok(), "gone since: {written:?}");
 
         let moved = json!({ "from": "a.txt", "to": "b.txt" });
         kept(&mut turn, written.unwrap());
-        let moved = tool_named(&tool, MOVE_FILE).execute(&moved, None, &mut turn).await;
+        let moved = tool_named(&tool, MOVE_FILE).execute(&moved, None, &turn.view()).await;
         kept(&mut turn, moved.unwrap());
         fs::write(file("b.txt"), "theirs").unwrap();
-        let refused =
-            tool_named(&tool, WRITE_FILE).execute(&write("b.txt", "eight"), None, &mut turn).await;
+        let refused = tool_named(&tool, WRITE_FILE)
+            .execute(&write("b.txt", "eight"), None, &turn.view())
+            .await;
         assert!(changed(&refused), "known where it was moved to: {refused:?}");
 
         fs::write(file("c.txt"), "theirs").unwrap();
-        let never =
-            tool_named(&tool, WRITE_FILE).execute(&write("c.txt", "mine"), None, &mut turn).await;
+        let never = tool_named(&tool, WRITE_FILE)
+            .execute(&write("c.txt", "mine"), None, &turn.view())
+            .await;
         assert!(never.is_ok(), "never known: written as now");
     }
 
@@ -565,13 +567,13 @@ mod tests {
     async fn a_file_longer_than_a_result_is_given_in_parts_and_one_that_is_no_text_not_at_all() {
         let world = session_with_workspace().await;
         let mut state = AgentChannelState::default();
-        let mut turn = workspace_turn(&world, &mut state);
+        let turn = workspace_turn(&world, &mut state);
         let tool = component(json!({ "max_output_bytes": 10 }));
         fs::write(world.dir().join("long.txt"), "line one\nline two\nline 3\n").unwrap();
         fs::write(world.dir().join("image.bin"), [0xff, 0xfe, 0x00, 0x81]).unwrap();
 
         let first = tool_named(&tool, READ_FILE)
-            .execute(&json!({ "path": "long.txt" }), None, &mut turn)
+            .execute(&json!({ "path": "long.txt" }), None, &turn.view())
             .await
             .unwrap()
             .value;
@@ -581,26 +583,26 @@ mod tests {
         );
         assert!(first["next"].as_str().unwrap().contains("start_line 2"), "{first}");
         let last = tool_named(&tool, READ_FILE)
-            .execute(&json!({ "path": "long.txt", "start_line": 3 }), None, &mut turn)
+            .execute(&json!({ "path": "long.txt", "start_line": 3 }), None, &turn.view())
             .await
             .unwrap()
             .value;
         assert_eq!(last["content"], "line 3\n");
         assert!(last.get("next").is_none());
         let beyond = tool_named(&tool, READ_FILE)
-            .execute(&json!({ "path": "long.txt", "start_line": 9 }), None, &mut turn)
+            .execute(&json!({ "path": "long.txt", "start_line": 9 }), None, &turn.view())
             .await;
         assert!(matches!(beyond, Err(ToolError::InvalidParameter(_))));
 
         let binary = tool_named(&tool, READ_FILE)
-            .execute(&json!({ "path": "image.bin" }), None, &mut turn)
+            .execute(&json!({ "path": "image.bin" }), None, &turn.view())
             .await;
         assert!(
             matches!(&binary, Err(ToolError::InvalidParameter(why)) if why.contains("no text")),
             "{binary:?}"
         );
         let searched = tool_named(&tool, GREP_FILES)
-            .execute(&json!({ "pattern": "line" }), None, &mut turn)
+            .execute(&json!({ "pattern": "line" }), None, &turn.view())
             .await
             .unwrap()
             .value;
@@ -614,7 +616,7 @@ mod tests {
             "{searched}"
         );
         let bad = tool_named(&tool, GREP_FILES)
-            .execute(&json!({ "pattern": "(" }), None, &mut turn)
+            .execute(&json!({ "pattern": "(" }), None, &turn.view())
             .await;
         assert!(matches!(bad, Err(ToolError::InvalidParameter(_))));
     }

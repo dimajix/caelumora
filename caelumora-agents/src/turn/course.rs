@@ -18,6 +18,7 @@ use caelumora_domain::message::MessageRole;
 use caelumora_domain::plan::{Plan, PlanProgress, PlanStep};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::tool::ToolCallState;
+use caelumora_domain::turn::TurnState;
 use serde::Serialize;
 use std::cmp::Ordering;
 use std::collections::HashSet;
@@ -34,16 +35,6 @@ impl Turn<'_> {
     /// history, and published as intermediate.
     pub(crate) fn internal(&self) -> bool {
         self.current().course().is_some_and(Course::internal)
-    }
-
-    /// How many steps the plan has once the current step is collected: those of the plan in play
-    /// and those the successful `create_plan` calls of the step add, which it adopts then - what
-    /// a further `create_plan` call checks the size of a plan by (issue 412).
-    pub(crate) fn planned_steps(&self) -> usize {
-        let in_play = self.plan().map_or(0, |(plan, _)| plan.steps.len());
-        let step = self.current().tool_step().map(|step| step.calls.as_slice());
-        let proposed = step.unwrap_or_default().iter().filter_map(proposed_plan);
-        in_play + proposed.map(|plan| plan.steps.len()).sum::<usize>()
     }
 
     /// The model answered without calling a tool: the plain loop's answer, or the plan's final
@@ -215,6 +206,19 @@ impl Turn<'_> {
 fn succeeded(call: &ToolCallState) -> Option<&str> {
     let result = call.result().filter(|result| result.status.is_ok())?;
     Some(result.tool_name.as_str())
+}
+
+/// How many steps the plan of `turn` has once its current step is collected - those of the plan
+/// in play and those the successful `create_plan` calls of the step add, which it adopts then -,
+/// `None` where there is none in play and none proposed: what a further `create_plan` call checks
+/// the size of a plan by (issue 412), through the view of its turn (`TurnView::planned_steps`).
+pub(super) fn planned_steps(turn: &TurnState) -> Option<usize> {
+    let in_play = turn.course().and_then(Course::plan).map(|(plan, _)| plan.steps.len());
+    let step = turn.tool_step().map(|step| step.calls.as_slice());
+    let proposed = step.unwrap_or_default().iter().filter_map(proposed_plan);
+    let mut planned = in_play.into_iter().chain(proposed.map(|plan| plan.steps.len())).peekable();
+    planned.peek()?;
+    Some(planned.sum())
 }
 
 /// The plan `call` proposes, if it is a successful call of `create_plan`.
@@ -611,11 +615,18 @@ mod tests {
     fn the_steps_planned_count_the_plan_in_play_and_what_the_step_proposes() {
         let mut state = AgentChannelState::default();
         let mut turn = Turn::begun(AgentId::default(), &mut state);
-        assert_eq!(turn.planned_steps(), 0);
+        assert_eq!(turn.view().planned_steps(), None, "no plan");
+        let calls = vec![proposing(&[]), ToolCallState::approved(make_tool_call("run"))];
+        turn.tool_calls().register(MessageId::new(), calls);
+        assert_eq!(turn.view().planned_steps(), Some(0), "an empty plan proposed is a plan");
         adopt(&mut turn, &["first", "second"]);
-        turn.tool_calls()
-            .register(vec![proposing(&["third"]), ToolCallState::approved(make_tool_call("run"))]);
-        assert_eq!(turn.planned_steps(), 3, "the plan's and what a call of the step proposes");
+        let calls = vec![proposing(&["third"]), ToolCallState::approved(make_tool_call("run"))];
+        turn.tool_calls().register(MessageId::new(), calls);
+        assert_eq!(
+            turn.view().planned_steps(),
+            Some(3),
+            "the plan's and what a call of the step proposes"
+        );
     }
 
     #[test]

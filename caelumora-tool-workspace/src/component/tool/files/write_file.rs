@@ -4,16 +4,17 @@
 use super::super::changing;
 use super::super::tool;
 use super::WRITE_FILE;
-use super::{changing_alike, digest, last_known, of_file, path, unchanged, write};
+use super::{changing_alike, digest, of_file, path, unchanged, write};
 use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, Tool, ToolOutput, ToolResult};
-use caelumora_agents::turn::Turn;
+use caelumora_agents::turn::TurnView;
 use caelumora_api::workspace::StorageError;
 use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
 use caelumora_domain::tool::ToolDescription;
 use caelumora_domain::tool::{ToolParameters, ToolPresentation};
+use caelumora_domain::workspace::Workspace;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -68,12 +69,12 @@ impl Tool for WriteFileTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &TurnView<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, files) = changing(turn).await?;
         let Write { path: at, content } = arguments(params)?;
         let at = path(&at)?;
-        if let Some(knew) = last_known(turn, &workspace, &at) {
+        if let Some(knew) = turn.last_known::<Workspace>(workspace.id, &at.to_string()) {
             match files.stat(&at).await {
                 // A file that is gone takes what is written: nothing is lost.
                 Err(StorageError::NotFound(_)) => {}
@@ -110,11 +111,11 @@ mod tests {
     async fn a_write_beyond_what_the_workspace_takes_is_refused() {
         let world = session_with_workspace().await;
         let mut state = AgentChannelState::default();
-        let mut turn = workspace_turn(&world, &mut state);
+        let turn = workspace_turn(&world, &mut state);
         let tool = component(json!({}));
         let too_large = "x".repeat(MAX_FILE_BYTES as usize + 1);
         let refused = tool_named(&tool, WRITE_FILE)
-            .execute(&json!({ "path": "big.txt", "content": too_large }), None, &mut turn)
+            .execute(&json!({ "path": "big.txt", "content": too_large }), None, &turn.view())
             .await;
         assert!(
             matches!(

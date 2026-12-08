@@ -44,12 +44,17 @@ impl<'t> ToolCalls<'t> {
         self.turn.tool_step().is_none()
     }
 
-    /// Takes the calls of the model's last answer over as the turn's tool step, as the actor
-    /// prepared them - some answered already (issue 118) -, and returns the requests for those
-    /// that wait for a person (`requests`). Without calls, the turn stands where it stood.
-    pub(crate) fn register(&mut self, calls: Vec<ToolCallState>) -> Vec<ActorEvent> {
+    /// Takes the calls of the model's last answer, the message `message` carries them, over as the
+    /// turn's tool step, as the actor prepared them - some answered already (issue 118) -, and
+    /// returns the requests for those that wait for a person (`requests`). Without calls, the turn
+    /// stands where it stood.
+    pub(crate) fn register(
+        &mut self,
+        message: MessageId,
+        calls: Vec<ToolCallState>,
+    ) -> Vec<ActorEvent> {
         if let Some(course) = self.turn.course_mut().filter(|_| !calls.is_empty()) {
-            course.active_mut().step = LoopStep::Tools(ToolStep { calls, after_step: Vec::new() });
+            course.active_mut().step = LoopStep::Tools(ToolStep::new(message, calls));
         }
         self.requests()
     }
@@ -405,15 +410,21 @@ mod tests {
         let mut turn = a_turn();
 
         // Registering asks for the approvals still to be given.
-        let requests = view(&mut turn).register(vec![
-            ToolCallState::approved(call("run")),
-            ToolCallState::pending(
-                call("ask"),
-                false,
-                Some(ToolMatcher::proposed(&make_tool_description("ask"), &call("ask").arguments)),
-                None,
-            ),
-        ]);
+        let requests = view(&mut turn).register(
+            MessageId::new(),
+            vec![
+                ToolCallState::approved(call("run")),
+                ToolCallState::pending(
+                    call("ask"),
+                    false,
+                    Some(ToolMatcher::proposed(
+                        &make_tool_description("ask"),
+                        &call("ask").arguments,
+                    )),
+                    None,
+                ),
+            ],
+        );
         let [ActorEvent::ApprovalRequested { request, .. }] = requests.as_slice() else {
             panic!("one approval asked for: {requests:?}")
         };
@@ -476,18 +487,21 @@ mod tests {
     fn a_call_asks_its_questions_once_approved_and_runs_with_the_answers_of_whom_it_asked() {
         let (alice, bob) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
         let mut turn = a_turn();
-        let requests = view(&mut turn).register(vec![
-            ToolCallState::pending(
-                call("approved"),
-                false,
-                Some(ToolMatcher::proposed(
-                    &make_tool_description("approved"),
-                    &call("approved").arguments,
-                )),
-                Some(questions_of(alice)),
-            ),
-            ToolCallState::asking(call("asking"), questions_of(alice)),
-        ]);
+        let requests = view(&mut turn).register(
+            MessageId::new(),
+            vec![
+                ToolCallState::pending(
+                    call("approved"),
+                    false,
+                    Some(ToolMatcher::proposed(
+                        &make_tool_description("approved"),
+                        &call("approved").arguments,
+                    )),
+                    Some(questions_of(alice)),
+                ),
+                ToolCallState::asking(call("asking"), questions_of(alice)),
+            ],
+        );
         let [ActorEvent::ApprovalRequested { request: approval, .. }, ActorEvent::QuestionRequested(asked)] =
             requests.as_slice()
         else {
@@ -601,10 +615,13 @@ mod tests {
         let alice = ActorId::User(UserId::new());
         let mut turn = a_turn();
         let sensitive = Questions { sensitive: true, ..questions_of(alice) };
-        let requests = view(&mut turn).register(vec![
-            ToolCallState::asking(call("asking"), sensitive.clone()),
-            ToolCallState::asking(call("other"), sensitive),
-        ]);
+        let requests = view(&mut turn).register(
+            MessageId::new(),
+            vec![
+                ToolCallState::asking(call("asking"), sensitive.clone()),
+                ToolCallState::asking(call("other"), sensitive),
+            ],
+        );
         let [ActorEvent::QuestionRequested(answered), ActorEvent::QuestionRequested(declined)] =
             requests.as_slice()
         else {
@@ -647,12 +664,15 @@ mod tests {
             ..questions_of(alice)
         };
         let mut turn = a_turn();
-        let requests = view(&mut turn).register(vec![
-            ToolCallState::asking(call("both"), both),
-            ToolCallState::asking(call("alice"), questions_of(alice)),
-            ToolCallState::pending(call("approving"), false, None, Some(questions_of(alice))),
-            ToolCallState::asking(call("bob"), questions_of(bob)),
-        ]);
+        let requests = view(&mut turn).register(
+            MessageId::new(),
+            vec![
+                ToolCallState::asking(call("both"), both),
+                ToolCallState::asking(call("alice"), questions_of(alice)),
+                ToolCallState::pending(call("approving"), false, None, Some(questions_of(alice))),
+                ToolCallState::asking(call("bob"), questions_of(bob)),
+            ],
+        );
         let [ActorEvent::ApprovalRequested { request: approval, .. }, ActorEvent::QuestionRequested(_), ActorEvent::QuestionRequested(alone), ActorEvent::QuestionRequested(_)] =
             requests.as_slice()
         else {
@@ -705,7 +725,7 @@ mod tests {
     #[test]
     fn a_call_started_is_not_run_again_and_its_result_has_its_start() {
         let mut turn = a_turn();
-        view(&mut turn).register(vec![ToolCallState::approved(call("first"))]);
+        view(&mut turn).register(MessageId::new(), vec![ToolCallState::approved(call("first"))]);
         let to_run = view(&mut turn).to_run();
         view(&mut turn).start(to_run[0].0);
         let ToolCallStatus::Running { started_at, .. } = calls(&turn)[0].status else {

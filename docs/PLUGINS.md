@@ -229,10 +229,10 @@ does with its kind it offers as **extensions**, by one pattern:
 
 *   **Two faces.** What the work reads by is a **reader** (`SkillReader`), handed out where it reads
     (`Situation::reader`); what it acts by is a **writer** (`SkillWriter`, `ArtifactPublisher`),
-    handed out where it acts (`Turn::writer`). So a prompt part cannot write a skill, as the
-    workspace's files are read through the situation and changed through the turn. Whether there
-    is a writer, without being given it, the situation answers (`has_writer`) - for a tool provider
-    that offers what acts by it.
+    handed out where it acts (`TurnView::writer`). So a prompt part cannot write a skill, as the
+    workspace's files are read through the situation and changed through the turn's view. Whether
+    there is a writer, without being given it, the situation answers (`has_writer`) - for a tool
+    provider that offers what acts by it.
 *   **Bound by the plugin, per work.** The plugin - the kernel for its own, the workspace and where
     the stores keep the work's session and channel (`StoreDirectoriesReader`) - binds each face to
     every piece of work (`KernelBuilder::extend_readers`, `extend_writers`), once: a type bound
@@ -258,11 +258,11 @@ does with its kind it offers as **extensions**, by one pattern:
     for it - the rights as they are at each call -, so a component asks for it again each time.
 *   **Staged, then committed.** What a turn changes of a service that keeps what a turn changes
     until it completes - the agent's notes, its memory - the turn stages by the kind of the change
-    (`Turn::stage`, a `StagedChange`), kept with its working state; when the turn completes, the
-    kernel hands it, kind by kind, to the writer the plugin paired with that kind
-    (`KernelBuilder::commits`, a writer that is `Committing`), made for the work as any writer is,
-    which checks every change and applies all or none. A kind no writer commits is lost and logged;
-    a turn given up commits nothing.
+    (a `StagedChange`, with the output of a tool's call, `ToolOutput::stage`, issue 667), kept with
+    its working state; when the turn completes, the kernel hands it, kind by kind, to the writer
+    the plugin paired with that kind (`KernelBuilder::commits`, a writer that is `Committing`), made
+    for the work as any writer is, which checks every change and applies all or none. A kind no
+    writer commits is lost and logged; a turn given up commits nothing.
 *   **Declared.** A component kind declares the faces it reads and writes by
     (`ComponentKind::reads`, `writes`); a kernel in which a declared face is bound by no plugin is
     not built. The declaration guards the build alone: a face is handed to whichever component asks
@@ -289,16 +289,17 @@ plugin or a library depends on:
     these declarations ([COMPONENTS.md](COMPONENTS.md#what-a-container-accepts)). A service that
     decides for the kernel - a policy, one of the kernel's managers, a store - is the kernel's, and
     a component of a library does not declare it - the kernel is not built where one does: what it
-    needs decided it asks of the kernel, through the `Turn` and the `Situation` it is called with
-    (`can_keep_content`, `copy_attachment`; the executor's `admit_tool_call`,
-    issue 516), and what it reads it reads through the readers (`Situation::session`,
-    `SessionReader`). What it needs of another crate it declares as the trait that crate offers for
-    it, or, of a system service, as the extension it reads or writes by: a reader its situation
-    hands out (`Situation::reader`), a writer its turn (`Turn::writer`).
+    needs decided it asks of the kernel, through the turn's view - a command or an activity,
+    handed the `Turn`, through `Turn::view` - and the `Situation` it is called with
+    (`can_keep_content`, `copy_attachment`; the executor's `admit_tool_call`, issue 516), and what
+    it reads it reads through the readers (`Situation::session`, `SessionReader`). What it needs of
+    another crate it declares as the trait that crate offers for it, or, of a system service, as
+    the extension it reads or writes by: a reader its situation hands out (`Situation::reader`), a
+    writer its turn's view (`TurnView::writer`).
 *   **The facets it offers**, with what their signatures name: for tools `ToolProvider`, `Tool`
     and `FixedTools` - or, for tools discovered of its remote side, `DiscoveredTools` over its
     `ToolSource`, with `Undiscovered` -, `ToolOutput`, `ToolError` and `ToolResult`,
-    `ApprovalMode`, and the `Turn` a call is made in;
+    `ApprovalMode`, and the `TurnView` a call reads its turn through;
     for an external agent `ExternalAgent`, `OutboundMessage` and `Said`, `ExternalEvent`,
     `ExternalStream`, `ExternalAgentError` and `ExternalAgentResult`; for a user command of a
     session, which only a plugin brings, `CommandProvider<dyn ChannelCommand>`, the

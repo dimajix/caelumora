@@ -172,15 +172,16 @@ with `from: none` an agent hears what was said when the turn has ended, as betwe
 Every message passes the agent's `EmitOutProcessor`s and is published through the turn, which leaves
 out what only the agent's owner may see (see [CONFIDENTIALITY.md](CONFIDENTIALITY.md)). A message
 they drop is not said, and the calls it carries are not run: a call runs only with the message that
-carries it, which `Turn::calling_message` names while it runs (issue 557), labelled as it left the
-processors; a step whose message was dropped ends as one answered without calls does. A processor
-fails as every component does (see [COMPONENTS.md](COMPONENTS.md)): failing closed, it gives the
-turn up. A complete message is *said* (`Turn::say`): kept in the turn, then published, so that the
-channel learns of every message the turn keeps as it is made; its answer - a message of the model
-calling no tools, not a step of a plan, with words or without - carries what the turn put aside to
-attach (`Turn::put_aside`, issue 282), which the channel claims as it claims an upload. A partial
-one is only *shown* (`Turn::show`). Both take the actor's output as a parameter: the turn is handed
-to every component working in it, and none of them is to speak in the agent's name.
+carries it, which its step keeps (`ToolStep::message`) and a call reads while it runs
+(`TurnView::calling_message`, issue 557), labelled as it left the processors; a step whose message
+was dropped ends as one answered without calls does. A processor fails as every component does (see
+[COMPONENTS.md](COMPONENTS.md)): failing closed, it gives the turn up. A complete message is *said*
+(`Turn::say`): kept in the turn, then published, so that the channel learns of every message the
+turn keeps as it is made; its answer - a message of the model calling no tools, not a step of a
+plan, with words or without - carries what the turn put aside to attach (`ToolOutput::put_aside`,
+issue 282), which the channel claims as it claims an upload. A partial one is only *shown*
+(`Turn::show`). Both take the actor's output as a parameter: the turn is handed to every component
+working in it, and none of them is to speak in the agent's name.
 
 While a plan runs, the messages of its steps are *internal*: kept like every message and published
 as intermediate, but heard by no other participant and not the answer. The answer after the last
@@ -200,7 +201,7 @@ successful call of a turn-end tool (`stop`, `bye`, `silence`, `TURN_END_TOOLS`) 
 turn ends with its step. The tools themselves change nothing of the turn. What a plan may cost is
 bounded by its steps: `create_plan` refuses a plan of more than `Plan::MAX_STEPS`, those planned
 already included - by the plan in play and by the calls of its step that succeeded
-(`Turn::planned_steps`) -, and the plan stays as it was.
+(`TurnView::planned_steps`) -, and the plan stays as it was.
 
 The agent announces its state to the users as it changes (`StateChanged`), each state once, in its
 own context rather than a turn's: its state is the agent's, not part of an answer. It announces it
@@ -261,17 +262,23 @@ work stands and what it sees from there - who works, in which channel and sessio
 bound by which classification, what it has seen so far (its label), the tools it was offered, and
 its session to navigate. A `Situation` is what every piece of work of an agent has, so an external
 agent's work has one too. It holds none of the agent's state in its channel (issue 667): what reads
-that state - the `ContextProvider`, an activity deciding whether it is due - is given it beside the
-situation, and a tool's call never reads the agent's transcript. The `Turn` reads through it and
+that state - the `ContextProvider`, an activity deciding whether it is due - is given it by the
+actor beside the situation (`Turn::agent_channel_state`), and a tool's call never reads the agent's
+transcript. The `Turn` reads through it and
 passes none of it on: its own methods change something - stage, say, give, compact -, act in the
-channel, or read what only the turn holds (its id, what it staged, how it ends, the results of its
-calls so far).
+channel, or read what only the turn holds (its id, how it ends). A tool's call is given the turn's
+view instead (`Turn::view`, a `TurnView`, issue 667): the situation, what the turn staged, its plan,
+the results of its calls so far, what the agent knew and was given - read, never changed; what a
+call changes of the turn comes with its output, which the executor takes over (see
+[TOOLS.md](TOOLS.md#tools)). Commands and activities are still handed the `Turn` itself, reach what
+the view hands out through it (`Turn::view`), and an activity reads the agent's state through it
+(`Turn::agent_channel_state`) - until each is given its input as data (issue 667, steps 4b and 4c).
 
 **The turn's id** is given when it begins and stored with it, so that a turn resumed after a restart
 is the same turn. Every message the turn produces carries it (`Message::turn_id`), so which messages
 belong to one turn can be told from the messages alone. It is not covered by the digest, and a
 modification does not take it over: a changed message stays in the turn it was produced in. What
-the turn's calls gave so far (`Turn::tool_results`, issue 616) is read by it: the results of its
+the turn's calls gave so far (`TurnView::tool_results`, issue 616) is read by it: the results of its
 earlier steps from its messages in the transcript, those of the current step from its calls - a
 step a compaction replaced in the middle of the turn is not among them.
 
@@ -283,18 +290,19 @@ and its own channel (`Situation::session`, `channel`) are the readers of views (
 reaches no session, an error where it may not read what it reaches. What is done with the
 workspace's files goes through a handle instead, named after the handle: its files, to read them,
 through the reader of the workspace the situation hands out (`WorkspaceReader::files`), and to
-change them or run commands, through its writer the turn hands out (`WorkspaceWriter::files`,
+change them or run commands, through its writer the turn's view hands out (`WorkspaceWriter::files`,
 `shell`). A system service's extensions are cut the same way (issue 516, see
 [PLUGINS.md](PLUGINS.md#what-a-system-service-offers-an-agents-work)): what the work reads by is the
 situation's to hand out (`Situation::reader`, the skills' `SkillReader`), what it acts by the turn's
-(`Turn::writer`, the `SkillWriter`, the `ArtifactPublisher`) - each bound to the views of the work,
-asking `GetSession` as `session` does, `None` where the work reaches no session or may not read it,
-and asked for where it is used. All are reached through the actor's `ActorRuntime`, which the
-situation and the turn hold and which their components never see: they are given their methods
+view (`TurnView::writer`, the `SkillWriter`, the `ArtifactPublisher`) - each bound to the views of
+the work, asking `GetSession` as `session` does, `None` where the work reaches no session or may not
+read it, and asked for where it is used. All are reached through the actor's `ActorRuntime`, which
+the situation and the turn hold and which their components never see: they are given their methods
 (issue 370). What a turn changes of a system service - the agent's notes, its memory - it stages by
-the kind of the change (`Turn::stage`, a `StagedChange`), kept with its working state, and the
-kernel hands it to the writer bound to commit that kind when the turn completes
-(`ActorRuntime::commit_staged`, issues 518, 607): one way to stage for all of them.
+the kind of the change (a `StagedChange`: a tool's call with its output, `ToolOutput::stage`, a
+command on the turn, `Turn::stage`), kept with its working state, and the kernel hands it to the
+writer bound to commit that kind when the turn completes (`ActorRuntime::commit_staged`, issues 518,
+607): one way to stage for all of them.
 
 ### Beginning and ending a turn
 
@@ -328,20 +336,19 @@ external agent publishes its answers through the same `Answering`.
 
 **A message given** to the agent to read - a skill a participant or the model loaded, the summary of
 a compaction - is recorded by `Turn::give`: into the transcript as a `Given` entry, which keeps what
-knowledge it is, if it is knowledge - of an entity,
-`KnowledgeSource::Entity { kind, id, place, digest }` (issue 323) - and none for a summary
-(issue 389); into the history without a context, since the agent did not produce it. It is not
-published, the turn has seen it, and its digest is that of the message - framed as given to read
-([what is given to read](#what-is-given-to-read)), but no other entry holds a message of its id. A
-tool gives what it gives while it runs, but nothing may stand between the calls of a step and their
+knowledge it is, if it is knowledge - of an entity, `KnowledgeSource::Entity { kind, id, place,
+digest }` (issue 323) - and none for a summary (issue 389); into the history without a context,
+since the agent did not produce it. It is not published, the turn has seen it, and its digest is
+that of the message - framed as given to read ([what is given to read](#what-is-given-to-read)), but
+no other entry holds a message of its id. A tool's call gives what it gives with its output, taken
+over as it ends (`ToolOutput::give`), but nothing may stand between the calls of a step and their
 results, which the models refuse: while the calls run, what is given is put aside with the step
 (`ToolStep::after_step`) and written right after the step's tool message - and so is a leave noted
 while the turn waits for a person, and a change of a message of the whole channel
 (`AgentChannelState::record_change`, issue 602). Knowledge that stands given already - the same,
-with the same text and classification, as the model is given it or put aside - is not given a
-second time:
-`Turn::give` records it with the turn and answers that it gave nothing, as a prompt part that stands
-is not given again.
+with the same text and classification, as the model is given it or put aside - is not given a second
+time: `Turn::give` records it with the turn and answers that it gave nothing, as a prompt part that
+stands is not given again; a tool that tells so asks before (`TurnView::given_already`).
 
 ### A command turn
 
@@ -894,10 +901,9 @@ on lines of their own, `+%}` where one ends a line of text - are at the top of e
 
 The `ContextProvider` only answers: given the turn's `Situation` and the agent's state in its
 channel, it returns the prompt parts, each where it goes, and the knowledge they hold - the state
-tells where the turn's input stands, and what an external agent was given -, and the actor sets
-both at once
-(`Turn::set_context`). It runs once, at the start of a turn, so a part stays in place across the
-tool loop. When it fails, the turn fails, whatever its fail policy: without a context there is
+tells where the turn's input stands, and what an external agent was given -, and the actor sets both
+at once (`Turn::set_context`). It runs once, at the start of a turn, so a part stays in place across
+the tool loop. When it fails, the turn fails, whatever its fail policy: without a context there is
 nothing to give the model.
 
 ### Parts and their position
@@ -941,7 +947,8 @@ it stood, as for a change.
 
 A `PromptProvider` is given a `Situation` (`Turn::situation`), what every piece of work of an agent
 has, so the same providers serve an external agent as well. What only reads takes a `Situation`;
-what stages changes takes the `Turn`.
+a tool's call reads the turn's view and stages with its output (issue 667); a command or an
+activity takes the `Turn`, and stages on it.
 
 The agents bring four parts of their own, which a personality wires in as components. They go into
 the system prompt by default, since they change rarely.

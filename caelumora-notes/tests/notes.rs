@@ -678,8 +678,11 @@ impl Command for Noting {
 impl AgentCommand for Noting {
     async fn execute(&self, args: &str, turn: &mut Turn<'_>) -> CommandResult<CommandOutput> {
         let failed = |reason: String| CommandError::Failed { command: "jot".to_string(), reason };
-        let writer =
-            turn.writer::<dyn NotesWriter>().await.ok_or_else(|| failed("no notes".into()))?;
+        let writer = turn
+            .view()
+            .writer::<dyn NotesWriter>()
+            .await
+            .ok_or_else(|| failed("no notes".into()))?;
         let id = writer.reserve_id(NoteKind::Public).await.map_err(|e| failed(e.to_string()))?;
         let classification = turn.situation().label();
         let change = Change::Add { id, text: format!("jotted {args}"), classification };

@@ -383,12 +383,12 @@ impl AgentChannelState {
     /// next is produced from it. Not published: it is what the agent read, not what it said.
     /// Between turns it is recorded as heard would be, still as given.
     ///
-    /// Knowledge that stands given already (`stands_given`) is not given a second time (issue
+    /// Knowledge given already (`given_already`) is not given a second time (issue
     /// 541): the model has it before it. Its knowledge is recorded with the turn all the same, and
     /// `false` answered; `true` where it is given. What is no knowledge is always given.
     ///
     /// While the calls of a step run, it is put aside and written after the step's tool message
-    /// (`ToolStep::after_step`, issue 389): a tool gives what it gives at any time, and nothing
+    /// (`ToolStep::after_step`, issue 389): what a call gives is taken over as it ends, and nothing
     /// stands between the calls and their results, which the models refuse. Knowledge put aside
     /// twice is given once, after the step.
     pub fn given(
@@ -398,7 +398,7 @@ impl AgentChannelState {
         knowledge: Option<KnowledgeRef>,
     ) -> bool {
         let stands =
-            knowledge.as_ref().is_some_and(|k| self.stands_given(thread, &message, &k.source));
+            knowledge.as_ref().is_some_and(|k| self.given_already(thread, &message, &k.source));
         if let Some(step) = self.in_step(thread) {
             step.after_step.push(AfterStep::Given { message, knowledge });
             return !stands;
@@ -449,11 +449,16 @@ impl AgentChannelState {
         }
     }
 
-    /// Whether `message`, giving the knowledge `source`, stands given already: the same knowledge
+    /// Whether `message`, giving the knowledge `source`, is given already: the same knowledge
     /// with the same text and classification (`alike`), on the branch of `thread` as the
     /// model is given it (`given_as_they_stand`) or put aside by the turn under way there to be
     /// given after its step.
-    fn stands_given(&self, thread: ThreadId, message: &Message, source: &KnowledgeSource) -> bool {
+    pub fn given_already(
+        &self,
+        thread: ThreadId,
+        message: &Message,
+        source: &KnowledgeSource,
+    ) -> bool {
         let on_path = given_as_they_stand(self.transcript.entries(thread))
             .into_iter()
             .any(|(node, given)| node.entry.knowledge() == Some(source) && alike(&given, message));
@@ -473,7 +478,7 @@ impl AgentChannelState {
     /// (issue 538): of its last knowledge of that place that holds one - what a tool read or wrote
     /// of it, what it was given to read -, on the branch of `thread` as the model sees it
     /// (`as_seen_whole`), then among the results of the step under way there and what is put aside
-    /// to be given after it, as `stands_given` reads what is given. `None` if it never knew the
+    /// to be given after it, as `given_already` reads what is given. `None` if it never knew the
     /// content of the place: a listing or a search holds none.
     pub fn last_known<T: store::Stored>(
         &self,
@@ -882,7 +887,7 @@ impl AgentChannelState {
 
 /// Whether `a` and `b`, given to read, give the model the same: the same text, classified alike - a
 /// prompt part or knowledge that stands given where its message is alike (`give_parts`,
-/// `stands_given`).
+/// `given_already`).
 fn alike(a: &Message, b: &Message) -> bool {
     a.content == b.content && a.classification == b.classification
 }

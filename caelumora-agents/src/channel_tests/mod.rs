@@ -16,7 +16,7 @@ use crate::prompt::{ContextError, PositionParams, Prompt, PromptPosition, Prompt
 use crate::situation::Situation;
 use crate::testing::Scripted;
 use crate::tool::{FixedTools, Tool, ToolError, ToolOutput, ToolProvider, ToolResult};
-use crate::turn::Turn;
+use crate::turn::{Turn, TurnView};
 use anyhow::Result;
 use caelumora_api::command::CommandError;
 use caelumora_api::command::{Command, CommandProvider, CommandResult};
@@ -244,6 +244,7 @@ pub(super) fn agent_kernel(
         register_failing_emit(registry)?;
         register_renaming_calls(registry)?;
         register_whispering_tool(registry)?;
+        register_calling_tool(registry)?;
         Ok(())
     };
     let defaults = ComponentConfig {
@@ -348,7 +349,8 @@ impl PromptProvider for AskedCount {
 }
 
 /// A prompt part that holds something only the first time it is asked - for the first call of an
-/// external agent `external_channel` builds -, at `position`, and its withdrawal (issue 537).
+/// external agent `external_channel` builds, the first turn of an agent run here -, at `position`,
+/// and its withdrawal (issue 537).
 #[derive(Debug)]
 struct FirstOnly {
     position: PromptPosition,
@@ -427,6 +429,40 @@ fn register_whispering_tool(registry: &mut ComponentRegistry) -> Result<(), Regi
     )
 }
 
+/// Registers `test_calling_tool`: the tool `calling`, which answers which message calls it
+/// (`TurnView::calling_message`, issue 557).
+fn register_calling_tool(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
+    registry.register(
+        ComponentKind::new("test_calling_tool").provides::<dyn ToolProvider>(),
+        |_descriptor, _context| {
+            let tool = Calling(make_tool_description("calling"));
+            let tools = FixedTools::new("calling".to_string(), vec![Arc::new(tool)]);
+            let mut facets = ComponentFacets::empty();
+            facets.insert::<dyn ToolProvider>(Arc::new(tools));
+            Ok(facets)
+        },
+    )
+}
+
+/// The tool `calling`, which answers the message of the turn that calls it.
+#[derive(Debug)]
+struct Calling(ToolDescription);
+
+#[async_trait::async_trait]
+impl Tool for Calling {
+    fn description(&self) -> &ToolDescription {
+        &self.0
+    }
+    async fn execute(
+        &self,
+        _params: &Value,
+        _answers: Option<&Answers>,
+        turn: &TurnView<'_>,
+    ) -> ToolResult<ToolOutput> {
+        Ok(serde_json::json!({ "calling": turn.calling_message() }).into())
+    }
+}
+
 /// The tool `whisper`, hidden, which answers "psst".
 #[derive(Debug)]
 struct Whispering {
@@ -453,7 +489,7 @@ impl Tool for Whispering {
         &self,
         _params: &Value,
         _answers: Option<&Answers>,
-        _turn: &mut Turn<'_>,
+        _turn: &TurnView<'_>,
     ) -> ToolResult<ToolOutput> {
         Ok(serde_json::json!("psst").into())
     }
@@ -547,7 +583,7 @@ impl Tool for Asking {
         &self,
         _params: &Value,
         answers: Option<&Answers>,
-        _turn: &mut Turn<'_>,
+        _turn: &TurnView<'_>,
     ) -> ToolResult<ToolOutput> {
         let answers =
             answers.ok_or_else(|| ToolError::ExecutionFailed("no answers".to_string()))?;

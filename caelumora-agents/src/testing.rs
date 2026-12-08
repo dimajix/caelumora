@@ -28,6 +28,7 @@ use caelumora_domain::context::ModelProfile;
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageEvent, MessageId, MessageRole};
 use caelumora_domain::prompt_catalogue::{PromptCatalogue, PromptTexts, KERNEL, KERNEL_PROMPTS};
+use caelumora_domain::question::Answers;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::security::Grant;
 use caelumora_domain::session::testing::bare_session;
@@ -124,8 +125,8 @@ pub async fn executed_anywhere(
         Work::new(Default::default(), None, Default::default(), Default::default()),
     );
     let runtime = detached_actor_runtime(AgentId::new());
-    let mut turn = Turn::of(&mut state, ThreadId::default(), runtime).expect("a turn was begun");
-    tool_named(provider, name).execute(&params, None, &mut turn).await
+    let turn = Turn::of(&mut state, ThreadId::default(), runtime).expect("a turn was begun");
+    tool_named(provider, name).execute(&params, None, &turn.view()).await
 }
 
 /// The tools `provider` has now, as they are described: for a test of what a component gives.
@@ -528,6 +529,24 @@ impl Turn<'_> {
     /// telling the channel: a transcript for a component to work on.
     pub fn record_said(&mut self, message: Message) -> Message {
         self.push_message(message)
+    }
+
+    /// Carries out a call of `tool` with `params` and `answers` in the turn as its `ToolExecutor`
+    /// does once the call may run: on the turn's view, what it changes of the turn taken over
+    /// where it succeeds (`Turn::take_changes`, issue 667) - for a test of what a tool does in a
+    /// turn, past the executor's checks.
+    ///
+    /// # Errors
+    /// What the tool fails with.
+    pub async fn call(
+        &mut self,
+        tool: &dyn Tool,
+        params: &Value,
+        answers: Option<&Answers>,
+    ) -> ToolResult<ToolOutput> {
+        let output = tool.execute(params, answers, &self.view()).await?;
+        self.take_changes(output.staged.clone(), output.given.clone(), output.put_aside.clone());
+        Ok(output)
     }
 
     /// Takes the turn over as its actor does once it completes (`Turn::commit`), its last events

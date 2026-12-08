@@ -36,7 +36,7 @@ use caelumora_agents::tool::{
     described, workspace_reader, workspace_writer, Tool, ToolError, ToolOutput, ToolProvider,
     ToolResult,
 };
-use caelumora_agents::turn::Turn;
+use caelumora_agents::turn::TurnView;
 use caelumora_api::workspace::files::{WorkspaceFiles, WorkspaceFilesReader};
 use caelumora_api::workspace::shell::Shell;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
@@ -122,7 +122,7 @@ pub(super) enum Use {
 ///
 /// # Errors
 /// What reaching it failed with.
-async fn reading(turn: &Turn<'_>) -> ToolResult<(Workspace, Arc<dyn WorkspaceFilesReader>)> {
+async fn reading(turn: &TurnView<'_>) -> ToolResult<(Workspace, Arc<dyn WorkspaceFilesReader>)> {
     Ok(workspace_reader(&turn.situation()).await?.files().await?)
 }
 
@@ -131,7 +131,7 @@ async fn reading(turn: &Turn<'_>) -> ToolResult<(Workspace, Arc<dyn WorkspaceFil
 ///
 /// # Errors
 /// What reaching it failed with.
-async fn changing(turn: &Turn<'_>) -> ToolResult<(Workspace, Arc<dyn WorkspaceFiles>)> {
+async fn changing(turn: &TurnView<'_>) -> ToolResult<(Workspace, Arc<dyn WorkspaceFiles>)> {
     Ok(workspace_writer(turn).await?.files().await?)
 }
 
@@ -141,7 +141,7 @@ async fn changing(turn: &Turn<'_>) -> ToolResult<(Workspace, Arc<dyn WorkspaceFi
 ///
 /// # Errors
 /// What reaching it failed with; `ExecutionFailed` where its storage gives no shell.
-async fn shell(turn: &Turn<'_>) -> ToolResult<(Workspace, Arc<dyn Shell>)> {
+async fn shell(turn: &TurnView<'_>) -> ToolResult<(Workspace, Arc<dyn Shell>)> {
     let (workspace, shell) = workspace_writer(turn).await?.shell().await?;
     let shell = shell.ok_or_else(|| {
         ToolError::ExecutionFailed("the workspace's storage gives it no shell".to_string())
@@ -233,13 +233,13 @@ mod tests {
         fs::write(place.join("notes/a.md"), "present").unwrap();
         let tool = component(json!({}));
         let mut state = AgentChannelState::default();
-        let mut turn = agent_testing::turn(&session, helper, world.alice, &mut state);
+        let turn = agent_testing::turn(&session, helper, world.alice, &mut state);
 
         let (read, asked) = world
             .asked(agent_testing::tool_named(&tool, READ_FILE).execute(
                 &json!({ "path": "notes/a.md" }),
                 None,
-                &mut turn,
+                &turn.view(),
             ))
             .await;
         let asked = asked.lines();
@@ -281,7 +281,7 @@ mod tests {
             .await
             .unwrap();
         let mut state = AgentChannelState::default();
-        let mut turn = workspace_turn(&world, &mut state);
+        let turn = workspace_turn(&world, &mut state);
         let unavailable = tool.offered(&turn.situation()).await.map(|tools| tools.len());
         assert_eq!(
             unavailable,
@@ -293,7 +293,7 @@ mod tests {
             (WRITE_FILE, json!({ "path": "here", "content": "x" })),
         ] {
             let refused =
-                agent_testing::tool_named(&tool, name).execute(&params, None, &mut turn).await;
+                agent_testing::tool_named(&tool, name).execute(&params, None, &turn.view()).await;
             assert!(
                 matches!(
                     &refused,

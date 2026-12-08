@@ -51,9 +51,9 @@ and `private_notes` -, which a program lists as it lists the memory (issue 607).
     follows. It goes when its agent is purged, and when its channel is purged with its session or
     taken back as it is made (`KeptBehind`, see [PLUGINS.md](PLUGINS.md#what-a-plugin-is)).
 *   **Reached as a system service.** A work reads its agent's chains in its channel, and what it
-    may read of the notes elsewhere, through the `NotesReader` of its situation; a turn stages its
-    changes (`Turn::stage`, a `NoteChange`), which the plugin commits when the turn completes
-    through the `NotesWriter` it paired with them (see
+    may read of the notes elsewhere, through the `NotesReader` of its situation; a tool's call
+    stages its changes with its output (`ToolOutput::stage`, a `NoteChange`), which the plugin
+    commits when the turn completes through the `NotesWriter` it paired with them (see
     [PLUGINS.md](PLUGINS.md#what-a-system-service-offers-an-agents-work)).
 *   **Updating** replaces the text of an entry that stands, which keeps its number and its place.
     The new text carries the label of the turn that wrote it, as a new entry does: a release of the

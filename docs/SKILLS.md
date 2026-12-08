@@ -62,12 +62,12 @@ participants who may not read the skill.
     the model has to know what it could load. Classified as the bounded join of the skills it lists;
     nothing where there are none.
 *   **`load_skill(name)`** - the model loads one. Its result names the skill - classified as the
-    skill, as the catalogue names it - and the skill's text is given to the agent as a `/skill`
-    gives it (`Turn::give`), after the results of the step: in the agent's name, as a `Given` entry
-    that names the skill (issue 389). The channel sees which skill was loaded, not what it says, and
-    the model is told not to quote it. A skill that stands in the transcript as it is - a
-    participant gave it, or the model loaded it before - is not given again; the result says
-    `given above`.
+    skill, as the catalogue names it - and the skill's text is given to the agent with the call's
+    output (`ToolOutput::give`), as a `/skill` gives it, after the results of the step: in the
+    agent's name, as a `Given` entry that names the skill (issue 389). The channel sees which skill
+    was loaded, not what it says, and the model is told not to quote it. A skill that stands in the
+    transcript as it is - a participant gave it, or the model loaded it before - is not given
+    again; the result says `given above`.
 *   **`/skill @agent <name>`** - a participant gives one to an agent, a command the agent carries
     out itself. In its command turn the skill's text is given to the agent (`Turn::give`): into its
     transcript in the participant's name, as a `Given` entry that names the skill, which the model
@@ -126,7 +126,7 @@ given to it to its remote agent with its next call.
     service of the kernel, which the views and the routes reach; an
     agent's work reads skills through the `SkillReader` and writes them through the `SkillWriter`
     the plugin binds to the views of every piece of work of an agent (`Situation::reader`,
-    `Turn::writer`, issue 516), in the work's context, and never reaches the manager.
+    `TurnView::writer`, issue 516), in the work's context, and never reaches the manager.
 *   **REST** lets a user manage skills (see [REST-SERVER.md](REST-SERVER.md)); one of a session's
     scope is written by an agent in it.
 *   **The web UI** lists them and shows one on a page of its own, where its owner edits it (see

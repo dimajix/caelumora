@@ -12,7 +12,7 @@ use crate::tool::{
     arguments, described, tool_text, FixedTools, Tool, ToolError, ToolOutput, ToolProvider,
     ToolResult,
 };
-use crate::turn::Turn;
+use crate::turn::TurnView;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
@@ -114,7 +114,7 @@ impl Tool for AskUserTool {
         &self,
         _params: &Value,
         answers: Option<&Answers>,
-        _turn: &mut Turn<'_>,
+        _turn: &TurnView<'_>,
     ) -> ToolResult<ToolOutput> {
         // The executor runs it only with its answers.
         let answers = answers.ok_or_else(|| {
@@ -150,6 +150,7 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 mod tests {
     use super::*;
     use crate::testing;
+    use crate::turn::Turn;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::question::Response;
@@ -198,7 +199,7 @@ mod tests {
     async fn its_result_is_the_answers_as_given() {
         let tool = testing::tool_named(&tools(&testing::prompts()).unwrap(), ASK_USER_TOOL_NAME);
         let mut state = AgentChannelState::default();
-        let mut turn = Turn::begun(AgentId::default(), &mut state);
+        let turn = Turn::begun(AgentId::default(), &mut state);
         let params = serde_json::json!({ "questions": [{ "header": "Name", "question": "Who?" }, { "header": "Ok", "question": "Go on?", "choices": [{ "label": "yes" }, { "label": "no" }] }], "ask": ["@alice"] });
         let questions = tool.questions(&params).unwrap().expect("it asks");
         let answers = Answers {
@@ -211,7 +212,7 @@ mod tests {
             ],
         };
 
-        let output = tool.execute(&params, Some(&answers), &mut turn).await.unwrap();
+        let output = tool.execute(&params, Some(&answers), &turn.view()).await.unwrap();
         assert_eq!(
             output.value,
             serde_json::json!({
@@ -224,7 +225,7 @@ mod tests {
             "classified as the channel, like what users write"
         );
         assert!(matches!(
-            tool.execute(&params, None, &mut turn).await,
+            tool.execute(&params, None, &turn.view()).await,
             Err(ToolError::ExecutionFailed(_))
         ));
     }

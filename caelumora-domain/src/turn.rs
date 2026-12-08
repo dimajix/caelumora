@@ -168,6 +168,13 @@ impl StagedChanges {
         Ok(())
     }
 
+    /// Stages what `other` staged after what was staged of each kind before.
+    pub fn append(&mut self, other: StagedChanges) {
+        for (kind, mut changes) in other.0 {
+            self.0.entry(kind).or_default().append(&mut changes);
+        }
+    }
+
     /// What was staged of the kind `C`, in the order staged.
     ///
     /// # Errors
@@ -328,5 +335,17 @@ mod tests {
             serde_json::from_value(serde_json::to_value(&staged).unwrap()).unwrap();
         assert_eq!(stored, staged, "kept with the turn as it was staged");
         assert_eq!(stored.kinds().collect::<Vec<_>>(), ["done", "said"]);
+    }
+
+    /// Issue 667: what a call staged is staged after what its turn staged, of each kind.
+    #[test]
+    fn what_is_appended_is_staged_after_what_was_staged_of_its_kind() {
+        let (mut turn, mut call) = (StagedChanges::default(), StagedChanges::default());
+        turn.push(&Said(1)).unwrap();
+        call.push(&Said(2)).unwrap();
+        call.push(&Done("it".to_string())).unwrap();
+        turn.append(call);
+        assert_eq!(turn.of::<Said>().unwrap(), [Said(1), Said(2)]);
+        assert_eq!(turn.of::<Done>().unwrap(), [Done("it".to_string())]);
     }
 }

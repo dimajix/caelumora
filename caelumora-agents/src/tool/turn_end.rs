@@ -3,7 +3,7 @@
 
 use crate::prompt::{texts_of, writing_for_the_model, NAMESPACE};
 use crate::tool::{described, tool_text, FixedTools, Tool, ToolOutput, ToolProvider, ToolResult};
-use crate::turn::Turn;
+use crate::turn::TurnView;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
@@ -56,7 +56,7 @@ impl Tool for TurnEndTool {
         &self,
         _params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &TurnView<'_>,
     ) -> ToolResult<ToolOutput> {
         info!("{} agent {} {}", self.logged, turn.situation().agent_id(), turn.agent_name());
         Ok(ToolOutput::of_turn(serde_json::json!({ "status": self.status }), turn))
@@ -110,6 +110,7 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 mod tests {
     use super::*;
     use crate::testing;
+    use crate::turn::Turn;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use serde_json::json;
 
@@ -117,10 +118,10 @@ mod tests {
     async fn test_stop_tool() {
         let provider = tools(&testing::prompts()).unwrap();
         let mut agent_channel_state = AgentChannelState::default();
-        let mut turn = Turn::begun(AgentId::default(), &mut agent_channel_state);
+        let turn = Turn::begun(AgentId::default(), &mut agent_channel_state);
 
         let result = testing::tool_named(&provider, STOP_TOOL_NAME)
-            .execute(&json!({}), None, &mut turn)
+            .execute(&json!({}), None, &turn.view())
             .await
             .unwrap();
         assert_eq!(result.value["status"], "stopped");

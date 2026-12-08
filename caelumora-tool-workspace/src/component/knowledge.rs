@@ -70,7 +70,7 @@ impl KnowledgeRestorer for WorkspaceComponent {
             let text = self
                 .prompts
                 .render(&format!("{NAMESPACE}.file"), context! { path => path.as_str(), text })?;
-            let knowledge = tool::known(turn, seen, &at, Some(digest));
+            let knowledge = tool::known(&turn.situation(), seen, &at, Some(digest));
             again.push(GivenAgain { name: path, text, knowledge });
         }
         Ok(again)

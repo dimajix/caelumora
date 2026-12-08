@@ -11,7 +11,7 @@ use crate::tool::{
     arguments, described, tool_text, FixedTools, Tool, ToolError, ToolOutput, ToolProvider,
     ToolResult,
 };
-use crate::turn::Turn;
+use crate::turn::TurnView;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
@@ -157,13 +157,13 @@ impl Tool for CreatePlanTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &TurnView<'_>,
     ) -> ToolResult<ToolOutput> {
         let incoming = parse_plan(params)?;
         // A plan larger than a plan may be is the model's to correct; the
         // plan in play stays as it was (issue 412).
         let planned = turn.planned_steps();
-        let steps = planned + incoming.steps.len();
+        let steps = planned.unwrap_or(0) + incoming.steps.len();
         if steps > Plan::MAX_STEPS {
             return Err(ToolError::InvalidParameter(format!(
                 "the plan would have {steps} steps, but a plan has at most {}: make the steps larger",
@@ -172,8 +172,7 @@ impl Tool for CreatePlanTool {
         }
         // What it answers tells nothing. The turn adopts the plan from the successful call as its
         // step is collected (`Turn::collected`, issue 668).
-        let in_play = turn.plan().is_some() || planned > 0;
-        let status = if in_play { "steps_added" } else { "accepted" };
+        let status = if planned.is_some() { "steps_added" } else { "accepted" };
         Ok(ToolOutput::of_turn(serde_json::json!({ "status": status }), turn))
     }
 
@@ -213,7 +212,9 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 mod tests {
     use super::*;
     use crate::testing;
+    use crate::turn::Turn;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
+    use caelumora_domain::message::MessageId;
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolCallState, ToolResultStatus};
     use serde_json::json;
@@ -253,7 +254,7 @@ mod tests {
     async fn create_plan_accepts_a_plan_and_changes_nothing_of_the_turn() {
         let create_plan = create_plan();
         let mut agent_channel_state = AgentChannelState::default();
-        let mut turn = Turn::begun(AgentId::default(), &mut agent_channel_state);
+        let turn = Turn::begun(AgentId::default(), &mut agent_channel_state);
 
         let params = json!({
             "summary": "Investigate and fix the bug",
@@ -263,7 +264,7 @@ mod tests {
             ]
         });
 
-        let result = create_plan.execute(&params, None, &mut turn).await.expect("accepted");
+        let result = create_plan.execute(&params, None, &turn.view()).await.expect("accepted");
         assert_eq!(result.value["status"], "accepted");
         assert!(turn.plan().is_none(), "adopted as its step is collected, not by the tool");
     }
@@ -276,9 +277,12 @@ mod tests {
         let params = json!({ "summary": "more", "steps": [ { "description": "second" } ] });
         let earlier =
             succeeded(json!({ "summary": "first", "steps": [ { "description": "first" } ] }));
-        turn.tool_calls().register(vec![earlier, ToolCallState::approved(make_tool_call("x"))]);
+        turn.tool_calls().register(
+            MessageId::new(),
+            vec![earlier, ToolCallState::approved(make_tool_call("x"))],
+        );
 
-        let result = create_plan.execute(&params, None, &mut turn).await.expect("accepted");
+        let result = create_plan.execute(&params, None, &turn.view()).await.expect("accepted");
         assert_eq!(result.value["status"], "steps_added", "an earlier call of its step planned");
     }
 
@@ -286,9 +290,9 @@ mod tests {
     async fn create_plan_tool_execute_rejects_malformed_arguments() {
         let create_plan = create_plan();
         let mut agent_channel_state = AgentChannelState::default();
-        let mut turn = Turn::begun(AgentId::default(), &mut agent_channel_state);
+        let turn = Turn::begun(AgentId::default(), &mut agent_channel_state);
 
-        let result = create_plan.execute(&json!({}), None, &mut turn).await;
+        let result = create_plan.execute(&json!({}), None, &turn.view()).await;
         assert!(
             matches!(result, Err(ToolError::InvalidParameter(_))),
             "the model is asked to correct the call: {result:?}"
@@ -303,7 +307,7 @@ mod tests {
         let mut turn = Turn::begun(AgentId::default(), &mut agent_channel_state);
         let steps = |n: usize| json!({ "summary": "work", "steps": (0..n).map(|i| json!({ "description": format!("step {i}") })).collect::<Vec<_>>() });
 
-        let result = create_plan.execute(&steps(Plan::MAX_STEPS + 1), None, &mut turn).await;
+        let result = create_plan.execute(&steps(Plan::MAX_STEPS + 1), None, &turn.view()).await;
         assert!(
             matches!(&result, Err(ToolError::InvalidParameter(m)) if m.contains("at most 20")),
             "the model is asked to correct the call: {result:?}"
@@ -311,13 +315,19 @@ mod tests {
 
         // An earlier call of the step planned one step less than a plan may have.
         let earlier = succeeded(steps(Plan::MAX_STEPS - 1));
-        turn.tool_calls().register(vec![earlier, ToolCallState::approved(make_tool_call("x"))]);
-        let result = create_plan.execute(&steps(2), None, &mut turn).await;
+        turn.tool_calls().register(
+            MessageId::new(),
+            vec![earlier, ToolCallState::approved(make_tool_call("x"))],
+        );
+        let result = create_plan.execute(&steps(2), None, &turn.view()).await;
         assert!(
             matches!(result, Err(ToolError::InvalidParameter(_))),
             "added, it would have one too many: {result:?}"
         );
-        create_plan.execute(&steps(1), None, &mut turn).await.expect("the last step it may have");
+        create_plan
+            .execute(&steps(1), None, &turn.view())
+            .await
+            .expect("the last step it may have");
     }
 
     #[test]

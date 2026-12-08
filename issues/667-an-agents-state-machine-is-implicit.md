@@ -287,3 +287,21 @@ could wait for an agent that waits to hand it its output.
   again. The course knows `create_plan` and the turn-end tools by the name of a successful call,
   whichever tool answered: an MCP tool named `stop` would end the turn - a limit until step 4,
   where what a call asks of its turn comes with its output.
+- **2026-12-08** — Step 4a done, the interface decided with the maintainer: a tool's call reads its
+  turn through a view (`TurnView`) and changes nothing of it - what it stages, gives and puts aside
+  comes with its output (`ToolOutput::stage`, `give`, `put_aside`), which the `ToolExecutor` takes
+  over where the model is given the result (`Turn::take_changes`). A call that fails, is broken off
+  or whose result is withheld leaves nothing; before, what a tool had staged or given before it
+  failed or was dropped stayed. The `Situation` holds none of the agent's state: the
+  `ContextProvider` and `ActivityProvider::is_due` are given it beside the situation. The step
+  keeps the message that carries its calls (`ToolStep::message`) in place of a search of the
+  transcript; `stands_given` is `given_already`; `planned_steps` answers `None` where the turn has
+  no plan and none is proposed, so that `create_plan` tells an empty plan in play as one. Commands
+  and activities are still handed the `Turn` (4b, 4c): a command reaches its writer through
+  `Turn::view`, an activity the agent's state through `Turn::agent_channel_state`, which the actor
+  also hands the `ContextProvider` and `is_due` - bridges those steps remove. The view still reads
+  the agent's state through a borrow; step 5 builds it from what the shell holds while calls run.
+  Once no plugin is handed the `Turn` any more, the view takes the name `Turn` and the actor's
+  handle another, in a commit of its own, as the maintainer decided the target. That the course
+  knows `create_plan` and the turn-end tools by name (step 3) is not resolved by 4a: what the
+  output of a call asks of the course is put before the maintainer.

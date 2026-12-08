@@ -90,7 +90,7 @@ impl ToolProviders {
 mod tests {
     use super::*;
     use crate::tool::{FixedTools, ToolOutput, ToolResult};
-    use crate::turn::Turn;
+    use crate::turn::{Turn, TurnView};
     use async_trait::async_trait;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
@@ -120,7 +120,7 @@ mod tests {
             &self,
             _params: &Value,
             _answers: Option<&Answers>,
-            _turn: &mut Turn<'_>,
+            _turn: &TurnView<'_>,
         ) -> ToolResult<ToolOutput> {
             Ok(json!({"result": "ok"}).into())
         }
@@ -154,10 +154,10 @@ mod tests {
     async fn a_call_finds_the_tool_of_its_name_and_none_of_another() {
         let providers = ToolProviders::new(vec![component("tools")]).unwrap();
         let mut agent_channel_state = agent_state();
-        let mut context = Turn::under_way(AgentId::new(), &mut agent_channel_state);
+        let context = Turn::under_way(AgentId::new(), &mut agent_channel_state);
 
         let tool = providers.find("test_tool").expect("found");
-        let output = tool.execute(&json!({}), None, &mut context).await.unwrap();
+        let output = tool.execute(&json!({}), None, &context.view()).await.unwrap();
         assert_eq!(output.value, json!({"result": "ok"}));
         assert!(providers.find("does_not_exist").is_none());
     }
@@ -175,7 +175,7 @@ mod tests {
             &self,
             _params: &Value,
             answers: Option<&Answers>,
-            _turn: &mut Turn<'_>,
+            _turn: &TurnView<'_>,
         ) -> ToolResult<ToolOutput> {
             Ok(json!({"answered_by": answers.map(|a| a.answered_by_name.clone())}).into())
         }
@@ -214,9 +214,10 @@ mod tests {
         assert_eq!(questions.questions.len(), 1);
 
         let mut agent_channel_state = agent_state();
-        let mut context = Turn::under_way(AgentId::new(), &mut agent_channel_state);
+        let context = Turn::under_way(AgentId::new(), &mut agent_channel_state);
         let answers = Answers::declined(questions, ActorId::None, "alice".to_string());
-        let output = asking_tool.execute(&json!({}), Some(&answers), &mut context).await.unwrap();
+        let output =
+            asking_tool.execute(&json!({}), Some(&answers), &context.view()).await.unwrap();
         assert_eq!(output.value, json!({"answered_by": "alice"}));
     }
 

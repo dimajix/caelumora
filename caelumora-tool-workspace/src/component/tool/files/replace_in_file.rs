@@ -4,15 +4,16 @@
 use super::super::changing;
 use super::super::tool;
 use super::REPLACE_IN_FILE;
-use super::{changing_alike, last_known, of_file, path, text, unchanged, write};
+use super::{changing_alike, of_file, path, text, unchanged, write};
 use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, Tool, ToolError, ToolOutput, ToolResult};
-use caelumora_agents::turn::Turn;
+use caelumora_agents::turn::TurnView;
 use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
 use caelumora_domain::tool::ToolDescription;
 use caelumora_domain::tool::{ToolParameters, ToolPresentation};
+use caelumora_domain::workspace::Workspace;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -76,7 +77,7 @@ impl Tool for ReplaceInFileTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &TurnView<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, files) = changing(turn).await?;
         let Replace { path: at, old_text, new_text, replace_all } = arguments(params)?;
@@ -85,7 +86,7 @@ impl Tool for ReplaceInFileTool {
         }
         let at = path(&at)?;
         let (text, now) = text(files.as_ref(), &at).await?;
-        if let Some(knew) = last_known(turn, &workspace, &at) {
+        if let Some(knew) = turn.last_known::<Workspace>(workspace.id, &at.to_string()) {
             unchanged(&at, knew, now)?;
         }
         let found = text.matches(old_text.as_str()).count();

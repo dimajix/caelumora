@@ -830,7 +830,7 @@ through what it reads. What a system service offers an agent's work of its kind 
 own, the workspace - it binds to every piece of work as its extensions
 (`KernelBuilder::extend_readers`, `extend_writers`): traits of its own, made from the work's session
 as the work reads it, and so acting in the work's context - a reader the situation hands out
-(`Situation::reader`), a writer the turn (`Turn::writer`); see
+(`Situation::reader`), a writer the turn's view (`TurnView::writer`); see
 [PLUGINS.md](PLUGINS.md#what-a-system-service-offers-an-agents-work).
 
 ## Users

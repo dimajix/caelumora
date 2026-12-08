@@ -33,8 +33,9 @@ pub trait NotesReader: Send + Sync {
     async fn own_private_elsewhere(&self) -> Vec<PrivateNotesElsewhere>;
 }
 
-/// What a turn changes of its agent's notes in the work's channel. The changes themselves the turn
-/// stages (`Turn::stage`), and the plugin commits them when the turn completes, each checked.
+/// What a turn changes of its agent's notes in the work's channel. The changes themselves a tool's
+/// call stages with its output (`ToolOutput::stage`), and the plugin commits them when the turn
+/// completes, each checked.
 #[async_trait]
 pub trait NotesWriter: Committing<NoteChange> {
     /// A number for a new note of `kind`, never handed out before: reserved at once, since the

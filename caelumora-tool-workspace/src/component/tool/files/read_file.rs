@@ -9,7 +9,7 @@ use crate::component::WorkspaceParams;
 use async_trait::async_trait;
 use caelumora_agents::tool::page_parameters;
 use caelumora_agents::tool::{arguments, page_of, TextPosition, Tool, ToolOutput, ToolResult};
-use caelumora_agents::turn::Turn;
+use caelumora_agents::turn::TurnView;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
 use caelumora_domain::tool::ToolDescription;
@@ -75,7 +75,7 @@ impl Tool for ReadFileTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &TurnView<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, files) = reading(turn).await?;
         let Read { path: at, start_line, start_offset, line_count } = arguments(params)?;
@@ -112,19 +112,20 @@ mod tests {
     async fn a_line_longer_than_a_result_is_given_in_parts_of_it_under_its_own_number() {
         let world = session_with_workspace().await;
         let mut state = AgentChannelState::default();
-        let mut turn = workspace_turn(&world, &mut state);
+        let turn = workspace_turn(&world, &mut state);
         let tool = component(json!({ "max_output_bytes": 10 }));
         fs::write(world.dir().join("long.txt"), "first\n123456789012345\n").unwrap();
 
         let args = json!({ "path": "long.txt", "start_line": 2 });
-        let cut = tool_named(&tool, READ_FILE).execute(&args, None, &mut turn).await.unwrap().value;
+        let cut =
+            tool_named(&tool, READ_FILE).execute(&args, None, &turn.view()).await.unwrap().value;
         assert_eq!(cut["content"], "1234567890");
         assert_eq!((cut["start_line"].as_u64(), cut["end_line"].as_u64()), (Some(2), Some(2)));
         let next = cut["next"].as_str().unwrap();
         assert!(next.contains("start_line 2") && next.contains("start_offset 10"), "{cut}");
         let args = json!({ "path": "long.txt", "start_line": 2, "start_offset": 10 });
         let rest =
-            tool_named(&tool, READ_FILE).execute(&args, None, &mut turn).await.unwrap().value;
+            tool_named(&tool, READ_FILE).execute(&args, None, &turn.view()).await.unwrap().value;
         assert_eq!(rest["content"], "12345\n");
         assert_eq!(rest["start_offset"], 10);
         assert!(rest.get("next").is_none(), "{rest}");

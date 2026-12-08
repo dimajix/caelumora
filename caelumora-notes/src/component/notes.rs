@@ -24,7 +24,7 @@ use caelumora_agents::tool::{
     text_argument, tool_text, FixedTools, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
     NOTE_PRESENTATION,
 };
-use caelumora_agents::turn::Turn;
+use caelumora_agents::turn::TurnView;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::actor::ActorId;
@@ -175,14 +175,15 @@ impl Tool for WriteNoteTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &TurnView<'_>,
     ) -> ToolResult<ToolOutput> {
-        let id = TurnNotes::note(turn, self.kind, text_argument(params)?).await?;
+        let (id, change) = TurnNotes::note(turn, self.kind, text_argument(params)?).await?;
         let status = match self.kind {
             NoteKind::Public => "noted",
             NoteKind::Private => "noted privately",
         };
-        Ok(ToolOutput::of_turn(serde_json::json!({ "status": status, "id": id.0 }), turn))
+        ToolOutput::of_turn(serde_json::json!({ "status": status, "id": id.0 }), turn)
+            .stage(&change)
     }
 }
 
@@ -204,13 +205,13 @@ impl Tool for UpdateNoteTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &TurnView<'_>,
     ) -> ToolResult<ToolOutput> {
         let id: NoteId = id_argument(params)?;
-        if !TurnNotes::update(turn, self.kind, id, text_argument(params)?).await? {
-            return Err(missing(self.kind, id, "updated"));
-        }
-        Ok(ToolOutput::of_turn(serde_json::json!({ "status": "updated", "id": id.0 }), turn))
+        let updated = TurnNotes::update(turn, self.kind, id, text_argument(params)?).await?;
+        let change = updated.ok_or_else(|| missing(self.kind, id, "updated"))?;
+        ToolOutput::of_turn(serde_json::json!({ "status": "updated", "id": id.0 }), turn)
+            .stage(&change)
     }
 }
 
@@ -232,13 +233,13 @@ impl Tool for RevokeNoteTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &TurnView<'_>,
     ) -> ToolResult<ToolOutput> {
         let id: NoteId = id_argument(params)?;
-        if !TurnNotes::revoke(turn, self.kind, id).await? {
-            return Err(missing(self.kind, id, "revoked"));
-        }
-        Ok(ToolOutput::of_turn(serde_json::json!({ "status": "revoked", "id": id.0 }), turn))
+        let revoked = TurnNotes::revoke(turn, self.kind, id).await?;
+        let change = revoked.ok_or_else(|| missing(self.kind, id, "revoked"))?;
+        ToolOutput::of_turn(serde_json::json!({ "status": "revoked", "id": id.0 }), turn)
+            .stage(&change)
     }
 }
 
@@ -260,15 +261,16 @@ impl Tool for ReclassifyNoteTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &TurnView<'_>,
     ) -> ToolResult<ToolOutput> {
         let id: NoteId = id_argument(params)?;
         let classification = classification_argument(params)?;
-        TurnNotes::reclassify(turn, self.kind, id, classification.clone()).await?;
-        Ok(ToolOutput::of_turn(
+        let change = TurnNotes::reclassify(turn, self.kind, id, classification.clone()).await?;
+        ToolOutput::of_turn(
             serde_json::json!({ "status": "reclassified", "id": id.0, "classification": classification.to_string() }),
             turn,
-        ))
+        )
+        .stage(&change)
     }
 }
 
@@ -290,7 +292,7 @@ impl Tool for ReadNotesTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &TurnView<'_>,
     ) -> ToolResult<ToolOutput> {
         #[derive(Deserialize)]
         struct Asked {

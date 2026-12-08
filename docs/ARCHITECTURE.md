@@ -434,11 +434,11 @@ What exists only while a channel runs, where an actor stands, its tools, its tur
 read from the running loop.
 
 Two kinds of viewer walk the same steps: a user, who reads what they may read and are cleared for,
-and an agent, which reads from its channel by the confidentiality rules, through the `Turn` its
-components are called with. The REST server reads through the views and answers with their
-snapshots; the components read through readers of them (`SessionReader`, issue 516), which offer
-what an agent's work reads and nothing of the views' policies, managers or context; neither asks
-the policy itself.
+and an agent, which reads from its channel by the confidentiality rules, through the `Turn` - or the
+view of it, `TurnView` - its components are called with. The REST server reads through the views and
+answers with their snapshots; the components read through readers of them (`SessionReader`, issue
+516), which offer what an agent's work reads and nothing of the views' policies, managers or
+context; neither asks the policy itself.
 
 Details: [SECURITY.md](SECURITY.md#views), [MEMORY.md](MEMORY.md#reading-other-channels).
 
@@ -686,10 +686,10 @@ authority - are entries of [PATTERNS.md](PATTERNS.md); the ones below need the o
     [PLUGINS.md](PLUGINS.md#what-a-plugin-is)). A library is not a program: the programs
     (`caelumora-app`, `caelumora` of `caelumora-tui`) link the kernel, its plugins and the
     libraries, and choose which are in. A library sees the kernel through the kernel's API alone -
-    an actor its `ActorRuntime`, a component its `ComponentContext` and the `Turn` it is called
-    with -, and the kernel checks every call through it in the name of the actor it gave it to. A
-    library builds no `SecurityContext`, asks no policy and holds no manager, no store and no
-    controller of the kernel: what it needs decided, it asks the kernel to decide. A library
+    an actor its `ActorRuntime`, a component its `ComponentContext` and the `Turn` or `TurnView` it
+    is called with -, and the kernel checks every call through it in the name of the actor it gave
+    it to. A library builds no `SecurityContext`, asks no policy and holds no manager, no store and
+    no controller of the kernel: what it needs decided, it asks the kernel to decide. A library
     registers with a `LibraryBuilder`, which offers nothing of the kernel, and the kernel is not
     built where a component kind of a library provides a facet the kernel builds in its own name or
     uses a service of the kernel but the texts (issue
