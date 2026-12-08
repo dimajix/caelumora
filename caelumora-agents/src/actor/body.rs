@@ -3,8 +3,9 @@
 //! elsewhere. Who the agent is in the channel and the runtime it asks the kernel through - which
 //! builds in whose name it acts (issue 516) -, what it holds of the channel (its
 //! `AgentChannelState`), how it takes in what it hears there (`intake`), the commands it carries
-//! out itself (`commands`), and where its actor stands and which of its turns run or wait
-//! (`RunControl`, issue 363). What the two minds do with it is their actors'.
+//! out itself (`commands`), and for an external agent where its actor stands and which of its turns
+//! run or wait (`RunControl`, issue 363) - an agent run here keeps that in its machine
+//! (`AgentMachine`). What the two minds do with it is their actors'.
 
 use super::intake::TakenIn;
 use super::run_control::RunControl;
@@ -33,10 +34,9 @@ use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::confidentiality::{Classification, Visibility};
 use caelumora_domain::context::{KnowledgeRef, ModelProfile, PromptPart};
 use caelumora_domain::transcript::TranscriptEntry;
-use caelumora_domain::turn::TurnState;
 use caelumora_domain::type_map::TypeKey;
 use caelumora_domain::value::name::Name;
-use caelumora_domain::work::{TurnId, Work};
+use caelumora_domain::work::Work;
 use futures::future::BoxFuture;
 use std::collections::BTreeSet;
 use std::future::ready;
@@ -103,8 +103,9 @@ pub(super) struct AgentBody {
     /// Its state in this channel, held by its actor's run for as long as it
     /// runs.
     pub(super) state: Mutex<AgentChannelState>,
-    /// Where its actor stands and which of its turns run or wait, and for an external agent
-    /// what `cancel`, `stop` and `end` asked of it (issue 363).
+    /// For an external agent, where its actor stands and which of its turns run or wait, and what
+    /// `cancel`, `stop` and `end` asked of it (issue 363); unused by an agent run here, which keeps
+    /// that in its machine (`AgentMachine`).
     pub(super) control: RunControl,
     /// The threads it follows, as far as it has taken in (issue 602): those its runtime named as it
     /// was built - what its state held of others it gives up as it starts, its membership there
@@ -224,29 +225,17 @@ impl AgentBody {
         TurnUnderWay::of(state, thread, Arc::clone(&self.runtime))
     }
 
-    /// Begins a turn of `work` in `thread` of `state` (`AgentChannelState::begin_turn`), as the
-    /// turn that runs (`RunControl::begin_turn`), whose part its steps work with (`under_way`).
-    pub(super) fn begin_turn(
-        &self,
-        state: &mut AgentChannelState,
-        thread: ThreadId,
-        work: Work,
-    ) -> TurnId {
-        let turn_id = state.begin_turn(thread, work);
-        self.control.begin_turn(thread, turn_id);
-        turn_id
-    }
-
-    /// The turn under way in `state`, in the thread of the turn that runs or ran last
-    /// (`RunControl::thread`), for a step of it. Without one - a step of a turn is stored with the
-    /// turn (`TurnState::standing`) - the step fails as a turn's step does.
+    /// The turn under way in `thread` of `state` - the thread of the turn the agent works on -, for
+    /// a step of it. Without one - a step of a turn is stored with the turn
+    /// (`TurnState::standing`) - the step fails as a turn's step does.
     pub(super) fn turn_under_way<'s>(
         &self,
         state: &'s mut AgentChannelState,
+        thread: Option<ThreadId>,
     ) -> Result<TurnUnderWay<'s>> {
-        let thread = self.control.thread();
-        thread.and_then(|thread| self.turn(state, thread)).ok_or_else(|| {
-            anyhow!("Agent {} has no turn under way in {:?}", self.id(), self.control.state())
+        let thread = thread.ok_or_else(|| anyhow!("Agent {} works on no turn", self.id()))?;
+        self.turn(state, thread).ok_or_else(|| {
+            anyhow!("Agent {} has no turn under way in thread {}", self.id(), thread)
         })
     }
 
@@ -258,12 +247,6 @@ impl AgentBody {
         let channel = self.runtime.channel_classification();
         let flows = self.runtime.may_publish(work.initiator(), &work.classification, &channel);
         (!flows).then_some(channel)
-    }
-
-    /// The working state of the turn under way in `state`, in the thread of the turn that runs or
-    /// ran last (`RunControl::thread`); `None` between turns.
-    pub(super) fn under_way<'s>(&self, state: &'s AgentChannelState) -> Option<&'s TurnState> {
-        state.turn(self.control.thread()?)
     }
 
     /// Whether `envelope` happens in a thread the agent does not follow (issue 602): of a thread
@@ -422,11 +405,10 @@ impl AgentBody {
         }
     }
 
-    /// Stores its `state` in the channel, with whether its actor sleeps, its own as a whole (issue
-    /// 602); where a turn stands it keeps itself (`TurnState::standing`). A failure is logged: the
-    /// actor carries on with the state in memory.
+    /// Stores its `state` in the channel - whether it sleeps too, its own as a whole (issue 602);
+    /// where a turn stands it keeps itself (`TurnState::standing`). A failure is logged: the actor
+    /// carries on with the state in memory.
     pub(super) async fn store(&self, state: &mut AgentChannelState) {
-        state.asleep = self.control.state() == ActorState::Sleeping;
         if let Err(e) = self.runtime.store_channel_state(state).await {
             warn!(
                 "Agent {} cannot store its state in channel {}: {:#}",
@@ -447,8 +429,10 @@ impl AgentBody {
 
     /// Takes in `received` and everything queued behind it (`take_in`), and carries out every
     /// command where it came in it (issue 269), then takes in the rest - what an external agent
-    /// does; an agent run here carries a command out as a step of its machine. An awake agent is
-    /// shown carrying it out meanwhile, and is idle again after - told with its actor's next step;
+    /// does; an agent run here carries a command out as a step of its machine. A command is
+    /// carried out in a turn of its own (`begin_command`, `execute_command`, `end_command`),
+    /// committed and stored before what it tells is sent. An awake agent is shown carrying it out
+    /// meanwhile, told after it began, and is idle again after - told with its actor's next step;
     /// a sleeping one carries it out asleep (issue 299): moved, it would be neither woken by
     /// `/wakeup` nor left out by the moderator. Returns what was taken in, without the commands.
     pub(super) async fn hear(
@@ -458,46 +442,68 @@ impl AgentBody {
         rx: &mut Box<dyn EventReceiver>,
         output: &dyn EventSender,
     ) -> TakenIn {
-        let mut taken = self.take_in(state, received, rx).await;
+        let waiting = self.control.waiting_threads();
+        let mut taken = self.take_in(state, received, rx, &waiting).await;
         while let Some(command) = taken.command.take() {
-            let awake = self.control.state() == ActorState::Idle;
-            if awake {
-                self.control.go_to(ActorState::CarryingOutCommand);
-                self.announce_state(output).await;
+            let mut telling = Telling::default();
+            if self.begin_command(state, &command, &mut telling) {
+                telling.send(output).await.unwrap_or_else(|e| warn!("{:#}", e));
+                let awake = self.control.state() == ActorState::Idle;
+                if awake {
+                    self.control.go_to(ActorState::CarryingOutCommand);
+                    self.announce_state(output).await;
+                }
+                let carried_out = self.execute_command(state, &command).await;
+                if let Some(staged) = self.end_command(state, &command, carried_out, &mut telling) {
+                    staged.commit().await;
+                    self.store(state).await;
+                }
+                if awake {
+                    self.control.go_to(ActorState::Idle);
+                }
             }
-            self.carry_out(state, &command, output).await;
-            if awake {
-                self.control.go_to(ActorState::Idle);
-            }
-            let Some(next) = self.next_between_turns(rx).await else { break };
-            taken = taken.then(self.take_in(state, next, rx).await);
+            telling.send(output).await.unwrap_or_else(|e| warn!("{:#}", e));
+            let waiting = self.control.waiting_threads();
+            let Some(next) = self.next_between_turns(rx, &waiting).await else { break };
+            taken = taken.then(self.take_in(state, next, rx, &waiting).await);
         }
         taken
     }
 
     /// The next envelope `rx` holds already between turns, without waiting - what goes on with
-    /// the batch a command ended (issue 269) -; `None` if nothing is to be taken now
-    /// (`between_turns`).
+    /// the batch a command ended (issue 269) -, the turns in the threads `waiting` waiting; `None`
+    /// if nothing is to be taken now (`between_turns`).
     pub(super) async fn next_between_turns(
         &self,
         rx: &mut Box<dyn EventReceiver>,
+        waiting: &BTreeSet<ThreadId>,
     ) -> Option<Envelope> {
-        let waiting = self.control.waiting_threads();
-        rx.try_recv_if(&|envelope: &Envelope| self.between_turns(envelope, &waiting)).await
+        rx.try_recv_if(&|envelope: &Envelope| self.between_turns(envelope, waiting)).await
     }
 
-    /// Tells the users that its actor stands at `state` (issue 243) - in its own context (`own`):
-    /// a step of the turn it runs, in the turn's thread, else in its channel's line, as the channel
-    /// names what is of no thread - waiting for a person while a turn set aside waits among it
-    /// (issue 602) -: the state is the agent's, not a turn's. Not sent is only logged.
+    /// Tells the users that its actor stands at `state` (issue 243) - in its own context
+    /// (`standing_in`), in the thread of the turn it runs while a step of it does. Not sent is only
+    /// logged.
     pub(super) async fn announce(&self, state: ActorState, output: &dyn EventSender) {
-        let changed = ActorEvent::StateChanged(state);
         let running = state.in_turn() && self.control.state() == state;
         let in_turn = self.control.thread().filter(|_| running);
-        let thread = in_turn.unwrap_or_else(|| ThreadId::line(self.runtime.channel_id()));
-        if let Err(e) = self.own(thread).send(changed, output).await {
+        let (own, changed) = self.standing_in(state, in_turn);
+        if let Err(e) = own.send(changed, output).await {
             warn!("{:#}", e);
         }
+    }
+
+    /// What tells that the agent stands at `state` (`ActorEvent::StateChanged`, issue 243), and
+    /// its own context to tell it in (`own`): in the thread of the turn `in_turn` it works on, else
+    /// in its channel's line, as the channel names what is of no thread (issue 602) - the state is
+    /// the agent's, not a turn's.
+    pub(super) fn standing_in(
+        &self,
+        state: ActorState,
+        in_turn: Option<ThreadId>,
+    ) -> (Answering, ActorEvent) {
+        let thread = in_turn.unwrap_or_else(|| ThreadId::line(self.runtime.channel_id()));
+        (self.own(thread), ActorEvent::StateChanged(state))
     }
 
     /// Tells its channel what the agent recorded since it last did - what it was given to read,
@@ -682,25 +688,6 @@ mod tests {
         assert!(state.to_tell.is_empty(), "taken");
     }
 
-    /// Issue 602: an agent's state is stored with whether its actor sleeps, its own as a whole,
-    /// and nothing of a thread is begun for it; where a turn stands the turn keeps itself
-    /// (`TurnState::standing`).
-    #[tokio::test]
-    async fn whether_it_sleeps_is_stored_its_own_as_a_whole() {
-        let there = ThreadId::new();
-        let body = AgentBody::detached(Vec::new()).taking_part_also_in(there);
-        let mut state = AgentChannelState::default();
-        body.control.go_to(ActorState::Sleeping);
-        body.store(&mut state).await;
-        assert!(state.asleep && state.threads.is_empty(), "asleep, of no thread");
-
-        let work = Work::new(EventContext::default(), None, Classification::PUBLIC, TimeZone::UTC);
-        body.begin_turn(&mut state, there, work);
-        body.control.go_to(ActorState::Planning);
-        body.store(&mut state).await;
-        assert!(!state.asleep, "awake in a turn");
-    }
-
     /// Issue 602: where its actor stands is announced in the thread of its turn while it is in one,
     /// and else in its channel's line, as what names no thread is.
     #[tokio::test]
@@ -709,7 +696,8 @@ mod tests {
         let body = AgentBody::detached(Vec::new()).taking_part_also_in(there);
         let mut state = AgentChannelState::default();
         let work = Work::new(EventContext::default(), None, Classification::PUBLIC, TimeZone::UTC);
-        body.begin_turn(&mut state, there, work);
+        let turn = state.begin_turn(there, work);
+        body.control.begin_turn(there, turn);
         let (tx, mut rx) = mpsc::channel(8);
         let output = InMemoryEventSender::new(tx);
         body.control.go_to(ActorState::Planning);
@@ -723,25 +711,6 @@ mod tests {
             told.push(envelope.context.thread_id);
         }
         assert_eq!(told, [there, line], "in its turn's thread, then in the line");
-    }
-
-    /// Issue 602: an agent that went to sleep after a turn in a thread other than its line resumes
-    /// asleep, as it stood - not as any thread's part says.
-    #[tokio::test]
-    async fn asleep_after_a_turn_in_another_thread_it_resumes_asleep() {
-        let there = ThreadId::new();
-        let body = AgentBody::detached(Vec::new()).taking_part_also_in(there);
-        let mut state = AgentChannelState::default();
-        let work = Work::new(EventContext::default(), None, Classification::PUBLIC, TimeZone::UTC);
-        body.begin_turn(&mut state, there, work);
-        body.control.go_to(ActorState::Planning);
-        body.store(&mut state).await;
-        // The turn ended, and the agent went to sleep.
-        state.thread_mut(there).turn = None;
-        body.control.go_to(ActorState::Sleeping);
-        body.store(&mut state).await;
-
-        assert_eq!(RunControl::resuming(&state).state(), ActorState::Sleeping, "asleep again");
     }
 
     /// Issue 602: let go from the thread of its last turn, nothing of the thread it left comes back
@@ -770,7 +739,7 @@ mod tests {
         let mut state = AgentChannelState::default();
         body.take_in_said(&mut state, in_thread(there, its_join)).await;
         let work = Work::new(EventContext::default(), None, Classification::PUBLIC, TimeZone::UTC);
-        body.begin_turn(&mut state, there, work);
+        state.begin_turn(there, work);
         body.store(&mut state).await;
         assert!(state.thread(there).is_some(), "its part of the thread of its turn");
 

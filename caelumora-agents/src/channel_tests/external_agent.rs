@@ -719,9 +719,9 @@ async fn an_external_agent_is_shown_carrying_out_a_command_as_an_agent_run_here_
         "she is told it began"
     );
     assert_eq!(
-        states.last(),
-        Some(&ActorState::CarryingOutCommand),
-        "shown carrying it out: {states:?}"
+        states,
+        [ActorState::CarryingOutCommand],
+        "shown carrying it out once it began, as an agent run here is (issue 667)"
     );
     assert!(matches!(answer.event, ActorEvent::CommandExecuted { .. }), "{:?}", answer.event);
     assert_eq!(

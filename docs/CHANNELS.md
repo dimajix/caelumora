@@ -1174,7 +1174,7 @@ decision for the whole channel rather than one per actor.
 ### Cancelling
 
 `ChannelLoop::cancel` (`CancelChannel`) ends the turns that run in a thread, or wait there for a
-person, set aside - not the turn an actor taking part in it runs in another (issue 602) -, or in
+person - not the turn an actor taking part in it runs in another (issue 602) -, or in
 every thread of the channel: the web UI's stop button of the line cancels them all (issue 557), that
 of a thread's pane its thread alone (`POST …/threads/{tid}/cancel`, issue 595), and `/agent cancel`
 the thread it is issued in, or from the line the whole channel. Whoever reads the channel may - an
@@ -1450,13 +1450,14 @@ An **actor** is anything that sends and receives events in a channel.
 *   **What both kinds of agent are in a channel** is their `AgentBody` (issue 355): the agent, its
     runtime - which builds in whose name it acts there at every call (issue 516) -, its
     `AgentChannelState`, how it takes in what it hears, its context provider, the commands it
-    carries out itself, and its `RunControl` - where its actor stands, and for an external agent
-    what `cancel`, `stop` and `end` asked of it (issue 363); an agent run here takes these as
-    signals of its control (`AgentControl`, issue 667). The two actors differ in their mind:
+    carries out itself, and for an external agent its `RunControl` - where its actor stands, and
+    what `cancel`, `stop` and `end` asked of it (issue 363); an agent run here keeps what it works
+    on in its machine, where it stands derived from that, and takes what it is asked as signals of
+    its control (`AgentControl`, issue 667). The two actors differ in their mind:
     a model run here with its tools, or the remote agent, whose every answer is a turn of the run
     control, ended by `cancel`, `stop` and `end` as an agent's turn is - one whose answer is
     deferred set aside while its task goes on (`Aside::GoingOn`, issue 591), as an agent's turn
-    waiting for a person is (`Aside::WaitingForAPerson`). Both tell where they stand the same way;
+    waiting for a person waits. Both tell where they stand the same way;
     an external agent tells the begin and end of an answer at once.
 *   **`ActorId`** identifies an actor: a `User`, an `Agent` or an `Approver`, or `System` - the
     kernel itself, set only deliberately.

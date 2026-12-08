@@ -8,9 +8,14 @@ components that take part in a turn in [COMPONENTS.md](COMPONENTS.md); tools in
 
 ## The cognitive cycle
 
-An agent run here moves as a state machine over `ActorState` (`AgentMachine`, issue 667). Two
-states wait between turns, six belong to a turn; `CarryingOutCommand` an awake agent stands at while
-it carries out a command (see [A command turn](#a-command-turn)).
+An agent run here moves as a state machine (`AgentMachine`, issue 667). Of its own it keeps only
+what it works on (`Doing`): nothing, a turn - from its beginning to its end, or until it waits for a
+person -, or a command. Where the agent stands (`ActorState`) is derived from that and the agent's
+state, never kept (`Doing::standing`): the step of the turn it works on (`TurnState::standing`),
+else `Sleeping` while it sleeps - kept in its state (`AgentChannelState::asleep`) -,
+`CarryingOutCommand` while it carries out a command (see [A command turn](#a-command-turn)),
+`WaitingForUser` while a turn of it waits, or `Idle`. Two states wait between turns, six belong to
+a turn.
 
 The machine decides, a move at a time, and none of its moves awaits anything: a move changes the
 agent's state, gathers what it tells (`Telling`) and hands its shell, the actor's run, what it
@@ -132,8 +137,8 @@ its thread (see [The transcript as a tree](#the-transcript-as-a-tree)):
     asked, and a call whose questions nobody asked is left to answer goes unanswered (see
     [APPROVALS.md](APPROVALS.md#questions)). Their leave is noted at once, ahead of what is queued
     before it and whatever the turn hears, after the step's results like what is given (below).
-    The turn is **set aside** while it waits (issue 602, `RunControl::set_aside`): stored at this
-    step in its thread, it runs no more, and the agent goes on between turns - it answers in its
+    The turn **waits** (issue 602): stored at this step in its thread, the agent works on it no
+    more (`Doing::Nothing`) and goes on between turns - it answers in its
     other threads meanwhile, one turn at a time. What happens in the waiting turn's thread stays
     queued - what is said, a request, a command, its own leave of the thread - but what settles the
     turn, which is taken in as it comes, in a batch of its own (`AgentBody::settles`); a change of
@@ -142,9 +147,8 @@ its thread (see [The transcript as a tree](#the-transcript-as-a-tree)):
     has its result, the turn stands at `ExecutingTools` and runs again before the agent waits for
     anything else - once it is awake, if it sleeps; a cancel of its thread or a request to answer
     it again ends it from where it waits, and leaving the channel gives up every turn. What the
-    agent tells of itself is where it stands as a whole (`RunControl::standing`): a turn's step
-    while one runs, else `WaitingForUser` while it is awake and a turn waits, else `Idle` or
-    `Sleeping`.
+    agent tells of itself is where it stands as a whole (`Doing::standing`): a turn's step while
+    it works on one, else `Sleeping`, else `WaitingForUser` while a turn waits, else `Idle`.
 *   **`Reflecting`** takes the turn over, has the kernel commit what it staged, stores the state and
     then tells what the turn said last and its end. The agent then lands as its ending says:
     `Sleeping` after `stop` or `bye`, else `Idle`.
@@ -245,12 +249,16 @@ already included - by the plan in play and by the calls of its step that succeed
 (`Turn::planned_steps`) -, and the plan stays as it was.
 
 The agent announces its state to the users as it changes (`StateChanged`), each state once, in its
-own context rather than a turn's: its state is the agent's, not part of an answer. It announces it
-in the thread of its turn while it is in one, and else in its channel's line, as the channel names
-what is of no thread (issue 602). One move is not
-the machine's: the channel wakes a sleeping agent itself, synchronously, because the moderator,
-deciding right after whom to ask, leaves the sleeping out; the agent is woken and announces
-`Idle`.
+own context rather than a turn's: its state is the agent's, not part of an answer. The machine
+tells it with what a move tells, after what the move did - `ResponseStarted`, then `Planning`;
+`CommandStarted`, then `CarryingOutCommand`; `TurnFinished`, then `Idle` -, and so after what the
+move stored; held back, as the rest, while a turn is prepared. It announces it in the thread of the
+turn it works on, and else in its channel's line, as the channel names what is of no thread (issue
+602). A turn being prepared is the turn the agent works on: `Planning`, which a cancel reaches. The
+channel wakes a sleeping agent itself, synchronously, because the moderator, deciding right after
+whom to ask, leaves the sleeping out: the wakeup is a signal, and the agent's control answers awake
+as soon as it is left (`AgentControl::standing`); the machine ends the sleep as it takes it, and
+tells where the agent stands then.
 
 ## The `TurnUnderWay`
 
@@ -430,8 +438,9 @@ resumed:
 *   `Busy` asks again which activity is due, and carries it out: one cut short is tried only once
     it is done.
 *   `Reflecting` takes the finished turn over.
-*   `WaitingForUser` keeps waiting, set aside (issue 602): of the turns stored, the one that goes
-    on by itself runs, the others wait. A call ready behind the one that waits is answered as *not
+*   `WaitingForUser` keeps waiting (issue 602): of the turns stored, the agent goes on with the one
+    that goes on by itself (`AgentChannelState::resumes_in`) - none while it sleeps -, the others
+    wait. A call ready behind the one that waits is answered as *not
     executed*, as below.
 *   `Cancelling` ends the turn.
 *   `ExecutingTools` is the exception, since running a tool again would repeat its effect (issue
@@ -549,8 +558,8 @@ name, read again from the history as it was before - it does not take in
 thread's branch, though taken in after the channel announced the leave; a nudge, a request to
 answer again and a command are of a thread the agent takes part in, which the channel asks as it
 admits them. A turn runs on the branch it was begun on (`TurnUnderWay::of`,
-`Situation::branch_thread_id`), and the actor keeps the thread of the turn that runs or ran last
-(`RunControl::thread`). Taking in goes by branch: a request to respond on another branch than the
+`Situation::branch_thread_id`), and the machine keeps the thread of the turn it works on (`Doing`).
+Taking in goes by branch: a request to respond on another branch than the
 one to be answered ends the batch and waits, unheard, for a turn of its own; during a turn and as it
 ends, what happens on another branch is passed over (`AgentBody::take_in_during_turn`,
 `drop_answered`). With one thread, everything goes on its one branch.

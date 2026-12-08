@@ -730,9 +730,9 @@ fn register_activities(registry: &mut ComponentRegistry) -> Result<(), Registere
     Ok(())
 }
 
-/// What reaches `watch` of a command carried out (issues 269, 299):
-/// that it began, if it was told so, the states the agent told of
-/// meanwhile, and the answer.
+/// What reaches `watch` of a command carried out (issues 269, 299): that it began, if it was told
+/// so, the states the agent told of after it was told so - after what began, where it stands then
+/// (issue 667) -, and the answer.
 async fn command_events(watch: &mut ChannelWatch) -> (Option<Envelope>, Vec<ActorState>, Envelope) {
     time::timeout(Duration::from_secs(5), async {
         let (mut started, mut states) = (None, Vec::new());
@@ -740,7 +740,7 @@ async fn command_events(watch: &mut ChannelWatch) -> (Option<Envelope>, Vec<Acto
             let envelope = watch.recv().await.expect("the channel is running");
             match envelope.event {
                 ActorEvent::CommandStarted { .. } => started = Some(envelope),
-                ActorEvent::StateChanged(state) => states.push(state),
+                ActorEvent::StateChanged(state) if started.is_some() => states.push(state),
                 ActorEvent::CommandExecuted { .. } | ActorEvent::CommandFailed { .. } => {
                     break (started, states, envelope)
                 }

@@ -430,7 +430,7 @@ state they start from:
     where it is fetched alone, read from its state whether it runs or not. A
     participant carries the threads it takes part in (`threads`), read from the history whether
     the channel runs or not, its turn under way in each (`turns_under_way`, by the thread's id),
-    running or set aside, and the thread it answers in (`answering_in`), an agent participant where
+    running or waiting, and the thread it answers in (`answering_in`), an agent participant where
     it stands (`state`), these read from the running channel - none of a channel that does not
     run -, all kept up by the stream; a
     client that connects during an answer shows it as under way. Only here, not

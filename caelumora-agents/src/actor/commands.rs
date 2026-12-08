@@ -8,7 +8,6 @@ use crate::command::AgentCommandOutput;
 use crate::telling::Telling;
 use crate::turn::StagedCommit;
 use caelumora_api::command::{check_arguments, CommandError, CommandResult};
-use caelumora_api::transport::EventSender;
 use caelumora_domain::actor::{ActorEvent, Envelope};
 use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::command::{CommandDescription, CommandVisibility};
@@ -20,28 +19,6 @@ impl AgentBody {
     /// who may see which is the channel's to decide (issue 516).
     pub(super) fn commands(&self) -> Vec<CommandDescription> {
         self.commands.descriptions()
-    }
-
-    /// Carries out the `CommandRequested` in `request` in a turn of its own (`begin_command`,
-    /// `execute_command`, `end_command`), committed and stored before what it tells is sent: what
-    /// an external agent does with a command, where it came in what it takes in. Where the agent
-    /// stands meanwhile is its actor's to tell.
-    pub(super) async fn carry_out(
-        &self,
-        state: &mut AgentChannelState,
-        request: &Envelope,
-        output: &dyn EventSender,
-    ) {
-        let mut telling = Telling::default();
-        if self.begin_command(state, request, &mut telling) {
-            telling.send(output).await.unwrap_or_else(|e| warn!("{:#}", e));
-            let carried_out = self.execute_command(state, request).await;
-            if let Some(staged) = self.end_command(state, request, carried_out, &mut telling) {
-                staged.commit().await;
-                self.store(state).await;
-            }
-        }
-        telling.send(output).await.unwrap_or_else(|e| warn!("{:#}", e));
     }
 
     /// Begins carrying out the `CommandRequested` in `request` in a turn of its own, begun on

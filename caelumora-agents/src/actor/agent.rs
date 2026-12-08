@@ -4,7 +4,7 @@
 
 use super::agent_control::{AgentControl, Published, Signal};
 use super::body::AgentBody;
-use super::machine::{AgentMachine, Input, Moved, Next, Step, StepEnd};
+use super::machine::{AgentMachine, Doing, Input, Moved, Next, Step, StepEnd};
 use crate::activity::ActivityProvider;
 use crate::command::AgentCommand;
 use crate::message::apply_stage_processors;
@@ -119,7 +119,9 @@ impl AgentActor {
             Arc::clone(&body.runtime),
         )?;
 
-        let control = AgentControl::new(Published::of(&body.control, &*body.state.lock().await));
+        let state = body.state.lock().await;
+        let control = AgentControl::new(Published::of(&Doing::resuming(&state), &state));
+        drop(state);
         Ok(AgentActor {
             body,
             model_client,
@@ -156,12 +158,12 @@ impl AgentActor {
     ) -> StepEnd {
         let aborted = broken_off(aborted);
         let ran = match step {
-            Step::Prepare { mut state } => self.prepare(&mut state).await,
+            Step::Prepare { thread, mut state } => self.prepare(&mut state, thread).await,
             Step::CallModel { request, turn } => {
                 self.call_model(request, turn, aborted, output).await
             }
-            Step::CarryOut { activity, mut state } => {
-                self.carry_out(&mut state, activity, aborted).await
+            Step::CarryOut { activity, thread, mut state } => {
+                self.carry_out(&mut state, thread, activity, aborted).await
             }
             Step::Command { request, mut state } => {
                 Ok(StepEnd::CommandDone(self.body.execute_command(&mut state, &request).await))
@@ -190,13 +192,13 @@ impl AgentActor {
         StepEnd::CallDone { index, result, changes }
     }
 
-    /// Prepares the new turn under way in `state`, a copy of the agent's: the tools its providers
-    /// offer for its work, as judged for whoever asked, in the channel as the turn begins (issue
-    /// 290), and its context, assembled as it is once they are offered (`ContextProvider`). Fails
-    /// without a channel, which happens only while it is being torn down, or where a context
+    /// Prepares the new turn under way in `thread` of `state`, a copy of the agent's: the tools its
+    /// providers offer for its work, as judged for whoever asked, in the channel as the turn begins
+    /// (issue 290), and its context, assembled as it is once they are offered (`ContextProvider`).
+    /// Fails without a channel, which happens only while it is being torn down, or where a context
     /// provider that fails closed fails: the turn never starts.
-    async fn prepare(&self, state: &mut AgentChannelState) -> Result<StepEnd> {
-        let turn = self.body.turn_under_way(state)?;
+    async fn prepare(&self, state: &mut AgentChannelState, thread: ThreadId) -> Result<StepEnd> {
+        let turn = self.body.turn_under_way(state, Some(thread))?;
         let situation = turn.situation();
         let tool_sets = self.tool_executor.tool_sets(&situation).await;
         let offered = situation.offered(&tool_sets);
@@ -274,16 +276,17 @@ impl AgentActor {
         Ok(StepEnd::StreamEnded { seen })
     }
 
-    /// Carries out the activity at `activity` for the turn under way in `state`, a copy of the
-    /// agent's (issue 284). The turn's end breaks it off (`aborted`), as it breaks off a model
-    /// call, and a stop leaves it to be carried out again as the turn resumes.
+    /// Carries out the activity at `activity` for the turn under way in `thread` of `state`, a copy
+    /// of the agent's (issue 284). The turn's end breaks it off (`aborted`), as it breaks off a
+    /// model call, and a stop leaves it to be carried out again as the turn resumes.
     async fn carry_out(
         &self,
         state: &mut AgentChannelState,
+        thread: ThreadId,
         activity: usize,
         aborted: impl Future<Output = Interruption>,
     ) -> Result<StepEnd> {
-        let turn = self.body.turn_under_way(state)?;
+        let turn = self.body.turn_under_way(state, Some(thread))?;
         let component = &self.activities[activity];
         let (view, branch) = (turn.view(), turn.branch());
         tokio::select! {
@@ -307,7 +310,7 @@ impl AgentActor {
     }
 
     /// Waits, between turns, for what reaches the agent, and takes it in with everything queued
-    /// behind it (`take_in`); what waits for a turn set aside it does not take (issue 602). The
+    /// behind it (`take_in`); what waits for a turn that waits it does not take (issue 602). The
     /// signals left meanwhile are taken first (`carry_out_signals`): the channel wakes a sleeping
     /// agent before it delivers the message that asks it. `None` once a signal is left in its
     /// control instead of an event (`AgentControl::signalled`): it comes first.
@@ -318,8 +321,8 @@ impl AgentActor {
         output: &dyn EventSender,
         span: &Span,
     ) -> Option<Input> {
-        let waiting = self.body.control.waiting_threads();
-        let takes = |envelope: &Envelope| !self.body.waits_for_set_aside(envelope, &waiting);
+        let waiting = machine.waiting();
+        let takes = |envelope: &Envelope| !self.body.waits_with_turn(envelope, &waiting);
         let received = tokio::select! {
             biased;
             () = self.control.signalled() => return None,
@@ -329,33 +332,36 @@ impl AgentActor {
         let (_, told) = self.carry_out_signals(machine, signals, rx, output, span).await;
         self.log_untold(told, span);
         let Some(received) = received else { return Some(Input::Closed) };
-        Some(self.take_in(machine.state(), received, rx).await)
+        Some(self.take_in(machine, received, rx).await)
     }
 
     /// Takes in what the inbox holds already between turns, without waiting - the rest of a batch
     /// a command ended (issue 269) -, as `take_in` takes it in; nothing if nothing waits.
     async fn take_in_queued(
         &self,
-        state: &mut AgentChannelState,
+        machine: &mut AgentMachine<'_>,
         rx: &mut Box<dyn EventReceiver>,
     ) -> Input {
-        match self.body.next_between_turns(rx).await {
-            Some(next) => self.take_in(state, next, rx).await,
+        match self.body.next_between_turns(rx, &machine.waiting()).await {
+            Some(next) => self.take_in(machine, next, rx).await,
             None => Input::TakenIn(Box::default()),
         }
     }
 
     /// Takes in `received` and everything queued behind it, up to a command, which is carried out
-    /// where it came (`AgentBody::take_in`, issues 222, 269). Who left while a turn waits for a
-    /// person is noted as between turns - after the step's results, where it may stand
-    /// (`AgentChannelState::note_announced`) -, before they are taken off the questions.
+    /// where it came (`AgentBody::take_in`, issues 222, 269), the turns that wait in `machine`
+    /// waiting. Who left while a turn waits for a person is noted as between turns - after the
+    /// step's results, where it may stand (`AgentChannelState::note_announced`) -, before they are
+    /// taken off the questions.
     async fn take_in(
         &self,
-        state: &mut AgentChannelState,
+        machine: &mut AgentMachine<'_>,
         received: Envelope,
         rx: &mut Box<dyn EventReceiver>,
     ) -> Input {
-        let taken = self.body.take_in(state, received, rx).await;
+        let waiting = machine.waiting();
+        let state = machine.state();
+        let taken = self.body.take_in(state, received, rx, &waiting).await;
         if let Some(settling) = &taken.settled {
             if matches!(settling.event, ActorEvent::ParticipantLeft { .. }) {
                 self.body.take_in_said(state, settling.clone()).await;
@@ -582,21 +588,19 @@ impl Actor for AgentActor {
             .map_err(|_| anyhow!("AgentActor {} already running", self.id()))?;
 
         info!("AgentActor {} is starting", self.id());
-        // Whoever watches already learns where it starts, as a whole (issue 602).
-        self.body.announce(self.body.control.standing(), &*output).await;
         let stale = self.body.stale_threads(&state).await;
         let mut machine =
             AgentMachine::new(&self.body, &self.activities, &self.control, &mut state);
         let mut moved = machine.start(&stale);
-        // What it asks again for as it starts - for its turns set aside too - is no step of the
+        // What it asks again for as it starts - for its turns that wait too - is no step of the
         // turn that runs: not sent, it is logged.
         let mut told_by_turn = false;
         loop {
             let span = agent_span(
                 self.body.agent_id(),
                 &self.body.scoped_name(),
-                self.body.control.state(),
-                self.body.under_way(machine.state()).map(|t| &t.work.event_context),
+                machine.standing(),
+                machine.under_way().map(|t| &t.work.event_context),
             );
             let next = mem::take(&mut moved.next);
             let told = self.carry_out_moved(&mut machine, moved, &mut rx, &*output, &span).await;
@@ -614,15 +618,13 @@ impl Actor for AgentActor {
             let next = if taken && !matches!(next, Next::Start(_)) { Next::Advance } else { next };
             // What could not be told costs the turn under way.
             let failed = match told.and(signals_told) {
-                Err(e) if told_by_turn && self.body.control.state().in_turn() => Some(e),
+                Err(e) if told_by_turn && machine.under_way().is_some() => Some(e),
                 told => {
                     self.log_untold(told, &span);
                     None
                 }
             };
             told_by_turn = true;
-            // Every move announces where the moves before took the agent.
-            self.body.announce_state(&*output).await;
             moved = match (failed, next) {
                 (Some(e), _) => span.in_scope(|| machine.step_ended(StepEnd::Failed(e))),
                 (None, Next::Exit) => break,
@@ -639,12 +641,13 @@ impl Actor for AgentActor {
                     let end = ran.await;
                     span.in_scope(|| machine.step_ended(end))
                 }
-                (None, Next::Hear) => {
-                    let heard = self.body.take_in_during_turn(machine.state(), &mut rx).await;
+                (None, Next::Hear(thread)) => {
+                    let state = machine.state();
+                    let heard = self.body.take_in_during_turn(state, thread, &mut rx).await;
                     span.in_scope(|| machine.take(Input::HeardDuringTurn(heard)))
                 }
                 (None, Next::TakeIn) => {
-                    let input = self.take_in_queued(machine.state(), &mut rx).await;
+                    let input = self.take_in_queued(&mut machine, &mut rx).await;
                     span.in_scope(|| machine.take(input))
                 }
                 (None, Next::Wait) => match self.wait(&mut machine, &mut rx, &*output, &span).await

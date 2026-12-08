@@ -61,7 +61,7 @@ and `private_notes` -, which a program lists as it lists the memory (issue 607).
 *   **Numbers.** Notes are numbered per agent and chain, counting up, and a number is never given
     again, so that a model can repeat it to update or revoke. The number of a new note is reserved
     at once by the plugin (`NotesWriter::reserve_id`), which counts on from the notes as stored:
-    the agent's turns in the channel's threads note at the same time - one set aside, waiting for a
+    the agent's turns in the channel's threads note at the same time - one waiting for a
     person, while another is taken -, and would otherwise give the same number.
 *   **Changed where they were written.** The tools change notes of the turn's channel only; the
     chain of another channel is written by the agent's actor there. A number names a note in one

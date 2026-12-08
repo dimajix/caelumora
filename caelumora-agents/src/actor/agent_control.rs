@@ -2,7 +2,7 @@
 //! methods of its actor leave for it (`Signal`), and what it publishes of itself for them to
 //! answer from (`Published`) - kept together in its `AgentControl`.
 
-use super::run_control::RunControl;
+use super::machine::Doing;
 use caelumora_domain::actor::ActorState;
 use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::channel::ThreadId;
@@ -49,19 +49,21 @@ pub(crate) struct Published {
     standing: ActorState,
     /// The thread of the turn it works on now (issue 595).
     answering_in: Option<ThreadId>,
-    /// Its turns under way, by thread: the one that runs, and those that wait for a person (issue
-    /// 602).
+    /// Its turns under way, by thread: the one it works on, and those that wait (`Doing::waiting`,
+    /// issue 602).
     turns: BTreeMap<ThreadId, PublishedTurn>,
 }
 
 impl Published {
-    /// What the agent whose run control is `control` publishes, its state in its channel `state`:
-    /// where it stands, where it answers, and its turns under way - the one that runs and those
-    /// that wait (`RunControl::threads_under_way`) -, each as its state holds it.
-    pub(crate) fn of(control: &RunControl, state: &AgentChannelState) -> Self {
-        let turns = control
-            .threads_under_way()
+    /// What an agent run here publishes that works on `doing`, its state in its channel `state`:
+    /// where it stands (`Doing::standing`), where it answers, and its turns under way - the one it
+    /// works on, then those that wait (`Doing::waiting`) -, each as its state holds it.
+    pub(crate) fn of(doing: &Doing, state: &AgentChannelState) -> Self {
+        let standing = doing.standing(state);
+        let turns = doing
+            .thread()
             .into_iter()
+            .chain(doing.waiting(state))
             .filter_map(|thread| {
                 let turn = state.turn(thread)?;
                 let calls = calls_to_interrupt(turn);
@@ -70,7 +72,8 @@ impl Published {
                 Some((thread, published))
             })
             .collect();
-        Self { standing: control.standing(), answering_in: control.answering_in(), turns }
+        let answering_in = doing.thread().filter(|_| standing.answers());
+        Self { standing, answering_in, turns }
     }
 }
 

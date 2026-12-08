@@ -464,3 +464,24 @@ no lock over the state; the methods leave signals and answer from what the machi
   5c-1 removed; for an agent run here `CommandStarted` is told before `StateChanged`, which the
   shell tells after the move (until 5c-3); `CommandExecuted` and `CommandFailed` are said in the
   context the command began in, as `CommandStarted` is.
+- **2026-12-08** — Decided with the maintainer: while a turn is prepared, the agent stands in it
+  (`Planning`), and the external agent's order of `CommandStarted` and `StateChanged` is aligned
+  now. Step 5c-3 goes in two commits: the machine keeping where it stands, then `RunControl` moved
+  to the `ExternalAgentActor` (5c-3b), a refactoring without behaviour changes.
+- **2026-12-08** — Step 5c-3 done: an agent run here keeps of its own what it works on (`Doing`:
+  nothing, a turn, a command), and where it stands is derived from that and its state, never kept
+  (`Doing::standing`): the step of the turn it works on, else asleep - kept in its state
+  (`AgentChannelState::asleep`), which the machine writes, no longer the store -, carrying out a
+  command, waiting for a person while a turn waits (`Doing::waiting`: every answering turn under
+  way but the one it works on), or idle. `resume` and `let_go_of` are gone, and this agent uses
+  `RunControl` no longer; which turn it goes on with as it resumes is the
+  domain's (`AgentChannelState::resumes_in`), for both kinds of agent. `Published` is derived from
+  what it works on. The machine tells `StateChanged` itself, in what a move tells, after what the
+  move did, held back while a turn is prepared. Behaviour changes: while a turn is prepared,
+  `state()` tells `Planning`, it answers in its thread, and a cancel reaches it - ending it once
+  it is prepared; `Cancelling` is told as soon as a signal decides the turn's end, while its step
+  is still broken off, and the turn is ended by the next move without one in between; where the
+  agent stands is told after what the move did - `CommandStarted` before `CarryingOutCommand`, for
+  the external agent too -, once as it starts, after the turns of stale threads were given up, and
+  as it leaves the channel; what of it cannot be told costs the turn under way, as anything told
+  does.

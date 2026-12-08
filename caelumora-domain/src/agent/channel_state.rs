@@ -216,6 +216,17 @@ impl AgentChannelState {
         self.threads.values().filter_map(|part| part.turn.as_ref())
     }
 
+    /// The thread of the turn the agent goes on with as it resumes (issue 75): the first stored
+    /// under way that goes on by itself (`AgentThreadState::has_work_under_way`) - one at a time
+    /// (issue 557) -, none while it sleeps, which takes no turn up before it is woken. Every other
+    /// turn waits.
+    pub fn resumes_in(&self) -> Option<ThreadId> {
+        let goes_on = |(thread, part): (&ThreadId, &AgentThreadState)| {
+            part.has_work_under_way().then_some(*thread)
+        };
+        self.threads.iter().filter(|_| !self.asleep).find_map(goes_on)
+    }
+
     /// What its calls used in all its threads (issue 602): the calls and tokens summed, the
     /// context of the thread whose context is fullest (`TokenUsage::filled`). `None` while no call
     /// reported its tokens.
@@ -1002,6 +1013,25 @@ mod tests {
     /// Issue 659: a part belongs to the membership the join it took in began; one of another, or
     /// of none it knows, is stale, with the membership there now - none where it takes part no
     /// longer.
+    /// Issue 75: the agent goes on with a turn stored under way that goes on by itself - not one
+    /// that waits for a person -, none while it sleeps.
+    #[test]
+    fn it_resumes_in_the_thread_of_a_turn_that_goes_on_unless_it_sleeps() {
+        let mut state = AgentChannelState::default();
+        let there = ThreadId::new();
+        let work =
+            || Work::new(EventContext::default(), None, Classification::PUBLIC, Default::default());
+        state.begin_turn(there, work());
+        let waits = ToolCallState::pending(make_tool_call("ask"), false, None, None);
+        state.turn_mut(there).unwrap().kind = in_tools(vec![waits]);
+        assert_eq!(state.resumes_in(), None, "a turn that waits for a person waits");
+        let line = ThreadId::default();
+        state.begin_turn(line, work());
+        assert_eq!(state.resumes_in(), Some(line), "one that goes on goes on");
+        state.asleep = true;
+        assert_eq!(state.resumes_in(), None, "asleep, it takes no turn up");
+    }
+
     #[test]
     fn a_part_of_another_membership_is_stale() {
         let (same, again) = (ThreadId::new(), ThreadId::new());

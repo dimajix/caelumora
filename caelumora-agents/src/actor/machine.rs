@@ -12,14 +12,15 @@
 //! A step borrows nothing of the state: what it reads the move that starts it copies (`Step`). A
 //! signal - a cancel, a retry, a stop, leaving, a wakeup, a call interrupted alone - is an input
 //! decided on the state as it is (`on_signal`), and what it ends the next move carries out (issue
-//! 152). After every move the machine publishes what it is (`AgentControl::publish`). In this
-//! stage the shell runs one step at a time, and where the agent stands is still kept by its run
-//! control (`RunControl`), which the machine moves as the run loop did.
+//! 152). After every move the machine publishes what it is (`AgentControl::publish`).
+//!
+//! Of its own it keeps what it works on (`Doing`): where the agent stands is derived from that and
+//! its state, never kept (`Doing::standing`), and told as it changes (`ActorEvent::StateChanged`).
+//! In this stage the shell runs one step at a time.
 
 use super::agent_control::{AgentControl, Published, Signal};
 use super::body::{retry_target, AgentBody};
 use super::intake::TakenIn;
-use super::run_control::Aside;
 use crate::activity::{ActivityOutput, ActivityProvider};
 use crate::command::AgentCommandOutput;
 use crate::error::failure_message;
@@ -35,6 +36,7 @@ use caelumora_api::command::CommandResult;
 use caelumora_api::component::ComponentImpl;
 use caelumora_api::logging::envelope_span;
 use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, RetryTarget};
+use caelumora_domain::agent::AgentThreadState;
 use caelumora_domain::agent::{AgentChannelState, RetryRefused};
 use caelumora_domain::approval::{ApprovalStatus, ApprovalVerdict};
 use caelumora_domain::chain::Position;
@@ -49,7 +51,7 @@ use caelumora_domain::transcript::TranscriptEntry;
 use caelumora_domain::turn::{GivenUpReason, TurnState};
 use caelumora_domain::work::TurnId;
 use chrono::Utc;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 use std::sync::Arc;
 use tracing::{debug, error, info, warn};
@@ -61,7 +63,7 @@ const HEARD_WHILE_WORKING: &str = "agents.heard_while_working";
 /// What the shell took in for the machine while it waited, or before a model call.
 pub(super) enum Input {
     /// A batch taken in between turns (`AgentBody::take_in`): the request to answer, the retries,
-    /// what settles a turn set aside, and the command that ended it.
+    /// what settles a turn that waits, and the command that ended it.
     TakenIn(Box<TakenIn>),
     /// Whether what was said in the turn's thread while it worked was taken in, before its next
     /// model call (issue 431).
@@ -73,15 +75,15 @@ pub(super) enum Input {
 /// A step for the shell to run - of the turn under way, or a command -, with what it reads, copied
 /// as it starts (issue 667): it borrows nothing of the agent's state.
 pub(super) enum Step {
-    /// Offer the new turn the tools of its work and assemble its context (`StepEnd::Prepared`),
-    /// from `state`, a copy of the agent's state with the turn begun.
-    Prepare { state: Box<AgentChannelState> },
+    /// Offer the new turn in `thread` the tools of its work and assemble its context
+    /// (`StepEnd::Prepared`), from `state`, a copy of the agent's state with the turn begun.
+    Prepare { thread: ThreadId, state: Box<AgentChannelState> },
     /// Ask the model with `request`, labelling what it produces and admitting its calls as `turn`
     /// is (`StepEnd::Answered`, `StepEnd::StreamEnded`).
     CallModel { request: ModelRequest, turn: Arc<TurnSnapshot> },
-    /// Carry out the activity at `activity` among the agent's on its branch and the view of its
-    /// turn in `state`, a copy of the agent's state (`StepEnd::ActivityDone`).
-    CarryOut { activity: usize, state: Box<AgentChannelState> },
+    /// Carry out the activity at `activity` among the agent's on the branch and the view of its
+    /// turn in `thread` of `state`, a copy of the agent's state (`StepEnd::ActivityDone`).
+    CarryOut { activity: usize, thread: ThreadId, state: Box<AgentChannelState> },
     /// Carry out the command `request` asks for (`AgentCommand::execute`), on its branch and the
     /// view of its turn in `state`, a copy of the agent's state (`StepEnd::CommandDone`).
     Command { request: Box<Envelope>, state: Box<AgentChannelState> },
@@ -143,8 +145,8 @@ pub(super) enum Next {
     Advance,
     /// A step of the turn under way, whose end the machine takes (`AgentMachine::step_ended`).
     Start(Step),
-    /// Take in what was said in the turn's thread while it worked (`Input::HeardDuringTurn`).
-    Hear,
+    /// Take in what was said in the thread of the turn while it worked (`Input::HeardDuringTurn`).
+    Hear(ThreadId),
     /// Wait for what reaches the agent (`AgentMachine::take`).
     Wait,
     /// Take in what the inbox holds already between turns, without waiting: the rest of a batch a
@@ -175,6 +177,63 @@ enum Life {
     Leaving,
 }
 
+/// What an agent run here works on (issue 667): nothing, a turn - from its beginning to its end, or
+/// until it waits for a person -, or a command. Where the agent stands is derived from it and the
+/// agent's state (`standing`), never kept.
+#[derive(Debug)]
+pub(super) enum Doing {
+    /// Nothing: it is between turns, and its turns under way, if any, wait.
+    Nothing,
+    /// The turn under way in a thread.
+    Turn(ThreadId),
+    /// The command a request asks for.
+    Command(Box<Envelope>),
+}
+
+impl Doing {
+    /// What an agent whose state in its channel is `state` works on as it resumes: the turn it
+    /// goes on with (`AgentChannelState::resumes_in`), else nothing.
+    pub(super) fn resuming(state: &AgentChannelState) -> Self {
+        state.resumes_in().map_or(Doing::Nothing, Doing::Turn)
+    }
+
+    /// The thread of the turn it works on.
+    pub(super) fn thread(&self) -> Option<ThreadId> {
+        match self {
+            Doing::Turn(thread) => Some(*thread),
+            Doing::Nothing | Doing::Command(_) => None,
+        }
+    }
+
+    /// Where the agent stands as a whole, its state in its channel `state`: at the step of the turn
+    /// it works on (`TurnState::standing`), else asleep - a command carried out asleep too (issue
+    /// 299) -, carrying out a command, waiting for a person while a turn of it waits (issue 602),
+    /// or idle.
+    pub(super) fn standing(&self, state: &AgentChannelState) -> ActorState {
+        match self {
+            Doing::Turn(thread) => {
+                state.turn(*thread).map_or(ActorState::Idle, TurnState::standing)
+            }
+            _ if state.asleep => ActorState::Sleeping,
+            Doing::Command(_) => ActorState::CarryingOutCommand,
+            Doing::Nothing if !self.waiting(state).is_empty() => ActorState::WaitingForUser,
+            Doing::Nothing => ActorState::Idle,
+        }
+    }
+
+    /// The threads of the turns that wait (issue 602), its state in its channel `state`: every
+    /// answering turn under way but the one it works on - one that waits for a person, and one
+    /// that goes on by itself and is not taken up yet.
+    pub(super) fn waiting(&self, state: &AgentChannelState) -> BTreeSet<ThreadId> {
+        let is_answer = |turn: &TurnState| turn.course().is_some();
+        let waits = |(thread, part): (&ThreadId, &AgentThreadState)| {
+            let waits = Some(*thread) != self.thread() && part.turn.as_ref().is_some_and(is_answer);
+            waits.then_some(*thread)
+        };
+        state.threads.iter().filter_map(waits).collect()
+    }
+}
+
 /// The state machine of an agent run here, over what it decides by - its body, its activities -
 /// and its state in its channel, publishing what it is to its control.
 pub(super) struct AgentMachine<'a> {
@@ -187,6 +246,11 @@ pub(super) struct AgentMachine<'a> {
     state: &'a mut AgentChannelState,
     /// How far its run has come.
     life: Life,
+    /// What it works on.
+    doing: Doing,
+    /// Where it last told it stands (`ActorEvent::StateChanged`, issue 243): nothing before its
+    /// first move.
+    told: Option<ActorState>,
     /// Whether a step it started runs - preparing a turn included: one it started, whose end it
     /// has not taken.
     stepping: bool,
@@ -199,8 +263,6 @@ pub(super) struct AgentMachine<'a> {
     /// to answer again that came before it -, taken in with what follows once it is carried out
     /// (`TakenIn::then`, issue 269).
     batch: Option<TakenIn>,
-    /// The request of the command being carried out.
-    commanding: Option<Envelope>,
     /// What the move tells.
     telling: Telling,
     /// What the move committed.
@@ -215,24 +277,26 @@ pub(super) struct AgentMachine<'a> {
 
 impl<'a> AgentMachine<'a> {
     /// The machine of the agent of `body`, with its `activities`, over its `state`, publishing to
-    /// `control`.
+    /// `control` - working on the turn it goes on with, if any (`Doing::resuming`).
     pub(super) fn new(
         body: &'a AgentBody,
         activities: &'a [ComponentImpl<dyn ActivityProvider>],
         control: &'a AgentControl,
         state: &'a mut AgentChannelState,
     ) -> Self {
+        let doing = Doing::resuming(state);
         Self {
             body,
             activities,
             control,
             state,
             life: Life::Running,
+            doing,
+            told: None,
             stepping: false,
             given_up_for: BTreeMap::new(),
             preparing: None,
             batch: None,
-            commanding: None,
             telling: Telling::default(),
             committed: Vec::new(),
             answered_by: None,
@@ -246,25 +310,38 @@ impl<'a> AgentMachine<'a> {
         self.state
     }
 
+    /// Where the agent stands as a whole (`Doing::standing`).
+    pub(super) fn standing(&self) -> ActorState {
+        self.doing.standing(self.state)
+    }
+
+    /// The working state of the turn it works on, if any.
+    pub(super) fn under_way(&self) -> Option<&TurnState> {
+        self.state.turn(self.doing.thread()?)
+    }
+
+    /// The threads of its turns that wait (`Doing::waiting`): what happens there waits too, and
+    /// what settles one is taken alone (`AgentBody::take_in`).
+    pub(super) fn waiting(&self) -> BTreeSet<ThreadId> {
+        self.doing.waiting(self.state)
+    }
+
     /// The first move, as the run starts: in each of `stale` - the threads whose membership ended
-    /// or changed since what the agent stored there began (`AgentBody::stale_threads`, issue
-    /// 659) - its turn, running or set aside, is given up as one it left, and its part renewed
-    /// (`AgentBody::renew`); a turn that ran there leaves it idle. Then whatever step they resume
-    /// at, its turns ask again for the approvals and answers they wait for (issues 172, 602): the
-    /// approver holds them only in memory and starts empty after a restart.
+    /// or changed since what the agent stored there began (`AgentBody::stale_threads`, issue 659) -
+    /// its turn, running or waiting, is given up as one it left, and its part renewed
+    /// (`AgentBody::renew`). Then whatever step they resume at, its turns ask again for the
+    /// approvals and answers they wait for (issues 172, 602): the approver holds them only in
+    /// memory and starts empty after a restart. Whoever watches learns where it starts, as a whole
+    /// (issue 602): its first move tells it.
     pub(super) fn start(&mut self, stale: &[(ThreadId, Option<Position>)]) -> Moved {
         if !stale.is_empty() {
-            let ran = self.body.control.thread();
             for (thread, _) in stale {
-                self.give_up_left(*thread);
+                self.give_up_in(*thread, GivenUpReason::Left);
             }
             self.body.renew(self.state, stale);
-            if ran.is_some_and(|ran| stale.iter().any(|(thread, _)| *thread == ran)) {
-                self.go_to(ActorState::Idle);
-            }
             self.changed = true;
         }
-        if self.standing().in_turn() {
+        if self.under_way().is_some() {
             info!("AgentActor {} resumes a turn in state {:?}", self.body.id(), self.standing());
         }
         let resumed: Vec<ThreadId> = self
@@ -299,9 +376,11 @@ impl<'a> AgentMachine<'a> {
             return self.moved(Next::TakeIn);
         }
         match self.life {
+            // Gone, it sleeps no more: a participant that joins again opens awake.
             Life::Leaving => {
                 self.give_up_every_turn();
-                self.go_to(ActorState::Idle);
+                self.state.asleep = false;
+                self.changed = true;
                 self.ended = true;
                 return self.moved(Next::Advance);
             }
@@ -312,70 +391,63 @@ impl<'a> AgentMachine<'a> {
             }
             Life::Running => {}
         }
-        let standing = self.standing();
-        if standing.in_turn() && standing != ActorState::Cancelling && self.ended_by_signal() {
-            return self.handled(Some(ActorState::Cancelling));
-        }
+        // Between turns - and after a command. A turn that waits whose end a signal decided, or
+        // one that goes on, comes first (issue 602).
+        let Some(thread) = self.doing.thread() else {
+            return match self.take_up_waiting() {
+                true => self.handled(),
+                false => self.moved(Next::Wait),
+            };
+        };
         // Before every step of a turn: a turn that no longer flows into its channel - lowered
         // meanwhile - is given up, whatever it was about to do; nothing of it is run or taken
         // over (issue 141).
-        if standing.in_turn() {
-            let under_way = self.body.under_way(self.state);
-            if let Some(channel) = under_way.and_then(|turn| self.body.lowered(&turn.work)) {
-                info!(
-                    "Agent {} {} gives up its turn: the channel was lowered to {}",
-                    self.body.id(),
-                    self.body.scoped_name(),
-                    channel
-                );
-                self.give_up(GivenUpReason::Lowered { channel });
-                self.go_to(ActorState::Idle);
-                return self.moved(Next::Advance);
-            }
+        if let Some(channel) = self.under_way().and_then(|turn| self.body.lowered(&turn.work)) {
+            info!(
+                "Agent {} {} gives up its turn: the channel was lowered to {}",
+                self.body.id(),
+                self.body.scoped_name(),
+                channel
+            );
+            self.give_up(GivenUpReason::Lowered { channel });
+            return self.handled();
         }
-        match standing {
-            // Between turns - and after a command, whose end leaves the agent where it stood. A
-            // turn set aside asked to end, or one that goes on, comes first (issue 602).
-            ActorState::Idle | ActorState::Sleeping | ActorState::CarryingOutCommand => {
-                match self.take_up_set_aside() {
-                    Some(next) => self.handled(Some(next)),
-                    None => self.moved(Next::Wait),
-                }
-            }
-            // A turn that waits for a person is set aside, stored at that step, and the agent goes
-            // on between turns (issue 602): what settles it is taken in there.
+        match self.standing() {
+            // A turn that waits for a person waits, stored at that step, and the agent goes on
+            // between turns (issue 602): what settles it is taken in there.
             ActorState::WaitingForUser => {
-                self.body.control.set_aside(Aside::WaitingForAPerson);
-                self.handled(Some(ActorState::Idle))
+                self.doing = Doing::Nothing;
+                self.handled()
             }
-            ActorState::Planning => self.plan(),
-            ActorState::Busy => self.busy(),
+            ActorState::Planning => self.plan(thread),
+            ActorState::Busy => self.busy(thread),
             ActorState::ExecutingTools => self.next_call(),
-            // Cancelled, it is taken over; its answer asked for again, it is given up (issue 235),
-            // nothing of it having reached the channel's history, and the request on its way
-            // begins the next one.
+            // Its end decided by a signal (`Ending::is_cut_short`): cancelled, it is taken over;
+            // its answer asked for again, it is given up (issue 235), nothing of it having reached
+            // the channel's history, and the request on its way begins the next one.
             ActorState::Cancelling if self.ending() == Some(Ending::Retried) => {
-                let thread = self.body.control.thread();
-                let turn = self.body.under_way(self.state).map(|turn| turn.work.turn_id);
-                if let Some((thread, turn)) = thread.zip(turn) {
+                if let Some(turn) = self.under_way().map(|turn| turn.work.turn_id) {
                     self.given_up_for.insert(thread, turn);
                 }
                 self.give_up(GivenUpReason::Retried);
-                self.handled(Some(ActorState::Idle))
+                self.handled()
             }
             ActorState::Cancelling => {
-                let next = self.or_failed(|machine| machine.end_turn(true));
-                self.handled(Some(next))
+                self.or_failed(|machine| machine.end_turn(true));
+                self.handled()
             }
             // A request to respond that is the very next event, in the turn's authority, the turn
             // answered too, and it is dropped (issue 567).
             ActorState::Reflecting => {
-                let thread = self.body.control.thread();
-                let initiator =
-                    self.body.under_way(self.state).map(|t| t.work.event_context.initiator_id);
-                let next = self.or_failed(|machine| machine.end_turn(false));
-                self.answered_by = thread.zip(initiator);
-                self.handled(Some(next))
+                let initiator = self.under_way().map(|t| t.work.event_context.initiator_id);
+                self.or_failed(|machine| machine.end_turn(false));
+                self.answered_by = initiator.map(|initiator| (thread, initiator));
+                self.handled()
+            }
+            // No turn there any more: nothing to work on.
+            ActorState::Idle | ActorState::Sleeping | ActorState::CarryingOutCommand => {
+                self.doing = Doing::Nothing;
+                self.handled()
             }
         }
     }
@@ -383,7 +455,10 @@ impl<'a> AgentMachine<'a> {
     /// Takes `input`, taken in by the shell.
     pub(super) fn take(&mut self, input: Input) -> Moved {
         match input {
-            Input::Closed => self.handled(None),
+            Input::Closed => {
+                self.ended = true;
+                self.handled()
+            }
             Input::TakenIn(taken) => self.taken_in(*taken),
             Input::HeardDuringTurn(heard) => self.heard_during_turn(heard),
         }
@@ -398,71 +473,66 @@ impl<'a> AgentMachine<'a> {
             self.changed |= changed;
             request
         });
-        let next = match end {
-            StepEnd::Failed(e) => {
-                self.fail_turn(&e);
-                ActorState::Idle
-            }
+        match end {
+            StepEnd::Failed(e) => self.fail_turn(&e),
             // The step stands where it began: whether it is cancelled, given up or resumed later
             // the signal that broke it off decided (issues 152, 377), carried out by the next move.
-            StepEnd::Interrupted => self.standing(),
+            StepEnd::Interrupted => {}
             StepEnd::Prepared { tool_sets, parts, knowledge } => {
-                self.prepared(tool_sets, parts, knowledge, answered)
+                self.prepared(tool_sets, parts, knowledge, answered);
             }
             StepEnd::Answered { message, admitted, seen } => {
-                self.or_failed(|machine| machine.answered(message, admitted, &seen))
+                self.or_failed(|machine| machine.answered(message, admitted, &seen));
             }
             // A stream that ended without a complete message ends the answer as well.
             StepEnd::StreamEnded { seen } => self.or_failed(|machine| {
-                let mut turn = machine.body.turn_under_way(machine.state)?;
+                let mut turn =
+                    machine.body.turn_under_way(machine.state, machine.doing.thread())?;
                 turn.see(&seen);
                 turn.end_as(Ending::Done { then: Landing::Awake });
-                machine.changed = true;
-                Ok(ActorState::Reflecting)
+                Ok(())
             }),
             StepEnd::CommandDone(carried_out) => return self.command_done(carried_out),
             StepEnd::ActivityDone { activity, output } => {
-                self.or_failed(|machine| machine.activity_done(activity, output))
+                self.or_failed(|machine| machine.activity_done(activity, output));
             }
             // The calls of a step are one handling of it: the next move goes on with them.
             StepEnd::CallDone { index, result, changes } => {
-                return match self.body.turn_under_way(self.state) {
-                    Ok(mut turn) => {
-                        turn.take_call(&result, changes);
-                        turn.tool_calls().record(index, result);
-                        self.changed = true;
-                        self.moved(Next::Advance)
-                    }
-                    Err(e) => {
-                        self.fail_turn(&e);
-                        self.handled(Some(ActorState::Idle))
-                    }
-                };
+                self.or_failed(|machine| {
+                    let mut turn =
+                        machine.body.turn_under_way(machine.state, machine.doing.thread())?;
+                    turn.take_call(&result, changes);
+                    turn.tool_calls().record(index, result);
+                    Ok(())
+                });
             }
-        };
-        self.handled(Some(next))
-    }
-
-    /// Where the agent stands (`RunControl::state`).
-    fn standing(&self) -> ActorState {
-        self.body.control.state()
+        }
+        self.handled()
     }
 
     /// What the move leaves its shell to do: what it committed, whether to store, what it told -
-    /// then what the agent recorded meanwhile (`AgentBody::tell_recorded`) -, what the turn it
-    /// ended answered, and `next` - or the run's end.
+    /// then what the agent recorded meanwhile (`AgentBody::tell_recorded`), then where it stands
+    /// if that changed (`tell_standing`) -, what the turn it ended answered, and `next` - or the
+    /// run's end. While a turn is prepared, where the agent stands is not told and nothing is
+    /// stored; while a command is carried out, nothing is stored (issue 269). It publishes what the
+    /// agent is (`AgentControl::publish`).
     fn moved(&mut self, next: Next) -> Moved {
         // What the agent recorded meanwhile - in the move, or as the shell took in - after what the
         // move did.
         self.body.tell_recorded(self.state, &mut self.telling);
         let next = if self.ended { Next::Exit } else { next };
-        // A command turn is never stored under way (issue 269): what a signal changes meanwhile is
-        // stored with the command's end.
-        let store = self.commanding.is_none() && mem::take(&mut self.changed);
+        // A turn being prepared is neither stored nor told before it is, nor where the agent
+        // stands with it; a command turn is never stored under way (issue 269). What a signal
+        // changes meanwhile is stored with the step's end.
+        let held_back = self.preparing.is_some() || matches!(self.doing, Doing::Command(_));
+        if self.preparing.is_none() {
+            self.tell_standing();
+        }
+        let store = !held_back && mem::take(&mut self.changed);
         if matches!(next, Next::Start(_)) {
             self.stepping = true;
         }
-        self.control.publish(Published::of(&self.body.control, self.state));
+        self.control.publish(Published::of(&self.doing, self.state));
         Moved {
             committed: mem::take(&mut self.committed),
             store,
@@ -473,14 +543,28 @@ impl<'a> AgentMachine<'a> {
         }
     }
 
-    /// How the turn under way ends, if that is decided.
-    fn ending(&mut self) -> Option<Ending> {
-        self.body.turn_under_way(self.state).ok().and_then(|turn| turn.ending())
+    /// Tells where the agent stands (`ActorEvent::StateChanged`, issue 243), if it moved since it
+    /// last told it - in its own context, in the thread of the turn it works on
+    /// (`AgentBody::standing_in`).
+    fn tell_standing(&mut self) {
+        let standing = self.standing();
+        if self.told == Some(standing) {
+            return;
+        }
+        self.told = Some(standing);
+        let in_turn = self.doing.thread().filter(|_| standing.in_turn());
+        let (own, changed) = self.body.standing_in(standing, in_turn);
+        self.telling.tell(&own, changed);
     }
 
-    /// Whether a signal decided the end of the turn under way: a cancel, or a retry.
-    fn ended_by_signal(&mut self) -> bool {
-        self.ending().is_some_and(Ending::is_cut_short)
+    /// How the turn it works on ends, if that is decided.
+    fn ending(&self) -> Option<Ending> {
+        self.under_way().and_then(TurnState::ending)
+    }
+
+    /// The threads of its turns under way: the one it works on, then those that wait.
+    fn threads_under_way(&self) -> Vec<ThreadId> {
+        self.doing.thread().into_iter().chain(self.waiting()).collect()
     }
 
     /// Takes `signal`, left by a method of its actor (issue 152), decided on its state as it is: a
@@ -492,7 +576,7 @@ impl<'a> AgentMachine<'a> {
     pub(super) fn on_signal(&mut self, signal: Signal) -> Moved {
         let abort = match signal {
             Signal::Cancel(thread) => {
-                let threads = self.body.control.threads_under_way();
+                let threads = self.threads_under_way();
                 let there = threads.into_iter().filter(|of| thread.is_none_or(|t| t == *of));
                 let mut abort = None;
                 for thread in there.collect::<Vec<_>>() {
@@ -503,7 +587,7 @@ impl<'a> AgentMachine<'a> {
                 abort
             }
             Signal::Retry(turn) => {
-                let threads = self.body.control.threads_under_way();
+                let threads = self.threads_under_way();
                 let state = &*self.state;
                 let of_turn = |thread: &ThreadId| {
                     state.turn(*thread).is_some_and(|of| of.work.turn_id == turn)
@@ -522,9 +606,7 @@ impl<'a> AgentMachine<'a> {
                 self.stepping.then_some(Interruption::TurnEnded)
             }
             Signal::Wakeup => {
-                if self.standing() == ActorState::Sleeping {
-                    self.go_to(ActorState::Idle);
-                }
+                self.changed |= mem::take(&mut self.state.asleep);
                 None
             }
         };
@@ -536,7 +618,7 @@ impl<'a> AgentMachine<'a> {
 
     /// Whether a step of the turn in `thread` runs.
     fn runs_in(&self, thread: ThreadId) -> bool {
-        self.stepping && self.body.control.running_thread() == Some(thread)
+        self.stepping && self.doing.thread() == Some(thread)
     }
 
     /// Decides that the turn in `thread` ends as `ending` says, unless its end is decided already
@@ -556,7 +638,7 @@ impl<'a> AgentMachine<'a> {
         let state = &*self.state;
         let of_turn =
             |thread: &ThreadId| state.turn(*thread).is_some_and(|of| of.work.turn_id == turn);
-        let thread = self.body.control.threads_under_way().into_iter().find(of_turn)?;
+        let thread = self.threads_under_way().into_iter().find(of_turn)?;
         let runs_there = self.runs_in(thread);
         let mut under_way = self.body.turn(self.state, thread)?;
         if under_way.ending().is_some() {
@@ -571,74 +653,52 @@ impl<'a> AgentMachine<'a> {
         None
     }
 
-    /// The acts that follow a handling that came to `next` - `None` once the agent's input is
-    /// closed: the agent goes on to `next` and is stored - what a crash leaves is the step that
+    /// The acts that follow a handling: the agent is stored - what a crash leaves is the step that
     /// comes next, not the one that is done: resuming it neither repeats a model call whose answer
     /// is already in the turn nor asks the model before a tool result is in (issue 85). What a
     /// signal decided meanwhile the next move carries out (`advance`).
-    fn handled(&mut self, next: Option<ActorState>) -> Moved {
-        if let Some(next) = next {
-            self.go_to(next);
-        }
+    fn handled(&mut self) -> Moved {
         self.changed = true;
-        // Its input closed, the actor quits.
-        if next.is_none() {
-            self.ended = true;
-        }
         self.moved(Next::Advance)
     }
 
-    /// Moves the agent to `next`.
-    fn go_to(&mut self, next: ActorState) {
-        self.body.control.go_to(next);
-        self.changed = true;
-    }
-
-    /// What `step` comes to, or - failing - the turn given up as failed and the agent idle.
-    fn or_failed(&mut self, step: impl FnOnce(&mut Self) -> Result<ActorState>) -> ActorState {
-        step(self).unwrap_or_else(|e| {
+    /// Runs `step`, or - failing - gives the turn up as failed.
+    fn or_failed(&mut self, step: impl FnOnce(&mut Self) -> Result<()>) {
+        if let Err(e) = step(self) {
             self.fail_turn(&e);
-            ActorState::Idle
-        })
+        }
     }
 
     // --- Between turns ------------------------------------------------------------------------
 
-    /// Takes up a turn set aside, between turns (issue 602): one whose end a cancel or a retry
+    /// Takes up a turn that waits, between turns (issue 602): one whose end a cancel or a retry
     /// decided - whether the agent sleeps or not - or else, awake, one that goes on by itself -
-    /// settled meanwhile, or resumed after a restart (`AgentThreadState::has_work_under_way`) -
-    /// runs again at the step it stands at (`RunControl::resume`). One whose end was decided is
-    /// ended at once, from where it waits - taken over, or given up as `Retried`, its thread
-    /// remembered in `given_up_for` for the request on its way - and the agent stands as it stood,
-    /// asleep or idle - given up as lowered if it no longer flows into its channel. `None` if no
-    /// turn set aside is to be taken up.
-    fn take_up_set_aside(&mut self) -> Option<ActorState> {
-        let control = &self.body.control;
-        let asleep = control.state() == ActorState::Sleeping;
+    /// settled meanwhile, or resumed after a restart (`AgentThreadState::has_work_under_way`) -,
+    /// which it works on again at the step it stands at. One whose end was decided is ended at
+    /// once, from where it waits - taken over, or given up as `Retried`, its thread remembered in
+    /// `given_up_for` for the request on its way - and the agent stands as it stood, asleep or
+    /// idle - given up as lowered if it no longer flows into its channel. Whether it took one up.
+    fn take_up_waiting(&mut self) -> bool {
+        let waiting = self.waiting();
         let state = &*self.state;
-        let goes_on =
-            |thread: &ThreadId| state.thread(*thread).is_some_and(|part| part.has_work_under_way());
-        let going_on = || control.waiting_threads().into_iter().find(goes_on);
-        let decided = |thread: &ThreadId| {
-            state.turn(*thread).and_then(TurnState::ending).is_some_and(Ending::is_cut_short)
+        let goes_on = |thread: &&ThreadId| {
+            state.thread(**thread).is_some_and(|part| part.has_work_under_way())
         };
-        let asked = control.waiting_threads().into_iter().find(decided);
-        let thread = asked.or_else(|| going_on().filter(|_| !asleep))?;
-        let turn = state.turn(thread).map(|turn| turn.work.turn_id);
-        let ending = state.turn(thread).and_then(TurnState::ending);
-        let step = state.turn(thread).map_or(ActorState::Idle, TurnState::standing);
-        if !control.resume(thread, step) {
-            return None;
-        }
+        let decided = |thread: &&ThreadId| {
+            state.turn(**thread).and_then(TurnState::ending).is_some_and(Ending::is_cut_short)
+        };
+        let asked = waiting.iter().find(decided).copied();
+        let going_on = || waiting.iter().find(goes_on).copied().filter(|_| !state.asleep);
+        let Some(thread) = asked.or_else(going_on) else { return false };
+        self.doing = Doing::Turn(thread);
         if asked.is_none() {
-            return Some(step);
+            return true;
         }
         // One that no longer flows into its channel is given up as lowered (issue 141), as before
-        // every step of a turn that runs.
-        let lowered =
-            self.body.under_way(self.state).and_then(|turn| self.body.lowered(&turn.work));
-        if ending == Some(Ending::Retried) {
-            if let Some(turn) = turn {
+        // every step of a turn it works on.
+        let lowered = self.under_way().and_then(|turn| self.body.lowered(&turn.work));
+        if self.ending() == Some(Ending::Retried) {
+            if let Some(turn) = self.under_way().map(|turn| turn.work.turn_id) {
                 self.given_up_for.insert(thread, turn);
             }
             self.give_up(GivenUpReason::Retried);
@@ -646,20 +706,18 @@ impl<'a> AgentMachine<'a> {
             self.give_up(GivenUpReason::Lowered { channel });
         } else if let Err(e) = self.end_turn(true) {
             warn!(
-                "Agent {} cannot end its turn set aside in thread {}: {:#}",
+                "Agent {} cannot end its turn waiting in thread {}: {:#}",
                 self.body.id(),
                 thread,
                 e
             );
         }
-        let stood = if asleep { ActorState::Sleeping } else { ActorState::Idle };
-        self.go_to(stood);
-        Some(stood)
+        true
     }
 
     /// Takes in a batch taken in between turns (`AgentBody::take_in`, issue 222): what others said
     /// was perceived already - no turn, nothing asked of the policy (issues 85, 90). What settles
-    /// a turn set aside is recorded (`settle_set_aside`). Else at most one turn begins, unless the
+    /// a turn that waits is recorded (`settle_waiting`). Else at most one turn begins, unless the
     /// agent sleeps, where only `wakeup()` ends the sleep. The channel woke the agent for the
     /// requests to answer again (issues 234, 235): one of them is judged (`retry`) - the one of
     /// the turn `given_up_for` it, whose answer is gone already, else the last - and the others
@@ -671,8 +729,8 @@ impl<'a> AgentMachine<'a> {
     fn taken_in(&mut self, taken: TakenIn) -> Moved {
         if let Some(settling) = taken.settled {
             // A failure is the waiting turn's, not the agent's: it waits on.
-            self.settle_set_aside(&settling);
-            return self.handled(Some(self.standing()));
+            self.settle_waiting(&settling);
+            return self.handled();
         }
         let mut taken = match self.batch.take() {
             Some(held) => held.then(taken),
@@ -685,8 +743,7 @@ impl<'a> AgentMachine<'a> {
         let (request, mut retries) = (taken.request, taken.retries);
         // Read once taken in, not before waiting: the channel wakes an agent before it delivers
         // the message that asks it, and the request comes in the same batch.
-        let asleep = self.standing() == ActorState::Sleeping;
-        let request = request.filter(|_| !asleep);
+        let request = request.filter(|_| !self.state.asleep);
         let given_up_for = &self.given_up_for;
         let of_given_up = |retry: &Envelope| {
             given_up_for.get(&retry.context.thread_id).map(|t| RetryTarget::Turn(*t))
@@ -706,15 +763,15 @@ impl<'a> AgentMachine<'a> {
             }
         }
         let Some(answered) = request.or(accepted) else {
-            return self.handled(Some(self.standing()));
+            return self.handled();
         };
-        self.begin_answer(&answered);
+        let thread = self.begin_answer(&answered);
         // Neither stored nor told before it is prepared: a turn without its tools and context is
         // not to be resumed, and what is told follows what is stored.
         let telling = mem::take(&mut self.telling);
         let changed = mem::take(&mut self.changed);
         self.preparing = Some(Preparing { request: answered, telling, changed });
-        let prepare = Step::Prepare { state: Box::new(self.state.clone()) };
+        let prepare = Step::Prepare { thread, state: Box::new(self.state.clone()) };
         self.moved(Next::Start(prepare))
     }
 
@@ -726,11 +783,9 @@ impl<'a> AgentMachine<'a> {
         if !self.body.begin_command(self.state, &request, &mut self.telling) {
             return self.moved(Next::TakeIn);
         }
-        if self.standing() == ActorState::Idle {
-            self.body.control.go_to(ActorState::CarryingOutCommand);
-        }
-        self.commanding = Some(request.clone());
-        let (request, state) = (Box::new(request), Box::new(self.state.clone()));
+        let request = Box::new(request);
+        self.doing = Doing::Command(request.clone());
+        let state = Box::new(self.state.clone());
         self.moved(Next::Start(Step::Command { request, state }))
     }
 
@@ -738,33 +793,30 @@ impl<'a> AgentMachine<'a> {
     /// committed, stored, then answered -, the agent where it stood before, and the batch it came
     /// in goes on.
     fn command_done(&mut self, carried_out: CommandResult<AgentCommandOutput>) -> Moved {
-        if let Some(request) = self.commanding.take() {
+        if let Doing::Command(request) = mem::replace(&mut self.doing, Doing::Nothing) {
             let (state, telling) = (&mut *self.state, &mut self.telling);
             let staged = self.body.end_command(state, &request, carried_out, telling);
             self.committed.extend(staged);
             self.changed = true;
         }
-        if self.standing() == ActorState::CarryingOutCommand {
-            self.go_to(ActorState::Idle);
-        }
         self.moved(Next::TakeIn)
     }
 
-    /// Records what `envelope`, taken between turns, settles of the turn set aside in its thread
+    /// Records what `envelope`, taken between turns, settles of the turn that waits in its thread
     /// (issue 602) - a decision on an approval, or the answers to questions, or that they were
     /// declined (issue 165) - or that someone left there, which leaves the questions nobody asked
     /// is left to answer unanswered (issue 482); who left the shell noted as it took it in. What
     /// the event leads to - questions an approved call now asks, the closing of questions
     /// answered, an approval withdrawn - is told; a call that may run now has the turn stand at
     /// `ExecutingTools` (`TurnState::standing`), to run it once it is taken up
-    /// (`take_up_set_aside`). Answers that do not count - from someone not asked, to questions no
+    /// (`take_up_waiting`). Answers that do not count - from someone not asked, to questions no
     /// longer open, not of the kind asked - are left out, logged without what they say, and the
     /// turn waits on.
-    fn settle_set_aside(&mut self, envelope: &Envelope) {
+    fn settle_waiting(&mut self, envelope: &Envelope) {
         let thread = envelope.context.thread_id;
         let id = self.body.id();
         let Some(mut turn) = self.body.turn(self.state, thread) else {
-            warn!("Agent {} has no turn set aside in thread {} to settle", id, thread);
+            warn!("Agent {} has no turn waiting in thread {} to settle", id, thread);
             return;
         };
         let sender = envelope.context.sender_id;
@@ -847,12 +899,15 @@ impl<'a> AgentMachine<'a> {
     /// Begins a turn in answer to the `ResponseRequested` - or the retry accepted - in `request`,
     /// in its context continued in the agent's name, with the channel as it is now, and tells
     /// `ResponseStarted`: what the turn is offered and given its first step prepares
-    /// (`Step::Prepare`).
-    fn begin_answer(&mut self, request: &Envelope) {
+    /// (`Step::Prepare`). It works on that turn now; returns its thread.
+    fn begin_answer(&mut self, request: &Envelope) -> ThreadId {
         let body = self.body;
         let (_, work) = body.work_for(request);
         let thread = request.context.thread_id;
-        let turn_id = body.begin_turn(self.state, thread, work.given_as(body.profile));
+        let turn_id = self.state.begin_turn(thread, work.given_as(body.profile));
+        // A turn begun - for a retry accepted asleep - has the agent awake (issue 235).
+        self.state.asleep = false;
+        self.doing = Doing::Turn(thread);
         debug!(
             "Starting generating messages for agent {} {} in turn {}",
             body.id(),
@@ -862,38 +917,41 @@ impl<'a> AgentMachine<'a> {
         if let Some(turn) = body.turn(self.state, thread) {
             turn.tell(ActorEvent::ResponseStarted { turn_id }, &mut self.telling);
         }
+        thread
     }
 
     /// The new turn prepared: offered the tools of its work (issue 290) and given its context; it
-    /// goes on in `Planning`, and the request it answers finds no turn given up in its thread any
-    /// more.
+    /// goes on with a model call, and the request it answers finds no turn given up in its thread
+    /// any more.
     fn prepared(
         &mut self,
         tool_sets: Vec<ToolSet>,
         parts: Vec<PromptPart>,
         knowledge: Vec<KnowledgeRef>,
         answered: Option<Envelope>,
-    ) -> ActorState {
-        let next = self.or_failed(|machine| {
-            let mut turn = machine.body.turn_under_way(machine.state)?;
+    ) {
+        let prepared = self.body.turn_under_way(self.state, self.doing.thread()).map(|mut turn| {
             turn.offer_tools(tool_sets);
             turn.set_context(parts, knowledge);
-            Ok(ActorState::Planning)
         });
-        if let Some(answered) = answered.filter(|_| next == ActorState::Planning) {
-            self.given_up_for.remove(&answered.context.thread_id);
+        match prepared {
+            Ok(()) => {
+                if let Some(answered) = answered {
+                    self.given_up_for.remove(&answered.context.thread_id);
+                }
+            }
+            Err(e) => self.fail_turn(&e),
         }
-        next
     }
 
     // --- A turn's steps -----------------------------------------------------------------------
 
     /// Before a model call: a turn that may make no more - `MAX_MODEL_CALLS` - is given up as
     /// `CallLimit` (issue 411), before its context is compacted for a call it will not make;
-    /// else what was said meanwhile is taken in first (`Next::Hear`).
-    fn plan(&mut self) -> Moved {
-        match self.body.turn_under_way(self.state).map(|turn| turn.may_call_model()) {
-            Ok(true) => self.moved(Next::Hear),
+    /// else what was said meanwhile in its `thread` is taken in first (`Next::Hear`).
+    fn plan(&mut self, thread: ThreadId) -> Moved {
+        match self.body.turn_under_way(self.state, Some(thread)).map(|turn| turn.may_call_model()) {
+            Ok(true) => self.moved(Next::Hear(thread)),
             Ok(false) => {
                 warn!(
                     "Agent {} {} asked its model {} times in one turn; the turn is given up",
@@ -902,11 +960,11 @@ impl<'a> AgentMachine<'a> {
                     MAX_MODEL_CALLS
                 );
                 self.give_up(GivenUpReason::CallLimit { calls: MAX_MODEL_CALLS });
-                self.handled(Some(ActorState::Idle))
+                self.handled()
             }
             Err(e) => {
                 self.fail_turn(&e);
-                self.handled(Some(ActorState::Idle))
+                self.handled()
             }
         }
     }
@@ -917,7 +975,8 @@ impl<'a> AgentMachine<'a> {
     /// answer what it was asked there, since no other turn follows for it. Then an activity due
     /// goes first (`Busy`); else the call is counted - and stored so - before it is made.
     fn heard_during_turn(&mut self, heard: bool) -> Moved {
-        let prepared = self.body.turn_under_way(self.state).and_then(|mut turn| {
+        let under_way = self.body.turn_under_way(self.state, self.doing.thread());
+        let prepared = under_way.and_then(|mut turn| {
             if heard {
                 let text = self.body.runtime.prompts().render(HEARD_WHILE_WORKING, ())?;
                 turn.place_turn_prompt(MessageRole::System, text);
@@ -932,11 +991,11 @@ impl<'a> AgentMachine<'a> {
         });
         self.changed = true;
         match prepared {
-            Ok(None) => self.handled(Some(ActorState::Busy)),
+            Ok(None) => self.handled(),
             Ok(Some(call)) => self.moved(Next::Start(call)),
             Err(e) => {
                 self.fail_turn(&e);
-                self.handled(Some(ActorState::Idle))
+                self.handled()
             }
         }
     }
@@ -953,10 +1012,9 @@ impl<'a> AgentMachine<'a> {
         message: Option<Message>,
         admitted: Vec<ToolCallState>,
         seen: &[Classification],
-    ) -> Result<ActorState> {
-        let mut turn = self.body.turn_under_way(self.state)?;
+    ) -> Result<()> {
+        let mut turn = self.body.turn_under_way(self.state, self.doing.thread())?;
         let telling = &mut self.telling;
-        self.changed = true;
         turn.see(seen);
         let calls = message.as_ref().is_some_and(|m| !m.tool_calls.is_empty());
         if let Some(message) = message {
@@ -967,20 +1025,19 @@ impl<'a> AgentMachine<'a> {
             }
             turn.say(message, telling);
         }
-        if calls {
-            return Ok(ActorState::ExecutingTools);
+        if !calls {
+            for event in turn.answered()? {
+                turn.tell(event, telling);
+            }
         }
-        for event in turn.answered()? {
-            turn.tell(event, telling);
-        }
-        Ok(if turn.ending().is_none() { ActorState::Planning } else { ActorState::Reflecting })
+        Ok(())
     }
 
     /// The activity due before the next model call (issue 284) - asked again as before the call;
     /// should none be due any more, the call is made -, told as it begins (`ActivityStarted`),
-    /// then carried out.
-    fn busy(&mut self) -> Moved {
-        let started = self.body.turn_under_way(self.state).map(|mut turn| {
+    /// then carried out, on the branch of `thread`.
+    fn busy(&mut self, thread: ThreadId) -> Moved {
+        let started = self.body.turn_under_way(self.state, Some(thread)).map(|mut turn| {
             let Some(activity) = due_activity(self.activities, &turn) else {
                 turn.call_model_next();
                 return None;
@@ -993,15 +1050,12 @@ impl<'a> AgentMachine<'a> {
         match started {
             Ok(Some(activity)) => {
                 let state = Box::new(self.state.clone());
-                self.moved(Next::Start(Step::CarryOut { activity, state }))
+                self.moved(Next::Start(Step::CarryOut { activity, thread, state }))
             }
-            Ok(None) => {
-                self.changed = true;
-                self.handled(Some(ActorState::Planning))
-            }
+            Ok(None) => self.handled(),
             Err(e) => {
                 self.fail_turn(&e);
-                self.handled(Some(ActorState::Idle))
+                self.handled()
             }
         }
     }
@@ -1013,10 +1067,10 @@ impl<'a> AgentMachine<'a> {
     /// reacts to it - a user interface reading what the agent uses - reads the context as it is
     /// now. A failure ends the turn - of a compaction, the call it was to make room for would not
     /// fit.
-    fn activity_done(&mut self, activity: usize, output: ActivityOutput) -> Result<ActorState> {
+    fn activity_done(&mut self, activity: usize, output: ActivityOutput) -> Result<()> {
         let component = &self.activities[activity];
         let name = component.activity().to_string();
-        let mut turn = self.body.turn_under_way(self.state)?;
+        let mut turn = self.body.turn_under_way(self.state, self.doing.thread())?;
         let said = turn
             .take_activity_output(&name, output)
             .with_context(|| format!("component '{}' failed at {}", component.id, name))?;
@@ -1025,8 +1079,7 @@ impl<'a> AgentMachine<'a> {
         let finished =
             ActorEvent::ActivityFinished { turn_id: turn.turn_id(), activity: name, output: said };
         turn.tell(finished, &mut self.telling);
-        self.changed = true;
-        Ok(ActorState::Planning)
+        Ok(())
     }
 
     /// The next of the tool calls that are ready, in the order the model made them, up to the
@@ -1045,11 +1098,11 @@ impl<'a> AgentMachine<'a> {
     /// its result, or the turn's end asked by a turn-end tool (issue 668). While a call waits for
     /// a person, the turn waits.
     fn next_call(&mut self) -> Moved {
-        let mut turn = match self.body.turn_under_way(self.state) {
+        let mut turn = match self.body.turn_under_way(self.state, self.doing.thread()) {
             Ok(turn) => turn,
             Err(e) => {
                 self.fail_turn(&e);
-                return self.handled(Some(ActorState::Idle));
+                return self.handled();
             }
         };
         if let Some((index, call, answers)) = turn.tool_calls().to_run().into_iter().next() {
@@ -1063,33 +1116,28 @@ impl<'a> AgentMachine<'a> {
         let Some((tool_message, ToolStep { calls, after_step, .. })) =
             turn.tool_calls().collect(internal)
         else {
-            return self.handled(Some(ActorState::WaitingForUser));
+            // It waits for a person: so does the turn, and the agent goes on between turns.
+            self.doing = Doing::Nothing;
+            return self.handled();
         };
-        self.changed = true;
         turn.close_step(tool_message, after_step, &mut self.telling);
-        let next = turn.collected(&calls).map(|events| {
-            for event in events {
-                turn.tell(event, &mut self.telling);
+        match turn.collected(&calls) {
+            Ok(events) => {
+                for event in events {
+                    turn.tell(event, &mut self.telling);
+                }
             }
-            if turn.ending().is_some() {
-                ActorState::Reflecting
-            } else {
-                ActorState::Planning
-            }
-        });
-        let next = next.unwrap_or_else(|e| {
-            self.fail_turn(&e.into());
-            ActorState::Idle
-        });
-        self.handled(Some(next))
+            Err(e) => self.fail_turn(&e.into()),
+        }
+        self.handled()
     }
 
     // --- A turn's end -------------------------------------------------------------------------
 
-    /// Takes the turn under way over and ends it - reflected on, or cancelled: nothing of it is
-    /// reflected on - and returns where the agent lands: `Sleeping` once its answer is done and a
-    /// turn-end tool asked for it (`stop`, `bye`: `Ending::Done` landing asleep), else `Idle` - a
-    /// cancelled turn whatever was asked.
+    /// Takes the turn it works on over and ends it - reflected on, or cancelled: nothing of it is
+    /// reflected on -, and works on nothing then: it lands asleep once the turn's answer is done
+    /// and a turn-end tool asked for it (`stop`, `bye`: `Ending::Done` landing asleep), else idle -
+    /// a cancelled turn whatever was asked.
     ///
     /// What the turn staged for a system service - its notes, its memory - is committed by the
     /// kernel (`ActorRuntime::commit_staged`, issues 518, 607), which announces it, and the turn
@@ -1098,13 +1146,10 @@ impl<'a> AgentMachine<'a> {
     /// state as the turn left it. The requests of the calls it abandoned are withdrawn (issue
     /// 148). The end is told even with no final messages - a plan cancelled before any step
     /// produced a visible answer still has to tell observers that generation stopped.
-    fn end_turn(&mut self, cancelled: bool) -> Result<ActorState> {
-        let turn = self.body.turn_under_way(self.state)?;
+    fn end_turn(&mut self, cancelled: bool) -> Result<()> {
+        let turn = self.body.turn_under_way(self.state, self.doing.thread())?;
         // Read before the turn is taken over, which ends it.
-        let next = match turn.ending() {
-            Some(Ending::Done { then: Landing::Asleep }) if !cancelled => ActorState::Sleeping,
-            _ => ActorState::Idle,
-        };
+        let asleep = !cancelled && turn.ending() == Some(Ending::Done { then: Landing::Asleep });
         let turn_id = turn.turn_id();
         let CommittedTurn { final_messages, answering, abandoned_calls, staged } =
             turn.commit(cancelled, &mut self.telling);
@@ -1113,6 +1158,8 @@ impl<'a> AgentMachine<'a> {
         let finished =
             ActorEvent::TurnFinished { turn_id, messages: final_messages, deferred: false };
         self.telling.tell(&answering, finished);
+        self.state.asleep |= asleep;
+        self.doing = Doing::Nothing;
         self.changed = true;
         debug!(
             "Agent {} {} ended its turn{}",
@@ -1120,7 +1167,7 @@ impl<'a> AgentMachine<'a> {
             self.body.scoped_name(),
             if cancelled { ", cancelled" } else { "" }
         );
-        Ok(next)
+        Ok(())
     }
 
     /// Gives up the turn under way after `error`: logs the full error and gives the turn up as
@@ -1132,28 +1179,18 @@ impl<'a> AgentMachine<'a> {
         self.give_up(GivenUpReason::Failed { message: failure_message(error) });
     }
 
-    /// Gives up the turn under way and every turn set aside (issue 602), as it leaves the channel
-    /// (`give_up_left`). Where it settles then is its caller's.
+    /// Gives up every turn under way (issue 602) - the one it works on and those that wait -, as
+    /// it leaves the channel.
     fn give_up_every_turn(&mut self) {
-        let control = &self.body.control;
-        let threads: Vec<ThreadId> =
-            control.thread().into_iter().chain(control.waiting_threads()).collect();
-        for thread in threads {
-            self.give_up_left(thread);
+        for thread in self.threads_under_way() {
+            self.give_up_in(thread, GivenUpReason::Left);
         }
     }
 
-    /// Gives up the turn of `thread` - the one that runs, or one set aside there -, as one it
-    /// left (`GivenUpReason::Left`), and has it no longer run or wait (`RunControl::let_go_of`).
-    fn give_up_left(&mut self, thread: ThreadId) {
-        self.give_up_in(thread, GivenUpReason::Left);
-        self.body.control.let_go_of(thread);
-    }
-
-    /// Gives the turn under way up for `reason` (`give_up_in`); between turns there is nothing
+    /// Gives the turn it works on up for `reason` (`give_up_in`); between turns there is nothing
     /// to give up.
     fn give_up(&mut self, reason: GivenUpReason) {
-        let Some(thread) = self.body.control.thread() else { return };
+        let Some(thread) = self.doing.thread() else { return };
         self.give_up_in(thread, reason);
     }
 
@@ -1164,7 +1201,11 @@ impl<'a> AgentMachine<'a> {
     /// waited for are withdrawn (issue 148), and the channel's users are told with `TurnGivenUp`,
     /// with the reason recorded - also by an agent that was stopped: it is leaving the channel,
     /// which takes what it says until its task has ended (issue 262). Nothing if no turn is there.
+    /// It no longer works on that turn.
     fn give_up_in(&mut self, thread: ThreadId, reason: GivenUpReason) {
+        if self.doing.thread() == Some(thread) {
+            self.doing = Doing::Nothing;
+        }
         let Some(under_way) = self.state.turn(thread) else { return };
         let recorded = match self.body.lowered(&under_way.work) {
             Some(channel) => GivenUpReason::Lowered { channel },
@@ -1232,20 +1273,42 @@ mod tests {
     use caelumora_domain::agent::{AgentChannelState, Branch};
     use caelumora_domain::command::{CommandDescription, CommandOutput};
     use caelumora_domain::confidentiality::Confidentiality;
+    use caelumora_domain::course::testing::in_tools;
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::MessageId;
+    use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::tool::ToolResultStatus;
     use caelumora_domain::value::command_name::CommandName;
     use caelumora_domain::work::Work;
 
-    /// The body of an agent with a turn under way in its line, standing at `step`, and its state.
+    /// The body of an agent with a turn under way in its line, standing at `step` - a model call,
+    /// an activity, its end, or a call waiting for a person -, and its state.
     fn under_way(step: ActorState) -> (AgentBody, AgentChannelState) {
         let body = AgentBody::detached(Vec::new());
         let mut state = AgentChannelState::default();
         let work = Work::new(Default::default(), None, Default::default(), Default::default());
-        body.begin_turn(&mut state, ThreadId::default(), work);
-        body.control.go_to(step);
+        let line = ThreadId::default();
+        state.begin_turn(line, work);
+        let mut turn = body.turn(&mut state, line).expect("begun");
+        match step {
+            ActorState::Planning => {}
+            ActorState::Busy => turn.take_up_activity(),
+            ActorState::Reflecting => {
+                turn.end_as(Ending::Done { then: Landing::Awake });
+            }
+            ActorState::WaitingForUser => {
+                let asks = ToolCallState::pending(make_tool_call("ask"), false, None, None);
+                state.turn_mut(line).expect("begun").kind = in_tools(vec![asks]);
+            }
+            step => panic!("no turn made to stand at {step:?}"),
+        }
+        assert_eq!(state.turn(line).map(TurnState::standing), Some(step));
         (body, state)
+    }
+
+    /// The control of an agent with `state` as it resumes.
+    fn control_of(state: &AgentChannelState) -> AgentControl {
+        AgentControl::new(Published::of(&Doing::resuming(state), state))
     }
 
     /// What `moved` leaves to do, in the order the shell does it, with what it tells; nothing for
@@ -1267,7 +1330,7 @@ mod tests {
             Next::Start(Step::CarryOut { .. }) => Some("carry out"),
             Next::Start(Step::Command { .. }) => Some("carry out the command"),
             Next::Start(Step::RunCall { .. }) => Some("run a call"),
-            Next::Hear => Some("hear"),
+            Next::Hear(_) => Some("hear"),
             Next::Wait => Some("wait"),
             Next::TakeIn => Some("take in"),
             Next::Exit => Some("exit"),
@@ -1287,8 +1350,9 @@ mod tests {
     #[test]
     fn a_model_call_is_counted_and_stored_before_it_is_made() {
         let (body, mut state) = under_way(ActorState::Planning);
-        let control = AgentControl::new(Published::of(&body.control, &state));
+        let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        machine.start(&[]);
         assert_eq!(kinds(&machine.advance()), ["tell []", "hear"], "what was said first");
         assert_eq!(
             kinds(&machine.take(Input::HeardDuringTurn(false))),
@@ -1301,10 +1365,12 @@ mod tests {
         let internal = Classification::general(Confidentiality::Internal);
         let (body, mut state) = under_way(ActorState::Planning);
         let label = |machine: &mut AgentMachine<'_>| {
-            body.turn_under_way(machine.state()).unwrap().situation().label()
+            let line = Some(ThreadId::default());
+            body.turn_under_way(machine.state(), line).unwrap().situation().label()
         };
-        let control = AgentControl::new(Published::of(&body.control, &state));
+        let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        machine.start(&[]);
         let before = label(&mut machine);
         assert_ne!(before, internal);
         machine.step_ended(StepEnd::Interrupted);
@@ -1315,17 +1381,22 @@ mod tests {
             admitted: Vec::new(),
             seen,
         });
-        assert_eq!(kinds(&moved), ["store", "tell [\"CompleteMessageGenerated\"]"]);
+        assert_eq!(
+            kinds(&moved),
+            ["store", "tell [\"CompleteMessageGenerated\", \"StateChanged\"]"],
+            "where it stands told after what it did"
+        );
         assert_eq!(label(&mut machine), internal, "seen with the answer");
-        assert_eq!(body.control.state(), ActorState::Reflecting, "an answer without calls ends it");
+        assert_eq!(machine.standing(), ActorState::Reflecting, "an answer without calls ends it");
     }
 
     #[test]
     fn a_turn_begun_is_stored_and_told_once_it_is_prepared() {
         let body = AgentBody::detached(Vec::new());
         let mut state = AgentChannelState::default();
-        let control = AgentControl::new(Published::of(&body.control, &state));
+        let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        machine.start(&[]);
         let asked = ActorEvent::ResponseRequested { reason: RequestReason::default() };
         let request = Envelope::new(Default::default(), asked);
         let taken =
@@ -1334,46 +1405,53 @@ mod tests {
         assert_eq!(kinds(&moved), ["tell []", "prepare"], "nothing stored, nothing told yet");
         let prepared =
             StepEnd::Prepared { tool_sets: Vec::new(), parts: Vec::new(), knowledge: Vec::new() };
-        assert_eq!(kinds(&machine.step_ended(prepared)), ["store", "tell [\"ResponseStarted\"]"]);
-        assert_eq!(body.control.state(), ActorState::Planning);
+        assert_eq!(
+            kinds(&machine.step_ended(prepared)),
+            ["store", "tell [\"ResponseStarted\", \"StateChanged\"]"],
+            "where it stands told after the turn began"
+        );
+        assert_eq!(machine.standing(), ActorState::Planning);
     }
 
     #[test]
     fn a_turn_is_committed_and_stored_before_its_end_is_told() {
         let (body, mut state) = under_way(ActorState::Reflecting);
-        let control = AgentControl::new(Published::of(&body.control, &state));
+        let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        machine.start(&[]);
         let moved = machine.advance();
         assert_eq!(
             kinds(&moved),
-            ["commit", "store", "tell [\"TurnFinished\"]", "drop the answered"],
+            ["commit", "store", "tell [\"TurnFinished\", \"StateChanged\"]", "drop the answered"],
             "and the request it answered too is dropped (issue 567)"
         );
-        assert_eq!(body.control.state(), ActorState::Idle);
+        assert_eq!(machine.standing(), ActorState::Idle);
         assert!(machine.state().turn(ThreadId::default()).is_none(), "taken over");
     }
 
     #[test]
     fn a_stream_that_ends_without_an_answer_ends_the_turn() {
         let (body, mut state) = under_way(ActorState::Planning);
-        let control = AgentControl::new(Published::of(&body.control, &state));
+        let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        machine.start(&[]);
         let moved = machine.step_ended(StepEnd::StreamEnded { seen: Vec::new() });
-        assert_eq!(kinds(&moved), ["store", "tell []"]);
-        assert_eq!(body.control.state(), ActorState::Reflecting, "not another call");
+        assert_eq!(kinds(&moved), ["store", "tell [\"StateChanged\"]"]);
+        assert_eq!(machine.standing(), ActorState::Reflecting, "not another call");
     }
 
     #[test]
     fn the_calls_of_a_step_run_one_by_one_each_stored_before_it_starts() {
         let (body, mut state) = under_way(ActorState::Planning);
-        let control = AgentControl::new(Published::of(&body.control, &state));
+        let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        machine.start(&[]);
         let call = |id: &str| ToolCall::new(Some(id.to_string()), id, serde_json::Value::Null);
         let message = Message { tool_calls: vec![call("a"), call("b")], ..answer("calls") };
         let admitted = vec![ToolCallState::approved(call("a")), ToolCallState::approved(call("b"))];
         let answered = StepEnd::Answered { message: Some(message), admitted, seen: Vec::new() };
         machine.step_ended(answered);
-        assert_eq!(body.control.state(), ActorState::ExecutingTools);
+        assert_eq!(machine.standing(), ActorState::ExecutingTools);
         let turn = machine.state().turn(ThreadId::default()).unwrap().work.turn_id;
 
         let moved = machine.advance();
@@ -1391,8 +1469,9 @@ mod tests {
         let done = StepEnd::CallDone { index, result: ran, changes: TurnChanges::default() };
         assert_eq!(kinds(&machine.step_ended(done)), ["store", "tell []"], "its result stored");
         let moved = machine.advance();
-        assert_eq!(kinds(&moved), ["store", "tell [\"CompleteMessageGenerated\"]"]);
-        assert_eq!(body.control.state(), ActorState::Planning, "the step collected");
+        let told = "tell [\"CompleteMessageGenerated\", \"StateChanged\"]";
+        assert_eq!(kinds(&moved), ["store", told]);
+        assert_eq!(machine.standing(), ActorState::Planning, "the step collected");
         let messages = machine.state().transcript.messages(ThreadId::default());
         let results = &messages.last().unwrap().tool_results;
         assert_eq!(
@@ -1405,11 +1484,12 @@ mod tests {
     #[test]
     fn a_step_that_fails_gives_its_turn_up_and_says_so() {
         let (body, mut state) = under_way(ActorState::Busy);
-        let control = AgentControl::new(Published::of(&body.control, &state));
+        let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        machine.start(&[]);
         let moved = machine.step_ended(StepEnd::Failed(anyhow!("boom")));
-        assert_eq!(kinds(&moved), ["store", "tell [\"TurnGivenUp\"]"]);
-        assert_eq!(body.control.state(), ActorState::Idle);
+        assert_eq!(kinds(&moved), ["store", "tell [\"TurnGivenUp\", \"StateChanged\"]"]);
+        assert_eq!(machine.standing(), ActorState::Idle);
     }
 
     /// The signals a test leaves in `control` as the methods of `Actor` do, each decided by
@@ -1424,18 +1504,20 @@ mod tests {
     #[test]
     fn a_cancel_breaks_off_the_step_that_runs_and_the_next_move_ends_the_turn() {
         let (body, mut state) = under_way(ActorState::Planning);
-        let control = AgentControl::new(Published::of(&body.control, &state));
+        let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        machine.start(&[]);
         assert_eq!(kinds(&machine.take(Input::HeardDuringTurn(false)))[2], "call the model");
         let moved = signalled(&mut machine, &control, Signal::Cancel(None));
         assert_eq!(moved.abort, Some(Interruption::TurnEnded), "the model call is broken off");
-        assert_eq!(kinds(&moved), ["store", "tell []"], "its end decided and stored at once");
+        let decided = ["store", "tell [\"StateChanged\"]"];
+        assert_eq!(kinds(&moved), decided, "its end decided and stored at once");
+        assert_eq!(machine.standing(), ActorState::Cancelling, "and told so (issue 667)");
         let moved = machine.step_ended(StepEnd::Interrupted);
         assert_eq!(kinds(&moved), ["store", "tell []"]);
-        assert_eq!(kinds(&machine.advance()), ["store", "tell []"]);
-        assert_eq!(body.control.state(), ActorState::Cancelling, "ended by the next move");
         let moved = machine.advance();
-        assert_eq!(kinds(&moved)[..3], ["commit", "store", "tell [\"TurnFinished\"]"]);
+        let ended = ["commit", "store", "tell [\"TurnFinished\", \"StateChanged\"]"];
+        assert_eq!(kinds(&moved), ended, "ended by the next move");
     }
 
     #[test]
@@ -1444,27 +1526,29 @@ mod tests {
             |state: &AgentChannelState| state.turn(ThreadId::default()).unwrap().work.turn_id;
         let (body, mut state) = under_way(ActorState::Planning);
         let turn = turn_of(&state);
-        let control = AgentControl::new(Published::of(&body.control, &state));
+        let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        machine.start(&[]);
         machine.advance();
         signalled(&mut machine, &control, Signal::Cancel(None));
         let moved = signalled(&mut machine, &control, Signal::Retry(turn));
         assert_eq!(kinds(&moved), ["tell []"], "the cancel came first: nothing decided");
-        machine.advance();
         let moved = machine.advance();
-        assert_eq!(kinds(&moved)[2], "tell [\"TurnFinished\"]", "taken over as cancelled");
+        let finished = "tell [\"TurnFinished\", \"StateChanged\"]";
+        assert_eq!(kinds(&moved)[2], finished, "taken over as cancelled");
 
         let (body, mut state) = under_way(ActorState::Planning);
         let turn = turn_of(&state);
-        let control = AgentControl::new(Published::of(&body.control, &state));
+        let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        machine.start(&[]);
         machine.advance();
         signalled(&mut machine, &control, Signal::Retry(turn));
-        machine.advance();
-        assert_eq!(body.control.state(), ActorState::Cancelling);
+        assert_eq!(machine.standing(), ActorState::Cancelling);
         let moved = machine.advance();
-        assert_eq!(kinds(&moved), ["store", "tell [\"TurnGivenUp\"]"], "given up (issue 235)");
-        assert_eq!(body.control.state(), ActorState::Idle);
+        let given_up = ["store", "tell [\"TurnGivenUp\", \"StateChanged\"]"];
+        assert_eq!(kinds(&moved), given_up, "given up (issue 235)");
+        assert_eq!(machine.standing(), ActorState::Idle);
     }
 
     /// A user interrupting a call the move just stored as running, before the shell ran it: the
@@ -1473,8 +1557,9 @@ mod tests {
     #[test]
     fn a_call_interrupted_as_it_starts_is_broken_off_and_still_answered() {
         let (body, mut state) = under_way(ActorState::Planning);
-        let control = AgentControl::new(Published::of(&body.control, &state));
+        let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        machine.start(&[]);
         let call = ToolCall::new(Some("a".to_string()), "a", serde_json::Value::Null);
         let message = Message { tool_calls: vec![call.clone()], ..answer("calls") };
         let admitted = vec![ToolCallState::approved(call.clone())];
@@ -1499,7 +1584,7 @@ mod tests {
         machine.step_ended(done);
         machine.advance();
         assert_eq!(
-            body.control.state(),
+            machine.standing(),
             ActorState::Planning,
             "the step collected, the turn goes on"
         );
@@ -1511,8 +1596,9 @@ mod tests {
     fn a_signal_while_a_turn_is_prepared_leaves_its_beginning_held_back() {
         let body = AgentBody::detached(Vec::new());
         let mut state = AgentChannelState::default();
-        let control = AgentControl::new(Published::of(&body.control, &state));
+        let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        machine.start(&[]);
         let asked = ActorEvent::ResponseRequested { reason: RequestReason::default() };
         let request = Envelope::new(Default::default(), asked);
         let taken =
@@ -1523,8 +1609,37 @@ mod tests {
         assert_eq!(moved.abort, Some(Interruption::Stopped), "preparing does not heed it");
         let prepared =
             StepEnd::Prepared { tool_sets: Vec::new(), parts: Vec::new(), knowledge: Vec::new() };
-        assert_eq!(kinds(&machine.step_ended(prepared)), ["store", "tell [\"ResponseStarted\"]"]);
+        let began = ["store", "tell [\"ResponseStarted\", \"StateChanged\"]"];
+        assert_eq!(kinds(&machine.step_ended(prepared)), began);
         assert_eq!(kinds(&machine.advance()), ["store", "tell []", "exit"], "then it stops");
+    }
+
+    /// A cancel reaches a turn while it is prepared (issue 667, step 5c-3): the agent stands in it
+    /// from its beginning. Nothing of it is stored or told before it is prepared; then it is
+    /// taken over.
+    #[test]
+    fn a_turn_being_prepared_is_cancelled_once_it_is_prepared() {
+        let body = AgentBody::detached(Vec::new());
+        let mut state = AgentChannelState::default();
+        let control = control_of(&state);
+        let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        machine.start(&[]);
+        let asked = ActorEvent::ResponseRequested { reason: RequestReason::default() };
+        let request = Envelope::new(Default::default(), asked);
+        let taken =
+            TakenIn { request: Some(request), retries: Vec::new(), command: None, settled: None };
+        machine.take(Input::TakenIn(Box::new(taken)));
+        assert_eq!(control.standing(), ActorState::Planning, "in the turn from its beginning");
+        assert_eq!(control.answering_in(), Some(ThreadId::default()));
+        let moved = signalled(&mut machine, &control, Signal::Cancel(None));
+        assert_eq!(kinds(&moved), ["tell []"], "neither stored nor told before it is prepared");
+        let prepared =
+            StepEnd::Prepared { tool_sets: Vec::new(), parts: Vec::new(), knowledge: Vec::new() };
+        let began = ["store", "tell [\"ResponseStarted\", \"StateChanged\"]"];
+        assert_eq!(kinds(&machine.step_ended(prepared)), began);
+        assert_eq!(machine.standing(), ActorState::Cancelling);
+        let ended = ["commit", "store", "tell [\"TurnFinished\", \"StateChanged\"]"];
+        assert_eq!(kinds(&machine.advance()), ended, "taken over");
     }
 
     /// Issue 269: a command is carried out where it came in what is taken in - one not carried
@@ -1533,8 +1648,9 @@ mod tests {
     fn a_command_is_carried_out_where_it_came_and_the_batch_goes_on() {
         let body = AgentBody::detached(Vec::new());
         let mut state = AgentChannelState::default();
-        let control = AgentControl::new(Published::of(&body.control, &state));
+        let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        machine.start(&[]);
         let asked = ActorEvent::ResponseRequested { reason: RequestReason::default() };
         let request = Envelope::new(Default::default(), asked);
         let commanded = ActorEvent::CommandRequested {
@@ -1613,17 +1729,19 @@ mod tests {
     fn a_command_is_a_step_stored_only_with_its_end_and_the_batch_goes_on_after_it() {
         let (body, taken) = noting();
         let mut state = AgentChannelState::default();
-        let control = AgentControl::new(Published::of(&body.control, &state));
+        let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        machine.start(&[]);
         let moved = machine.take(Input::TakenIn(Box::new(taken)));
-        assert_eq!(kinds(&moved), ["tell [\"CommandStarted\"]", "carry out the command"]);
+        let started = "tell [\"CommandStarted\", \"StateChanged\"]";
+        assert_eq!(kinds(&moved), [started, "carry out the command"], "begun, then shown so");
         assert_eq!(control.standing(), ActorState::CarryingOutCommand, "shown carrying it out");
         assert!(!control.signal(Signal::Cancel(None)), "a cancel reaches no command");
         let done = StepEnd::CommandDone(Ok(CommandOutput::private("Noted.").into()));
         let moved = machine.step_ended(done);
         assert_eq!(
             kinds(&moved),
-            ["commit", "store", "tell [\"CommandExecuted\"]", "take in"],
+            ["commit", "store", "tell [\"CommandExecuted\", \"StateChanged\"]", "take in"],
             "committed, stored, then answered"
         );
         assert_eq!(control.standing(), ActorState::Idle, "where it stood");
@@ -1641,10 +1759,10 @@ mod tests {
     fn a_sleeping_agent_carries_a_command_out_asleep() {
         let (body, mut taken) = noting();
         taken.request = None;
-        body.control.go_to(ActorState::Sleeping);
         let mut state = AgentChannelState { asleep: true, ..AgentChannelState::default() };
-        let control = AgentControl::new(Published::of(&body.control, &state));
+        let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        machine.start(&[]);
         machine.take(Input::TakenIn(Box::new(taken)));
         assert_eq!(control.standing(), ActorState::Sleeping, "it stays asleep");
         let moved = signalled(&mut machine, &control, Signal::Wakeup);
@@ -1657,24 +1775,137 @@ mod tests {
     #[test]
     fn a_stop_ends_the_run_with_the_turn_kept_where_it_stands() {
         let (body, mut state) = under_way(ActorState::Planning);
-        let control = AgentControl::new(Published::of(&body.control, &state));
+        let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        machine.start(&[]);
         machine.take(Input::HeardDuringTurn(false));
         let moved = signalled(&mut machine, &control, Signal::Stop);
         assert_eq!(moved.abort, Some(Interruption::Stopped), "told apart from a cancel");
         machine.step_ended(StepEnd::Interrupted);
         assert_eq!(kinds(&machine.advance()), ["store", "tell []", "exit"]);
-        assert_eq!(body.control.state(), ActorState::Planning, "to be resumed there");
+        assert_eq!(machine.standing(), ActorState::Planning, "to be resumed there");
         assert!(machine.state().turn(ThreadId::default()).is_some(), "nothing given up");
     }
 
+    /// Issue 602: a turn whose step comes to wait for a person waits, and the agent goes on
+    /// between turns, waiting for a person as a whole; the turn is still under way, and stored
+    /// waiting, it waits as the agent resumes.
     #[test]
-    fn a_turn_waiting_for_a_person_is_set_aside_and_the_agent_goes_on_between_turns() {
-        let (body, mut state) = under_way(ActorState::WaitingForUser);
-        let control = AgentControl::new(Published::of(&body.control, &state));
+    fn a_turn_that_comes_to_wait_for_a_person_waits_and_the_agent_goes_on_between_turns() {
+        let (body, mut state) = under_way(ActorState::Planning);
+        let line = ThreadId::default();
+        let turn = state.turn(line).unwrap().work.turn_id;
+        let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
-        assert_eq!(kinds(&machine.advance()), ["store", "tell []"]);
-        assert_eq!(body.control.state(), ActorState::Idle);
+        machine.start(&[]);
+        let call = ToolCall::new(Some("a".to_string()), "a", serde_json::Value::Null);
+        let message = Message { tool_calls: vec![call.clone()], ..answer("calls") };
+        let admitted = vec![ToolCallState::pending(call, false, None, None)];
+        let answered = StepEnd::Answered { message: Some(message), admitted, seen: Vec::new() };
+        machine.step_ended(answered);
+        assert_eq!(machine.standing(), ActorState::WaitingForUser, "its call waits");
+        assert_eq!(kinds(&machine.advance()), ["store", "tell []"], "it waits, nothing to tell");
+        assert!(machine.under_way().is_none(), "the agent works on it no longer");
+        assert_eq!(machine.waiting(), BTreeSet::from([line]));
+        assert_eq!(control.turn_under_way(line), Some(turn), "still under way");
+        assert_eq!(control.answering_in(), None, "answering nowhere");
+        assert_eq!(kinds(&machine.advance()), ["tell []", "wait"], "it waits between turns");
+        drop(machine);
+
+        let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        machine.start(&[]);
+        assert_eq!(machine.standing(), ActorState::WaitingForUser, "resumed waiting");
         assert_eq!(kinds(&machine.take(Input::Closed)), ["store", "tell []", "exit"]);
+    }
+
+    /// Issue 602: an agent that went to sleep after a turn resumes asleep, as it stood - not as any
+    /// thread's part says -, and takes up no turn that goes on before it is woken.
+    #[test]
+    fn asleep_it_resumes_asleep_and_takes_no_turn_up_before_it_is_woken() {
+        let (body, mut state) = under_way(ActorState::Planning);
+        state.asleep = true;
+        let control = control_of(&state);
+        assert_eq!(control.standing(), ActorState::Sleeping, "asleep again");
+        let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        machine.start(&[]);
+        assert_eq!(kinds(&machine.advance()), ["tell []", "wait"], "the turn waits");
+        machine.on_signal(Signal::Wakeup);
+        assert_eq!(kinds(&machine.advance()), ["store", "tell [\"StateChanged\"]"], "taken up");
+        assert_eq!(machine.standing(), ActorState::Planning);
+    }
+
+    /// A turn whose answer is done and that a turn-end tool asked to land asleep has the agent
+    /// asleep, kept in its state (issue 667).
+    #[test]
+    fn a_turn_that_lands_asleep_has_the_agent_asleep() {
+        let (body, mut state) = under_way(ActorState::Planning);
+        state.turn_mut(ThreadId::default()).unwrap().end_as(Ending::Done { then: Landing::Asleep });
+        let control = control_of(&state);
+        let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        machine.start(&[]);
+        machine.advance();
+        assert_eq!(machine.standing(), ActorState::Sleeping);
+        assert!(machine.state().asleep, "kept in its state, stored with it");
+    }
+
+    /// Its first move tells where it stands, as a whole (issue 602) - after the turns of the
+    /// threads whose membership ended were given up (issue 659).
+    #[test]
+    fn its_first_move_tells_where_it_stands_after_what_it_gave_up() {
+        let body = AgentBody::detached(Vec::new());
+        let mut state = AgentChannelState::default();
+        let control = control_of(&state);
+        let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        assert_eq!(kinds(&machine.start(&[])), ["tell [\"StateChanged\"]"]);
+
+        let (body, mut state) = under_way(ActorState::Planning);
+        let control = control_of(&state);
+        let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        let moved = machine.start(&[(ThreadId::default(), None)]);
+        assert_eq!(kinds(&moved), ["store", "tell [\"TurnGivenUp\", \"StateChanged\"]"]);
+        assert_eq!(machine.standing(), ActorState::Idle, "the turn it went on with given up");
+    }
+
+    /// An agent that leaves its channel asleep is stored awake, and tells so: a participant that
+    /// joins again opens where it stood, awake.
+    #[test]
+    fn a_sleeping_agent_that_leaves_is_stored_awake() {
+        let body = AgentBody::detached(Vec::new());
+        let mut state = AgentChannelState { asleep: true, ..AgentChannelState::default() };
+        let control = control_of(&state);
+        let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        machine.start(&[]);
+        signalled(&mut machine, &control, Signal::End);
+        let moved = machine.advance();
+        assert_eq!(kinds(&moved), ["store", "tell [\"StateChanged\"]", "exit"]);
+        assert!(!machine.state().asleep);
+    }
+
+    /// Issue 602: of two turns stored that go on by themselves, the agent goes on with one; the
+    /// other waits - what happens in its thread waits with it -, and is taken up once the first
+    /// ended.
+    #[test]
+    fn of_two_turns_that_go_on_one_runs_and_the_other_waits_for_it() {
+        let (body, mut state) = under_way(ActorState::Planning);
+        let there = ThreadId::new();
+        let work = Work::new(Default::default(), None, Default::default(), Default::default());
+        state.begin_turn(there, work);
+        let first = state.resumes_in().expect("one goes on");
+        let other = if first == there { ThreadId::default() } else { there };
+        state.turn_mut(first).unwrap().end_as(Ending::Done { then: Landing::Awake });
+        let control = control_of(&state);
+        let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        machine.start(&[]);
+        assert_eq!(machine.waiting(), BTreeSet::from([other]), "the other waits");
+        assert!(control.turn_under_way(other).is_some(), "under way all the same");
+        machine.advance();
+        assert_eq!(machine.standing(), ActorState::WaitingForUser, "not taken up yet");
+        machine.advance();
+        assert_eq!(
+            machine.under_way().map(|turn| turn.work.turn_id),
+            control.turn_under_way(other)
+        );
+        assert_eq!(machine.standing(), ActorState::Planning, "taken up once the first ended");
+        assert!(machine.waiting().is_empty());
     }
 }
