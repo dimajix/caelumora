@@ -289,8 +289,8 @@ plugin or a library depends on:
     these declarations ([COMPONENTS.md](COMPONENTS.md#what-a-container-accepts)). A service that
     decides for the kernel - a policy, one of the kernel's managers, a store - is the kernel's, and
     a component of a library does not declare it - the kernel is not built where one does: what it
-    needs decided it asks of the kernel, through the turn's view - a command or an activity,
-    handed the `Turn`, through `Turn::view` - and the `Situation` it is called with
+    needs decided it asks of the kernel, through the turn's view - a command, handed the `Turn`,
+    through `Turn::view` - and the `Situation` it is called with
     (`can_keep_content`, `copy_attachment`; the executor's `admit_tool_call`, issue 516), and what
     it reads it reads through the readers (`Situation::session`, `SessionReader`). What it needs of
     another crate it declares as the trait that crate offers for it, or, of a system service, as

@@ -5,8 +5,8 @@
 use super::{tool, WorkspaceComponent};
 use crate::NAMESPACE;
 use async_trait::async_trait;
+use caelumora_agents::situation::Situation;
 use caelumora_agents::tool::ToolError;
-use caelumora_agents::turn::Turn;
 use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_api::workspace::WorkspaceReader;
 use caelumora_compaction::{CompactionError, GivenAgain, KnowledgeRestorer};
@@ -32,10 +32,9 @@ impl KnowledgeRestorer for WorkspaceComponent {
     /// `Prompt` if the text a file is given under cannot be had.
     async fn give_again(
         &self,
-        turn: &mut Turn<'_>,
+        situation: &Situation<'_>,
         given: &[KnowledgeSource],
     ) -> Result<Vec<GivenAgain>, CompactionError> {
-        let situation = turn.situation();
         let Some(reader) = situation.reader::<dyn WorkspaceReader>().await else {
             return Ok(Vec::new());
         };
@@ -70,7 +69,7 @@ impl KnowledgeRestorer for WorkspaceComponent {
             let text = self
                 .prompts
                 .render(&format!("{NAMESPACE}.file"), context! { path => path.as_str(), text })?;
-            let knowledge = tool::known(&turn.situation(), seen, &at, Some(digest));
+            let knowledge = tool::known(situation, seen, &at, Some(digest));
             again.push(GivenAgain { name: path, text, knowledge });
         }
         Ok(again)
@@ -100,7 +99,7 @@ mod tests {
         fs::write(world.dir().join("big.txt"), "x".repeat(100)).unwrap();
         fs::write(world.dir().join("image.png"), b"\x89PNG\xff").unwrap();
         let mut state = AgentChannelState::default();
-        let mut turn = workspace_turn(&world, &mut state);
+        let turn = workspace_turn(&world, &mut state);
         let restorer = component(json!({ "max_output_bytes": 64 }));
         let id = world.workspace.id;
         let once = Some(digest::content(b"# Plan\nthen"));
@@ -118,7 +117,7 @@ mod tests {
             KnowledgeSource::entity::<Workspace>(id, once),
         ];
 
-        let again = restorer.give_again(&mut turn, &given).await.unwrap();
+        let again = restorer.give_again(&turn.situation(), &given).await.unwrap();
         let [plan] = again.as_slice() else { panic!("the plan alone: {again:?}") };
         assert_eq!(plan.name, "docs/plan.md");
         assert_eq!(
@@ -145,14 +144,14 @@ mod tests {
         let helper = world.agent("helper", world.alice, &personality).await;
         let session = world.shared_session(&[helper], &[]).await;
         let mut state = AgentChannelState::default();
-        let mut turn = testing::turn(&session, helper, world.alice, &mut state);
+        let turn = testing::turn(&session, helper, world.alice, &mut state);
         let known = KnowledgeSource::within::<Workspace>(
             WorkspaceId::new(),
             "docs/plan.md".to_string(),
             Some(digest::content(b"x")),
         );
 
-        let again = component(json!({})).give_again(&mut turn, &[known]).await.unwrap();
+        let again = component(json!({})).give_again(&turn.situation(), &[known]).await.unwrap();
         assert!(again.is_empty(), "{again:?}");
     }
 }

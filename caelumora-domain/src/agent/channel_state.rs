@@ -1,7 +1,7 @@
 //! An agent in one channel as it is kept: its `AgentChannelState` - its transcript, its part of
 //! each thread - and the changes by which a store records it (`AgentChannelStateChange`).
 
-use super::{AgentId, AgentThreadState, AttachmentIndex};
+use super::{AgentId, AgentThreadState, AttachmentIndex, Branch, BranchReplacement};
 use crate::actor::{ActorEvent, ActorId};
 use crate::approval::ApprovalRequest;
 use crate::chain::Position;
@@ -17,7 +17,7 @@ use crate::digest::Digest;
 use crate::external_agent::RemoteState;
 use crate::history::{Heard, HistoryEntry};
 use crate::kept::{Kept, KeptKind};
-use crate::message::{executed_calls, CallMeasures, Message, MessageId, MessageRole, TokenUsage};
+use crate::message::{executed_calls, Message, MessageId, MessageRole, TokenUsage};
 use crate::prompt_catalogue::PromptCatalogue;
 use crate::question::QuestionRequest;
 use crate::store;
@@ -190,6 +190,18 @@ impl AgentChannelState {
     pub fn tool_sets(&self, work: &Work) -> &[ToolSet] {
         let offered = work.context.frame.tools.and_then(|digest| self.offered_tools.get(&digest));
         offered.map(Vec::as_slice).unwrap_or_default()
+    }
+
+    /// The branch of `thread` in its transcript, as `work` of the agent `agent` reads it, its
+    /// notices worded by `catalogue` (issue 667): what an activity of the work works on.
+    pub fn branch<'a>(
+        &'a self,
+        thread: ThreadId,
+        work: &'a Work,
+        agent: AgentId,
+        catalogue: &'a Arc<PromptCatalogue>,
+    ) -> Branch<'a> {
+        Branch::new(self, thread, work, ActorId::Agent(agent), catalogue)
     }
 
     /// The turn under way in `thread`, `None` between turns there.
@@ -559,18 +571,19 @@ impl AgentChannelState {
     }
 
     /// Replaces the context of the turn under way in `thread` of `actor` - the agent whose state
-    /// this is - (issue 16): the branch of `thread` begins anew with `replacement` - what stands
-    /// for the older messages: a summary, the skills given again, each given to read with the
-    /// knowledge it is, if it is one -, what it carries over that stands before the entries kept -
-    /// the parts of prompt components and the brief under way (`Transcript::carried_over`, issues
-    /// 537, 622) -, and the entries of its branch from `keep_from` on - `None`: none - as they
-    /// stand (`Transcript::compact`). The turn's context moves to the new head, and the history
-    /// records the compaction (`HistoryEntry::Compacted`), then the replacement as messages the
-    /// agent was given. Returns the heads of the transcript before and after.
+    /// this is - (issue 16): the branch of `thread` begins anew with the messages of
+    /// `replacement` - what stands for the older messages: a summary, the skills given again, each
+    /// given to read with the knowledge it is, if it is one -, what it carries over that stands
+    /// before the entries kept - the parts of prompt components and the brief under way
+    /// (`Transcript::carried_over`, issues 537, 622) -, and the entries of its branch from its
+    /// `keep_from` on - `None`: none - as they stand (`Transcript::compact`). The turn's context
+    /// moves to the new head, and the history records the compaction (`HistoryEntry::Compacted`),
+    /// then the replacement as messages the agent was given. Returns the heads of the transcript
+    /// before and after.
     ///
     /// The calls of its model that wrote the replacement are counted (issue 514): those whose
-    /// measures a message of the replacement carries, and `further_calls`, whose answers stand in
-    /// no message.
+    /// measures a message of the replacement carries, and its `further_calls`, whose answers stand
+    /// in no message.
     ///
     /// Nothing is removed: every reference recorded before resolves to what it did. The replacement
     /// is seen by the turn; whose it is (`Message::turn_id`) is the caller's to say (issue 284).
@@ -587,11 +600,10 @@ impl AgentChannelState {
         &mut self,
         thread: ThreadId,
         actor: ActorId,
-        replacement: Vec<(Message, Option<KnowledgeRef>)>,
-        further_calls: &[CallMeasures],
-        keep_from: Option<Digest>,
+        replacement: BranchReplacement,
         catalogue: &Arc<PromptCatalogue>,
     ) -> Option<(Digest, Digest)> {
+        let BranchReplacement { messages: replacement, further_calls, keep_from } = replacement;
         let part = self.threads.get_mut(&thread)?;
         let turn = part.turn.as_mut()?;
         // A compaction comes before a call of the model, never while the
@@ -620,7 +632,7 @@ impl AgentChannelState {
             self.last_message = Some(message.id);
             self.to_tell.push((thread, ActorEvent::MessageGiven { message }));
         }
-        for measures in further_calls {
+        for measures in &further_calls {
             part.used = TokenUsage::counted(part.used, measures);
         }
         turn.work.context.transcript = Some(to);
@@ -1024,6 +1036,7 @@ mod tests {
     use crate::course::testing::in_tools;
     use crate::digest;
     use crate::message::testing::{id, make_message};
+    use crate::message::CallMeasures;
     use crate::prompt_catalogue::testing::kernel_catalogue;
     use crate::question::{Addressee, Question, Questions};
     use crate::store::testing::{replayed, stored};
@@ -1958,10 +1971,12 @@ mod tests {
             state.compact(
                 ThreadId::default(),
                 agent,
-                vec![(given("summary", Classification::PUBLIC), None)],
-                &[],
-                None,
-                kernel_catalogue()
+                BranchReplacement {
+                    messages: vec![(given("summary", Classification::PUBLIC), None)],
+                    further_calls: Vec::new(),
+                    keep_from: None
+                },
+                kernel_catalogue(),
             ),
             None,
             "not between turns"
@@ -1976,10 +1991,12 @@ mod tests {
             state.compact(
                 ThreadId::default(),
                 agent,
-                vec![(summary.clone(), None)],
-                &[],
-                Some(digest::content(b"elsewhere")),
-                kernel_catalogue()
+                BranchReplacement {
+                    messages: vec![(summary.clone(), None)],
+                    further_calls: Vec::new(),
+                    keep_from: Some(digest::content(b"elsewhere"))
+                },
+                kernel_catalogue(),
             ),
             None,
             "nor if the transcript is not compacted"
@@ -1999,9 +2016,14 @@ mod tests {
             .compact(
                 ThreadId::default(),
                 agent,
-                vec![(summary.clone(), None), (skill.clone(), Some(knowledge.clone()))],
-                &[],
-                Some(answered),
+                BranchReplacement {
+                    messages: vec![
+                        (summary.clone(), None),
+                        (skill.clone(), Some(knowledge.clone())),
+                    ],
+                    further_calls: Vec::new(),
+                    keep_from: Some(answered),
+                },
                 kernel_catalogue(),
             )
             .expect("compacted");
@@ -2103,9 +2125,11 @@ mod tests {
             .compact(
                 ThreadId::default(),
                 agent,
-                vec![(summary, None)],
-                &[question],
-                kept_from,
+                BranchReplacement {
+                    messages: vec![(summary, None)],
+                    further_calls: vec![question],
+                    keep_from: kept_from,
+                },
                 kernel_catalogue(),
             )
             .expect("compacted");
@@ -2161,9 +2185,11 @@ mod tests {
             .compact(
                 ThreadId::default(),
                 agent,
-                vec![(given("summary", Classification::PUBLIC), None)],
-                &[],
-                kept_at,
+                BranchReplacement {
+                    messages: vec![(given("summary", Classification::PUBLIC), None)],
+                    further_calls: Vec::new(),
+                    keep_from: kept_at,
+                },
                 kernel_catalogue(),
             )
             .expect("compacted");
@@ -2357,9 +2383,11 @@ mod tests {
             .compact(
                 ThreadId::default(),
                 agent,
-                vec![(given("[Summary]", Classification::CHANNEL_DEFAULT), None)],
-                &[],
-                None,
+                BranchReplacement {
+                    messages: vec![(given("[Summary]", Classification::CHANNEL_DEFAULT), None)],
+                    further_calls: Vec::new(),
+                    keep_from: None,
+                },
                 kernel_catalogue(),
             )
             .expect("compacted");

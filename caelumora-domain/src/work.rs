@@ -115,7 +115,17 @@ impl Work {
     /// classification, which everything it sees flows into
     /// (`Classification::join_within`).
     pub fn see(&mut self, classification: &Classification) {
-        self.seen = Some(self.label().join_within(classification, &self.classification));
+        self.seen = Some(self.label_having_seen([classification]));
+    }
+
+    /// Its label as it would be once it has seen what is classified `seen`, each as `see` sees
+    /// it - what is produced from what it is about to see is classified at least so (issue 667).
+    pub fn label_having_seen<'a>(
+        &self,
+        seen: impl IntoIterator<Item = &'a Classification>,
+    ) -> Classification {
+        let channel = &self.classification;
+        seen.into_iter().fold(self.label(), |label, c| label.join_within(c, channel))
     }
 
     /// Records that it has seen what came with `classification`, if it came

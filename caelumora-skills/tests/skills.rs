@@ -417,7 +417,7 @@ async fn the_skills_given_are_given_again_where_they_may_still_be_loaded() {
     let again = skills::<dyn KnowledgeRestorer>(&world, json!({}))
         .await
         .give_again(
-            &mut turn,
+            &turn.situation(),
             &[
                 KnowledgeSource::entity::<Skill>(gone.id, None),
                 KnowledgeSource::entity::<Skill>(kept.id, None),

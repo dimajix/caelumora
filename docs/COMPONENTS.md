@@ -336,8 +336,8 @@ between them they hold:
     of the context, so that a new service needs no new field and no component is given one it does
     not declare. They are the kernel's `Services`, which the views and a plugin's routes reach as
     well. A component of a library declares no policy and no manager of the kernel: what it needs
-    decided, or a secret, it asks of the kernel through the `Turn` - a tool's call through its view,
-    `TurnView` - and the `Situation` it is called with (issue 516, see
+    decided, or a secret, it asks of the kernel through the `Turn` - a tool's call and an activity
+    through its view, `TurnView` - and the `Situation` it is called with (issue 516, see
     [PLUGINS.md](PLUGINS.md#what-a-component-kind-outside-the-kernel-may-use));
 *   nothing of the session: what a component reads of it - other channels, their notes and
     histories, what its agent may recall - it reads through the `Turn` or the `TurnView` it is

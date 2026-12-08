@@ -22,8 +22,8 @@
 //!   and the tools (issues 47, 49, 136, 137);
 //! - `course` - how the turn's course goes on as a step ends: the plain loop,
 //!   the plan in play and its progress (issue 668);
-//! - `view` - what a tool's call reads of the turn, which changes nothing of
-//!   it (`TurnView`, issue 667);
+//! - `view` - what a step of the turn - a tool's call, an activity - reads of
+//!   the turn, which changes nothing of it (`TurnView`, issue 667);
 //!
 //! the bookkeeping of a step's tool calls is in `tool_calls` (issue 83).
 //! The `AgentActor` keeps what is input and output: the model call, the
@@ -43,20 +43,18 @@ pub(crate) use ending::CommittedTurn;
 pub use view::TurnView;
 
 use crate::situation::Situation;
-use anyhow::Result;
+use anyhow::{Context, Result};
 use caelumora_api::actor::Answering;
 use caelumora_api::runtime::ActorRuntime;
 use caelumora_api::transport::EventSender;
 use caelumora_domain::actor::{ActorEvent, ActorId};
-use caelumora_domain::agent::{AgentChannelState, AgentId};
+use caelumora_domain::agent::{AgentChannelState, AgentId, Branch, BranchReplacement};
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::content::ContentRef;
 use caelumora_domain::context::KnowledgeRef;
 use caelumora_domain::course::{AfterStep, Ending, Loop, LoopStep};
-use caelumora_domain::digest::Digest;
-use caelumora_domain::message::{CallMeasures, Message};
-use caelumora_domain::prompt_catalogue::PromptError;
+use caelumora_domain::message::Message;
 use caelumora_domain::tool::ToolDescription;
 use caelumora_domain::turn::{StagedChange, StagedChanges, TurnState};
 use caelumora_domain::work::TurnId;
@@ -114,9 +112,8 @@ impl<'a> Turn<'a> {
     }
 
     /// The agent's state in its channel as it stands, the turn's working state in it: what the
-    /// turn's context is assembled from (`ContextProvider`), and what an activity reads - until it
-    /// is given the branch it works on (issue 667, step 4b).
-    pub fn agent_channel_state(&self) -> &AgentChannelState {
+    /// turn's context is assembled from (`ContextProvider`).
+    pub(crate) fn agent_channel_state(&self) -> &AgentChannelState {
         self.agent_channel_state
     }
 
@@ -130,9 +127,9 @@ impl<'a> Turn<'a> {
         &self.agent_name
     }
 
-    /// The view of the turn a tool's call is given (issue 667): what it reads of the turn, and
-    /// what it acts by in the turn's name - through which a command reaches its writer too, until
-    /// commands are given their input as data (step 4c).
+    /// The view of the turn a tool's call and an activity are given (issue 667): what it reads of
+    /// the turn, and what it acts by in the turn's name - through which a command reaches its
+    /// writer too, until commands are given their input as data (step 4c).
     pub fn view(&self) -> TurnView<'_> {
         TurnView::new(
             &self.agent_name,
@@ -197,42 +194,40 @@ impl<'a> Turn<'a> {
         self.agent_channel_state.given(thread, message, knowledge)
     }
 
-    /// Replaces the agent's context in this turn (issue 16): its transcript begins anew with
-    /// `replacement` - a summary, the skills given again, each with the knowledge it is, if it is
-    /// one - and the entries from `keep_from` on as they stand; the old branch stays, the turn's
-    /// prompt parts are carried over, the calls that wrote the replacement are counted - those its
-    /// messages carry the measures of, and `further_calls` (`AgentChannelState::compact`) -, and a
-    /// plan whose instructions were replaced is named again (`name_plan_again`, issue 284). Written
-    /// at once, so a component compacts only once nothing can fail any more. Returns the heads of
-    /// the transcript before and after, `None` if nothing was compacted.
+    /// The branch of the agent's transcript the turn runs on, as its work reads it (issue 667):
+    /// what an activity works on, and the command that compacts.
+    pub fn branch(&self) -> Branch<'_> {
+        let work = &self.current().work;
+        self.agent_channel_state.branch(self.thread, work, self.agent_id, self.runtime.prompts())
+    }
+
+    /// Replaces the agent's context in this turn as `replacement` says (issue 16): its transcript
+    /// begins anew with its messages - a summary, the skills given again, each with the knowledge
+    /// it is, if it is one - and the entries from where it keeps from on as they stand; the old
+    /// branch stays, the turn's prompt parts are carried over, the calls that wrote the
+    /// replacement are counted (`AgentChannelState::compact`), and a plan whose instructions were
+    /// replaced is named again (`name_plan_again`, issue 284).
     ///
     /// # Errors
-    /// `PromptError` if the plan cannot be worded to be named again;
-    /// nothing is compacted then.
-    pub fn compact(
-        &mut self,
-        replacement: Vec<(Message, Option<KnowledgeRef>)>,
-        further_calls: &[CallMeasures],
-        keep_from: Option<Digest>,
-    ) -> Result<Option<(Digest, Digest)>, PromptError> {
-        let replaced = replacement.len();
-        let wording = self.plan_wording()?;
-        let Some(heads) = self.agent_channel_state.compact(
-            self.thread,
-            ActorId::Agent(self.agent_id),
-            replacement,
-            further_calls,
-            keep_from,
-            self.runtime.prompts(),
-        ) else {
-            return Ok(None);
-        };
+    /// If the plan cannot be worded to be named again, or the replacement does not apply to the
+    /// transcript (`AgentChannelState::compact`): nothing is compacted then.
+    pub fn compact(&mut self, replacement: BranchReplacement) -> Result<()> {
+        let replaced = replacement.messages.len();
+        let wording = self.plan_wording().context("its plan could not be worded")?;
+        self.agent_channel_state
+            .compact(
+                self.thread,
+                ActorId::Agent(self.agent_id),
+                replacement,
+                self.runtime.prompts(),
+            )
+            .context("nothing of its context could be replaced")?;
         let replacement_end = replaced
             .checked_sub(1)
             .and_then(|last| self.agent_channel_state.transcript.entries(self.thread).nth(last))
             .map(|node| node.digest);
         self.name_plan_again(replacement_end, wording);
-        Ok(Some(heads))
+        Ok(())
     }
 
     /// Records `message` as said by the turn: into the agent's transcript

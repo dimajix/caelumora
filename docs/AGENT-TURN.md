@@ -82,7 +82,9 @@ its thread (see [The transcript as a tree](#the-transcript-as-a-tree)):
     asks for the next one due - stored before `ActivityFinished` is sent, so that whoever reacts to
     it reads the context as the activity left it. A cancel ends it as it ends a call; a failure
     ends the turn. The actor knows no activity by name: what one does and when it is due is its
-    component's.
+    component's. An activity changes nothing itself (issue 667): it reads the branch it works on
+    (`Branch`) and the view of its turn, and brings what came of it and what replaces the start of
+    its branch (`ActivityOutput`), which the actor writes once it is done (`Turn::compact`).
 *   **`ExecutingTools`** runs the calls that are ready, one after another in the order the model
     made them, up to the first that waits for a person: what the model asks for in one answer may
     count on the order of their effects, so no call runs before an earlier one that has not ended
@@ -263,17 +265,18 @@ work stands and what it sees from there - who works, in which channel and sessio
 bound by which classification, what it has seen so far (its label), the tools it was offered, and
 its session to navigate. A `Situation` is what every piece of work of an agent has, so an external
 agent's work has one too. It holds none of the agent's state in its channel (issue 667): what reads
-that state - the `ContextProvider`, an activity deciding whether it is due - is given it by the
-actor beside the situation (`Turn::agent_channel_state`), and a tool's call never reads the agent's
-transcript. The `Turn` reads through it and
-passes none of it on: its own methods change something - stage, say, give, compact -, act in the
-channel, or read what only the turn holds (its id, how it ends). A tool's call is given the turn's
-view instead (`Turn::view`, a `TurnView`, issue 667): the situation, what the turn staged, its plan,
-the results of its calls so far, what the agent knew and was given - read, never changed; what a
-call changes of the turn comes with its output, which the executor takes over (see
-[TOOLS.md](TOOLS.md#tools)). Commands and activities are still handed the `Turn` itself, reach what
-the view hands out through it (`Turn::view`), and an activity reads the agent's state through it
-(`Turn::agent_channel_state`) - until each is given its input as data (issue 667, steps 4b and 4c).
+that state is given it by the actor beside the situation - the `ContextProvider` the state, an
+activity the branch of the transcript it works on (`Turn::branch`, a `Branch`) -, and a tool's call
+never reads the agent's transcript. The `Turn` reads through it and passes none of it on: its own
+methods change something - stage, say, give, compact -, act in the channel, or read what only the
+turn holds (its id, how it ends). A tool's call is given the turn's view instead (`Turn::view`, a
+`TurnView`, issue 667): the situation, what the turn staged, its plan, the results of its calls so
+far, what the agent knew and was given - read, never changed; what a call changes of the turn comes
+with its output, which the executor takes over (see [TOOLS.md](TOOLS.md#tools)). An activity is
+given the view and its branch, and brings what replaces the start of the branch, which the actor
+writes (`ActivityOutput`, `Turn::compact`). Commands are still handed the `Turn` itself and reach
+what the view hands out through it (`Turn::view`), until they are given their input as data (issue
+667, step 4c).
 
 **The turn's id** is given when it begins and stored with it, so that a turn resumed after a restart
 is the same turn. Every message the turn produces carries it (`Message::turn_id`), so which messages
@@ -336,14 +339,15 @@ with the publication the turn had and withdraws the approval requests of the cal
 external agent publishes its answers through the same `Answering`.
 
 **A message given** to the agent to read - a skill a participant or the model loaded, the summary of
-a compaction - is recorded by `Turn::give`: into the transcript as a `Given` entry, which keeps what
-knowledge it is, if it is knowledge - of an entity, `KnowledgeSource::Entity { kind, id, place,
-digest }` (issue 323) - and none for a summary (issue 389); into the history without a context,
-since the agent did not produce it. It is not published, the turn has seen it, and its digest is
-that of the message - framed as given to read ([what is given to read](#what-is-given-to-read)), but
-no other entry holds a message of its id. A tool's call gives what it gives with its output, taken
-over as it ends (`ToolOutput::give`), but nothing may stand between the calls of a step and their
-results, which the models refuse: while the calls run, what is given is put aside with the step
+a compaction - is recorded by `Turn::give`, the summary by the compaction that writes it
+(`Turn::compact`): into the transcript as a `Given` entry, which keeps what knowledge it is, if it
+is knowledge - of an entity, `KnowledgeSource::Entity { kind, id, place, digest }` (issue 323) - and
+none for a summary (issue 389); into the history without a context, since the agent did not produce
+it. It is not published, the turn has seen it, and its digest is that of the message - framed as
+given to read ([what is given to read](#what-is-given-to-read)), but no other entry holds a message
+of its id. A tool's call gives what it gives with its output, taken over as it ends
+(`ToolOutput::give`), but nothing may stand between the calls of a step and their results, which the
+models refuse: while the calls run, what is given is put aside with the step
 (`ToolStep::after_step`) and written right after the step's tool message - and so is a leave noted
 while the turn waits for a person, and a change of a message of the whole channel
 (`AgentChannelState::record_change`, issue 602). Knowledge that stands given already - the same,
@@ -708,7 +712,7 @@ of the agent's transcript.
     in the message it is attached to, or with the result of the tool that gave or showed it (see
     [TOOLS.md](TOOLS.md#content-a-tool-gives-its-model),
     [attachments](TOOLS.md#attachments)), with its content, for every call. Before each call the
-    turn has the content put on what is given along (`Turn::full_context`, `conversation_until`,
+    turn has the content put on what is given along (`Turn::full_context`, `TurnView::given_along`,
     through `ActorRuntime::load_attachments`), from a cache of the process
     (`attachments.cache_bytes`) or the storage, checked against its digest. One that cannot be
     read fails the call: a model told of an image it is not given makes one up.
@@ -735,7 +739,7 @@ the totals of all its threads with the context of the thread whose context is fu
     `ContextResolver`, with what the turn's model is given next (issue 390). It is kept, never
     read anew however often it is asked for; what was added since the last call - a tool's
     result, what was heard - is not in it until the next call measures it. How full the context
-    is before a call, the compaction reads for itself (`ContextResolver::token_positions`): from
+    is before a call, the compaction reads for itself (`Branch::token_positions`): from
     the transcript alone, at a call's `prompt_tokens` before a message of the agent's model added
     where it stands - after where the compaction that began the branch ends, if one did
     (`TranscriptEntry::Compacted`) - and elsewhere estimated from what the model is given, as it
@@ -753,8 +757,8 @@ no durations, and only a message shows them.
 ### Compaction
 
 All of this relies on nothing ever being removed from the transcript. A compaction
-(`AgentChannelState::compact`, through `Turn::compact`) produces a new context that came from the
-old one but does not continue it:
+(`AgentChannelState::compact`, through `Turn::compact`, given a `BranchReplacement`) produces a new
+context that came from the old one but does not continue it:
 
 *   **A branch of its own.** The transcript begins anew from the root with what replaces the older
     messages - a summary, what is given again, each a `Given` entry, the summary without a source -,
@@ -787,8 +791,9 @@ old one but does not continue it:
     (`HistoryEntry::Compacted`).
 *   **Counted once.** The tokens used count a message kept where it was first recorded.
 
-The mechanism takes the replacement and the first entry kept, and whose the replacement is;
-components decide the rest - those of the library `caelumora-compaction`. When the agent compacts,
+The mechanism takes the replacement and the first entry kept, and whose the replacement is
+(`BranchReplacement`); components decide the rest - those of the library `caelumora-compaction`,
+which reads the branch it is given (`Branch`) and changes nothing itself. When the agent compacts,
 where its context is cut and what is given again is its `compaction` component's; what stands in the
 place of the part cut off, its one `CompactionStrategy`'s (issue 413), so that the rules every
 compaction keeps cannot be exchanged with the strategy. The component is asked by two triggers with
@@ -812,12 +817,14 @@ transcript, or the brief under way, that stands before the cut is carried over r
 (`Cut`): it counts as kept, so its tokens stay within `keep`, and a cut before which nothing else
 lies replaces nothing. The strategy is given the rest as the agent's model would be, without any
 part given into the transcript and without the brief under way
-(`ContextResolver::conversation_until`), and answers what stands in its place - the default,
+(`Branch::conversation_until`), and answers what stands in its place - the default,
 `summary_compaction`, has the agent's own model summarise it. A replacement that holds messages of
 the turn under way is the turn's (`Message::turn_id`) and classified as the turn's label - it holds
 what the turn read, and goes with it if the turn is given up as `Lowered`; one of what precedes the
 turn alone is no turn's and classified by what it replaces, since its call was given the transcript
-alone.
+alone. Either is classified at least as the attachments the strategy's call was given along, which
+the turn sees only as the replacement is written: a compaction that fails leaves its label as it
+was.
 
 What the agent knew in the part replaced and does not still know in the part kept is given again
 after the replacement, as it is now, by the component whose it is, if the agent still needs it: an

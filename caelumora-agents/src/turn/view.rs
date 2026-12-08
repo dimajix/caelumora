@@ -1,6 +1,7 @@
-//! What a tool's call reads of its turn (issue 667): where the turn's work stands
-//! (`Situation`), what it staged, its plan, the calls of its step and the results of its calls so
-//! far, what the agent knew and was given, and what it acts by in the turn's name.
+//! What a step of a turn - a tool's call, an activity - reads of its turn (issue 667): where the
+//! turn's work stands (`Situation`), what it staged, its plan, the calls of its step and the
+//! results of its calls so far, what the agent knew and was given, what its model is given along,
+//! and what it acts by in the turn's name.
 //!
 //! A [`TurnView`] changes nothing of the turn: what a call changes of it - what it stages for a
 //! system service, what it gives the agent to read, what it puts aside for the answer - comes with
@@ -13,22 +14,25 @@
 
 use super::course::planned_steps;
 use crate::situation::Situation;
+use caelumora_api::error::AttachmentResult;
 use caelumora_api::reader::ViewResult;
 use caelumora_api::runtime::ActorRuntime;
+use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::content::{ContentId, ContentRef};
-use caelumora_domain::context::KnowledgeSource;
+use caelumora_domain::context::{ContextItem, KnowledgeSource};
 use caelumora_domain::digest::Digest;
-use caelumora_domain::message::{Message, MessageId};
+use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::store::Stored;
 use caelumora_domain::tool::{ToolCallResult, ToolCallState, ToolContent};
 use caelumora_domain::turn::{StagedChange, TurnState};
+use caelumora_domain::work::TurnId;
 use std::sync::Arc;
 
-/// The view of a turn under way that a tool's call is given: what it reads of the turn, and what
-/// it acts by in the turn's name - never a change of the turn.
+/// The view of a turn under way that a step of it - a tool's call, an activity - is given: what it
+/// reads of the turn, and what it acts by in the turn's name - never a change of the turn.
 #[derive(Debug, Clone, Copy)]
 pub struct TurnView<'a> {
     agent_name: &'a str,
@@ -61,6 +65,11 @@ impl<'a> TurnView<'a> {
     /// The agent's name, as the channel knows it.
     pub fn agent_name(&self) -> &'a str {
         self.agent_name
+    }
+
+    /// Which turn this is (issue 235).
+    pub fn turn_id(&self) -> TurnId {
+        self.turn.work.turn_id
     }
 
     /// What the turn has staged as `C` so far, in the order staged - what the calls of its step
@@ -143,6 +152,53 @@ impl<'a> TurnView<'a> {
     /// turn's name (`ActorRuntime::can_keep_content`, issue 553).
     pub fn can_keep_content(&self, classification: &Classification, files: &[ToolContent]) -> bool {
         self.runtime.can_keep_content(self.situation().initiator(), classification, files)
+    }
+
+    /// The messages the turn's model is given for `items`: a message as it is, a prompt part as a
+    /// message of the agent in its role.
+    pub fn messages_of(&self, items: Vec<ContextItem>) -> Vec<Message> {
+        let classification = &self.turn.work.classification;
+        items
+            .into_iter()
+            .map(|item| match item {
+                ContextItem::Conversation { message } => message,
+                ContextItem::Prompt { role, text, .. } => {
+                    self.message_of_agent(role, text, classification.clone())
+                }
+            })
+            .collect()
+    }
+
+    /// Puts their content on the attachments of `messages` the turn's model is given along
+    /// (`ActorRuntime::load_attachments`, issue 282), and answers how each is classified: what is
+    /// produced from them is classified at least so.
+    ///
+    /// # Errors
+    /// As `ActorRuntime::load_attachments`: one cannot be read - a model told of an image it is
+    /// not given makes one up.
+    pub async fn load_attachments(
+        &self,
+        messages: &mut [Message],
+    ) -> AttachmentResult<Vec<Classification>> {
+        let profile = self.turn.work.context.frame.profile;
+        self.runtime.load_attachments(messages, &profile).await
+    }
+
+    /// `text` as a message of the agent in `role`, classified `classification`: how a prompt
+    /// part is given to the model.
+    pub(super) fn message_of_agent(
+        &self,
+        role: MessageRole,
+        text: String,
+        classification: Classification,
+    ) -> Message {
+        Message {
+            role,
+            content: Some(text),
+            sender_id: ActorId::Agent(self.situation().agent_id()),
+            sender_name: self.agent_name.to_string(),
+            ..Message::new(classification)
+        }
     }
 }
 

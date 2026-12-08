@@ -155,6 +155,7 @@ mod tests {
     use crate::message::testing::given_up_turns;
     use crate::turn::testing::message;
     use caelumora_domain::actor::ActorEvent;
+    use caelumora_domain::agent::BranchReplacement;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::confidentiality::{Classification, Confidentiality};
@@ -435,7 +436,12 @@ mod tests {
         turn.push_message(first.clone());
         turn.push_message(second.clone());
         let kept_from = turn.agent_channel_state().transcript.digest(ThreadId::default());
-        turn.compact(vec![(message("summary of first"), None)], &[], kept_from).expect("compacted");
+        turn.compact(BranchReplacement {
+            messages: vec![(message("summary of first"), None)],
+            further_calls: Vec::new(),
+            keep_from: kept_from,
+        })
+        .expect("compacted");
         let third = message("third");
         turn.push_message(third.clone());
 

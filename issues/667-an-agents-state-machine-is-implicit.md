@@ -313,3 +313,19 @@ could wait for an agent that waits to hand it its output.
   and the turn-end tools by name, so that a tool of another component named `stop` ends nothing -
   the limit of step 3 resolved. What a call asks of the course stays with the step's calls: the
   step's tool message holds none of it.
+- **2026-12-08** — Step 4b done, the interface decided with the maintainer: an activity is given the
+  branch of the agent's transcript it works on (`Branch`, made by `AgentChannelState::branch`:
+  its entries, what it carries over, its context size, where its entries stand in tokens, the
+  conversation up to an entry) and the view of its turn, and brings what came of it and what
+  replaces the start of its branch (`ActivityOutput`, a `BranchReplacement`), which the actor
+  writes once it is done (`Turn::compact`); `/compact` writes it the same way. The compaction
+  changes nothing itself; its restorers read the situation alone, its strategy the view; the view
+  gives the model's messages for what a branch gives, with what is given along
+  (`TurnView::messages_of`, `load_attachments`). `Situation::token_positions` and
+  `Turn::conversation_until` are gone; of the agent's state, only the `ContextProvider` is still
+  handed it. A replacement that cannot be written fails the activity with a message for the users,
+  as a failed compaction does. The attachments the summary's model is given along raise the turn's
+  label only with the replacement, classified at least as them (`Situation::label_having_seen`):
+  a compaction that fails leaves the label as it was, which its types hold - it is given only the
+  view and the branch. In step 4b the branch reads the state it borrows; step 5 builds it from a
+  copy while the activity runs.

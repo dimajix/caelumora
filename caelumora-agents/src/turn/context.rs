@@ -8,12 +8,13 @@ use anyhow::{Context, Result};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{
-    ContextItem, ContextResolver, FrameRef, KnowledgeRef, Placement, PromptAt, PromptPart,
-    PromptRef,
+    ContextResolver, KnowledgeRef, Placement, PromptAt, PromptPart, PromptRef,
 };
-use caelumora_domain::digest::Digest;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::tool::{ToolDescription, ToolSet};
+
+/// What fails a call of the model whose attachments given along cannot be read.
+const GIVEN_ALONG: &str = "an attachment the model is to be given cannot be read";
 
 impl Turn<'_> {
     /// What the model is given for the next step - its messages and the
@@ -24,7 +25,7 @@ impl Turn<'_> {
     /// tools the turn offers (issue 137). Resolved from the turn's context the
     /// way a recorded message's context is (`ContextResolver`, issue 136),
     /// so the two cannot diverge. The attachments the model is given along
-    /// carry their content (`given_along`).
+    /// carry their content (`TurnView::load_attachments`).
     ///
     /// # Errors
     /// If the context names what the agent's state does not hold, or an
@@ -39,84 +40,14 @@ impl Turn<'_> {
                     ActorId::Agent(self.agent_id),
                 )?
                 .context("the context of the turn names what the agent's state does not hold")?;
-        let messages = self.given_along(self.as_messages(resolved.items)).await?;
-        // The backends are given the tools natively, which knows no sets.
-        Ok((messages, resolved.tool_sets.into_iter().flat_map(|set| set.tools).collect()))
-    }
-
-    /// The transcript up to and including the entry `last` of the turn's branch, as the model of
-    /// the turn would be given it - each message as its profile gives it, with its time in the
-    /// turn's time zone (issue 430), a turn given up told where it ended, one that no longer flows
-    /// into the channel reduced to the tools it called -, without prompt parts or tools (issue
-    /// 16), nor what a compaction carries over (issues 537, 622): what a component hands a model to
-    /// work on the conversation itself, a summary say. Resolved as the turn's own context is
-    /// (`ContextResolver::conversation_until`), so the same rules hold, the attachments given along
-    /// with their content (`given_along`).
-    ///
-    /// # Errors
-    /// If the transcript holds no entry `last`, or an attachment given along cannot be read.
-    pub async fn conversation_until(&mut self, last: Digest) -> Result<Vec<Message>> {
-        let FrameRef { profile, time_zone, .. } = self.current().work.context.frame;
-        let thread = self.thread;
-        let items = ContextResolver::of(self.agent_channel_state, thread, self.runtime.prompts())
-            .conversation_until(
-                last,
-                profile,
-                time_zone,
-                self.turn_id(),
-                ActorId::Agent(self.agent_id),
-            )?
-            .context("the transcript holds no such entry")?;
-        self.given_along(self.as_messages(items)).await
-    }
-
-    /// `messages`, the attachments the turn's model is given along with
-    /// their content (issue 282), each seen by the turn as it is given: its
-    /// classification counts for what the turn produces from now on, as what
-    /// it heard does. One that cannot be read fails the call - a model told
-    /// of an image it is not given makes one up.
-    async fn given_along(&mut self, mut messages: Vec<Message>) -> Result<Vec<Message>> {
-        let profile = self.current().work.context.frame.profile;
-        let given = self
-            .runtime
-            .load_attachments(&mut messages, &profile)
-            .await
-            .context("an attachment the model is to be given cannot be read")?;
-        for classification in &given {
+        let mut messages = self.view().messages_of(resolved.items);
+        let seen = self.view().load_attachments(&mut messages).await.context(GIVEN_ALONG)?;
+        // What the model is given along, the turn has seen (issue 282).
+        for classification in &seen {
             self.current_mut().work.see(classification);
         }
-        Ok(messages)
-    }
-
-    /// The model's messages for `items`: a message as it is, a prompt part
-    /// as a message of the agent in its role.
-    fn as_messages(&self, items: Vec<ContextItem>) -> Vec<Message> {
-        items
-            .into_iter()
-            .map(|item| match item {
-                ContextItem::Conversation { message } => message,
-                ContextItem::Prompt { role, text, .. } => {
-                    self.message_of_agent(role, text, self.current().work.classification.clone())
-                }
-            })
-            .collect()
-    }
-
-    /// `text` as a message of the agent in `role`, classified `classification`: how a prompt
-    /// part is given to the model.
-    fn message_of_agent(
-        &self,
-        role: MessageRole,
-        text: String,
-        classification: Classification,
-    ) -> Message {
-        Message {
-            role,
-            content: Some(text),
-            sender_id: ActorId::Agent(self.agent_id),
-            sender_name: self.agent_name.clone(),
-            ..Message::new(classification)
-        }
+        // The backends are given the tools natively, which knows no sets.
+        Ok((messages, resolved.tool_sets.into_iter().flat_map(|set| set.tools).collect()))
     }
 
     /// Offers the turn's model the tools in `tool_sets` - once, at its start,
@@ -153,7 +84,7 @@ impl Turn<'_> {
                     // read, whatever its role (`ModelProfile::given_to_read`, issue 539).
                     let message = Message {
                         id: MessageId::new(),
-                        ..self.message_of_agent(MessageRole::System, text, classification)
+                        ..self.view().message_of_agent(MessageRole::System, text, classification)
                     };
                     given.push((component, message));
                 }
@@ -202,7 +133,8 @@ mod tests {
     use caelumora_domain::actor::EventContext;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::channel::ThreadId;
-    use caelumora_domain::context::{KnowledgeRef, KnowledgeSource, ModelProfile};
+    use caelumora_domain::context::{ContextItem, KnowledgeRef, KnowledgeSource, ModelProfile};
+    use caelumora_domain::digest::Digest;
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::MessageId;
     use caelumora_domain::tool::testing::make_tool_description;
@@ -675,7 +607,16 @@ mod tests {
         );
     }
 
-    /// Issue 537: what a summary is written of (`Turn::conversation_until`) holds no part, given
+    /// What a summary of the branch of `turn` up to `last` is written of, as a compaction gives
+    /// it its model (`Branch::conversation_until`, `TurnView::messages_of`).
+    async fn conversation_until(turn: &Turn<'_>, last: Digest) -> Vec<Message> {
+        let items = turn.branch().conversation_until(last).unwrap().expect("an entry of it");
+        let mut messages = turn.view().messages_of(items);
+        turn.view().load_attachments(&mut messages).await.unwrap();
+        messages
+    }
+
+    /// Issue 537: what a summary is written of (`Branch::conversation_until`) holds no part, given
     /// or placed - also one taken back only after where it ends, which a compaction neither
     /// carries over nor keeps.
     #[tokio::test]
@@ -700,9 +641,9 @@ mod tests {
             .unwrap();
         let expected =
             [(MessageRole::User, "hello".to_string()), (MessageRole::User, "again".to_string())];
-        let summarised = turn.conversation_until(head).await.unwrap();
+        let summarised = conversation_until(&turn, head).await;
         assert_eq!(roles_and_texts(&summarised), expected, "no part, given or placed");
-        let summarised = turn.conversation_until(again).await.unwrap();
+        let summarised = conversation_until(&turn, again).await;
         assert_eq!(
             roles_and_texts(&summarised),
             expected,
@@ -710,8 +651,8 @@ mod tests {
         );
     }
 
-    /// Issue 622: what a summary is written of (`Turn::conversation_until`) holds the brief a turn
-    /// answered, but not the brief under way, which a compaction carries over.
+    /// Issue 622: what a summary is written of (`Branch::conversation_until`) holds the brief a
+    /// turn answered, but not the brief under way, which a compaction carries over.
     #[tokio::test]
     async fn what_a_summary_is_written_of_holds_no_brief_under_way() {
         let agent = AgentId::new();
@@ -723,7 +664,7 @@ mod tests {
         turn.set_context(Vec::new(), Vec::new());
         let head = turn.agent_channel_state().transcript.digest(ThreadId::default()).unwrap();
 
-        let summarised = turn.conversation_until(head).await.unwrap();
+        let summarised = conversation_until(&turn, head).await;
 
         let texts: Vec<_> = roles_and_texts(&summarised).into_iter().map(|(_, t)| t).collect();
         assert!(texts.iter().any(|t| t.contains("Find the bug.")), "the brief answered: {texts:?}");

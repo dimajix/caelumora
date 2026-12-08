@@ -9,8 +9,12 @@
 //!   there (`AgentThreadState`, issue 602) -, and the numbers its transcript
 //!   gives attachments (`AttachmentIndex`, issue 282). What it remembers
 //!   across its channels is the memory plugin's (issue 518).
+//! - A `Branch` (`branch`) is a branch of its transcript as a piece of its work
+//!   reads it, what an activity works on, and a `BranchReplacement` what
+//!   replaces its start when it is compacted (issue 667).
 
 mod attachments;
+mod branch;
 mod channel_state;
 mod personality;
 #[cfg(any(test, feature = "test-support"))]
@@ -18,6 +22,7 @@ pub mod testing;
 mod thread_state;
 
 pub use attachments::AttachmentIndex;
+pub use branch::{Branch, BranchReplacement};
 pub use channel_state::{AgentChannelState, AgentChannelStateChange, RetryRefused};
 pub use personality::{HearsDuringTurn, HearsFrom, OthersWords, Personality, PersonalityKind};
 pub use thread_state::AgentThreadState;

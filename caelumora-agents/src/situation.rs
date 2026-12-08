@@ -7,8 +7,8 @@
 //! (`Turn::situation`) and passes none of it on.
 //!
 //! A situation holds none of the agent's state in its channel (issue 667): a tool's call reads
-//! where its work stands, never the agent's transcript. What reads that state - the
-//! `ContextProvider`, an activity deciding whether it is due - is given it beside the situation.
+//! where its work stands, never the agent's transcript. What reads that state is given it beside
+//! the situation: the `ContextProvider` the state, an activity the branch it works on (`Branch`).
 //!
 //! Components that only read - a `PromptProvider`, a `ToolProvider` asked what it offers - are
 //! given a `Situation` rather than a `Turn`, so that they serve both kinds of agent.
@@ -16,11 +16,11 @@
 use caelumora_api::reader::{ChannelReader, SessionReader, ViewResult};
 use caelumora_api::runtime::ActorRuntime;
 use caelumora_domain::actor::{ActorId, RequestReason};
-use caelumora_domain::agent::{AgentChannelState, AgentId};
+use caelumora_domain::agent::AgentId;
 use caelumora_domain::channel::{ChannelId, ThreadId};
 use caelumora_domain::confidentiality::Classification;
-use caelumora_domain::context::{ContextResolver, ModelProfile};
-use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
+use caelumora_domain::context::ModelProfile;
+use caelumora_domain::prompt_catalogue::PromptTexts;
 use caelumora_domain::secret::Secrets;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::tool::ToolSet;
@@ -118,6 +118,12 @@ impl<'a> Situation<'a> {
         self.work.label()
     }
 
+    /// Its label as it would be once it has seen what is classified `seen` (`Work::see`): what is
+    /// produced from what it is given along is classified at least so (issue 667).
+    pub fn label_having_seen(&self, seen: &[Classification]) -> Classification {
+        self.work.label_having_seen(seen)
+    }
+
     /// The agent's session as the work reads it from its channel (issue
     /// 163): the root of what it may read elsewhere - the other channels and
     /// their histories - at the
@@ -155,25 +161,6 @@ impl<'a> Situation<'a> {
     /// What following the views to it reports.
     pub async fn channel(&self) -> ViewResult<Option<Box<dyn ChannelReader>>> {
         self.runtime.channel(self.initiator(), self.work.classification.clone()).await
-    }
-
-    /// Where each entry of the agent's transcript in `agent_channel_state` stands in what its model
-    /// is given next for the work, in tokens, and whether a call measured any of it
-    /// (`ContextResolver::token_positions`, issue 284): how full its context is, and where it may
-    /// be cut. `None` if the work's context cannot be resolved.
-    ///
-    /// # Errors
-    /// `PromptError` if a text it is given cannot be had.
-    pub fn token_positions(
-        &self,
-        agent_channel_state: &AgentChannelState,
-    ) -> Result<Option<(Vec<u64>, bool)>, PromptError> {
-        let thread = self.branch_thread_id();
-        ContextResolver::of(agent_channel_state, thread, self.runtime.prompts()).token_positions(
-            &self.work.context,
-            self.work.turn_id,
-            ActorId::Agent(self.agent_id),
-        )
     }
 
     /// How the agent's model is given its context (issue 135): what a

@@ -8,7 +8,7 @@ mod agent_commands;
 mod external_agent;
 mod questions;
 
-use crate::activity::{ActivityError, ActivityProvider};
+use crate::activity::{ActivityError, ActivityOutput, ActivityProvider};
 use crate::command::AgentCommand;
 use crate::library::AgentsLibrary;
 use crate::message::{EmitOutProcessor, MessageProcessor, PerceiveInProcessor, ProcessingError};
@@ -28,7 +28,7 @@ use caelumora_api::model::{LanguageModelClient, ModelProfileProvider, ModelResul
 use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, Rejection};
 use caelumora_domain::actor::{EventContext, RetryTarget};
 use caelumora_domain::agent::testing::make_personality;
-use caelumora_domain::agent::{AgentChannelState, AgentId, HearsDuringTurn, Personality};
+use caelumora_domain::agent::{AgentId, Branch, HearsDuringTurn, Personality};
 use caelumora_domain::channel::{Channel, Participant};
 use caelumora_domain::command::{CommandDescription, CommandOutput, CommandParameter};
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor, ComponentFailPolicy};
@@ -666,12 +666,16 @@ impl ActivityProvider for Tidying {
         &self.0
     }
 
-    fn is_due(&self, _: &Situation<'_>, _: &AgentChannelState) -> bool {
+    fn is_due(&self, _: &Situation<'_>, _: &Branch<'_>) -> bool {
         true
     }
 
-    async fn carry_out(&self, _: &mut Turn<'_>) -> Result<String, ActivityError> {
-        Ok(format!("{} done", self.0))
+    async fn carry_out(
+        &self,
+        _: &TurnView<'_>,
+        _: &Branch<'_>,
+    ) -> Result<ActivityOutput, ActivityError> {
+        Ok(ActivityOutput { told: format!("{} done", self.0), replacement: None })
     }
 }
 
@@ -686,11 +690,15 @@ impl ActivityProvider for Hanging {
         "hanging"
     }
 
-    fn is_due(&self, _: &Situation<'_>, _: &AgentChannelState) -> bool {
+    fn is_due(&self, _: &Situation<'_>, _: &Branch<'_>) -> bool {
         true
     }
 
-    async fn carry_out(&self, _: &mut Turn<'_>) -> Result<String, ActivityError> {
+    async fn carry_out(
+        &self,
+        _: &TurnView<'_>,
+        _: &Branch<'_>,
+    ) -> Result<ActivityOutput, ActivityError> {
         future::pending().await
     }
 }

@@ -13,7 +13,7 @@ use crate::NAMESPACE;
 use crate::{CompactionError, CompactionStrategy, Replacement};
 use async_trait::async_trait;
 use caelumora_agents::prompt::{texts_of, writing_for_the_model};
-use caelumora_agents::turn::Turn;
+use caelumora_agents::turn::TurnView;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::model::LanguageModelClient;
@@ -69,7 +69,7 @@ impl SummaryCompaction {
     /// `ModelUnreachable` if it cannot be asked.
     async fn ask(
         &self,
-        turn: &Turn<'_>,
+        turn: &TurnView<'_>,
         context: &[Message],
     ) -> Result<(String, Option<CallMeasures>), CompactionError> {
         let mut stream =
@@ -107,7 +107,7 @@ impl CompactionStrategy for SummaryCompaction {
     /// of the question after it as a further call.
     async fn replace(
         &self,
-        turn: &Turn<'_>,
+        turn: &TurnView<'_>,
         mut part: Vec<Message>,
         given: &[String],
     ) -> Result<Replacement, CompactionError> {
@@ -294,7 +294,7 @@ mod tests {
         let world = session_with_workspace().await;
         let mut state = AgentChannelState::default();
         let turn = workspace_turn(&world, &mut state);
-        strategy(model).replace(&turn, vec![heard("u1")], given).await
+        strategy(model).replace(&turn.view(), vec![heard("u1")], given).await
     }
 
     #[tokio::test]

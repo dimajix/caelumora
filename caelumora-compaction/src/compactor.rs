@@ -10,15 +10,19 @@
 //! (issue 413) -, as whoever first gave it: a skill a participant gave as theirs (issue 539).
 //! What is given again fits into its `room`, a share of the context size, what the agent knew last
 //! first (issue 542); the strategy is asked only about what fits, so that it summarises the rest.
-//! Nothing changes until all of it is had: then the context moves to the compacted one at once
+//! A compaction changes nothing (issue 667): it works on the branch it is given (`Branch`) and
+//! brings what replaces its start (`BranchReplacement`), which the agent writes at once
 //! (`Turn::compact`).
 
 use crate::cut::Cut;
 use crate::{Compaction, CompactionError, CompactionStrategy, GivenAgain, KnowledgeRestorer};
-use caelumora_agents::turn::Turn;
+use caelumora_agents::situation::Situation;
+use caelumora_agents::turn::TurnView;
 use caelumora_domain::actor::ActorId;
+use caelumora_domain::agent::{Branch, BranchReplacement};
 use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
 use caelumora_domain::message::{estimated_tokens, Message, MessageId};
+use std::fmt::Display;
 use std::sync::Arc;
 
 /// Carries out the compactions of an agent's context, with its strategy and the restorers of its
@@ -46,44 +50,49 @@ impl Compactor {
         Self { strategy, restorers, keep, room }
     }
 
-    /// Compacts the context of `turn`'s agent, moving the turn's context to the compacted one: what
-    /// it did, or `None` if there is nothing to compact, and nothing was changed. Nothing is
-    /// changed either if it fails.
+    /// Compacts `branch`, the context of `turn`'s agent: what it did, and what replaces the start
+    /// of the branch, or `None` if there is nothing to compact. Changes nothing itself.
     ///
     /// # Errors
     /// `TranscriptUnreadable` if where its entries stand or the part to replace cannot be read,
     /// `Prompt` if a text the context is worded with cannot be had, what the restorers or the
-    /// strategy fail with, `NotReplaced` if the context could not be replaced.
+    /// strategy fail with.
     pub(crate) async fn compact(
         &self,
-        turn: &mut Turn<'_>,
-    ) -> Result<Option<Compaction>, CompactionError> {
-        let Some((cut, size)) = self.cut(turn)? else {
+        turn: &TurnView<'_>,
+        branch: &Branch<'_>,
+    ) -> Result<Option<(Compaction, BranchReplacement)>, CompactionError> {
+        let Some((cut, size)) = self.cut(turn, branch)? else {
             return Ok(None);
         };
-        let (restored, lost) = self.restore(turn, &cut.wanted()).await?;
+        let situation = turn.situation();
+        let (restored, lost) = self.restore(&situation, &cut.wanted()).await?;
         let (restored, no_room) = within(restored, share_of(self.room, size));
-        let part = turn.conversation_until(cut.until()).await.map_err(|e| {
-            tracing::warn!(
-                "Agent {}: a compaction cannot read its transcript: {:#}",
-                turn.situation().agent_id(),
-                e
-            );
+        let unreadable = |e: &dyn Display| {
+            let agent = situation.agent_id();
+            tracing::warn!("Agent {agent}: a compaction cannot read its transcript: {e:#}");
             CompactionError::TranscriptUnreadable
-        })?;
+        };
+        let items = branch
+            .conversation_until(cut.until())?
+            .ok_or_else(|| unreadable(&"the transcript holds no such entry"))?;
+        let mut part = turn.messages_of(items);
+        let seen = turn.load_attachments(&mut part).await.map_err(|e| unreadable(&e))?;
+        // What the strategy is given, what replaces it is classified at least as.
+        let label = situation.label_having_seen(&seen);
         let given: Vec<String> = restored.iter().map(|r| r.name.clone()).collect();
-        let replacement = self.strategy.replace(turn, part, &given).await?;
+        let summary = self.strategy.replace(turn, part, &given).await?;
         let (needed, not_needed): (Vec<_>, Vec<_>) =
-            restored.into_iter().partition(|r| replacement.still_needed.contains(&r.name));
+            restored.into_iter().partition(|r| summary.still_needed.contains(&r.name));
 
-        let (owner, classification) = cut.replaced_as(turn.situation().label());
-        let agent = ActorId::Agent(turn.situation().agent_id());
+        let (owner, classification) = cut.replaced_as(label.clone());
+        let agent = ActorId::Agent(situation.agent_id());
         let instead = Message {
             id: MessageId::new(),
             sender_id: agent,
             sender_name: turn.agent_name().to_string(),
-            content: Some(replacement.text),
-            measures: replacement.measures,
+            content: Some(summary.text),
+            measures: summary.measures,
             turn_id: owner,
             ..Message::new(classification)
         };
@@ -97,51 +106,38 @@ impl Compactor {
                 // Given in the turn, as `Turn::give` gives.
                 turn_id: Some(turn.turn_id()),
                 ..Message::new(
-                    again
-                        .knowledge
-                        .classification
-                        .clone()
-                        .unwrap_or_else(|| turn.situation().label()),
+                    again.knowledge.classification.clone().unwrap_or_else(|| label.clone()),
                 )
             };
             messages.push((message, Some(again.knowledge.clone())));
         }
-        // Nothing can fail from here on: the transcript changes at once.
-        turn.compact(messages, &replacement.further_calls, cut.keep_from())?
-            .ok_or(CompactionError::NotReplaced)?;
-
-        Ok(Some(Compaction {
+        let compaction = Compaction {
             replaced: cut.messages_replaced(),
             kept: cut.messages_kept(),
             given_again: needed.into_iter().map(|r| r.name).collect(),
             not_needed: not_needed.into_iter().map(|r| r.name).collect(),
             no_room: no_room.into_iter().map(|r| r.name).collect(),
             lost,
-        }))
+        };
+        let further_calls = summary.further_calls;
+        let replacement = BranchReplacement { messages, further_calls, keep_from: cut.keep_from() };
+        Ok(Some((compaction, replacement)))
     }
 
-    /// Where the transcript of `turn`'s agent is cut, keeping `keep` of its model's context size,
-    /// with that size - of the context as it stands where none is known; `None` if there is
-    /// nothing to replace.
-    fn cut(&self, turn: &Turn<'_>) -> Result<Option<(Cut, u64)>, CompactionError> {
-        let situation = turn.situation();
-        let state = turn.agent_channel_state();
+    /// Where `branch`, the transcript of `turn`'s agent, is cut, keeping `keep` of its model's
+    /// context size, with that size - of the context as it stands where none is known; `None` if
+    /// there is nothing to replace.
+    fn cut(
+        &self,
+        turn: &TurnView<'_>,
+        branch: &Branch<'_>,
+    ) -> Result<Option<(Cut, u64)>, CompactionError> {
         let (positions, _) =
-            situation.token_positions(state)?.ok_or(CompactionError::TranscriptUnreadable)?;
-        let size = state
-            .thread(situation.branch_thread_id())
-            .and_then(|part| part.used)
-            .and_then(|usage| usage.context_size)
-            .or(positions.last().copied())
-            .unwrap_or(0);
+            branch.token_positions()?.ok_or(CompactionError::TranscriptUnreadable)?;
+        let size = branch.context_size().or(positions.last().copied()).unwrap_or(0);
         let keep = share_of(self.keep, size);
-        let cut = Cut::of(
-            &state.transcript,
-            situation.branch_thread_id(),
-            &positions,
-            keep,
-            turn.turn_id(),
-        );
+        let cut =
+            Cut::of(branch.entries(), branch.carried_over(), &positions, keep, turn.turn_id());
         Ok(cut.map(|cut| (cut, size)))
     }
 
@@ -152,7 +148,7 @@ impl Compactor {
     /// wanted is left out.
     async fn restore<'a>(
         &self,
-        turn: &mut Turn<'_>,
+        situation: &Situation<'_>,
         wanted: &[(&KnowledgeSource, &'a Message)],
     ) -> Result<(Vec<Restored<'a>>, usize), CompactionError> {
         let mut restored = Vec::new();
@@ -168,7 +164,7 @@ impl Compactor {
                 continue;
             }
             let again: Vec<_> = restorer
-                .give_again(turn, &of_kind)
+                .give_again(situation, &of_kind)
                 .await?
                 .into_iter()
                 .filter_map(|again| {
@@ -227,6 +223,7 @@ mod tests {
     use crate::testing::{heard, two_calls, Scripted, SUMMARY};
     use async_trait::async_trait;
     use caelumora_agents::testing::{agent_runtime, workspace_turn};
+    use caelumora_agents::turn::Turn;
     use caelumora_domain::actor::EventContext;
     use caelumora_domain::agent::AgentChannelState;
     use caelumora_domain::channel::ThreadId;
@@ -282,7 +279,7 @@ mod tests {
 
         async fn give_again(
             &self,
-            turn: &mut Turn<'_>,
+            situation: &Situation<'_>,
             given: &[KnowledgeSource],
         ) -> Result<Vec<GivenAgain>, CompactionError> {
             Ok(self
@@ -293,7 +290,7 @@ mod tests {
                     text: GIVEN.to_string(),
                     knowledge: KnowledgeRef {
                         source: KnowledgeSource::entity::<Workspace>(id, None),
-                        ..turn_knowledge(turn)
+                        ..turn_knowledge(situation)
                     },
                 })
                 .into_iter()
@@ -301,14 +298,29 @@ mod tests {
         }
     }
 
-    fn turn_knowledge(turn: &Turn<'_>) -> KnowledgeRef {
+    fn turn_knowledge(situation: &Situation<'_>) -> KnowledgeRef {
         KnowledgeRef {
-            channel: turn.situation().channel_id(),
-            session: turn.situation().session_id(),
+            channel: situation.channel_id(),
+            session: situation.session_id(),
             source: KnowledgeSource::entity::<Workspace>(WorkspaceId::new(), None),
             classification: Some(Classification::general(Confidentiality::Internal)),
             private: false,
         }
+    }
+
+    /// What `compactor` compacts of the context of `turn`'s agent, its replacement written as the
+    /// agent's actor writes it (`Turn::compact`).
+    async fn compacted(
+        compactor: &Compactor,
+        turn: &mut Turn<'_>,
+    ) -> Result<Option<Compaction>, CompactionError> {
+        let Some((compaction, replacement)) =
+            compactor.compact(&turn.view(), &turn.branch()).await?
+        else {
+            return Ok(None);
+        };
+        turn.compact(replacement).expect("written");
+        Ok(Some(compaction))
     }
 
     /// A compactor keeping a tenth of the context and giving again up to half of it, with
@@ -427,7 +439,7 @@ mod tests {
 
         async fn give_again(
             &self,
-            turn: &mut Turn<'_>,
+            situation: &Situation<'_>,
             given: &[KnowledgeSource],
         ) -> Result<Vec<GivenAgain>, CompactionError> {
             Ok(given
@@ -441,7 +453,7 @@ mod tests {
                         "big.txt" => format!("[File: {place}]\n{}", "x".repeat(400)),
                         _ => format!("[File: {place}]"),
                     },
-                    knowledge: KnowledgeRef { source: known.clone(), ..turn_knowledge(turn) },
+                    knowledge: KnowledgeRef { source: known.clone(), ..turn_knowledge(situation) },
                 })
                 .collect())
         }
@@ -464,7 +476,7 @@ mod tests {
         let compactor = compactor(&Arc::new(Scripted::default()), vec![Arc::new(Files)]);
 
         let mut turn = workspace_turn(&world, &mut state);
-        let compaction = compactor.compact(&mut turn).await.expect("compacted").expect("some");
+        let compaction = compacted(&compactor, &mut turn).await.expect("compacted").expect("some");
         drop(turn);
 
         assert_eq!(
@@ -513,7 +525,7 @@ mod tests {
         let compactor = Compactor::new(Arc::<Scripted>::clone(&strategy), files, 0.1, 0.15);
 
         let mut turn = workspace_turn(&world, &mut state);
-        let compaction = compactor.compact(&mut turn).await.expect("compacted").expect("some");
+        let compaction = compacted(&compactor, &mut turn).await.expect("compacted").expect("some");
         drop(turn);
 
         let named = |places: &[&str]| -> Vec<String> {
@@ -539,7 +551,7 @@ mod tests {
         let compactor = compactor(&strategy, vec![Arc::new(Restorer(Some(skill)))]);
 
         let mut turn = workspace_turn(&world, &mut state);
-        let compaction = compactor.compact(&mut turn).await.expect("compacted");
+        let compaction = compacted(&compactor, &mut turn).await.expect("compacted");
         drop(turn);
 
         assert_eq!(
@@ -669,7 +681,7 @@ mod tests {
         let compactor = compactor(&strategy, Vec::new());
 
         let mut turn = workspace_turn(&world, &mut state);
-        let compaction = compactor.compact(&mut turn).await.expect("compacted");
+        let compaction = compacted(&compactor, &mut turn).await.expect("compacted");
         drop(turn);
 
         assert_eq!(
@@ -699,7 +711,7 @@ mod tests {
         let compactor = compactor(&strategy, vec![Arc::new(Restorer(None))]);
 
         let mut turn = workspace_turn(&world, &mut state);
-        let compaction = compactor.compact(&mut turn).await.expect("compacted");
+        let compaction = compacted(&compactor, &mut turn).await.expect("compacted");
         drop(turn);
 
         assert_eq!(
@@ -733,7 +745,7 @@ mod tests {
         let compactor = compactor(&strategy, vec![Arc::new(Restorer(Some(other)))]);
 
         let mut turn = workspace_turn(&world, &mut state);
-        let compaction = compactor.compact(&mut turn).await.expect("compacted");
+        let compaction = compacted(&compactor, &mut turn).await.expect("compacted");
         drop(turn);
 
         assert_eq!(
@@ -758,7 +770,7 @@ mod tests {
         let compactor = compactor(&strategy, vec![Arc::new(Restorer(Some(skill)))]);
 
         let mut turn = workspace_turn(&world, &mut state);
-        let compaction = compactor.compact(&mut turn).await.expect("compacted");
+        let compaction = compacted(&compactor, &mut turn).await.expect("compacted");
         drop(turn);
 
         assert_eq!(
@@ -796,7 +808,8 @@ mod tests {
         let compactor = Compactor::new(Arc::<Scripted>::clone(&strategy), Vec::new(), 0.25, 0.25);
 
         let mut turn = workspace_turn(&world, &mut state);
-        let compaction = compactor.compact(&mut turn).await.expect("nothing to do is no failure");
+        let compaction =
+            compacted(&compactor, &mut turn).await.expect("nothing to do is no failure");
         drop(turn);
 
         assert_eq!(compaction, None);
@@ -817,7 +830,7 @@ mod tests {
         let compactor = compactor(&strategy, vec![Arc::new(Restorer(Some(skill)))]);
 
         let mut turn = workspace_turn(&world, &mut state);
-        let failed = compactor.compact(&mut turn).await;
+        let failed = compacted(&compactor, &mut turn).await;
         drop(turn);
 
         assert!(matches!(failed, Err(CompactionError::NoSummary)), "{failed:?}");
@@ -843,7 +856,7 @@ mod tests {
         two_calls(&mut turn, world.agent);
         let under_way = turn.turn_id();
         let label = turn.situation().label();
-        let compaction = compactor.compact(&mut turn).await.expect("compacted");
+        let compaction = compacted(&compactor, &mut turn).await.expect("compacted");
         drop(turn);
 
         assert_eq!(
@@ -899,7 +912,7 @@ mod tests {
         let line = ThreadId::line(channel.id());
         let mut turn = Turn::of(&mut state, line, runtime).expect("a turn was begun");
         two_calls(&mut turn, world.agent);
-        compactor.compact(&mut turn).await.expect("compacted");
+        compacted(&compactor, &mut turn).await.expect("compacted");
         drop(turn);
 
         let (part, _) = strategy.asked.lock().unwrap().pop().expect("its strategy was asked");
@@ -949,7 +962,7 @@ mod tests {
         );
         turn.record_said(said("b", MessageRole::Assistant));
         turn.record_said(said("s", MessageRole::Tool));
-        let compaction = compactor.compact(&mut turn).await.expect("compacted");
+        let compaction = compacted(&compactor, &mut turn).await.expect("compacted");
         drop(turn);
 
         assert_eq!(
@@ -995,7 +1008,7 @@ mod tests {
             None,
         );
         two_calls(&mut turn, world.agent);
-        let compaction = compactor.compact(&mut turn).await.expect("compacted");
+        let compaction = compacted(&compactor, &mut turn).await.expect("compacted");
         drop(turn);
 
         assert_eq!(
