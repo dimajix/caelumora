@@ -227,11 +227,11 @@ A read is recorded with the turn (`TurnUnderWay::record_knowledge`) and goes int
 of every message produced after it. A `PromptProvider` returns the knowledge its part contains with
 the part, so prompt parts record their reads as well; a tool returns what it read with its output,
 which the `ToolExecutor` keeps on the result and the turn records as it takes the call's end over
-(`TurnUnderWay::take_call`), so that the transcript holds it
-(see [TOOLS.md](TOOLS.md)). What the transcript holds is read back too: the file tools write a file
-only as the agent last knew it (`AgentChannelState::last_known`), and a compaction gives again what
-the agent knew whole in the part it replaces (see [AGENT-TURN.md](AGENT-TURN.md#compaction)). What
-was read is shown with the context of a message (see
+(`TurnUnderWay::take_call`), so that the transcript holds it (see [TOOLS.md](TOOLS.md)). What the
+transcript holds is read back too: the file tools write a file only as the agent last knew it
+(`Known::last_known`, read through `Turn::last_known`), and a compaction gives again what the agent
+knew whole in the part it replaces (see [AGENT-TURN.md](AGENT-TURN.md#compaction)). What was read
+is shown with the context of a message (see
 [AGENT-TURN.md](AGENT-TURN.md#asking-what-an-agent-saw)). A turn that read private notes or memory
 has seen private knowledge, which whoever records the reading marks so (`KnowledgeRef::private`),
 and which makes its reasoning private (see [CONFIDENTIALITY.md](CONFIDENTIALITY.md)).

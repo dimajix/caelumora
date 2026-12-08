@@ -21,11 +21,14 @@ a tool's call), taking in what was said while the turn worked, or waiting for wh
 agent. What takes
 long or reaches out the shell does, and gives back to the machine how it ended (`StepEnd`) or what
 it took in (`Input`). Whoever reacts to what the agent tells so reads the state as the move left
-it. A step changes nothing of the turn: it reads the turn and brings what it produced. What could
-not be told costs the turn under way, which is given up; between turns it is logged only. For now
-a step borrows the state while it runs, one step at a time, and the signals - cancel, stop, retry,
-leaving - reach the machine through the run control, which it asks after every handling of a
-step.
+it. A step changes nothing of the turn: it reads the turn and brings what it produced. Nothing of
+the agent's state is lent to it: what it reads the move that starts it copies - a model call its
+request (`ModelRequest`) and the turn (`TurnSnapshot`), a tool's call the turn as it stood when the
+call started, without the transcript; preparing a turn and an activity, which work on the whole
+branch, a copy of the agent's state. What could not be told costs the turn under way, which is
+given up; between turns it is logged only. For now the shell runs one step at a time, and the
+signals - cancel, stop, retry, leaving - reach the machine through the run control, which it asks
+after every handling of a step.
 
 ### Between turns
 
@@ -290,7 +293,8 @@ state, an activity the branch of the transcript it works on (`TurnUnderWay::bran
 and a tool's call never reads the agent's transcript. The `TurnUnderWay` reads through it and passes
 none of it on: its own methods change something - stage, say, give, compact -, act in the channel,
 or read what only the turn holds (its id, how it ends). A tool's call is given the turn's view
-instead (`TurnUnderWay::view`, a `Turn`, issue 667): the situation, what the turn staged, its plan,
+instead (a `Turn`, issue 667), of the turn as it stood when the call started, copied by the move
+that starts it (`TurnUnderWay::snapshot`): the situation, what the turn staged, its plan,
 the results of its calls so far, what the agent knew and was given - read, never changed; what a
 call changes of the turn comes with its output, which the machine takes over as the call's end
 comes back (`TurnUnderWay::take_call`, see
@@ -737,15 +741,17 @@ of the agent's transcript.
     result that showed one too, and `view_attachment` makes one the newest again. It is given in the
     message it is attached to, or with the result of the tool that gave or showed it (see
     [TOOLS.md](TOOLS.md#content-a-tool-gives-its-model), [attachments](TOOLS.md#attachments)), with
-    its content, for every call. Before each call the turn has the content put on what is given
-    along (`TurnUnderWay::full_context`, `Turn::load_attachments`, through
+    its content, for every call. The move that starts a call resolves what it is given
+    (`TurnUnderWay::model_request`), and the call's step puts the content on what is given along
+    (`Turn::load_attachments`, through
     `ActorRuntime::load_attachments`), from a cache of the process (`attachments.cache_bytes`) or
     the storage, checked against its digest. One that cannot be read fails the call: a model told of
     an image it is not given makes one up.
 *   **Its label** counts for the turn as the model is given the attachment along, not as it is
-    heard: the note tells what its message says. The turn sees it with the model's answer
-    (`ModelRequest::seen`); what the call produces is classified so already, its partials and the
-    results of the calls it admits included, and a call broken off raises no label (issue 667).
+    heard: the note tells what its message says. The turn sees it with the model's answer; what the
+    call produces is classified so already - the call's copy of the turn sees it as it is loaded
+    (`TurnSnapshot::see`) -, its partials and the results of the calls it admits included, and a
+    call broken off raises no label (issue 667).
 *   An image given along counts as 768 tokens in how full a context is estimated.
 
 ### Tokens used

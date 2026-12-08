@@ -9,9 +9,10 @@
 //! reaches out is the shell's: a step's end comes back to the machine (`step_ended`), as what was
 //! taken in does (`take`).
 //!
-//! In this stage the shell runs one step at a time, and a step borrows the state; where the agent
-//! stands is still kept by its run control (`RunControl`), which the machine moves as the run
-//! loop did, and asks for the signals it holds after every handling of a step (issue 152).
+//! A step borrows nothing of the state: what it reads the move that starts it copies (`Step`). In
+//! this stage the shell runs one step at a time; where the agent stands is still kept by its run
+//! control (`RunControl`), which the machine moves as the run loop did, and asks for the signals it
+//! holds after every handling of a step (issue 152).
 
 use super::body::{retry_target, AgentBody};
 use super::call_interrupts::CallInterrupts;
@@ -20,7 +21,10 @@ use super::run_control::{Aside, Interrupt};
 use crate::activity::{ActivityOutput, ActivityProvider};
 use crate::error::failure_message;
 use crate::telling::Telling;
-use crate::turn::{CommittedTurn, StagedCommit, TurnChanges, TurnUnderWay, MAX_MODEL_CALLS};
+use crate::turn::{
+    CommittedTurn, ModelRequest, StagedCommit, TurnChanges, TurnSnapshot, TurnUnderWay,
+    MAX_MODEL_CALLS,
+};
 use anyhow::{Context, Error, Result};
 use caelumora_api::actor::Answering;
 use caelumora_api::component::ComponentImpl;
@@ -42,6 +46,7 @@ use caelumora_domain::work::TurnId;
 use chrono::Utc;
 use std::collections::{BTreeMap, HashMap};
 use std::mem;
+use std::sync::Arc;
 use tokio::sync::oneshot;
 use tracing::{debug, error, info, warn};
 
@@ -63,21 +68,27 @@ pub(super) enum Input {
     Closed,
 }
 
-/// A step of the turn under way, for the shell to run.
+/// A step of the turn under way, for the shell to run, with what it reads, copied as it starts
+/// (issue 667): it borrows nothing of the agent's state.
 pub(super) enum Step {
-    /// Offer the new turn the tools of its work and assemble its context (`StepEnd::Prepared`).
-    Prepare,
-    /// Ask the model (`StepEnd::Answered`, `StepEnd::StreamEnded`).
-    CallModel,
-    /// Carry out the activity at `activity` among the agent's (`StepEnd::ActivityDone`).
-    CarryOut { activity: usize },
-    /// Run the call at `index` of the turn's tool step with the answers to its questions;
-    /// `by_user` tells who interrupted it alone, if it can be (issue 276).
+    /// Offer the new turn the tools of its work and assemble its context (`StepEnd::Prepared`),
+    /// from `state`, a copy of the agent's state with the turn begun.
+    Prepare { state: Box<AgentChannelState> },
+    /// Ask the model with `request`, labelling what it produces and admitting its calls as `turn`
+    /// is (`StepEnd::Answered`, `StepEnd::StreamEnded`).
+    CallModel { request: ModelRequest, turn: Arc<TurnSnapshot> },
+    /// Carry out the activity at `activity` among the agent's on its branch and the view of its
+    /// turn in `state`, a copy of the agent's state (`StepEnd::ActivityDone`).
+    CarryOut { activity: usize, state: Box<AgentChannelState> },
+    /// Run the call at `index` of the turn's tool step with the answers to its questions, reading
+    /// `turn` as it stood when the call started; `by_user` tells who interrupted it alone, if it
+    /// can be (issue 276).
     RunCall {
         index: usize,
         call: Box<ToolCall>,
         answers: Option<Answers>,
         by_user: Option<oneshot::Receiver<String>>,
+        turn: Arc<TurnSnapshot>,
     },
 }
 
@@ -193,7 +204,7 @@ impl<'a> AgentMachine<'a> {
         }
     }
 
-    /// The state the machine works on, for the shell to run a step on, take in into or store.
+    /// The state the machine works on, for the shell to take in into or store.
     pub(super) fn state(&mut self) -> &mut AgentChannelState {
         self.state
     }
@@ -532,7 +543,8 @@ impl<'a> AgentMachine<'a> {
         self.preparing = Some(answered);
         // Neither stored nor told before it is prepared: a turn without its tools and context is
         // not to be resumed, and what is told follows what is stored.
-        Moved { next: Next::Start(Step::Prepare), ..Moved::default() }
+        let prepare = Step::Prepare { state: Box::new(self.state.clone()) };
+        Moved { next: Next::Start(prepare), ..Moved::default() }
     }
 
     /// Records what `envelope`, taken between turns, settles of the turn set aside in its thread
@@ -709,15 +721,16 @@ impl<'a> AgentMachine<'a> {
             }
             if due_activity(self.activities, &turn).is_some() {
                 turn.take_up_activity();
-                return Ok(true);
+                return Ok(None);
             }
             turn.count_model_call();
-            Ok(false)
+            let request = turn.model_request()?;
+            Ok(Some(Step::CallModel { request, turn: Arc::new(turn.snapshot()) }))
         });
         self.changed = true;
         match prepared {
-            Ok(true) => self.handled(Some(ActorState::Busy)),
-            Ok(false) => self.moved(Next::Start(Step::CallModel)),
+            Ok(None) => self.handled(Some(ActorState::Busy)),
+            Ok(Some(call)) => self.moved(Next::Start(call)),
             Err(e) => {
                 self.fail_turn(&e);
                 self.handled(Some(ActorState::Idle))
@@ -775,7 +788,10 @@ impl<'a> AgentMachine<'a> {
             Some(activity)
         });
         match started {
-            Ok(Some(activity)) => self.moved(Next::Start(Step::CarryOut { activity })),
+            Ok(Some(activity)) => {
+                let state = Box::new(self.state.clone());
+                self.moved(Next::Start(Step::CarryOut { activity, state }))
+            }
             Ok(None) => {
                 self.changed = true;
                 self.handled(Some(ActorState::Planning))
@@ -850,8 +866,15 @@ impl<'a> AgentMachine<'a> {
                 continue;
             }
             turn.tool_calls().start(index);
-            let run = Step::RunCall { index, call: Box::new(call), answers, by_user: interrupt };
-            return self.moved(Next::Start(run));
+            let call = Box::new(call);
+            let turn = Arc::new(turn.snapshot());
+            return self.moved(Next::Start(Step::RunCall {
+                index,
+                call,
+                answers,
+                by_user: interrupt,
+                turn,
+            }));
         }
         self.by_user = None;
         let internal = turn.internal();
@@ -1051,8 +1074,8 @@ mod tests {
         }
         let next = match moved.next {
             Next::Advance => None,
-            Next::Start(Step::Prepare) => Some("prepare"),
-            Next::Start(Step::CallModel) => Some("call the model"),
+            Next::Start(Step::Prepare { .. }) => Some("prepare"),
+            Next::Start(Step::CallModel { .. }) => Some("call the model"),
             Next::Start(Step::CarryOut { .. }) => Some("carry out"),
             Next::Start(Step::RunCall { .. }) => Some("run a call"),
             Next::Hear => Some("hear"),

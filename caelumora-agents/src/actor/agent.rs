@@ -11,7 +11,7 @@ use crate::message::apply_stage_processors;
 use crate::message::{EmitOutProcessor, PerceiveInProcessor};
 use crate::prompt::ContextProvider;
 use crate::tool::{cut_off_result, not_executed_result, ToolExecutor, ToolProvider};
-use crate::turn::{ModelRequest, TurnUnderWay};
+use crate::turn::{ModelRequest, Turn, TurnSnapshot};
 use anyhow::{anyhow, Context, Result};
 use async_trait::async_trait;
 use caelumora_api::actor::Actor;
@@ -26,7 +26,7 @@ use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::command::CommandDescription;
 use caelumora_domain::component::ComponentConfig;
-use caelumora_domain::confidentiality::{Classification, Visibility};
+use caelumora_domain::confidentiality::Visibility;
 use caelumora_domain::history::Heard;
 use caelumora_domain::message::{Message, MessageEvent};
 use caelumora_domain::question::Answers;
@@ -37,6 +37,9 @@ use caelumora_domain::work::{TurnId, Work};
 use std::sync::Arc;
 use tokio::sync::oneshot;
 use tracing::{debug, info, warn, Instrument};
+
+/// What fails a call of the model whose attachments given along cannot be read.
+const GIVEN_ALONG: &str = "an attachment the model is to be given cannot be read";
 
 #[derive(Debug)]
 pub(crate) struct AgentActor {
@@ -134,32 +137,46 @@ impl AgentActor {
         Ok((!output.is_empty()).then(|| output.remove(0)))
     }
 
-    /// Runs `step` of the turn under way in `state` and returns how it ended (issue 667): what
-    /// takes long or reaches out - the tools a turn is offered and its context, a model call, an
-    /// activity, a tool's call. It changes nothing of the turn: what it brings, the machine takes
-    /// over (`AgentMachine::step_ended`).
-    async fn run_step(
-        &self,
-        state: &mut AgentChannelState,
-        step: Step,
-        output: &dyn EventSender,
-    ) -> StepEnd {
+    /// Runs `step` of the turn under way, with what it reads copied into it (`Step`), and returns
+    /// how it ended (issue 667): what takes long or reaches out - the tools a turn is offered and
+    /// its context, a model call, an activity, a tool's call. It changes nothing of the turn: what
+    /// it brings, the machine takes over (`AgentMachine::step_ended`).
+    async fn run_step(&self, step: Step, output: &dyn EventSender) -> StepEnd {
         let ran = match step {
-            Step::Prepare => self.prepare(state).await,
-            Step::CallModel => self.call_model(state, output).await,
-            Step::CarryOut { activity } => self.carry_out(state, activity).await,
-            Step::RunCall { index, call, answers, by_user } => {
-                self.run_call(state, index, &call, answers.as_ref(), by_user).await
+            Step::Prepare { mut state } => self.prepare(&mut state).await,
+            Step::CallModel { request, turn } => self.call_model(request, turn, output).await,
+            Step::CarryOut { activity, mut state } => self.carry_out(&mut state, activity).await,
+            Step::RunCall { index, call, answers, by_user, turn } => {
+                Ok(self.run_call(index, &call, answers.as_ref(), by_user, turn).await)
             }
         };
         ran.unwrap_or_else(StepEnd::Failed)
     }
 
-    /// Prepares the new turn under way in `state`: the tools its providers offer for its work, as
-    /// judged for whoever asked, in the channel as the turn begins (issue 290), and its context,
-    /// assembled as it is once they are offered (`ContextProvider`). Fails without a channel,
-    /// which happens only while it is being torn down, or where a context provider that fails
-    /// closed fails: the turn never starts.
+    /// Runs the call at `index` of the turn's tool step with the `answers` to its questions,
+    /// reading `turn` as it stood when the call started, behind the kernel's permission checks
+    /// (`ToolExecutor`). The turn's end or a stop breaks it off, as `by_user` does - who
+    /// interrupts it alone (issue 276): it ends with a result all the same (`Interruption`).
+    async fn run_call(
+        &self,
+        index: usize,
+        call: &ToolCall,
+        answers: Option<&Answers>,
+        by_user: Option<oneshot::Receiver<String>>,
+        turn: Arc<TurnSnapshot>,
+    ) -> StepEnd {
+        let turn = Turn::new(turn, &*self.body.runtime);
+        let control = &self.body.control;
+        let interrupted = interruption(control, control.token(), by_user);
+        let (result, changes) = self.tool_executor.execute(call, answers, &turn, interrupted).await;
+        StepEnd::CallDone { index, result, changes }
+    }
+
+    /// Prepares the new turn under way in `state`, a copy of the agent's: the tools its providers
+    /// offer for its work, as judged for whoever asked, in the channel as the turn begins (issue
+    /// 290), and its context, assembled as it is once they are offered (`ContextProvider`). Fails
+    /// without a channel, which happens only while it is being torn down, or where a context
+    /// provider that fails closed fails: the turn never starts.
     async fn prepare(&self, state: &mut AgentChannelState) -> Result<StepEnd> {
         let turn = self.body.turn_under_way(state)?;
         let situation = turn.situation();
@@ -170,15 +187,16 @@ impl AgentActor {
         Ok(StepEnd::Prepared { tool_sets, parts, knowledge })
     }
 
-    /// Asks the model of the turn under way in `state`, given the turn's context - prompt parts, a
-    /// planning nudge among them if `planning` is wired in, and the tools the turn began with
-    /// (issue 137) -, and shows its partials as they stream. What the model produces is derived
-    /// from what it is given along: classified as the turn is once it has seen it, its calls
-    /// admitted so (issue 282). The turn sees it with the answer: a call broken off raises no
-    /// label. The stream ends at the first complete message.
+    /// Asks the model of the turn `turn`, copied as the call started, with `request` - the turn's
+    /// context: prompt parts, a planning nudge among them if `planning` is wired in, and the tools
+    /// the turn began with (issue 137) -, the content of the attachments given along loaded first
+    /// (`Turn::load_attachments`), and shows its partials as they stream. What the model produces
+    /// is derived from what it is given along: classified as the turn is once it has seen it - its
+    /// copy sees it -, its calls admitted so (issue 282). The turn sees it with the answer: a call
+    /// broken off raises no label. The stream ends at the first complete message.
     ///
     /// A message is "final" (shown to the user as the answer) exactly when it isn't part of
-    /// executing an in-progress plan (`TurnUnderWay::internal`: not yet at the final answer) -
+    /// executing an in-progress plan (`Turn::internal`: not yet at the final answer) -
     /// ordinary tool calls, pre-plan research, and the `create_plan` call itself are all shown like
     /// any other message, same as a personality with no planning capability at all. Anything
     /// internal instead gets `IntermediatePartialGenerated`/`IntermediateMessageGenerated` instead
@@ -186,15 +204,16 @@ impl AgentActor {
     /// message (issues 258, 260), but heard by no other participant and not part of the answer.
     async fn call_model(
         &self,
-        state: &mut AgentChannelState,
+        request: ModelRequest,
+        turn: Arc<TurnSnapshot>,
         output: &dyn EventSender,
     ) -> Result<StepEnd> {
         use futures::stream::TryStreamExt;
         let cancelled = self.body.control.token();
-        let turn = self.body.turn_under_way(state)?;
-        let ModelRequest { messages, tools, seen } = turn.full_context().await?;
-        let seeing = turn.having_seen(&seen);
-        let view = turn.view_of(&seeing);
+        let ModelRequest { mut messages, tools } = request;
+        let turn = Turn::new(turn, &*self.body.runtime);
+        let seen = turn.load_attachments(&mut messages).await.context(GIVEN_ALONG)?;
+        let turn = turn.seeing(&seen);
         let visibility = self.body.reasoning_visibility();
         let initiator = turn.situation().initiator();
         let mut response = self.model_client.chat_completion(initiator, &messages, &tools).await;
@@ -212,22 +231,22 @@ impl AgentActor {
             let Some(event) = next else { break };
             match event {
                 MessageEvent::Partial(mut message) => {
-                    stamp(&mut message, &turn, &seen, visibility);
+                    stamp(&mut message, &turn, visibility);
                     if let Some(message) = self.respond(message).await? {
                         turn.show(message, output).await?;
                     }
                 }
                 MessageEvent::Complete(mut message) => {
-                    stamp(&mut message, &turn, &seen, visibility);
+                    stamp(&mut message, &turn, visibility);
                     // Labelled again as it left the emit processors, so that the calls that run
                     // carry what their tools declare.
                     let Some(mut message) = self.respond(message).await? else {
                         return Ok(StepEnd::Answered { message: None, admitted: Vec::new(), seen });
                     };
-                    label(&mut message, &turn, &seen, visibility);
+                    label(&mut message, &turn, visibility);
                     let mut admitted = Vec::with_capacity(message.tool_calls.len());
                     for call in &mut message.tool_calls {
-                        admitted.push(self.tool_executor.admit(call, &view).await);
+                        admitted.push(self.tool_executor.admit(call, &turn).await);
                     }
                     return Ok(StepEnd::Answered { message: Some(message), admitted, seen });
                 }
@@ -236,7 +255,8 @@ impl AgentActor {
         Ok(StepEnd::StreamEnded { seen })
     }
 
-    /// Carries out the activity at `activity` for the turn under way in `state` (issue 284). The
+    /// Carries out the activity at `activity` for the turn under way in `state`, a copy of the
+    /// agent's (issue 284). The
     /// turn's end breaks it off, as it breaks off a model call, and a stop leaves it to be carried
     /// out again as the turn resumes.
     async fn carry_out(&self, state: &mut AgentChannelState, activity: usize) -> Result<StepEnd> {
@@ -262,26 +282,6 @@ impl AgentActor {
                 Ok(StepEnd::ActivityDone { activity, output })
             }
         }
-    }
-
-    /// Runs the call at `index` of the tool step of the turn under way in `state`, with the
-    /// `answers` to its questions, behind the kernel's permission checks (`ToolExecutor`). The
-    /// turn's end or a stop breaks it off, as `by_user` does - who interrupts it alone (issue
-    /// 276): it ends with a result all the same (`Interruption`).
-    async fn run_call(
-        &self,
-        state: &mut AgentChannelState,
-        index: usize,
-        call: &ToolCall,
-        answers: Option<&Answers>,
-        by_user: Option<oneshot::Receiver<String>>,
-    ) -> Result<StepEnd> {
-        let turn = self.body.turn_under_way(state)?;
-        let control = &self.body.control;
-        let interrupted = interruption(control, control.token(), by_user);
-        let (result, changes) =
-            self.tool_executor.execute(call, answers, &turn.view(), interrupted).await;
-        Ok(StepEnd::CallDone { index, result, changes })
     }
 
     /// Waits, between turns, for what reaches the agent, and takes it in with everything queued
@@ -324,18 +324,13 @@ impl AgentActor {
 
 /// Makes `message` of the model the agent's: its sender, its turn (issue 235) - partial ones too,
 /// which the turn never keeps - its labels (`label`), and whether it is internal - part of
-/// executing a plan (`TurnUnderWay::internal`); the final answer after the last step is not, and
+/// executing a plan (`Turn::internal`); the final answer after the last step is not, and
 /// must reach the user live. `reasoning_visibility` as for `label`.
-fn stamp(
-    message: &mut Message,
-    turn: &TurnUnderWay,
-    seen: &[Classification],
-    reasoning_visibility: Visibility,
-) {
+fn stamp(message: &mut Message, turn: &Turn, reasoning_visibility: Visibility) {
     message.sender_name = turn.agent_name().to_string();
     message.sender_id = ActorId::Agent(turn.situation().agent_id());
     message.turn_id = Some(turn.turn_id());
-    label(message, turn, seen, reasoning_visibility);
+    label(message, turn, reasoning_visibility);
     message.internal = turn.internal();
 }
 
@@ -354,21 +349,16 @@ fn stamp(
 /// the join of what the turn has seen, knowledge read from other channels included, at most the
 /// channel's classification. The tools are those the turn began with, which the model was offered
 /// (issue 137).
-fn label(
-    message: &mut Message,
-    turn: &TurnUnderWay,
-    seen: &[Classification],
-    reasoning_visibility: Visibility,
-) {
+fn label(message: &mut Message, turn: &Turn, reasoning_visibility: Visibility) {
     for call in &mut message.tool_calls {
         let declared = turn.situation().tools().find(|t| t.name == call.function_name);
         call.visibility = declared.map(|t| t.visibility).unwrap_or_default();
         call.presentation = declared.map(|t| t.presentation).unwrap_or_default();
     }
-    // What the model produces is derived from what the turn has seen, and from what its call was
-    // given along (`seen`): it carries the turn's label as it is once it has seen that, at most
-    // the channel's classification as the turn began with it (issue 168).
-    message.classification = turn.situation().label_having_seen(seen);
+    // What the model produces is derived from what the turn has seen - what its call was given
+    // along included, which the call's copy of the turn has seen -: it carries the turn's label, at
+    // most the channel's classification as the turn began with it (issue 168).
+    message.classification = turn.situation().label();
 
     let owners = !reasoning_visibility.is_channel() || turn.saw_private_knowledge();
     message.reasoning_visibility = if owners { Visibility::Owner } else { Visibility::Channel };
@@ -483,7 +473,7 @@ impl Actor for AgentActor {
                 (Some(e), _) => span.in_scope(|| machine.step_ended(StepEnd::Failed(e))),
                 (None, Next::Advance) => span.in_scope(|| machine.advance()),
                 (None, Next::Start(step)) => {
-                    let ended = self.run_step(machine.state(), step, &*output);
+                    let ended = self.run_step(step, &*output);
                     let end = ended.instrument(span.clone()).await;
                     span.in_scope(|| machine.step_ended(end))
                 }
@@ -605,9 +595,11 @@ impl Actor for AgentActor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::turn::TurnUnderWay;
+    use caelumora_domain::agent::AgentChannelState;
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::ThreadId;
-    use caelumora_domain::confidentiality::Confidentiality;
+    use caelumora_domain::confidentiality::{Classification, Confidentiality};
     use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::{MessageId, MessageRole};
@@ -664,14 +656,14 @@ mod tests {
         let mut turn = TurnUnderWay::under_way(agent, &mut agent_channel_state);
 
         let mut partial = answer(&[]);
-        stamp(&mut partial, &turn, &[], Visibility::Channel);
+        stamp(&mut partial, &turn.view(), Visibility::Channel);
         assert_eq!(
             partial.turn_id,
             Some(turn.turn_id()),
             "a partial message too, which the turn never keeps"
         );
         let mut message = answer(&["shown", "call_only", "unknown"]);
-        stamp(&mut message, &turn, &[], Visibility::Channel);
+        stamp(&mut message, &turn.view(), Visibility::Channel);
 
         assert_eq!(
             (message.sender_id, message.sender_name.as_str()),
@@ -680,21 +672,15 @@ mod tests {
         assert_eq!(message.turn_id, Some(turn.turn_id()));
         assert!(!message.internal, "no plan under way");
         assert_eq!(message.classification, Classification::PUBLIC, "the turn has seen nothing yet");
-        let given_along = [Classification::general(Confidentiality::Internal)];
-        stamp(&mut message, &turn, &given_along, Visibility::Channel);
-        assert_eq!(
-            message.classification, given_along[0],
-            "as what its call was given along, which the turn sees with the answer"
-        );
         turn.record_seen(&Classification::general(Confidentiality::Internal));
-        stamp(&mut message, &turn, &[], Visibility::Channel);
+        stamp(&mut message, &turn.view(), Visibility::Channel);
         assert_eq!(
             message.classification,
             Classification::general(Confidentiality::Internal),
             "as what it has seen"
         );
         turn.record_seen(&Classification::general(Confidentiality::StrictlyConfidential));
-        stamp(&mut message, &turn, &[], Visibility::Channel);
+        stamp(&mut message, &turn.view(), Visibility::Channel);
         assert_eq!(message.classification, channel, "never above the channel the turn began in");
         let labels: Vec<_> = message.tool_calls.iter().map(|c| c.visibility).collect();
         assert_eq!(
@@ -744,7 +730,7 @@ mod tests {
                 });
             }
             let mut message = answer(calls);
-            label(&mut message, &turn, &[], personality);
+            label(&mut message, &turn.view(), personality);
             message.reasoning_visibility
         };
 

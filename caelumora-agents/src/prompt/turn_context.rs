@@ -162,7 +162,6 @@ mod tests {
     use caelumora_domain::confidentiality::Classification;
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::{Message, MessageId};
-    use futures::executor;
 
     fn message(content: &str) -> Message {
         Message { content: Some(content.to_string()), ..make_message(MessageId::new()) }
@@ -219,7 +218,7 @@ mod tests {
         };
         assemble(&open, &mut turn).await.expect("a part that fails open is left out");
         assert_eq!(
-            turn.full_context().await.unwrap().messages[0].content.as_deref(),
+            turn.model_request().unwrap().messages[0].content.as_deref(),
             Some("Be brief."),
             "the others are given"
         );
@@ -261,7 +260,7 @@ mod tests {
             ],
         };
         let contents = |turn: &mut TurnUnderWay| {
-            executor::block_on(turn.full_context())
+            turn.model_request()
                 .unwrap()
                 .messages
                 .iter()
@@ -403,8 +402,7 @@ mod tests {
         let mut turn = TurnUnderWay::begun(agent_id, &mut agent_channel_state);
         assemble(&provider, &mut turn).await.unwrap();
         let contents: Vec<_> = turn
-            .full_context()
-            .await
+            .model_request()
             .unwrap()
             .messages
             .iter()

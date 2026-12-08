@@ -24,6 +24,8 @@
 //!   the plan in play and its progress (issue 668);
 //! - `view` - what a step of the turn - a tool's call, an activity, a command -
 //!   reads of the turn, which changes nothing of it (`Turn`, issue 667);
+//! - `snapshot` - the copy of the turn such a step reads from, made as it
+//!   starts (`TurnSnapshot`);
 //! - `changes` - what such a step brings of what it changes (`TurnChanges`);
 //!
 //! the bookkeeping of a step's tool calls is in `tool_calls` (issue 83).
@@ -38,12 +40,14 @@ mod changes;
 mod context;
 mod course;
 mod ending;
+mod snapshot;
 mod tool_calls;
 mod view;
 
 pub use changes::TurnChanges;
 pub(crate) use context::ModelRequest;
 pub(crate) use ending::{CommittedTurn, StagedCommit};
+pub(crate) use snapshot::TurnSnapshot;
 pub use view::Turn;
 
 use crate::activity::{ActivityError, ActivityOutput};
@@ -54,7 +58,6 @@ use anyhow::{Context, Result};
 use caelumora_api::actor::Answering;
 use caelumora_api::command::{CommandError, CommandResult};
 use caelumora_api::runtime::ActorRuntime;
-use caelumora_api::transport::EventSender;
 use caelumora_domain::actor::{ActorEvent, ActorId};
 use caelumora_domain::agent::{AgentChannelState, AgentId, Branch, BranchReplacement};
 use caelumora_domain::channel::ThreadId;
@@ -116,7 +119,9 @@ impl<'a> TurnUnderWay<'a> {
     /// what components that only read are given, as an external agent's
     /// work gives it too.
     pub fn situation(&self) -> Situation<'_> {
-        self.view().situation()
+        let work = &self.current().work;
+        let tool_sets = self.agent_channel_state.tool_sets(work);
+        Situation::new(work, self.thread, tool_sets, &*self.runtime)
     }
 
     /// The agent's state in its channel as it stands, the turn's working state in it: what the
@@ -135,32 +140,31 @@ impl<'a> TurnUnderWay<'a> {
         &self.agent_name
     }
 
-    /// The view of the turn a step of it is given - a tool's call, an activity, a command (issue
-    /// 667): what it reads of the turn, and what it acts by in the turn's name.
+    /// The view of the turn as it stands now (issue 667), built from a copy made here
+    /// (`snapshot`): what a command or an activity reads of the turn, and what it acts by in the
+    /// turn's name. A step the agent's machine starts is given a view of the copy the move made.
     pub fn view(&self) -> Turn<'_> {
-        Turn::new(
-            &self.agent_name,
-            self.thread,
-            self.agent_channel_state,
-            self.current(),
-            &*self.runtime,
-        )
+        Turn::new(Arc::new(self.snapshot()), &*self.runtime)
     }
 
-    /// A copy of the turn's working state as it is once it has seen what is classified `seen`
-    /// (`Work::see`): for the view of a step that produces from what it is given along before the
-    /// turn sees it - a model call (`view_of`, issue 667).
-    pub(crate) fn having_seen(&self, seen: &[Classification]) -> TurnState {
-        let mut turn = self.current().clone();
-        for classification in seen {
-            turn.work.see(classification);
+    /// The turn as a step of it reads it, copied as the step starts (`TurnSnapshot`, issue 667):
+    /// its working state, the tool sets it was offered, the results of its earlier steps, what the
+    /// agent knows on its branch and the numbers of the attachments - no transcript.
+    pub(crate) fn snapshot(&self) -> TurnSnapshot {
+        let state = &*self.agent_channel_state;
+        let turn = self.current();
+        let turn_id = Some(turn.work.turn_id);
+        let messages = state.transcript.messages(self.thread).into_iter();
+        let earlier = messages.filter(|message| message.turn_id == turn_id);
+        TurnSnapshot {
+            agent_name: self.agent_name.clone(),
+            thread: self.thread,
+            turn: turn.clone(),
+            tool_sets: state.tool_sets(&turn.work).to_vec(),
+            earlier_results: earlier.flat_map(|message| message.tool_results).collect(),
+            known: state.known(self.thread),
+            attachments: state.attachments.clone(),
         }
-        turn
-    }
-
-    /// The view of `turn`, a copy of this turn's working state (`having_seen`), in its place.
-    pub(crate) fn view_of<'s>(&'s self, turn: &'s TurnState) -> Turn<'s> {
-        Turn::new(&self.agent_name, self.thread, self.agent_channel_state, turn, &*self.runtime)
     }
 
     /// Records that the turn has seen what is classified as each of `seen`: what it writes from
@@ -313,13 +317,6 @@ impl<'a> TurnUnderWay<'a> {
         ToolCalls::new(turn, &self.agent_name, texts)
     }
 
-    /// Whether the turn was given or read private knowledge of the agent -
-    /// its private notes (issue 51) or its memory (issue 62) - so far: what the model produces from
-    /// then on may reveal it (issue 61).
-    pub(crate) fn saw_private_knowledge(&self) -> bool {
-        self.current().work.context.frame.knowledge.iter().any(|k| k.private)
-    }
-
     /// Records that the turn read `reference` (issue 17): it is recorded with every message the
     /// turn produces from now on. A tool gives what it read with its output
     /// (`ToolOutput::knowledge`), which the `ToolExecutor` records (issue 538).
@@ -446,15 +443,6 @@ impl<'a> TurnUnderWay<'a> {
         self.say(message, telling);
         let thread = self.thread;
         self.agent_channel_state.write_after_step(thread, after_step);
-    }
-
-    /// Shows `partial`, a message still streaming in: published at once, not kept - nothing of the
-    /// state follows from it.
-    ///
-    /// # Errors
-    /// If it cannot be sent.
-    pub(crate) async fn show(&self, partial: Message, output: &dyn EventSender) -> Result<()> {
-        self.answering().send(event_for(partial, true), output).await
     }
 }
 

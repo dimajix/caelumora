@@ -218,6 +218,18 @@ workspace's file tools), and what the turn put aside.
 6. The external agent on the same shell; `RunControl` goes.
 7. `Tool::accesses(params)`: the calls of one answer run in parallel where they do not conflict.
 8. The prototype is removed, and "not kept yet" of `PATTERNS.md` with it.
+9. What the copies of the steps cost (measured in step 5b, see History), taken up once more at the
+   end (2026-12-08, with the maintainer):
+   - A model call's copy of the turn pays for what the call never reads - what the agent knows,
+     the results of the turn's earlier steps, the numbers of the attachments -: a narrower type
+     than `Turn` for the model call.
+   - The results of the turn's earlier steps read by cloning only the turn's own messages, if no
+     change of the transcript can change a message's `turn_id` - to be checked.
+   - What is derived from the branch shared by the calls of one step, which does not change the
+     branch while they run: a cache, with the rule of when it goes stale.
+   - The transcript as it stands (`as_they_stand`) cloning only the messages a change applies to:
+     every reader gains, the model call's request too, but it touches the one rule every reader
+     reads the transcript by.
 
 **A synchronous answer** - of `cancel`, `retry_turn`, `interrupt_tool_call`, and the reads
 `state`, `turn_under_way`, `answering_in` - stays true by the machine and the state behind one
@@ -379,3 +391,21 @@ could wait for an agent that waits to hand it its output.
   between the calls of its tool step, what cannot be sent of a move costs only that event, not what
   follows it (`Telling::send`), and a turn begun is stored and told only once it is prepared: its
   `ResponseStarted`, and a retry's acceptance with it, come after its context is assembled.
+- **2026-12-08** — Step 5b done, as laid out with the maintainer: the steps borrow nothing of the
+  agent's state; what each reads the move that starts it copies (`Step`). A tool's call reads the
+  turn as it stood when the call started (`TurnSnapshot`: its working state, the tool sets it was
+  offered, the results of its earlier steps, what the agent knows on its branch - `Known`, now the
+  one place of `last_known` and `given_already` in the domain, read in one pass over the branch -
+  and the numbers of the attachments; no transcript), from which its view is built (`Turn`, now
+  `Clone` rather than `Copy`, `Turn::situation` borrowing from the view). A model call is given its
+  request, resolved in the move (`TurnUnderWay::model_request`), and a copy of the turn, which sees
+  what the call is given along as it is loaded (`Turn::seeing`): `having_seen` and `view_of` of 5a
+  are gone. A step carries its copy of the turn as an `Arc` rather than the `Box` agreed, since the
+  view holds it so. Preparing a turn and an activity, which work on the whole branch and are rare,
+  are given a copy of the agent's state; freeing the `ContextProvider` of it waits for step 6,
+  since the external agent shares it. `AgentChannelState::last_known` is gone, its readers read
+  `Known`. No behaviour changes. Measured in a release build, messages of some 400 characters: a
+  `TurnSnapshot` costs 0.32 ms on a branch of 1000 messages and 2.0 ms on one of 5000, half of it
+  `Known`, the rest mostly the earlier results - each a pass over the branch as it stands, cloning
+  every message -; resolving a model call's request 0.61 and 4.0 ms; a whole copy of the state
+  0.11 and 0.56 ms.

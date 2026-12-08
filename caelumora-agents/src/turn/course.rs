@@ -324,7 +324,6 @@ mod tests {
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
     use caelumora_domain::work::Work;
-    use futures::executor;
 
     /// A successful call of `tool` asking `steering` of the course.
     fn ended(tool: &str, steering: Option<Steering>) -> ToolCallState {
@@ -358,7 +357,7 @@ mod tests {
 
     /// What the model of `turn` is given, as role and text.
     fn given(turn: &mut TurnUnderWay) -> Vec<(MessageRole, String)> {
-        executor::block_on(turn.full_context())
+        turn.model_request()
             .unwrap()
             .messages
             .into_iter()

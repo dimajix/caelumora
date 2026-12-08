@@ -326,9 +326,9 @@ yet everywhere (issue [649](../issues/649-users-and-agents-differ-without-a-reas
 
 An agent's steps are given their input as data and bring their output as data; only the machine
 (`AgentMachine`) writes the stored state, and stores after every move, before it tells what the move
-did. A signal is an input decided on the state. Not kept yet: the steps of an agent run here still
-borrow its state, its signals still reach it through its run control, and its commands are carried
-out within what it takes in, beside the machine; an external agent's code is not rebuilt yet
+did. A signal is an input decided on the state. Not kept yet: the signals of an agent run here still
+reach it through its run control, and its commands are carried out within what it takes in, beside
+the machine, on the state they borrow; an external agent's code is not rebuilt yet
 (issue [667](../issues/667-an-agents-state-machine-is-implicit.md)).
 **Not:** a step that writes the agent's state, or blocks the run loop.
 

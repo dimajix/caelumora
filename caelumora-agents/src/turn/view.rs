@@ -8,69 +8,76 @@
 //! its output (`ToolOutput`, `AgentCommandOutput`), which the agent takes over as the step
 //! succeeds - a call's where the model is given its result. What a step does in the world - a file
 //! written, an attachment copied - is its own, done through the writers the view hands out, and
-//! not undone (issue 20). What the view answers names none of the agent's state beyond - no
-//! transcript -, so that it can be built from what the agent holds apart for its steps while they
-//! run, the state the agent's alone; for now it reads the state it borrows (issue 667, step 5).
+//! not undone (issue 20). What the view answers it reads from a copy of the turn made as the step
+//! started (`TurnSnapshot`), which holds none of the agent's state beyond - no transcript -: the
+//! step runs without the agent's state lent to it.
 
 use super::course::planned_steps;
+use super::event_for;
+use super::snapshot::TurnSnapshot;
 use crate::situation::Situation;
+use anyhow::Result;
+use caelumora_api::actor::Answering;
 use caelumora_api::error::AttachmentResult;
 use caelumora_api::reader::ViewResult;
 use caelumora_api::runtime::ActorRuntime;
+use caelumora_api::transport::EventSender;
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::agent::AgentChannelState;
-use caelumora_domain::channel::ThreadId;
+use caelumora_domain::agent::AgentId;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::content::{ContentId, ContentRef};
 use caelumora_domain::context::{ContextItem, KnowledgeSource};
+use caelumora_domain::course::Course;
 use caelumora_domain::digest::Digest;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::store::Stored;
 use caelumora_domain::tool::{ToolCallResult, ToolCallState, ToolContent};
 use caelumora_domain::turn::{StagedChange, TurnState};
-use caelumora_domain::work::TurnId;
+use caelumora_domain::work::{TurnId, Work};
 use std::sync::Arc;
 
 /// The view of a turn under way that a step of it - a tool's call, an activity, a command - is
-/// given: what it reads of the turn, and what it acts by in the turn's name - never a change of
-/// the turn.
-#[derive(Debug, Clone, Copy)]
+/// given: what it reads of the turn, as it stood when the step started, and what it acts by in the
+/// turn's name - never a change of the turn. Cheap to clone: it holds its copy of the turn shared.
+#[derive(Debug, Clone)]
 pub struct Turn<'a> {
-    agent_name: &'a str,
-    /// The thread the turn runs in: whose branch of the agent's transcript it reads.
-    thread: ThreadId,
-    agent_channel_state: &'a AgentChannelState,
-    turn: &'a TurnState,
+    snapshot: Arc<TurnSnapshot>,
     runtime: &'a dyn ActorRuntime,
 }
 
 impl<'a> Turn<'a> {
-    /// The view of `turn`, under way in `thread` of `agent_channel_state`, of the agent called
-    /// `agent_name`, acting through `runtime`.
-    pub(super) fn new(
-        agent_name: &'a str,
-        thread: ThreadId,
-        agent_channel_state: &'a AgentChannelState,
-        turn: &'a TurnState,
-        runtime: &'a dyn ActorRuntime,
-    ) -> Self {
-        Self { agent_name, thread, agent_channel_state, turn, runtime }
+    /// The view of the turn `snapshot` copied, acting through `runtime`.
+    pub(crate) fn new(snapshot: Arc<TurnSnapshot>, runtime: &'a dyn ActorRuntime) -> Self {
+        Self { snapshot, runtime }
+    }
+
+    /// This view, its copy of the turn having seen what is classified as each of `seen`
+    /// (`TurnSnapshot::see`): what a model call produces from what it is given along is classified
+    /// so, before the turn itself sees it with the answer (issue 282).
+    pub(crate) fn seeing<'c>(mut self, seen: impl IntoIterator<Item = &'c Classification>) -> Self {
+        Arc::make_mut(&mut self.snapshot).see(seen);
+        self
     }
 
     /// Where the turn's work stands (issues 204, 399): who works, for whom, bound by what.
-    pub fn situation(&self) -> Situation<'a> {
-        let tool_sets = self.agent_channel_state.tool_sets(&self.turn.work);
-        Situation::new(&self.turn.work, self.thread, tool_sets, self.runtime)
+    pub fn situation(&self) -> Situation<'_> {
+        let snapshot = &*self.snapshot;
+        Situation::new(&snapshot.turn.work, snapshot.thread, &snapshot.tool_sets, self.runtime)
     }
 
     /// The agent's name, as the channel knows it.
-    pub fn agent_name(&self) -> &'a str {
-        self.agent_name
+    pub fn agent_name(&self) -> &str {
+        &self.snapshot.agent_name
     }
 
     /// Which turn this is (issue 235).
     pub fn turn_id(&self) -> TurnId {
-        self.turn.work.turn_id
+        self.turn().work.turn_id
+    }
+
+    /// The turn's working state, as the step started.
+    fn turn(&self) -> &TurnState {
+        &self.snapshot.turn
     }
 
     /// What the turn has staged as `C` so far, in the order staged - what the calls of its step
@@ -79,50 +86,48 @@ impl<'a> Turn<'a> {
     /// # Errors
     /// If what was kept is no `C`.
     pub fn staged<C: StagedChange>(&self) -> serde_json::Result<Vec<C>> {
-        self.turn.staged.of()
+        self.turn().staged.of()
     }
 
     /// How many steps the plan has once the current step is collected, `None` where the turn has
     /// none and none is proposed (issue 412): what `create_plan` checks the size of a plan by.
     pub fn planned_steps(&self) -> Option<usize> {
-        planned_steps(self.turn)
+        planned_steps(self.turn())
     }
 
     /// The results of the calls the turn has made so far, in the order made (issue 616): those of
     /// its earlier steps as its transcript holds them - none a compaction replaced -, then those of
     /// the current step that ended.
     pub fn tool_results(&self) -> Vec<ToolCallResult> {
-        let turn_id = Some(self.turn.work.turn_id);
-        let messages = self.agent_channel_state.transcript.messages(self.thread);
-        let earlier = messages.into_iter().filter(|message| message.turn_id == turn_id);
-        let current = self.turn.tool_step().map(|step| step.calls.as_slice());
+        let earlier = self.snapshot.earlier_results.iter();
+        let current = self.turn().tool_step().map(|step| step.calls.as_slice());
         let current = current.unwrap_or_default().iter().filter_map(ToolCallState::result);
-        earlier.flat_map(|message| message.tool_results).chain(current.cloned()).collect()
+        earlier.chain(current).cloned().collect()
     }
 
     /// The message of the turn whose tool calls run now (issue 557): the one carrying the calls of
     /// its step (`ToolStep::message`) - what a call that opens a thread hangs it at. `None` outside
     /// a step of calls.
     pub fn calling_message(&self) -> Option<MessageId> {
-        self.turn.tool_step().map(|step| step.message)
+        self.turn().tool_step().map(|step| step.message)
     }
 
     /// The digest of `place` within the entity of kind `T` with `id` as the agent last knew it
-    /// (`AgentChannelState::last_known`, issue 538). `None` if it never knew its content.
+    /// (`Known::last_known`, issue 538). `None` if it never knew its content.
     pub fn last_known<T: Stored>(&self, id: T::Id, place: &str) -> Option<Digest> {
-        self.agent_channel_state.last_known::<T>(self.thread, id, place)
+        self.snapshot.known.last_known::<T>(Some(self.turn()), id, place)
     }
 
     /// Whether `message`, giving the knowledge `source`, is given to the agent already
-    /// (`AgentChannelState::given_already`, issue 541): what it gives again is not given twice.
+    /// (`Known::given_already`, issue 541): what it gives again is not given twice.
     pub fn given_already(&self, message: &Message, source: &KnowledgeSource) -> bool {
-        self.agent_channel_state.given_already(self.thread, message, source)
+        self.snapshot.known.given_already(Some(self.turn()), message, source)
     }
 
     /// The attachment the agent's transcript numbers `reference` (issue 282): the message that
     /// carries it, and its id. `None` if it numbers none so.
     pub fn attachment_named(&self, reference: &str) -> Option<(MessageId, ContentId)> {
-        self.agent_channel_state.attachments.named(reference)
+        self.snapshot.attachments.named(reference)
     }
 
     /// The writer `T` a plugin or the kernel binds to the turn's work (`ActorRuntime::writer`,
@@ -158,16 +163,8 @@ impl<'a> Turn<'a> {
     /// The messages the turn's model is given for `items`: a message as it is, a prompt part as a
     /// message of the agent in its role.
     pub fn messages_of(&self, items: Vec<ContextItem>) -> Vec<Message> {
-        let classification = &self.turn.work.classification;
-        items
-            .into_iter()
-            .map(|item| match item {
-                ContextItem::Conversation { message } => message,
-                ContextItem::Prompt { role, text, .. } => {
-                    self.message_of_agent(role, text, classification.clone())
-                }
-            })
-            .collect()
+        let agent = self.situation().agent_id();
+        messages_of(items, &self.turn().work, agent, self.agent_name())
     }
 
     /// Puts their content on the attachments of `messages` the turn's model is given along
@@ -181,25 +178,68 @@ impl<'a> Turn<'a> {
         &self,
         messages: &mut [Message],
     ) -> AttachmentResult<Vec<Classification>> {
-        let profile = self.turn.work.context.frame.profile;
+        let profile = self.turn().work.context.frame.profile;
         self.runtime.load_attachments(messages, &profile).await
     }
 
-    /// `text` as a message of the agent in `role`, classified `classification`: how a prompt
-    /// part is given to the model.
-    pub(super) fn message_of_agent(
-        &self,
-        role: MessageRole,
-        text: String,
-        classification: Classification,
-    ) -> Message {
-        Message {
-            role,
-            content: Some(text),
-            sender_id: ActorId::Agent(self.situation().agent_id()),
-            sender_name: self.agent_name.to_string(),
-            ..Message::new(classification)
-        }
+    /// Whether what the turn says is internal: a step of the plan under way, not its final answer
+    /// (`Course::internal`).
+    pub(crate) fn internal(&self) -> bool {
+        self.turn().course().is_some_and(Course::internal)
+    }
+
+    /// Whether the turn was given or read private knowledge of the agent - its private notes
+    /// (issue 51) or its memory (issue 62) - so far: what the model produces from then on may
+    /// reveal it (issue 61).
+    pub(crate) fn saw_private_knowledge(&self) -> bool {
+        self.turn().work.context.frame.knowledge.iter().any(|k| k.private)
+    }
+
+    /// Shows `partial`, a message of the turn's model still streaming in: sent at once in the
+    /// turn's context, never kept - nothing of the state follows from it.
+    ///
+    /// # Errors
+    /// If it cannot be sent.
+    pub(crate) async fn show(&self, partial: Message, output: &dyn EventSender) -> Result<()> {
+        Answering::continuing(&self.turn().work).send(event_for(partial, true), output).await
+    }
+}
+
+/// The messages the model of `work`, of the agent `agent` called `agent_name`, is given for
+/// `items`: a message as it is, a prompt part as a message of the agent in its role, classified as
+/// the work.
+pub(super) fn messages_of(
+    items: Vec<ContextItem>,
+    work: &Work,
+    agent: AgentId,
+    agent_name: &str,
+) -> Vec<Message> {
+    items
+        .into_iter()
+        .map(|item| match item {
+            ContextItem::Conversation { message } => message,
+            ContextItem::Prompt { role, text, .. } => {
+                message_of_agent(role, text, work.classification.clone(), agent, agent_name)
+            }
+        })
+        .collect()
+}
+
+/// `text` as a message of the agent `agent` called `agent_name` in `role`, classified
+/// `classification`: how a prompt part is given to the model.
+pub(super) fn message_of_agent(
+    role: MessageRole,
+    text: String,
+    classification: Classification,
+    agent: AgentId,
+    agent_name: &str,
+) -> Message {
+    Message {
+        role,
+        content: Some(text),
+        sender_id: ActorId::Agent(agent),
+        sender_name: agent_name.to_string(),
+        ..Message::new(classification)
     }
 }
 
@@ -207,7 +247,7 @@ impl<'a> Turn<'a> {
 mod tests {
     use crate::telling::Telling;
     use crate::turn::testing::message;
-    use crate::turn::TurnUnderWay;
+    use crate::turn::{Turn, TurnUnderWay};
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::confidentiality::Classification;
@@ -215,6 +255,7 @@ mod tests {
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::tool::{ToolCallResult, ToolCallState};
     use caelumora_domain::work::TurnId;
+    use std::sync::Arc;
 
     /// Issue 557: the message whose calls run now is the one carrying the calls of the turn's
     /// step, not that of an earlier step; none outside a step of calls.
@@ -230,6 +271,40 @@ mod tests {
         assert_eq!(turn.view().calling_message(), Some(first));
         turn.tool_calls().register(second, vec![ready()]);
         assert_eq!(turn.view().calling_message(), Some(second), "each step's own");
+    }
+
+    /// Issues 541, 667: the view answers what is given as the agent's state does - from a copy
+    /// made as the step started, which what is given later does not reach.
+    #[tokio::test]
+    async fn the_view_reads_what_is_given_as_it_stood_when_its_step_started() {
+        use caelumora_domain::actor::ActorId;
+        use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
+        use caelumora_domain::store::EntityKind;
+
+        let mut state = AgentChannelState::default();
+        let agent = AgentId::new();
+        let mut turn = TurnUnderWay::begun(agent, &mut state);
+        let source = KnowledgeSource::Actor {
+            actor: ActorId::Agent(agent),
+            kind: EntityKind::new("notes"),
+            place: Some("shared".to_string()),
+            digest: None,
+        };
+        let knowledge = KnowledgeRef {
+            channel: turn.situation().channel_id(),
+            session: turn.situation().session_id(),
+            source: source.clone(),
+            classification: None,
+            private: false,
+        };
+        let note = message("the note");
+        let before = Arc::new(turn.snapshot());
+        assert!(turn.give(note.clone(), Some(knowledge)), "given");
+        assert!(turn.view().given_already(&note, &source), "a step that starts now reads it");
+        let before = Turn::new(before, &*turn.runtime);
+        assert!(!before.given_already(&note, &source), "one that started before does not");
+        let thread = ThreadId::default();
+        assert!(state.given_already(thread, &note, &source), "as the state answers");
     }
 
     /// Issue 616: the results of a turn's calls so far are those of its earlier steps and those of

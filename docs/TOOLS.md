@@ -26,9 +26,10 @@ begins with ([APPROVALS.md](APPROVALS.md#rules-on-commands)). A tool that knows 
 two calls alike says better than the default.
 
 **A call reads its turn, and changes nothing of it** (issue
-[667](../issues/667-an-agents-state-machine-is-implicit.md)). It is given a view of its turn
-(`Turn`): where the turn's work stands (`Situation`), what the turn staged, how many steps its
-plan has (`planned_steps`), the results of its calls so far and the message whose calls run
+[667](../issues/667-an-agents-state-machine-is-implicit.md)). It is given a view of its turn as it
+stood when the call started (`Turn`, read from a copy, `TurnSnapshot`): where the turn's work
+stands (`Situation`), what the turn staged, how many steps its plan has (`planned_steps`), the
+results of its calls so far and the message whose calls run
 (`tool_results`, `calling_message`), what the agent last knew of a place and whether something is
 given to it already (`last_known`, `given_already`), the attachments its transcript numbers - never
 the agent's transcript itself. What a call changes of its turn comes with its output, which the
@@ -562,13 +563,13 @@ wrote, by its path and the digest of what they wrote - what the agent knows of t
 what it found before a replacement -, and a file moved, where it lies now, by its content as the
 agent knew it where it did. A file the agent last knew otherwise than it is now - a person, a
 process or an agent of another channel changed it since - is neither written nor replaced in, and
-the model is told to read it again (`AgentChannelState::last_known`): a workspace is used by several
-channels and people at once, and a stale write would destroy their work unnoticed. A file never
-known - a listing, a search or an offer tells no content -, or gone since, is written as now. A
-refused call wrote nothing; the next is approved as any call. The check and the write are not one
-step: what changes the file between them is overwritten. The approver reads a change whole, and a
-rule derived from an approved change covers the file, whatever is written into it - for a move, both
-places.
+the model is told to read it again (`Turn::last_known`, `Known::last_known`): a workspace is used
+by several channels and people at once, and a stale write would destroy their work unnoticed. A
+file never known - a listing, a search or an offer tells no content -, or gone since, is written as
+now. A refused call wrote nothing; the next is approved as any call. The check and the write are not
+one step: what changes the file between them is overwritten. The approver reads a change whole, and
+a rule derived from an approved change covers the file, whatever is written into it - for a move,
+both places.
 
 After a compaction, the component gives again the files the agent read or wrote whole in the part
 replaced and still needs (`KnowledgeRestorer`, see [AGENT-TURN.md](AGENT-TURN.md#compaction)): each

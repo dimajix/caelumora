@@ -1,7 +1,8 @@
 //! An agent in one channel as it is kept: its `AgentChannelState` - its transcript, its part of
 //! each thread - and the changes by which a store records it (`AgentChannelStateChange`).
 
-use super::{AgentId, AgentThreadState, AttachmentIndex, Branch, BranchReplacement};
+use super::known::alike;
+use super::{AgentId, AgentThreadState, AttachmentIndex, Branch, BranchReplacement, Known};
 use crate::actor::{ActorEvent, ActorId};
 use crate::approval::ApprovalRequest;
 use crate::chain::Position;
@@ -20,14 +21,10 @@ use crate::kept::{Kept, KeptKind};
 use crate::message::{executed_calls, Message, MessageId, MessageRole, TokenUsage};
 use crate::prompt_catalogue::PromptCatalogue;
 use crate::question::QuestionRequest;
-use crate::store;
 use crate::store::state::{Part, State, StateKind};
 use crate::store::Journaled;
-use crate::tool::{ToolCallState, ToolResultStatus, ToolSet};
-use crate::transcript::{
-    as_they_stand, given_as_they_stand, knowledge_as_seen_whole, parts_as_given, GivenSource,
-    Transcript, TranscriptEntry,
-};
+use crate::tool::{ToolResultStatus, ToolSet};
+use crate::transcript::{as_they_stand, parts_as_given, GivenSource, Transcript, TranscriptEntry};
 use crate::turn::GivenUpReason;
 use crate::turn::{CommandRequest, TurnState};
 use crate::work::{TurnId, Work};
@@ -461,58 +458,21 @@ impl AgentChannelState {
         }
     }
 
-    /// Whether `message`, giving the knowledge `source`, is given already: the same knowledge
-    /// with the same text and classification (`alike`), on the branch of `thread` as the
-    /// model is given it (`given_as_they_stand`) or put aside by the turn under way there to be
-    /// given after its step.
+    /// What the agent knows on the branch of `thread` (`Known`, issue 667): what it was given and
+    /// what it holds whole, as its model sees it.
+    pub fn known(&self, thread: ThreadId) -> Known {
+        Known::of(self.transcript.entries(thread))
+    }
+
+    /// Whether `message`, giving the knowledge `source`, is given already on the branch of
+    /// `thread`, or put aside by the turn under way there (`Known::given_already`, issue 541).
     pub fn given_already(
         &self,
         thread: ThreadId,
         message: &Message,
         source: &KnowledgeSource,
     ) -> bool {
-        let on_path = given_as_they_stand(self.transcript.entries(thread))
-            .into_iter()
-            .any(|(node, given)| node.entry.knowledge() == Some(source) && alike(&given, message));
-        let turn = self.turn(thread);
-        let after_step = turn.and_then(TurnState::tool_step).map(|step| &step.after_step);
-        let put_aside = after_step.into_iter().flatten().any(|put| {
-            matches!(
-                put,
-                AfterStep::Given { message: given, knowledge: Some(k) }
-                    if k.source == *source && alike(given, message)
-            )
-        });
-        on_path || put_aside
-    }
-
-    /// The digest of `place` within the entity of kind `T` with `id` as the agent last knew it
-    /// (issue 538): of its last knowledge of that place that holds one - what a tool read or wrote
-    /// of it, what it was given to read -, on the branch of `thread` as the model sees it
-    /// (`as_seen_whole`), then among the results of the step under way there and what is put aside
-    /// to be given after it, as `given_already` reads what is given. `None` if it never knew the
-    /// content of the place: a listing or a search holds none.
-    pub fn last_known<T: store::Stored>(
-        &self,
-        thread: ThreadId,
-        id: T::Id,
-        place: &str,
-    ) -> Option<Digest> {
-        let path = knowledge_as_seen_whole(self.transcript.entries(thread));
-        let mut known: Vec<KnowledgeSource> = path.into_iter().flat_map(|(_, k)| k).collect();
-        if let Some(step) = self.turn(thread).and_then(TurnState::tool_step) {
-            let results = step.calls.iter().filter_map(ToolCallState::result);
-            known.extend(results.flat_map(|r| &r.knowledge).map(|k| k.source.clone()));
-            let put_aside = step.after_step.iter().filter_map(|put| match put {
-                AfterStep::Given { knowledge, .. } => knowledge.as_ref(),
-                AfterStep::Brief { .. } | AfterStep::Noted { .. } => None,
-            });
-            known.extend(put_aside.map(|k| k.source.clone()));
-        }
-        let of_place = |k: &&KnowledgeSource| {
-            k.place() == Some(place) && k.about::<T>().is_some_and(|(of, _)| of == id)
-        };
-        known.iter().filter(of_place).filter_map(KnowledgeSource::read_whole).next_back()
+        self.known(thread).given_already(self.turn(thread), message, source)
     }
 
     /// Makes `parts` - each the id of a prompt component and the message of its part - what
@@ -895,13 +855,6 @@ impl AgentChannelState {
     pub fn pending_questions(&self) -> Vec<QuestionRequest> {
         self.turns().flat_map(TurnState::pending_questions).collect()
     }
-}
-
-/// Whether `a` and `b`, given to read, give the model the same: the same text, classified alike - a
-/// prompt part or knowledge that stands given where its message is alike (`give_parts`,
-/// `given_already`).
-fn alike(a: &Message, b: &Message) -> bool {
-    a.content == b.content && a.classification == b.classification
 }
 
 /// Why an agent does not answer again instead of one of its messages (issue
@@ -1808,9 +1761,11 @@ mod tests {
             knowledge: vec![knowing(place, of)],
             ..ToolCallResult::of(call, ToolResultStatus::Ok, String::new(), Classification::PUBLIC)
         };
-        let last = |state: &AgentChannelState, place: &str| {
-            state.last_known::<Workspace>(ThreadId::default(), workspace, place)
+        let last_known = |state: &AgentChannelState, workspace, place: &str| {
+            let thread = ThreadId::default();
+            state.known(thread).last_known::<Workspace>(state.turn(thread), workspace, place)
         };
+        let last = |state: &AgentChannelState, place: &str| last_known(state, workspace, place);
         assert_eq!(last(&state, "a.txt"), None, "nothing known");
 
         let calls = a_step_calling(&mut state, &["read_file"]);
@@ -1825,10 +1780,7 @@ mod tests {
         );
         assert_eq!(last(&state, "a.txt"), digest("one"), "as a result on the path holds it");
         assert_eq!(last(&state, "b.txt"), None, "of that place alone");
-        assert_eq!(
-            state.last_known::<Workspace>(ThreadId::default(), WorkspaceId::new(), "a.txt"),
-            None
-        );
+        assert_eq!(last_known(&state, WorkspaceId::new(), "a.txt"), None);
 
         let calls = a_step_calling(&mut state, &["write_file", "grep_files"]);
         step_slot(&mut state).calls[0].status =

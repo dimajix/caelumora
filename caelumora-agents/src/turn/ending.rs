@@ -179,7 +179,6 @@ mod tests {
     use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
     use caelumora_kernel::transport::memory::InMemoryEventSender;
     use chrono::Utc;
-    use futures::executor;
     use serde_json::Value;
     use tokio::sync::mpsc;
 
@@ -251,7 +250,7 @@ mod tests {
     /// What the model of the next turn begun on `state` is given.
     fn given_next(state: &mut AgentChannelState) -> Vec<Message> {
         let turn = TurnUnderWay::begun(AgentId::default(), state);
-        executor::block_on(turn.full_context()).expect("resolved").messages
+        turn.model_request().expect("resolved").messages
     }
 
     #[tokio::test]
