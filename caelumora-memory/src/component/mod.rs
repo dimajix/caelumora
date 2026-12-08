@@ -424,7 +424,7 @@ mod tests {
             Arc::new(AgentRuntime::in_test(memory.runtime_in(sessions, &at, agent))),
         )
         .expect("a turn was begun");
-        turn.see(&at.1);
+        turn.record_seen(&at.1);
         turn.call(&*memory.tool(REMEMBER_TOOL_NAME), &serde_json::json!({ "text": text }), None)
             .await
             .unwrap();
@@ -473,7 +473,7 @@ mod tests {
                 Arc::new(AgentRuntime::in_test(memory.runtime_in(&sessions, &team, agent))),
             )
             .expect("a turn was begun");
-            turn.see(&team.1);
+            turn.record_seen(&team.1);
             let result = turn
                 .call(
                     &*memory.tool(REMEMBER_TOOL_NAME),
@@ -551,7 +551,7 @@ mod tests {
             Arc::new(AgentRuntime::in_test(memory.runtime_in(sessions, &at, agent))),
         )
         .expect("a turn was begun");
-        MemoryCommand::new().execute("", &mut turn).await
+        turn.carry_out(&MemoryCommand::new(), "").await
     }
 
     /// `/memory` (issue 574) shows what the prompt part shows the model: what may be recalled
@@ -635,7 +635,7 @@ mod tests {
             Arc::new(AgentRuntime::in_test(memory.runtime_in(&sessions, &confidential, agent))),
         )
         .expect("a turn was begun");
-        turn.see(&confidential.1);
+        turn.record_seen(&confidential.1);
         let updated = turn
             .call(
                 &*memory.tool(UPDATE_MEMORY_TOOL_NAME),
@@ -733,7 +733,7 @@ mod tests {
             memory.get_prompt(&turn.situation()).await.unwrap().text.is_empty(),
             "nor to recall from"
         );
-        let unread = MemoryCommand::new().execute("", &mut turn).await;
+        let unread = turn.carry_out(&MemoryCommand::new(), "").await;
         assert!(matches!(unread, Err(CommandError::Failed { .. })), "nor to show: {unread:?}");
     }
 
@@ -842,7 +842,7 @@ mod tests {
                 Arc::new(AgentRuntime::in_test(memory.runtime_in(&sessions, &confidential, agent))),
             )
             .expect("a turn was begun");
-            turn.see(&Classification::general(Confidentiality::Internal));
+            turn.record_seen(&Classification::general(Confidentiality::Internal));
             let result = turn
                 .call(
                     &*memory.tool(REMEMBER_TOOL_NAME),

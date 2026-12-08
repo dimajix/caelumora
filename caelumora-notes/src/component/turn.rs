@@ -190,13 +190,13 @@ mod tests {
     /// the output of a call: its number.
     async fn note(turn: &mut Turn<'_>, kind: NoteKind, text: &str) -> NoteId {
         let (id, change) = TurnNotes::note(&turn.view(), kind, text.into()).await.unwrap();
-        turn.stage(&change).unwrap();
+        turn.record_staged(&change).unwrap();
         id
     }
 
     /// Stages `change` on `turn`, if there is one: whether there was.
     fn staged(turn: &mut Turn<'_>, change: Option<NoteChange>) -> bool {
-        change.map(|change| turn.stage(&change).unwrap()).is_some()
+        change.map(|change| turn.record_staged(&change).unwrap()).is_some()
     }
 
     /// The texts and numbers of the chain of `kind` of `helper` in `main`, as stored.

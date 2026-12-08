@@ -329,3 +329,15 @@ could wait for an agent that waits to hand it its output.
   a compaction that fails leaves the label as it was, which its types hold - it is given only the
   view and the branch. In step 4b the branch reads the state it borrows; step 5 builds it from a
   copy while the activity runs.
+- **2026-12-08** — Step 4c done, the interface decided with the maintainer: a command of an agent
+  is given the view of its turn and the branch it runs on, and brings what it answers, what it
+  changes of the turn and what replaces the start of the branch (`AgentCommandOutput`), which the
+  agent takes over as it succeeded (`Turn::take_command_output`); `/compact` brings its
+  replacement so. What a step changes of its turn is one type, for a tool's call and a command
+  alike (`TurnChanges`, `ToolOutput::changes`). No component is handed the `Turn` any more: its
+  writing methods are the crate's, and the tests of other crates reach them through
+  `caelumora_agents::testing` under names of their own (`record_given`, `record_staged`, ...).
+  `/subagent` gives its brief, `/skill` its skill, only once the command succeeded. What a command
+  brings is taken over whole or not at all: the replacement first, which alone can fail. The
+  builder `AgentCommandOutput::stage` agreed was left out, as no command stages; a test command
+  stages through `TurnChanges::stage`.

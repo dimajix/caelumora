@@ -27,14 +27,16 @@ impl AgentBody {
     /// tells the issuer alone that it began (`CommandStarted`, issue 299);
     /// a command it does not carry out it answers `CommandFailed`.
     ///
-    /// Carried out, the turn is taken over - what the command staged applied,
-    /// the command recorded before the turn's end - and stored, and the
-    /// agent answers `CommandExecuted`, to the issuer alone for a private
-    /// answer. Not carried out, the turn is dropped as if it had never begun:
-    /// nothing was said or applied, so nothing is recorded, and the agent
-    /// answers `CommandFailed` to the issuer. A command turn is no answer:
-    /// it announces no answer's start nor end, asks nobody to respond and
-    /// is never asked for again. Where the agent stands meanwhile is its
+    /// Carried out, what the command brought is taken over, whole or not at all
+    /// (`Turn::take_command_output`), the turn is taken over - what was staged
+    /// applied, the command recorded before the turn's end - and stored, and
+    /// the agent answers `CommandExecuted`, to the issuer alone for a private
+    /// answer. Not carried out - also where what replaces the start of the
+    /// branch cannot be written -, the turn is dropped as if it had never
+    /// begun: nothing was said or applied, so nothing is recorded, and the
+    /// agent answers `CommandFailed` to the issuer. A command turn is no
+    /// answer: it announces no answer's start nor end, asks nobody to respond
+    /// and is never asked for again. Where the agent stands meanwhile is its
     /// actor's to tell.
     pub(super) async fn carry_out(
         &self,
@@ -72,7 +74,8 @@ impl AgentBody {
                     warn!("{:#}", e);
                 }
                 started = true;
-                found.execute(args, &mut turn).await
+                let carried_out = found.execute(args, &turn.view(), &turn.branch()).await;
+                carried_out.and_then(|done| turn.take_command_output(command, done))
             }
             Err(e) => Err(e),
         };

@@ -8,15 +8,16 @@
     reason = "test code: what fails here fails the test that runs it"
 )]
 
-use caelumora_agents::command::AgentCommand;
+use caelumora_agents::command::{AgentCommand, AgentCommandOutput};
 use caelumora_agents::library::AgentsLibrary;
 use caelumora_agents::testing::{about_agent_commands, agent_runtime, calling, register_scripted};
-use caelumora_agents::turn::Turn;
+use caelumora_agents::turn::TurnView;
 use caelumora_api::command::CommandError;
 use caelumora_api::command::{Command, CommandProvider, CommandResult};
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::reader::ViewError;
 use caelumora_domain::actor::{ActorEvent, ActorId};
+use caelumora_domain::agent::Branch;
 use caelumora_domain::agent::{AgentId, Personality};
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::command::CommandVisibility;
@@ -676,28 +677,33 @@ impl Command for Noting {
 
 #[async_trait::async_trait]
 impl AgentCommand for Noting {
-    async fn execute(&self, args: &str, turn: &mut Turn<'_>) -> CommandResult<CommandOutput> {
+    async fn execute(
+        &self,
+        args: &str,
+        turn: &TurnView<'_>,
+        _branch: &Branch<'_>,
+    ) -> CommandResult<AgentCommandOutput> {
         let failed = |reason: String| CommandError::Failed { command: "jot".to_string(), reason };
-        let writer = turn
-            .view()
-            .writer::<dyn NotesWriter>()
-            .await
-            .ok_or_else(|| failed("no notes".into()))?;
+        let writer =
+            turn.writer::<dyn NotesWriter>().await.ok_or_else(|| failed("no notes".into()))?;
         let id = writer.reserve_id(NoteKind::Public).await.map_err(|e| failed(e.to_string()))?;
         let classification = turn.situation().label();
         let change = Change::Add { id, text: format!("jotted {args}"), classification };
-        turn.stage(&NoteChange { kind: NoteKind::Public, change })
+        let mut jotted = AgentCommandOutput::from(CommandOutput::private("Jotted."));
+        jotted
+            .changes
+            .stage(&NoteChange { kind: NoteKind::Public, change })
             .map_err(|e| failed(e.to_string()))?;
         if args == "fail" {
             return Err(failed("it was told to".to_string()));
         }
-        Ok(CommandOutput::private("Jotted."))
+        Ok(jotted)
     }
 }
 
 /// What a turn staged of the notes is committed only when the turn completes: of an agent's
-/// command carried out, what it noted stands; of one that failed - its turn given up -, nothing,
-/// and the number it reserved is not given again.
+/// command carried out, what it noted stands; of one that failed, which brings nothing to take
+/// over (issue 667), nothing, and the number it reserved is not given again.
 #[tokio::test]
 async fn what_a_turn_given_up_noted_is_not_committed() {
     let world = World::with(&[&NotesPlugin], &[&AgentsLibrary, &NotesLibrary], |registry| {

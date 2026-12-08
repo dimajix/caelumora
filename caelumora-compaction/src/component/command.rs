@@ -3,9 +3,10 @@
 
 use super::{nothing_to_compact, CompactionComponent};
 use async_trait::async_trait;
-use caelumora_agents::command::AgentCommand;
-use caelumora_agents::turn::Turn;
+use caelumora_agents::command::{AgentCommand, AgentCommandOutput};
+use caelumora_agents::turn::TurnView;
 use caelumora_api::command::{Command, CommandError, CommandResult};
+use caelumora_domain::agent::Branch;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::value::command_name::CommandName;
 use std::sync::Arc;
@@ -45,21 +46,24 @@ impl Command for CompactCommand {
 
 #[async_trait]
 impl AgentCommand for CompactCommand {
-    async fn execute(&self, _args: &str, turn: &mut Turn<'_>) -> CommandResult<CommandOutput> {
+    async fn execute(
+        &self,
+        _args: &str,
+        turn: &TurnView<'_>,
+        branch: &Branch<'_>,
+    ) -> CommandResult<AgentCommandOutput> {
         let name = COMPACT_COMMAND_NAME;
-        let failed = |reason: String| CommandError::Failed { command: name.to_string(), reason };
         let (told, replacement) = self
             .compaction
-            .compact(&turn.view(), &turn.branch())
+            .compact(turn, branch)
             .await
-            .map_err(|e| failed(e.to_string()))?
+            .map_err(|e| CommandError::Failed { command: name.to_string(), reason: e.to_string() })?
             .ok_or_else(|| CommandError::InvalidArguments {
                 command: name.to_string(),
                 reason: nothing_to_compact(turn.agent_name()),
             })?;
-        // Written as a whole once it is had, as the actor writes what an activity replaces.
-        turn.compact(replacement).map_err(|e| failed(format!("{e:#}")))?;
-        Ok(CommandOutput::channel(told))
+        // Written by the agent as a whole once it took it over, as what an activity replaces is.
+        Ok(AgentCommandOutput::from(CommandOutput::channel(told)).replace(replacement))
     }
 }
 
@@ -89,7 +93,7 @@ mod tests {
         let command = CompactCommand::new(Arc::new(component(&strategy)));
         let mut turn = workspace_turn(&world, &mut state);
         before(&mut turn, world.agent);
-        let result = command.execute("", &mut turn).await;
+        let result = turn.carry_out(&command, "").await;
         drop(turn);
         let texts = state.transcript.messages(line).into_iter().filter_map(|m| m.content).collect();
         (result, strategy.times_asked(), texts)

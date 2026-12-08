@@ -1473,14 +1473,14 @@ mod tests {
         assert_eq!(message.turn_id, Some(turn.turn_id()));
         assert!(!message.internal, "no plan under way");
         assert_eq!(message.classification, Classification::PUBLIC, "the turn has seen nothing yet");
-        turn.see(&Classification::general(Confidentiality::Internal));
+        turn.record_seen(&Classification::general(Confidentiality::Internal));
         stamp(&mut message, &turn, Visibility::Channel);
         assert_eq!(
             message.classification,
             Classification::general(Confidentiality::Internal),
             "as what it has seen"
         );
-        turn.see(&Classification::general(Confidentiality::StrictlyConfidential));
+        turn.record_seen(&Classification::general(Confidentiality::StrictlyConfidential));
         stamp(&mut message, &turn, Visibility::Channel);
         assert_eq!(message.classification, channel, "never above the channel the turn began in");
         let labels: Vec<_> = message.tool_calls.iter().map(|c| c.visibility).collect();

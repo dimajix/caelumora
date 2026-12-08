@@ -9,14 +9,14 @@ mod external_agent;
 mod questions;
 
 use crate::activity::{ActivityError, ActivityOutput, ActivityProvider};
-use crate::command::AgentCommand;
+use crate::command::{AgentCommand, AgentCommandOutput};
 use crate::library::AgentsLibrary;
 use crate::message::{EmitOutProcessor, MessageProcessor, PerceiveInProcessor, ProcessingError};
 use crate::prompt::{ContextError, PositionParams, Prompt, PromptPosition, PromptProvider};
 use crate::situation::Situation;
 use crate::testing::Scripted;
 use crate::tool::{FixedTools, Tool, ToolError, ToolOutput, ToolProvider, ToolResult};
-use crate::turn::{Turn, TurnView};
+use crate::turn::TurnView;
 use anyhow::Result;
 use caelumora_api::command::CommandError;
 use caelumora_api::command::{Command, CommandProvider, CommandResult};
@@ -632,14 +632,19 @@ impl Command for Marking {
 
 #[async_trait::async_trait]
 impl AgentCommand for Marking {
-    async fn execute(&self, args: &str, _turn: &mut Turn<'_>) -> CommandResult<CommandOutput> {
+    async fn execute(
+        &self,
+        args: &str,
+        _turn: &TurnView<'_>,
+        _branch: &Branch<'_>,
+    ) -> CommandResult<AgentCommandOutput> {
         if args == "fail" {
             return Err(CommandError::Failed {
                 command: "mark".to_string(),
                 reason: "it was told to".to_string(),
             });
         }
-        Ok(CommandOutput::private("Marked."))
+        Ok(CommandOutput::private("Marked.").into())
     }
 }
 

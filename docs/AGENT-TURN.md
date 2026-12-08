@@ -274,9 +274,10 @@ turn holds (its id, how it ends). A tool's call is given the turn's view instead
 far, what the agent knew and was given - read, never changed; what a call changes of the turn comes
 with its output, which the executor takes over (see [TOOLS.md](TOOLS.md#tools)). An activity is
 given the view and its branch, and brings what replaces the start of the branch, which the actor
-writes (`ActivityOutput`, `Turn::compact`). Commands are still handed the `Turn` itself and reach
-what the view hands out through it (`Turn::view`), until they are given their input as data (issue
-667, step 4c).
+writes (`ActivityOutput`, `Turn::compact`). A command is given the view and the branch as well, and
+brings what it answers, what it changes of the turn and what replaces the start of the branch, which
+the agent takes over as it succeeded (`AgentCommandOutput`, `Turn::take_command_output`). No
+component is handed the `Turn` itself (issue 667).
 
 **The turn's id** is given when it begins and stored with it, so that a turn resumed after a restart
 is the same turn. Every message the turn produces carries it (`Message::turn_id`), so which messages
@@ -303,8 +304,8 @@ the work, asking `GetSession` as `session` does, `None` where the work reaches n
 read it, and asked for where it is used. All are reached through the actor's `ActorRuntime`, which
 the situation and the turn hold and which their components never see: they are given their methods
 (issue 370). What a turn changes of a system service - the agent's notes, its memory - it stages by
-the kind of the change (a `StagedChange`: a tool's call with its output, `ToolOutput::stage`, a
-command on the turn, `Turn::stage`), kept with its working state, and the kernel hands it to the
+the kind of the change (a `StagedChange`, with the output of a tool's call or a command,
+`TurnChanges::stage`), kept with its working state, and the kernel hands it to the
 writer bound to commit that kind when the turn completes (`ActorRuntime::commit_staged`, issues 518,
 607): one way to stage for all of them.
 
@@ -345,25 +346,27 @@ is knowledge - of an entity, `KnowledgeSource::Entity { kind, id, place, digest 
 none for a summary (issue 389); into the history without a context, since the agent did not produce
 it. It is not published, the turn has seen it, and its digest is that of the message - framed as
 given to read ([what is given to read](#what-is-given-to-read)), but no other entry holds a message
-of its id. A tool's call gives what it gives with its output, taken over as it ends
-(`ToolOutput::give`), but nothing may stand between the calls of a step and their results, which the
-models refuse: while the calls run, what is given is put aside with the step
-(`ToolStep::after_step`) and written right after the step's tool message - and so is a leave noted
-while the turn waits for a person, and a change of a message of the whole channel
+of its id. A tool's call or a command gives what it gives with its output, taken over as it ends
+(`ToolOutput::give`, `AgentCommandOutput::give`), but nothing may stand between the calls of a step
+and their results, which the models refuse: while the calls run, what is given is put aside with the
+step (`ToolStep::after_step`) and written right after the step's tool message - and so is a leave
+noted while the turn waits for a person, and a change of a message of the whole channel
 (`AgentChannelState::record_change`, issue 602). Knowledge that stands given already - the same,
 with the same text and classification, as the model is given it or put aside - is not given a second
 time: `Turn::give` records it with the turn and answers that it gave nothing, as a prompt part that
-stands is not given again; a tool that tells so asks before (`TurnView::given_already`).
+stands is not given again; a tool or a command that tells so asks before
+(`TurnView::given_already`).
 
 ### A command turn
 
 A command turn carries out a command a user asked the agent for, rather than answering
-(`AgentChannelState::begin_command_turn`): no tools, the command kept with the turn, and the
-component that carries it out stages on it as a tool does. Taken over, it records the command
-carried out and by whom it was asked; not carried out, it is dropped without a trace. It announces
-no answer, is not the turn a cancel or a retry reaches, and is never stored under way. Admitted, it
-tells the issuer alone that it began. An awake agent stands at `CarryingOutCommand` meanwhile, which
-no cancel ends; a sleeping one carries the command out asleep and stays `Sleeping`. See
+(`AgentChannelState::begin_command_turn`): no tools, the command kept with the turn, and what the
+component that carries it out changes comes with its output, as a tool's does, taken over as the
+command succeeded (`Turn::take_command_output`). Taken over, it records the command carried out and
+by whom it was asked; not carried out, it is dropped without a trace. It announces no answer, is not
+the turn a cancel or a retry reaches, and is never stored under way. Admitted, it tells the issuer
+alone that it began. An awake agent stands at `CarryingOutCommand` meanwhile, which no cancel ends;
+a sleeping one carries the command out asleep and stays `Sleeping`. See
 [COMMANDS.md](COMMANDS.md#commands-of-an-agent).
 
 ### Storing and resuming
@@ -955,8 +958,8 @@ it stood, as for a change.
 
 A `PromptProvider` is given a `Situation` (`Turn::situation`), what every piece of work of an agent
 has, so the same providers serve an external agent as well. What only reads takes a `Situation`;
-a tool's call reads the turn's view and stages with its output (issue 667); a command or an
-activity takes the `Turn`, and stages on it.
+a tool's call, an activity and a command read the turn's view and bring what they change with
+their output (issue 667).
 
 The agents bring four parts of their own, which a personality wires in as components. They go into
 the system prompt by default, since they change rarely.

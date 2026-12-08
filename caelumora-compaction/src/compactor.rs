@@ -319,7 +319,7 @@ mod tests {
         else {
             return Ok(None);
         };
-        turn.compact(replacement).expect("written");
+        turn.record_compacted(replacement).expect("written");
         Ok(Some(compaction))
     }
 
@@ -352,7 +352,7 @@ mod tests {
         state.perceive(ThreadId::line(world.session.channels()[0].id()), vec![heard("u1")]);
         let mut turn = workspace_turn(world, state);
         for (message, known) in gifts {
-            turn.give(message, Some(known));
+            turn.record_given(message, Some(known));
         }
         drop(turn);
         let given = state
@@ -651,7 +651,7 @@ mod tests {
         };
         state.perceive(ThreadId::line(world.session.channels()[0].id()), vec![heard("u1")]);
         let mut turn = workspace_turn(&world, &mut state);
-        turn.set_context(
+        turn.record_context(
             vec![PromptPart {
                 text: RULES.to_string(),
                 placement: Placement::Given { component: "rules".to_string() },
@@ -950,7 +950,7 @@ mod tests {
         turn.record_said(said("a", MessageRole::Assistant));
         turn.record_said(said("r", MessageRole::Tool));
         // Loaded by the call of `a`: given after its result, in the agent's name.
-        turn.give(
+        turn.record_given(
             Message {
                 sender_id: ActorId::Agent(world.agent),
                 content: Some(GIVEN.to_string()),
@@ -998,7 +998,7 @@ mod tests {
         let strategy = Arc::new(Scripted::default());
         let compactor = compactor(&strategy, vec![Arc::new(Restorer(None))]);
         let mut turn = workspace_turn(&world, &mut state);
-        turn.give(
+        turn.record_given(
             Message {
                 content: Some("read this".repeat(40)),
                 role: MessageRole::System,

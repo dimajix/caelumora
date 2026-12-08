@@ -26,18 +26,19 @@ use crate::extension::{NotesReader, NotesWriter};
 use crate::note::{AgentNotes, Note, NoteKind, PrivateNotesElsewhere};
 use crate::NAMESPACE;
 use async_trait::async_trait;
-use caelumora_agents::command::AgentCommand;
+use caelumora_agents::command::{AgentCommand, AgentCommandOutput};
 use caelumora_agents::prompt::{
     texts_of, writing_for_the_model, ContextError, PositionParams, Prompt, PromptPosition,
     PromptProvider,
 };
 use caelumora_agents::situation::Situation;
 use caelumora_agents::tool::{tool_text, FixedTools, ToolProvider};
-use caelumora_agents::turn::Turn;
+use caelumora_agents::turn::TurnView;
 use caelumora_api::command::{Command, CommandError, CommandProvider, CommandResult};
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::actor::ActorId;
+use caelumora_domain::agent::Branch;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
@@ -150,7 +151,12 @@ impl Command for PrivateNotesCommand {
 impl AgentCommand for PrivateNotesCommand {
     /// Carries out `/private-notes`: the private notes the agent recalls in the channel, as its
     /// prompt part gives them (`recalled`), answered to the issuer alone.
-    async fn execute(&self, _args: &str, turn: &mut Turn<'_>) -> CommandResult<CommandOutput> {
+    async fn execute(
+        &self,
+        _args: &str,
+        turn: &TurnView<'_>,
+        _branch: &Branch<'_>,
+    ) -> CommandResult<AgentCommandOutput> {
         let Some(reader) = turn.situation().reader::<dyn NotesReader>().await else {
             warn!("/{} could not reach the private notes", PRIVATE_NOTES_COMMAND_NAME);
             return Err(CommandError::Failed {
@@ -160,7 +166,7 @@ impl AgentCommand for PrivateNotesCommand {
         };
         let own = reader.own(NoteKind::Private).current();
         let elsewhere = reader.own_private_elsewhere().await;
-        Ok(CommandOutput::private(listed(turn.agent_name(), &own, &elsewhere)))
+        Ok(CommandOutput::private(listed(turn.agent_name(), &own, &elsewhere)).into())
     }
 }
 

@@ -68,7 +68,7 @@ impl Turn<'_> {
     /// stands of their components' parts there (`AgentChannelState::give_parts`,
     /// issue 537), each a message of the agent, given to the model as what is given to read
     /// (issue 539).
-    pub fn set_context(&mut self, parts: Vec<PromptPart>, knowledge: Vec<KnowledgeRef>) {
+    pub(crate) fn set_context(&mut self, parts: Vec<PromptPart>, knowledge: Vec<KnowledgeRef>) {
         self.current_mut().work.take_in_context(&parts, knowledge);
         let mut prompts = Vec::new();
         let mut given = Vec::new();

@@ -22,7 +22,7 @@ pub use page::{page_of, page_parameters, TextPage, TextPosition};
 
 use crate::prompt::NAMESPACE;
 use crate::situation::Situation;
-use crate::turn::{Turn, TurnView};
+use crate::turn::{Turn, TurnChanges, TurnView};
 use async_trait::async_trait;
 use caelumora_api::component::LibraryComponents;
 use caelumora_api::component::{ComponentImpl, ComponentResult};
@@ -48,7 +48,7 @@ use caelumora_domain::tool::{
     ToolCall, ToolCallResult, ToolCallState, ToolContent, ToolDescription, ToolParameters,
     ToolPresentation, ToolResultStatus, ToolSet, ToolVisibility,
 };
-use caelumora_domain::turn::{GivenUpReason, StagedChange, StagedChanges};
+use caelumora_domain::turn::{GivenUpReason, StagedChange};
 use chrono::Utc;
 use providers::ToolProviders;
 use serde::de::DeserializeOwned;
@@ -223,9 +223,7 @@ pub struct ToolOutput {
     pub shown: Vec<ContentRef>,
     pub files: Vec<ToolContent>,
     pub knowledge: Vec<KnowledgeRef>,
-    pub staged: StagedChanges,
-    pub given: Vec<(Message, Option<KnowledgeRef>)>,
-    pub put_aside: Vec<ContentRef>,
+    pub changes: TurnChanges,
     pub steering: Option<Steering>,
 }
 
@@ -246,8 +244,8 @@ impl ToolOutput {
     /// # Errors
     /// `ExecutionFailed` if the change cannot be written to be kept with the turn.
     pub fn stage<C: StagedChange>(mut self, change: &C) -> ToolResult<Self> {
-        self.staged
-            .push(change)
+        self.changes
+            .stage(change)
             .map_err(|e| ToolError::ExecutionFailed(format!("the change cannot be kept: {e}")))?;
         Ok(self)
     }
@@ -255,13 +253,13 @@ impl ToolOutput {
     /// The output with `message` given the agent to read, as the knowledge `knowledge` if it is
     /// knowledge - not a second time where it is given already (`TurnView::given_already`).
     pub fn give(mut self, message: Message, knowledge: Option<KnowledgeRef>) -> Self {
-        self.given.push((message, knowledge));
+        self.changes.give(message, knowledge);
         self
     }
 
     /// The output with `attachment` put aside for the turn's answer.
     pub fn put_aside(mut self, attachment: ContentRef) -> Self {
-        self.put_aside.push(attachment);
+        self.changes.put_aside(attachment);
         self
     }
 
@@ -281,9 +279,7 @@ impl From<Value> for ToolOutput {
             shown: Vec::new(),
             files: Vec::new(),
             knowledge: Vec::new(),
-            staged: StagedChanges::default(),
-            given: Vec::new(),
-            put_aside: Vec::new(),
+            changes: TurnChanges::default(),
             steering: None,
         }
     }
@@ -997,7 +993,7 @@ impl ToolExecutor {
                     for read in &output.knowledge {
                         turn.record_knowledge(read.clone());
                     }
-                    turn.take_changes(output.staged, output.given, output.put_aside);
+                    turn.take_changes(output.changes);
                     ToolCallResult {
                         files,
                         shown: output.shown,

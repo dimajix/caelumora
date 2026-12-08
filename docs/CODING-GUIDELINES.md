@@ -53,8 +53,8 @@ against this list, rule by rule, before it is reported (the self-review of
 *   A library of the agent side - `caelumora-agents`, a crate that brings an agent's components -
     links `caelumora-api`, the domain and other libraries, never the kernel, `caelumora-security` or
     `caelumora-store` - but as a dev-dependency, for the world of its tests -: it registers through
-    its `LibraryBuilder` alone, asks the kernel through `ActorRuntime`, `Situation`, `Turn` and
-    `TurnView`, and reads through the readers ([ARCHITECTURE.md](ARCHITECTURE.md#principles);
+    its `LibraryBuilder` alone, asks the kernel through `ActorRuntime`, `Situation` and `TurnView`,
+    and reads through the readers ([ARCHITECTURE.md](ARCHITECTURE.md#principles);
     `scripts/library-deps.sh` checks its dependencies).
 *   A new action that acts in someone's name, or a change to what an action asks, comes with its
     test in the security suite (`caelumora-kernel/tests/security_suite.rs`, an agent's in

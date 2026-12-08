@@ -1,19 +1,19 @@
 //! The turn of an agent: what one cognitive cycle of an `AgentActor` works
 //! with (see `docs/AGENT-TURN.md`).
 //!
-//! A [`Turn`] is the handle an agent's actor and its components work through: on the agent's state
-//! in its channel, and while a turn runs on that turn's working state, the `turn` of the agent's
-//! part of its thread (`AgentThreadState::turn`, issues 85, 602) - the context and prompt parts the
-//! model is given and where they came from, pending tool calls and the plan, the changes not yet
-//! taken over; what it says goes into the transcript and the history at once (issue 260) -, and
-//! stages what it changes of a system service - the agent's notes, its memory -, which the kernel
-//! commits when it completes (issues 518, 607). What those states hold is the business of the
-//! components of the services and the wrappers they use (the notes' `TurnNotes`, the memory's
-//! `TurnMemory`). A turn is begun on the
-//! agent's state (`AgentChannelState::begin_turn`); a `Turn` is had only while one is under way
+//! A [`Turn`] is what an agent's actor works on a turn through: on the agent's state in its
+//! channel, and while a turn runs on that turn's working state, the `turn` of the agent's part of
+//! its thread (`AgentThreadState::turn`, issues 85, 602) - the context and prompt parts the model
+//! is given and where they came from, pending tool calls and the plan, the changes not yet taken
+//! over; what it says goes into the transcript and the history at once (issue 260) -, and stages
+//! what it changes of a system service - the agent's notes, its memory -, which the kernel commits
+//! when it completes (issues 518, 607). No component is handed it (issue 667): a step of the turn,
+//! a tool's call, an activity or a command, reads the turn's view (`TurnView`) and brings what it
+//! changes as data (`TurnChanges`), which the actor takes over. A turn is begun on the agent's
+//! state (`AgentChannelState::begin_turn`); a `Turn` is had only while one is under way
 //! (`Turn::of`), and ending it uses it up.
 //!
-//! This file holds the handle and what components work with; the rest of a
+//! This file holds the handle and what the actor works with; the rest of a
 //! turn's logic is in a file per subject:
 //!
 //! - `ending` - taking the turn over (`commit`) and giving it up (`give_up`,
@@ -22,41 +22,47 @@
 //!   and the tools (issues 47, 49, 136, 137);
 //! - `course` - how the turn's course goes on as a step ends: the plain loop,
 //!   the plan in play and its progress (issue 668);
-//! - `view` - what a step of the turn - a tool's call, an activity - reads of
-//!   the turn, which changes nothing of it (`TurnView`, issue 667);
+//! - `view` - what a step of the turn - a tool's call, an activity, a command -
+//!   reads of the turn, which changes nothing of it (`TurnView`, issue 667);
+//! - `changes` - what such a step brings of what it changes (`TurnChanges`);
 //!
 //! the bookkeeping of a step's tool calls is in `tool_calls` (issue 83).
 //! The `AgentActor` keeps what is input and output: the model call, the
-//! tool executor, sending. What only the actor calls is `pub(crate)`; the
-//! rest is the API components work with.
+//! tool executor, sending. What only the actor calls is `pub(crate)`; what
+//! is `pub` besides, the tests of other crates read through.
 //!
 //! Between turns the actor works on its `AgentChannelState` itself:
 //! perceiving, catching up and storing need no turn.
 
+mod changes;
 mod context;
 mod course;
 mod ending;
 mod tool_calls;
 mod view;
 
+pub use changes::TurnChanges;
 pub(crate) use ending::CommittedTurn;
 pub use view::TurnView;
 
+use crate::command::AgentCommandOutput;
 use crate::situation::Situation;
 use anyhow::{Context, Result};
 use caelumora_api::actor::Answering;
+use caelumora_api::command::{CommandError, CommandResult};
 use caelumora_api::runtime::ActorRuntime;
 use caelumora_api::transport::EventSender;
 use caelumora_domain::actor::{ActorEvent, ActorId};
 use caelumora_domain::agent::{AgentChannelState, AgentId, Branch, BranchReplacement};
 use caelumora_domain::channel::ThreadId;
+use caelumora_domain::command::CommandOutput;
+#[cfg(any(test, feature = "test-support"))]
 use caelumora_domain::confidentiality::Classification;
-use caelumora_domain::content::ContentRef;
 use caelumora_domain::context::KnowledgeRef;
 use caelumora_domain::course::{AfterStep, Ending, Loop, LoopStep};
 use caelumora_domain::message::Message;
 use caelumora_domain::tool::ToolDescription;
-use caelumora_domain::turn::{StagedChange, StagedChanges, TurnState};
+use caelumora_domain::turn::TurnState;
 use caelumora_domain::work::TurnId;
 #[cfg(test)]
 use caelumora_domain::work::Work;
@@ -81,8 +87,8 @@ pub struct Turn<'a> {
     /// The runtime of the agent's actor, in whose name the turn acts: what
     /// it asks of its channel and what it navigates (issue 163), and the
     /// system services bound to its work, which the turn reads and stages
-    /// changes of (issue 518). Its own: the components the turn is given to
-    /// see the turn's methods, never the runtime (issue 128).
+    /// changes of (issue 518). Its own: the components see what the turn's
+    /// view hands out, never the runtime (issue 128).
     runtime: Arc<dyn ActorRuntime>,
 }
 
@@ -127,9 +133,8 @@ impl<'a> Turn<'a> {
         &self.agent_name
     }
 
-    /// The view of the turn a tool's call and an activity are given (issue 667): what it reads of
-    /// the turn, and what it acts by in the turn's name - through which a command reaches its
-    /// writer too, until commands are given their input as data (step 4c).
+    /// The view of the turn a step of it is given - a tool's call, an activity, a command (issue
+    /// 667): what it reads of the turn, and what it acts by in the turn's name.
     pub fn view(&self) -> TurnView<'_> {
         TurnView::new(
             &self.agent_name,
@@ -156,22 +161,6 @@ impl<'a> Turn<'a> {
         turn.get_or_insert_with(TurnState::default)
     }
 
-    /// Records that the turn has seen what is classified `classification`:
-    /// what it writes from now on is classified at least so (`label`).
-    pub fn see(&mut self, classification: &Classification) {
-        self.current_mut().work.see(classification);
-    }
-
-    /// Stages `change` for its system service - an entry of the agent's memory -, which the
-    /// kernel commits when the turn completes (`commit`, issue 518): what a command stages; a
-    /// tool's call stages with its output (`ToolOutput::stage`, issue 667).
-    ///
-    /// # Errors
-    /// If it cannot be kept with the turn.
-    pub fn stage<C: StagedChange>(&mut self, change: &C) -> serde_json::Result<()> {
-        self.current_mut().staged.push(change)
-    }
-
     /// The agent's tools as they were when the turn began: what its model
     /// is offered, and what its calls are labelled and put up for approval
     /// by (issue 137) - the tools of the sets it was offered
@@ -185,17 +174,17 @@ impl<'a> Turn<'a> {
     /// knowledge `knowledge`, if it is knowledge (issue 389): into its transcript, as what it was
     /// given, not what it said, and the knowledge recorded (`AgentChannelState::given`); its
     /// channel is told after the step, for its history (issue 417). Not published. Written at
-    /// once, as what a turn says is (issue 260), so a component gives only once nothing can fail
-    /// any more; a tool's call gives with its output instead (`ToolOutput::give`, issue 667).
+    /// once, as what a turn says is (issue 260): what a step gives is given as its output is
+    /// taken over (`take_changes`, issue 667).
     /// `false`, and nothing given but the knowledge recorded, if the same knowledge is given
     /// already (`AgentChannelState::given_already`, issue 541).
-    pub fn give(&mut self, message: Message, knowledge: Option<KnowledgeRef>) -> bool {
+    pub(crate) fn give(&mut self, message: Message, knowledge: Option<KnowledgeRef>) -> bool {
         let thread = self.thread;
         self.agent_channel_state.given(thread, message, knowledge)
     }
 
     /// The branch of the agent's transcript the turn runs on, as its work reads it (issue 667):
-    /// what an activity works on, and the command that compacts.
+    /// what an activity and a command work on.
     pub fn branch(&self) -> Branch<'_> {
         let work = &self.current().work;
         self.agent_channel_state.branch(self.thread, work, self.agent_id, self.runtime.prompts())
@@ -211,7 +200,7 @@ impl<'a> Turn<'a> {
     /// # Errors
     /// If the plan cannot be worded to be named again, or the replacement does not apply to the
     /// transcript (`AgentChannelState::compact`): nothing is compacted then.
-    pub fn compact(&mut self, replacement: BranchReplacement) -> Result<()> {
+    pub(crate) fn compact(&mut self, replacement: BranchReplacement) -> Result<()> {
         let replaced = replacement.messages.len();
         let wording = self.plan_wording().context("its plan could not be worded")?;
         self.agent_channel_state
@@ -321,22 +310,42 @@ impl<'a> Turn<'a> {
         self.current_mut().work.record_knowledge(reference);
     }
 
-    /// Takes over what a call of the turn that succeeded changes of it (issue 667): `staged` after
-    /// what the turn staged (`stage`), what it gives to read (`give`) - after the step, as all
-    /// that comes during one -, and the attachments it puts aside for the turn's answer, which
-    /// carries them (`say`, issue 282).
-    pub(crate) fn take_changes(
-        &mut self,
-        staged: StagedChanges,
-        given: Vec<(Message, Option<KnowledgeRef>)>,
-        put_aside: Vec<ContentRef>,
-    ) {
+    /// Takes over what a step of the turn that succeeded - a tool's call, a command - changes of
+    /// it (issue 667): what it staged after what the turn staged (`stage`), what it gives to read
+    /// (`give`) - after the step, as all that comes during one -, and the attachments it puts
+    /// aside for the turn's answer, which carries them (`say`, issue 282).
+    pub(crate) fn take_changes(&mut self, changes: TurnChanges) {
+        let TurnChanges { staged, given, put_aside } = changes;
         let turn = self.current_mut();
         turn.staged.append(staged);
         turn.attachments.extend(put_aside);
         for (message, knowledge) in given {
             self.give(message, knowledge);
         }
+    }
+
+    /// Takes over what the command `command`, carried out in the turn, brought (issue 667), all of
+    /// it or nothing: what replaces the start of the turn's branch first (`compact`), which alone
+    /// can fail and then changes nothing, then what it changes of the turn (`take_changes`), given
+    /// after the replacement. Returns what it answers.
+    ///
+    /// # Errors
+    /// `CommandError::Failed` if what replaces the start of the branch cannot be written; nothing
+    /// is taken over then.
+    pub(crate) fn take_command_output(
+        &mut self,
+        command: &str,
+        done: AgentCommandOutput,
+    ) -> CommandResult<CommandOutput> {
+        let AgentCommandOutput { said, changes, replacement } = done;
+        if let Some(replacement) = replacement {
+            self.compact(replacement).map_err(|e| CommandError::Failed {
+                command: command.to_string(),
+                reason: format!("{e:#}"),
+            })?;
+        }
+        self.take_changes(changes);
+        Ok(said)
     }
 
     /// Decides that the turn ends as `ending` says: taken over next (`Reflecting`, `Cancelling`).
@@ -359,8 +368,7 @@ impl<'a> Turn<'a> {
     /// agent's owner sees (issues 54, 133). The agent keeps the full
     /// messages in its context; an event with nothing left to show is not
     /// sent. Only the actor holds `output`: what the turn says reaches the
-    /// channel through it alone, never through a component the turn is
-    /// handed to.
+    /// channel through it alone, never through a component.
     pub(crate) async fn send_event(
         &self,
         event: ActorEvent,
@@ -421,6 +429,17 @@ fn event_for(message: Message, partial: bool) -> ActorEvent {
         (false, true) => ActorEvent::PartialMessageGenerated(message),
         (true, false) => ActorEvent::IntermediateMessageGenerated(message),
         (false, false) => ActorEvent::CompleteMessageGenerated(message),
+    }
+}
+
+/// What tests of this crate and of others do with a turn that only the turn reaches, under names of
+/// their own - its API is not widened by them.
+#[cfg(any(test, feature = "test-support"))]
+impl Turn<'_> {
+    /// Records that the turn has seen what is classified `classification`: what it writes from
+    /// now on is classified at least so (`Work::see`).
+    pub fn record_seen(&mut self, classification: &Classification) {
+        self.current_mut().work.see(classification);
     }
 }
 
@@ -530,7 +549,9 @@ mod tests {
         );
         let mut turn = Turn::under_way(AgentId::new(), &mut state);
         let aside = make_content_ref("a.png", b"a");
-        turn.take_changes(StagedChanges::default(), Vec::new(), vec![aside.clone()]);
+        let mut changes = TurnChanges::default();
+        changes.put_aside(aside.clone());
+        turn.take_changes(changes);
         let said = |role, internal| Message {
             role,
             internal,
@@ -561,6 +582,38 @@ mod tests {
             .map(|message| message.attachments.len())
             .collect();
         assert_eq!(carried, [0, 0, 0, 1, 0], "the answer alone, once, with words or without - not a step of a plan, nor one that calls tools");
+    }
+
+    /// Issue 667: what a command brings is taken over whole or not at all - a replacement that
+    /// does not apply fails it, and nothing it gives stays -; taken over, what it gives follows
+    /// the replacement.
+    #[test]
+    fn what_a_command_brings_is_taken_over_whole_or_not_at_all() {
+        use caelumora_domain::digest;
+        let mut state = AgentChannelState::default();
+        let mut turn = Turn::begun(AgentId::new(), &mut state);
+        turn.push_message(message("said"));
+        let brought = |keep_from| {
+            let replacement = BranchReplacement {
+                messages: vec![(message("summary"), None)],
+                further_calls: Vec::new(),
+                keep_from,
+            };
+            let done = AgentCommandOutput::from(CommandOutput::private("done"));
+            done.give(message("given"), None).replace(replacement)
+        };
+        let texts = |state: &AgentChannelState| -> Vec<String> {
+            let said = state.transcript.messages(ThreadId::default());
+            said.into_iter().filter_map(|m| m.content).collect()
+        };
+
+        let elsewhere = Some(digest::content(b"elsewhere"));
+        let failed = turn.take_command_output("test", brought(elsewhere));
+        assert!(matches!(failed, Err(CommandError::Failed { .. })), "{failed:?}");
+        assert_eq!(texts(turn.agent_channel_state()), ["said"], "nothing of it taken over");
+
+        turn.take_command_output("test", brought(None)).expect("taken over");
+        assert_eq!(texts(turn.agent_channel_state()), ["summary", "given"]);
     }
 
     /// Issue 417: what a turn says leaves the agent as it is, what only its

@@ -20,7 +20,7 @@
 
 use anyhow::Error;
 use async_trait::async_trait;
-use caelumora_agents::command::AgentCommand;
+use caelumora_agents::command::{AgentCommand, AgentCommandOutput};
 use caelumora_agents::components::channel_history::CHANNEL_HISTORY_KIND;
 use caelumora_agents::external::{
     ExternalAgent, ExternalAgentResult, ExternalEvent, ExternalStream, OutboundMessage,
@@ -33,13 +33,14 @@ use caelumora_agents::testing::{
 use caelumora_agents::tool::echo::ECHO_KIND;
 use caelumora_agents::tool::sleep::SLEEP_KIND;
 use caelumora_agents::tool::{FixedTools, Tool, ToolOutput, ToolProvider, ToolResult};
-use caelumora_agents::turn::{Turn, TurnView};
+use caelumora_agents::turn::TurnView;
 use caelumora_api::command::{Command, CommandError, CommandProvider, CommandResult};
 use caelumora_api::component::{ComponentFacets, ComponentKind, Params};
 use caelumora_api::model::{LanguageModelClient, ModelProfileProvider, ModelResult};
 use caelumora_api::reader::ViewError;
 use caelumora_api::workspace::WorkspaceError;
 use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, Rejection};
+use caelumora_domain::agent::Branch;
 use caelumora_domain::agent::{
     Agent, AgentChannelState, AgentId, HearsDuringTurn, HearsFrom, OthersWords, Personality,
     PersonalityKind,
@@ -4532,10 +4533,15 @@ impl Command for Commanded {
 
 #[async_trait]
 impl AgentCommand for Commanded {
-    async fn execute(&self, _args: &str, turn: &mut Turn<'_>) -> CommandResult<CommandOutput> {
+    async fn execute(
+        &self,
+        _args: &str,
+        turn: &TurnView<'_>,
+        _branch: &Branch<'_>,
+    ) -> CommandResult<AgentCommandOutput> {
         let _ = turn.situation().session().await;
         self.seen.lock().unwrap().push(turn.situation().initiator());
-        Ok(CommandOutput::private(format!("{}: done", self.description.name)))
+        Ok(CommandOutput::private(format!("{}: done", self.description.name)).into())
     }
 }
 

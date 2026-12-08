@@ -8,23 +8,26 @@
     reason = "test code: what fails here fails the test that runs it"
 )]
 
+use crate::command::AgentCommand;
 use crate::library::{register_components, AgentsLibrary};
 use crate::prompt::{NAMESPACE, PROMPTS};
 use crate::tool::{Tool, ToolOutput, ToolProvider, ToolResult};
-use crate::turn::Turn;
+use crate::turn::{Turn, TurnChanges};
 use anyhow::Result;
 use async_trait::async_trait;
+use caelumora_api::command::CommandResult;
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::model::{LanguageModelClient, ModelProfileProvider, ModelResult};
 use caelumora_api::runtime::ActorRuntime;
 use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, EventContext};
-use caelumora_domain::agent::{AgentChannelState, AgentId, Personality};
+use caelumora_domain::agent::{AgentChannelState, AgentId, BranchReplacement, Personality};
 use caelumora_domain::channel::testing::bare_channel;
 use caelumora_domain::channel::{Channel, ChannelId, ThreadId};
+use caelumora_domain::command::CommandOutput;
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::{Classification, Confidentiality};
-use caelumora_domain::context::ModelProfile;
+use caelumora_domain::context::{KnowledgeRef, ModelProfile, PromptPart};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageEvent, MessageId, MessageRole};
 use caelumora_domain::prompt_catalogue::{PromptCatalogue, PromptTexts, KERNEL, KERNEL_PROMPTS};
@@ -35,7 +38,7 @@ use caelumora_domain::session::testing::bare_session;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::tool::testing::make_tool_call;
 use caelumora_domain::tool::{ToolCall, ToolDescription};
-use caelumora_domain::turn::GivenUpReason;
+use caelumora_domain::turn::{GivenUpReason, StagedChange};
 use caelumora_domain::user::UserId;
 use caelumora_domain::work::Work;
 use caelumora_kernel::component::ComponentRegistry;
@@ -545,8 +548,54 @@ impl Turn<'_> {
         answers: Option<&Answers>,
     ) -> ToolResult<ToolOutput> {
         let output = tool.execute(params, answers, &self.view()).await?;
-        self.take_changes(output.staged.clone(), output.given.clone(), output.put_aside.clone());
+        self.take_changes(output.changes.clone());
         Ok(output)
+    }
+
+    /// Carries out `command` with `args` in the turn, as the agent's body does once its channel
+    /// admitted it: on the turn's view and branch, what it brings taken over where it succeeds
+    /// (`Turn::take_command_output`, issue 667) - for a test of what a command does in a turn.
+    ///
+    /// # Errors
+    /// What the command fails with, or taking over what it brought.
+    pub async fn carry_out(
+        &mut self,
+        command: &dyn AgentCommand,
+        args: &str,
+    ) -> CommandResult<CommandOutput> {
+        let done = command.execute(args, &self.view(), &self.branch()).await?;
+        self.take_command_output(command.description().name.as_ref(), done)
+    }
+
+    /// Records `change` as staged in the turn, as the output of a step that succeeded stages it
+    /// (`Turn::take_changes`).
+    ///
+    /// # Errors
+    /// If it cannot be kept with the turn.
+    pub fn record_staged<C: StagedChange>(&mut self, change: &C) -> serde_json::Result<()> {
+        let mut changes = TurnChanges::default();
+        changes.stage(change)?;
+        self.take_changes(changes);
+        Ok(())
+    }
+
+    /// Records `message` as given to the agent in the turn (`Turn::give`), as the knowledge
+    /// `knowledge` if it is: a transcript for a component to work on.
+    pub fn record_given(&mut self, message: Message, knowledge: Option<KnowledgeRef>) {
+        self.give(message, knowledge);
+    }
+
+    /// Sets what the turn's `ContextProvider` assembled (`Turn::set_context`).
+    pub fn record_context(&mut self, parts: Vec<PromptPart>, knowledge: Vec<KnowledgeRef>) {
+        self.set_context(parts, knowledge);
+    }
+
+    /// Writes `replacement` as the actor writes what an activity replaces (`Turn::compact`).
+    ///
+    /// # Errors
+    /// As `Turn::compact`.
+    pub fn record_compacted(&mut self, replacement: BranchReplacement) -> Result<()> {
+        self.compact(replacement)
     }
 
     /// Takes the turn over as its actor does once it completes (`Turn::commit`), its last events

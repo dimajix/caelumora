@@ -721,7 +721,7 @@ mod tests {
             .unwrap();
         let told = tool_text(&prompts(), NAMESPACE, ATTACHMENTS_KIND, "attached", ()).unwrap();
         assert_eq!(attached.value["attached"], told, "says what it did");
-        let aside = &attached.put_aside;
+        let aside = &attached.changes.put_aside;
         assert_eq!(aside.len(), 1, "put aside with its output");
         assert!(
             aside[0].id != notes.id && aside[0].key != notes.key && aside[0].digest == notes.digest,

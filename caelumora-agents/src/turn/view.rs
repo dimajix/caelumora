@@ -1,16 +1,16 @@
-//! What a step of a turn - a tool's call, an activity - reads of its turn (issue 667): where the
-//! turn's work stands (`Situation`), what it staged, its plan, the calls of its step and the
-//! results of its calls so far, what the agent knew and was given, what its model is given along,
-//! and what it acts by in the turn's name.
+//! What a step of a turn - a tool's call, an activity, a command - reads of its turn (issue 667):
+//! where the turn's work stands (`Situation`), what it staged, its plan, the calls of its step and
+//! the results of its calls so far, what the agent knew and was given, what its model is given
+//! along, and what it acts by in the turn's name.
 //!
-//! A [`TurnView`] changes nothing of the turn: what a call changes of it - what it stages for a
+//! A [`TurnView`] changes nothing of the turn: what a step changes of it - what it stages for a
 //! system service, what it gives the agent to read, what it puts aside for the answer - comes with
-//! its output (`ToolOutput`), which the `ToolExecutor` takes over where the model is given the
-//! result. What a call does in the world - a file written, an attachment copied - is its own, done
-//! through the writers the view hands out, and not undone (issue 20). What the view answers names
-//! none of the agent's state beyond - no transcript -, so that it can be built from what the agent
-//! holds apart for its calls while they run, the state the agent's alone; for now it reads the
-//! state it borrows (issue 667, step 5).
+//! its output (`ToolOutput`, `AgentCommandOutput`), which the agent takes over as the step
+//! succeeds - a call's where the model is given its result. What a step does in the world - a file
+//! written, an attachment copied - is its own, done through the writers the view hands out, and
+//! not undone (issue 20). What the view answers names none of the agent's state beyond - no
+//! transcript -, so that it can be built from what the agent holds apart for its steps while they
+//! run, the state the agent's alone; for now it reads the state it borrows (issue 667, step 5).
 
 use super::course::planned_steps;
 use crate::situation::Situation;
@@ -31,8 +31,9 @@ use caelumora_domain::turn::{StagedChange, TurnState};
 use caelumora_domain::work::TurnId;
 use std::sync::Arc;
 
-/// The view of a turn under way that a step of it - a tool's call, an activity - is given: what it
-/// reads of the turn, and what it acts by in the turn's name - never a change of the turn.
+/// The view of a turn under way that a step of it - a tool's call, an activity, a command - is
+/// given: what it reads of the turn, and what it acts by in the turn's name - never a change of
+/// the turn.
 #[derive(Debug, Clone, Copy)]
 pub struct TurnView<'a> {
     agent_name: &'a str,

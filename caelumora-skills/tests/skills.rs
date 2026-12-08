@@ -281,7 +281,7 @@ async fn an_agent_writes_a_skill_of_its_owners_classified_as_what_it_saw_and_rai
     let internal = Classification::general(Confidentiality::Internal);
     let mut state = AgentChannelState::default();
     let mut turn = agent_testing::turn(&session, helper, world.alice, &mut state);
-    turn.see(&internal);
+    turn.record_seen(&internal);
     let updated = call(
         provider.as_ref(),
         &mut turn,
@@ -408,7 +408,7 @@ async fn the_skills_given_are_given_again_where_they_may_still_be_loaded() {
         .unwrap();
     let mut state = AgentChannelState::default();
     let mut turn = agent_testing::turn(&session, helper, world.alice, &mut state);
-    skill_command(&world).await.execute("release-notes", &mut turn).await.expect("given");
+    turn.carry_out(&*skill_command(&world).await, "release-notes").await.expect("given");
     let system = SecurityContext::system();
     let kept_skill = manager.controller(&system, kept.id).await.unwrap();
     kept_skill.set_body(&system, "1. Collect.\n2. Group.").await.unwrap();
@@ -461,7 +461,7 @@ async fn a_skill_that_stands_given_as_it_is_is_not_given_again() {
     let load = json!({ "name": "release-notes" });
     let mut state = AgentChannelState::default();
     let mut turn = agent_testing::turn(&session, helper, world.alice, &mut state);
-    let given = skill.execute("release-notes", &mut turn).await.expect("given");
+    let given = turn.carry_out(&*skill, "release-notes").await.expect("given");
     assert!(given.text.ends_with(" now."), "{}", given.text);
 
     let loaded = call(tools.as_ref(), &mut turn, LOAD_SKILL_TOOL_NAME, load.clone()).await.unwrap();
@@ -470,7 +470,7 @@ async fn a_skill_that_stands_given_as_it_is_is_not_given_again() {
         json!({ "status": "given above", "name": "release-notes", "skill_id": made.id }),
         "the skill alice gave stands above"
     );
-    let again = skill.execute("release-notes", &mut turn).await.expect("answered");
+    let again = turn.carry_out(&*skill, "release-notes").await.expect("answered");
     assert!(again.text.ends_with(" already."), "{}", again.text);
 
     let system = SecurityContext::system();
