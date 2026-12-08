@@ -3,7 +3,7 @@
 //! elsewhere. Who the agent is in the channel and the runtime it asks the kernel through - which
 //! builds in whose name it acts (issue 516) -, what it holds of the channel (its
 //! `AgentChannelState`), how it takes in what it hears there (`intake`), the commands it carries
-//! out itself (`commands`), and where its actor stands and what `cancel` and `stop` asked of it
+//! out itself (`commands`), and where its actor stands and which of its turns run or wait
 //! (`RunControl`, issue 363). What the two minds do with it is their actors'.
 
 use super::intake::TakenIn;
@@ -103,8 +103,8 @@ pub(super) struct AgentBody {
     /// Its state in this channel, held by its actor's run for as long as it
     /// runs.
     pub(super) state: Mutex<AgentChannelState>,
-    /// Where its actor stands, and what `cancel`, `stop` and
-    /// `wakeup` asked of it (issue 363).
+    /// Where its actor stands and which of its turns run or wait, and for an external agent
+    /// what `cancel`, `stop` and `end` asked of it (issue 363).
     pub(super) control: RunControl,
     /// The threads it follows, as far as it has taken in (issue 602): those its runtime named as it
     /// was built - what its state held of others it gives up as it starts, its membership there

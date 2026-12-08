@@ -225,10 +225,16 @@ impl TurnState {
         }
     }
 
-    /// Decides that it ends as `decided` says, if it answers.
-    pub fn end_as(&mut self, decided: Ending) {
-        if let TurnKind::Answer { ending, .. } = &mut self.kind {
-            *ending = Some(decided);
+    /// Decides that it ends as `decided` says, if it answers and its end is not decided yet: the
+    /// first decision stands - a cancel or a retry over an answer that comes after it, and the
+    /// other way round (issue 667). Whether it decided.
+    pub fn end_as(&mut self, decided: Ending) -> bool {
+        match &mut self.kind {
+            TurnKind::Answer { ending: ending @ None, .. } => {
+                *ending = Some(decided);
+                true
+            }
+            TurnKind::Answer { .. } | TurnKind::Command { .. } => false,
         }
     }
 

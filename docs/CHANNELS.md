@@ -791,7 +791,9 @@ naming a message or a turn.
     of the user reaches into no other actor to know. The moderator routes it to the agent alone,
     which the channel wakes first - ending the quiet of that thread, as for a nudge; no
     `WakeupRequested` goes ahead of it, which would wake every agent. A turn under way is ended as
-    the request is delivered (`Actor::retry_turn`), decided in one step under the turn's lock.
+    the request is delivered (`Actor::retry_turn`): the agent answers from where it stood after
+    its last move, and decides the turn's end as it takes the signal (see
+    [AGENT-TURN.md](AGENT-TURN.md#the-cognitive-cycle)).
     Whether a retry is possible is decided before anything is interrupted: a request about an older
     message never ends the answer under way.
 *   **The agent**, its turn under way asked for again, ends the step at once, as on a cancel, and
@@ -1206,8 +1208,8 @@ thread does not become quiet: being quiet is the thread's state, not one actor's
 on, and the answer the cancelled turn is taken over with reaches everyone as any answer does.
 
 `ChannelLoop::interrupt_tool_call` ends less: one tool call of an actor's turn, while it runs or
-waits to run in the step under way - not one that waits behind a call waiting for a person. The
-call is answered as interrupted, and the turn goes on with its next step, so that
+waits to run in the step under way - also behind a call waiting for a person. The call is
+answered as interrupted, and the turn goes on with its next step, so that
 the model can deal with it. It is cancelling a part of a turn, under the same permission, asked
 first. See [TOOLS.md](TOOLS.md#running-tool-calls).
 
@@ -1218,8 +1220,9 @@ A quiet thread is woken in one of two ways:
 *   **Deliberately**: `ChannelLoop::wakeup` (`WakeChannel`), of a thread or of every one, as
     `/wakeup` does for the thread it is issued in, or from the line for the whole channel (issue
     595); `wakeup_actor` wakes a single actor under the same
-    permission, and ends the quiet of its threads. The channel moves a sleeping agent to `Idle`
-    itself; the agent announces it (see [AGENT-TURN.md](AGENT-TURN.md#the-cognitive-cycle)).
+    permission, and ends the quiet of its threads. The channel leaves a sleeping agent a wakeup,
+    which it tells awake at once (`Actor::state`); the agent moves itself to `Idle` with its next
+    move and announces it (see [AGENT-TURN.md](AGENT-TURN.md#the-cognitive-cycle)).
 *   **Because something is on its way**: a `WakeupRequested` that a user's actor sends ahead of its
     next message, which wakes the thread the message is said in alone - what is said in the line
     does not wake a thread cancelled. It asks nothing: it follows from an action that was already
@@ -1447,8 +1450,9 @@ An **actor** is anything that sends and receives events in a channel.
 *   **What both kinds of agent are in a channel** is their `AgentBody` (issue 355): the agent, its
     runtime - which builds in whose name it acts there at every call (issue 516) -, its
     `AgentChannelState`, how it takes in what it hears, its context provider, the commands it
-    carries out itself, and its `RunControl` - where its actor stands and what `cancel`, `stop` and
-    `end` asked of it (issue 363). The two actors differ in their mind:
+    carries out itself, and its `RunControl` - where its actor stands, and for an external agent
+    what `cancel`, `stop` and `end` asked of it (issue 363); an agent run here takes these as
+    signals of its control (`AgentControl`, issue 667). The two actors differ in their mind:
     a model run here with its tools, or the remote agent, whose every answer is a turn of the run
     control, ended by `cancel`, `stop` and `end` as an agent's turn is - one whose answer is
     deferred set aside while its task goes on (`Aside::GoingOn`, issue 591), as an agent's turn

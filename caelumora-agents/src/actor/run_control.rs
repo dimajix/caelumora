@@ -1,6 +1,7 @@
 //! The run control of an agent's actor - an `AgentActor` or an `ExternalAgentActor` (issue 363):
-//! what its run loop shares with `cancel`, `retry`, `stop`, `end` and `wakeup` (see `RunControl`).
-//! Held by its body (`AgentBody`).
+//! where it stands and which of its turns run or wait, and for an external agent what `cancel`,
+//! `stop` and `end` asked of its run loop (see `RunControl`). Held by its body (`AgentBody`). An
+//! agent run here takes those as signals of its control (`AgentControl`, issue 667).
 
 use caelumora_domain::actor::{ActorState, ProcessingStateHolder};
 use caelumora_domain::agent::AgentChannelState;
@@ -12,9 +13,8 @@ use std::sync::{Mutex, MutexGuard};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
-/// What `cancel`, `retry`, `stop` or `end` asked of the run loop, which takes it after every step
-/// and alone decides what follows (issue 152). Leaving wins over everything, then a stop; of a
-/// cancel and a retry, the first.
+/// What `cancel`, `stop` or `end` asked of an external agent's run loop, which takes it after every
+/// step and alone decides what follows (issue 152). Leaving wins over everything, then a stop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub(crate) enum Interrupt {
@@ -24,9 +24,6 @@ pub(crate) enum Interrupt {
     /// loop: the channel stops, and the turn is resumed when it runs again
     /// (issue 377).
     Stop = 2,
-    /// Give the turn under way up, because its answer was asked for again
-    /// (issue 235): a turn of its own answers instead.
-    Retry = 3,
     /// Give the turn under way up and end the run loop: the actor left the
     /// channel.
     Leave = 4,
@@ -43,8 +40,8 @@ pub(crate) enum Aside {
     GoingOn,
 }
 
-/// A turn set aside: in which thread, why, and what `cancel` or `retry` asked of it meanwhile
-/// (`Interrupt::Cancel`, `Interrupt::Retry`), for the run loop to take up.
+/// A turn set aside: in which thread, why, and whether `cancel` asked of it meanwhile
+/// (`Interrupt::Cancel`), for the run loop to take up.
 #[derive(Debug, Clone, Copy)]
 struct SetAside {
     thread: ThreadId,
@@ -55,20 +52,17 @@ struct SetAside {
 /// `RunControl::interrupt` when nothing was asked.
 const NO_INTERRUPT: u8 = 0;
 
-/// Where the run loop of an agent stands, and what `cancel`, `stop`, `end` and `wakeup` asked of
-/// it. These come from other tasks and are synchronous: they only leave word here and interrupt the
-/// step under way; the run loop takes the word after every step and alone decides what follows
-/// (issue 152). The same for both kinds of agent (issue 363): an external agent's answer is a turn
-/// here, with a token of its own, and it never sleeps. The calls a user interrupts on their own are
-/// the agent's (`CallInterrupts`).
+/// Where the run loop of an agent stands and which of its turns run or wait, and for an external
+/// agent what `cancel`, `stop` and `end` asked of it. These come from other tasks and are
+/// synchronous: they only leave word here and interrupt the step under way; the run loop takes the
+/// word after every step and alone decides what follows (issue 152). An external agent's answer is
+/// a turn here, with a token of its own, and it never sleeps (issue 363). An agent run here takes
+/// what is asked of it as signals of its control (`AgentControl`, issue 667).
 #[derive(Debug)]
 pub(crate) struct RunControl {
     state: ProcessingStateHolder,
     /// The state the run loop last announced (issue 243).
     announced: ProcessingStateHolder,
-    /// Tells the run loop, waiting between turns, that `wakeup` woke it:
-    /// the channel moves the state itself, and the run loop announces it.
-    woken: Notify,
     /// The turn that runs or ran last, by its thread (issue 602) and its id (issue 235), and its
     /// token, all replaced when the next one begins. The token is cancelled by `cancel`, `stop` and
     /// `end` while the turn runs: the streaming loop waits on it next to the model's stream, so
@@ -83,16 +77,15 @@ pub(crate) struct RunControl {
     /// Set by `end`, for good: the actor left the channel, and what goes on elsewhere on its behalf
     /// ends with it (`has_left`). Unlike the interrupt, it is not taken.
     left: AtomicBool,
-    /// What `cancel`, `retry`, `stop` or `end` asked of the run loop (an `Interrupt`, or
+    /// What `cancel`, `stop` or `end` asked of the run loop (an `Interrupt`, or
     /// `NO_INTERRUPT`), taken after every step.
     interrupt: AtomicU8,
     /// The turns under way that do not run (issues 602, 591), by their ids: those that wait for a
     /// person - one a thread -, and those whose work goes on elsewhere. The turn that runs is
-    /// never among them. Changed under the turn's lock alone, so that a cancel or a retry finds a
-    /// turn either running or set aside.
+    /// never among them. Changed under the turn's lock alone, so that a cancel finds a turn either
+    /// running or set aside.
     set_aside: Mutex<BTreeMap<TurnId, SetAside>>,
-    /// Tells the run loop, waiting between turns, that `cancel` or `retry` asked a turn set aside
-    /// to end.
+    /// Tells the run loop, waiting between turns, that `cancel` asked a turn set aside to end.
     asked: Notify,
 }
 
@@ -104,7 +97,6 @@ impl RunControl {
         Self {
             state: ProcessingStateHolder::new(state),
             announced: ProcessingStateHolder::new(state),
-            woken: Notify::new(),
             turn: Mutex::new((turn, ending.child_token())),
             ending,
             left: AtomicBool::new(false),
@@ -158,21 +150,6 @@ impl RunControl {
         self.state.store(state);
     }
 
-    /// Ends a sleep. Only a sleeping agent is woken; forcing `Idle` from
-    /// any other state (e.g. mid-`Planning`) would corrupt a turn under way.
-    /// The run loop is told (`woken`), so that it announces it.
-    pub(crate) fn wakeup(&self) {
-        if self.state.replace(ActorState::Sleeping, ActorState::Idle) {
-            self.woken.notify_one();
-        }
-    }
-
-    /// Returns once `wakeup` woke the agent - at once if it did since this
-    /// was last waited for.
-    pub(crate) async fn woken(&self) {
-        self.woken.notified().await;
-    }
-
     /// Where the agent stands as a whole (issue 602): where the run loop stands, but waiting for a
     /// person while it is idle and a turn set aside waits for one - what it tells of itself.
     pub(crate) fn standing(&self) -> ActorState {
@@ -189,8 +166,8 @@ impl RunControl {
         (self.announced.swap(state) != state).then_some(state)
     }
 
-    /// The turn `turn` begins in `thread`: it gets a token of its own, and a cancel or a retry that
-    /// came as the turn before ended has nothing to end here; a stop or leaving still has.
+    /// The turn `turn` begins in `thread`: it gets a token of its own, and a cancel that came as
+    /// the turn before ended has nothing to end here; a stop or leaving still has.
     pub(crate) fn begin_turn(&self, thread: ThreadId, turn: TurnId) {
         *self.lock_turn() = (Some((thread, turn)), self.ending.child_token());
         let _ = self.interrupt.try_update(Ordering::SeqCst, Ordering::SeqCst, |asked| {
@@ -198,21 +175,11 @@ impl RunControl {
         });
     }
 
-    /// The turn under way in `thread` that can still be ended (issues 235, 602): the one that runs
-    /// there, if the run loop is in it and it is not ending already, which a cancel or a retry
-    /// would find over - else the one set aside there waiting for a person.
-    pub(crate) fn turn_under_way(&self, thread: ThreadId) -> Option<TurnId> {
-        match self.under_way() {
-            Some((there, turn)) if there == thread => Some(turn),
-            _ => self.waiting_in(thread),
-        }
-    }
-
     /// The running turn does not run on, for `why` (issues 602, 591): it is set aside, and no turn
     /// runs; the run loop goes on between turns - and resumes a turn waiting for a person once it
-    /// goes on by itself (`resume`). A cancel or a retry asked of it since its step ended, which
-    /// the run loop has not taken, goes with it, and the run loop is told (`asked`). Nothing to set
-    /// aside if no turn runs.
+    /// goes on by itself (`resume`). A cancel asked of it since its step ended, which the run loop
+    /// has not taken, goes with it, and the run loop is told (`asked`). Nothing to set aside if no
+    /// turn runs.
     pub(crate) fn set_aside(&self, why: Aside) {
         let mut running = self.lock_turn();
         if let Some((thread, turn)) = running.0.take() {
@@ -226,30 +193,23 @@ impl RunControl {
     }
 
     /// The turn set aside in `thread` waiting for a person runs again at `step` (issue 602), with a
-    /// token of its own, as a turn begins - one step under the turn's lock, so that a cancel or a
-    /// retry finds it either set aside or running -; what `cancel` or `retry` asked of it
-    /// meanwhile, for the run loop to take up. `None` if no turn waits there.
-    pub(crate) fn resume(&self, thread: ThreadId, step: ActorState) -> Option<Option<Interrupt>> {
+    /// token of its own, as a turn begins; whether one waited there. An agent run here decides
+    /// what was asked of the turn on its state (`AgentMachine::on_signal`).
+    pub(crate) fn resume(&self, thread: ThreadId, step: ActorState) -> bool {
         let mut running = self.lock_turn();
-        let turn = self.waiting_in(thread)?;
-        let SetAside { asked, .. } = self.lock_set_aside().remove(&turn)?;
+        let Some(turn) = self.waiting_in(thread) else { return false };
+        self.lock_set_aside().remove(&turn);
         *running = (Some((thread, turn)), self.ending.child_token());
         self.go_to(step);
-        self.take_turn_interrupt();
-        Some(asked)
+        true
     }
 
-    /// Takes a cancel or a retry asked of the turn that runs, leaving a stop or leaving where it
-    /// is.
+    /// Takes a cancel asked of the turn that runs, leaving a stop or leaving where it is.
     fn take_turn_interrupt(&self) -> Option<Interrupt> {
         let taken = self.interrupt.try_update(Ordering::SeqCst, Ordering::SeqCst, |asked| {
             (!ends_run(asked) && asked != NO_INTERRUPT).then_some(NO_INTERRUPT)
         });
-        match taken {
-            Ok(asked) if asked == Interrupt::Cancel as u8 => Some(Interrupt::Cancel),
-            Ok(asked) if asked == Interrupt::Retry as u8 => Some(Interrupt::Retry),
-            _ => None,
-        }
+        taken.ok().filter(|asked| *asked == Interrupt::Cancel as u8).map(|_| Interrupt::Cancel)
     }
 
     /// The turn of `thread` - the one that runs, or one set aside there - no longer runs or waits
@@ -278,9 +238,8 @@ impl RunControl {
         waiting.find(|(_, aside)| aside.thread == thread).map(|(turn, _)| *turn)
     }
 
-    /// A turn set aside for `why` that `cancel` or `retry` asked to end (issues 602, 591), with its
-    /// thread, if any: for the run loop to end it - to resume and end a turn waiting for a person,
-    /// to end the work of one that goes on.
+    /// A turn set aside for `why` that `cancel` asked to end (issue 591), with its thread, if any:
+    /// for an external agent's run loop to end the work of one that goes on.
     pub(crate) fn asked_aside(&self, why: Aside) -> Option<(ThreadId, TurnId)> {
         let set_aside = self.lock_set_aside();
         let mut of_kind = set_aside.iter().filter(|(_, aside)| aside.why == why);
@@ -303,8 +262,8 @@ impl RunControl {
         }
     }
 
-    /// Returns once `cancel` or `retry` asked a turn set aside to end - at once if one did since
-    /// this was last waited for.
+    /// Returns once `cancel` asked a turn set aside to end - at once if one did since this was last
+    /// waited for.
     pub(crate) async fn asked(&self) {
         self.asked.notified().await;
     }
@@ -330,16 +289,21 @@ impl RunControl {
         any
     }
 
-    /// The turn under way, as `turn_under_way` says, with the thread it runs in (issue 602).
-    pub(crate) fn under_way(&self) -> Option<(ThreadId, TurnId)> {
-        let (turn, _) = *self.lock_turn();
-        turn.filter(|_| self.interruptible())
-    }
-
     /// The thread of the turn that runs or ran last (issue 602): whose part of the agent's state
     /// its steps work with. `None` before the first turn, and once the last was set aside.
     pub(crate) fn thread(&self) -> Option<ThreadId> {
         self.lock_turn().0.map(|(thread, _)| thread)
+    }
+
+    /// The thread of the turn that runs, if a step of it does (`ActorState::in_turn`).
+    pub(crate) fn running_thread(&self) -> Option<ThreadId> {
+        self.thread().filter(|_| self.state().in_turn())
+    }
+
+    /// The threads of the turns under way: the one that runs (`running_thread`), then those that
+    /// wait for a person (`waiting_threads`).
+    pub(crate) fn threads_under_way(&self) -> Vec<ThreadId> {
+        self.running_thread().into_iter().chain(self.waiting_threads()).collect()
     }
 
     /// The thread of the turn the run loop works on now (issue 595): where the agent answers
@@ -366,8 +330,8 @@ impl RunControl {
     /// one that runs there, taken over, and those set aside there, of either kind: one waiting for
     /// a person taken over once the run loop resumed it, one whose work goes on ended where that
     /// work goes on (issue 591) -, and returns whether there was one (issue 611) - decided under
-    /// the turn's lock, as `retry` decides, so that a turn set aside or resumed meanwhile is found
-    /// either running or set aside. Outside a turn there is nothing to cancel, and a running turn
+    /// the turn's lock, so that a turn set aside or resumed meanwhile is found either running or
+    /// set aside. Outside a turn there is nothing to cancel, and a running turn
     /// already ending is ended anyway: it is none. A turn set aside counts until the run loop has
     /// taken it up.
     pub(crate) fn cancel(&self, thread: Option<ThreadId>) -> bool {
@@ -380,26 +344,6 @@ impl RunControl {
         }
         let there = |_, aside: &SetAside| thread.is_none_or(|thread| aside.thread == thread);
         self.ask_set_aside(there, Interrupt::Cancel) || running
-    }
-
-    /// Asks for the turn `turn` to be given up, because its answer is asked
-    /// for again (issue 235), and returns whether `turn` is the turn under
-    /// way - decided under the turn's lock, so that no turn begins in
-    /// between. Only that turn is interrupted: a request about another, or
-    /// about one that ended, ends nothing. A cancel asked first wins - the
-    /// turn is taken over - but the turn was the one under way all the same.
-    pub(crate) fn retry(&self, turn: TurnId) -> bool {
-        let under_way = self.lock_turn();
-        if under_way.0.map(|(_, under_way)| under_way) != Some(turn) || !self.interruptible() {
-            // Or a turn set aside waiting for a person (issue 602): the work of one that goes on
-            // elsewhere is not done again.
-            let of_turn =
-                |aside, set: &SetAside| aside == turn && set.why == Aside::WaitingForAPerson;
-            return self.ask_set_aside(of_turn, Interrupt::Retry);
-        }
-        self.ask(Interrupt::Retry);
-        under_way.1.cancel();
-        true
     }
 
     /// Asks the run loop to end because the channel stops (issue 377): the step under way is
@@ -437,12 +381,11 @@ impl RunControl {
     }
 
     /// Leaves `interrupt` for the run loop - leaving is not turned back into a stop, nor either
-    /// into a cancel, and a cancel or a retry asked first wins over the other -, interrupting
-    /// nothing: whoever asks interrupts the step itself - a cancel or a retry the turn's token,
-    /// under the turn's lock, a stop or leaving `ending`.
+    /// into a cancel -, interrupting nothing: whoever asks interrupts the step itself - a cancel
+    /// the turn's token, under the turn's lock, a stop or leaving `ending`.
     fn ask(&self, interrupt: Interrupt) {
         match interrupt {
-            Interrupt::Cancel | Interrupt::Retry => {
+            Interrupt::Cancel => {
                 let _ = self.interrupt.compare_exchange(
                     NO_INTERRUPT,
                     interrupt as u8,
@@ -458,23 +401,26 @@ impl RunControl {
             Interrupt::Leave => self.interrupt.store(Interrupt::Leave as u8, Ordering::SeqCst),
         }
     }
-
-    /// What was asked of the run loop since it last looked, if anything.
-    pub(crate) fn take_interrupt(&self) -> Option<Interrupt> {
-        match self.interrupt.swap(NO_INTERRUPT, Ordering::SeqCst) {
-            v if v == Interrupt::Cancel as u8 => Some(Interrupt::Cancel),
-            v if v == Interrupt::Stop as u8 => Some(Interrupt::Stop),
-            v if v == Interrupt::Retry as u8 => Some(Interrupt::Retry),
-            v if v == Interrupt::Leave as u8 => Some(Interrupt::Leave),
-            _ => None,
-        }
-    }
 }
 
 /// Whether `asked`, an `Interrupt` or `NO_INTERRUPT`, ends the run loop:
 /// a stop or leaving, which a new turn does not drop.
 fn ends_run(asked: u8) -> bool {
     asked == Interrupt::Stop as u8 || asked == Interrupt::Leave as u8
+}
+
+/// What the tests read of a run control past what its agents read: what was asked of the run loop.
+#[cfg(test)]
+impl RunControl {
+    /// What was asked of the run loop since it last looked, if anything.
+    pub(crate) fn take_interrupt(&self) -> Option<Interrupt> {
+        match self.interrupt.swap(NO_INTERRUPT, Ordering::SeqCst) {
+            v if v == Interrupt::Cancel as u8 => Some(Interrupt::Cancel),
+            v if v == Interrupt::Stop as u8 => Some(Interrupt::Stop),
+            v if v == Interrupt::Leave as u8 => Some(Interrupt::Leave),
+            _ => None,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -488,8 +434,6 @@ mod tests {
     use caelumora_domain::tool::ToolCallState;
     use caelumora_domain::value::time_zone::TimeZone;
     use caelumora_domain::work::Work;
-    use std::time::Duration;
-    use tokio::time;
 
     /// A turn whose tool step waits for a person to approve its call.
     fn waiting_for_a_person() -> TurnKind {
@@ -511,19 +455,18 @@ mod tests {
 
         let work =
             || Work::new(EventContext::default(), None, Classification::PUBLIC, TimeZone::UTC);
-        let waiting = state.begin_turn(there, work());
+        state.begin_turn(there, work());
         state.turn_mut(there).expect("its turn").kind = waiting_for_a_person();
         let control = RunControl::resuming(&state);
         assert_eq!(control.thread(), None, "a turn waiting for a person runs not");
-        assert_eq!(control.turn_under_way(there), Some(waiting), "it is set aside");
+        assert!(control.waiting_threads().contains(&there), "it is set aside");
         assert_eq!(control.state(), ActorState::Idle, "the agent waits between turns");
         assert_eq!(control.standing(), ActorState::WaitingForUser, "and tells it waits");
 
         let line = ThreadId::default();
-        let going_on = state.begin_turn(line, work());
+        state.begin_turn(line, work());
         let control = RunControl::resuming(&state);
         assert_eq!(control.thread(), Some(line), "the turn that goes on runs");
-        assert_eq!(control.turn_under_way(line), Some(going_on));
         assert_eq!(control.state(), ActorState::Planning, "at the step it stands at");
         assert_eq!(control.waiting_threads(), BTreeSet::from([there]), "the other set aside");
     }
@@ -545,8 +488,7 @@ mod tests {
         let asked = control.asked_aside(Aside::WaitingForAPerson);
         assert!(asked.is_some_and(|(asked, _)| threads.contains(&asked)));
         for thread in threads {
-            let asked = control.resume(thread, ActorState::WaitingForUser);
-            assert_eq!(asked, Some(Some(Interrupt::Cancel)), "each asked");
+            assert!(control.resume(thread, ActorState::WaitingForUser), "each waited");
             control.set_aside(Aside::WaitingForAPerson);
         }
     }
@@ -566,8 +508,7 @@ mod tests {
         assert_eq!(control.thread(), None, "it runs not");
         assert!(control.waiting_threads().is_empty(), "nor waits for a person");
         assert_eq!(control.standing(), ActorState::Idle, "and the agent tells no wait");
-        assert_eq!(control.turn_under_way(thread), None, "nor is it a turn to answer again");
-        assert!(!control.retry(turn), "which a retry does not reach");
+        assert!(!control.waiting_threads().contains(&thread), "nor is it a turn to answer again");
         assert!(control.cancel(Some(thread)), "a cancel does");
         assert_eq!(
             control.asked_aside(Aside::GoingOn),
@@ -708,30 +649,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_turn_under_way_is_known_while_it_runs() {
-        assert_eq!(RunControl::new(ActorState::Idle, None).thread(), None, "before the first turn");
-        let (resumed, there) = (TurnId::new(), ThreadId::new());
-        let control = RunControl::new(ActorState::ExecutingTools, Some((there, resumed)));
-        assert_eq!(
-            control.turn_under_way(there),
-            Some(resumed),
-            "a resumed turn is the one it was"
-        );
-        assert_eq!(control.thread(), Some(there), "in the thread it was");
-
-        let (next, elsewhere) = (TurnId::new(), ThreadId::new());
-        control.go_to(ActorState::Idle);
-        assert_eq!(control.turn_under_way(there), None, "between turns");
-        control.begin_turn(elsewhere, next);
-        control.go_to(ActorState::Planning);
-        assert_eq!(control.turn_under_way(elsewhere), Some(next));
-        assert_eq!(control.thread(), Some(elsewhere), "the next turn's thread");
-        control.go_to(ActorState::Reflecting);
-        assert_eq!(control.turn_under_way(elsewhere), None, "nor once it ends");
-        assert_eq!(control.thread(), Some(elsewhere), "its steps still work with its thread");
-    }
-
     /// Issue 595: the agent answers in the thread of the turn whose step runs - not between turns,
     /// nor while its turn waits for a person, about to be set aside, nor once it was.
     #[test]
@@ -765,7 +682,7 @@ mod tests {
         control.set_aside(Aside::WaitingForAPerson);
         control.go_to(ActorState::Idle);
         assert_eq!(control.thread(), None, "no turn runs");
-        assert_eq!(control.turn_under_way(there), Some(waiting), "it is set aside there");
+        assert!(control.waiting_threads().contains(&there), "it is set aside there");
         assert_eq!(control.standing(), ActorState::WaitingForUser, "and the agent tells it waits");
 
         control.begin_turn(line, running);
@@ -777,7 +694,6 @@ mod tests {
             None,
             "not the one set aside elsewhere"
         );
-        assert!(control.retry(waiting), "a retry of the one set aside");
         assert!(control.cancel(Some(there)), "the turn set aside there counts");
         control.asked().await;
         assert_eq!(
@@ -788,8 +704,7 @@ mod tests {
         assert_eq!(control.take_interrupt(), None, "the turn that runs is left as it is");
 
         control.go_to(ActorState::Idle);
-        let asked = control.resume(there, ActorState::WaitingForUser);
-        assert_eq!(asked, Some(Some(Interrupt::Retry)), "what was asked first");
+        assert!(control.resume(there, ActorState::WaitingForUser), "it waited");
         assert_eq!(control.thread(), Some(there), "it runs again");
         assert_eq!(control.state(), ActorState::WaitingForUser, "at the step it stands at");
         assert!(control.waiting_threads().is_empty(), "and is set aside no more");
@@ -807,51 +722,6 @@ mod tests {
         assert_eq!(control.take_interrupt(), None, "nor left for another turn");
     }
 
-    #[test]
-    fn a_retry_interrupts_only_the_turn_it_names_while_it_can_still_be_ended() {
-        let (turn, other) = (TurnId::new(), TurnId::new());
-        let control = RunControl::new(ActorState::Planning, Some((ThreadId::default(), turn)));
-        assert!(!control.retry(other), "another turn");
-        assert!(
-            !control.token().is_cancelled() && control.take_interrupt().is_none(),
-            "ends nothing"
-        );
-        assert!(control.retry(turn));
-        assert!(control.token().is_cancelled());
-        assert_eq!(control.take_interrupt(), Some(Interrupt::Retry));
-
-        for state in [ActorState::Idle, ActorState::Reflecting, ActorState::Cancelling] {
-            let control = RunControl::new(state, Some((ThreadId::default(), turn)));
-            assert!(!control.retry(turn), "not under way any more: {state:?}");
-            assert_eq!(control.take_interrupt(), None, "{state:?}");
-        }
-    }
-
-    #[test]
-    fn of_a_cancel_and_a_retry_the_first_wins_and_a_stop_over_both() {
-        let turn = TurnId::new();
-        let control = RunControl::new(ActorState::Planning, Some((ThreadId::default(), turn)));
-        control.cancel(None);
-        assert!(control.retry(turn), "the turn was the one under way");
-        assert_eq!(control.take_interrupt(), Some(Interrupt::Cancel), "but the cancel came first");
-
-        let control = RunControl::new(ActorState::Planning, Some((ThreadId::default(), turn)));
-        assert!(control.retry(turn));
-        control.cancel(None);
-        assert_eq!(control.take_interrupt(), Some(Interrupt::Retry));
-
-        let control = RunControl::new(ActorState::Planning, Some((ThreadId::default(), turn)));
-        assert!(control.retry(turn));
-        control.stop();
-        assert_eq!(control.take_interrupt(), Some(Interrupt::Stop));
-
-        // One that came as the turn ended has nothing to end in the next.
-        let control = RunControl::new(ActorState::Planning, Some((ThreadId::default(), turn)));
-        assert!(control.retry(turn));
-        control.begin_turn(ThreadId::default(), TurnId::new());
-        assert_eq!(control.take_interrupt(), None);
-    }
-
     /// Issue 659: the turn of a thread let go of - the one that runs, or one set aside there - no
     /// longer runs or waits; another stays as it is.
     #[test]
@@ -864,44 +734,10 @@ mod tests {
         control.go_to(ActorState::Planning);
 
         control.let_go_of(there);
-        assert_eq!(control.turn_under_way(there), None, "set aside there no longer");
+        assert!(!control.waiting_threads().contains(&there), "set aside there no longer");
         assert_eq!(control.thread(), Some(line), "the one that runs stays");
         control.let_go_of(line);
         assert_eq!(control.thread(), None, "and no longer runs once let go of");
         assert!(control.waiting_threads().is_empty(), "nothing waits");
-    }
-
-    #[test]
-    fn only_a_sleeping_agent_is_woken() {
-        let control = RunControl::new(ActorState::Sleeping, None);
-        control.wakeup();
-        assert_eq!(control.state(), ActorState::Idle);
-
-        let control = RunControl::new(ActorState::Planning, None);
-        control.wakeup();
-        assert_eq!(control.state(), ActorState::Planning);
-    }
-
-    /// The run loop is told of a wakeup only if it woke the agent (issue
-    /// 243), and finds the state unannounced.
-    #[tokio::test]
-    async fn a_wakeup_tells_the_run_loop_and_is_announced_once() {
-        let control = RunControl::new(ActorState::Sleeping, None);
-        assert_eq!(control.unannounced(), None, "it starts at what it stood at");
-        control.wakeup();
-        time::timeout(Duration::from_secs(1), control.woken())
-            .await
-            .expect("told, though nobody waited yet");
-        assert_eq!(control.unannounced(), Some(ActorState::Idle));
-        assert_eq!(control.unannounced(), None, "announced once");
-
-        control.wakeup();
-        assert!(
-            time::timeout(Duration::from_millis(50), control.woken()).await.is_err(),
-            "awake already: nothing to tell"
-        );
-        control.go_to(ActorState::Planning);
-        control.go_to(ActorState::Idle);
-        assert_eq!(control.unannounced(), None, "back where it was announced");
     }
 }

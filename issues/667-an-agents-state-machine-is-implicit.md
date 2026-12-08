@@ -241,7 +241,8 @@ alone, and nothing asynchronous - perceiving, building a context, admitting a ca
 one. The time a method waits is that of the longest move, of which cloning what is stored is the
 part to measure (step 5). A signal sent to the shell with its answer awaited was rejected: the
 methods of `Actor` would become asynchronous, and the channel's loop, awaiting an agent's answer,
-could wait for an agent that waits to hand it its output.
+could wait for an agent that waits to hand it its output. *Changed on 2026-12-08 (see History):
+no lock over the state; the methods leave signals and answer from what the machine publishes.*
 
 ## Done when
 
@@ -409,3 +410,38 @@ could wait for an agent that waits to hand it its output.
   `Known`, the rest mostly the earlier results - each a pass over the branch as it stands, cloning
   every message -; resolving a model call's request 0.61 and 4.0 ms; a whole copy of the state
   0.11 and 0.56 ms.
+- **2026-12-08** — Decided with the maintainer, changing the decision on a synchronous answer
+  (2026-12-07): the methods of `Actor` are to return at once, whatever the agent is doing, and the
+  agent is an actor whose state one task owns. So the state is behind no lock: the methods leave a
+  signal in the agent's control (`AgentControl`) and answer from what the machine published after
+  its last move (`Published`, derived whole from its state, never a fact of its own) and the
+  signals not taken yet. The answer is a report of that state, not a promise: a signal that comes
+  while a move ends the turn finds it over, as today. No caller was found whose correctness needs a
+  promise; the register of a turn's ending that would make one was left out. Splitting storing and
+  taking in into halves, which the lock needed, is not done. Step 5 goes on in three parts: 5c-1
+  the control and the signals, 5c-2 the machine keeping where it stands, 5c-3 `Reflecting` and
+  `Cancelling` no longer told.
+- **2026-12-08** — Step 5c-1 done: the methods of the agent's actor leave a `Signal` in its
+  `AgentControl` - `cancel`, `retry_turn`, `interrupt_tool_call`, `stop`, `end`, `wakeup` - and
+  read `state`, `turn_under_way` and `answering_in` there; the machine publishes after every move.
+  The shell takes the signals first, also while a step runs, and the machine decides each on its
+  state (`AgentMachine::on_signal`): a cancel or a retry decides how the turn ends - the first
+  decision stands (`TurnState::end_as`) -, carried out by the next move that comes to the turn
+  once no step of it runs; a stop or leaving ends the run; a call interrupted alone is broken off
+  if it runs, answered at once if it is still to run. The shell breaks off a step a signal ends,
+  telling it how (`Interruption`, decided by the machine). The interrupt byte's use by the agent,
+  the token per turn, `CallInterrupts` and `interruption()` are gone; `RunControl` keeps where the
+  agent stands until 5c-2, and the rest for the external agent until step 6. Rather than the
+  `Ending::GivenUp(GivenUpReason)` agreed, the ending a retry decides is `Ending::Retried`: a
+  signal gives a turn up for no other reason, and `Ending` stays `Copy`; stored, it survives a
+  restart, and the turn resumed is given up (`Cancelling`). A turn begun keeps what its beginning
+  told and changed back until it is prepared, whatever signal comes meanwhile; a step a signal
+  breaks off before it started still runs, broken off at once, so that a call stored as running
+  ends with a result. Behaviour changes: a retry answers that the turn is under way also once a
+  cancel decided its end, as decided; a call still to run that a user interrupts is answered at
+  once, not when its turn comes, and one behind a call waiting for a person can be interrupted
+  alone too - the limit of step 2 removed; a sleeping agent is awake for `state()` as the wakeup is
+  left, and moves to `Idle` with the next move; a cancel followed by a stop is stored as decided,
+  and the turn resumed is taken over as cancelled, where before it went on. While a command is
+  carried out within what is taken in, `state()` answers from the move before (`Idle`), as no move
+  publishes then; commands are no step of the machine yet.

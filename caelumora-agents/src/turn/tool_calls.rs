@@ -232,6 +232,15 @@ impl<'t> ToolCalls<'t> {
         }
     }
 
+    /// The place of the call `id` among those of the step a user may interrupt alone, and
+    /// whether it runs (`ToolStep::interruptible`, issue 276); `None` if it is not among them.
+    pub(crate) fn interruptible(&self, id: &str) -> Option<(usize, bool)> {
+        let step = self.turn.tool_step()?;
+        let (index, call) =
+            step.interruptible().find(|(_, call)| call.tool_call.id.as_deref() == Some(id))?;
+        Some((index, matches!(call.status, ToolCallStatus::Running { .. })))
+    }
+
     /// The calls that may run now, in the order the model made them, for the actor to run, each
     /// with its place in the step, which `record` takes, and the answers to its questions, if it
     /// asked any (`ToolStep::ready`): no call runs before an earlier one that has not ended.

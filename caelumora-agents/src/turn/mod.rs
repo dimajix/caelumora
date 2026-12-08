@@ -394,9 +394,11 @@ impl<'a> TurnUnderWay<'a> {
         Ok(said)
     }
 
-    /// Decides that the turn ends as `ending` says: taken over next (`Reflecting`, `Cancelling`).
-    pub(crate) fn end_as(&mut self, ending: Ending) {
-        self.current_mut().end_as(ending);
+    /// Decides that the turn ends as `ending` says, unless its end is decided already - the first
+    /// decision stands (`TurnState::end_as`) -: taken over or given up next (`Reflecting`,
+    /// `Cancelling`). Whether it decided.
+    pub(crate) fn end_as(&mut self, ending: Ending) -> bool {
+        self.current_mut().end_as(ending)
     }
 
     /// How the turn ends, once that is decided.

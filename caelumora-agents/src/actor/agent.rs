@@ -2,14 +2,15 @@
 //! carries out what each move asks and runs the steps of its turns - preparing a turn, a model
 //! call, an activity, a tool's call.
 
+use super::agent_control::{AgentControl, Published, Signal};
 use super::body::AgentBody;
-use super::call_interrupts::{interruption, CallInterrupts};
 use super::machine::{AgentMachine, Input, Moved, Next, Step, StepEnd};
 use crate::activity::ActivityProvider;
 use crate::command::AgentCommand;
 use crate::message::apply_stage_processors;
 use crate::message::{EmitOutProcessor, PerceiveInProcessor};
 use crate::prompt::ContextProvider;
+use crate::tool::Interruption;
 use crate::tool::{cut_off_result, not_executed_result, ToolExecutor, ToolProvider};
 use crate::turn::{ModelRequest, Turn, TurnSnapshot};
 use anyhow::{anyhow, Context, Result};
@@ -34,9 +35,12 @@ use caelumora_domain::tool::{ToolCall, ToolResultStatus, ToolSet};
 use caelumora_domain::type_map::TypeKey;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::work::{TurnId, Work};
+use futures::future;
+use std::future::Future;
+use std::mem;
 use std::sync::Arc;
 use tokio::sync::oneshot;
-use tracing::{debug, info, warn, Instrument};
+use tracing::{debug, info, warn, Instrument, Span};
 
 /// What fails a call of the model whose attachments given along cannot be read.
 const GIVEN_ALONG: &str = "an attachment the model is to be given cannot be read";
@@ -58,8 +62,9 @@ pub(crate) struct AgentActor {
     /// Runs the agent's tool calls with the tools of its components, behind the kernel's permission
     /// checks (issues 127, 280).
     tool_executor: ToolExecutor,
-    /// The calls of its turn's tool step that a user may interrupt on their own (issue 276).
-    call_interrupts: CallInterrupts,
+    /// What controls it from outside its task: what it publishes of itself, and the signals the
+    /// methods of `Actor` leave for it (issue 667).
+    control: AgentControl,
 }
 
 impl AgentActor {
@@ -114,14 +119,14 @@ impl AgentActor {
             Arc::clone(&body.runtime),
         )?;
 
-        let call_interrupts = CallInterrupts::default();
+        let control = AgentControl::new(Published::of(&body.control, &*body.state.lock().await));
         Ok(AgentActor {
             body,
             model_client,
             activities,
             emit_out_processors,
             tool_executor,
-            call_interrupts,
+            control,
         })
     }
 
@@ -141,13 +146,25 @@ impl AgentActor {
     /// how it ended (issue 667): what takes long or reaches out - the tools a turn is offered and
     /// its context, a model call, an activity, a tool's call. It changes nothing of the turn: what
     /// it brings, the machine takes over (`AgentMachine::step_ended`).
-    async fn run_step(&self, step: Step, output: &dyn EventSender) -> StepEnd {
+    /// `aborted` tells it how it is broken off, if the machine asks (`Moved::abort`); preparing a
+    /// turn is not.
+    async fn run_step(
+        &self,
+        step: Step,
+        aborted: oneshot::Receiver<Interruption>,
+        output: &dyn EventSender,
+    ) -> StepEnd {
+        let aborted = broken_off(aborted);
         let ran = match step {
             Step::Prepare { mut state } => self.prepare(&mut state).await,
-            Step::CallModel { request, turn } => self.call_model(request, turn, output).await,
-            Step::CarryOut { activity, mut state } => self.carry_out(&mut state, activity).await,
-            Step::RunCall { index, call, answers, by_user, turn } => {
-                Ok(self.run_call(index, &call, answers.as_ref(), by_user, turn).await)
+            Step::CallModel { request, turn } => {
+                self.call_model(request, turn, aborted, output).await
+            }
+            Step::CarryOut { activity, mut state } => {
+                self.carry_out(&mut state, activity, aborted).await
+            }
+            Step::RunCall { index, call, answers, turn } => {
+                Ok(self.run_call(index, &call, answers.as_ref(), turn, aborted).await)
             }
         };
         ran.unwrap_or_else(StepEnd::Failed)
@@ -155,20 +172,18 @@ impl AgentActor {
 
     /// Runs the call at `index` of the turn's tool step with the `answers` to its questions,
     /// reading `turn` as it stood when the call started, behind the kernel's permission checks
-    /// (`ToolExecutor`). The turn's end or a stop breaks it off, as `by_user` does - who
-    /// interrupts it alone (issue 276): it ends with a result all the same (`Interruption`).
+    /// (`ToolExecutor`). The turn's end, a stop or a user interrupting it alone (issue 276) breaks
+    /// it off (`aborted`): it ends with a result all the same (`Interruption`).
     async fn run_call(
         &self,
         index: usize,
         call: &ToolCall,
         answers: Option<&Answers>,
-        by_user: Option<oneshot::Receiver<String>>,
         turn: Arc<TurnSnapshot>,
+        aborted: impl Future<Output = Interruption>,
     ) -> StepEnd {
         let turn = Turn::new(turn, &*self.body.runtime);
-        let control = &self.body.control;
-        let interrupted = interruption(control, control.token(), by_user);
-        let (result, changes) = self.tool_executor.execute(call, answers, &turn, interrupted).await;
+        let (result, changes) = self.tool_executor.execute(call, answers, &turn, aborted).await;
         StepEnd::CallDone { index, result, changes }
     }
 
@@ -206,10 +221,11 @@ impl AgentActor {
         &self,
         request: ModelRequest,
         turn: Arc<TurnSnapshot>,
+        aborted: impl Future<Output = Interruption>,
         output: &dyn EventSender,
     ) -> Result<StepEnd> {
         use futures::stream::TryStreamExt;
-        let cancelled = self.body.control.token();
+        tokio::pin!(aborted);
         let ModelRequest { mut messages, tools } = request;
         let turn = Turn::new(turn, &*self.body.runtime);
         let seen = turn.load_attachments(&mut messages).await.context(GIVEN_ALONG)?;
@@ -218,11 +234,11 @@ impl AgentActor {
         let initiator = turn.situation().initiator();
         let mut response = self.model_client.chat_completion(initiator, &messages, &tools).await;
         loop {
-            // A cancel wins over the next chunk, and returning drops the stream - and with it the
-            // request to the model.
+            // Breaking it off wins over the next chunk, and returning drops the stream - and with
+            // it the request to the model.
             let next = tokio::select! {
                 biased;
-                _ = cancelled.cancelled() => {
+                _ = &mut aborted => {
                     info!("Interrupting the model call of agent {} {}", self.id(), turn.agent_name());
                     return Ok(StepEnd::Interrupted);
                 }
@@ -256,17 +272,20 @@ impl AgentActor {
     }
 
     /// Carries out the activity at `activity` for the turn under way in `state`, a copy of the
-    /// agent's (issue 284). The
-    /// turn's end breaks it off, as it breaks off a model call, and a stop leaves it to be carried
-    /// out again as the turn resumes.
-    async fn carry_out(&self, state: &mut AgentChannelState, activity: usize) -> Result<StepEnd> {
-        let cancelled = self.body.control.token();
+    /// agent's (issue 284). The turn's end breaks it off (`aborted`), as it breaks off a model
+    /// call, and a stop leaves it to be carried out again as the turn resumes.
+    async fn carry_out(
+        &self,
+        state: &mut AgentChannelState,
+        activity: usize,
+        aborted: impl Future<Output = Interruption>,
+    ) -> Result<StepEnd> {
         let turn = self.body.turn_under_way(state)?;
         let component = &self.activities[activity];
         let (view, branch) = (turn.view(), turn.branch());
         tokio::select! {
             biased;
-            _ = cancelled.cancelled() => {
+            _ = aborted => {
                 info!(
                     "Interrupting agent {} {}, {}",
                     self.id(),
@@ -286,29 +305,29 @@ impl AgentActor {
 
     /// Waits, between turns, for what reaches the agent, and takes it in with everything queued
     /// behind it (`AgentBody::hear`, issue 222) - a command carried out where it came, asleep or
-    /// not (issue 269); what waits for a turn set aside it does not take (issue 602). Or for its
-    /// run control: woken by the channel without a message - `/wakeup` - it says so (issue 243);
-    /// or asked to end a turn set aside, or to stop or end (issue 377) - its input stays open
-    /// then.
+    /// not (issue 269); what waits for a turn set aside it does not take (issue 602). The signals
+    /// left meanwhile are taken first (`carry_out_signals`): the channel wakes a sleeping agent
+    /// before it delivers the message that asks it. `None` once a signal is left in its control
+    /// instead of an event (`AgentControl::signalled`): it comes first.
     async fn wait(
         &self,
-        state: &mut AgentChannelState,
+        machine: &mut AgentMachine<'_>,
         rx: &mut Box<dyn EventReceiver>,
         output: &dyn EventSender,
-    ) -> Input {
-        let control = &self.body.control;
-        let waiting = control.waiting_threads();
+        span: &Span,
+    ) -> Option<Input> {
+        let waiting = self.body.control.waiting_threads();
         let takes = |envelope: &Envelope| !self.body.waits_for_set_aside(envelope, &waiting);
         let received = tokio::select! {
+            biased;
+            () = self.control.signalled() => return None,
             received = rx.recv_matching(&takes) => received,
-            () = control.woken() => {
-                self.body.announce_state(output).await;
-                return Input::Woken;
-            }
-            () = control.asked() => return Input::Woken,
-            () = control.ending() => return Input::Woken,
         };
-        let Some(received) = received else { return Input::Closed };
+        let signals = self.control.take();
+        let (_, told) = self.carry_out_signals(machine, signals, rx, output, span).await;
+        self.log_untold(told, span);
+        let Some(received) = received else { return Some(Input::Closed) };
+        let state = machine.state();
         let taken = self.body.hear(state, received, rx, output).await;
         if let Some(settling) = &taken.settled {
             // Who left is noted as between turns - after the step's results, where it may stand
@@ -318,7 +337,113 @@ impl AgentActor {
             }
             state.heard = rx.heard();
         }
-        Input::TakenIn(Box::new(taken))
+        Some(Input::TakenIn(Box::new(taken)))
+    }
+
+    /// Carries out what `moved` leaves to do, in its order - commit what a turn staged, store,
+    /// tell, drop what the turn it ended answered -; what comes next and what it breaks off its
+    /// caller takes out before. Fails as telling fails, after what it carried out.
+    async fn carry_out_moved(
+        &self,
+        machine: &mut AgentMachine<'_>,
+        moved: Moved,
+        rx: &mut Box<dyn EventReceiver>,
+        output: &dyn EventSender,
+        span: &Span,
+    ) -> Result<()> {
+        let Moved { committed, store, mut told, drop_answered, .. } = moved;
+        for staged in committed {
+            staged.commit().instrument(span.clone()).await;
+        }
+        if store {
+            self.body.store(machine.state()).await;
+        }
+        let sent = told.send(output).await;
+        if let Some((thread, initiator)) = drop_answered {
+            self.body.drop_answered(machine.state(), thread, initiator, rx).await;
+            self.body.store(machine.state()).await;
+        }
+        sent
+    }
+
+    /// Carries out `signals`, taken from its control (`AgentControl::take`), in order, each decided
+    /// by its machine (`AgentMachine::on_signal`) - and returns how the step that runs is to be
+    /// broken off, if one asks, and how telling failed, if it did.
+    async fn carry_out_signals(
+        &self,
+        machine: &mut AgentMachine<'_>,
+        signals: Vec<Signal>,
+        rx: &mut Box<dyn EventReceiver>,
+        output: &dyn EventSender,
+        span: &Span,
+    ) -> (Option<Interruption>, Result<()>) {
+        let (mut abort, mut told) = (None, Ok(()));
+        for signal in signals {
+            let mut moved = span.in_scope(|| machine.on_signal(signal));
+            abort = abort.or(moved.abort.take());
+            let carried_out = self.carry_out_moved(machine, moved, rx, output, span).await;
+            told = told.and(carried_out);
+        }
+        (abort, told)
+    }
+
+    /// Logs that what was `told` could not be sent, where no turn pays for it.
+    fn log_untold(&self, told: Result<()>, span: &Span) {
+        if let Err(e) = told {
+            span.in_scope(|| warn!("Agent {} cannot tell what it did: {:#}", self.id(), e));
+        }
+    }
+
+    /// Runs `step` (`run_step`) and takes the signals left meanwhile (`carry_out_signals`): what
+    /// they ask is carried out at once, and one that breaks the step off tells it how - at once
+    /// if `aborted`, a signal taken before it started: it ends as broken off then, a call with a
+    /// result all the same (issue 20).
+    async fn run_step_signalled(
+        &self,
+        machine: &mut AgentMachine<'_>,
+        step: Step,
+        aborted: Option<Interruption>,
+        rx: &mut Box<dyn EventReceiver>,
+        output: &dyn EventSender,
+        span: &Span,
+    ) -> StepEnd {
+        let (abort, broken) = oneshot::channel();
+        let mut abort = Some(abort);
+        let send = |abort: &mut Option<oneshot::Sender<Interruption>>, why| {
+            // Ended meanwhile, the step needs it no more.
+            if let Some(abort) = abort.take() {
+                let _ = abort.send(why);
+            }
+        };
+        if let Some(why) = aborted {
+            send(&mut abort, why);
+        }
+        let ran = self.run_step(step, broken, output).instrument(span.clone());
+        tokio::pin!(ran);
+        loop {
+            tokio::select! {
+                biased;
+                () = self.control.signalled() => {
+                    let signals = self.control.take();
+                    let carried_out = self.carry_out_signals(machine, signals, rx, output, span);
+                    let (why, told) = carried_out.await;
+                    self.log_untold(told, span);
+                    if let Some(why) = why {
+                        send(&mut abort, why);
+                    }
+                }
+                end = &mut ran => return end,
+            }
+        }
+    }
+}
+
+/// How the step that runs is broken off, once its shell sends it (`Moved::abort`); never while
+/// it does not.
+async fn broken_off(aborted: oneshot::Receiver<Interruption>) -> Interruption {
+    match aborted.await {
+        Ok(why) => why,
+        Err(_) => future::pending().await,
     }
 }
 
@@ -414,10 +539,12 @@ impl Actor for AgentActor {
 
     /// The shell of its machine (`AgentMachine`, issue 667): carries out what each move leaves to
     /// do (`Moved`), always in one order - commit what a turn staged, store, tell -, then what
-    /// comes next (`Next`): the next move, a
-    /// step of the turn under way, taking in what was said while it worked, or waiting for what
-    /// reaches the agent. What could not be told costs the turn under way, which is given up;
-    /// between turns it is logged only.
+    /// comes next (`Next`): the next move, a step of the turn under way, taking in what was said
+    /// while it worked, or waiting for what reaches the agent. The signals its control holds
+    /// (`AgentControl`) come first, before what comes next and before what it takes in - also
+    /// while a step runs, which a signal may break off: `cancel`, `stop` and `end` go past the
+    /// events. What could not be told costs the turn under way, which is given up; between turns
+    /// it is logged only.
     async fn run(
         &self,
         mut rx: Box<dyn EventReceiver>,
@@ -434,7 +561,7 @@ impl Actor for AgentActor {
         self.body.announce(self.body.control.standing(), &*output).await;
         let stale = self.body.stale_threads(&state).await;
         let mut machine =
-            AgentMachine::new(&self.body, &self.activities, &self.call_interrupts, &mut state);
+            AgentMachine::new(&self.body, &self.activities, &self.control, &mut state);
         let mut moved = machine.start(&stale);
         // What it asks again for as it starts - for its turns set aside too - is no step of the
         // turn that runs: not sent, it is logged.
@@ -446,45 +573,57 @@ impl Actor for AgentActor {
                 self.body.control.state(),
                 self.body.under_way(machine.state()).map(|t| &t.work.event_context),
             );
-            let Moved { committed, store, mut told, drop_answered, next } = moved;
-            for staged in committed {
-                staged.commit().instrument(span.clone()).await;
+            let next = mem::take(&mut moved.next);
+            let told = self.carry_out_moved(&mut machine, moved, &mut rx, &*output, &span).await;
+            if matches!(next, Next::Exit) {
+                self.log_untold(told, &span);
+                break;
             }
-            if store {
-                self.body.store(machine.state()).await;
-            }
-            let failed = match told.send(&*output).await {
+            // What the signals ask comes first: the machine goes on from where they leave it, and
+            // a step about to start that one breaks off starts broken off.
+            let signals = self.control.take();
+            let taken = !signals.is_empty();
+            let carried_out =
+                self.carry_out_signals(&mut machine, signals, &mut rx, &*output, &span);
+            let (abort, signals_told) = carried_out.await;
+            let next = if taken && !matches!(next, Next::Start(_)) { Next::Advance } else { next };
+            // What could not be told costs the turn under way.
+            let failed = match told.and(signals_told) {
                 Err(e) if told_by_turn && self.body.control.state().in_turn() => Some(e),
-                Err(e) => {
-                    span.in_scope(|| warn!("Agent {} cannot tell what it did: {:#}", self.id(), e));
+                told => {
+                    self.log_untold(told, &span);
                     None
                 }
-                Ok(()) => None,
             };
-            if let Some((thread, initiator)) = drop_answered {
-                self.body.drop_answered(machine.state(), thread, initiator, &mut rx).await;
-                self.body.store(machine.state()).await;
-            }
             told_by_turn = true;
             // Every move announces where the moves before took the agent.
             self.body.announce_state(&*output).await;
             moved = match (failed, next) {
-                (_, Next::Exit) => break,
                 (Some(e), _) => span.in_scope(|| machine.step_ended(StepEnd::Failed(e))),
+                (None, Next::Exit) => break,
                 (None, Next::Advance) => span.in_scope(|| machine.advance()),
                 (None, Next::Start(step)) => {
-                    let ended = self.run_step(step, &*output);
-                    let end = ended.instrument(span.clone()).await;
+                    let ran = self.run_step_signalled(
+                        &mut machine,
+                        step,
+                        abort,
+                        &mut rx,
+                        &*output,
+                        &span,
+                    );
+                    let end = ran.await;
                     span.in_scope(|| machine.step_ended(end))
                 }
                 (None, Next::Hear) => {
                     let heard = self.body.take_in_during_turn(machine.state(), &mut rx).await;
                     span.in_scope(|| machine.take(Input::HeardDuringTurn(heard)))
                 }
-                (None, Next::Wait) => {
-                    let input = self.wait(machine.state(), &mut rx, &*output).await;
-                    span.in_scope(|| machine.take(input))
-                }
+                (None, Next::Wait) => match self.wait(&mut machine, &mut rx, &*output, &span).await
+                {
+                    // Woken for a signal: it is taken as the next move begins.
+                    None => Moved::default(),
+                    Some(input) => span.in_scope(|| machine.take(input)),
+                },
             };
         }
 
@@ -493,7 +632,7 @@ impl Actor for AgentActor {
     }
 
     fn state(&self) -> ActorState {
-        self.body.control.standing()
+        self.control.standing()
     }
 
     async fn tool_sets(&self) -> Vec<ToolSet> {
@@ -520,19 +659,19 @@ impl Actor for AgentActor {
     fn wakeup(&self) {
         // Called for every agent on every user message, sleeping or not.
         debug!("Waking up agent {} {}", self.id(), self.body.scoped_name());
-        self.body.control.wakeup();
+        self.control.signal(Signal::Wakeup);
     }
 
     fn turn_under_way(&self, thread: ThreadId) -> Option<TurnId> {
-        self.body.control.turn_under_way(thread)
+        self.control.turn_under_way(thread)
     }
 
     fn answering_in(&self) -> Option<ThreadId> {
-        self.body.control.answering_in()
+        self.control.answering_in()
     }
 
     fn retry_turn(&self, turn: TurnId) -> bool {
-        let hit = self.body.control.retry(turn);
+        let hit = self.control.signal(Signal::Retry(turn));
         match hit {
             true => info!(
                 "Agent {} {} gives its turn {} up: its answer is asked for again",
@@ -551,7 +690,7 @@ impl Actor for AgentActor {
     }
 
     fn interrupt_tool_call(&self, turn: TurnId, call: &str, by: String) -> bool {
-        let hit = self.call_interrupts.interrupt(&self.body.control, turn, call, by);
+        let hit = self.control.signal(Signal::InterruptCall { turn, call: call.to_string(), by });
         match hit {
             true => info!(
                 "Agent {} {}: tool call {} of turn {} is interrupted on its own",
@@ -578,17 +717,17 @@ impl Actor for AgentActor {
             self.body.scoped_name(),
             thread.map_or("every thread".to_string(), |thread| format!("thread {thread}"))
         );
-        self.body.control.cancel(thread)
+        self.control.signal(Signal::Cancel(thread))
     }
 
     fn stop(&self) {
         info!("Stopping agent {} {}: its channel stops", self.id(), self.body.scoped_name());
-        self.body.control.stop();
+        self.control.signal(Signal::Stop);
     }
 
     fn end(&self) {
         info!("Stopping agent {} {}: it left the channel", self.id(), self.body.scoped_name());
-        self.body.control.end();
+        self.control.signal(Signal::End);
     }
 }
 

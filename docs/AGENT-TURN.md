@@ -26,9 +26,24 @@ the agent's state is lent to it: what it reads the move that starts it copies - 
 request (`ModelRequest`) and the turn (`TurnSnapshot`), a tool's call the turn as it stood when the
 call started, without the transcript; preparing a turn and an activity, which work on the whole
 branch, a copy of the agent's state. What could not be told costs the turn under way, which is
-given up; between turns it is logged only. For now the shell runs one step at a time, and the
-signals - cancel, stop, retry, leaving - reach the machine through the run control, which it asks
-after every handling of a step.
+given up; between turns it is logged only. For now the shell runs one step at a time.
+
+**Signals.** What the methods of `Actor` ask past the channel's events - `cancel`, `retry_turn`,
+`interrupt_tool_call`, `stop`, `end`, `wakeup` - they leave in the agent's control
+(`AgentControl`, issue 667) as a `Signal`, and return at once. They answer from what the machine
+published after its last move (`Published`, derived whole from its state), with the signals not
+taken yet: a cancel whether a turn under way is still to end, a retry whether the turn is under
+way and its answer not done, an interrupt whether the call runs or is still to run and was not
+interrupted already; `state()` tells an agent awake as soon as a wakeup is left, for the moderator
+deciding right after whom to ask. The answer is true of the agent as it stood after that move: a
+signal that comes while a move ends the turn finds it over - a retry is then refused as `Ended`.
+The shell takes the signals first, before what comes next and before what it takes in, also while
+a step runs, and the machine decides each on its state (`AgentMachine::on_signal`): a cancel or a
+retry decides how the turn ends - the first decision stands (`Ending::Cancelled`,
+`Ending::Retried`) -, and the next move that comes to the turn once no step of it runs carries
+that out; a stop or leaving ends the run; a call interrupted alone is broken off if it runs, or
+answered at once if it is still to run. A step a signal ends the shell breaks off, telling it how
+(`Interruption`: the turn's end, the channel stopping, a user).
 
 ### Between turns
 
@@ -133,7 +148,8 @@ its thread (see [The transcript as a tree](#the-transcript-as-a-tree)):
 *   **`Reflecting`** takes the turn over, has the kernel commit what it staged, stores the state and
     then tells what the turn said last and its end. The agent then lands as its ending says:
     `Sleeping` after `stop` or `bye`, else `Idle`.
-*   **`Cancelling`** takes the turn over like `Reflecting` and returns to `Idle`. Calls of the step
+*   **`Cancelling`** takes the turn over like `Reflecting` and returns to `Idle` - a turn whose
+    answer was asked for again it gives up as `Retried` instead (issue 235). Calls of the step
     still without a result are answered as not executed, so that the transcript never holds a call
     without an answer.
 
@@ -254,15 +270,18 @@ around them.
 The working state of a turn is one value per thread, the `turn` of the agent's part of the thread
 (`AgentThreadState`, issue 602), `None` between turns - beside what its calls there used
 (`used`). What kind of turn it is says where it stands (`TurnKind`): a command, or an answer with
-its course and, once decided, how it ends (`Ending`: done, landing awake or asleep, or cancelled).
+its course and, once decided, how it ends (`Ending`: done, landing awake or asleep, cancelled, or
+asked for again - the first decision stands).
 The step of the machine it stands at is derived from that (`TurnState::standing`), not kept
 beside it: `Planning`, `Busy` and `ExecutingTools` by its loop's step, `WaitingForUser` by a tool
 step whose first call without a result waits for an approval or for answers - not one that runs -,
-`Reflecting` and `Cancelling` by its ending. Where the agent stands outside a turn is its own as a
-whole, not a thread's: whether it sleeps (`AgentChannelState::asleep`). What reads them without a
-thread reads every thread's: the approvals and questions waiting, the work under way, what a state
-lets go of (`keep_window`). Its `Work` is what every piece of work of an agent has, a turn as much
-as an external agent's exchange with its remote agent (`caelumora_domain::work`):
+`Reflecting` and `Cancelling` by its ending - `Cancelling` for a turn cancelled or asked for again
+(`Ending::is_cut_short`), taken over or given up without reflecting. Where the agent stands outside
+a turn is its own as a whole, not a thread's: whether it sleeps (`AgentChannelState::asleep`). What
+reads them without a thread reads every thread's: the approvals and questions waiting, the work
+under way, what a state lets go of (`keep_window`). Its `Work` is what every piece of work of an
+agent has, a turn as much as an external agent's exchange with its remote agent
+(`caelumora_domain::work`):
 
 *   which turn it is (`TurnId`),
 *   the envelope it answers, why it was asked to (see [Why the agent was

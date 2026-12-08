@@ -45,6 +45,17 @@ pub enum Ending {
     Done { then: Landing },
     /// It was cancelled: taken over as it stands.
     Cancelled,
+    /// Its answer was asked for again (issue 235): it is given up, and a turn of its own answers
+    /// instead - decided as the request came, carried out once no step of it runs (issue 667).
+    Retried,
+}
+
+impl Ending {
+    /// Whether it ends the turn short of its answer - cancelled, or asked for again -, as a signal
+    /// decides: taken over or given up without reflecting (`Cancelling`).
+    pub fn is_cut_short(self) -> bool {
+        matches!(self, Ending::Cancelled | Ending::Retried)
+    }
 }
 
 /// Where the agent lands after a turn whose answer is done.
@@ -229,6 +240,16 @@ impl ToolStep {
         until_waiting.filter(|(_, call)| matches!(call.status, ToolCallStatus::Ready { .. }))
     }
 
+    /// The calls that run or are still to run - also behind one that waits for a person -, in the
+    /// order the model made them, each with its place: what a user may interrupt alone (issue
+    /// 276).
+    pub fn interruptible(&self) -> impl Iterator<Item = (usize, &ToolCallState)> {
+        let open = |(_, call): &(usize, &ToolCallState)| {
+            matches!(call.status, ToolCallStatus::Ready { .. } | ToolCallStatus::Running { .. })
+        };
+        self.calls.iter().enumerate().filter(open)
+    }
+
     /// Whether every call of it has its result.
     pub fn finished(&self) -> bool {
         self.calls.iter().all(ToolCallState::is_finished)
@@ -255,7 +276,8 @@ impl TurnKind {
         match self {
             TurnKind::Command { .. } => ActorState::CarryingOutCommand,
             TurnKind::Answer { ending: Some(Ending::Done { .. }), .. } => ActorState::Reflecting,
-            TurnKind::Answer { ending: Some(Ending::Cancelled), .. } => ActorState::Cancelling,
+            // Cut short (`Ending::is_cut_short`): taken over or given up without reflecting.
+            TurnKind::Answer { ending: Some(_), .. } => ActorState::Cancelling,
             TurnKind::Answer { course, ending: None } => match &course.active().step {
                 LoopStep::CallModel => ActorState::Planning,
                 LoopStep::Activity => ActorState::Busy,
@@ -318,6 +340,19 @@ mod tests {
         assert!(!step.waits() && step.finished(), "to be collected");
     }
 
+    /// Issue 276: a user may interrupt alone every call that runs or is still to run, also behind
+    /// one that waits for a person - not one that waits, nor one that ended.
+    #[test]
+    fn what_may_be_interrupted_alone_runs_or_is_still_to_run() {
+        let running = ToolCallState {
+            status: ToolCallStatus::Running { started_at: Default::default(), answers: None },
+            ..ready()
+        };
+        let step = ToolStep::new(MessageId::new(), vec![finished(), running, waiting(), ready()]);
+        let interruptible: Vec<usize> = step.interruptible().map(|(at, _)| at).collect();
+        assert_eq!(interruptible, [1, 3]);
+    }
+
     #[test]
     fn where_a_turn_stands_is_derived_from_what_it_keeps() {
         assert_eq!(TurnKind::default().standing(), ActorState::Planning);
@@ -337,6 +372,7 @@ mod tests {
         let done = ending(Ending::Done { then: Landing::Asleep });
         assert_eq!(done.standing(), ActorState::Reflecting);
         assert_eq!(ending(Ending::Cancelled).standing(), ActorState::Cancelling);
+        assert_eq!(ending(Ending::Retried).standing(), ActorState::Cancelling, "ended unreflected");
     }
 
     #[test]
