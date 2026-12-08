@@ -445,3 +445,22 @@ no lock over the state; the methods leave signals and answer from what the machi
   and the turn resumed is taken over as cancelled, where before it went on. While a command is
   carried out within what is taken in, `state()` answers from the move before (`Idle`), as no move
   publishes then; commands are no step of the machine yet.
+- **2026-12-08** — Decided with the maintainer: the agent's commands become a step of its machine
+  before the machine keeps where it stands, so that nothing changes the state of an agent run here
+  beside its machine, and no hook of `RunControl` is needed for what a command is shown as. Step 5
+  goes on: 5c-2 commands as a step, 5c-3 the machine keeping where it stands, 5c-4 `Reflecting`
+  and `Cancelling` no longer told.
+- **2026-12-08** — Step 5c-2 done: an agent run here carries out a command as a step of its
+  machine (`Step::Command`, `StepEnd::CommandDone`), where it came in what it takes in: the machine
+  holds back what came before it (`batch`), carries it out, and takes in what the inbox holds
+  already with the rest of the batch (`Next::TakeIn`, `TakenIn::then`). The parts of carrying a
+  command out are one for both kinds of agent (`AgentBody::begin_command`, `execute_command`,
+  `end_command`); the external agent carries its commands out within what it takes in until step
+  6. A command turn is never stored under way - what a signal changes meanwhile is stored with the
+  command's end - and is not broken off by a signal; the rest of the batch is taken in before
+  anything else, also before a stop or leaving ends the run, as the batch was before. The parts
+  read the command's thread from its request: `begin_command` answers whether it began. Behaviour
+  changes: `state()` tells `CarryingOutCommand` while a command is carried out - the limit of step
+  5c-1 removed; for an agent run here `CommandStarted` is told before `StateChanged`, which the
+  shell tells after the move (until 5c-3); `CommandExecuted` and `CommandFailed` are said in the
+  context the command began in, as `CommandStarted` is.

@@ -142,12 +142,12 @@ impl AgentActor {
         Ok((!output.is_empty()).then(|| output.remove(0)))
     }
 
-    /// Runs `step` of the turn under way, with what it reads copied into it (`Step`), and returns
-    /// how it ended (issue 667): what takes long or reaches out - the tools a turn is offered and
-    /// its context, a model call, an activity, a tool's call. It changes nothing of the turn: what
-    /// it brings, the machine takes over (`AgentMachine::step_ended`).
-    /// `aborted` tells it how it is broken off, if the machine asks (`Moved::abort`); preparing a
-    /// turn is not.
+    /// Runs `step`, with what it reads copied into it (`Step`), and returns how it ended (issue
+    /// 667): what takes long or reaches out - the tools a turn is offered and its context, a model
+    /// call, an activity, a tool's call, a command. It changes nothing of the agent's state: what
+    /// it brings, the machine takes over (`AgentMachine::step_ended`). `aborted` tells it how it is
+    /// broken off, if the machine asks (`Moved::abort`); preparing a turn and carrying out a
+    /// command are not.
     async fn run_step(
         &self,
         step: Step,
@@ -162,6 +162,9 @@ impl AgentActor {
             }
             Step::CarryOut { activity, mut state } => {
                 self.carry_out(&mut state, activity, aborted).await
+            }
+            Step::Command { request, mut state } => {
+                Ok(StepEnd::CommandDone(self.body.execute_command(&mut state, &request).await))
             }
             Step::RunCall { index, call, answers, turn } => {
                 Ok(self.run_call(index, &call, answers.as_ref(), turn, aborted).await)
@@ -304,11 +307,10 @@ impl AgentActor {
     }
 
     /// Waits, between turns, for what reaches the agent, and takes it in with everything queued
-    /// behind it (`AgentBody::hear`, issue 222) - a command carried out where it came, asleep or
-    /// not (issue 269); what waits for a turn set aside it does not take (issue 602). The signals
-    /// left meanwhile are taken first (`carry_out_signals`): the channel wakes a sleeping agent
-    /// before it delivers the message that asks it. `None` once a signal is left in its control
-    /// instead of an event (`AgentControl::signalled`): it comes first.
+    /// behind it (`take_in`); what waits for a turn set aside it does not take (issue 602). The
+    /// signals left meanwhile are taken first (`carry_out_signals`): the channel wakes a sleeping
+    /// agent before it delivers the message that asks it. `None` once a signal is left in its
+    /// control instead of an event (`AgentControl::signalled`): it comes first.
     async fn wait(
         &self,
         machine: &mut AgentMachine<'_>,
@@ -327,17 +329,40 @@ impl AgentActor {
         let (_, told) = self.carry_out_signals(machine, signals, rx, output, span).await;
         self.log_untold(told, span);
         let Some(received) = received else { return Some(Input::Closed) };
-        let state = machine.state();
-        let taken = self.body.hear(state, received, rx, output).await;
+        Some(self.take_in(machine.state(), received, rx).await)
+    }
+
+    /// Takes in what the inbox holds already between turns, without waiting - the rest of a batch
+    /// a command ended (issue 269) -, as `take_in` takes it in; nothing if nothing waits.
+    async fn take_in_queued(
+        &self,
+        state: &mut AgentChannelState,
+        rx: &mut Box<dyn EventReceiver>,
+    ) -> Input {
+        match self.body.next_between_turns(rx).await {
+            Some(next) => self.take_in(state, next, rx).await,
+            None => Input::TakenIn(Box::default()),
+        }
+    }
+
+    /// Takes in `received` and everything queued behind it, up to a command, which is carried out
+    /// where it came (`AgentBody::take_in`, issues 222, 269). Who left while a turn waits for a
+    /// person is noted as between turns - after the step's results, where it may stand
+    /// (`AgentChannelState::note_announced`) -, before they are taken off the questions.
+    async fn take_in(
+        &self,
+        state: &mut AgentChannelState,
+        received: Envelope,
+        rx: &mut Box<dyn EventReceiver>,
+    ) -> Input {
+        let taken = self.body.take_in(state, received, rx).await;
         if let Some(settling) = &taken.settled {
-            // Who left is noted as between turns - after the step's results, where it may stand
-            // (`AgentChannelState::note_announced`) -, before they are taken off the questions.
             if matches!(settling.event, ActorEvent::ParticipantLeft { .. }) {
                 self.body.take_in_said(state, settling.clone()).await;
             }
             state.heard = rx.heard();
         }
-        Some(Input::TakenIn(Box::new(taken)))
+        Input::TakenIn(Box::new(taken))
     }
 
     /// Carries out what `moved` leaves to do, in its order - commit what a turn staged, store,
@@ -539,12 +564,12 @@ impl Actor for AgentActor {
 
     /// The shell of its machine (`AgentMachine`, issue 667): carries out what each move leaves to
     /// do (`Moved`), always in one order - commit what a turn staged, store, tell -, then what
-    /// comes next (`Next`): the next move, a step of the turn under way, taking in what was said
-    /// while it worked, or waiting for what reaches the agent. The signals its control holds
-    /// (`AgentControl`) come first, before what comes next and before what it takes in - also
+    /// comes next (`Next`): the next move, a step, taking in what was said while a turn worked or
+    /// what the inbox holds already, or waiting for what reaches the agent. The signals its control
+    /// holds (`AgentControl`) come first, before what comes next and before what it takes in - also
     /// while a step runs, which a signal may break off: `cancel`, `stop` and `end` go past the
-    /// events. What could not be told costs the turn under way, which is given up; between turns
-    /// it is logged only.
+    /// events. What could not be told costs the turn under way, which is given up; between turns it
+    /// is logged only.
     async fn run(
         &self,
         mut rx: Box<dyn EventReceiver>,
@@ -617,6 +642,10 @@ impl Actor for AgentActor {
                 (None, Next::Hear) => {
                     let heard = self.body.take_in_during_turn(machine.state(), &mut rx).await;
                     span.in_scope(|| machine.take(Input::HeardDuringTurn(heard)))
+                }
+                (None, Next::TakeIn) => {
+                    let input = self.take_in_queued(machine.state(), &mut rx).await;
+                    span.in_scope(|| machine.take(input))
                 }
                 (None, Next::Wait) => match self.wait(&mut machine, &mut rx, &*output, &span).await
                 {

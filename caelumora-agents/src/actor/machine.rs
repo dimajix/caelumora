@@ -4,10 +4,10 @@
 //! The machine works on the agent's state in its channel. A move changes the state, tells what it
 //! did (`Telling`) and hands its shell what it leaves to do (`Moved`): what a turn staged, to be
 //! committed, whether to store, what to tell - which the shell carries out in this order -, and
-//! what comes next (`Next`) - the next move, a step of the turn under way (`Step`), taking in what
-//! was said while it worked, or waiting for what reaches the agent. What takes long or
-//! reaches out is the shell's: a step's end comes back to the machine (`step_ended`), as what was
-//! taken in does (`take`).
+//! what comes next (`Next`) - the next move, a step (`Step`: of the turn under way, or a command),
+//! taking in what was said while a turn worked or what the inbox holds already, or waiting for what
+//! reaches the agent. What takes long or reaches out is the shell's: a step's end comes back to the
+//! machine (`step_ended`), as what was taken in does (`take`).
 //!
 //! A step borrows nothing of the state: what it reads the move that starts it copies (`Step`). A
 //! signal - a cancel, a retry, a stop, leaving, a wakeup, a call interrupted alone - is an input
@@ -21,6 +21,7 @@ use super::body::{retry_target, AgentBody};
 use super::intake::TakenIn;
 use super::run_control::Aside;
 use crate::activity::{ActivityOutput, ActivityProvider};
+use crate::command::AgentCommandOutput;
 use crate::error::failure_message;
 use crate::telling::Telling;
 use crate::tool::Interruption;
@@ -30,6 +31,7 @@ use crate::turn::{
 };
 use anyhow::{Context, Error, Result};
 use caelumora_api::actor::Answering;
+use caelumora_api::command::CommandResult;
 use caelumora_api::component::ComponentImpl;
 use caelumora_api::logging::envelope_span;
 use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, RetryTarget};
@@ -58,8 +60,8 @@ const HEARD_WHILE_WORKING: &str = "agents.heard_while_working";
 
 /// What the shell took in for the machine while it waited, or before a model call.
 pub(super) enum Input {
-    /// A batch taken in between turns (`AgentBody::hear`): the request to answer, the retries,
-    /// what settles a turn set aside; a command in it was carried out already.
+    /// A batch taken in between turns (`AgentBody::take_in`): the request to answer, the retries,
+    /// what settles a turn set aside, and the command that ended it.
     TakenIn(Box<TakenIn>),
     /// Whether what was said in the turn's thread while it worked was taken in, before its next
     /// model call (issue 431).
@@ -68,8 +70,8 @@ pub(super) enum Input {
     Closed,
 }
 
-/// A step of the turn under way, for the shell to run, with what it reads, copied as it starts
-/// (issue 667): it borrows nothing of the agent's state.
+/// A step for the shell to run - of the turn under way, or a command -, with what it reads, copied
+/// as it starts (issue 667): it borrows nothing of the agent's state.
 pub(super) enum Step {
     /// Offer the new turn the tools of its work and assemble its context (`StepEnd::Prepared`),
     /// from `state`, a copy of the agent's state with the turn begun.
@@ -80,6 +82,9 @@ pub(super) enum Step {
     /// Carry out the activity at `activity` among the agent's on its branch and the view of its
     /// turn in `state`, a copy of the agent's state (`StepEnd::ActivityDone`).
     CarryOut { activity: usize, state: Box<AgentChannelState> },
+    /// Carry out the command `request` asks for (`AgentCommand::execute`), on its branch and the
+    /// view of its turn in `state`, a copy of the agent's state (`StepEnd::CommandDone`).
+    Command { request: Box<Envelope>, state: Box<AgentChannelState> },
     /// Run the call at `index` of the turn's tool step with the answers to its questions, reading
     /// `turn` as it stood when the call started.
     RunCall { index: usize, call: Box<ToolCall>, answers: Option<Answers>, turn: Arc<TurnSnapshot> },
@@ -100,6 +105,8 @@ pub(super) enum StepEnd {
     /// The call at `index` ran - or was broken off -, with what it changes of its turn
     /// (`ToolExecutor::execute`).
     CallDone { index: usize, result: ToolCallResult, changes: TurnChanges },
+    /// The command was carried out - or failed (`AgentCommand::execute`).
+    CommandDone(CommandResult<AgentCommandOutput>),
     /// Broken off by the turn's end or a stop: nothing of it is kept, and the turn stands where
     /// it stood.
     Interrupted,
@@ -140,6 +147,9 @@ pub(super) enum Next {
     Hear,
     /// Wait for what reaches the agent (`AgentMachine::take`).
     Wait,
+    /// Take in what the inbox holds already between turns, without waiting: the rest of a batch a
+    /// command ended (`Input::TakenIn`, empty if nothing waits).
+    TakeIn,
     /// The run has ended.
     Exit,
 }
@@ -185,6 +195,12 @@ pub(super) struct AgentMachine<'a> {
     given_up_for: BTreeMap<ThreadId, TurnId>,
     /// The turn being prepared: neither stored nor told before it is (`Preparing`).
     preparing: Option<Preparing>,
+    /// The rest of a batch taken in that a command ended - the request to respond and the requests
+    /// to answer again that came before it -, taken in with what follows once it is carried out
+    /// (`TakenIn::then`, issue 269).
+    batch: Option<TakenIn>,
+    /// The request of the command being carried out.
+    commanding: Option<Envelope>,
     /// What the move tells.
     telling: Telling,
     /// What the move committed.
@@ -215,6 +231,8 @@ impl<'a> AgentMachine<'a> {
             stepping: false,
             given_up_for: BTreeMap::new(),
             preparing: None,
+            batch: None,
+            commanding: None,
             telling: Telling::default(),
             committed: Vec::new(),
             answered_by: None,
@@ -275,6 +293,11 @@ impl<'a> AgentMachine<'a> {
     /// stands, resumed when the channel runs again (issue 377); a turn whose end a cancel or a
     /// retry decided is ended (`Cancelling`).
     pub(super) fn advance(&mut self) -> Moved {
+        // The rest of a batch a command ended is taken in first, also before the run ends: it was
+        // taken from the inbox, and where the agent stands in its history is past it.
+        if self.batch.is_some() {
+            return self.moved(Next::TakeIn);
+        }
         match self.life {
             Life::Leaving => {
                 self.give_up_every_turn();
@@ -311,9 +334,8 @@ impl<'a> AgentMachine<'a> {
             }
         }
         match standing {
-            // Carrying out a command is a part of waiting, and ends within it; found here, it was
-            // cut short. A turn set aside asked to end, or one that goes on, comes first (issue
-            // 602).
+            // Between turns - and after a command, whose end leaves the agent where it stood. A
+            // turn set aside asked to end, or one that goes on, comes first (issue 602).
             ActorState::Idle | ActorState::Sleeping | ActorState::CarryingOutCommand => {
                 match self.take_up_set_aside() {
                     Some(next) => self.handled(Some(next)),
@@ -398,6 +420,7 @@ impl<'a> AgentMachine<'a> {
                 machine.changed = true;
                 Ok(ActorState::Reflecting)
             }),
+            StepEnd::CommandDone(carried_out) => return self.command_done(carried_out),
             StepEnd::ActivityDone { activity, output } => {
                 self.or_failed(|machine| machine.activity_done(activity, output))
             }
@@ -433,13 +456,16 @@ impl<'a> AgentMachine<'a> {
         // move did.
         self.body.tell_recorded(self.state, &mut self.telling);
         let next = if self.ended { Next::Exit } else { next };
+        // A command turn is never stored under way (issue 269): what a signal changes meanwhile is
+        // stored with the command's end.
+        let store = self.commanding.is_none() && mem::take(&mut self.changed);
         if matches!(next, Next::Start(_)) {
             self.stepping = true;
         }
         self.control.publish(Published::of(&self.body.control, self.state));
         Moved {
             committed: mem::take(&mut self.committed),
-            store: mem::take(&mut self.changed),
+            store,
             told: mem::take(&mut self.telling),
             drop_answered: self.answered_by.take(),
             next,
@@ -631,7 +657,7 @@ impl<'a> AgentMachine<'a> {
         Some(stood)
     }
 
-    /// Takes in a batch taken in between turns (`AgentBody::hear`, issue 222): what others said
+    /// Takes in a batch taken in between turns (`AgentBody::take_in`, issue 222): what others said
     /// was perceived already - no turn, nothing asked of the policy (issues 85, 90). What settles
     /// a turn set aside is recorded (`settle_set_aside`). Else at most one turn begins, unless the
     /// agent sleeps, where only `wakeup()` ends the sleep. The channel woke the agent for the
@@ -639,12 +665,22 @@ impl<'a> AgentMachine<'a> {
     /// the turn `given_up_for` it, whose answer is gone already, else the last - and the others
     /// are refused as asked again. A retry accepted and a request to respond in the same batch are
     /// one turn, answering the conversation as it stands, in the context of the request; a retry
-    /// alone begins one in its own - stored, and told, with what preparing it brings.
+    /// alone begins one in its own - stored, and told, with what preparing it brings. A command
+    /// in the batch is carried out where it came (issue 269): what came before it is held back,
+    /// and taken in with what follows it once it is carried out (`batch`).
     fn taken_in(&mut self, taken: TakenIn) -> Moved {
         if let Some(settling) = taken.settled {
             // A failure is the waiting turn's, not the agent's: it waits on.
             self.settle_set_aside(&settling);
             return self.handled(Some(self.standing()));
+        }
+        let mut taken = match self.batch.take() {
+            Some(held) => held.then(taken),
+            None => taken,
+        };
+        if let Some(command) = taken.command.take() {
+            self.batch = Some(taken);
+            return self.begin_command(command);
         }
         let (request, mut retries) = (taken.request, taken.retries);
         // Read once taken in, not before waiting: the channel wakes an agent before it delivers
@@ -680,6 +716,38 @@ impl<'a> AgentMachine<'a> {
         self.preparing = Some(Preparing { request: answered, telling, changed });
         let prepare = Step::Prepare { state: Box::new(self.state.clone()) };
         self.moved(Next::Start(prepare))
+    }
+
+    /// Begins carrying out the command `request` asks for (`AgentBody::begin_command`): an awake
+    /// agent stands at `CarryingOutCommand` meanwhile, a sleeping one carries it out asleep (issue
+    /// 299) - and the batch goes on once it is carried out. A command turn is never stored under
+    /// way. One not carried out is answered so, and the batch goes on at once.
+    fn begin_command(&mut self, request: Envelope) -> Moved {
+        if !self.body.begin_command(self.state, &request, &mut self.telling) {
+            return self.moved(Next::TakeIn);
+        }
+        if self.standing() == ActorState::Idle {
+            self.body.control.go_to(ActorState::CarryingOutCommand);
+        }
+        self.commanding = Some(request.clone());
+        let (request, state) = (Box::new(request), Box::new(self.state.clone()));
+        self.moved(Next::Start(Step::Command { request, state }))
+    }
+
+    /// The command carried out (`carried_out`): its turn ended (`AgentBody::end_command`) -
+    /// committed, stored, then answered -, the agent where it stood before, and the batch it came
+    /// in goes on.
+    fn command_done(&mut self, carried_out: CommandResult<AgentCommandOutput>) -> Moved {
+        if let Some(request) = self.commanding.take() {
+            let (state, telling) = (&mut *self.state, &mut self.telling);
+            let staged = self.body.end_command(state, &request, carried_out, telling);
+            self.committed.extend(staged);
+            self.changed = true;
+        }
+        if self.standing() == ActorState::CarryingOutCommand {
+            self.go_to(ActorState::Idle);
+        }
+        self.moved(Next::TakeIn)
     }
 
     /// Records what `envelope`, taken between turns, settles of the turn set aside in its thread
@@ -1156,13 +1224,18 @@ fn withdraw_requests(answering: &Answering, abandoned: &[ToolCallState], telling
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::command::AgentCommand;
+    use crate::turn::Turn;
     use anyhow::anyhow;
+    use caelumora_api::command::Command;
     use caelumora_domain::actor::RequestReason;
-    use caelumora_domain::agent::AgentChannelState;
+    use caelumora_domain::agent::{AgentChannelState, Branch};
+    use caelumora_domain::command::{CommandDescription, CommandOutput};
     use caelumora_domain::confidentiality::Confidentiality;
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::MessageId;
     use caelumora_domain::tool::ToolResultStatus;
+    use caelumora_domain::value::command_name::CommandName;
     use caelumora_domain::work::Work;
 
     /// The body of an agent with a turn under way in its line, standing at `step`, and its state.
@@ -1192,9 +1265,11 @@ mod tests {
             Next::Start(Step::Prepare { .. }) => Some("prepare"),
             Next::Start(Step::CallModel { .. }) => Some("call the model"),
             Next::Start(Step::CarryOut { .. }) => Some("carry out"),
+            Next::Start(Step::Command { .. }) => Some("carry out the command"),
             Next::Start(Step::RunCall { .. }) => Some("run a call"),
             Next::Hear => Some("hear"),
             Next::Wait => Some("wait"),
+            Next::TakeIn => Some("take in"),
             Next::Exit => Some("exit"),
         };
         kinds.extend(next.map(str::to_string));
@@ -1450,6 +1525,133 @@ mod tests {
             StepEnd::Prepared { tool_sets: Vec::new(), parts: Vec::new(), knowledge: Vec::new() };
         assert_eq!(kinds(&machine.step_ended(prepared)), ["store", "tell [\"ResponseStarted\"]"]);
         assert_eq!(kinds(&machine.advance()), ["store", "tell []", "exit"], "then it stops");
+    }
+
+    /// Issue 269: a command is carried out where it came in what is taken in - one not carried
+    /// out answered so -, and what came before it is taken in with what follows it.
+    #[test]
+    fn a_command_is_carried_out_where_it_came_and_the_batch_goes_on() {
+        let body = AgentBody::detached(Vec::new());
+        let mut state = AgentChannelState::default();
+        let control = AgentControl::new(Published::of(&body.control, &state));
+        let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        let asked = ActorEvent::ResponseRequested { reason: RequestReason::default() };
+        let request = Envelope::new(Default::default(), asked);
+        let commanded = ActorEvent::CommandRequested {
+            command: "unknown".to_string(),
+            args: String::new(),
+            agent: ActorId::Agent(body.agent_id()),
+        };
+        let command = Envelope::new(Default::default(), commanded);
+        let taken = TakenIn {
+            request: Some(request),
+            retries: Vec::new(),
+            command: Some(command),
+            settled: None,
+        };
+        let moved = machine.take(Input::TakenIn(Box::new(taken)));
+        assert_eq!(kinds(&moved), ["tell [\"CommandFailed\"]", "take in"], "no such command");
+        let moved = machine.take(Input::TakenIn(Box::default()));
+        assert_eq!(
+            kinds(&moved),
+            ["tell []", "prepare"],
+            "the request before it answered after it"
+        );
+    }
+
+    /// A command that notes nothing, carried out as `/note` (issue 269).
+    #[derive(Debug)]
+    struct Noting(CommandDescription);
+
+    impl Command for Noting {
+        fn description(&self) -> &CommandDescription {
+            &self.0
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl AgentCommand for Noting {
+        async fn execute(
+            &self,
+            _: &str,
+            _: &Turn<'_>,
+            _: &Branch<'_>,
+        ) -> CommandResult<AgentCommandOutput> {
+            Ok(CommandOutput::private("Noted.").into())
+        }
+    }
+
+    /// A body that carries out `/note`, and a batch of a request to respond followed by `/note`.
+    fn noting() -> (AgentBody, TakenIn) {
+        let description = CommandDescription {
+            name: CommandName::fixed("note"),
+            aliases: Vec::new(),
+            description: "Notes.".to_string(),
+            parameters: Vec::new(),
+            owners_only: false,
+        };
+        let body = AgentBody::detached(Vec::new()).commanding(vec![Arc::new(Noting(description))]);
+        let asked = ActorEvent::ResponseRequested { reason: RequestReason::default() };
+        let commanded = ActorEvent::CommandRequested {
+            command: "note".to_string(),
+            args: String::new(),
+            agent: ActorId::Agent(body.agent_id()),
+        };
+        let taken = TakenIn {
+            request: Some(Envelope::new(Default::default(), asked)),
+            retries: Vec::new(),
+            command: Some(Envelope::new(Default::default(), commanded)),
+            settled: None,
+        };
+        (body, taken)
+    }
+
+    /// Issue 269: a command carried out as a step - shown so meanwhile, never stored under way,
+    /// what a signal changed stored with its end -, committed, stored, then answered; the request
+    /// that came before it answered after it.
+    #[test]
+    fn a_command_is_a_step_stored_only_with_its_end_and_the_batch_goes_on_after_it() {
+        let (body, taken) = noting();
+        let mut state = AgentChannelState::default();
+        let control = AgentControl::new(Published::of(&body.control, &state));
+        let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        let moved = machine.take(Input::TakenIn(Box::new(taken)));
+        assert_eq!(kinds(&moved), ["tell [\"CommandStarted\"]", "carry out the command"]);
+        assert_eq!(control.standing(), ActorState::CarryingOutCommand, "shown carrying it out");
+        assert!(!control.signal(Signal::Cancel(None)), "a cancel reaches no command");
+        let done = StepEnd::CommandDone(Ok(CommandOutput::private("Noted.").into()));
+        let moved = machine.step_ended(done);
+        assert_eq!(
+            kinds(&moved),
+            ["commit", "store", "tell [\"CommandExecuted\"]", "take in"],
+            "committed, stored, then answered"
+        );
+        assert_eq!(control.standing(), ActorState::Idle, "where it stood");
+        let moved = machine.take(Input::TakenIn(Box::default()));
+        assert_eq!(
+            kinds(&moved),
+            ["tell []", "prepare"],
+            "the request before it answered after it"
+        );
+    }
+
+    /// Issue 299: a sleeping agent carries a command out asleep; a wakeup meanwhile is stored only
+    /// with the command's end.
+    #[test]
+    fn a_sleeping_agent_carries_a_command_out_asleep() {
+        let (body, mut taken) = noting();
+        taken.request = None;
+        body.control.go_to(ActorState::Sleeping);
+        let mut state = AgentChannelState { asleep: true, ..AgentChannelState::default() };
+        let control = AgentControl::new(Published::of(&body.control, &state));
+        let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        machine.take(Input::TakenIn(Box::new(taken)));
+        assert_eq!(control.standing(), ActorState::Sleeping, "it stays asleep");
+        let moved = signalled(&mut machine, &control, Signal::Wakeup);
+        assert!(!moved.store, "the command turn is not stored under way");
+        let done = StepEnd::CommandDone(Ok(CommandOutput::private("Noted.").into()));
+        assert!(machine.step_ended(done).store, "stored with its end");
+        assert_eq!(control.standing(), ActorState::Idle, "and woken");
     }
 
     #[test]

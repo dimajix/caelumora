@@ -445,13 +445,12 @@ impl AgentBody {
         }
     }
 
-    /// Takes in `received` and everything queued behind it (`take_in`),
-    /// and carries out every command where it came in it (issue 269), then
-    /// takes in the rest. An awake agent is shown carrying it out meanwhile,
-    /// and is idle again after - told with its actor's next step; a sleeping
-    /// one carries it out asleep (issue 299): moved, it would be neither
-    /// woken by `/wakeup` nor left out by the moderator. Returns what was
-    /// taken in, without the commands.
+    /// Takes in `received` and everything queued behind it (`take_in`), and carries out every
+    /// command where it came in it (issue 269), then takes in the rest - what an external agent
+    /// does; an agent run here carries a command out as a step of its machine. An awake agent is
+    /// shown carrying it out meanwhile, and is idle again after - told with its actor's next step;
+    /// a sleeping one carries it out asleep (issue 299): moved, it would be neither woken by
+    /// `/wakeup` nor left out by the moderator. Returns what was taken in, without the commands.
     pub(super) async fn hear(
         &self,
         state: &mut AgentChannelState,
@@ -470,12 +469,21 @@ impl AgentBody {
             if awake {
                 self.control.go_to(ActorState::Idle);
             }
-            let waiting = self.control.waiting_threads();
-            let between_turns = |envelope: &Envelope| self.between_turns(envelope, &waiting);
-            let Some(next) = rx.try_recv_if(&between_turns).await else { break };
+            let Some(next) = self.next_between_turns(rx).await else { break };
             taken = taken.then(self.take_in(state, next, rx).await);
         }
         taken
+    }
+
+    /// The next envelope `rx` holds already between turns, without waiting - what goes on with
+    /// the batch a command ended (issue 269) -; `None` if nothing is to be taken now
+    /// (`between_turns`).
+    pub(super) async fn next_between_turns(
+        &self,
+        rx: &mut Box<dyn EventReceiver>,
+    ) -> Option<Envelope> {
+        let waiting = self.control.waiting_threads();
+        rx.try_recv_if(&|envelope: &Envelope| self.between_turns(envelope, &waiting)).await
     }
 
     /// Tells the users that its actor stands at `state` (issue 243) - in its own context (`own`):
@@ -597,6 +605,12 @@ mod testing {
             let runtime = detached_participant(self.agent_id());
             let runtime = AgentRuntime::in_test(runtime).with_personality(personality);
             Self { runtime: Arc::new(runtime), ..self }
+        }
+
+        /// This body, carrying out `commands` (issue 269).
+        pub(in crate::actor) fn commanding(self, commands: Vec<Arc<dyn AgentCommand>>) -> Self {
+            let commands = CommandSet::of("the test", commands).expect("no two collide");
+            Self { commands, ..self }
         }
 
         /// This body, its agent taking part in `thread` as well as in its line (issue 602), with a

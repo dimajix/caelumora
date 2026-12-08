@@ -391,9 +391,10 @@ impl AgentBody {
     }
 }
 
-/// What `take_in` found in what it took in: the last request to respond,
-/// the requests to answer again in order, and the command that ended the
-/// batch, if one did - or what settles a turn set aside (issue 602), alone.
+/// What `take_in` found in what it took in: the last request to respond, the requests to answer
+/// again in order, and the command that ended the batch, if one did - or what settles a turn set
+/// aside (issue 602), alone. Nothing, if nothing was there to take (`Default`).
+#[derive(Default)]
 pub(super) struct TakenIn {
     pub(super) request: Option<Envelope>,
     pub(super) retries: Vec<Envelope>,

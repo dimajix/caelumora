@@ -9,24 +9,24 @@ components that take part in a turn in [COMPONENTS.md](COMPONENTS.md); tools in
 ## The cognitive cycle
 
 An agent run here moves as a state machine over `ActorState` (`AgentMachine`, issue 667). Two
-states wait between turns, six belong to a turn; `CarryingOutCommand` is entered and left while the
-agent waits (see [A command turn](#a-command-turn)).
+states wait between turns, six belong to a turn; `CarryingOutCommand` an awake agent stands at while
+it carries out a command (see [A command turn](#a-command-turn)).
 
 The machine decides, a move at a time, and none of its moves awaits anything: a move changes the
 agent's state, gathers what it tells (`Telling`) and hands its shell, the actor's run, what it
-leaves to do (`Moved`): what a turn staged, whether to store, what to tell - which the shell, and
-it alone, carries out in this order: commit, store, tell -, and what comes next (`Next`, exactly
-one): the next move, a step of the turn (`Step`: preparing a new turn, a model call, an activity,
-a tool's call), taking in what was said while the turn worked, or waiting for what reaches the
-agent. What takes
-long or reaches out the shell does, and gives back to the machine how it ended (`StepEnd`) or what
-it took in (`Input`). Whoever reacts to what the agent tells so reads the state as the move left
-it. A step changes nothing of the turn: it reads the turn and brings what it produced. Nothing of
-the agent's state is lent to it: what it reads the move that starts it copies - a model call its
-request (`ModelRequest`) and the turn (`TurnSnapshot`), a tool's call the turn as it stood when the
-call started, without the transcript; preparing a turn and an activity, which work on the whole
-branch, a copy of the agent's state. What could not be told costs the turn under way, which is
-given up; between turns it is logged only. For now the shell runs one step at a time.
+leaves to do (`Moved`): what a turn staged, whether to store, what to tell - which the shell, and it
+alone, carries out in this order: commit, store, tell -, and what comes next (`Next`, exactly one):
+the next move, a step (`Step`: preparing a new turn, a model call, an activity, a tool's call, a
+command), taking in what was said while the turn worked or what the inbox holds already, or waiting
+for what reaches the agent. What takes long or reaches out the shell does, and gives back to the
+machine how it ended (`StepEnd`) or what it took in (`Input`). Whoever reacts to what the agent
+tells so reads the state as the move left it. A step changes nothing of the turn: it reads the turn
+and brings what it produced. Nothing of the agent's state is lent to it: what it reads the move that
+starts it copies - a model call its request (`ModelRequest`) and the turn (`TurnSnapshot`), a tool's
+call the turn as it stood when the call started, without the transcript; preparing a turn, an
+activity and a command, which work on the whole branch, a copy of the agent's state. What could not
+be told costs the turn under way, which is given up; between turns it is logged only. For now the
+shell runs one step at a time.
 
 **Signals.** What the methods of `Actor` ask past the channel's events - `cancel`, `retry_turn`,
 `interrupt_tool_call`, `stop`, `end`, `wakeup` - they leave in the agent's control
@@ -412,7 +412,10 @@ command succeeded (`TurnUnderWay::take_command_output`). Taken over, it records 
 out and by whom it was asked; not carried out, it is dropped without a trace. It announces no
 answer, is not the turn a cancel or a retry reaches, and is never stored under way. Admitted, it
 tells the issuer alone that it began. An awake agent stands at `CarryingOutCommand` meanwhile, which
-no cancel ends; a sleeping one carries the command out asleep and stays `Sleeping`. See
+no cancel ends; a sleeping one carries the command out asleep and stays `Sleeping`. It is carried
+out where it came in what is taken in: the machine holds back what came before it, carries the
+command out as a step (`Step::Command`, `AgentBody::begin_command`, `end_command`), and then takes
+in what follows it with the rest of the batch (`Next::TakeIn`). See
 [COMMANDS.md](COMMANDS.md#commands-of-an-agent).
 
 ### Storing and resuming
