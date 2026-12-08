@@ -13,9 +13,9 @@ use tokio_util::sync::CancellationToken;
 
 /// The calls of the last tool step of an agent's turn that can be interrupted on their own (issue
 /// 276), kept with the turn they belong to, so that interrupting one reaches no call of another
-/// turn: by their ids, each with where the name of whoever interrupts it goes. The run loop holds
-/// the other end while the call runs or waits to run, and drops it after: a call that ran can no
-/// longer be interrupted.
+/// turn: by their ids, each with where the name of whoever interrupts it goes. The agent's machine
+/// holds the other end while the call runs or waits to run, and drops it after: a call that ran can
+/// no longer be interrupted.
 #[derive(Debug, Default)]
 pub(crate) struct CallInterrupts {
     calls: Mutex<Option<(TurnId, Senders)>>,

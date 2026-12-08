@@ -4,6 +4,7 @@
 //! the request (issue 516). Its body's (`AgentBody`).
 
 use super::body::AgentBody;
+use crate::telling::Telling;
 use caelumora_api::command::{check_arguments, CommandError};
 use caelumora_api::transport::EventSender;
 use caelumora_domain::actor::{ActorEvent, Envelope};
@@ -81,8 +82,13 @@ impl AgentBody {
         };
         let event = match carried_out {
             Ok(answer) => {
-                turn.commit(false, output).await;
+                let mut told = Telling::default();
+                let committed = turn.commit(false, &mut told);
+                committed.staged.commit().await;
                 self.store(state).await;
+                if let Err(e) = told.send(output).await {
+                    warn!("{:#}", e);
+                }
                 info!("Agent {} {} carried out /{} for {}", agent_id, name, command, issuer);
                 let to = (answer.visibility == CommandVisibility::Private).then_some(issuer);
                 ActorEvent::CommandExecuted {
@@ -118,7 +124,11 @@ impl AgentBody {
         };
         // What it was given while it carried the command out, before what
         // came of it.
-        self.tell_recorded(state, output).await;
+        let mut recorded = Telling::default();
+        self.tell_recorded(state, &mut recorded);
+        if let Err(e) = recorded.send(output).await {
+            warn!("{:#}", e);
+        }
         if let Err(e) = answering.send(event, output).await {
             warn!("{:#}", e);
         }

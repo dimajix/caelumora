@@ -219,7 +219,7 @@ mod tests {
         };
         assemble(&open, &mut turn).await.expect("a part that fails open is left out");
         assert_eq!(
-            turn.full_context().await.unwrap().0[0].content.as_deref(),
+            turn.full_context().await.unwrap().messages[0].content.as_deref(),
             Some("Be brief."),
             "the others are given"
         );
@@ -263,7 +263,7 @@ mod tests {
         let contents = |turn: &mut TurnUnderWay| {
             executor::block_on(turn.full_context())
                 .unwrap()
-                .0
+                .messages
                 .iter()
                 .map(|m| format!("{:?}:{}", m.role, m.content.clone().unwrap_or_default()))
                 .collect::<Vec<_>>()
@@ -406,7 +406,7 @@ mod tests {
             .full_context()
             .await
             .unwrap()
-            .0
+            .messages
             .iter()
             .map(|m| m.content.clone().unwrap_or_default())
             .collect();

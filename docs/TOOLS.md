@@ -31,8 +31,9 @@ two calls alike says better than the default.
 plan has (`planned_steps`), the results of its calls so far and the message whose calls run
 (`tool_results`, `calling_message`), what the agent last knew of a place and whether something is
 given to it already (`last_known`, `given_already`), the attachments its transcript numbers - never
-the agent's transcript itself. What a call changes of its turn comes with its output, and the
-executor takes it over where the model is given the result: what it stages for a system service
+the agent's transcript itself. What a call changes of its turn comes with its output, which the
+executor hands back beside the result, and the agent takes it over where the model is given the
+result (`TurnUnderWay::take_call`): what it stages for a system service
 (`ToolOutput::stage`), what it gives the agent to read (`give`), what it puts aside for the answer
 (`put_aside`), and what it asks of the turn's course (`steer`: a plan, the turn's end, issue 668),
 kept with its result. A call that fails, is broken off or whose result is withheld leaves nothing.

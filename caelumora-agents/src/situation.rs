@@ -23,7 +23,7 @@ use caelumora_domain::context::ModelProfile;
 use caelumora_domain::prompt_catalogue::PromptTexts;
 use caelumora_domain::secret::Secrets;
 use caelumora_domain::session::SessionId;
-use caelumora_domain::tool::ToolSet;
+use caelumora_domain::tool::{ToolDescription, ToolSet};
 use caelumora_domain::value::name::Name;
 use caelumora_domain::value::time_zone::TimeZone;
 use caelumora_domain::work::Work;
@@ -55,6 +55,15 @@ impl<'a> Situation<'a> {
     ) -> Self {
         let agent_id = runtime.agent().id;
         Self { agent_id, work, branch_thread_id, tool_sets, runtime }
+    }
+
+    /// The same work, offered `tool_sets` instead: as it is once they are offered - what a turn's
+    /// context is assembled for before it is (issue 667).
+    pub(crate) fn offered<'b>(&self, tool_sets: &'b [ToolSet]) -> Situation<'b>
+    where
+        'a: 'b,
+    {
+        Situation { tool_sets, ..*self }
     }
 
     /// The agent whose work this is.
@@ -186,6 +195,12 @@ impl<'a> Situation<'a> {
     /// that offers no tools, e.g. an external agent's.
     pub fn tool_sets(&self) -> &'a [ToolSet] {
         self.tool_sets
+    }
+
+    /// The tools of the sets the work began with (`tool_sets`): what its model is offered, and
+    /// what its calls are labelled and put up for approval by (issue 137).
+    pub(crate) fn tools(&self) -> impl Iterator<Item = &'a ToolDescription> + 'a {
+        self.tool_sets.iter().flat_map(|set| &set.tools)
     }
 
     /// The secrets that may be read in the work's name (`ActorRuntime::secrets`, issue 516): what

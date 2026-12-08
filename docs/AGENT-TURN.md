@@ -8,9 +8,24 @@ components that take part in a turn in [COMPONENTS.md](COMPONENTS.md); tools in
 
 ## The cognitive cycle
 
-`AgentActor::run` is a state machine over `ActorState`. Two states wait between turns, six belong
-to a turn; `CarryingOutCommand` is entered and left while the agent waits (see [A command
-turn](#a-command-turn)).
+An agent run here moves as a state machine over `ActorState` (`AgentMachine`, issue 667). Two
+states wait between turns, six belong to a turn; `CarryingOutCommand` is entered and left while the
+agent waits (see [A command turn](#a-command-turn)).
+
+The machine decides, a move at a time, and none of its moves awaits anything: a move changes the
+agent's state, gathers what it tells (`Telling`) and hands its shell, the actor's run, what it
+leaves to do (`Moved`): what a turn staged, whether to store, what to tell - which the shell, and
+it alone, carries out in this order: commit, store, tell -, and what comes next (`Next`, exactly
+one): the next move, a step of the turn (`Step`: preparing a new turn, a model call, an activity,
+a tool's call), taking in what was said while the turn worked, or waiting for what reaches the
+agent. What takes
+long or reaches out the shell does, and gives back to the machine how it ended (`StepEnd`) or what
+it took in (`Input`). Whoever reacts to what the agent tells so reads the state as the move left
+it. A step changes nothing of the turn: it reads the turn and brings what it produced. What could
+not be told costs the turn under way, which is given up; between turns it is logged only. For now
+a step borrows the state while it runs, one step at a time, and the signals - cancel, stop, retry,
+leaving - reach the machine through the run control, which it asks after every handling of a
+step.
 
 ### Between turns
 
@@ -71,7 +86,8 @@ its thread (see [The transcript as a tree](#the-transcript-as-a-tree)):
     Before the call it takes in what was said since the last one, as far as its personality hears
     during a turn (see [Hearing during a turn](#hearing-during-a-turn)). Before a call for which one
     of its activities is due, it goes to `Busy` instead - not at the limit, where the call would not
-    be made.
+    be made. The call is counted, and stored so, before it is made; what the model answers is said,
+    and stored, before it is told.
 *   **`Busy`** does something of the agent's own accord, besides answering - the counterpart of
     `CarryingOutCommand`, which it does when asked: an *activity*, which a component provides
     (`ActivityProvider`), such as compacting its context (see [Compaction](#compaction)). Before
@@ -111,8 +127,9 @@ its thread (see [The transcript as a tree](#the-transcript-as-a-tree)):
     agent tells of itself is where it stands as a whole (`RunControl::standing`): a turn's step
     while one runs, else `WaitingForUser` while it is awake and a turn waits, else `Idle` or
     `Sleeping`.
-*   **`Reflecting`** takes the turn over, stores the state and announces its end. The agent then
-    lands as its ending says: `Sleeping` after `stop` or `bye`, else `Idle`.
+*   **`Reflecting`** takes the turn over, has the kernel commit what it staged, stores the state and
+    then tells what the turn said last and its end. The agent then lands as its ending says:
+    `Sleeping` after `stop` or `bye`, else `Idle`.
 *   **`Cancelling`** takes the turn over like `Reflecting` and returns to `Idle`. Calls of the step
     still without a result are answered as not executed, so that the transcript never holds a call
     without an answer.
@@ -179,12 +196,13 @@ carries it, which its step keeps (`ToolStep::message`) and a call reads while it
 (`Turn::calling_message`, issue 557), labelled as it left the processors; a step whose message was
 dropped ends as one answered without calls does. A processor fails as every component does (see
 [COMPONENTS.md](COMPONENTS.md)): failing closed, it gives the turn up. A complete message is *said*
-(`TurnUnderWay::say`): kept in the turn, then published, so that the channel learns of every message
-the turn keeps as it is made; its answer - a message of the model calling no tools, not a step of a
-plan, with words or without - carries what the turn put aside to attach (`ToolOutput::put_aside`,
+(`TurnUnderWay::say`): kept in the turn, then told - once it is stored, with what else the move
+told (`Telling`) -, so that the channel learns of every message the turn keeps as it is made; its
+answer - a message of the model calling no tools, not a step of a plan, with words or without -
+carries what the turn put aside to attach (`ToolOutput::put_aside`,
 issue 282), which the channel claims as it claims an upload. A partial one is only *shown*
-(`TurnUnderWay::show`). Both take the actor's output as a parameter: only the actor speaks in the
-agent's name, no component working in the turn.
+(`TurnUnderWay::show`), sent at once through the actor's output, and never stored. Only the actor
+speaks in the agent's name, no component working in the turn.
 
 While a plan runs, the messages of its steps are *internal*: kept like every message and published
 as intermediate, but heard by no other participant and not the answer. The answer after the last
@@ -211,8 +229,8 @@ The agent announces its state to the users as it changes (`StateChanged`), each 
 own context rather than a turn's: its state is the agent's, not part of an answer. It announces it
 in the thread of its turn while it is in one, and else in its channel's line, as the channel names
 what is of no thread (issue 602). One move is not
-the run loop's: the channel wakes a sleeping agent itself, synchronously, because the moderator,
-deciding right after whom to ask, leaves the sleeping out; the run loop is notified and announces
+the machine's: the channel wakes a sleeping agent itself, synchronously, because the moderator,
+deciding right after whom to ask, leaves the sleeping out; the agent is woken and announces
 `Idle`.
 
 ## The `TurnUnderWay`
@@ -234,7 +252,7 @@ The working state of a turn is one value per thread, the `turn` of the agent's p
 (`AgentThreadState`, issue 602), `None` between turns - beside what its calls there used
 (`used`). What kind of turn it is says where it stands (`TurnKind`): a command, or an answer with
 its course and, once decided, how it ends (`Ending`: done, landing awake or asleep, or cancelled).
-The step of the run loop it stands at is derived from that (`TurnState::standing`), not kept
+The step of the machine it stands at is derived from that (`TurnState::standing`), not kept
 beside it: `Planning`, `Busy` and `ExecutingTools` by its loop's step, `WaitingForUser` by a tool
 step whose first call without a result waits for an approval or for answers - not one that runs -,
 `Reflecting` and `Cancelling` by its ending. Where the agent stands outside a turn is its own as a
@@ -274,7 +292,8 @@ none of it on: its own methods change something - stage, say, give, compact -, a
 or read what only the turn holds (its id, how it ends). A tool's call is given the turn's view
 instead (`TurnUnderWay::view`, a `Turn`, issue 667): the situation, what the turn staged, its plan,
 the results of its calls so far, what the agent knew and was given - read, never changed; what a
-call changes of the turn comes with its output, which the executor takes over (see
+call changes of the turn comes with its output, which the machine takes over as the call's end
+comes back (`TurnUnderWay::take_call`, see
 [TOOLS.md](TOOLS.md#tools)). An activity is given the view and its branch, and brings what replaces
 the start of the branch, which the actor writes (`ActivityOutput`,
 `TurnUnderWay::take_activity_output`). A command is given the view and the branch as well, and
@@ -318,9 +337,10 @@ writer bound to commit that kind when the turn completes (`ActorRuntime::commit_
     and the publication hold for the whole turn, so that what it reads, publishes and remembers is
     judged alike even if the channel's level changes meanwhile.
 *   **Taking a turn over** (`TurnUnderWay::commit`) records its end, `TurnFinished`, after its
-    messages - which are in the transcript and history since they were said - has the kernel commit
-    what it staged for system services, kind by kind - what cannot be committed is logged and lost,
-    not the turn -, and clears the working state.
+    messages - which are in the transcript since they were said - and clears the working state;
+    what it staged for system services it hands over (`StagedCommit`), which the kernel commits
+    kind by kind before the state is stored - what cannot be committed is logged and lost, not the
+    turn.
 *   **Giving a turn up** (`TurnUnderWay::give_up`) - failed, left, asked for again, at the limit of
     model calls - unsays nothing: its messages stay where they were said, and its end follows,
     `TurnGivenUp` with the reason. Nothing it staged is applied. What its tools did stays done;
@@ -374,9 +394,9 @@ no cancel ends; a sleeping one carries the command out asleep and stays `Sleepin
 
 ### Storing and resuming
 
-The state is stored after every step, together with the state that comes next: what a crash leaves
-in the store is the step still to do. In a tool step it is stored besides as each call starts and
-as it ends. What a step writes is what changed (see
+The state is stored after every move of the machine, together with the state that comes next, and
+before what the move tells: what a crash leaves in the store is the step still to do. In a tool step
+it is stored besides as each call starts and as it ends. What a step writes is what changed (see
 [STORAGE.md](STORAGE.md#what-a-state-tells-a-store)). When the agent is loaded again, the turn is
 resumed:
 
@@ -405,12 +425,12 @@ it leaves (`GivenUpReason::Left`), and its part there goes where its membership 
 its leave in makes it go, or is kept for the new membership (`AgentChannelState::renew_membership`);
 it stays asleep if it slept. An external agent gives up every open task, the remote agent asked
 to cancel it. Where its participant takes part cannot be read, or nowhere, nothing is changed
-(`AgentActor::reconcile`).
+(`AgentMachine::start`).
 
 What the agent took in is stored with where it stands in its channel's history (`heard`, issue
-223): taking in writes both into the state, so that every store after it - the run loop's after
-each step and as each call of a tool step starts and ends, a command's, a turn's end - stores them
-together. When the agent runs again, its inbox
+223): taking in writes both into the state, so that every store after it - the machine's after
+every move, as each call of a tool step starts and ends among them, a command's, a turn's end -
+stores them together. When the agent runs again, its inbox
 opens there: what was delivered to it and not stored - a message, a request, a change, a command, a
 decision - is read from the history again, and what was stored is not. Nothing is taken in twice,
 and nothing has to be idempotent for it (issue 385). The answers to questions are no part of the
@@ -722,8 +742,10 @@ of the agent's transcript.
     `ActorRuntime::load_attachments`), from a cache of the process (`attachments.cache_bytes`) or
     the storage, checked against its digest. One that cannot be read fails the call: a model told of
     an image it is not given makes one up.
-*   **Its label** counts for the turn as the model is given the attachment along - the turn sees it
-    then -, not as it is heard: the note tells what its message says.
+*   **Its label** counts for the turn as the model is given the attachment along, not as it is
+    heard: the note tells what its message says. The turn sees it with the model's answer
+    (`ModelRequest::seen`); what the call produces is classified so already, its partials and the
+    results of the calls it admits included, and a call broken off raises no label (issue 667).
 *   An image given along counts as 768 tokens in how full a context is estimated.
 
 ### Tokens used

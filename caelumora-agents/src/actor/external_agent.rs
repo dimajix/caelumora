@@ -36,6 +36,7 @@ use crate::external::{
 use crate::message::PerceiveInProcessor;
 use crate::prompt::external_context::EXTERNAL_CONTEXT_KIND;
 use crate::prompt::ContextProvider;
+use crate::telling::Telling;
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use caelumora_api::actor::{Actor, Answering};
@@ -269,7 +270,11 @@ impl ExternalAgentActor {
         let taken = self.body.hear(state, received, rx, output).await;
         let (request, retries) = (taken.request, taken.retries);
         self.body.store(state).await;
-        self.body.refuse_retries(retries, RetryRefused::Elsewhere, output).await;
+        let mut refused = Telling::default();
+        self.body.refuse_retries(retries, RetryRefused::Elsewhere, &mut refused);
+        if let Err(e) = refused.send(output).await {
+            warn!("Agent {} cannot refuse a request to answer again: {:#}", self.body.id(), e);
+        }
         request
     }
 
@@ -402,7 +407,7 @@ impl ExternalAgentActor {
         // taken up: it is cancelled, and the request begins a new one.
         if let Some(asking) = state.remote.asking().cloned() {
             if let Some(begun) = state.remote.work_of(&asking) {
-                if self.lowered(&begun).is_some() {
+                if self.body.lowered(&begun).is_some() {
                     info!("External agent {} does not take up the task that asked back: the channel was lowered since", self.id());
                     self.cancel_remote(state, begun.initiator(), &asking).await;
                 }
@@ -484,7 +489,7 @@ impl ExternalAgentActor {
                     }
                     // A lowering cancels the channel's actors: what came so
                     // far is then not published, but given up (issue 212).
-                    if let Some(channel) = self.lowered(work) {
+                    if let Some(channel) = self.body.lowered(work) {
                         return Ok(Ending::Lowered(channel));
                     }
                     break;
@@ -647,7 +652,8 @@ impl ExternalAgentActor {
         work: Option<&Work>,
         output: &dyn EventSender,
     ) -> bool {
-        let Some((work, channel)) = work.and_then(|work| Some((work, self.lowered(work)?))) else {
+        let Some((work, channel)) = work.and_then(|work| Some((work, self.body.lowered(work)?)))
+        else {
             return false;
         };
         info!(
@@ -683,7 +689,7 @@ impl ExternalAgentActor {
     }
 
     /// Brings its stored state in line, as it starts, with where its participant takes part now
-    /// (issue 659), as an agent run here does (`AgentActor::reconcile`): where its membership ended
+    /// (issue 659), as an agent run here does (`AgentMachine::start`): where its membership ended
     /// or changed since what it stored began (`AgentBody::stale_threads`) - in the one thread it
     /// keeps to -, its parts are renewed (`AgentBody::renew`) and it gives up every open task.
     async fn reconcile(&self, state: &mut AgentChannelState, output: &dyn EventSender) {
@@ -832,16 +838,6 @@ impl ExternalAgentActor {
         };
         self.body.store(state).await;
         answering.send_all(events, output).await;
-    }
-
-    /// The channel's classification as it is now, if `work` - begun under
-    /// another - may no longer flow into it (`ActorRuntime::may_publish`, in
-    /// the work's name, as `AgentActor::turn_flow`): then it is given up
-    /// (issue 212). `None` while it flows.
-    fn lowered(&self, work: &Work) -> Option<Classification> {
-        let channel = self.body.runtime.channel_classification();
-        let flows = self.body.runtime.may_publish(work.initiator(), &work.classification, &channel);
-        (!flows).then_some(channel)
     }
 
     /// Gives up the open `task`, done as `work`, for `reason` - its channel lowered since it began

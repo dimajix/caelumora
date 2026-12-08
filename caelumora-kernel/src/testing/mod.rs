@@ -59,11 +59,10 @@ use bytes::Bytes;
 use caelumora_api::content::ByteStream;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::library::Library;
-use caelumora_api::transport::{EventSender, TransportResult};
 use caelumora_api::workspace::files::{WorkspaceFilesReader, WorkspacePath};
 use caelumora_api::workspace::WorkspaceError;
+use caelumora_domain::actor::ActorEvent;
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::actor::{ActorEvent, Envelope};
 use caelumora_domain::agent::testing::make_personality;
 use caelumora_domain::agent::{Agent, AgentId, Personality};
 use caelumora_domain::approval::{ApprovalStrategy, Approver};
@@ -897,17 +896,6 @@ pub async fn workspace(world: &World, id: WorkspaceId) -> Arc<WorkspaceControlle
         .workspace_controller(&system, id)
         .await
         .expect("the workspace")
-}
-
-/// An output that drops what it is sent: for tests of what an actor does
-/// besides sending.
-pub struct Discard;
-
-#[async_trait]
-impl EventSender for Discard {
-    async fn send(&self, _event: Envelope) -> TransportResult<()> {
-        Ok(())
-    }
 }
 
 /// What the tests of other crates do with a lifecycle past the builder

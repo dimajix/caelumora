@@ -12,8 +12,9 @@ use crate::command::AgentCommand;
 use crate::message::PerceiveInProcessor;
 use crate::prompt::ContextProvider;
 use crate::situation::Situation;
+use crate::telling::Telling;
 use crate::turn::TurnUnderWay;
-use anyhow::{Context, Result};
+use anyhow::{anyhow, Context, Result};
 use caelumora_api::actor::Answering;
 use caelumora_api::command::CommandProvider;
 use caelumora_api::command::CommandSet;
@@ -29,7 +30,7 @@ use caelumora_domain::agent::{AgentChannelState, AgentId, HearsDuringTurn, Retry
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::component::ComponentConfig;
-use caelumora_domain::confidentiality::Visibility;
+use caelumora_domain::confidentiality::{Classification, Visibility};
 use caelumora_domain::context::{KnowledgeRef, ModelProfile, PromptPart};
 use caelumora_domain::transcript::TranscriptEntry;
 use caelumora_domain::turn::TurnState;
@@ -99,10 +100,10 @@ pub(super) struct AgentBody {
     /// What it was built from, the component bundles it includes resolved
     /// (issue 270).
     built_from: ComponentConfig,
-    /// Its state in this channel, held by its actor's run loop for as long
-    /// as it runs.
+    /// Its state in this channel, held by its actor's run for as long as it
+    /// runs.
     pub(super) state: Mutex<AgentChannelState>,
-    /// Where its actor's run loop stands, and what `cancel`, `stop` and
+    /// Where its actor stands, and what `cancel`, `stop` and
     /// `wakeup` asked of it (issue 363).
     pub(super) control: RunControl,
     /// The threads it follows, as far as it has taken in (issue 602): those its runtime named as it
@@ -234,6 +235,29 @@ impl AgentBody {
         let turn_id = state.begin_turn(thread, work);
         self.control.begin_turn(thread, turn_id);
         turn_id
+    }
+
+    /// The turn under way in `state`, in the thread of the turn that runs or ran last
+    /// (`RunControl::thread`), for a step of it. Without one - a step of a turn is stored with the
+    /// turn (`TurnState::standing`) - the step fails as a turn's step does.
+    pub(super) fn turn_under_way<'s>(
+        &self,
+        state: &'s mut AgentChannelState,
+    ) -> Result<TurnUnderWay<'s>> {
+        let thread = self.control.thread();
+        thread.and_then(|thread| self.turn(state, thread)).ok_or_else(|| {
+            anyhow!("Agent {} has no turn under way in {:?}", self.id(), self.control.state())
+        })
+    }
+
+    /// The channel's classification as it is now, if `work` - begun under another - may no longer
+    /// flow into it (`ActorRuntime::may_publish`, in the work's name, as its tools' results are
+    /// admitted): once the channel was lowered below the classification the work began with
+    /// (issues 141, 212); `None` while it flows.
+    pub(super) fn lowered(&self, work: &Work) -> Option<Classification> {
+        let channel = self.runtime.channel_classification();
+        let flows = self.runtime.may_publish(work.initiator(), &work.classification, &channel);
+        (!flows).then_some(channel)
     }
 
     /// The working state of the turn under way in `state`, in the thread of the turn that runs or
@@ -473,18 +497,16 @@ impl AgentBody {
     /// its own context, each in the thread whose branch it was recorded on (issue 602), for the
     /// channel's history to hold what it saw where it saw it. Not sent is only logged: the
     /// transcript holds it.
-    pub(super) async fn tell_recorded(
-        &self,
-        state: &mut AgentChannelState,
-        output: &dyn EventSender,
-    ) {
+    pub(super) fn tell_recorded(&self, state: &mut AgentChannelState, telling: &mut Telling) {
         let told = state.take_told();
         // What was recorded on one branch after another shares a span, as all of it did with one
         // thread.
         for run in told.chunk_by(|(one, _), (other, _)| one == other) {
             let Some((thread, _)) = run.first() else { continue };
-            let events = run.iter().map(|(_, event)| event.clone()).collect();
-            self.own(*thread).send_all(events, output).await;
+            let answering = self.own(*thread);
+            for (_, event) in run {
+                telling.tell(&answering, event.clone());
+            }
         }
     }
 
@@ -498,25 +520,20 @@ impl AgentBody {
 }
 
 impl AgentBody {
-    /// Tells whoever asked each of `retries` that the agent does not answer
-    /// again, for `reason` (issue 234) - in the context of each request,
-    /// as an answer to it, in the agent's name and with its rights. One that
-    /// cannot be sent is logged.
-    pub(super) async fn refuse_retries(
+    /// Tells whoever asked each of `retries` that the agent does not answer again, for `reason`
+    /// (issue 234) - in the context of each request, as an answer to it, in the agent's name and
+    /// with its rights.
+    pub(super) fn refuse_retries(
         &self,
         retries: Vec<Envelope>,
         reason: RetryRefused,
-        output: &dyn EventSender,
+        telling: &mut Telling,
     ) {
-        let own = self.id();
-        let name = self.name();
+        let (own, name) = (self.id(), self.name());
         for retry in retries {
             let Some(target) = retry_target(&retry) else { continue };
-            let refused = ActorEvent::RetryRefused { target, reason };
-            if let Err(e) = Answering::to(&retry, own, name.to_string()).send(refused, output).await
-            {
-                warn!("Agent {} cannot refuse a request to answer again: {:#}", own, e);
-            }
+            let answering = Answering::to(&retry, own, name.to_string());
+            telling.tell(&answering, ActorEvent::RetryRefused { target, reason });
         }
     }
 }
@@ -636,7 +653,9 @@ mod tests {
             |_| ActorEvent::MessageWithdrawn { message: MessageId::new(), at: Utc::now() };
         state.to_tell = vec![(joined, withdrawn(1)), (joined, withdrawn(2)), (there, withdrawn(3))];
         let (tx, mut rx) = mpsc::channel(8);
-        body.tell_recorded(&mut state, &InMemoryEventSender::new(tx)).await;
+        let mut recorded = Telling::default();
+        body.tell_recorded(&mut state, &mut recorded);
+        recorded.send(&InMemoryEventSender::new(tx)).await.unwrap();
 
         let mut told = Vec::new();
         while let Ok(envelope) = rx.try_recv() {

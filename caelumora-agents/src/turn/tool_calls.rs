@@ -38,12 +38,6 @@ impl<'t> ToolCalls<'t> {
         Self { turn, agent_name, prompts }
     }
 
-    /// Whether the turn stands in no tool step: the model's last answer made no calls, or they
-    /// were collected.
-    pub(crate) fn is_empty(&self) -> bool {
-        self.turn.tool_step().is_none()
-    }
-
     /// Takes the calls of the model's last answer, the message `message` carries them, over as the
     /// turn's tool step, as the actor prepared them - some answered already (issue 118) -, and
     /// returns the requests for those that wait for a person (`requests`). Without calls, the turn
@@ -482,7 +476,6 @@ mod tests {
             "who denied it, and nothing of a call that needed no approval"
         );
         assert_eq!(message.role, MessageRole::Tool);
-        assert!(view(&mut turn).is_empty(), "the step's calls are done");
         assert!(view(&mut turn).collect(false).is_none(), "nothing is left to give");
     }
 

@@ -42,12 +42,14 @@ mod tool_calls;
 mod view;
 
 pub use changes::TurnChanges;
-pub(crate) use ending::CommittedTurn;
+pub(crate) use context::ModelRequest;
+pub(crate) use ending::{CommittedTurn, StagedCommit};
 pub use view::Turn;
 
 use crate::activity::{ActivityError, ActivityOutput};
 use crate::command::AgentCommandOutput;
 use crate::situation::Situation;
+use crate::telling::Telling;
 use anyhow::{Context, Result};
 use caelumora_api::actor::Answering;
 use caelumora_api::command::{CommandError, CommandResult};
@@ -57,12 +59,11 @@ use caelumora_domain::actor::{ActorEvent, ActorId};
 use caelumora_domain::agent::{AgentChannelState, AgentId, Branch, BranchReplacement};
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::command::CommandOutput;
-#[cfg(any(test, feature = "test-support"))]
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::KnowledgeRef;
 use caelumora_domain::course::{AfterStep, Ending, Loop, LoopStep};
 use caelumora_domain::message::Message;
-use caelumora_domain::tool::ToolDescription;
+use caelumora_domain::tool::ToolCallResult;
 use caelumora_domain::turn::TurnState;
 use caelumora_domain::work::TurnId;
 #[cfg(test)]
@@ -95,7 +96,7 @@ pub struct TurnUnderWay<'a> {
 
 impl<'a> TurnUnderWay<'a> {
     /// The turn under way in `thread` of `agent_channel_state` of the agent of `runtime`, as a
-    /// step of its run loop works with it; `None` between turns there. A turn is begun on the
+    /// step of its actor works with it; `None` between turns there. A turn is begun on the
     /// state (`AgentChannelState::begin_turn`), and ended through its handle (`commit`,
     /// `give_up`). It acts through the actor's `runtime`, by the agent's name as it is when it is
     /// had.
@@ -146,6 +147,30 @@ impl<'a> TurnUnderWay<'a> {
         )
     }
 
+    /// A copy of the turn's working state as it is once it has seen what is classified `seen`
+    /// (`Work::see`): for the view of a step that produces from what it is given along before the
+    /// turn sees it - a model call (`view_of`, issue 667).
+    pub(crate) fn having_seen(&self, seen: &[Classification]) -> TurnState {
+        let mut turn = self.current().clone();
+        for classification in seen {
+            turn.work.see(classification);
+        }
+        turn
+    }
+
+    /// The view of `turn`, a copy of this turn's working state (`having_seen`), in its place.
+    pub(crate) fn view_of<'s>(&'s self, turn: &'s TurnState) -> Turn<'s> {
+        Turn::new(&self.agent_name, self.thread, self.agent_channel_state, turn, &*self.runtime)
+    }
+
+    /// Records that the turn has seen what is classified as each of `seen`: what it writes from
+    /// now on is classified at least so (`Work::see`, issue 282).
+    pub(crate) fn see<'c>(&mut self, seen: impl IntoIterator<Item = &'c Classification>) {
+        for classification in seen {
+            self.current_mut().work.see(classification);
+        }
+    }
+
     /// The working state of the turn under way. A `TurnUnderWay` is only had while
     /// one is (`of`); the empty one it falls back to cannot be reached.
     fn current(&self) -> &TurnState {
@@ -160,15 +185,6 @@ impl<'a> TurnUnderWay<'a> {
         let turn = &mut self.agent_channel_state.thread_mut(thread).turn;
         debug_assert!(turn.is_some(), "a turn's working state changed while no turn runs");
         turn.get_or_insert_with(TurnState::default)
-    }
-
-    /// The agent's tools as they were when the turn began: what its model
-    /// is offered, and what its calls are labelled and put up for approval
-    /// by (issue 137) - the tools of the sets it was offered
-    /// (`Situation::tool_sets`), one offer for the whole turn, a resumed one
-    /// included.
-    pub(crate) fn tools(&self) -> impl Iterator<Item = &ToolDescription> {
-        self.situation().tool_sets().iter().flat_map(|set| &set.tools)
     }
 
     /// Gives the agent `message` to read in this turn (issue 22) - a skill loaded for it - as the
@@ -325,6 +341,17 @@ impl<'a> TurnUnderWay<'a> {
         }
     }
 
+    /// Takes over what a call of the turn that ended with `result` changes of it (issue 667): what
+    /// it read, kept on its result where its model is given it, recorded with the turn (issue
+    /// 538), and what it brought besides taken over (`take_changes`) - which is nothing where it
+    /// did not succeed (`ToolExecutor::execute`).
+    pub(crate) fn take_call(&mut self, result: &ToolCallResult, changes: TurnChanges) {
+        for read in &result.knowledge {
+            self.record_knowledge(read.clone());
+        }
+        self.take_changes(changes);
+    }
+
     /// Takes over what the activity `activity`, carried out in the turn, brought (issue 667): what
     /// replaces the start of the turn's branch (`compact`), written once it is done, as a whole.
     /// Returns what came of it, in words for the channel.
@@ -385,60 +412,49 @@ impl<'a> TurnUnderWay<'a> {
         Answering::continuing(&self.current().work)
     }
 
-    /// Sends `event` to the channel as the agent publishes it, in the
-    /// turn's context (`Answering::send`): messages without what only the
-    /// agent's owner sees (issues 54, 133). The agent keeps the full
-    /// messages in its context; an event with nothing left to show is not
-    /// sent. Only the actor holds `output`: what the turn says reaches the
-    /// channel through it alone, never through a component.
-    pub(crate) async fn send_event(
-        &self,
-        event: ActorEvent,
-        output: &dyn EventSender,
-    ) -> Result<()> {
-        self.answering().send(event, output).await
+    /// Tells `event` to the channel as the agent publishes it, in the turn's context
+    /// (`Answering`), once what it follows from is stored (`Telling`, issue 667): messages as they
+    /// are, which the channel gives the others as they may see them (issues 54, 133). Only the
+    /// actor sends what is told: what the turn says reaches the channel through
+    /// it alone, never through a component.
+    pub(crate) fn tell(&self, event: ActorEvent, telling: &mut Telling) {
+        telling.tell(&self.answering(), event);
     }
 
-    /// Says `message`: keeps it in the turn and publishes it, the one way
-    /// a turn's complete message reaches the channel (issue 258) - the
-    /// model's, a step's tool message, the one answering the calls the turn
-    /// abandoned. Kept before it is sent, so that a failed send loses
-    /// nothing of the turn. The turn's answer (`Message::is_answer`)
-    /// carries what the turn put aside (`put_aside`), with words or
-    /// without: what it attaches is heard all the same.
-    pub(crate) async fn say(
-        &mut self,
-        mut message: Message,
-        output: &dyn EventSender,
-    ) -> Result<()> {
+    /// Says `message`: keeps it in the turn and tells it (`tell`), the one way a turn's complete
+    /// message reaches the channel (issue 258) - the model's, a step's tool message, the one
+    /// answering the calls the turn abandoned. Kept before it is sent, so that a failed send loses
+    /// nothing of the turn. The turn's answer (`Message::is_answer`) carries what the turn put
+    /// aside (`put_aside`), with words or without: what it attaches is heard all the same.
+    pub(crate) fn say(&mut self, mut message: Message, telling: &mut Telling) {
         if message.is_answer() {
             message.attachments.append(&mut self.current_mut().attachments);
         }
         let said = self.push_message(message);
-        self.send_event(event_for(said, false), output).await
+        self.tell(event_for(said, false), telling);
     }
 
     /// Closes a tool step collected with its tool message `message` (`ToolCalls::collect`): says
     /// the message, then writes `after_step`, what came to the turn while the step's calls ran
     /// (`AgentChannelState::write_after_step`, issues 389, 482).
-    ///
-    /// # Errors
-    /// As `say`; what came during the step is written all the same.
-    pub(crate) async fn close_step(
+    pub(crate) fn close_step(
         &mut self,
         message: Message,
         after_step: Vec<AfterStep>,
-        output: &dyn EventSender,
-    ) -> Result<()> {
-        let said = self.say(message, output).await;
+        telling: &mut Telling,
+    ) {
+        self.say(message, telling);
         let thread = self.thread;
         self.agent_channel_state.write_after_step(thread, after_step);
-        said
     }
 
-    /// Shows `partial`, a message still streaming in: published, not kept.
+    /// Shows `partial`, a message still streaming in: published at once, not kept - nothing of the
+    /// state follows from it.
+    ///
+    /// # Errors
+    /// If it cannot be sent.
     pub(crate) async fn show(&self, partial: Message, output: &dyn EventSender) -> Result<()> {
-        self.send_event(event_for(partial, true), output).await
+        self.answering().send(event_for(partial, true), output).await
     }
 }
 
@@ -461,7 +477,7 @@ impl TurnUnderWay<'_> {
     /// Records that the turn has seen what is classified `classification`: what it writes from
     /// now on is classified at least so (`Work::see`).
     pub fn record_seen(&mut self, classification: &Classification) {
-        self.current_mut().work.see(classification);
+        self.see([classification]);
     }
 }
 
@@ -503,6 +519,7 @@ mod testing {
 mod tests {
     use super::testing::message;
     use super::*;
+    use crate::telling::Telling;
     use crate::testing;
     use caelumora_domain::actor::EventContext;
     use caelumora_domain::confidentiality::Confidentiality;
@@ -567,7 +584,7 @@ mod tests {
     async fn what_is_put_aside_goes_with_the_next_answer() {
         use caelumora_domain::content::testing::make_content_ref;
         use caelumora_domain::tool::ToolCall;
-        use caelumora_kernel::testing::Discard;
+
         let mut state = AgentChannelState::default();
         state.begin_turn(
             ThreadId::default(),
@@ -589,18 +606,17 @@ mod tests {
             arguments: serde_json::json!({}),
             ..make_tool_call("attach")
         };
-        turn.say(said(MessageRole::Assistant, true), &Discard).await.unwrap();
+        turn.say(said(MessageRole::Assistant, true), &mut Telling::default());
         turn.say(
             Message { tool_calls: vec![call], ..said(MessageRole::Assistant, false) },
-            &Discard,
-        )
-        .await
-        .unwrap();
-        turn.say(said(MessageRole::Tool, false), &Discard).await.unwrap();
-        turn.say(Message { content: None, ..said(MessageRole::Assistant, false) }, &Discard)
-            .await
-            .unwrap();
-        turn.say(said(MessageRole::Assistant, false), &Discard).await.unwrap();
+            &mut Telling::default(),
+        );
+        turn.say(said(MessageRole::Tool, false), &mut Telling::default());
+        turn.say(
+            Message { content: None, ..said(MessageRole::Assistant, false) },
+            &mut Telling::default(),
+        );
+        turn.say(said(MessageRole::Assistant, false), &mut Telling::default());
         let carried: Vec<usize> = state
             .transcript
             .messages(ThreadId::default())
@@ -673,19 +689,15 @@ mod tests {
             ..make_message(MessageId::new())
         };
         turn.push_message(thinking.clone());
-        turn.send_event(ActorEvent::CompleteMessageGenerated(thinking.clone()), &output)
-            .await
-            .unwrap();
-        turn.send_event(
-            ActorEvent::TurnFinished {
-                turn_id: TurnId::new(),
-                messages: vec![thinking],
-                deferred: false,
-            },
-            &output,
-        )
-        .await
-        .unwrap();
+        let mut told = Telling::default();
+        turn.tell(ActorEvent::CompleteMessageGenerated(thinking.clone()), &mut told);
+        let finished = ActorEvent::TurnFinished {
+            turn_id: TurnId::new(),
+            messages: vec![thinking],
+            deferred: false,
+        };
+        turn.tell(finished, &mut told);
+        told.send(&output).await.unwrap();
 
         match rx.recv().await.map(|e| e.event) {
             Some(ActorEvent::CompleteMessageGenerated(m)) => assert_eq!(

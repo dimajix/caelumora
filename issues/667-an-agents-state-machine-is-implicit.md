@@ -347,3 +347,35 @@ could wait for an agent that waits to hand it its output.
 - **2026-12-08** — Refactored, no behaviour changes: what an activity and what a command bring is
   taken over in one place, the `TurnUnderWay` (`take_activity_output`, `take_command_output`),
   rather than the activity's replacement in the actor.
+- **2026-12-08** — Step 5 laid out with the maintainer, in three parts, since a step that borrows
+  the state cannot run while the state is behind a lock never held across an `await`: 5a, the
+  `AgentMachine` and its shell, one step at a time, the steps still borrowing; 5b, the steps given
+  `Turn` and `Branch` from a copy; 5c, the lock and `on_signal`, the interrupt byte, the token per
+  turn and `CallInterrupts` gone, `Reflecting` and `Cancelling` no longer told. The machine takes
+  `Input` (a batch taken in between turns, `TakenIn`; what was heard during a turn; `Woken`) and
+  `StepEnd` (`Prepared`, `Answered`, `StreamEnded`, `ActivityDone`, `CallDone`, `Interrupted`,
+  `Failed`), and orders `Act`s (`Commit`, `Store`, `Tell`, the steps, `DropAnswered`, `Exit`); after
+  every move the shell commits, stores, tells, then starts steps. In 5a `RunControl` publishes what
+  the machine writes, at one place per move, and keeps the signals; the external agent stays on it;
+  commands stay in the batch taken in. 5a changes three things: what a turn says is stored before it
+  is sent, a model call is counted and stored before it runs, and what a model call is given along
+  raises the turn's label only with its answer.
+- **2026-12-08** — Step 5a done: an agent run here moves by its `AgentMachine`, over its body,
+  its activities and the calls a user may interrupt, whose moves await nothing - they change the
+  state, gather what they tell (`Telling`), what the agent recorded meanwhile included, and hand
+  over what they leave to do -, and the actor's run is its shell, which commits, stores, tells,
+  then runs what comes next. As the maintainer decided, a move hands over not a list of `Act`s,
+  whose order each move would choose, but `Moved` - what was committed, whether to store, what to
+  tell, what to drop as answered -, which the shell alone carries out in one order, and what comes
+  next as exactly one `Next`: `Advance`, `Start(Step)` (`Prepare`, `CallModel`, `CarryOut`,
+  `RunCall`), `Hear` - what was said while the turn worked, before a model call -, `Wait` or
+  `Exit`. The `Input`s include `Closed`; an activity is named by its place among the
+  agent's. The calls of a tool step are a move each, so that each is stored as running before it
+  starts. A model call's step labels what it produces and admits its calls as the turn is once it
+  has seen what it was given along (`TurnUnderWay::having_seen`, `ModelRequest::seen`), which the
+  turn sees with the answer. Of the plan, `RunControl` is not yet written at one place: the machine
+  moves it as the run loop did, and reads where the agent stands from it, until step 5c. Besides
+  the three changes planned, a turn is now asked whether it still flows into its channel also
+  between the calls of its tool step, what cannot be sent of a move costs only that event, not what
+  follows it (`Telling::send`), and a turn begun is stored and told only once it is prepared: its
+  `ResponseStarted`, and a retry's acceptance with it, come after its context is assembled.

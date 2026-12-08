@@ -308,6 +308,7 @@ fn plan_texts(prompts: &PromptTexts, plan: &Plan) -> Result<Vec<String>, PromptE
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::telling::Telling;
     use crate::turn::testing::{message, seen};
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::actor::EventContext;
@@ -323,7 +324,6 @@ mod tests {
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
     use caelumora_domain::work::Work;
-    use caelumora_kernel::testing::Discard;
     use futures::executor;
 
     /// A successful call of `tool` asking `steering` of the course.
@@ -360,7 +360,7 @@ mod tests {
     fn given(turn: &mut TurnUnderWay) -> Vec<(MessageRole, String)> {
         executor::block_on(turn.full_context())
             .unwrap()
-            .0
+            .messages
             .into_iter()
             .map(|m| (m.role, m.content.unwrap_or_default()))
             .collect()
@@ -519,7 +519,7 @@ mod tests {
                 "a model that keeps them in place is given system messages"
             );
             let answer = turn.push_message(answer.clone());
-            turn.commit(false, &Discard).await;
+            turn.commit(false, &mut Telling::default());
             answer
         };
 

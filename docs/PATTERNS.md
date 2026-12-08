@@ -163,7 +163,7 @@ another resource - a workspace, a manager - for its callers.
 What changes while an object does not run is stored in its document or state; as the object starts,
 it brings what it derives in line with it, by one function, as though the change had happened
 while it ran (`ChannelStateController::reconcile_stored`, `ChannelLoop::reconcile`,
-`AgentActor::reconcile`).
+`AgentMachine::start`).
 **Not:** starting an object in order to change it; queuing the act for later.
 [ARCHITECTURE.md](ARCHITECTURE.md#principles)
 
@@ -325,9 +325,11 @@ yet everywhere (issue [649](../issues/649-users-and-agents-differ-without-a-reas
 ### Steps read, the machine writes
 
 An agent's steps are given their input as data and bring their output as data; only the machine
-writes the stored state, and stores after every move. A signal is an input decided on the state.
-Not kept yet: the agent's code is being rebuilt to this (issue
-[667](../issues/667-an-agents-state-machine-is-implicit.md)).
+(`AgentMachine`) writes the stored state, and stores after every move, before it tells what the move
+did. A signal is an input decided on the state. Not kept yet: the steps of an agent run here still
+borrow its state, its signals still reach it through its run control, and its commands are carried
+out within what it takes in, beside the machine; an external agent's code is not rebuilt yet
+(issue [667](../issues/667-an-agents-state-machine-is-implicit.md)).
 **Not:** a step that writes the agent's state, or blocks the run loop.
 
 ## Code

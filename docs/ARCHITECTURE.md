@@ -330,11 +330,11 @@ The path of one message shows how the parts fit together:
     what the model is given (prompt parts, the agent's transcript), the model answers, and tool
     calls in the answer are run - after approval, where a tool requires it - and their results fed
     back, until the model answers without calling a tool.
-4.  The answer is published.** What the agent sends is stripped of what only its owner may see,
-    delivered to the others through the channel, and the turn is committed: the messages go into the
-    agent's transcript, the channel records them in full for the agent and as published for the
-    others, what it staged for system services - its notes, its memory - is committed by their
-    writers, and everything is stored.
+4.  **The answer is published.** Each message goes into the agent's transcript and is stored before
+    it is sent; the channel delivers it to the others stripped of what only its owner may see, and
+    records it in full for the agent and as published for the others. As the turn ends, what it
+    staged for system services - its notes, its memory - is committed by their writers and the state
+    stored, before its end is told.
 5.  **Observers are told.** The channel's events reach the participants' live streams; changes to
     entities are announced on the event bus, which the web UI follows.
 

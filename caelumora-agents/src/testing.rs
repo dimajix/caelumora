@@ -11,6 +11,7 @@
 use crate::command::AgentCommand;
 use crate::library::{register_components, AgentsLibrary};
 use crate::prompt::{NAMESPACE, PROMPTS};
+use crate::telling::Telling;
 use crate::tool::{Tool, ToolOutput, ToolProvider, ToolResult};
 use crate::turn::{TurnChanges, TurnUnderWay};
 use anyhow::Result;
@@ -48,7 +49,7 @@ use caelumora_kernel::session::SessionLoop;
 use caelumora_kernel::testing::TestKernel;
 use caelumora_kernel::testing::{
     participant_runtime_in, test_registry as runtime_registry, with_unasked_language_model, Checks,
-    Discard, World,
+    World,
 };
 use caelumora_kernel::workspace::testing::WithWorkspace;
 use caelumora_kernel::workspace::WorkspaceSpec;
@@ -608,7 +609,7 @@ impl TurnUnderWay<'_> {
     /// Takes the turn over as its actor does once it completes (`TurnUnderWay::commit`), its last
     /// events sent nowhere: what has the kernel commit what a test staged on it (issue 518).
     pub async fn take_over(self) {
-        self.commit(false, &Discard).await;
+        self.commit(false, &mut Telling::default()).staged.commit().await;
     }
 }
 

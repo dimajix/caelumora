@@ -205,6 +205,7 @@ impl<'a> Turn<'a> {
 
 #[cfg(test)]
 mod tests {
+    use crate::telling::Telling;
     use crate::turn::testing::message;
     use crate::turn::TurnUnderWay;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
@@ -236,7 +237,7 @@ mod tests {
     #[tokio::test]
     async fn a_turn_has_the_results_of_its_calls_so_far() {
         use caelumora_domain::tool::ToolResultStatus;
-        use caelumora_kernel::testing::Discard;
+
         let call = make_tool_call("a_tool");
         let result = |content: &str| {
             let classification = Classification::CHANNEL_DEFAULT;
@@ -251,7 +252,7 @@ mod tests {
         let before = Message { turn_id: Some(TurnId::new()), ..step("a turn before") };
         state.said(ThreadId::default(), before);
         let mut turn = TurnUnderWay::begun(AgentId::new(), &mut state);
-        turn.say(step("first step"), &Discard).await.unwrap();
+        turn.say(step("first step"), &mut Telling::default());
         let ended = ToolCallState::answered(call.clone(), result("current step"));
         turn.tool_calls()
             .register(MessageId::new(), vec![ended, ToolCallState::approved(call.clone())]);

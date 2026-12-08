@@ -226,7 +226,8 @@ workspace by its place within it, its path.
 A read is recorded with the turn (`TurnUnderWay::record_knowledge`) and goes into the `ContextRef`
 of every message produced after it. A `PromptProvider` returns the knowledge its part contains with
 the part, so prompt parts record their reads as well; a tool returns what it read with its output,
-which the `ToolExecutor` records and keeps on the result as well, so that the transcript holds it
+which the `ToolExecutor` keeps on the result and the turn records as it takes the call's end over
+(`TurnUnderWay::take_call`), so that the transcript holds it
 (see [TOOLS.md](TOOLS.md)). What the transcript holds is read back too: the file tools write a file
 only as the agent last knew it (`AgentChannelState::last_known`), and a compaction gives again what
 the agent knew whole in the part it replaces (see [AGENT-TURN.md](AGENT-TURN.md#compaction)). What
