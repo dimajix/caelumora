@@ -464,24 +464,53 @@ fn event_for(message: Message, partial: bool) -> ActorEvent {
     }
 }
 
+/// What the tests of the turn's files share.
+#[cfg(test)]
+mod testing {
+    use crate::testing::catalogue;
+    use caelumora_domain::actor::ActorId;
+    use caelumora_domain::agent::{AgentChannelState, AgentId};
+    use caelumora_domain::channel::ThreadId;
+    use caelumora_domain::context::{ContextItem, ContextResolver};
+    use caelumora_domain::message::testing::make_message;
+    use caelumora_domain::message::{Message, MessageId};
+
+    /// A message saying `content`.
+    pub(super) fn message(content: &str) -> Message {
+        Message { content: Some(content.to_string()), ..make_message(MessageId::new()) }
+    }
+
+    /// What its agent `agent` saw when it produced `said`, as it sent it -
+    /// with what it was produced from (issue 417) -, resolved against
+    /// `state`; `None` for a message it did not produce.
+    pub(super) fn seen(
+        state: &AgentChannelState,
+        agent: AgentId,
+        said: &Message,
+    ) -> Option<Vec<ContextItem>> {
+        let reference = state.context_of(said)?;
+        Some(
+            ContextResolver::of(state, ThreadId::default(), &catalogue())
+                .resolve(&reference, said.turn_id?, ActorId::Agent(agent))
+                .expect("worded")?
+                .items,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::testing::message;
     use super::*;
     use crate::testing;
     use caelumora_domain::actor::EventContext;
     use caelumora_domain::confidentiality::Confidentiality;
-    use caelumora_domain::context::{
-        ContextItem, ContextResolver, Placement, PromptAt, PromptPart,
-    };
+    use caelumora_domain::context::{Placement, PromptAt, PromptPart};
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::{MessageId, MessageRole};
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_kernel::transport::memory::InMemoryEventSender;
     use tokio::sync::mpsc;
-
-    pub(super) fn message(content: &str) -> Message {
-        Message { content: Some(content.to_string()), ..make_message(MessageId::new()) }
-    }
 
     /// A turn runs on the branch it was begun on (issue 602), whatever thread its agent takes part
     /// in: its situation reads that branch, and what it says goes there.
@@ -507,23 +536,6 @@ mod tests {
             classification: classification.clone(),
             ..make_message(MessageId::new())
         }
-    }
-
-    /// What its agent `agent` saw when it produced `said`, as it sent it -
-    /// with what it was produced from (issue 417) -, resolved against
-    /// `state`; `None` for a message it did not produce.
-    pub(super) fn seen(
-        state: &AgentChannelState,
-        agent: AgentId,
-        said: &Message,
-    ) -> Option<Vec<ContextItem>> {
-        let reference = state.context_of(said)?;
-        Some(
-            ContextResolver::of(state, ThreadId::default(), &testing::catalogue())
-                .resolve(&reference, said.turn_id?, ActorId::Agent(agent))
-                .expect("worded")?
-                .items,
-        )
     }
 
     #[test]

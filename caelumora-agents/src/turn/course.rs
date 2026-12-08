@@ -310,7 +310,7 @@ fn plan_texts(prompts: &PromptTexts, plan: &Plan) -> Result<Vec<String>, PromptE
 mod tests {
     use super::*;
     use crate::tool::turn_end::STOP_TOOL_NAME;
-    use crate::turn::tests::{message, seen};
+    use crate::turn::testing::{message, seen};
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::actor::EventContext;
     use caelumora_domain::agent::{AgentChannelState, AgentId};

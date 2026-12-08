@@ -153,7 +153,7 @@ impl Turn<'_> {
 mod tests {
     use super::*;
     use crate::message::testing::given_up_turns;
-    use crate::turn::tests::message;
+    use crate::turn::testing::message;
     use caelumora_domain::actor::ActorEvent;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::channel::ThreadId;

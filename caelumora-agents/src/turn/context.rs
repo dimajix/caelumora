@@ -198,7 +198,7 @@ impl Turn<'_> {
 mod tests {
     use super::*;
     use crate::testing::{self, agent_runtime};
-    use crate::turn::tests::seen;
+    use crate::turn::testing::seen;
     use caelumora_domain::actor::EventContext;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::channel::ThreadId;
