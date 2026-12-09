@@ -1,16 +1,11 @@
 //! The open tasks an external agent follows between requests (issue 591): what it decides of them
-//! (`OpenTasks`), and the streams it follows them by (`TaskStreams`).
+//! (`OpenTasks`); the streams it follows them by are its effects (`Effect::Follow`).
 
 use super::exchange::Answer;
-use crate::external::{ExternalAgentResult, ExternalEvent, ExternalStream};
 use caelumora_domain::external_agent::TaskId;
-use futures::stream;
-use futures::stream::{BoxStream, SelectAll};
-use futures::StreamExt;
 use std::collections::HashMap;
 use std::time::Duration;
 use tokio::time::Instant;
-use tokio_util::sync::{CancellationToken, DropGuard};
 
 /// The first pause before an open task is followed again whose following broke off or failed
 /// (issue 591); each further try in a row waits twice as long, up to `FOLLOW_AGAIN_MOST`.
@@ -18,9 +13,6 @@ const FOLLOW_AGAIN_FIRST: Duration = Duration::from_secs(1);
 
 /// The longest pause before an open task is followed again.
 const FOLLOW_AGAIN_MOST: Duration = Duration::from_secs(300);
-
-/// What an event of a followed task comes as: with its task, and `None` once its stream ends.
-pub(super) type FollowedEvent = (TaskId, Option<ExternalAgentResult<ExternalEvent>>);
 
 /// What an external agent decides of the open tasks it follows (issue 591): what came of each
 /// followed so far, and of each lost - whose stream ended or broke before the task did, or that
@@ -100,9 +92,13 @@ impl OpenTasks {
         }
     }
 
-    /// Keeps the tasks of `working` alone: one no longer working is followed no longer.
-    pub(super) fn keep_working(&mut self, working: &[TaskId]) {
+    /// Keeps the tasks of `working` alone: one no longer working is followed no longer. Returns
+    /// those it no longer keeps.
+    pub(super) fn keep_working(&mut self, working: &[TaskId]) -> Vec<TaskId> {
+        let gone: Vec<TaskId> =
+            self.tasks.keys().filter(|task| !working.contains(task)).cloned().collect();
         self.tasks.retain(|task, _| working.contains(task));
+        gone
     }
 
     /// When the next task lost is due to be followed again, if one is lost.
@@ -115,55 +111,9 @@ impl OpenTasks {
     }
 }
 
-/// The streams of the open tasks an external agent follows, each with its end, and cut off by
-/// `cut`, by following its task anew, or once its task no longer works (`keep_working`), so that
-/// only the stream a task is followed by now feeds it.
-#[derive(Default)]
-pub(super) struct TaskStreams {
-    /// The streams followed, each event with its task.
-    streams: SelectAll<BoxStream<'static, FollowedEvent>>,
-    /// What cuts off the stream of each task followed, once dropped.
-    cuts: HashMap<TaskId, DropGuard>,
-}
-
-impl TaskStreams {
-    /// Follows `task` by `stream`, its end included, cutting off the stream it was followed by.
-    pub(super) fn follow(&mut self, task: TaskId, stream: ExternalStream) {
-        let cut = CancellationToken::new();
-        let (tag, end, cut_off) = (task.clone(), task.clone(), cut.clone());
-        let tagged = stream
-            .map(move |event| (tag.clone(), Some(event)))
-            .chain(stream::once(async move { (end, None) }))
-            .take_until(async move { cut_off.cancelled().await });
-        self.streams.push(Box::pin(tagged));
-        self.cuts.insert(task, cut.drop_guard());
-    }
-
-    /// Cuts off the stream of `task`.
-    pub(super) fn cut(&mut self, task: &TaskId) {
-        self.cuts.remove(task);
-    }
-
-    /// Cuts off the streams of the tasks not in `working`.
-    pub(super) fn keep_working(&mut self, working: &[TaskId]) {
-        self.cuts.retain(|task, _| working.contains(task));
-    }
-
-    /// The next event of a task followed; `None` if it follows none.
-    pub(super) async fn next(&mut self) -> Option<FollowedEvent> {
-        self.streams.next().await
-    }
-
-    /// Whether it follows any stream.
-    pub(super) fn follows_any(&self) -> bool {
-        !self.streams.is_empty()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tokio::time;
 
     /// Issue 591: a task lost is due again after a pause that doubles with each try in a row, up
     /// to the longest, and begins anew once something of its work was heard; a task followed is
@@ -201,26 +151,5 @@ mod tests {
         let answer = followed.forget(&task).and_then(Answer::finish);
         assert_eq!(answer.as_deref(), Some("so far"), "what came of it before");
         assert!(followed.answer(&task).is_none(), "forgotten");
-    }
-
-    /// Issue 591: a task followed anew is fed by its new stream alone - the old one cut off, its
-    /// end too -, so that nothing is taken in twice.
-    #[tokio::test]
-    async fn a_task_followed_anew_is_fed_by_its_new_stream_alone() {
-        let mut followed = TaskStreams::default();
-        let task = TaskId("t-1".to_string());
-        let says = |text: &str| -> ExternalStream {
-            let said = stream::iter(vec![Ok(ExternalEvent::Message(text.to_string()))]);
-            Box::pin(said.chain(stream::pending()))
-        };
-        followed.follow(task.clone(), says("before"));
-        followed.follow(task.clone(), says("now"));
-        let (_, event) = followed.next().await.expect("an event");
-        assert!(
-            matches!(&event, Some(Ok(ExternalEvent::Message(text))) if text == "now"),
-            "of the stream followed now: {event:?}"
-        );
-        let more = time::timeout(Duration::from_millis(50), followed.next()).await;
-        assert!(more.is_err(), "nothing of the old stream, not even its end");
     }
 }

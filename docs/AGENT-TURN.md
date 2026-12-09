@@ -35,7 +35,8 @@ move that starts it copies - a model call its request (`ModelRequest`) and the t
 (`TurnSnapshot`), a tool's call the turn as it stood when the call started, without the transcript;
 preparing a turn, an activity and a command, which work on the whole branch, a copy of the agent's
 state. What could not be told costs the turn under way, which is given up; between turns it is
-logged only. For now an agent runs one step at a time.
+logged only. For now an agent runs one step at a time. An external agent's machine
+(`ExternalMachine`) runs on the same shell (see [CHANNELS.md](CHANNELS.md#external-agents)).
 
 **Signals.** What the methods of `Actor` ask past the channel's events - `cancel`, `retry_turn`,
 `interrupt_tool_call`, `stop`, `end`, `wakeup` - they leave in the agent's control

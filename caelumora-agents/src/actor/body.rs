@@ -3,9 +3,9 @@
 //! elsewhere. Who the agent is in the channel and the runtime it asks the kernel through - which
 //! builds in whose name it acts (issue 516) -, what it holds of the channel (its
 //! `AgentChannelState`), how it takes in what it hears there (`intake`), the commands it carries
-//! out itself (`commands`). Where each stands is its actor's: an agent run here keeps it in its
-//! machine (`AgentMachine`), an external agent in its run control (`RunControl`, issue 363). What
-//! the two minds do with it is their actors'.
+//! out itself (`commands`). Where each stands its machine derives, an agent run here's
+//! (`AgentMachine`) and an external agent's (`ExternalMachine`, issue 667). What the two minds do
+//! with it is their actors'.
 
 use crate::command::AgentCommand;
 use crate::message::PerceiveInProcessor;
@@ -527,10 +527,38 @@ impl Told {
 #[cfg(test)]
 mod testing {
     use super::*;
+    use crate::command::AgentCommandOutput;
     use crate::prompt::external_context::ExternalContextProvider;
     use crate::testing::{agent_runtime, detached_actor_runtime, detached_participant};
+    use crate::turn::Turn;
+    use caelumora_api::command::{Command, CommandResult};
+    use caelumora_domain::agent::Branch;
     use caelumora_domain::agent::Personality;
+    use caelumora_domain::command::{CommandDescription, CommandOutput};
+    use caelumora_domain::value::command_name::CommandName;
     use caelumora_kernel::kernel::AgentRuntime;
+
+    /// A command that notes nothing, carried out as `/note` (issue 269).
+    #[derive(Debug)]
+    struct Noting(CommandDescription);
+
+    impl Command for Noting {
+        fn description(&self) -> &CommandDescription {
+            &self.0
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl AgentCommand for Noting {
+        async fn execute(
+            &self,
+            _: &str,
+            _: &Turn<'_>,
+            _: &Branch<'_>,
+        ) -> CommandResult<AgentCommandOutput> {
+            Ok(CommandOutput::private("Noted.").into())
+        }
+    }
 
     /// What the tests make of an agent's body past its own API.
     impl AgentBody {
@@ -579,6 +607,18 @@ mod testing {
         pub(in crate::actor) fn commanding(self, commands: Vec<Arc<dyn AgentCommand>>) -> Self {
             let commands = CommandSet::of("the test", commands).expect("no two collide");
             Self { commands, ..self }
+        }
+
+        /// This body, carrying out `/note`, which notes nothing (issue 269).
+        pub(in crate::actor) fn noting(self) -> Self {
+            let description = CommandDescription {
+                name: CommandName::fixed("note"),
+                aliases: Vec::new(),
+                description: "Notes.".to_string(),
+                parameters: Vec::new(),
+                owners_only: false,
+            };
+            self.commanding(vec![Arc::new(Noting(description))])
         }
 
         /// This body, its agent taking part in `thread` as well as in its line (issue 602), with a

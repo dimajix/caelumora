@@ -1450,15 +1450,14 @@ An **actor** is anything that sends and receives events in a channel.
 *   **What both kinds of agent are in a channel** is their `AgentBody` (issue 355): the agent, its
     runtime - which builds in whose name it acts there at every call (issue 516) -, its
     `AgentChannelState`, how it takes in what it hears, its context provider, the commands it
-    carries out itself. Where each stands is its actor's: an external agent keeps it in its
-    `RunControl`, with what `cancel`, `stop` and `end` asked of it (issue 363); an agent run here
-    keeps what it works on in its machine, where it stands derived from that, and takes what it is
-    asked as signals of its control (`AgentControl`, issue 667). The two actors differ in their
-    mind: a model run here with its tools, or the remote agent, whose every answer is a turn of the
-    run control, ended by `cancel`, `stop` and `end` as an agent's turn is - one whose answer is
-    deferred set aside while its task goes on (`Aside::GoingOn`, issue 591), as an agent's turn
-    waiting for a person waits. Both tell where they stand the same way;
-    an external agent tells the begin and end of an answer at once.
+    carries out itself. Each moves as a machine of its own on one shell (`shell::run`, issue 667) -
+    an agent run here as an `AgentMachine`, an external agent as an `ExternalMachine` -, which keeps
+    what it works on, where it stands derived from that, and takes what it is asked as signals of
+    its control (`AgentControl`). The two actors differ in their mind: a model run here with its
+    tools, or the remote agent, whose every answer is a turn of its own, ended by `cancel`, `stop`
+    and `end` as an agent's turn is - one whose answer is deferred goes on in its task, which a
+    cancel reaches as well (issue 591). Both tell where they stand the same way, after what a move
+    did.
 *   **`ActorId`** identifies an actor: a `User`, an `Agent` or an `Approver`, or `System` - the
     kernel itself, set only deliberately.
 *   **`Envelope`** is the unit of communication: a timestamp, an `EventContext` and the `ActorEvent`
@@ -1527,7 +1526,19 @@ nothing of what came before, and a stream that breaks before the task ends says 
 stays open and is followed again, as is one that could not be followed, after a pause that doubles
 with each try in a row, from a second up to five minutes (issue 591). A task its remote agent does
 not know (`ExternalAgentError::UnknownTask`) is given up as failed. While it answers a request, what
-its other tasks send waits.
+its other tasks send waits, as it does while it carries out a command.
+
+**How it moves.** An external agent moves by a machine of its own on the shell every agent's
+machine has (`ExternalMachine`, issue 667, see [AGENT-TURN.md](AGENT-TURN.md#the-cognitive-cycle)):
+what reaches its remote agent - gathering the prompt parts, sending, following a task, cancelling
+one - is an effect, and what an effect brings a move of its own. A cancel, a stop or leaving while
+the prompt parts are gathered sends nothing; a send under way is broken off only once the remote
+agent has the message, so that what it was given is kept as given. Of a cancel and a stop of an
+answer, the first decides, as for an agent run here. The remote agent is asked to
+cancel a task after what the move that gave the task up told, except where the order is held: the
+task of an answer under way, cancelled - by a cancel or as the channel is lowered - before it is
+decided how the answer ends, and a task that asked back before its channel was lowered, cancelled
+before the next request is sent.
 
 What an external agent heard and said is kept in its `AgentChannelState` as every agent's, with
 what ties it to the remote side (see [STORAGE.md](STORAGE.md)).

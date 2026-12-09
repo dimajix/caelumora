@@ -591,3 +591,44 @@ no lock over the state; the methods leave signals and answer from what the machi
   `body.rs`), which the `AgentMachine` takes. Rather than the `Result` agreed, what to handle of a
   batch is a type of its own (`Taking`: the whole batch, or the command that ends it). Fixed along
   the way: a test machine's effect waited to be broken off whatever it was.
+- **2026-12-09** — Step 6c-2 done: the external agent moves by a machine of its own
+  (`ExternalMachine`, `external_agent/machine.rs`) on the shell every agent's machine has, its
+  remote agent's calls, its context provider and its commands the effects its actor runs;
+  `RunControl` is gone, and `cancel`, `stop` and `end` leave signals in its `AgentControl`, which
+  answers from what the machine publishes (`Published::new`: in its one thread, the answer's turn
+  while its end is open, else that of an open task going on - never the answer's own task -, else
+  the answer's, its end decided). What the handling of an open task left (`Handled`) is a move,
+  and `TaskStreams` gave way to the effects that follow a task (`Effect::Follow`). Deviations from
+  the interface agreed: the answer's effects are named by its turn (`EffectId::Answer(TurnId)`),
+  so that what an effect of an answer that ended brings late is not taken for the next one's; how
+  far an answer is carries what it needs - what it asks while the task that asked back is cancelled
+  and while its parts are gathered, the parts while it is sent (`Exchanging::Sending`, added: a
+  send is not broken off before the remote agent has it), the task it cancels -; an effect a signal
+  breaks off brings `Brought::Interrupted` last, with which how the answer ends is decided, as an
+  agent's step ends `Interrupted`; the exchange and the outbound message are boxed. Behaviour
+  changes: where the agent stands is told after what the move did - `ResponseStarted` before
+  `Planning` (the channel test that holds the order changed), as it starts after what it gave up,
+  and an answer that ends in the move that begins it - refused, with nothing new to ask, or begun
+  as the run ends - tells its begin and end alone, no `Planning` and `Idle`; a remote cancel starts
+  after what its move told - as an open task is given up, cancelled between requests or as the
+  agent leaves -, except where the security suite holds the order, where the machine awaits the
+  cancel before it decides; a second cancel finds the answer's end decided; `answering_in` tells
+  the thread of the answer; a cancel, a stop or leaving while the prompt parts are gathered ends
+  the answer before anything is sent, where before it was sent and then ended; a request taken in
+  as the run ends is answered at once - with nothing as the channel stops, as before, since an
+  external agent resumes no answer; given up as the agent leaves; a request to respond the answer
+  answered too is dropped after the answer's end is told; what one move does to several open tasks
+  is stored once; what open tasks bring is held while a command is carried out too, as while it
+  answers; open tasks due are followed again whenever the agent comes to stand between requests;
+  and of a cancel and a stop of an answer, the first decides, as for an agent run here (5c-1) - a
+  cancel decided first ends it as cancelled, its task cancelled at the remote agent, a stop after
+  it notwithstanding. Fixed after the review, each held by a test of the machine: the rest of a
+  batch was taken in while its command ran, which lost the command; a task's end told during a
+  command came before it was stored; an answer begun as the run ended ran to its end; what a
+  follow brought of a task followed no longer was taken; what could not be told left a cancel that
+  never began awaited, an answer whose message was being sent ended before the remote agent had
+  it, and a signal taken between a move and its failed telling hid what the move had started;
+  what could not be told while a message was sent outlived its answer; the answer's own task
+  counted as an open task going on besides it. Left to the maintainer: what both machines repeat -
+  the move under way, carrying out a command -, and whether the open tasks' handling becomes an
+  owner of its own.

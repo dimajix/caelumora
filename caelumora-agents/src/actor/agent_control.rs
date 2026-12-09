@@ -1,6 +1,7 @@
-//! What controls an agent run here from outside its task (issue 667): the signals the synchronous
-//! methods of its actor leave for it (`Signal`), and what it publishes of itself for them to
-//! answer from (`Published`) - kept together in its `AgentControl`.
+//! What controls an agent's actor from outside its task (issue 667) - an agent run here's and an
+//! external agent's alike: the signals the synchronous methods of its actor leave for it
+//! (`Signal`), and what its machine publishes of it for them to answer from (`Published`) - kept
+//! together in its `AgentControl`.
 
 use super::machine::Doing;
 use caelumora_domain::actor::ActorState;
@@ -15,7 +16,8 @@ use std::sync::{Mutex, MutexGuard};
 use tokio::sync::Notify;
 
 /// What an agent's actor is asked past its channel's events, from other tasks, at once (issue
-/// 152): what its machine decides on its state as it takes it (`AgentMachine::on_signal`).
+/// 152): what its machine - an `AgentMachine` or an `ExternalMachine` - decides on its state as it
+/// takes it (`Machine::on_signal`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Signal {
     /// End the turns under way in a thread, or in every thread (issue 602).
@@ -73,6 +75,23 @@ impl Published {
             })
             .collect();
         let answering_in = doing.thread().filter(|_| standing.answers());
+        Self { standing, answering_in, turns }
+    }
+
+    /// What an agent publishes that stands at `standing`, answers in `answering_in`, and has the
+    /// turns `turns` under way - each in its thread, with its ending if decided -, none with calls
+    /// a user may interrupt alone: an external agent's (issue 667).
+    pub(crate) fn new(
+        standing: ActorState,
+        answering_in: Option<ThreadId>,
+        turns: impl IntoIterator<Item = (ThreadId, TurnId, Option<Ending>)>,
+    ) -> Self {
+        let turns = turns
+            .into_iter()
+            .map(|(thread, turn, ending)| {
+                (thread, PublishedTurn { turn, ending, calls: Vec::new() })
+            })
+            .collect();
         Self { standing, answering_in, turns }
     }
 }

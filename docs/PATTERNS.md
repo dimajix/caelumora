@@ -325,11 +325,11 @@ yet everywhere (issue [649](../issues/649-users-and-agents-differ-without-a-reas
 ### Steps read, the machine writes
 
 An agent's steps are given their input as data and bring their output as data; only the machine
-(`AgentMachine`) writes the stored state, and stores after every move, before it tells what the move
-did. A signal is an input decided on the state (`AgentControl`, `on_signal`). Of its own the
-machine keeps what it works on (`Doing`), no standing: where the agent stands is derived. Not
-kept yet: an external agent's code is not rebuilt yet, and carries out its commands within what it
-takes in (issue [667](../issues/667-an-agents-state-machine-is-implicit.md)).
+(`AgentMachine`, an external agent's `ExternalMachine`) writes the stored state, and stores after
+every move, before it tells what the move did. A signal is an input decided on the state
+(`AgentControl`, `on_signal`). Of its own the machine keeps what it works on (`Doing`), no
+standing: where the agent stands is derived (issue
+[667](../issues/667-an-agents-state-machine-is-implicit.md)).
 **Not:** a step that writes the agent's state, or blocks the run loop.
 
 ## Code

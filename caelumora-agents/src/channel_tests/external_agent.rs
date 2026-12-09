@@ -655,9 +655,8 @@ async fn an_external_agent_tells_its_remote_agent_of_a_message_it_was_given_that
     running.abort();
 }
 
-/// An external agent tells where it stands as an agent run here does
-/// (issue 243): working from before its answer starts until after it
-/// ends.
+/// An external agent tells where it stands as an agent run here does (issues 243, 667): working
+/// from as its answer starts until after it ends.
 #[tokio::test]
 async fn an_external_agent_tells_that_it_works_while_it_answers() {
     use crate::external::ExternalEvent;
@@ -693,7 +692,8 @@ async fn an_external_agent_tells_that_it_works_while_it_answers() {
     })
     .await
     .expect("it answers and is idle again");
-    assert_eq!(told, ["Planning", "ResponseStarted", "TurnFinished", "Idle"]);
+    // Where it stands told after what the move did, as by an agent run here (issue 667).
+    assert_eq!(told, ["ResponseStarted", "Planning", "TurnFinished", "Idle"]);
     running.abort();
 }
 

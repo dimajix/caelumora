@@ -1261,20 +1261,16 @@ impl Machine for AgentMachine<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::command::AgentCommand;
-    use crate::turn::Turn;
     use anyhow::anyhow;
-    use caelumora_api::command::Command;
     use caelumora_domain::actor::RequestReason;
-    use caelumora_domain::agent::{AgentChannelState, Branch};
-    use caelumora_domain::command::{CommandDescription, CommandOutput};
+    use caelumora_domain::agent::AgentChannelState;
+    use caelumora_domain::command::CommandOutput;
     use caelumora_domain::confidentiality::Confidentiality;
     use caelumora_domain::course::testing::in_tools;
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::MessageId;
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::tool::ToolResultStatus;
-    use caelumora_domain::value::command_name::CommandName;
     use caelumora_domain::work::Work;
 
     /// The body of an agent with a turn under way in its line, standing at `step` - a model call,
@@ -1709,38 +1705,9 @@ mod tests {
         );
     }
 
-    /// A command that notes nothing, carried out as `/note` (issue 269).
-    #[derive(Debug)]
-    struct Noting(CommandDescription);
-
-    impl Command for Noting {
-        fn description(&self) -> &CommandDescription {
-            &self.0
-        }
-    }
-
-    #[async_trait::async_trait]
-    impl AgentCommand for Noting {
-        async fn execute(
-            &self,
-            _: &str,
-            _: &Turn<'_>,
-            _: &Branch<'_>,
-        ) -> CommandResult<AgentCommandOutput> {
-            Ok(CommandOutput::private("Noted.").into())
-        }
-    }
-
     /// A body that carries out `/note`, and a batch of a request to respond followed by `/note`.
     fn noting() -> (AgentBody, TakenIn) {
-        let description = CommandDescription {
-            name: CommandName::fixed("note"),
-            aliases: Vec::new(),
-            description: "Notes.".to_string(),
-            parameters: Vec::new(),
-            owners_only: false,
-        };
-        let body = AgentBody::detached(Vec::new()).commanding(vec![Arc::new(Noting(description))]);
+        let body = AgentBody::detached(Vec::new()).noting();
         let asked = ActorEvent::ResponseRequested { reason: RequestReason::default() };
         let commanded = ActorEvent::CommandRequested {
             command: "note".to_string(),
