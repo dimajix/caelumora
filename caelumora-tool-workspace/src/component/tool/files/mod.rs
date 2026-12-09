@@ -45,7 +45,7 @@ use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
 use caelumora_domain::digest::{self, ContentDigest, Digest};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::tool::ToolDescription;
+use caelumora_domain::tool::{Access, Accesses, ToolDescription};
 use caelumora_domain::workspace::{Workspace, WorkspaceId};
 use delete_file::DeleteFileTool;
 use futures::stream;
@@ -77,6 +77,35 @@ const READ_LIMIT: u64 = 4 * 1024 * 1024;
 /// none.
 fn path(text: &str) -> ToolResult<WorkspacePath> {
     WorkspacePath::parse(text).map_err(ToolError::from)
+}
+
+/// The files of the workspace a call names by its argument `key` in `params` (issue 667), as a
+/// pattern of resources: what the path names - with `below`, all that lies under it too -, as
+/// `workspace://<path>`; the whole workspace where it names none or the workspace itself, or names
+/// it so that the call cannot run (it then touches nothing, waiting as if it touched everything).
+/// The one workspace of the turn needs no name of its own: no call of it reaches another.
+fn files_named(params: &Value, key: &str, below: bool) -> String {
+    let named = params.get(key).and_then(Value::as_str).map(WorkspacePath::parse);
+    match named {
+        Some(Ok(path)) if !path.is_root() => {
+            let under = if below { "/**" } else { "" };
+            format!("workspace://{path}{under}")
+        }
+        _ => "workspace://**".to_string(),
+    }
+}
+
+/// What a call reads of the workspace: the files it names by `key` in `params`, with `below` all
+/// under them (`files_named`).
+fn reading_files(params: &Value, key: &str, below: bool) -> Accesses {
+    Accesses::Declared(vec![Access::read(&files_named(params, key, below))])
+}
+
+/// What a call writes of the workspace: what it names by each of `keys` in `params`, and all that
+/// lies under it (`files_named`) - a file, or a directory it moves or deletes with what it holds.
+fn writing_files(params: &Value, keys: &[&str]) -> Accesses {
+    let written = keys.iter().map(|key| Access::write(&files_named(params, key, true)));
+    Accesses::Declared(written.collect())
 }
 
 /// The file tools, configured by `params`, their texts from `prompts`, each with how it uses the
@@ -692,5 +721,36 @@ mod tests {
         assert_eq!(presented[MOVE_FILE], FILE_MOVE_PRESENTATION);
         assert_eq!(presented[PUBLISH_FILE], FILE_PUBLISH_PRESENTATION);
         assert_eq!(presented[DELETE_FILE], ToolPresentation::DEFAULT, "a deletion as every call");
+    }
+
+    /// Issue 667: a call of a file tool touches what its path names - a reading one reads it, a
+    /// listing or searching one all under it, a changing one writes it and all under it, a move
+    /// both its paths -, the whole workspace where it names none or one it cannot run on.
+    #[test]
+    fn a_file_tool_touches_what_its_path_names() {
+        let tool = component(json!({}));
+        let accesses = |name: &str, params: Value| tool_named(&tool, name).accesses(&params);
+        let read = |pattern: &str| Accesses::Declared(vec![Access::read(pattern)]);
+        let written = |patterns: &[&str]| {
+            Accesses::Declared(patterns.iter().map(|pattern| Access::write(pattern)).collect())
+        };
+        assert_eq!(
+            accesses(READ_FILE, json!({ "path": "./docs//plan.md" })),
+            read("workspace://docs/plan.md")
+        );
+        assert_eq!(accesses(LIST_FILES, json!({ "path": "docs" })), read("workspace://docs/**"));
+        assert_eq!(accesses(LIST_FILES, json!({})), read("workspace://**"), "the workspace itself");
+        assert_eq!(accesses(GREP_FILES, json!({ "pattern": "x" })), read("workspace://**"));
+        assert_eq!(accesses(READ_FILE, json!({ "path": "../x" })), read("workspace://**"), "none");
+        assert_eq!(
+            accesses(WRITE_FILE, json!({ "path": "a.txt", "content": "" })),
+            written(&["workspace://a.txt/**"])
+        );
+        assert_eq!(
+            accesses(MOVE_FILE, json!({ "from": "docs", "to": "old/docs" })),
+            written(&["workspace://docs/**", "workspace://old/docs/**"]),
+            "a directory moved with what it holds"
+        );
+        assert_eq!(accesses(PUBLISH_FILE, json!({ "path": "a.txt" })), read("workspace://a.txt"));
     }
 }

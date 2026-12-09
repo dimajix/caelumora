@@ -162,20 +162,19 @@ impl AgentActor {
             Step::Command { request, mut state } => {
                 Ok(StepEnd::CommandDone(self.body.execute_command(&mut state, &request).await))
             }
-            Step::RunCall { index, call, answers, turn } => {
-                Ok(self.run_call(index, &call, answers.as_ref(), turn, aborted).await)
+            Step::RunCall { call, answers, turn, .. } => {
+                Ok(self.run_call(&call, answers.as_ref(), turn, aborted).await)
             }
         };
         ran.unwrap_or_else(StepEnd::Failed)
     }
 
-    /// Runs the call at `index` of the turn's tool step with the `answers` to its questions,
+    /// Runs `call` of the turn's tool step with the `answers` to its questions,
     /// reading `turn` as it stood when the call started, behind the kernel's permission checks
     /// (`ToolExecutor`). The turn's end, a stop or a user interrupting it alone (issue 276) breaks
     /// it off (`aborted`): it ends with a result all the same (`Interruption`).
     async fn run_call(
         &self,
-        index: usize,
         call: &ToolCall,
         answers: Option<&Answers>,
         turn: Arc<TurnSnapshot>,
@@ -183,7 +182,7 @@ impl AgentActor {
     ) -> StepEnd {
         let turn = Turn::new(turn, &*self.body.runtime);
         let (result, changes) = self.tool_executor.execute(call, answers, &turn, aborted).await;
-        StepEnd::CallDone { index, result, changes }
+        StepEnd::CallDone { result, changes }
     }
 
     /// Prepares the new turn under way in `thread` of `state`, a copy of the agent's: the tools its

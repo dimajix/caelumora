@@ -142,11 +142,18 @@ its thread (see [The transcript as a tree](#the-transcript-as-a-tree)):
     Two calls conflict where one writes what both name, as their tools say of them as they are
     admitted (`Tool::accesses`, see [TOOLS.md](TOOLS.md#running-tool-calls)); one of which nothing
     is known conflicts with every call, so that its tool's calls run in the order the model made
-    them. Once every call of the step has finished, the tool message goes into the turn, its
-    results in the order of the calls, and the agent returns to `Planning` - its end decided if a
-    turn-end tool's call succeeded. Calls that wait for a person, with none that runs or may run,
-    take it to `WaitingForUser`. A cancel or stop interrupts every call that runs, each answered
-    as interrupted, and starts no further one.
+    them. What a call brings - its result, and what it changes of the turn: what it stages, gives
+    to read and puts aside - is taken over once every earlier call that runs has ended: among the
+    calls that ran at once in the order the model made them, not in the order they ended. It
+    reflects the order as the calls really ran, so that across a call that started later it may
+    depend on timing. Until then the call stands as running, and a restart meanwhile answers it as
+    interrupted, as one cut off. Once every call of the step has finished, the tool message goes
+    into the turn, its results in the order of the calls, and the agent returns to `Planning` -
+    its end decided if a turn-end tool's call succeeded. Calls that wait for a person, with none
+    that runs or may run, take it to `WaitingForUser`; while calls run, the agent takes in nothing
+    but the signals, so that an approval or an answer for another call of the step is taken in
+    once they have ended. A cancel or stop interrupts every call that runs, each answered as
+    interrupted, and starts no further one.
 *   **`WaitingForUser`** waits for an approval decided or timed out, or questions answered or
     declined, and returns to `ExecutingTools`. It also takes whoever leaves (issue 482): no longer
     asked, and a call whose questions nobody asked is left to answer goes unanswered (see
@@ -450,9 +457,9 @@ in what follows it with the rest of the batch (`Next::TakeIn`). See
 
 The state is stored after every move of the machine, together with the state that comes next, and
 before what the move tells: what a crash leaves in the store is the step still to do. In a tool step
-it is stored besides as each call starts and as it ends. What a step writes is what changed (see
-[STORAGE.md](STORAGE.md#what-a-state-tells-a-store)). When the agent is loaded again, the turn is
-resumed:
+it is stored besides as each call starts and as its end is taken over. What a step writes is what
+changed (see [STORAGE.md](STORAGE.md#what-a-state-tells-a-store)). When the agent is loaded
+again, the turn is resumed:
 
 *   `Planning` asks the model again with the turn so far.
 *   `Busy` asks again which activity is due, and carries it out: one cut short is tried only once
@@ -463,10 +470,11 @@ resumed:
     executed*, as below.
 *   A turn whose end is decided is ended, at whatever step it stands.
 *   `ExecutingTools` is the exception, since running a tool again would repeat its effect (issue
-    20). Each call is stored as running before it starts and with its result as it ends, so a
-    call found running ran as the agent was cut off: it is answered as *interrupted*, with when it
-    started - it ran, and may have taken effect -, every call that was ready to run as *not
-    executed*, and the model decides again. Results stored stay.
+    20). Each call is stored as running before it starts, and with its result as it is taken
+    over, held behind an earlier call that runs beside it. A call found running ran as the agent
+    was cut off, or had ended with its end held: it is answered as *interrupted*, with when it
+    started, since it ran and may have taken effect; every call that was ready to run as *not
+    executed*; and the model decides again. Results stored stay.
 
 Unless its **membership** there ended or changed since what it stored began (issue 659): each part
 of a thread belongs to the membership the agent's own join of it began, identified by where that

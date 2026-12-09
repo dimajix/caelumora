@@ -12,7 +12,7 @@ use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
-use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolVisibility};
+use caelumora_domain::tool::{Accesses, ToolDescription, ToolParameters, ToolVisibility};
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -81,7 +81,7 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                 visibility: ToolVisibility::SHOWN,
                 classification: None,
                 presentation: Default::default(),
-                accesses: Default::default(),
+                accesses: Accesses::Declared(Vec::new()),
             },
             (),
         )?,
@@ -182,5 +182,13 @@ mod tests {
             let result = calculate.execute(&params, None, &turn.view()).await;
             assert!(result.is_err(), "Expression {} should fail, got {:?}", expr, result);
         }
+    }
+
+    /// Issue 667: a calculation touches nothing, and runs beside any call.
+    #[test]
+    fn a_calculation_touches_nothing() {
+        let calculate =
+            testing::tool_named(&tools(&testing::prompts()).unwrap(), CALCULATE_TOOL_NAME);
+        assert_eq!(calculate.accesses(&json!({})), Accesses::Declared(Vec::new()));
     }
 }

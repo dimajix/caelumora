@@ -1825,6 +1825,57 @@ async fn a_call_reads_the_message_that_carries_it_as_its_calling_message() {
     running.abort();
 }
 
+/// Issue 667: the calls of one answer that do not conflict run at once - two looks at the shelf -,
+/// one that conflicts with them after they ended - the put -, and their results are told in the
+/// order the model made the calls.
+#[tokio::test]
+async fn calls_that_do_not_conflict_run_at_once_and_one_that_does_after_them() {
+    use caelumora_domain::tool::ToolCall;
+
+    let call = |id: &str, name: &str| ToolCall {
+        id: Some(id.to_string()),
+        arguments: serde_json::json!({}),
+        ..make_tool_call(name)
+    };
+    let calling = Message {
+        role: MessageRole::Assistant,
+        tool_calls: vec![call("1", "look"), call("2", "look"), call("3", "put")],
+        content: None,
+        ..make_message(MessageId::new())
+    };
+    let answer = Message {
+        role: MessageRole::Assistant,
+        content: Some("Done.".to_string()),
+        ..make_message(MessageId::new())
+    };
+    let components = ComponentConfig {
+        component_nodes: vec![ComponentDescriptor::new("shelf", "test_shelf_tools")],
+    };
+    let model = Scripted::new([calling, answer]);
+    let Stuck { channel, agent, mut events, running, .. } =
+        with_an_agent(Arc::new(model), components).await;
+
+    answered(&mut events, agent).await;
+    let stored = channel.stored_agent_channel_state(agent).await.unwrap();
+    let said = stored.transcript.messages(ThreadId::line(channel.id()));
+    let results: Vec<(String, Value)> = said
+        .iter()
+        .flat_map(|m| m.tool_results.iter())
+        .map(|r| (r.id.clone().unwrap_or_default(), serde_json::from_str(&r.content).unwrap()))
+        .collect();
+    let together = serde_json::json!({ "together": 2 });
+    assert_eq!(
+        results,
+        [
+            ("1".to_string(), together.clone()),
+            ("2".to_string(), together),
+            ("3".to_string(), serde_json::json!({ "looking": 0 })),
+        ],
+        "both looks at once, the put after them, told in the order made"
+    );
+    running.abort();
+}
+
 /// Issue 557: an emit processor that fails closed gives the turn up, as every error of a turn does,
 /// as soon as a message streams; one that fails open is left out, and the message is said as it
 /// was.

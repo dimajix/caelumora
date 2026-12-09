@@ -4,7 +4,7 @@
 use super::super::reading;
 use super::super::tool;
 use super::READ_FILE;
-use super::{of_file, path, text};
+use super::{of_file, path, reading_files, text};
 use crate::component::WorkspaceParams;
 use async_trait::async_trait;
 use caelumora_agents::tool::page_parameters;
@@ -12,7 +12,7 @@ use caelumora_agents::tool::{arguments, page_of, TextPosition, Tool, ToolOutput,
 use caelumora_agents::turn::Turn;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
-use caelumora_domain::tool::ToolDescription;
+use caelumora_domain::tool::{Accesses, ToolDescription};
 use caelumora_domain::tool::{ToolParameters, ToolPresentation};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -69,6 +69,11 @@ impl ReadFileTool {
 impl Tool for ReadFileTool {
     fn description(&self) -> &ToolDescription {
         &self.description
+    }
+
+    /// What a call reads: the file it names (issue 667).
+    fn accesses(&self, params: &Value) -> Accesses {
+        reading_files(params, "path", false)
     }
 
     async fn execute(

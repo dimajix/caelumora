@@ -4,7 +4,7 @@
 use super::super::tool;
 use super::super::{changing, of_workspace};
 use super::MOVE_FILE;
-use super::{changing_alike, knowing, known, path};
+use super::{changing_alike, knowing, known, path, writing_files};
 use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
@@ -13,7 +13,7 @@ use caelumora_api::workspace::StorageError;
 use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
-use caelumora_domain::tool::ToolDescription;
+use caelumora_domain::tool::{Accesses, ToolDescription};
 use caelumora_domain::tool::{ToolParameters, ToolPresentation};
 use caelumora_domain::workspace::Workspace;
 use serde::Deserialize;
@@ -70,6 +70,11 @@ impl MoveFileTool {
 impl Tool for MoveFileTool {
     fn description(&self) -> &ToolDescription {
         &self.description
+    }
+
+    /// What a call writes: where it moves from, and where to (issue 667).
+    fn accesses(&self, params: &Value) -> Accesses {
+        writing_files(params, &["from", "to"])
     }
 
     async fn execute(

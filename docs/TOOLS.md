@@ -148,7 +148,7 @@ withholds what may not flow into the channel and marks what only the owner sees.
 **What a call reads and writes** its tool says as the call is admitted (`Tool::accesses`, issue
 667), kept with the call (`ToolCallState::accesses`): `Accesses`, either nothing known, or each
 resource it reads or writes (`Access`: an `AccessMode` and a `ResourcePattern`, a name in the form
-of a URI with placeholders - `workspace://w1/**`, `notes://**`, `turn://plan` -, `*` for one
+of a URI with placeholders - `workspace://src/**`, `notes://**`, `turn://plan` -, `*` for one
 segment of its path and `**` for any number). By default it is what the tool's description
 declares (`ToolDescription::accesses`), nothing known unless it says otherwise; a tool that knows
 more of a call - the file it writes - says better. Two calls conflict where one writes what both
@@ -156,6 +156,31 @@ name, decided conservatively - a placeholder may name anything -, and a call of 
 known conflicts with every call. The calls of one answer run at once where they do not conflict:
 none before an earlier one it conflicts with has ended (`ToolStep::runnable`). A scheme is named
 after the kind of entity whose resources it names, where there is one.
+
+What the tools say they touch:
+
+| Tools | Their calls |
+|---|---|
+| `read_notes` | read `notes://**` |
+| the notes' and the private notes' `write`, `update`, `revoke`, `reclassify` | write `notes://**` |
+| the memory's `remember`, `update`, `forget`, `reclassify` | write `memory://**` |
+| `read_file`, `publish_file` | read `workspace://<path>` |
+| `list_files`, `grep_files` | read `workspace://<path>/**`, the whole workspace without a path |
+| `write_file`, `replace_in_file`, `delete_file` | write `workspace://<path>/**` |
+| `move_file` | write `workspace://<from>/**` and `workspace://<to>/**` |
+| `create_plan` | write `turn://plan` |
+| the turn-end tools | write `turn://end` |
+| `calculate`, `echo` | nothing |
+
+Every other tool says nothing is known - `run_command`, which may touch anything its place
+reaches, among them -, and its calls run one after another. A workspace path is taken as the call
+gives it, made plain (`WorkspacePath`); one the call cannot run on names the whole workspace. A
+call that changes the workspace writes what its path names and all under it: a directory it moves
+or deletes, with what it holds. The turn's one workspace needs no name of its own in the pattern,
+and the notes of both kinds are named as one. Paths are compared as written: a link - a symbolic
+link to a directory - and a filesystem that ignores case are not seen, so that two calls naming one
+file by two paths may run at once; minding them is the user's and the agent's matter, not the
+application's.
 
 **Two tools of the same name** are a configuration error that keeps the agent from starting, naming
 both components: resolved by order, one of them would be silently unreachable. User commands follow

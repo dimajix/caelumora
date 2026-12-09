@@ -278,8 +278,10 @@ pub enum ToolCallStatus {
         answers: Option<Answers>,
     },
     /// It runs since `started_at`, with the `answers` it was started with (issue 20): stored so
-    /// before it starts, so that a call found so as its turn is resumed - its agent cut off while
-    /// it ran - is told as one that ran and may have taken effect, not as one that did not run.
+    /// before it starts, and until its end is taken over - held behind an earlier call that runs
+    /// beside it (issue 667) -, so that a call found so as its turn is resumed - its agent cut off
+    /// while it ran, or after it ended - is told as one that ran and may have taken effect, not as
+    /// one that did not run.
     /// The answers are not stored, as those of a call ready to run are not: one cut off while it
     /// ran is resumed without the record of them.
     Running {

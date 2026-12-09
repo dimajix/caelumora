@@ -4,7 +4,7 @@
 use super::super::reading;
 use super::super::tool;
 use super::GREP_FILES;
-use super::{of_file, path, text, READ_LIMIT};
+use super::{of_file, path, reading_files, text, READ_LIMIT};
 use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
@@ -12,7 +12,7 @@ use caelumora_api::workspace::files::{WorkspaceFilesReader, WorkspacePath};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
 use caelumora_domain::text::shortened;
-use caelumora_domain::tool::ToolDescription;
+use caelumora_domain::tool::{Accesses, ToolDescription};
 use caelumora_domain::tool::{ToolParameters, ToolPresentation};
 use regex::{Regex, RegexBuilder};
 use serde::Deserialize;
@@ -145,6 +145,11 @@ impl GrepFilesTool {
 impl Tool for GrepFilesTool {
     fn description(&self) -> &ToolDescription {
         &self.description
+    }
+
+    /// What a call reads: the files under the path it names (issue 667).
+    fn accesses(&self, params: &Value) -> Accesses {
+        reading_files(params, "path", true)
     }
 
     async fn execute(

@@ -8,7 +8,7 @@ use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
-use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolVisibility};
+use caelumora_domain::tool::{Accesses, ToolDescription, ToolParameters, ToolVisibility};
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -59,7 +59,7 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                 visibility: ToolVisibility::SHOWN,
                 classification: None,
                 presentation: Default::default(),
-                accesses: Default::default(),
+                accesses: Accesses::Declared(Vec::new()),
             },
             (),
         )?,

@@ -674,3 +674,28 @@ no lock over the state; the methods leave signals and answer from what the machi
   declares nothing, so calls run one after another in their order, as before. Fixed along the
   way: `tokio-util` is a dependency of the agents crate's tests alone, as 6c-2 left it unused by
   the library, whose build alone it failed.
+- **2026-12-09** — Step 7b done: the tools say what their calls touch, and the calls of one answer
+  that do not conflict run at once - the notes' reading reads `notes://**` and their writing
+  writes it, the memory's tools write `memory://**`, the workspace's file tools read
+  `workspace://<path>` (`publish_file` too, which changes nothing), list and search all under it,
+  and write what they change and all under it - a directory moved or deleted with what it holds,
+  a move both its paths -, `create_plan` writes `turn://plan`, the turn-end tools `turn://end`,
+  and calculating and echoing touch nothing; every other tool, `run_command` among them, says
+  nothing is known, and its calls run one after another (TOOLS.md). The turn's one workspace has
+  no name in the pattern, and the notes of both kinds are named as one. Decided with the
+  maintainer: paths are compared as written - a symbolic link to a directory and a filesystem that
+  ignores case are not seen, minding them is the user's and the agent's matter -; while calls run,
+  the agent takes in nothing but the signals, so that an approval or an answer for another call of
+  the step waits until they have ended; and what a call brings - its result and what it changes of
+  the turn, staged, given to read, put aside - is held until every earlier call that runs has
+  ended, so that among the calls that ran at once it is taken over in the order the model made
+  them, not in the order they ended: the order as the calls really ran, which across a call
+  started later may depend on timing. Its result is held with it, so that the rule of step 1 now
+  reads "with its result as it is taken over": until then the call stands as running, and a
+  restart answers it as interrupted rather than as having run with what it changed lost - at the
+  cost that a call that had finished is told as interrupted after a restart, and that a call
+  conflicting with a held one waits for earlier calls it does not conflict with. A call that
+  ended, its end held, is none to interrupt alone any more. `StepEnd::CallDone` and
+  `Step::RunCall` lost the call's place, which the effect's name (`StepId::Call`) carries.
+  Behaviour changes: calls of one answer that do not conflict run at once; their results are still
+  told in the order the model made the calls.

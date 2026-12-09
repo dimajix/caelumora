@@ -80,7 +80,14 @@ impl Published {
             .chain(doing.waiting(state))
             .filter_map(|thread| {
                 let turn = state.turn(thread)?;
-                let calls = calls_to_interrupt(turn);
+                // A call that ended, its end held back (`Doing::ended_calls`), is none to
+                // interrupt.
+                let ended: Vec<String> = match doing.thread() == Some(thread) {
+                    true => doing.ended_calls().filter_map(|at| call_id(turn, at)).collect(),
+                    false => Vec::new(),
+                };
+                let mut calls = calls_to_interrupt(turn);
+                calls.retain(|call| !ended.contains(call));
                 let published =
                     PublishedTurn { turn: turn.work.turn_id, ending: turn.ending(), calls };
                 Some((thread, published))
@@ -113,6 +120,11 @@ impl Published {
 fn calls_to_interrupt(turn: &TurnState) -> Vec<String> {
     let Some(step) = turn.tool_step() else { return Vec::new() };
     step.interruptible().filter_map(|(_, call)| call.tool_call.id.clone()).collect()
+}
+
+/// The id of the call at `at` of the tool step of `turn`, if it has one.
+fn call_id(turn: &TurnState, at: usize) -> Option<String> {
+    turn.tool_step()?.calls.get(at)?.tool_call.id.clone()
 }
 
 /// What the methods of an agent's actor left that its machine has not answered yet: the signals

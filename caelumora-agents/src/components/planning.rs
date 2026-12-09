@@ -20,7 +20,9 @@ use caelumora_domain::course::Steering;
 use caelumora_domain::plan::{Plan, PlanId, PlanStep};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
-use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolPresentation, ToolVisibility};
+use caelumora_domain::tool::{
+    Access, Accesses, ToolDescription, ToolParameters, ToolPresentation, ToolVisibility,
+};
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -100,7 +102,7 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                 visibility: ToolVisibility::SHOWN,
                 classification: None,
                 presentation: PLAN_PRESENTATION,
-                accesses: Default::default(),
+                accesses: Accesses::Declared(vec![Access::write("turn://plan")]),
             },
             &values,
         )?,
@@ -404,5 +406,12 @@ mod tests {
             ),
             "serde names what is missing"
         );
+    }
+
+    /// Issue 667: `create_plan` writes the turn's plan.
+    #[test]
+    fn create_plan_writes_the_turns_plan() {
+        let plan = Accesses::Declared(vec![Access::write("turn://plan")]);
+        assert_eq!(create_plan().accesses(&json!({})), plan);
     }
 }

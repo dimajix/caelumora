@@ -10,7 +10,7 @@ use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::course::{Landing, Steering};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
-use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolVisibility};
+use caelumora_domain::tool::{Access, Accesses, ToolDescription, ToolParameters, ToolVisibility};
 use serde_json::Value;
 use std::sync::Arc;
 use tracing::info;
@@ -80,7 +80,7 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                 visibility: ToolVisibility::SHOWN,
                 classification: None,
                 presentation: Default::default(),
-                accesses: Default::default(),
+                accesses: Accesses::Declared(vec![Access::write("turn://end")]),
             },
             (),
         )?;
@@ -139,5 +139,13 @@ mod tests {
         let names: Vec<String> =
             provider.tools().iter().map(|t| t.description().name.clone()).collect();
         assert_eq!(names, [STOP_TOOL_NAME, BYE_TOOL_NAME, SILENCE_TOOL_NAME]);
+    }
+
+    /// Issue 667: a turn-end tool writes the turn's end, and conflicts with nothing else.
+    #[test]
+    fn a_turn_end_tool_writes_the_turns_end() {
+        let provider = tools(&testing::prompts()).unwrap();
+        let end = Accesses::Declared(vec![Access::write("turn://end")]);
+        assert!(provider.tools().iter().all(|tool| tool.accesses(&json!({})) == end));
     }
 }

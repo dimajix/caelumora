@@ -78,9 +78,9 @@ pub(super) enum Step {
     /// Carry out the command `request` asks for (`AgentCommand::execute`), on its branch and the
     /// view of its turn in `state`, a copy of the agent's state (`StepEnd::CommandDone`).
     Command { request: Box<Envelope>, state: Box<AgentChannelState> },
-    /// Run the call at `index` of the turn's tool step with the answers to its questions, reading
-    /// `turn` as it stood when the call started.
-    RunCall { index: usize, call: Box<ToolCall>, answers: Option<Answers>, turn: Arc<TurnSnapshot> },
+    /// Run `call` of the turn's tool step - which, its step says (`StepId::Call`) - with the
+    /// answers to its questions, reading `turn` as it stood when the call started.
+    RunCall { call: Box<ToolCall>, answers: Option<Answers>, turn: Arc<TurnSnapshot> },
 }
 
 /// How a step ended, with what it brought.
@@ -95,9 +95,9 @@ pub(super) enum StepEnd {
     StreamEnded { seen: Vec<Classification> },
     /// The activity at `activity` was carried out.
     ActivityDone { activity: usize, output: ActivityOutput },
-    /// The call at `index` ran - or was broken off -, with what it changes of its turn
-    /// (`ToolExecutor::execute`).
-    CallDone { index: usize, result: ToolCallResult, changes: TurnChanges },
+    /// A call ran - or was broken off -, with what it changes of its turn
+    /// (`ToolExecutor::execute`); which call, its step says (`StepId::Call`).
+    CallDone { result: ToolCallResult, changes: TurnChanges },
     /// The command was carried out - or failed (`AgentCommand::execute`).
     CommandDone(CommandResult<AgentCommandOutput>),
     /// Broken off by the turn's end or a stop: nothing of it is kept, and the turn stands where
@@ -152,23 +152,31 @@ pub(super) enum TurnAt {
     /// A step of it runs, whose end the machine has not taken.
     Stepping,
     /// Calls of its tool step run (issue 667), whose ends the machine has not taken: by their
-    /// places in the step, and the failure it gives the turn up for once the last has ended, if the
-    /// turn failed meanwhile - so that no end of a call comes after the turn is gone.
-    Calling { running: BTreeSet<usize>, failed: Option<String> },
+    /// places in the step, the failure it gives the turn up for once the last has ended, if the
+    /// turn failed meanwhile - so that no end of a call comes after the turn is gone -, and what
+    /// calls that ended brought, held until every earlier call that runs has ended, to be taken
+    /// over in the order the model made them among the calls that ran at once (`Doing::end_call`).
+    Calling { running: BTreeSet<usize>, failed: Option<String>, ended: BTreeMap<usize, Brought> },
     /// Between its steps: the next move goes on with it.
     Between,
 }
 
-/// What the end of a call of a turn's tool step comes to (`Doing::end_call`).
+/// What a call of a turn's tool step brought as it ended: its result, and what it changes of its
+/// turn (`StepEnd::CallDone`).
+type Brought = (ToolCallResult, TurnChanges);
+
+/// What the end of a call of a turn's tool step comes to (`Doing::end_call`), with what calls
+/// that ended brought that no earlier call that runs holds back any more, by their places, in the
+/// order the model made them - to be taken over now.
 enum CallEnd {
     /// Of a call it does not run: none of its turn's calls that run - whose turn is gone, or that
     /// it never started.
     Stale,
     /// Of one of the calls that run, others running still.
-    Others,
+    Others(Vec<(usize, Brought)>),
     /// Of the last call that ran, with the failure the turn is to be given up for, if it failed
     /// meanwhile.
-    Last { failed: Option<String> },
+    Last { failed: Option<String>, taken: Vec<(usize, Brought)> },
 }
 
 impl Doing {
@@ -221,7 +229,10 @@ impl Doing {
             TurnAt::Calling { running, .. } => {
                 running.insert(index);
             }
-            _ => *at = TurnAt::Calling { running: BTreeSet::from([index]), failed: None },
+            _ => {
+                let running = BTreeSet::from([index]);
+                *at = TurnAt::Calling { running, failed: None, ended: BTreeMap::new() };
+            }
         }
     }
 
@@ -242,22 +253,44 @@ impl Doing {
         matches!(self, Doing::Turn { at: TurnAt::Calling { .. }, .. })
     }
 
-    /// The call at `index` of the turn's tool step ended - or never started, as what started it
-    /// could not be told -: between its steps once no other runs.
-    fn end_call(&mut self, index: usize) -> CallEnd {
+    /// The call at `index` of the turn's tool step ended, bringing `brought` - or never started,
+    /// as what started it could not be told, bringing nothing -: what it brought is held until
+    /// every earlier call that runs has ended, so that among calls that ran at once what they
+    /// bring is taken over in the order the model made them, not in the order they ended (issue
+    /// 667) - the order as they really ran, which across a call started later may depend on
+    /// timing; between its steps once no other runs.
+    fn end_call(&mut self, index: usize, brought: Option<Brought>) -> CallEnd {
         let Doing::Turn { at: at @ TurnAt::Calling { .. }, .. } = self else {
             return CallEnd::Stale;
         };
-        let TurnAt::Calling { running, failed } = at else { return CallEnd::Stale };
+        let TurnAt::Calling { running, failed, ended } = at else { return CallEnd::Stale };
         if !running.remove(&index) {
             return CallEnd::Stale;
         }
+        if let Some(brought) = brought {
+            ended.insert(index, brought);
+        }
+        let held = match running.first() {
+            Some(first) => ended.split_off(first),
+            None => BTreeMap::new(),
+        };
+        let taken = mem::replace(ended, held).into_iter().collect();
         if !running.is_empty() {
-            return CallEnd::Others;
+            return CallEnd::Others(taken);
         }
         let failed = failed.take();
         *at = TurnAt::Between;
-        CallEnd::Last { failed }
+        CallEnd::Last { failed, taken }
+    }
+
+    /// The calls of the turn's tool step that ended and whose ends are held, by their places
+    /// (`end_call`): no longer running, nor to be broken off or interrupted.
+    pub(super) fn ended_calls(&self) -> impl Iterator<Item = usize> + '_ {
+        let ended = match self {
+            Doing::Turn { at: TurnAt::Calling { ended, .. }, .. } => Some(ended),
+            _ => None,
+        };
+        ended.into_iter().flat_map(BTreeMap::keys).copied()
     }
 
     /// The calls of the turn's tool step that run, by their places.
@@ -419,21 +452,11 @@ impl<'a> AgentMachine<'a> {
 
     /// Takes the end of the step `step` it asked for.
     fn step_ended(&mut self, step: StepId, end: StepEnd) -> Moved {
+        if let StepId::Call(index) = step {
+            return self.call_ended(index, end);
+        }
         // What beginning a turn held back comes with the end of its preparing, however it ended.
-        let mut failed = None;
-        let ended = match step {
-            StepId::Turn => self.doing.end_step(),
-            StepId::Call(index) => match self.doing.end_call(index) {
-                // Of a call it no longer runs - its turn given up: nothing comes of it.
-                CallEnd::Stale => return self.moved(Next::Advance),
-                CallEnd::Others => None,
-                CallEnd::Last { failed: held } => {
-                    failed = held;
-                    None
-                }
-            },
-        };
-        let answered = ended.map(|Preparing { request, telling }| {
+        let answered = self.doing.end_step().map(|Preparing { request, telling }| {
             self.moving.telling = telling;
             request
         });
@@ -460,34 +483,64 @@ impl<'a> AgentMachine<'a> {
             StepEnd::ActivityDone { activity, output } => {
                 self.or_failed(|machine| machine.activity_done(activity, output));
             }
-            // The calls of a step are one handling of it: the next move goes on with them.
-            StepEnd::CallDone { index, result, changes } => {
-                let turn = self.body.turn_under_way(self.state, self.doing.thread());
-                let recorded = turn.map(|mut turn| {
-                    turn.take_call(&result, changes);
-                    turn.tool_calls().record(index, result);
-                });
-                match recorded {
-                    Ok(()) => {}
-                    // A failure held back while calls ran stands: the turn is given up for it.
-                    Err(e) if failed.is_some() => {
-                        let body = self.body;
-                        error!(
-                            "Turn of agent {} {} failed: {:#}",
-                            body.id(),
-                            body.scoped_name(),
-                            e
-                        );
-                    }
-                    Err(e) => self.fail_turn(&e),
+            // A call ends as a step of its own (`call_ended`).
+            StepEnd::CallDone { .. } => {}
+        }
+        self.handled()
+    }
+
+    /// Takes the end of the call at `index` of the turn's tool step (issue 667). What it brought is
+    /// taken over once every earlier call that runs has ended - its result recorded by its place,
+    /// what it changes of the turn taken over (`take_over_calls`) -, so that among calls that ran
+    /// at once it is taken over in the order the model made them, whichever ended first; called
+    /// one after another, each is taken over as it ends. The calls of a step are one handling of
+    /// it: the next move goes on with them. Failed meanwhile, the turn is given up once the last
+    /// has ended - for the first failure, which stands.
+    fn call_ended(&mut self, index: usize, end: StepEnd) -> Moved {
+        let (brought, failure) = match end {
+            StepEnd::CallDone { result, changes } => (Some((result, changes)), None),
+            StepEnd::Failed(e) => (None, Some(e)),
+            // A call ends with its result, also broken off (`AgentActor::run_call`).
+            _ => (None, None),
+        };
+        let (taken, held) = match self.doing.end_call(index, brought) {
+            // Of a call it no longer runs - its turn given up: nothing comes of it.
+            CallEnd::Stale => return self.moved(Next::Advance),
+            CallEnd::Others(taken) => (taken, None),
+            CallEnd::Last { failed, taken } => (taken, failed),
+        };
+        let failures = self.take_over_calls(taken).err().into_iter().chain(failure);
+        for e in failures {
+            match held {
+                // A failure held back while calls ran stands: the turn is given up for it.
+                Some(_) => {
+                    let body = self.body;
+                    error!("Turn of agent {} {} failed: {:#}", body.id(), body.scoped_name(), e);
                 }
+                None => self.fail_turn(&e),
             }
         }
-        // The turn failed while calls ran: given up once the last has ended.
-        if let Some(message) = failed {
+        if let Some(message) = held {
             self.give_up(GivenUpReason::Failed { message });
         }
         self.handled()
+    }
+
+    /// Takes over what the calls of the turn's tool step that ended brought, `taken`, in its order
+    /// (`TurnUnderWay::take_call`), each result recorded by its place.
+    ///
+    /// # Errors
+    /// If the turn is not under way.
+    fn take_over_calls(&mut self, taken: Vec<(usize, Brought)>) -> Result<()> {
+        if taken.is_empty() {
+            return Ok(());
+        }
+        let mut turn = self.body.turn_under_way(self.state, self.doing.thread())?;
+        for (index, (result, changes)) in taken {
+            turn.take_call(&result, changes);
+            turn.tool_calls().record(index, result);
+        }
+        Ok(())
     }
 
     /// What the move leaves its shell to do: what it committed, whether to store, what it told -
@@ -1078,7 +1131,7 @@ impl<'a> AgentMachine<'a> {
         self.moving.change();
         let steps = to_run.into_iter().map(|(index, call, answers)| {
             let call = Box::new(call);
-            (StepId::Call(index), Step::RunCall { index, call, answers, turn: Arc::clone(&turn) })
+            (StepId::Call(index), Step::RunCall { call, answers, turn: Arc::clone(&turn) })
         });
         self.hand_over(Next::Await, steps.collect())
     }
@@ -1442,12 +1495,21 @@ impl Machine for AgentMachine<'_> {
         // an earlier move - are broken off, and the turn is given up once their ends have come
         // (`fail_turn`); with none, at once.
         let mut failed = None;
+        let mut taken = Vec::new();
         for id in started {
-            if let StepId::Call(index) = id {
-                if let CallEnd::Last { failed: held } = self.doing.end_call(index) {
+            let StepId::Call(index) = id else { continue };
+            match self.doing.end_call(index, None) {
+                CallEnd::Stale => {}
+                CallEnd::Others(ended) => taken.extend(ended),
+                CallEnd::Last { failed: held, taken: ended } => {
+                    taken.extend(ended);
                     failed = held;
                 }
             }
+        }
+        // What calls that ended brought and no call it never started holds back any more.
+        if let Err(e) = self.take_over_calls(taken) {
+            warn!("Agent {} cannot take over what its calls brought: {:#}", self.body.id(), e);
         }
         match failed {
             Some(message) => self.give_up(GivenUpReason::Failed { message }),
@@ -1484,6 +1546,7 @@ mod tests {
     use caelumora_domain::command::CommandOutput;
     use caelumora_domain::confidentiality::Confidentiality;
     use caelumora_domain::course::testing::in_tools;
+    use caelumora_domain::course::AfterStep;
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::MessageId;
     use caelumora_domain::tool::testing::make_tool_call;
@@ -1723,12 +1786,12 @@ mod tests {
         machine.advance().start.iter().map(|(id, _)| *id).collect()
     }
 
-    /// The result of the call at `index` of the step, as its tool gave it.
-    fn ran(index: usize, id: &str) -> StepEnd {
+    /// The result of the call `id` of the step, as its tool gave it.
+    fn ran(id: &str) -> StepEnd {
         let call = ToolCall::new(Some(id.to_string()), id, serde_json::Value::Null);
         let result =
             ToolCallResult::of(&call, Default::default(), "done".into(), Default::default());
-        StepEnd::CallDone { index, result, changes: TurnChanges::default() }
+        StepEnd::CallDone { result, changes: TurnChanges::default() }
     }
 
     /// Issue 667: calls that do not conflict run at once, each stored as running before it starts,
@@ -1744,17 +1807,87 @@ mod tests {
         assert_eq!(kinds(&moved), ["store", "tell []", "run a call", "run a call"], "both, stored");
         let started: Vec<StepId> = moved.start.iter().map(|(id, _)| *id).collect();
         assert_eq!(started, [StepId::Call(0), StepId::Call(1)]);
-        assert_eq!(kinds(&machine.step_ended(StepId::Call(1), ran(1, "b"))), ["store", "tell []"]);
+        assert_eq!(kinds(&machine.step_ended(StepId::Call(1), ran("b"))), ["store", "tell []"]);
         let moved = machine.advance();
         assert_eq!(kinds(&moved), ["tell []"], "the other runs: nothing else goes on");
         assert!(matches!(moved.next, Next::Await), "it waits for the other");
-        machine.step_ended(StepId::Call(0), ran(0, "a"));
+        machine.step_ended(StepId::Call(0), ran("a"));
         machine.advance();
         assert_eq!(machine.standing(), ActorState::Planning, "the step collected after the last");
         let messages = machine.state().transcript.messages(ThreadId::default());
         let results = &messages.last().unwrap().tool_results;
         let ids: Vec<&str> = results.iter().map(|r| r.tool_name.as_str()).collect();
         assert_eq!(ids, ["a", "b"], "the results in the order the model made the calls");
+    }
+
+    /// The result of the call `id` of the step, which gives the agent `text` to read.
+    fn giving(id: &str, text: &str) -> StepEnd {
+        let StepEnd::CallDone { result, mut changes } = ran(id) else { unreachable!() };
+        changes.give(answer(text), None);
+        StepEnd::CallDone { result, changes }
+    }
+
+    /// Issue 667: what calls that run at once bring is taken over in the order the model made
+    /// them, whichever ends first: the end of a call is held until every earlier call that runs has
+    /// ended - its result too, so that a restart meanwhile finds it running.
+    #[test]
+    fn what_calls_running_at_once_bring_is_taken_over_in_the_order_they_were_made() {
+        let (body, mut state) = under_way(ActorState::Planning);
+        let control = control_of(&state);
+        let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        started_calls(&mut machine, reading_both());
+        machine.step_ended(StepId::Call(1), giving("b", "of b"));
+        let step = machine.under_way().and_then(TurnState::tool_step).expect("a tool step");
+        assert!(step.calls[1].result().is_none(), "held while the earlier call runs");
+        let turn = machine.under_way().map(|turn| turn.work.turn_id).expect("a turn");
+        let interrupt = Signal::InterruptCall { turn, call: "b".into(), by: "alice".into() };
+        assert!(!control.signal(interrupt), "a call that ended is none to interrupt");
+        machine.step_ended(StepId::Call(0), giving("a", "of a"));
+        let step = machine.under_way().and_then(TurnState::tool_step).expect("a tool step");
+        assert!(step.calls.iter().all(|call| call.result().is_some()), "both taken over");
+        let given: Vec<&str> = step
+            .after_step
+            .iter()
+            .filter_map(|after| match after {
+                AfterStep::Given { message, .. } => message.content.as_deref(),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(given, ["of a", "of b"], "in the order the model made the calls");
+    }
+
+    /// Issue 667: while calls run, the agent takes in nothing but the signals - an approval or an
+    /// answer for another call of the step, which waits for a person, is taken in once they have
+    /// ended.
+    #[test]
+    fn what_settles_a_call_is_taken_in_only_once_the_calls_that_run_have_ended() {
+        let (body, mut state) = under_way(ActorState::Planning);
+        let control = control_of(&state);
+        let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        let call = |id: &str| ToolCall::new(Some(id.to_string()), id, serde_json::Value::Null);
+        let touching = |pattern: &str| Accesses::Declared(vec![Access::read(pattern)]);
+        let message = Message { tool_calls: vec![call("a"), call("b")], ..answer("calls") };
+        let admitted = vec![
+            ToolCallState::approved(call("a")).touching(touching("notes://**")),
+            ToolCallState::pending(call("b"), false, None, None)
+                .touching(touching("workspace://**")),
+        ];
+        let answered = StepEnd::Answered { message: Some(message), admitted, seen: Vec::new() };
+        let started = started_calls(&mut machine, answered);
+        assert_eq!(started, [StepId::Call(0)], "the other waits for a person");
+        assert_eq!(machine.standing(), ActorState::ExecutingTools, "not waiting while one runs");
+        let moved = machine.advance();
+        assert!(matches!(moved.next, Next::Await), "nothing taken in but the signals");
+        machine.step_ended(StepId::Call(0), ran("a"));
+        let mut moved = machine.advance();
+        for _ in 0..3 {
+            if !matches!(moved.next, Next::Advance) {
+                break;
+            }
+            moved = machine.advance();
+        }
+        assert!(matches!(moved.next, Next::Wait { .. }), "then what settles the other is taken in");
+        assert_eq!(machine.standing(), ActorState::WaitingForUser);
     }
 
     /// Issue 667: a call waiting for an earlier one it conflicts with starts as that one ends,
@@ -1766,7 +1899,7 @@ mod tests {
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
         let started = started_calls(&mut machine, writing_then_reading());
         assert_eq!(started, [StepId::Call(0), StepId::Call(1)], "the reader of the note waits");
-        machine.step_ended(StepId::Call(0), ran(0, "a"));
+        machine.step_ended(StepId::Call(0), ran("a"));
         let moved = machine.advance();
         let started: Vec<StepId> = moved.start.iter().map(|(id, _)| *id).collect();
         assert_eq!(started, [StepId::Call(2)], "the note written, while the other runs");
@@ -1783,11 +1916,11 @@ mod tests {
             started_calls(&mut machine, writing_then_reading());
             let moved = signalled(&mut machine, &control, signal.clone());
             assert_eq!(moved.abort.len(), 2, "both broken off: {signal:?}");
-            machine.step_ended(StepId::Call(0), ran(0, "a"));
+            machine.step_ended(StepId::Call(0), ran("a"));
             let moved = machine.advance();
             assert!(moved.start.is_empty(), "the call it let run does not start: {signal:?}");
             assert!(matches!(moved.next, Next::Await), "it waits for the other: {signal:?}");
-            machine.step_ended(StepId::Call(1), ran(1, "b"));
+            machine.step_ended(StepId::Call(1), ran("b"));
             let moved = machine.advance();
             let kinds = kinds(&moved);
             match signal {
@@ -1806,12 +1939,12 @@ mod tests {
         let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
         started_calls(&mut machine, writing_then_reading());
-        machine.step_ended(StepId::Call(0), ran(0, "a"));
+        machine.step_ended(StepId::Call(0), ran("a"));
         machine.advance();
         let moved = machine.untold(anyhow!("the channel is gone")).unwrap();
         assert_eq!(moved.abort, [(StepId::Call(1), Interruption::TurnEnded)], "the one that runs");
         assert!(machine.under_way().is_some(), "kept while it runs");
-        let moved = machine.step_ended(StepId::Call(1), ran(1, "b"));
+        let moved = machine.step_ended(StepId::Call(1), ran("b"));
         assert!(kinds(&moved).iter().any(|k| k.contains("TurnGivenUp")), "given up once it ended");
         assert!(machine.under_way().is_none());
         let messages = machine.state().transcript.messages(ThreadId::default());
@@ -1820,7 +1953,7 @@ mod tests {
         let ran_and_not =
             [ToolResultStatus::Ok, ToolResultStatus::Ok, ToolResultStatus::NotExecuted];
         assert_eq!(statuses, ran_and_not, "the call that never started: not executed");
-        let late = machine.step_ended(StepId::Call(2), ran(2, "c"));
+        let late = machine.step_ended(StepId::Call(2), ran("c"));
         assert_eq!(kinds(&late), ["tell []"], "of a call it no longer runs: nothing");
     }
 
@@ -1832,11 +1965,11 @@ mod tests {
         let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
         started_calls(&mut machine, reading_both());
-        machine.step_ended(StepId::Call(1), ran(1, "b"));
+        machine.step_ended(StepId::Call(1), ran("b"));
         let moved = machine.untold(anyhow!("the channel is gone")).unwrap();
         assert_eq!(moved.abort, [(StepId::Call(0), Interruption::TurnEnded)], "the one that runs");
         assert!(machine.under_way().is_some(), "kept while it runs");
-        let moved = machine.step_ended(StepId::Call(0), ran(0, "a"));
+        let moved = machine.step_ended(StepId::Call(0), ran("a"));
         assert!(kinds(&moved).iter().any(|k| k.contains("TurnGivenUp")), "given up once it ended");
     }
 
@@ -1854,7 +1987,7 @@ mod tests {
         ]);
         let started = started_calls(&mut machine, answered);
         assert_eq!(started, [StepId::Call(0), StepId::Call(1)], "the reader of the note waits");
-        machine.step_ended(StepId::Call(1), ran(1, "b"));
+        machine.step_ended(StepId::Call(1), ran("b"));
         machine.untold(anyhow!("the channel is gone")).unwrap();
         let moved = machine.advance();
         assert!(moved.start.is_empty(), "the reader of the note, free now, does not start");
@@ -1900,7 +2033,7 @@ mod tests {
 
         let moved = machine.advance();
         assert_eq!(kinds(&moved), ["store", "tell []", "run a call"], "the first alone, stored");
-        let Some((StepId::Call(_), Step::RunCall { index, call: first, .. })) =
+        let Some((StepId::Call(index), Step::RunCall { call: first, .. })) =
             moved.start.into_iter().next()
         else {
             panic!("a call to run")
@@ -1915,7 +2048,7 @@ mod tests {
         );
         assert!(!control.signal(interrupt), "once");
         let ran = ToolCallResult::of(&first, Default::default(), "done".into(), Default::default());
-        let done = StepEnd::CallDone { index, result: ran, changes: TurnChanges::default() };
+        let done = StepEnd::CallDone { result: ran, changes: TurnChanges::default() };
         assert_eq!(
             kinds(&machine.step_ended(StepId::Call(index), done)),
             ["store", "tell []"],
@@ -2039,8 +2172,7 @@ mod tests {
             "interrupted".into(),
             Default::default(),
         );
-        let done =
-            StepEnd::CallDone { index: 0, result: interrupted, changes: TurnChanges::default() };
+        let done = StepEnd::CallDone { result: interrupted, changes: TurnChanges::default() };
         machine.step_ended(StepId::Call(0), done);
         machine.advance();
         assert_eq!(

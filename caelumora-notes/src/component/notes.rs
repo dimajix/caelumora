@@ -34,7 +34,9 @@ use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
 use caelumora_domain::session::SessionId;
-use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolPresentation, ToolVisibility};
+use caelumora_domain::tool::{
+    Access, Accesses, ToolDescription, ToolParameters, ToolPresentation, ToolVisibility,
+};
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -94,12 +96,16 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
         visibility: ToolVisibility::SHOWN,
         classification: None,
         presentation: NOTE_LIST_PRESENTATION,
-        accesses: Default::default(),
+        accesses: Accesses::Declared(vec![Access::read(NOTES)]),
     };
     let description = described(prompts, NAMESPACE, NOTES_KIND, read_notes, ())?;
     tools.push(Arc::new(ReadNotesTool { description }));
     Ok(FixedTools::new(tool_text(prompts, NAMESPACE, NOTES_KIND, "description", ())?, tools))
 }
+
+/// What the calls of its tools touch (issue 667): the notes, of either kind - read by the one
+/// tool, written by the others -, named as one, so that a read waits for a note written before it.
+const NOTES: &str = "notes://**";
 
 /// The tools that write, update, revoke and reclassify the agent's notes of `kind`, named `write`,
 /// `update`, `revoke` and `reclassify`, their texts those of the component kind `component` in
@@ -127,7 +133,7 @@ pub(crate) fn note_tools(
             visibility,
             classification: None,
             presentation: NOTE_PRESENTATION,
-            accesses: Default::default(),
+            accesses: Accesses::Declared(vec![Access::write(NOTES)]),
         };
         described(prompts, NAMESPACE, component, tool, ())
     };
@@ -551,5 +557,21 @@ mod tests {
         );
         let read = tools.iter().find(|t| t.name == READ_NOTES_TOOL_NAME).unwrap();
         assert_eq!(read.presentation, NOTE_LIST_PRESENTATION);
+    }
+
+    /// Issue 667: reading the notes reads them, every other tool writes them - so that a read
+    /// waits for a note written before it, and reads run at once.
+    #[test]
+    fn its_tools_read_or_write_the_notes() {
+        use caelumora_agents::tool::ToolProvider;
+        let tools = tools(&prompts_with(NAMESPACE, PROMPTS)).unwrap().tools();
+        for tool in tools {
+            let mode = match tool.description().name.as_str() {
+                READ_NOTES_TOOL_NAME => Access::read(NOTES),
+                _ => Access::write(NOTES),
+            };
+            let accesses = tool.accesses(&Value::Null);
+            assert_eq!(accesses, Accesses::Declared(vec![mode]), "{}", tool.description().name);
+        }
     }
 }

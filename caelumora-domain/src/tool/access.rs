@@ -1,7 +1,7 @@
 //! What a tool's call reads and writes (`Accesses`, issue 667), and when two calls conflict: when
 //! one of them writes what both name.
 //!
-//! A resource is named by a pattern in the form of a URI - `workspace://w1/src/main.rs`,
+//! A resource is named by a pattern in the form of a URI - `workspace://src/main.rs`,
 //! `notes://**`, `turn://plan` -: a scheme and a path of segments, of which `*` stands for one and
 //! `**` for any number. Whether two patterns can name a common resource is decided segment by
 //! segment, conservatively: a segment with a placeholder may match anything, so that a wrong answer

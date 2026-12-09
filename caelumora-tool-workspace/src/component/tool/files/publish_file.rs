@@ -5,13 +5,13 @@
 use super::super::reading;
 use super::super::tool;
 use super::PUBLISH_FILE;
-use super::{digest, of_file, path};
+use super::{digest, of_file, path, reading_files};
 use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
-use caelumora_domain::tool::ToolDescription;
+use caelumora_domain::tool::{Accesses, ToolDescription};
 use caelumora_domain::tool::{ToolParameters, ToolPresentation};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -73,6 +73,11 @@ impl PublishFileTool {
 impl Tool for PublishFileTool {
     fn description(&self) -> &ToolDescription {
         &self.description
+    }
+
+    /// What a call reads: the file it offers, as it is now - it changes nothing (issue 667).
+    fn accesses(&self, params: &Value) -> Accesses {
+        reading_files(params, "path", false)
     }
 
     async fn execute(

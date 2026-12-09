@@ -18,7 +18,7 @@ use caelumora_agents::tool::{
 use caelumora_agents::turn::Turn;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
-use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolVisibility};
+use caelumora_domain::tool::{Access, Accesses, ToolDescription, ToolParameters, ToolVisibility};
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -44,7 +44,7 @@ pub(super) fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                     visibility: ToolVisibility::HIDDEN,
                     classification: None,
                     presentation: NOTE_PRESENTATION,
-                    accesses: Default::default(),
+                    accesses: writing_memory(),
                 },
                 (),
             )?,
@@ -65,7 +65,7 @@ pub(super) fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                     visibility: ToolVisibility::HIDDEN,
                     classification: None,
                     presentation: NOTE_PRESENTATION,
-                    accesses: Default::default(),
+                    accesses: writing_memory(),
                 },
                 (),
             )?,
@@ -83,7 +83,7 @@ pub(super) fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                     visibility: ToolVisibility::HIDDEN,
                     classification: None,
                     presentation: NOTE_PRESENTATION,
-                    accesses: Default::default(),
+                    accesses: writing_memory(),
                 },
                 (),
             )?,
@@ -101,7 +101,7 @@ pub(super) fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                     visibility: ToolVisibility::HIDDEN,
                     classification: None,
                     presentation: NOTE_PRESENTATION,
-                    accesses: Default::default(),
+                    accesses: writing_memory(),
                 },
                 (),
             )?,
@@ -225,6 +225,11 @@ impl Tool for ReclassifyMemoryTool {
     }
 }
 
+/// What a call of one of its tools touches (issue 667): the agent's memory, which it writes.
+fn writing_memory() -> Accesses {
+    Accesses::Declared(vec![Access::write("memory://**")])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -242,5 +247,13 @@ mod tests {
                 .all(|t| (t.presentation, t.visibility)
                     == (NOTE_PRESENTATION, ToolVisibility::HIDDEN))
         );
+    }
+
+    /// Issue 667: every call of its tools writes the agent's memory, and waits for one before it.
+    #[test]
+    fn every_tool_writes_the_agents_memory() {
+        let tools = tools(&prompts_with(NAMESPACE, PROMPTS)).unwrap().tools();
+        let written = Accesses::Declared(vec![Access::write("memory://**")]);
+        assert!(tools.iter().all(|tool| tool.accesses(&Value::Null) == written));
     }
 }

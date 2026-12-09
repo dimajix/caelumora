@@ -38,7 +38,7 @@ use caelumora_domain::history::HistoryEntry;
 use caelumora_domain::message::{Message, MessageEvent, MessageId};
 use caelumora_domain::question::{Answers, Questions};
 use caelumora_domain::tool::testing::make_tool_description;
-use caelumora_domain::tool::{ToolDescription, ToolVisibility};
+use caelumora_domain::tool::{Access, Accesses, ToolDescription, ToolVisibility};
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::command_name::CommandName;
 use caelumora_domain::work::TurnId;
@@ -245,6 +245,7 @@ pub(super) fn agent_kernel(
         register_renaming_calls(registry)?;
         register_whispering_tool(registry)?;
         register_calling_tool(registry)?;
+        register_shelf_tools(registry)?;
         Ok(())
     };
     let defaults = ComponentConfig {
@@ -442,6 +443,95 @@ fn register_calling_tool(registry: &mut ComponentRegistry) -> Result<(), Registe
             Ok(facets)
         },
     )
+}
+
+/// Registers `test_shelf_tools`: the tools `look`, which reads the shelf, and `put`, which writes
+/// it, as they say (`Tool::accesses`, issue 667) - each telling how many looks ran with it, on the
+/// one shelf they share.
+fn register_shelf_tools(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
+    registry.register(
+        ComponentKind::new("test_shelf_tools").provides::<dyn ToolProvider>(),
+        |_descriptor, _context| {
+            let shelf = Arc::new(Shelf::default());
+            let described = |name: &str, access: Access| ToolDescription {
+                accesses: Accesses::Declared(vec![access]),
+                ..make_tool_description(name)
+            };
+            let look = Looking {
+                description: described("look", Access::read("shelf://**")),
+                shelf: Arc::clone(&shelf),
+            };
+            let put = Putting { description: described("put", Access::write("shelf://**")), shelf };
+            let tools: Vec<Arc<dyn Tool>> = vec![Arc::new(look), Arc::new(put)];
+            let mut facets = ComponentFacets::empty();
+            facets
+                .insert::<dyn ToolProvider>(Arc::new(FixedTools::new("shelf".to_string(), tools)));
+            Ok(facets)
+        },
+    )
+}
+
+/// The looks at the shelf that run now, and the most that ran at once.
+#[derive(Debug, Default)]
+struct Shelf {
+    looking: AtomicUsize,
+    most: AtomicUsize,
+}
+
+/// The tool `look` on a shelf: it waits a little for another look to run beside it, and answers
+/// how many ran at once at most.
+#[derive(Debug)]
+struct Looking {
+    description: ToolDescription,
+    shelf: Arc<Shelf>,
+}
+
+#[async_trait::async_trait]
+impl Tool for Looking {
+    fn description(&self) -> &ToolDescription {
+        &self.description
+    }
+    async fn execute(
+        &self,
+        _params: &Value,
+        _answers: Option<&Answers>,
+        _turn: &Turn<'_>,
+    ) -> ToolResult<ToolOutput> {
+        let shelf = &self.shelf;
+        let now = shelf.looking.fetch_add(1, Ordering::SeqCst) + 1;
+        shelf.most.fetch_max(now, Ordering::SeqCst);
+        for _ in 0..200 {
+            if shelf.most.load(Ordering::SeqCst) >= 2 {
+                break;
+            }
+            time::sleep(Duration::from_millis(10)).await;
+        }
+        shelf.looking.fetch_sub(1, Ordering::SeqCst);
+        Ok(serde_json::json!({ "together": shelf.most.load(Ordering::SeqCst) }).into())
+    }
+}
+
+/// The tool `put` on a shelf: it answers how many looks ran as it began.
+#[derive(Debug)]
+struct Putting {
+    description: ToolDescription,
+    shelf: Arc<Shelf>,
+}
+
+#[async_trait::async_trait]
+impl Tool for Putting {
+    fn description(&self) -> &ToolDescription {
+        &self.description
+    }
+    async fn execute(
+        &self,
+        _params: &Value,
+        _answers: Option<&Answers>,
+        _turn: &Turn<'_>,
+    ) -> ToolResult<ToolOutput> {
+        let looking = self.shelf.looking.load(Ordering::SeqCst);
+        Ok(serde_json::json!({ "looking": looking }).into())
+    }
 }
 
 /// The tool `calling`, which answers the message of the turn that calls it.

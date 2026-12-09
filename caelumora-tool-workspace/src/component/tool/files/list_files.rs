@@ -4,14 +4,14 @@
 use super::super::reading;
 use super::super::tool;
 use super::LIST_FILES;
-use super::{of_file, path};
+use super::{of_file, path, reading_files};
 use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, Tool, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
 use caelumora_api::workspace::files::FileEntry;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
-use caelumora_domain::tool::ToolDescription;
+use caelumora_domain::tool::{Accesses, ToolDescription};
 use caelumora_domain::tool::{ToolParameters, ToolPresentation};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -66,6 +66,11 @@ impl ListFilesTool {
 impl Tool for ListFilesTool {
     fn description(&self) -> &ToolDescription {
         &self.description
+    }
+
+    /// What a call reads: the directory it names, and all under it (issue 667).
+    fn accesses(&self, params: &Value) -> Accesses {
+        reading_files(params, "path", true)
     }
 
     async fn execute(
