@@ -25,14 +25,15 @@
 //! when it began, its answer classified as what it has seen - and given up
 //! when the channel was lowered since.
 
+mod exchange;
+mod open_tasks;
+
+use self::exchange::{answered, record, Answer, Asked, Ending, Exchange, Step, Taken};
+use self::open_tasks::{OpenTasks, TaskStreams};
 use super::body::AgentBody;
 use super::run_control::{Aside, RunControl};
 use crate::command::AgentCommand;
-use crate::error::failure_message;
-use crate::external::{
-    ExternalAgent, ExternalAgentError, ExternalAgentResult, ExternalEvent, ExternalStream,
-    OutboundMessage, Said,
-};
+use crate::external::{ExternalAgent, ExternalAgentError, ExternalAgentResult, ExternalEvent};
 use crate::message::PerceiveInProcessor;
 use crate::prompt::external_context::EXTERNAL_CONTEXT_KIND;
 use crate::prompt::ContextProvider;
@@ -52,12 +53,10 @@ use caelumora_domain::agent::RetryRefused;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::command::CommandDescription;
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
-use caelumora_domain::confidentiality::Classification;
-use caelumora_domain::context::{ContextResolver, Placement, PromptAt, PromptPart};
-use caelumora_domain::digest;
-use caelumora_domain::external_agent::{OpenTaskState, TaskId};
+use caelumora_domain::context::{KnowledgeRef, PromptPart};
+use caelumora_domain::external_agent::TaskId;
 use caelumora_domain::history::Heard;
-use caelumora_domain::message::{Message, MessageId, MessageRole};
+use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::text::shortened;
 use caelumora_domain::transcript::TranscriptEntry;
 use caelumora_domain::turn::GivenUpReason;
@@ -66,15 +65,11 @@ use caelumora_domain::value::name::Name;
 use caelumora_domain::work::{TurnId, Work};
 use chrono::{DateTime, Utc};
 use futures::future::BoxFuture;
-use futures::stream;
-use futures::stream::{BoxStream, SelectAll};
 use futures::StreamExt;
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::sync::Arc;
 use tokio::time;
 use tokio::time::Instant;
-use tokio_util::sync::{CancellationToken, DropGuard};
+use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, trace, warn, Instrument};
 
 #[derive(Debug)]
@@ -91,47 +86,18 @@ pub(crate) struct ExternalAgentActor {
     control: RunControl,
     /// The remote agent: exactly one (issue 179).
     remote: ComponentImpl<dyn ExternalAgent>,
-    /// The prompt parts the remote agent has not been given yet, by what
-    /// tells them apart (`part_key`), in the order they came: a part that
-    /// changed, until a send that reaches the remote agent gave it - also
-    /// when its provider, telling only changes, has nothing new by then. A
-    /// plain lock, never held across an await.
-    pending_prompts: Mutex<Vec<(String, PromptPart)>>,
 }
 
-/// What tells `part`, the `index`th the context provider gave, apart from
-/// the others: the component it came from, else its place among them.
-fn part_key(part: &PromptPart, index: usize) -> String {
-    match &part.placement {
-        Placement::Frame { component: Some(component), .. } | Placement::Given { component } => {
-            component.clone()
-        }
-        Placement::Frame { component: None, .. } => format!("#{index}"),
-    }
-}
-
-/// How an exchange with the remote agent ended.
-enum Ending {
-    /// It answered - with nothing, if it had nothing to say or was
-    /// cancelled before it said anything.
-    Answered(Option<Box<Message>>),
-    /// The answer broke off before its task ended (issues 195, 591): the task goes on, what came
-    /// of it so far kept with it, and the answer is deferred - said with the rest, on its own, when
-    /// the task ends.
-    Deferred,
-    /// It failed or refused the task, for the reason given.
-    Failed(String),
-    /// The channel was lowered to this classification since it began: it
-    /// is given up, nothing of it is published (issue 212).
-    Lowered(Classification),
-    /// The actor left the channel meanwhile: the answer is given up,
-    /// nothing of it published, and the channel told (issue 262).
-    Left,
-    /// The channel stopped meanwhile (issue 377): the remote task goes on,
-    /// what came of it so far kept with it, and the answer is said when it
-    /// ends - followed again when the channel runs again. Nothing is said
-    /// now.
-    Stopped,
+/// What a handling of an external agent's open tasks leaves its run loop to do, in this order: the
+/// remote tasks to cancel, each in the authority of whoever began it and closed in its state
+/// already, the state to store if it changed, then what it told (`carry_out_handled`). Unlike a
+/// move of a machine (`shell::Moved`), whose effects start after what it told, the remote agent is
+/// asked to cancel first, as the external agent did before its machine (issue 667).
+#[derive(Default)]
+struct Handled {
+    cancel: Vec<(ActorId, TaskId)>,
+    store: bool,
+    told: Telling,
 }
 
 impl ExternalAgentActor {
@@ -199,50 +165,21 @@ impl ExternalAgentActor {
             body: body.handing_over(tell),
             control,
             remote,
-            pending_prompts: Mutex::new(Vec::new()),
         })
     }
 
-    /// The prompt parts for `work` the remote agent has not been given yet
-    /// (issues 204, 214), from its context provider: each that is not what
-    /// it was given last of it (`RemoteState::given_prompts`), and each that
-    /// a send which failed did not give and its component still gives - in
-    /// the order they came. The work
-    /// has seen all the parts and the knowledge they hold, given now or
-    /// before: the remote agent knows them.
+    /// The prompt parts its context provider assembles for `work` (issues 204, 214), with the
+    /// knowledge they hold.
     ///
     /// # Errors
     /// If its context provider cannot assemble them.
-    async fn prompts_to_give(
+    async fn context(
         &self,
         state: &AgentChannelState,
-        work: &mut Work,
-    ) -> Result<Vec<(String, PromptPart)>> {
+        work: &Work,
+    ) -> Result<(Vec<PromptPart>, Vec<KnowledgeRef>)> {
         let situation = self.body.situation(work, self.thread(), state);
-        let (parts, knowledge) = self.body.current_context(&situation, state).await?;
-        work.take_in_context(&parts, knowledge);
-        let mut pending = self.pending_prompts();
-        // A part whose component gives none now is not given: what it said no longer holds.
-        let keys: Vec<String> =
-            parts.iter().enumerate().map(|(index, part)| part_key(part, index)).collect();
-        pending.retain(|(key, _)| keys.contains(key));
-        for (index, part) in parts.into_iter().enumerate() {
-            let key = part_key(&part, index);
-            let due = !state.remote.has_given(&key, &digest::prompt(&part.text));
-            match pending.iter().position(|(k, _)| *k == key) {
-                Some(at) if due => pending[at].1 = part,
-                Some(at) => {
-                    pending.remove(at);
-                }
-                None if due => pending.push((key, part)),
-                None => {}
-            }
-        }
-        Ok(pending.clone())
-    }
-
-    fn pending_prompts(&self) -> MutexGuard<'_, Vec<(String, PromptPart)>> {
-        self.pending_prompts.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.body.current_context(&situation, state).await
     }
 
     /// Moves it to `state` and tells the users at once, if that is a move
@@ -337,8 +274,8 @@ impl ExternalAgentActor {
         telling.send(output).await.unwrap_or_else(|e| warn!("{:#}", e));
     }
 
-    /// Answers the `ResponseRequested` in `request`. Whatever happens, the answer ends here -
-    /// published, deferred to its remote task that goes on (issue 591), or given up with
+    /// Answers the `ResponseRequested` in `request` (`Exchange`). Whatever happens, the answer ends
+    /// here - published, deferred to its remote task that goes on (issue 591), or given up with
     /// `TurnGivenUp` -, or its channel stops and it ends with the remote task it waits for (issue
     /// 377); and the state is stored. An error ends the answer, never the actor. Published or
     /// deferred, it answered a request to respond that is the very next event in `rx` too, in its
@@ -348,21 +285,20 @@ impl ExternalAgentActor {
         &self,
         state: &mut AgentChannelState,
         request: &Envelope,
+        pending: &mut Vec<(String, PromptPart)>,
         rx: &mut Box<dyn EventReceiver>,
         output: &dyn EventSender,
     ) {
-        // The work of this exchange, as a turn: bound by the channel as it
-        // is now (issue 212), and how it ends is told as its turn's end. How
-        // the remote agent is given what was said is recorded with the
-        // context of what comes of it, so that the context is resolved as it
-        // was given (issue 135).
-        let (answering, work) = self.body.work_for(request);
-        let mut work = work.given_as(self.body.profile);
+        let mut telling = Telling::default();
+        let mut exchange = Exchange::begin(&self.body, request, self.thread(), &mut telling);
         // A turn of its own, whose token `cancel`, `stop` and `end` reach.
-        self.control.begin_turn(self.thread(), work.turn_id);
+        self.control.begin_turn(self.thread(), exchange.work().turn_id);
         let token = self.control.token();
         self.go_to(ActorState::Planning, output).await;
-        let ending = self.exchange(state, &answering, &mut work, &token, output).await;
+        let ending = match telling.send(output).await {
+            Ok(()) => self.exchange(state, &mut exchange, pending, &token, output).await,
+            Err(e) => Err(e),
+        };
         // Its answer deferred, the turn goes on in its task: set aside, so that a cancel reaches
         // it there - one asked since the exchange ended goes with it (issue 591).
         if matches!(ending, Ok(Ending::Deferred)) {
@@ -372,186 +308,68 @@ impl ExternalAgentActor {
             self.body.drop_answered(state, self.thread(), request.context.initiator_id, rx).await;
         }
         self.body.store(state).await;
-        let events = match ending {
-            // A request is always answered, with nothing if need be.
-            Ok(Ending::Answered(message)) => {
-                answered(Some(work.turn_id), message.map(|message| *message))
-            }
-            Ok(Ending::Deferred) => vec![ActorEvent::TurnFinished {
-                turn_id: work.turn_id,
-                messages: Vec::new(),
-                deferred: true,
-            }],
-            Ok(Ending::Failed(reason)) => {
-                info!("External agent {} {} failed its task: {}", self.id(), self.name(), reason);
-                vec![ActorEvent::TurnGivenUp {
-                    turn_id: work.turn_id,
-                    reason: GivenUpReason::Failed {
-                        message: format!("{} could not answer: {reason}", self.name()),
-                    },
-                }]
-            }
-            Ok(Ending::Lowered(channel)) => {
-                info!(
-                    "External agent {} {} gives up its answer: the channel was lowered to {}",
-                    self.id(),
-                    self.name(),
-                    channel
-                );
-                vec![ActorEvent::TurnGivenUp {
-                    turn_id: work.turn_id,
-                    reason: GivenUpReason::Lowered { channel },
-                }]
-            }
-            Ok(Ending::Left) => {
-                info!(
-                    "External agent {} {} gives up its answer: it left the channel",
-                    self.id(),
-                    self.name()
-                );
-                vec![ActorEvent::TurnGivenUp { turn_id: work.turn_id, reason: GivenUpReason::Left }]
-            }
-            Ok(Ending::Stopped) => {
-                info!(
-                    "External agent {} {} leaves its answer to its remote task: the channel stops",
-                    self.id(),
-                    self.name()
-                );
-                Vec::new()
-            }
-            Err(e) => {
-                tracing::error!(
-                    "External agent {} {} could not answer: {:#}",
-                    self.id(),
-                    self.name(),
-                    e
-                );
-                vec![ActorEvent::TurnGivenUp {
-                    turn_id: work.turn_id,
-                    reason: GivenUpReason::Failed { message: failure_message(&e) },
-                }]
-            }
-        };
-        answering.send_all(events, output).await;
+        let mut told = Telling::default();
+        exchange.end(&self.body, ending, &mut told);
+        told.send(output).await.unwrap_or_else(|e| warn!("{:#}", e));
         self.go_to(ActorState::Idle, output).await;
     }
 
-    /// Gives the remote agent what it has not heard yet and collects what
-    /// comes back, until the task ends, asks back, or `token` is cancelled.
-    #[expect(clippy::too_many_lines, reason = "to be simplified; older than the lint (issue 452)")]
+    /// Gives the remote agent what it has not heard yet (`Exchange::ask`, `outbound`) and collects
+    /// what comes back (`Exchange::take`), until the task ends, asks back, or `token` is
+    /// cancelled. `pending` holds the prompt parts the remote agent has not been given yet.
     async fn exchange(
         &self,
         state: &mut AgentChannelState,
-        answering: &Answering,
-        work: &mut Work,
+        exchange: &mut Exchange,
+        pending: &mut Vec<(String, PromptPart)>,
         token: &CancellationToken,
         output: &dyn EventSender,
     ) -> Result<Ending> {
-        // `work` is written as what it has seen - what the remote agent
-        // brings in itself, and all it was given in this channel (issue 212).
-        answering.send(ActorEvent::ResponseStarted { turn_id: work.turn_id }, output).await?;
-        let brought = self.remote.classification().unwrap_or_else(|| work.classification.clone());
-        if !self.body.runtime.may_publish(work.initiator(), &brought, &work.classification) {
-            return Ok(Ending::Failed(format!("its answers are classified {brought}, which may not be published in this channel ({})", work.classification)));
+        let declared = self.remote.classification();
+        let brings = declared.unwrap_or_else(|| exchange.work().classification.clone());
+        let asking = match exchange.ask(&self.body, state, brings)? {
+            Asked::Refused(reason) => return Ok(Ending::Failed(reason)),
+            Asked::Asking(asking) => asking,
+        };
+        if let Some((initiator, task)) = &asking.cancel {
+            self.cancel_remote(*initiator, task).await;
         }
-        work.see(&brought);
-        // All it was ever given: in the calls before, and what it is given
-        // now - every message, and every change of one, as it may have used
-        // either version (issue 236).
-        let thread = self.thread();
-        state.classifications_given(thread).iter().for_each(|c| work.see(c));
-        let given = ContextResolver::of(state, thread, self.body.runtime.prompts())
-            .given_messages(&work.context.frame.profile, self.id(), work.context.frame.time_zone)?;
-        // A task that asked back before the channel was lowered is not
-        // taken up: it is cancelled, and the request begins a new one.
-        if let Some(asking) = state.remote.asking().cloned() {
-            if let Some(begun) = state.remote.work_of(&asking) {
-                if self.body.lowered(&begun).is_some() {
-                    info!("External agent {} does not take up the task that asked back: the channel was lowered since", self.id());
-                    self.cancel_remote(state, begun.initiator(), &asking).await;
-                }
-            }
-        }
-        let answers = state.remote.asking().cloned();
-        if given.is_empty() && answers.is_none() {
+        if asking.is_empty() {
             debug!("External agent {} has nothing new to give; nothing to ask", self.id());
             return Ok(Ending::Answered(None));
         }
-        let prompts = self.prompts_to_give(state, work).await?;
-        let mut parts = Vec::with_capacity(prompts.len());
-        for (_, part) in &prompts {
-            // Part of the context of what comes of this call, where its
-            // provider placed it - one given into a turn's transcript before
-            // everything, as the remote agent is given every part; seen
-            // already.
-            let (at, role) = match part.placement {
-                Placement::Frame { at, role, .. } => (at, role),
-                // As what is given to read is (issue 539).
-                Placement::Given { .. } => (PromptAt::Start, MessageRole::System),
-            };
-            let reference =
-                state.keep_prompt(role, part.text.clone(), at, part.classification.clone());
-            work.context.frame.prompts.push(reference);
-            parts.push(part.text.clone());
-        }
-        let said = given
-            .into_iter()
-            .map(|m| Said { sender: m.sender_name, text: m.content.unwrap_or_default() })
-            .collect();
-        trace!("External agent {} is given {:?} after {:?}", self.id(), said, parts);
+        let (parts, knowledge) = self.context(state, exchange.work()).await?;
+        let prompts = exchange.take_in_prompts(state, parts, knowledge, pending);
+        let outbound = exchange.outbound(state, asking, &prompts);
+        trace!("External agent {} is given {:?}", self.id(), outbound);
         let mut stream = self
             .remote
             .send(
-                self.body.runtime.secrets(answering.event_context.initiator_id),
+                self.body.runtime.secrets(exchange.work().initiator()),
                 state.remote.conversation.as_ref(),
-                OutboundMessage { prompts: parts, said, answers: answers.clone() },
+                outbound,
             )
             .await?;
-        // Sent: from now on the remote agent has heard it, whatever comes
-        // back - its prompt parts are given, the transcript starts anew, and
-        // what was given is the context of what comes of this call (issue
-        // 205). A send that failed sends it again with the next call.
-        for (key, part) in prompts {
-            state.remote.give(key, digest::prompt(&part.text));
+        // A send that failed sends it again with the next call.
+        pending.clear();
+        if exchange.sent(state, prompts) {
+            self.body.store(state).await;
         }
-        self.pending_prompts().clear();
-        work.context.transcript = state.transcript.start_anew(self.thread());
-        // The task that asked back is taken up by this call, whether or not
-        // the remote agent tells it as begun again (issue 213).
-        if let Some(asked) = &answers {
-            self.begin_task(state, asked, work).await;
-        }
-
-        let mut task = answers;
-        let mut answer = Answer::default();
         loop {
             let next = tokio::select! {
                 biased;
                 _ = token.cancelled() => {
-                    // The channel stops (issue 377): the remote task is
-                    // left to work on, and what came of it so far is kept
-                    // with it, as when the answer breaks off (issue 195).
-                    // Without a task there is nothing to follow: it ends as
-                    // a cancel does.
                     if self.control.is_ending() && !self.control.has_left() {
-                        if let Some(open) = &task {
-                            state.remote.set_unsaid(open, answer.finish());
-                            return Ok(Ending::Stopped);
-                        }
-                        break;
+                        return Ok(exchange.stopped(&self.body, state));
                     }
-                    if let Some(task) = &task {
-                        self.cancel_remote(state, work.initiator(), task).await;
+                    if let Some(task) = exchange.close_task(state) {
+                        self.cancel_remote(exchange.work().initiator(), &task).await;
                     }
+                    // Left meanwhile, too: nothing of it is published.
                     if self.control.has_left() {
                         return Ok(Ending::Left);
                     }
-                    // A lowering cancels the channel's actors: what came so
-                    // far is then not published, but given up (issue 212).
-                    if let Some(channel) = self.body.lowered(work) {
-                        return Ok(Ending::Lowered(channel));
-                    }
-                    break;
+                    return Ok(exchange.cancelled(&self.body, state));
                 }
                 next = stream.next() => next,
             };
@@ -569,53 +387,47 @@ impl ExternalAgentActor {
                             self.id()
                         ),
                     }
-                    // The remote side owes an end; without one the task is left open, as far
-                    // as anyone knows, and followed again: what came so far is kept with it and
-                    // said with the rest when it ends - not now, cut off, and then again (issue
-                    // 195). The answer to the request is deferred until then (issue 591).
-                    if let Some(open) = &task {
-                        state.remote.set_unsaid(open, answer.finish());
-                        return Ok(Ending::Deferred);
+                    if let Some(deferred) = exchange.broke(state) {
+                        return Ok(deferred);
                     }
-                    // No task to follow: what came is all there is.
                     match broken {
                         Some(Err(e)) => return Err(e.into()),
                         _ => break,
                     }
                 }
             };
-            match answer.take(state, task.as_ref(), event) {
-                Step::Continue => {}
-                // The task it began, done as this work from now on.
-                Step::Started(started) => {
-                    self.begin_task(state, &started, work).await;
-                    task = Some(started);
-                }
-                // Shown as it is written, to whoever waits for the answer.
-                Step::Partial(piece) => {
-                    let partial = self.message(Some(piece), work.label(), Some(work.turn_id));
-                    answering.send(ActorEvent::PartialMessageGenerated(partial), output).await?;
-                }
-                Step::Ended => break,
-                Step::Failed(reason) => return Ok(Ending::Failed(reason)),
+            let mut told = Telling::default();
+            match exchange.take(&self.body, state, event, &mut told) {
+                Taken::On => {}
+                Taken::Begun => self.body.store(state).await,
+                Taken::Ended => break,
+                Taken::Failed(reason) => return Ok(Ending::Failed(reason)),
             }
+            told.send(output).await?;
         }
-
-        Ok(Ending::Answered(self.record(state, answer, work.label(), Some(work)).map(Box::new)))
+        Ok(exchange.answered_so_far(&self.body, state))
     }
 
-    /// Records `task` as begun - or, asked back before, taken up again - by
-    /// `work` (`RemoteState::begin`): done in the request's context from now
-    /// on. Stored at once, with what was given for it: a crash while the
-    /// task works leaves it to be followed after the restart, not forgotten
-    /// while the remote agent goes on with it.
-    async fn begin_task(&self, state: &mut AgentChannelState, task: &TaskId, work: &Work) {
-        state.remote.begin(task, work);
-        self.body.store(state).await;
+    /// Carries out what a handling of its open tasks left (`Handled`): the remote tasks to cancel,
+    /// then the state stored if it changed, then what it told.
+    async fn carry_out_handled(
+        &self,
+        state: &mut AgentChannelState,
+        handled: Handled,
+        output: &dyn EventSender,
+    ) {
+        let Handled { cancel, store, mut told } = handled;
+        for (initiator, task) in cancel {
+            self.cancel_remote(initiator, &task).await;
+        }
+        if store {
+            self.body.store(state).await;
+        }
+        told.send(output).await.unwrap_or_else(|e| warn!("{:#}", e));
     }
 
     /// Re-attaches to every task left working that is not followed and is due to be
-    /// (`FollowedTasks`, `ExternalAgent::resume`), in the authority it is done with
+    /// (`OpenTasks`, `ExternalAgent::resume`), in the authority it is done with
     /// (`initiator_of`): after a restart, when the answer to a request ended before its task did,
     /// and again, after a pause that grows, when following it broke off or failed (issue 591). A
     /// task its remote agent does not know is given up as failed (`give_up_unknown`). A task that
@@ -626,35 +438,40 @@ impl ExternalAgentActor {
     async fn follow_open_tasks(
         &self,
         state: &mut AgentChannelState,
-        followed: &mut FollowedTasks,
+        open: &mut OpenTasks,
+        streams: &mut TaskStreams,
         output: &dyn EventSender,
     ) {
         let working: Vec<TaskId> = state.remote.working().cloned().collect();
-        followed.keep_working(&working);
+        open.keep_working(&working);
+        streams.keep_working(&working);
         if self.control.is_ending() {
             return;
         }
         for task in working {
-            if !followed.is_due(&task, Instant::now()) {
+            if !open.is_due(&task, Instant::now()) {
                 continue;
             }
             let work = state.remote.work_of(&task);
-            if self.give_up_lowered(state, &task, work.as_ref(), output).await {
+            let mut handled = Handled::default();
+            if self.give_up_lowered(state, &task, work.as_ref(), &mut handled) {
+                self.carry_out_handled(state, handled, output).await;
                 continue;
             }
             let secrets = self.body.runtime.secrets(self.initiator_of(state, &task));
             match self.remote.resume(secrets, &task).await {
                 Ok(stream) => {
                     debug!("External agent {} follows its open task again", self.id());
-                    let unsaid = state.remote.unsaid_of(&task);
-                    followed.follow(task, stream, unsaid);
+                    open.follow(task.clone(), state.remote.unsaid_of(&task));
+                    streams.follow(task, stream);
                 }
                 Err(ExternalAgentError::UnknownTask { .. }) => {
-                    self.give_up_unknown(state, &task, followed, output).await;
+                    self.give_up_unknown(state, &task, open, streams, &mut handled);
+                    self.carry_out_handled(state, handled, output).await;
                 }
                 Err(e) => {
                     warn!("External agent {} cannot follow its open task: {:#}", self.id(), e);
-                    followed.lost(&task, Instant::now());
+                    open.lost(&task, Instant::now());
                 }
             }
         }
@@ -679,7 +496,8 @@ impl ExternalAgentActor {
     async fn cancel_asked_tasks(
         &self,
         state: &mut AgentChannelState,
-        followed: &mut FollowedTasks,
+        open: &mut OpenTasks,
+        streams: &mut TaskStreams,
         output: &dyn EventSender,
     ) {
         while let Some((_, turn)) = self.control.asked_aside(Aside::GoingOn) {
@@ -689,13 +507,17 @@ impl ExternalAgentActor {
             if let Some(task) = state.remote.working_as(turn).cloned() {
                 info!("External agent {} {} cancels its open task", self.id(), self.name());
                 let unsaid = state.remote.unsaid_of(&task);
-                let answer = followed.forget(&task).unwrap_or_else(|| Answer::after(unsaid));
+                let answer = open.forget(&task).unwrap_or_else(|| Answer::after(unsaid));
+                streams.cut(&task);
                 let work = state.remote.work_of(&task);
-                if !self.give_up_lowered(state, &task, work.as_ref(), output).await {
+                let mut handled = Handled::default();
+                if !self.give_up_lowered(state, &task, work.as_ref(), &mut handled) {
                     let initiator = self.initiator_of(state, &task);
-                    self.cancel_remote(state, initiator, &task).await;
-                    self.speak(state, work, Ok(answer), output).await;
+                    state.remote.close(&task);
+                    handled.cancel.push((initiator, task));
+                    self.speak(state, work, Ok(answer), &mut handled);
                 }
+                self.carry_out_handled(state, handled, output).await;
             }
             // Its turn is set aside no longer, the task ended or not found.
             self.keep_tasks_in_step(state);
@@ -704,12 +526,12 @@ impl ExternalAgentActor {
 
     /// Gives up the open `task`, done as `work`, if its channel was lowered since the work began
     /// (`give_up_task`, issue 212); whether it did.
-    async fn give_up_lowered(
+    fn give_up_lowered(
         &self,
         state: &mut AgentChannelState,
         task: &TaskId,
         work: Option<&Work>,
-        output: &dyn EventSender,
+        handled: &mut Handled,
     ) -> bool {
         let Some((work, channel)) = work.and_then(|work| Some((work, self.body.lowered(work)?)))
         else {
@@ -721,28 +543,31 @@ impl ExternalAgentActor {
             self.name(),
             channel
         );
-        self.give_up_task(state, task, work, GivenUpReason::Lowered { channel }, output).await;
+        self.give_up_task(state, task, work, GivenUpReason::Lowered { channel }, handled);
         true
     }
 
     /// Gives up every open task as it leaves its channel, or as it starts again where its
     /// membership changed or ended since they began (issue 659): nobody waits for them any more. A
     /// working one as `give_up_task` gives it up (`GivenUpReason::Left`); one that asked back is
-    /// cancelled alone, as its turn ended with the question, which was its answer. Stored once all
-    /// are.
+    /// cancelled alone, as its turn ended with the question, which was its answer. Each is carried
+    /// out on its own, and the state stored once all are.
     async fn give_up_open_tasks(&self, state: &mut AgentChannelState, output: &dyn EventSender) {
         let working: Vec<TaskId> = state.remote.working().cloned().collect();
         let open: Vec<TaskId> = state.remote.open_tasks.iter().map(|t| t.task.clone()).collect();
         for task in open {
+            let mut handled = Handled::default();
             match state.remote.work_of(&task).filter(|_| working.contains(&task)) {
                 Some(work) => {
-                    self.give_up_task(state, &task, &work, GivenUpReason::Left, output).await;
+                    self.give_up_task(state, &task, &work, GivenUpReason::Left, &mut handled);
                 }
                 None => {
                     let initiator = self.initiator_of(state, &task);
-                    self.cancel_remote(state, initiator, &task).await;
+                    state.remote.close(&task);
+                    handled.cancel.push((initiator, task));
                 }
             }
+            self.carry_out_handled(state, handled, output).await;
         }
         self.body.store(state).await;
     }
@@ -766,12 +591,13 @@ impl ExternalAgentActor {
     /// Gives up the open `task`, which its remote agent does not know (issue 591): followed no
     /// longer, forgotten and stored so, and its failure said as the turn of the request that began
     /// it (`speak`), so that whoever waits for its answer is not left waiting.
-    async fn give_up_unknown(
+    fn give_up_unknown(
         &self,
         state: &mut AgentChannelState,
         task: &TaskId,
-        followed: &mut FollowedTasks,
-        output: &dyn EventSender,
+        open: &mut OpenTasks,
+        streams: &mut TaskStreams,
+        handled: &mut Handled,
     ) {
         info!(
             "External agent {} {} gives up its open task: its remote agent does not know it",
@@ -780,9 +606,10 @@ impl ExternalAgentActor {
         );
         let work = state.remote.work_of(task);
         state.remote.close(task);
-        followed.forget(task);
+        open.forget(task);
+        streams.cut(task);
         let reason = "its remote agent no longer knows the task".to_string();
-        self.speak(state, work, Err(reason), output).await;
+        self.speak(state, work, Err(reason), handled);
     }
 
     /// Takes in `event` of the followed `task` - `None` once its stream ends. When the task has
@@ -790,17 +617,18 @@ impl ExternalAgentActor {
     /// before its task does is followed again, after a pause (issue 591); one that tells that the
     /// remote agent does not know the task gives it up (`give_up_unknown`). A task followed no
     /// longer - closed meanwhile - says nothing more.
-    async fn on_followed(
+    fn on_followed(
         &self,
         state: &mut AgentChannelState,
         task: TaskId,
         event: Option<ExternalAgentResult<ExternalEvent>>,
-        followed: &mut FollowedTasks,
-        output: &dyn EventSender,
+        open: &mut OpenTasks,
+        streams: &mut TaskStreams,
+        handled: &mut Handled,
     ) {
         // Read before the task may be closed by what comes of it.
         let work = state.remote.work_of(&task);
-        let Some(answer) = followed.answer(&task) else { return };
+        let Some(answer) = open.answer(&task) else { return };
         let outcome = match event {
             // It is known to be open and working, and nobody waits for its pieces: what it says is
             // said once it ends. Something of its work - not only where it stands - begins the
@@ -810,7 +638,7 @@ impl ExternalAgentActor {
                     !matches!(event, ExternalEvent::Conversation(_) | ExternalEvent::Started(_));
                 let step = answer.take(state, Some(&task), event);
                 if of_its_work {
-                    followed.heard_of(&task);
+                    open.heard_of(&task);
                 }
                 match step {
                     Step::Continue | Step::Started(_) | Step::Partial(_) => return,
@@ -819,7 +647,7 @@ impl ExternalAgentActor {
                 }
             }
             Some(Err(ExternalAgentError::UnknownTask { .. })) => {
-                self.give_up_unknown(state, &task, followed, output).await;
+                self.give_up_unknown(state, &task, open, streams, handled);
                 return;
             }
             // The task has not ended: nothing is said of it. What came so far waits for whatever
@@ -839,19 +667,21 @@ impl ExternalAgentActor {
                     );
                 }
                 if state.remote.working().any(|working| *working == task) {
-                    followed.lost(&task, Instant::now());
+                    open.lost(&task, Instant::now());
                 } else {
-                    followed.forget(&task);
+                    open.forget(&task);
                 }
+                streams.cut(&task);
                 return;
             }
         };
-        let answer = followed.forget(&task).unwrap_or_default();
+        let answer = open.forget(&task).unwrap_or_default();
+        streams.cut(&task);
         // Said now, if it asks back and stays open.
         state.remote.set_unsaid(&task, None);
         // Not said at all if its channel was lowered since it began.
-        if !self.give_up_lowered(state, &task, work.as_ref(), output).await {
-            self.speak(state, work, outcome.map(|()| answer), output).await;
+        if !self.give_up_lowered(state, &task, work.as_ref(), handled) {
+            self.speak(state, work, outcome.map(|()| answer), handled);
         }
     }
 
@@ -867,12 +697,12 @@ impl ExternalAgentActor {
     /// classified as the work has seen (issue 212), with the context of the call that began the
     /// task or last took it up (issue 205). A task without it speaks afresh, as the agent itself,
     /// classified as its remote agent declares, else as the channel is now.
-    async fn speak(
+    fn speak(
         &self,
         state: &mut AgentChannelState,
         work: Option<Work>,
         outcome: Result<Answer, String>,
-        output: &dyn EventSender,
+        handled: &mut Handled,
     ) {
         let channel = self.body.runtime.channel_classification();
         let (answering, label) = match &work {
@@ -891,33 +721,35 @@ impl ExternalAgentActor {
             // came -, so that whoever waits for its deferred answer is not left waiting (issue
             // 591). A task nobody asked for says nothing if it has nothing to say.
             Ok(answer) => {
-                let message = self.record(state, answer, label, work.as_ref());
+                let message = record(&self.body, state, answer, label, work.as_ref());
                 answered(work.as_ref().map(|w| w.turn_id), message)
             }
         };
-        self.body.store(state).await;
-        answering.send_all(events, output).await;
+        handled.store = true;
+        for event in events {
+            handled.told.tell(&answering, event);
+        }
     }
 
     /// Gives up the open `task`, done as `work`, for `reason` - its channel lowered since it began
     /// (issue 212), or the agent leaving (issue 659): nothing of what came of it is said, the
     /// remote agent is asked to cancel it if it has not ended, it is forgotten and stored so, and
     /// the users are told in its context, as for a turn.
-    async fn give_up_task(
+    fn give_up_task(
         &self,
         state: &mut AgentChannelState,
         task: &TaskId,
         work: &Work,
         reason: GivenUpReason,
-        output: &dyn EventSender,
+        handled: &mut Handled,
     ) {
         if state.remote.work_of(task).is_some() {
-            self.cancel_remote(state, work.initiator(), task).await;
+            state.remote.close(task);
+            handled.cancel.push((work.initiator(), task.clone()));
         }
-        self.body.store(state).await;
-        Answering::continuing(work)
-            .send_all(vec![ActorEvent::TurnGivenUp { turn_id: work.turn_id, reason }], output)
-            .await;
+        handled.store = true;
+        let given_up = ActorEvent::TurnGivenUp { turn_id: work.turn_id, reason };
+        handled.told.tell(&Answering::continuing(work), given_up);
     }
 
     /// Who began the request the open `task` answers - as a turn answers the initiator of its
@@ -927,296 +759,12 @@ impl ExternalAgentActor {
         state.remote.work_of(task).map_or_else(|| self.id(), |work| work.initiator())
     }
 
-    /// Asks the remote agent to cancel `task`, and forgets it: a cancel that
-    /// does not get through leaves a task nobody waits for any more.
-    async fn cancel_remote(
-        &self,
-        state: &mut AgentChannelState,
-        initiator: ActorId,
-        task: &TaskId,
-    ) {
+    /// Asks the remote agent, for `initiator`, to cancel `task`, closed in the agent's state
+    /// already: a cancel that does not get through leaves a task nobody waits for any more.
+    async fn cancel_remote(&self, initiator: ActorId, task: &TaskId) {
         let secrets = self.body.runtime.secrets(initiator);
         if let Err(e) = self.remote.cancel(secrets, task).await {
             warn!("External agent {} cannot cancel its task: {:#}", self.id(), e);
-        }
-        state.remote.close(task);
-    }
-
-    /// The message `answer` comes to - `None` if nothing came - classified
-    /// `classification`, as what came of `work`, if that is known: of its
-    /// turn (issue 235), with what the remote agent was given in the call it
-    /// came of (`Work::context`) as what it was produced from, for its
-    /// channel's history to hold (issue 417) - its frame kept once by digest
-    /// in `state` (issue 426).
-    fn record(
-        &self,
-        state: &mut AgentChannelState,
-        answer: Answer,
-        classification: Classification,
-        work: Option<&Work>,
-    ) -> Option<Message> {
-        let message = self.message(Some(answer.finish()?), classification, work.map(|w| w.turn_id));
-        let message = match work {
-            Some(work) => message.produced_from_context(
-                work.context.transcript,
-                state.keep_frame(&work.context.frame),
-            ),
-            None => message,
-        };
-        trace!("External agent {} answers {:?}", self.id(), message.content);
-        Some(message)
-    }
-
-    /// A message of this agent with `content`, of the turn `turn_id`.
-    fn message(
-        &self,
-        content: Option<String>,
-        classification: Classification,
-        turn_id: Option<TurnId>,
-    ) -> Message {
-        Message {
-            role: MessageRole::Assistant,
-            content,
-            id: MessageId::new(),
-            sender_id: self.id(),
-            sender_name: self.name().to_string(),
-            turn_id,
-            ..Message::new(classification)
-        }
-    }
-}
-
-/// The first pause before an open task is followed again whose following broke off or failed
-/// (issue 591); each further try in a row waits twice as long, up to `FOLLOW_AGAIN_MOST`.
-const FOLLOW_AGAIN_FIRST: Duration = Duration::from_secs(1);
-
-/// The longest pause before an open task is followed again.
-const FOLLOW_AGAIN_MOST: Duration = Duration::from_secs(300);
-
-/// What an event of a followed task comes as: with its task, and `None` once its stream ends.
-type FollowedEvent = (TaskId, Option<ExternalAgentResult<ExternalEvent>>);
-
-/// The open tasks an actor follows in its run (issue 591): the stream of each followed, with what
-/// came of it so far, and of each lost - whose stream ended or broke before the task did, or that
-/// could not be followed - when it is followed again: after a pause that doubles with each try in
-/// a row, from `FOLLOW_AGAIN_FIRST` up to `FOLLOW_AGAIN_MOST`, so that a remote side that keeps
-/// breaking off does not keep the actor busy. It keeps only tasks still working (`keep_working`).
-#[derive(Default)]
-struct FollowedTasks {
-    /// The streams followed, each event with its task.
-    streams: SelectAll<BoxStream<'static, FollowedEvent>>,
-    /// Where each task followed or lost stands.
-    tasks: HashMap<TaskId, Following>,
-}
-
-/// Where an open task an actor follows stands.
-enum Following {
-    /// Its stream is followed: what came of it so far, and how many tries in a row failed before.
-    /// The stream is cut off once this is dropped - the task lost, forgotten or followed anew -,
-    /// so that only the stream it is followed by now feeds it (`_cut`).
-    Followed { answer: Answer, tries: u32, _cut: DropGuard },
-    /// Following it failed `tries` times in a row; it is followed again from `due` on.
-    Lost { tries: u32, due: Instant },
-}
-
-impl FollowedTasks {
-    /// Follows `task` by `stream`, its end included, `unsaid` having come of it before and not been
-    /// said (issue 195); the stream is cut off once the task is followed by it no longer.
-    fn follow(&mut self, task: TaskId, stream: ExternalStream, unsaid: Option<String>) {
-        let tries = self.tries(&task);
-        let cut = CancellationToken::new();
-        let (tag, end, cut_off) = (task.clone(), task.clone(), cut.clone());
-        let tagged = stream
-            .map(move |event| (tag.clone(), Some(event)))
-            .chain(stream::once(async move { (end, None) }))
-            .take_until(async move { cut_off.cancelled().await });
-        self.streams.push(Box::pin(tagged));
-        let answer = Answer::after(unsaid);
-        let followed = Following::Followed { answer, tries, _cut: cut.drop_guard() };
-        self.tasks.insert(task, followed);
-    }
-
-    /// How many tries in a row at following `task` failed.
-    fn tries(&self, task: &TaskId) -> u32 {
-        match self.tasks.get(task) {
-            Some(Following::Followed { tries, .. } | Following::Lost { tries, .. }) => *tries,
-            None => 0,
-        }
-    }
-
-    /// Whether it follows any stream.
-    fn follows_any(&self) -> bool {
-        !self.streams.is_empty()
-    }
-
-    /// The next event of a task followed; `None` if it follows none.
-    async fn next(&mut self) -> Option<FollowedEvent> {
-        self.streams.next().await
-    }
-
-    /// Whether `task` is to be followed at `now`: neither followed nor lost, or due again.
-    fn is_due(&self, task: &TaskId, now: Instant) -> bool {
-        match self.tasks.get(task) {
-            None => true,
-            Some(Following::Followed { .. }) => false,
-            Some(Following::Lost { due, .. }) => *due <= now,
-        }
-    }
-
-    /// What came so far of `task`, if it is followed.
-    fn answer(&mut self, task: &TaskId) -> Option<&mut Answer> {
-        match self.tasks.get_mut(task) {
-            Some(Following::Followed { answer, .. }) => Some(answer),
-            _ => None,
-        }
-    }
-
-    /// Something of the work of `task`, which is followed, was heard: a try that worked, so that
-    /// the next pause begins anew.
-    fn heard_of(&mut self, task: &TaskId) {
-        if let Some(Following::Followed { tries, .. }) = self.tasks.get_mut(task) {
-            *tries = 0;
-        }
-    }
-
-    /// Following `task` broke off or failed at `now`: what came of it is dropped, and it is
-    /// followed again after a pause twice as long as the one before.
-    fn lost(&mut self, task: &TaskId, now: Instant) {
-        let tries = self.tries(task);
-        let pause = FOLLOW_AGAIN_FIRST.saturating_mul(2u32.saturating_pow(tries));
-        let due = now + pause.min(FOLLOW_AGAIN_MOST);
-        self.tasks.insert(task.clone(), Following::Lost { tries: tries + 1, due });
-    }
-
-    /// `task` is followed no longer - it ended, asks back, or was given up -; what came of it, if
-    /// it was followed. Its stream is cut off.
-    fn forget(&mut self, task: &TaskId) -> Option<Answer> {
-        match self.tasks.remove(task) {
-            Some(Following::Followed { answer, .. }) => Some(answer),
-            _ => None,
-        }
-    }
-
-    /// Keeps the tasks of `working` alone: one no longer working is followed no longer, its stream
-    /// cut off.
-    fn keep_working(&mut self, working: &[TaskId]) {
-        self.tasks.retain(|task, _| working.contains(task));
-    }
-
-    /// When the next task lost is due to be followed again, if one is lost.
-    fn next_due(&self) -> Option<Instant> {
-        let lost = self.tasks.values().filter_map(|followed| match followed {
-            Following::Lost { due, .. } => Some(*due),
-            Following::Followed { .. } => None,
-        });
-        lost.min()
-    }
-}
-
-/// What came back so far.
-#[derive(Default)]
-struct Answer {
-    /// What came of the task before - while it was asked - and was not said
-    /// yet (issue 195).
-    unsaid: Option<String>,
-    /// The whole messages, in order.
-    parts: Vec<String>,
-    /// The pieces of the message being written.
-    partial: String,
-}
-
-/// What an event of the remote agent comes to, once taken in.
-enum Step {
-    /// Nothing more than taken in.
-    Continue,
-    /// A task began, or the task answered was taken up again.
-    Started(TaskId),
-    /// A piece of the message being written.
-    Partial(String),
-    /// The task ended or asks back: the answer is complete.
-    Ended,
-    /// The task failed or was refused, for the reason given.
-    Failed(String),
-}
-
-impl Answer {
-    /// The answer of a task of which `unsaid` came before.
-    fn after(unsaid: Option<String>) -> Self {
-        Self { unsaid, ..Self::default() }
-    }
-
-    /// Takes in `event` of `task` - the one it belongs to, if known - what it
-    /// says into the answer, what it tells of the conversation and the task
-    /// into `state`.
-    fn take(
-        &mut self,
-        state: &mut AgentChannelState,
-        task: Option<&TaskId>,
-        event: ExternalEvent,
-    ) -> Step {
-        match event {
-            ExternalEvent::Conversation(conversation) => {
-                state.remote.converse_in(conversation);
-                Step::Continue
-            }
-            ExternalEvent::Started(started) => Step::Started(started),
-            ExternalEvent::Partial(piece) => {
-                self.partial.push_str(&piece);
-                Step::Partial(piece)
-            }
-            ExternalEvent::Message(text) => {
-                self.add(text);
-                Step::Continue
-            }
-            ExternalEvent::InputRequired(question) => {
-                self.add(question);
-                if let Some(task) = task {
-                    state.remote.open(task, OpenTaskState::InputRequired);
-                }
-                Step::Ended
-            }
-            ExternalEvent::Completed | ExternalEvent::Canceled => {
-                if let Some(task) = task {
-                    state.remote.close(task);
-                }
-                Step::Ended
-            }
-            ExternalEvent::Failed(reason) => {
-                if let Some(task) = task {
-                    state.remote.close(task);
-                }
-                Step::Failed(reason)
-            }
-        }
-    }
-
-    /// Whether nothing came - since the task was followed.
-    fn is_empty(&self) -> bool {
-        self.parts.is_empty() && self.partial.is_empty()
-    }
-
-    /// A whole message: it replaces the pieces of it that came before.
-    fn add(&mut self, text: String) {
-        self.partial.clear();
-        if !text.is_empty() {
-            self.parts.push(text);
-        }
-    }
-
-    /// The answer as one text - with what was being written when it ended,
-    /// and what came before and was not said yet - or `None` if nothing
-    /// came. A remote agent that repeats what came before (A2A's `GetTask`
-    /// gives a task's whole result) is not said to repeat it.
-    fn finish(mut self) -> Option<String> {
-        if !self.partial.is_empty() {
-            self.parts.push(self.partial);
-        }
-        let text = (!self.parts.is_empty()).then(|| self.parts.join("\n\n"));
-        match (self.unsaid, text) {
-            (Some(unsaid), Some(text)) if !text.starts_with(&unsaid) => {
-                Some(format!("{unsaid}\n\n{text}"))
-            }
-            (unsaid, text) => text.or(unsaid),
         }
     }
 }
@@ -1337,19 +885,6 @@ fn notice(was: &Message, now: Option<&Message>, at: DateTime<Utc>) -> Message {
     }
 }
 
-/// The events that publish an answer: the message, if there is one, and -
-/// of the work `turn_id` - the end of the turn. What it says unasked is of
-/// no turn, and answered by itself (issue 258).
-fn answered(turn_id: Option<TurnId>, message: Option<Message>) -> Vec<ActorEvent> {
-    let complete = message.clone().map(ActorEvent::CompleteMessageGenerated);
-    let finished = turn_id.map(|turn_id| ActorEvent::TurnFinished {
-        turn_id,
-        messages: message.into_iter().collect(),
-        deferred: false,
-    });
-    complete.into_iter().chain(finished).collect()
-}
-
 #[async_trait]
 impl Actor for ExternalAgentActor {
     fn id(&self) -> ActorId {
@@ -1407,16 +942,22 @@ impl Actor for ExternalAgentActor {
         info!("ExternalAgentActor {} is starting", self.id());
         // Whoever watches already learns where it starts.
         self.announce(self.control.state(), &*output).await;
-        // The open tasks it follows between requests, and what came of them
-        // so far. While it answers a request, what they send waits.
-        let mut followed = FollowedTasks::default();
+        // The open tasks it follows between requests, what came of them so far, and the streams it
+        // follows them by. While it answers a request, what they send waits.
+        let mut open = OpenTasks::default();
+        let mut streams = TaskStreams::default();
+        // The prompt parts the remote agent has not been given yet, by what tells them apart
+        // (`part_key`), in the order they came: a part that changed, until a send that reaches the
+        // remote agent gave it - also when its provider, telling only changes, has nothing new by
+        // then.
+        let mut pending = Vec::new();
         self.reconcile(&mut state, &*output).await;
-        self.follow_open_tasks(&mut state, &mut followed, &*output).await;
+        self.follow_open_tasks(&mut state, &mut open, &mut streams, &*output).await;
         loop {
             self.keep_tasks_in_step(&state);
             // What others said, a request to respond, an open task's news, a lost one due, or a
             // cancel of its tasks.
-            let next_due = followed.next_due();
+            let next_due = open.next_due();
             let due = time::sleep_until(next_due.unwrap_or_else(Instant::now));
             tokio::select! {
                 () = self.control.ending() => break,
@@ -1427,22 +968,31 @@ impl Actor for ExternalAgentActor {
                         self.hear(&mut state, received, &mut rx, &*output).await
                     {
                         let span = envelope_span(&request.context, request.event.kind());
-                        self.respond(&mut state, &request, &mut rx, &*output)
+                        self.respond(&mut state, &request, &mut pending, &mut rx, &*output)
                             .instrument(span)
                             .await;
-                        self.follow_open_tasks(&mut state, &mut followed, &*output).await;
+                        self.follow_open_tasks(&mut state, &mut open, &mut streams, &*output).await;
                     }
                 }
-                Some((task, event)) = followed.next(), if followed.follows_any() => {
-                    self.on_followed(&mut state, task, event, &mut followed, &*output).await;
+                Some((task, event)) = streams.next(), if streams.follows_any() => {
+                    let mut handled = Handled::default();
+                    self.on_followed(
+                        &mut state,
+                        task,
+                        event,
+                        &mut open,
+                        &mut streams,
+                        &mut handled,
+                    );
+                    self.carry_out_handled(&mut state, handled, &*output).await;
                 }
                 // A task lost is due to be followed again (issue 591).
                 () = due, if next_due.is_some() => {
-                    self.follow_open_tasks(&mut state, &mut followed, &*output).await;
+                    self.follow_open_tasks(&mut state, &mut open, &mut streams, &*output).await;
                 }
                 // A cancel asked the turn of an open task to end (issue 591).
                 () = self.control.asked() => {
-                    self.cancel_asked_tasks(&mut state, &mut followed, &*output).await;
+                    self.cancel_asked_tasks(&mut state, &mut open, &mut streams, &*output).await;
                 }
             }
             // Where it stands now, if it moved without telling: after a
@@ -1488,7 +1038,9 @@ mod tests {
     use super::*;
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::ChannelId;
+    use caelumora_domain::confidentiality::Classification;
     use caelumora_domain::message::testing::make_message;
+    use caelumora_domain::message::MessageRole;
     use caelumora_domain::user::UserId;
     use caelumora_store::memory::MemoryStore;
     use caelumora_store::transcript::{TranscriptStore, Transcripts};
@@ -1510,7 +1062,6 @@ mod tests {
                 fail_policy: Default::default(),
                 facet: Arc::new(ScriptedExternalAgent::answering(Vec::new())),
             },
-            pending_prompts: Mutex::new(Vec::new()),
         };
         let (tx, mut rx) = mpsc::channel(8);
         let output = InMemoryEventSender::new(tx);
@@ -1524,67 +1075,6 @@ mod tests {
             told.push(envelope.context.thread_id);
         }
         assert_eq!(told, [there, line], "in its turn's thread, then in the line");
-    }
-
-    /// Issue 591: a task lost is due again after a pause that doubles with each try in a row, up
-    /// to the longest, and begins anew once something of its work was heard; a task followed is
-    /// not due, nor is one followed again after it was lost; one no longer working is kept no
-    /// longer.
-    #[test]
-    fn a_task_lost_is_followed_again_after_a_pause_that_grows() {
-        let mut followed = FollowedTasks::default();
-        let task = TaskId("t-1".to_string());
-        let open = || -> ExternalStream { Box::pin(stream::pending()) };
-        let now = Instant::now();
-        assert!(followed.is_due(&task, now), "never followed");
-        followed.follow(task.clone(), open(), None);
-        assert!(!followed.is_due(&task, now), "followed");
-        let pauses: Vec<u64> = (0..11)
-            .map(|_| {
-                followed.lost(&task, now);
-                followed.next_due().map_or(0, |due| (due - now).as_secs())
-            })
-            .collect();
-        assert_eq!(pauses, [1, 2, 4, 8, 16, 32, 64, 128, 256, 300, 300], "doubling, bounded");
-        assert!(!followed.is_due(&task, now) && followed.is_due(&task, now + FOLLOW_AGAIN_MOST));
-
-        followed.follow(task.clone(), open(), None);
-        assert_eq!(followed.next_due(), None, "followed again: nothing due");
-        followed.lost(&task, now);
-        assert_eq!(followed.next_due(), Some(now + FOLLOW_AGAIN_MOST), "the tries kept");
-        followed.follow(task.clone(), open(), None);
-        followed.heard_of(&task);
-        followed.lost(&task, now);
-        assert_eq!(followed.next_due(), Some(now + FOLLOW_AGAIN_FIRST), "anew once heard of");
-
-        followed.keep_working(&[]);
-        assert!(followed.next_due().is_none() && followed.is_due(&task, now), "not working");
-        followed.follow(task.clone(), open(), Some("so far".to_string()));
-        let answer = followed.forget(&task).and_then(Answer::finish);
-        assert_eq!(answer.as_deref(), Some("so far"), "what came of it before");
-        assert!(followed.answer(&task).is_none(), "forgotten");
-    }
-
-    /// Issue 591: a task followed anew is fed by its new stream alone - the old one cut off, its
-    /// end too -, so that nothing is taken in twice.
-    #[tokio::test]
-    async fn a_task_followed_anew_is_fed_by_its_new_stream_alone() {
-        let mut followed = FollowedTasks::default();
-        let task = TaskId("t-1".to_string());
-        let says = |text: &str| -> ExternalStream {
-            let said = stream::iter(vec![Ok(ExternalEvent::Message(text.to_string()))]);
-            Box::pin(said.chain(stream::pending()))
-        };
-        followed.follow(task.clone(), says("before"), None);
-        followed.forget(&task);
-        followed.follow(task.clone(), says("now"), None);
-        let (_, event) = followed.next().await.expect("an event");
-        assert!(
-            matches!(&event, Some(Ok(ExternalEvent::Message(text))) if text == "now"),
-            "of the stream followed now: {event:?}"
-        );
-        let more = time::timeout(Duration::from_millis(50), followed.next()).await;
-        assert!(more.is_err(), "nothing of the old stream, not even its end");
     }
 
     fn said(sender: ActorId, name: &str, text: &str) -> Message {
@@ -1728,78 +1218,6 @@ mod tests {
             (apart.content.as_deref(), apart.classification),
             (Some("[changed an earlier message; it now reads:] hello"), of("sales")),
             "no audience in common: without the quote"
-        );
-    }
-
-    #[test]
-    fn what_the_remote_agent_sends_is_taken_into_the_answer_and_the_state() {
-        let task = TaskId("t-1".to_string());
-        let mut state = AgentChannelState::default();
-        state.remote.open(&task, OpenTaskState::Working);
-        let mut answer = Answer::default();
-
-        assert!(matches!(
-            answer.take(&mut state, Some(&task), ExternalEvent::Partial("Wh".to_string())),
-            Step::Partial(p) if p == "Wh"
-        ));
-        assert!(matches!(
-            answer.take(
-                &mut state,
-                Some(&task),
-                ExternalEvent::InputRequired("Which city?".to_string())
-            ),
-            Step::Ended
-        ));
-        assert_eq!(
-            state.remote.open_tasks[0].state,
-            OpenTaskState::InputRequired,
-            "asking back keeps the task open"
-        );
-        assert_eq!(
-            answer.finish().as_deref(),
-            Some("Which city?"),
-            "the question replaces its pieces"
-        );
-
-        let mut answer = Answer::default();
-        assert!(matches!(
-            answer.take(&mut state, Some(&task), ExternalEvent::Failed("no".to_string())),
-            Step::Failed(r) if r == "no"
-        ));
-        assert!(state.remote.open_tasks.is_empty(), "a failed task is forgotten");
-    }
-
-    #[test]
-    fn an_answer_is_its_whole_messages_and_what_was_being_written() {
-        let mut answer = Answer::default();
-        answer.partial.push_str("Hel");
-        answer.add("Hello.".to_string());
-        answer.partial.push_str("How");
-        assert_eq!(answer.finish().as_deref(), Some("Hello.\n\nHow"));
-        assert_eq!(Answer::default().finish(), None, "nothing came");
-    }
-
-    #[test]
-    fn what_came_before_is_said_with_the_rest_but_not_twice() {
-        let unsaid = || Some("Here it".to_string());
-        let mut repeated = Answer::after(unsaid());
-        repeated.add("Here it is.".to_string());
-        assert_eq!(
-            repeated.finish().as_deref(),
-            Some("Here it is."),
-            "the remote agent repeated it"
-        );
-        let mut new = Answer::after(unsaid());
-        new.add("is.".to_string());
-        assert_eq!(
-            new.finish().as_deref(),
-            Some("Here it\n\nis."),
-            "the remote agent only went on"
-        );
-        assert_eq!(
-            Answer::after(unsaid()).finish().as_deref(),
-            Some("Here it"),
-            "nothing came after it"
         );
     }
 }

@@ -556,3 +556,23 @@ no lock over the state; the methods leave signals and answer from what the machi
   (`Machine::untold` answers a `Result`). The shell's own rules are held by tests with a machine
   of their own: what could not be told costs the work under way, and an effect a signal breaks off
   as it starts starts broken off.
+- **2026-12-09** — Step 6b done, a refactoring without behaviour changes, the interface agreed with
+  the maintainer: the external agent's code is a module of its own (`external_agent/`), and what
+  writes its state awaits nothing. An answer under way is an `Exchange` (`exchange.rs`), whose
+  parts are synchronous - begun, what it asks, the prompt parts taken in, its outbound message,
+  sent, what an event of the remote agent comes to, broken off, ended -, while the actor sends,
+  follows and cancels at the remote agent and gathers the prompt parts; what it decides of the
+  open tasks it follows (`OpenTasks`) is apart from the streams it follows them by
+  (`TaskStreams`), and the handling of an open task leaves what it did (`Handled`: the remote tasks
+  to cancel, whether to store, what it told) for the run loop to carry out in that order - the
+  remote agent asked to cancel first, as before. The prompt parts not given yet are the run
+  loop's, no longer a lock of the actor. Beside the agreed parts, `Exchange::take_in_prompts`
+  takes in what the context provider assembled, `broke` a stream that broke before its task ended
+  and `answered_so_far` what came; rather than one `broken_off`, an exchange broken off is
+  `stopped`, or has its task closed (`close_task`) and ends as left or `cancelled` once the remote
+  agent was asked to cancel it - as the security suite holds, the remote task is cancelled before
+  it is asked whether what came may still be published, and whether the agent left is read after
+  the cancel, as before. What differs, without consequence: the thread an exchange gives its
+  transcript of is read as it begins, not again after the send; what an open task's handling
+  tells is made into envelopes as it is told, before the store and the remote cancel; and of what
+  cannot be told, the first failure is logged, not each.
