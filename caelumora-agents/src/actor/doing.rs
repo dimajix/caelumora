@@ -17,9 +17,9 @@ use std::mem;
 /// so that a turn without its tools and context is never stored, and what is told follows what is
 /// stored (issue 667).
 #[derive(Debug)]
-pub(super) struct Preparing {
-    pub(super) request: Envelope,
-    pub(super) telling: Telling,
+struct Preparing {
+    request: Envelope,
+    telling: Telling,
 }
 
 /// What an agent run here works on, and how far its step is (issue 667): nothing, a turn - from its
@@ -29,15 +29,22 @@ pub(super) struct Preparing {
 pub(super) enum Doing {
     /// Nothing: it is between turns, and its turns under way, if any, wait.
     Nothing,
-    /// The turn under way in `thread`, at `at`.
-    Turn { thread: ThreadId, at: TurnAt },
+    /// The turn under way in a thread, and how far its step is.
+    Turn(TurnWorkedOn),
     /// The command a request asks for, carried out as a step from its beginning (issue 269).
     Command(Box<Envelope>),
 }
 
+/// The turn an agent works on: its thread, and how far its step is.
+#[derive(Debug)]
+pub(super) struct TurnWorkedOn {
+    thread: ThreadId,
+    at: TurnAt,
+}
+
 /// How far the turn an agent works on is with its step.
 #[derive(Debug)]
-pub(super) enum TurnAt {
+enum TurnAt {
     /// Being prepared (`Step::Prepare`), what beginning it told and changed held back.
     Preparing(Box<Preparing>),
     /// A step of it runs, whose end the machine has not taken.
@@ -71,17 +78,44 @@ pub(super) enum CallEnd {
 }
 
 impl Doing {
+    /// The turn under way in `thread`, between its steps.
+    pub(super) fn between(thread: ThreadId) -> Self {
+        Doing::Turn(TurnWorkedOn { thread, at: TurnAt::Between })
+    }
+
+    /// The turn begun in `thread` and being prepared, for `request`, `telling` what its beginning
+    /// told, held back.
+    pub(super) fn begun(thread: ThreadId, request: Envelope, telling: Telling) -> Self {
+        let preparing = Box::new(Preparing { request, telling });
+        Doing::Turn(TurnWorkedOn { thread, at: TurnAt::Preparing(preparing) })
+    }
+
     /// What an agent whose state in its channel is `state` works on as it resumes: the turn it
     /// goes on with (`AgentChannelState::resumes_in`), between its steps, else nothing.
     pub(super) fn resuming(state: &AgentChannelState) -> Self {
-        let between = |thread| Doing::Turn { thread, at: TurnAt::Between };
-        state.resumes_in().map_or(Doing::Nothing, between)
+        state.resumes_in().map_or(Doing::Nothing, Doing::between)
+    }
+
+    /// How far the step of the turn it works on is, if it works on one.
+    fn at(&self) -> Option<&TurnAt> {
+        match self {
+            Doing::Turn(turn) => Some(&turn.at),
+            Doing::Nothing | Doing::Command(_) => None,
+        }
+    }
+
+    /// How far the step of the turn it works on is, to change, if it works on one.
+    fn at_mut(&mut self) -> Option<&mut TurnAt> {
+        match self {
+            Doing::Turn(turn) => Some(&mut turn.at),
+            Doing::Nothing | Doing::Command(_) => None,
+        }
     }
 
     /// The thread of the turn it works on.
     pub(super) fn thread(&self) -> Option<ThreadId> {
         match self {
-            Doing::Turn { thread, .. } => Some(*thread),
+            Doing::Turn(turn) => Some(turn.thread),
             Doing::Nothing | Doing::Command(_) => None,
         }
     }
@@ -90,7 +124,7 @@ impl Doing {
     /// a command always.
     pub(super) fn stepping(&self) -> bool {
         match self {
-            Doing::Turn { at, .. } => !matches!(at, TurnAt::Between),
+            Doing::Turn(turn) => !matches!(turn.at, TurnAt::Between),
             Doing::Command(_) => true,
             Doing::Nothing => false,
         }
@@ -103,19 +137,19 @@ impl Doing {
 
     /// Whether the turn it works on is being prepared: neither stored nor told before it is.
     pub(super) fn preparing(&self) -> bool {
-        matches!(self, Doing::Turn { at: TurnAt::Preparing(_), .. })
+        matches!(self.at(), Some(TurnAt::Preparing(_)))
     }
 
     /// A step it asked for starts: the turn it works on steps - one being prepared is that step.
     pub(super) fn start_step(&mut self) {
-        if let Doing::Turn { at: at @ TurnAt::Between, .. } = self {
+        if let Some(at @ TurnAt::Between) = self.at_mut() {
             *at = TurnAt::Stepping;
         }
     }
 
     /// The call at `index` of the turn's tool step it asked for starts, beside those that run.
     pub(super) fn start_call(&mut self, index: usize) {
-        let Doing::Turn { at, .. } = self else { return };
+        let Some(at) = self.at_mut() else { return };
         match at {
             TurnAt::Calling { running, .. } => {
                 running.insert(index);
@@ -128,20 +162,21 @@ impl Doing {
     }
 
     /// The step it ran ended: the turn it works on is between its steps again; what preparing it
-    /// held back, if it was being prepared. Calls that run are no such step (`end_call`).
-    pub(super) fn end_step(&mut self) -> Option<Preparing> {
-        let Doing::Turn { at: at @ (TurnAt::Preparing(_) | TurnAt::Stepping), .. } = self else {
+    /// held back - the request it answers, and what its beginning told -, if it was being prepared.
+    /// Calls that run are no such step (`end_call`).
+    pub(super) fn end_step(&mut self) -> Option<(Envelope, Telling)> {
+        let Some(at @ (TurnAt::Preparing(_) | TurnAt::Stepping)) = self.at_mut() else {
             return None;
         };
         match mem::replace(at, TurnAt::Between) {
-            TurnAt::Preparing(preparing) => Some(*preparing),
+            TurnAt::Preparing(preparing) => Some((preparing.request, preparing.telling)),
             _ => None,
         }
     }
 
     /// Whether calls of the turn's tool step run.
     pub(super) fn calling(&self) -> bool {
-        matches!(self, Doing::Turn { at: TurnAt::Calling { .. }, .. })
+        matches!(self.at(), Some(TurnAt::Calling { .. }))
     }
 
     /// The call at `index` of the turn's tool step ended, bringing `brought` - or never started,
@@ -151,9 +186,7 @@ impl Doing {
     /// 667) - the order as they really ran, which across a call started later may depend on
     /// timing; between its steps once no other runs.
     pub(super) fn end_call(&mut self, index: usize, brought: Option<Brought>) -> CallEnd {
-        let Doing::Turn { at: at @ TurnAt::Calling { .. }, .. } = self else {
-            return CallEnd::Stale;
-        };
+        let Some(at) = self.at_mut() else { return CallEnd::Stale };
         let TurnAt::Calling { running, failed, ended } = at else { return CallEnd::Stale };
         if !running.remove(&index) {
             return CallEnd::Stale;
@@ -177,8 +210,8 @@ impl Doing {
     /// The calls of the turn's tool step that ended and whose ends are held, by their places
     /// (`end_call`): no longer running, nor to be broken off or interrupted.
     pub(super) fn ended_calls(&self) -> impl Iterator<Item = usize> + '_ {
-        let ended = match self {
-            Doing::Turn { at: TurnAt::Calling { ended, .. }, .. } => Some(ended),
+        let ended = match self.at() {
+            Some(TurnAt::Calling { ended, .. }) => Some(ended),
             _ => None,
         };
         ended.into_iter().flat_map(BTreeMap::keys).copied()
@@ -186,8 +219,8 @@ impl Doing {
 
     /// The calls of the turn's tool step that run, by their places.
     pub(super) fn calls(&self) -> impl Iterator<Item = usize> + '_ {
-        let running = match self {
-            Doing::Turn { at: TurnAt::Calling { running, .. }, .. } => Some(running),
+        let running = match self.at() {
+            Some(TurnAt::Calling { running, .. }) => Some(running),
             _ => None,
         };
         running.into_iter().flatten().copied()
@@ -196,8 +229,8 @@ impl Doing {
     /// Holds back the turn's failure, `message`, while calls of its tool step run - the first
     /// failure standing -, to give the turn up for once the last has ended; whether it did.
     pub(super) fn hold_failure(&mut self, message: String) -> bool {
-        match self {
-            Doing::Turn { at: TurnAt::Calling { failed, .. }, .. } => {
+        match self.at_mut() {
+            Some(TurnAt::Calling { failed, .. }) => {
                 failed.get_or_insert(message);
                 true
             }
@@ -207,7 +240,7 @@ impl Doing {
 
     /// Whether the turn failed while calls of its tool step run: no call starts any more.
     pub(super) fn failing(&self) -> bool {
-        matches!(self, Doing::Turn { at: TurnAt::Calling { failed: Some(_), .. }, .. })
+        matches!(self.at(), Some(TurnAt::Calling { failed: Some(_), .. }))
     }
 
     /// Where the agent stands as a whole, its state in its channel `state`: asleep, whatever it
@@ -218,8 +251,8 @@ impl Doing {
     pub(super) fn standing(&self, state: &AgentChannelState) -> ActorState {
         match self {
             _ if state.asleep => ActorState::Sleeping,
-            Doing::Turn { thread, .. } => {
-                state.turn(*thread).map_or(ActorState::Idle, TurnState::standing)
+            Doing::Turn(turn) => {
+                state.turn(turn.thread).map_or(ActorState::Idle, TurnState::standing)
             }
             Doing::Command(_) => ActorState::CarryingOutCommand,
             Doing::Nothing if !self.waiting(state).is_empty() => ActorState::WaitingForUser,
@@ -242,10 +275,108 @@ impl Doing {
 
 #[cfg(test)]
 mod tests {
-    use super::super::body::AgentBody;
     use super::*;
-    use caelumora_domain::actor::{ActorEvent, RequestReason};
-    use caelumora_domain::work::TurnId;
+    use caelumora_api::actor::Answering;
+    use caelumora_domain::actor::{ActorEvent, ActorId, RequestReason};
+    use caelumora_domain::agent::AgentId;
+    use caelumora_domain::channel::ChannelId;
+    use caelumora_domain::course::TurnKind;
+    use caelumora_domain::session::SessionId;
+    use caelumora_domain::tool::ToolCall;
+    use caelumora_domain::turn::CommandRequest;
+    use caelumora_domain::work::{TurnId, Work};
+
+    /// What the call `id` brings as it ends.
+    fn brought(id: &str) -> Brought {
+        let call = ToolCall::new(Some(id.to_string()), id, serde_json::Value::Null);
+        let result =
+            ToolCallResult::of(&call, Default::default(), id.to_string(), Default::default());
+        (result, TurnChanges::default())
+    }
+
+    /// The places of what an end hands over, in its order.
+    fn places(taken: &[(usize, Brought)]) -> Vec<usize> {
+        taken.iter().map(|(place, _)| *place).collect()
+    }
+
+    /// Issue 667: among calls that run at once, what a later call brings that ends first is held
+    /// until every earlier one has ended - no longer to be interrupted meanwhile -, and what was
+    /// held is handed over in the order the model made the calls.
+    #[test]
+    fn what_calls_bring_is_handed_over_in_the_order_they_were_made() {
+        let mut doing = Doing::between(ThreadId::default());
+        (0..3).for_each(|index| doing.start_call(index));
+        assert!(doing.calling() && doing.stepping(), "calls run");
+        let CallEnd::Others(taken) = doing.end_call(2, Some(brought("c"))) else {
+            panic!("earlier calls run still")
+        };
+        assert!(taken.is_empty(), "held behind the earlier ones");
+        let CallEnd::Others(taken) = doing.end_call(0, Some(brought("a"))) else {
+            panic!("a call runs still")
+        };
+        assert_eq!(places(&taken), [0], "no earlier call runs: handed over");
+        assert_eq!(doing.ended_calls().collect::<Vec<_>>(), [2], "its end held, not to interrupt");
+        assert_eq!(doing.calls().collect::<Vec<_>>(), [1], "the one that runs");
+        let CallEnd::Last { failed, taken } = doing.end_call(1, Some(brought("b"))) else {
+            panic!("the last call ended")
+        };
+        assert_eq!((failed, places(&taken)), (None, vec![1, 2]), "in the order they were made");
+        assert!(!doing.calling() && !doing.stepping(), "between its steps");
+    }
+
+    /// Issue 667: a failure while calls run is held - the first standing - and comes with the end
+    /// of the last; an end of a call it does not run is recognised as stale.
+    #[test]
+    fn the_first_failure_while_calls_run_comes_with_the_last_end() {
+        let mut doing = Doing::between(ThreadId::default());
+        assert!(!doing.hold_failure("none".to_string()), "no call runs: nothing to hold it for");
+        doing.start_call(0);
+        doing.start_call(1);
+        let held = doing.hold_failure("first".to_string());
+        assert!(held && doing.hold_failure("second".to_string()), "held while calls run");
+        assert!(doing.failing(), "no call starts any more");
+        assert!(matches!(doing.end_call(2, None), CallEnd::Stale), "a call it never ran");
+        assert!(matches!(doing.end_call(0, None), CallEnd::Others(_)), "one runs still");
+        let CallEnd::Last { failed, .. } = doing.end_call(1, None) else {
+            panic!("the last call ended")
+        };
+        assert_eq!(failed.as_deref(), Some("first"), "the first failure stands");
+        assert!(matches!(doing.end_call(1, None), CallEnd::Stale), "its calls have ended");
+    }
+
+    /// Issues 299, 602, 667: where the agent stands is derived from what it works on and its
+    /// state: asleep first, else the step of the turn it works on, a command, waiting while a turn
+    /// of it waits, or idle; and every answering turn but the one it works on waits - no command
+    /// turn.
+    #[test]
+    fn where_it_stands_and_which_turns_wait_is_derived_from_what_it_works_on() {
+        let (line, other, commanded) = (ThreadId::default(), ThreadId::new(), ThreadId::new());
+        let mut state = AgentChannelState::default();
+        assert_eq!(Doing::Nothing.standing(&state), ActorState::Idle, "nothing under way");
+        let on_line = Doing::between(line);
+        assert_eq!(on_line.standing(&state), ActorState::Idle, "no turn in its thread");
+        let work = || Work::new(Default::default(), None, Default::default(), Default::default());
+        state.begin_turn(line, work());
+        state.begin_turn(other, work());
+        state.begin_turn(commanded, work());
+        let command = CommandRequest {
+            command: "mark".to_string(),
+            args: String::new(),
+            issuer: ActorId::None,
+        };
+        state.turn_mut(commanded).expect("begun").kind = TurnKind::Command { command };
+        assert_eq!(on_line.standing(&state), ActorState::Planning, "the step of its turn");
+        assert_eq!(on_line.waiting(&state), BTreeSet::from([other]), "all but the one worked on");
+        let waiting = BTreeSet::from([line, other]);
+        assert_eq!(Doing::Nothing.waiting(&state), waiting, "every answering turn, no command");
+        assert_eq!(Doing::Nothing.standing(&state), ActorState::WaitingForUser, "a turn waits");
+        let asked = ActorEvent::ResponseRequested { reason: RequestReason::default() };
+        let command = Doing::Command(Box::new(Envelope::new(Default::default(), asked)));
+        let carrying_out = ActorState::CarryingOutCommand;
+        assert_eq!(command.standing(&state), carrying_out, "the command it carries out");
+        state.asleep = true;
+        assert_eq!(on_line.standing(&state), ActorState::Sleeping, "asleep, whatever it works on");
+    }
 
     /// Issue 667: the turn an agent works on is prepared, then steps, and stands between its
     /// steps; what preparing it held back comes out once, as the preparing ends.
@@ -259,16 +390,24 @@ mod tests {
             "a command from its beginning"
         );
         assert!(!Doing::Nothing.stepping(), "nothing worked on, no step");
-        let body = AgentBody::detached();
+        let agent = ActorId::Agent(AgentId::new());
+        let (session, channel) = (SessionId::new(), ChannelId::new());
+        let own = Answering::own(session, channel, thread, agent, "agent");
         let mut telling = Telling::default();
-        telling.tell(&body.own(thread), ActorEvent::ResponseStarted { turn_id: TurnId::new() });
-        let preparing = Preparing { request, telling };
-        let mut doing = Doing::Turn { thread, at: TurnAt::Preparing(Box::new(preparing)) };
+        telling.tell(&own, ActorEvent::ResponseStarted { turn_id: TurnId::new() });
+        let asked_at = request.timestamp;
+        let mut doing = Doing::begun(thread, request, telling);
         assert!(doing.preparing() && doing.steps_in(thread), "preparing is a step");
         doing.start_step();
         assert!(doing.preparing(), "the step it starts");
-        let held_back = doing.end_step().map(|preparing| preparing.telling.events().count());
-        assert_eq!(held_back, Some(1), "what it held back");
+        let held_back = doing.end_step().map(|(request, telling)| {
+            (
+                matches!(request.event, ActorEvent::ResponseRequested { .. }),
+                request.timestamp,
+                telling.events().count(),
+            )
+        });
+        assert_eq!(held_back, Some((true, asked_at, 1)), "the request and what it held back");
         assert!(!doing.stepping() && !doing.preparing(), "between its steps");
         assert!(doing.end_step().is_none(), "once");
         doing.start_step();

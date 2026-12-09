@@ -111,3 +111,13 @@ intake touches the type every part of the agent uses.
   for what is tested only through the machine (the order in which `end_call` hands over what calls
   bring, the failure it holds, `standing`, `waiting`). Fixed along the way: the machine asked
   whether calls run by a `match` on `TurnAt` rather than `Doing::calling`.
+- **2026-12-09** — Step 2b done, decided with the maintainer, without behaviour changes: `Doing`
+  stands as a part of its own. The turn it works on is a type with private fields
+  (`Doing::Turn(TurnWorkedOn)`), so that `TurnAt` and `Preparing` are private to their module;
+  the machine builds it by constructors (`Doing::between`, `Doing::begun`), and the end of a step
+  hands back what preparing held back as the request and what its beginning told. Its own tests
+  hold what was tested only through the machine: the order in which what calls bring is handed
+  over, three calls ending out of their order, the failure held while calls run, a stale end,
+  where the agent stands, and which turns wait - no command turn. Beside the agreed parts: the
+  constructor of a turn being prepared is named `begun`, as the query keeps `preparing`, beside
+  `stepping`, `calling` and `failing`.

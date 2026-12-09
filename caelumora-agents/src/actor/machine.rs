@@ -23,7 +23,7 @@
 
 use super::agent_control::{AgentControl, Life, Published, Signal};
 use super::body::{retry_target, AgentBody, Told};
-use super::doing::{Brought, CallEnd, Doing, Preparing, TurnAt};
+use super::doing::{Brought, CallEnd, Doing};
 use super::intake::{Batch, TakenIn, Taking};
 use super::shell::{self, Input, Machine, Moving, Next, Storing};
 use crate::activity::{ActivityOutput, ActivityProvider};
@@ -228,7 +228,7 @@ impl<'a> AgentMachine<'a> {
             return self.call_ended(index, end);
         }
         // What beginning a turn held back comes with the end of its preparing, however it ended.
-        let answered = self.doing.end_step().map(|Preparing { request, telling }| {
+        let answered = self.doing.end_step().map(|(request, telling)| {
             self.moving.telling = telling;
             request
         });
@@ -470,7 +470,7 @@ impl<'a> AgentMachine<'a> {
         let asked = waiting.iter().find(decided).copied();
         let going_on = || waiting.iter().find(goes_on).copied().filter(|_| !state.asleep);
         let Some(thread) = asked.or_else(going_on) else { return false };
-        self.doing = Doing::Turn { thread, at: TurnAt::Between };
+        self.doing = Doing::between(thread);
         true
     }
 
@@ -524,8 +524,7 @@ impl<'a> AgentMachine<'a> {
         // Neither stored nor told before it is prepared: a turn without its tools and context is
         // not to be resumed, and what is told follows what is stored.
         let telling = mem::take(&mut self.moving.telling);
-        let preparing = Preparing { request: answered, telling };
-        self.doing = Doing::Turn { thread, at: TurnAt::Preparing(Box::new(preparing)) };
+        self.doing = Doing::begun(thread, answered, telling);
         let prepare = Step::Prepare { thread, state: Box::new(self.state.clone()) };
         self.started(prepare)
     }
