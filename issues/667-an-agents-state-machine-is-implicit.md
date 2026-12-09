@@ -699,3 +699,7 @@ no lock over the state; the methods leave signals and answer from what the machi
   `Step::RunCall` lost the call's place, which the effect's name (`StepId::Call`) carries.
   Behaviour changes: calls of one answer that do not conflict run at once; their results are still
   told in the order the model made the calls.
+- **2026-12-09** — Step 8 done: the prototype (`work/2026-12-04-agent-machine/`) is removed, its
+  design carried over; its last state, with its README, is commit `56fc0fe6`. The "not kept yet"
+  of `PATTERNS.md` on the agent's machine went with step 6c-2, once the external agent moved by a
+  machine of its own. No behaviour changes.
