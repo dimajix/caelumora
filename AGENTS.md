@@ -101,14 +101,19 @@ under `## History`), and numbers are never reused.
     [ARCHITECTURE.md](docs/ARCHITECTURE.md)). When a caller needs something an owner does not offer,
     extend the owner rather than computing it at the caller.
 *   **A large type orchestrates its parts.** A type that has grown several groups of methods, each
-    on data of its own, is cut into parts, each with one clearly outlined task: a type that owns
-    the data its task needs and offers the methods on it. The large type keeps only what holds
-    them together - it builds its parts, hands each what it needs and orchestrates them. A part is
-    cut by its data, not by its code: one that would need the orchestrator's other parts handed to
-    every method is no part but glue, and stays a section of the orchestrator. How easily a piece
-    is tested alone is the touchstone: a part that can be built and tested without its
-    orchestrator is well cut; one whose test needs the whole is not, nor is a large type whose
-    every test needs all of it.
+    on data of its own, is cut into parts, each with one clearly outlined responsibility: a type
+    that owns the data its responsibility needs and offers the methods on it, even where its
+    orchestrator is its only user. The large type keeps only what holds them together - it builds
+    its parts, hands each what it needs, uses them and decides, where it matters, the order in
+    which they are called. Parts cut this way can be combined by more than one orchestrator, to
+    different ends - both machines of an agent holding the same move under way (`Moving`). A part
+    is cut by its data, not by its code: one that would need the orchestrator's other parts handed
+    to every method is no part of its own, and stays in the orchestrator. How easily a type is
+    tested alone is the touchstone: a part that can be built and tested without its orchestrator is
+    well cut; one whose test needs the whole is not, nor is a large type whose every test needs all
+    of it. A part tested alone is offered by a module of its own, whose tests use what that module
+    offers. Cutting an existing type changes who owns what: it is proposed as an architecture
+    decision.
 *   **Few generic types, not many helpers.** A new type or trait needs a responsibility of its own.
     One that only bundles parameters, wraps a single call, or serves a single call site is a sign
     that the responsibility belongs to an existing type; a `…Spec` - what a caller chooses of a new
