@@ -180,6 +180,7 @@ async fn discover_tools(
                 visibility: ToolVisibility::SHOWN,
                 classification: params.classification.clone(),
                 presentation: Default::default(),
+                accesses: Default::default(),
             };
             (t.name.to_string(), tool)
         })

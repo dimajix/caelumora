@@ -74,6 +74,7 @@ impl PublishArtifactTool {
             visibility: ToolVisibility::SHOWN,
             classification: None,
             presentation: ARTIFACT_PUBLISH_PRESENTATION,
+            accesses: Default::default(),
         };
         Ok(Self { description: described(prompts, NAMESPACE, ARTIFACTS_KIND, tool, ())? })
     }

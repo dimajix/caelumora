@@ -81,6 +81,7 @@ fn tool(
         visibility: ToolVisibility::SHOWN,
         classification: None,
         presentation,
+        accesses: Default::default(),
     };
     described(prompts, NAMESPACE, WORKSPACE_KIND, tool, values)
 }

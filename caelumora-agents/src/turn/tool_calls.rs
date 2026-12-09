@@ -243,10 +243,11 @@ impl<'t> ToolCalls<'t> {
 
     /// The calls that may run now, in the order the model made them, for the actor to run, each
     /// with its place in the step, which `record` takes, and the answers to its questions, if it
-    /// asked any (`ToolStep::ready`): no call runs before an earlier one that has not ended.
+    /// asked any (`ToolStep::runnable`): no call runs before an earlier one it conflicts with has
+    /// ended.
     pub(crate) fn to_run(&self) -> Vec<(usize, ToolCall, Option<Answers>)> {
         let Some(step) = self.turn.tool_step() else { return Vec::new() };
-        step.ready()
+        step.runnable()
             .filter_map(|(index, c)| match &c.status {
                 ToolCallStatus::Ready { answers } => {
                     Some((index, c.tool_call.clone(), answers.clone()))

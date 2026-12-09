@@ -94,6 +94,7 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
         visibility: ToolVisibility::SHOWN,
         classification: None,
         presentation: NOTE_LIST_PRESENTATION,
+        accesses: Default::default(),
     };
     let description = described(prompts, NAMESPACE, NOTES_KIND, read_notes, ())?;
     tools.push(Arc::new(ReadNotesTool { description }));
@@ -126,6 +127,7 @@ pub(crate) fn note_tools(
             visibility,
             classification: None,
             presentation: NOTE_PRESENTATION,
+            accesses: Default::default(),
         };
         described(prompts, NAMESPACE, component, tool, ())
     };

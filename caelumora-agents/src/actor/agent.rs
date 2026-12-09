@@ -304,7 +304,8 @@ impl AgentActor {
     }
 }
 
-/// The actor runs its machine's steps, one at a time.
+/// The actor runs its machine's steps: one step of a turn at a time, the calls of a tool step at
+/// once where they do not conflict.
 impl<'m> Effects<AgentMachine<'m>> for AgentActor {
     fn run<'a>(
         &'a self,

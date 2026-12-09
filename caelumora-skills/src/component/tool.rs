@@ -73,6 +73,7 @@ pub(super) fn tools(
             visibility: ToolVisibility::SHOWN,
             classification: None,
             presentation,
+            accesses: Default::default(),
         };
         described(prompts, NAMESPACE, SKILLS_KIND, tool, ())
     };

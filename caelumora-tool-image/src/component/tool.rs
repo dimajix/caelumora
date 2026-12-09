@@ -92,6 +92,7 @@ impl GenerateImageTool {
             visibility: ToolVisibility::SHOWN,
             classification: None,
             presentation: IMAGE_PRESENTATION,
+            accesses: Default::default(),
         };
         let description = described(prompts, NAMESPACE, IMAGE_GENERATION_KIND, tool, &values)?;
         Ok(Self { description, models })

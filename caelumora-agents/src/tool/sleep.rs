@@ -97,6 +97,7 @@ fn tools(
                 visibility: ToolVisibility::SHOWN,
                 classification: None,
                 presentation: Default::default(),
+                accesses: Default::default(),
             },
             &values,
         )?,

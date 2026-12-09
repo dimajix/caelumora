@@ -106,6 +106,7 @@ fn tool(
         visibility: ToolVisibility::SHOWN,
         classification: None,
         presentation: ToolPresentation::default(),
+        accesses: Default::default(),
     };
     described(prompts, NAMESPACE, SUBAGENTS_KIND, tool, values)
 }

@@ -2,7 +2,7 @@
 //! `ToolResultStatus`) with what its tool gave its model (`ToolContent`), and where it stands while
 //! its turn runs (`ToolCallState`, `ToolCallStatus`).
 
-use super::{ToolPresentation, ToolVisibility};
+use super::{Accesses, ToolPresentation, ToolVisibility};
 use crate::actor::ActorEvent;
 use crate::approval::{ApprovalDecision, ApprovalId, ToolMatcher};
 use crate::confidentiality::Classification;
@@ -237,6 +237,12 @@ pub struct ToolCallState {
     /// result as it ends.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub approval: Vec<ApprovalDecision>,
+    /// What it reads and writes (issue 667), as its tool said of it as it was admitted
+    /// (`Tool::accesses`): no call runs before an earlier one it conflicts with has ended. Left out
+    /// where nothing is known - so also in a call stored before it was kept -, and then it
+    /// conflicts with every call.
+    #[serde(default, skip_serializing_if = "Accesses::is_unknown")]
+    pub accesses: Accesses,
 }
 
 /// Where a tool call stands in its life - not how it ended, which its
@@ -304,6 +310,7 @@ impl ToolCallState {
                 questions,
             },
             approval: Vec::new(),
+            accesses: Accesses::Unknown,
         }
     }
 
@@ -313,17 +320,25 @@ impl ToolCallState {
             tool_call,
             status: ToolCallStatus::WaitingUser { id: QuestionId::new(), questions },
             approval: Vec::new(),
+            accesses: Accesses::Unknown,
         }
     }
 
     /// `tool_call`, to be run as it is.
     pub fn approved(tool_call: ToolCall) -> Self {
-        Self { tool_call, status: ToolCallStatus::Ready { answers: None }, approval: Vec::new() }
+        let status = ToolCallStatus::Ready { answers: None };
+        Self { tool_call, status, approval: Vec::new(), accesses: Accesses::Unknown }
     }
 
     /// `tool_call`, answered with `result` before it ran: it is not run.
     pub fn answered(tool_call: ToolCall, result: ToolCallResult) -> Self {
-        Self { tool_call, status: ToolCallStatus::Finished(result), approval: Vec::new() }
+        let status = ToolCallStatus::Finished(result);
+        Self { tool_call, status, approval: Vec::new(), accesses: Accesses::Unknown }
+    }
+
+    /// It, reading and writing what `accesses` names (issue 667).
+    pub fn touching(self, accesses: Accesses) -> Self {
+        Self { accesses, ..self }
     }
 
     /// Ends it with `result`, its one result (issue 100), which keeps the record of the answers it

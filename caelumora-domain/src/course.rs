@@ -228,16 +228,21 @@ impl ToolStep {
     }
 
     /// The calls that may run now, each with its place in the step, in the order the model made
-    /// them: those ready to run before the first call that has neither ended nor is ready - one
-    /// waiting for a person, or running. What the model asks for in one answer may count on the
-    /// order of the calls' effects, so no call runs before an earlier one that has not ended
-    /// (issue 667).
-    pub fn ready(&self) -> impl Iterator<Item = (usize, &ToolCallState)> {
-        let ended_or_ready = |call: &&ToolCallState| {
-            matches!(call.status, ToolCallStatus::Ready { .. } | ToolCallStatus::Finished(_))
+    /// them: those still to run whose every earlier call they conflict with has ended - neither
+    /// running, nor still to run, nor waiting for a person (`ToolCallState::accesses`). What the
+    /// model asks for in one answer may count on the order of the calls' effects, so no call runs
+    /// before an earlier one it conflicts with; a call of which nothing is known conflicts with
+    /// every call (issue 667).
+    pub fn runnable(&self) -> impl Iterator<Item = (usize, &ToolCallState)> {
+        let calls = &self.calls;
+        let free = move |(at, call): &(usize, &ToolCallState)| {
+            let ready = matches!(call.status, ToolCallStatus::Ready { .. });
+            let blocked = calls[..*at].iter().any(|earlier| {
+                !earlier.is_finished() && earlier.accesses.conflicts(&call.accesses)
+            });
+            ready && !blocked
         };
-        let until_waiting = self.calls.iter().take_while(ended_or_ready).enumerate();
-        until_waiting.filter(|(_, call)| matches!(call.status, ToolCallStatus::Ready { .. }))
+        calls.iter().enumerate().filter(free)
     }
 
     /// The calls that run or are still to run - also behind one that waits for a person -, in the
@@ -255,17 +260,18 @@ impl ToolStep {
         self.calls.iter().all(ToolCallState::is_finished)
     }
 
-    /// Whether it waits for a person (issue 602): its first call without a result waits for an
-    /// approval or for answers - every call after it waits behind it (`ready`). A call that runs
-    /// does not wait.
+    /// Whether it waits for a person (issue 602): no call of it runs, none may run (`runnable`),
+    /// and one waits for an approval or for answers.
     pub fn waits(&self) -> bool {
-        let unfinished = self.calls.iter().find(|call| !call.is_finished());
-        unfinished.is_some_and(|call| {
+        let runs =
+            self.calls.iter().any(|call| matches!(call.status, ToolCallStatus::Running { .. }));
+        let asks = |call: &ToolCallState| {
             matches!(
                 call.status,
                 ToolCallStatus::WaitingApproval { .. } | ToolCallStatus::WaitingUser { .. }
             )
-        })
+        };
+        !runs && self.runnable().next().is_none() && self.calls.iter().any(asks)
     }
 }
 
@@ -328,7 +334,7 @@ mod tests {
     fn the_calls_that_may_run_are_those_ready_before_the_first_that_waits() {
         let step_of = |calls| ToolStep::new(MessageId::new(), calls);
         let step = step_of(vec![finished(), ready(), waiting(), ready()]);
-        let may_run: Vec<usize> = step.ready().map(|(at, _)| at).collect();
+        let may_run: Vec<usize> = step.runnable().map(|(at, _)| at).collect();
         assert_eq!(may_run, [1], "none behind the call that waits");
         assert!(!step.waits(), "one may run");
 
@@ -336,6 +342,32 @@ mod tests {
         assert!(step.waits(), "nothing may run, and not every call has its result");
         let step = step_of(vec![finished()]);
         assert!(!step.waits() && step.finished(), "to be collected");
+    }
+
+    /// Issue 667: a call may run once every earlier call it conflicts with has ended - one that
+    /// reads beside one that reads, one that writes elsewhere beside one that waits for a person.
+    #[test]
+    fn a_call_may_run_once_every_earlier_call_it_conflicts_with_has_ended() {
+        use crate::tool::{Access, Accesses};
+        let touching = |call: ToolCallState, accesses: Vec<Access>| {
+            call.touching(Accesses::Declared(accesses))
+        };
+        let (reads, writes) = (Access::read("notes://**"), Access::write("notes://a"));
+        let elsewhere = Access::write("workspace://w/a.rs");
+        let step_of = |calls| ToolStep::new(MessageId::new(), calls);
+        let step = step_of(vec![
+            touching(ready(), vec![reads.clone()]),
+            touching(ready(), vec![reads.clone()]),
+            touching(ready(), vec![writes]),
+        ]);
+        let may_run: Vec<usize> = step.runnable().map(|(at, _)| at).collect();
+        assert_eq!(may_run, [0, 1], "reads beside reads, the write after them");
+
+        let step =
+            step_of(vec![touching(waiting(), vec![reads]), touching(ready(), vec![elsewhere])]);
+        let may_run: Vec<usize> = step.runnable().map(|(at, _)| at).collect();
+        assert_eq!(may_run, [1], "elsewhere beside one that waits for a person");
+        assert!(!step.waits(), "the turn goes on while one may run");
     }
 
     /// Issue 276: a user may interrupt alone every call that runs or is still to run, also behind

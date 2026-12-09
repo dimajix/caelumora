@@ -146,6 +146,7 @@ impl OpenApiServer {
             visibility: ToolVisibility::SHOWN,
             classification: self.params.classification.clone(),
             presentation: Default::default(),
+            accesses: Default::default(),
         };
         (Arc::new(operation), description)
     }

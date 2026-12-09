@@ -94,6 +94,7 @@ fn described_as(
             visibility: ToolVisibility::SHOWN,
             classification: None,
             presentation: ToolPresentation::default(),
+            accesses: Default::default(),
         },
         context! { copied_to => COPIED_TO },
     )

@@ -45,8 +45,8 @@ use caelumora_domain::message::Message;
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::{Answers, Questions};
 use caelumora_domain::tool::{
-    ToolCall, ToolCallResult, ToolCallState, ToolContent, ToolDescription, ToolParameters,
-    ToolPresentation, ToolResultStatus, ToolSet, ToolVisibility,
+    Accesses, ToolCall, ToolCallResult, ToolCallState, ToolContent, ToolDescription,
+    ToolParameters, ToolPresentation, ToolResultStatus, ToolSet, ToolVisibility,
 };
 use caelumora_domain::turn::{GivenUpReason, StagedChange};
 use chrono::Utc;
@@ -666,6 +666,14 @@ pub trait Tool: Send + Sync + Debug {
         ToolMatcher::proposed(self.description(), params)
     }
 
+    /// What a call with `params` reads and writes (issue 667): no call of a turn's step runs
+    /// before an earlier one it conflicts with has ended. By default what the tool's description
+    /// declares (`ToolDescription::accesses`); a tool that knows more of the call - the file it
+    /// writes - says better.
+    fn accesses(&self, _params: &Value) -> Accesses {
+        self.description().accesses.clone()
+    }
+
     /// What a call with `params` does, in words for a person: put to whoever decides on it, and
     /// shown with the call (`ToolCall::description`, issue 586). By default nothing - the call is
     /// shown by its arguments -, for a tool that says nothing of a call beyond them. An error is
@@ -1055,7 +1063,8 @@ impl ToolExecutor {
     /// questions are asked once it is approved, or at once (`WaitingUser`), and a call that asks
     /// nothing is `Ready`. A call that comes so far is stamped with what its tool says it does
     /// (`ToolCall::description`, issue 586), which whoever decides on it is shown and its channel
-    /// shows with it; one answered before has none.
+    /// shows with it, and keeps what it reads and writes, as its tool says (`Tool::accesses`, issue
+    /// 667); one answered before has neither.
     pub(crate) async fn admit(&self, call: &mut ToolCall, turn: &Turn<'_>) -> ToolCallState {
         let agent = turn.situation().agent_id();
         if !offered(call, turn) {
@@ -1130,14 +1139,15 @@ impl ToolExecutor {
                 .situation()
                 .tools()
                 .any(|t| t.name == call.function_name && t.requires_approval);
-        match questions {
+        let admitted = match questions {
             _ if asks => {
                 let suggested = suggested(tool.as_ref(), call);
                 ToolCallState::pending(call.clone(), explicit, suggested, questions)
             }
             Some(questions) => ToolCallState::asking(call.clone(), questions),
             None => ToolCallState::approved(call.clone()),
-        }
+        };
+        admitted.touching(tool.accesses(&call.arguments))
     }
 
     /// The tool sets the agent is offered in `situation` (issues 180, 290): what
@@ -1217,7 +1227,7 @@ mod tests {
     use caelumora_domain::session::testing::bare_session;
     use caelumora_domain::session::{Session, SessionId};
     use caelumora_domain::tool::testing::{make_tool_call, make_tool_description};
-    use caelumora_domain::tool::{ToolCallStatus, ToolResultStatus};
+    use caelumora_domain::tool::{Access, ToolCallStatus, ToolResultStatus};
     use caelumora_domain::turn::TurnState;
     use caelumora_domain::value::name::Name;
     use caelumora_domain::work::Work;
@@ -1414,8 +1424,9 @@ mod tests {
     /// `showing_hr_tool` one of HR's (issue 282); `reading_tool` read the channel's history,
     /// `reading_hr_tool` read it too and classifies its result as HR's (issue 538); `changing_tool`
     /// stages, gives and puts aside (`changed`), `changing_hr_tool` too, classifying its result as
-    /// HR's, and `changing_drawing_tool` too, giving its model an image (issue 667). Each asks for
-    /// approval if `requires_approval`.
+    /// HR's, and `changing_drawing_tool` too, giving its model an image (issue 667); `noting_tool`
+    /// declares that its calls write notes (issue 667). Each asks for approval if
+    /// `requires_approval`.
     fn mock_tools(requires_approval: bool) -> FixedTools {
         let answering = |name: &str, classification, answer| -> Arc<dyn Tool> {
             Arc::new(Answering {
@@ -1454,6 +1465,13 @@ mod tests {
                 answering("changing_drawing_tool", None, |_| {
                     let file = ToolContent { name: "a.png".to_string(), bytes: Bytes::from(PNG) };
                     changed(ToolOutput { files: vec![file], ..json!({"changed": true}).into() })
+                }),
+                Arc::new(Answering {
+                    description: ToolDescription {
+                        accesses: notes_written(),
+                        ..tool("noting_tool", requires_approval, None)
+                    },
+                    answer: |_| json!({"noted": true}).into(),
                 }),
             ],
         )
@@ -1889,6 +1907,24 @@ mod tests {
             matches!(admitted.status, ToolCallStatus::Ready { answers: None }),
             "no approval needed: to be run"
         );
+    }
+
+    /// What `noting_tool`'s calls touch: they write notes.
+    fn notes_written() -> Accesses {
+        Accesses::Declared(vec![Access::write("notes://**")])
+    }
+
+    /// Issue 667: a call keeps what its tool says it reads and writes, as it is admitted - nothing
+    /// known of a tool that says nothing.
+    #[tokio::test]
+    async fn a_call_keeps_what_its_tool_says_it_touches_as_it_is_admitted() {
+        let running = guarded(Arc::new(AllowAllPolicy::new()), false, Places::default()).await;
+        let mut agent_channel_state = agent_turn(&running).await;
+        let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+        let noting = running.admit(&mut call("noting_tool"), &turn.view()).await;
+        assert_eq!(noting.accesses, notes_written(), "as the tool declares");
+        let silent = running.admit(&mut call("test_tool"), &turn.view()).await;
+        assert_eq!(silent.accesses, Accesses::Unknown, "nothing known");
     }
 
     /// A tool whose arguments go to a remote side cleared for `destination` (issue 180).

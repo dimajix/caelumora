@@ -10,12 +10,12 @@ components that take part in a turn in [COMPONENTS.md](COMPONENTS.md); tools in
 
 An agent run here moves as a state machine (`AgentMachine`, issue 667). Of its own it keeps what it
 works on (`Doing`): nothing, a turn - from its beginning to its end, or until it waits for a
-person -, with how far its step is (`TurnAt`: being prepared, a step running, between its steps),
-or a command. Where the agent stands (`ActorState`) is derived from that and the agent's state,
-never kept (`Doing::standing`): `Sleeping` while it sleeps - kept in its state
-(`AgentChannelState::asleep`) -, whatever it works on; else the step of the turn it works on
-(`TurnState::standing`), `CarryingOutCommand` while it carries out a command (see
-[A command turn](#a-command-turn)), `WaitingForUser` while a turn of it waits, or `Idle`. Two
+person -, with how far its step is (`TurnAt`: being prepared, a step running, the calls of its
+tool step that run, between its steps), or a command. Where the agent stands (`ActorState`) is
+derived from that and the agent's state, never kept (`Doing::standing`): `Sleeping` while it
+sleeps - kept in its state (`AgentChannelState::asleep`) -, whatever it works on; else the step of
+the turn it works on (`TurnState::standing`), `CarryingOutCommand` while it carries out a command
+(see [A command turn](#a-command-turn)), `WaitingForUser` while a turn of it waits, or `Idle`. Two
 states wait between turns, four belong to a turn.
 
 The machine decides, a move at a time, and none of its moves awaits anything: a move changes the
@@ -35,8 +35,12 @@ state is lent to it: what it reads the move that starts it copies - a model call
 (`ModelRequest`) and the turn (`TurnSnapshot`), a tool's call the turn as it stood when the call
 started, without the transcript; preparing a turn, an activity and a command, which work on the
 whole branch, a copy of the agent's state. What could not be told costs the turn under way, which is
-given up; between turns it is logged only. For now an agent runs one step at a time. An external
-agent's machine (`ExternalMachine`) runs on the same shell (see
+given up; between turns it is logged only. An agent runs one step of its turn at a time, but the
+calls of a tool step at once where they do not conflict (below). A turn that fails while calls of
+it run - what a move told could not be told, a step failed - breaks the others off and is given up
+once the last has ended, so that no end of a call comes after the turn is gone; a call it started
+whose start could not be told never ran, and is answered as not executed. An external agent's
+machine (`ExternalMachine`) runs on the same shell (see
 [CHANNELS.md](CHANNELS.md#external-agents)).
 
 **Signals.** What the methods of `Actor` ask past the channel's events - `cancel`, `retry_turn`,
@@ -132,13 +136,17 @@ its thread (see [The transcript as a tree](#the-transcript-as-a-tree)):
     (`Branch`) and the view of its turn, and brings what came of it and what replaces the start of
     its branch (`ActivityOutput`), which the actor writes once it is done
     (`TurnUnderWay::take_activity_output`).
-*   **`ExecutingTools`** runs the calls that are ready, one after another in the order the model
-    made them, up to the first that waits for a person: what the model asks for in one answer may
-    count on the order of their effects, so no call runs before an earlier one that has not ended
-    (issue 667). Once every call of the step has finished, the tool message goes into the turn
-    and the agent returns to `Planning` - its end decided if a turn-end tool's call succeeded.
-    Calls that wait for a person take it to `WaitingForUser`. A cancel or stop interrupts the call
-    under way, which is answered as interrupted, and starts no further one.
+*   **`ExecutingTools`** runs the calls that may run, several at once: what the model asks for in
+    one answer may count on the order of their effects, so no call runs before an earlier one it
+    conflicts with has ended - one that runs, is still to run, or waits for a person (issue 667).
+    Two calls conflict where one writes what both name, as their tools say of them as they are
+    admitted (`Tool::accesses`, see [TOOLS.md](TOOLS.md#running-tool-calls)); one of which nothing
+    is known conflicts with every call, so that its tool's calls run in the order the model made
+    them. Once every call of the step has finished, the tool message goes into the turn, its
+    results in the order of the calls, and the agent returns to `Planning` - its end decided if a
+    turn-end tool's call succeeded. Calls that wait for a person, with none that runs or may run,
+    take it to `WaitingForUser`. A cancel or stop interrupts every call that runs, each answered
+    as interrupted, and starts no further one.
 *   **`WaitingForUser`** waits for an approval decided or timed out, or questions answered or
     declined, and returns to `ExecutingTools`. It also takes whoever leaves (issue 482): no longer
     asked, and a call whose questions nobody asked is left to answer goes unanswered (see

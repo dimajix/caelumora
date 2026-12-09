@@ -647,3 +647,30 @@ no lock over the state; the methods leave signals and answer from what the machi
   back stay the machine's (`cancelling`): they are not only open tasks', but also the task of an
   answer broken off and the one asked back before its channel was lowered. How far a run has come
   (`Life`) is beside the signals that move it (`agent_control.rs`).
+- **2026-12-09** — Decided with the maintainer, resolving the open question of the schemes: a
+  scheme of a `ResourcePattern` is named after the kind of entity whose resources it names, as
+  `KnowledgeSource::Entity` records what was read (538), where there is one - `workspace`,
+  `notes`, `memory` -; no link between them in the code while nothing needs one.
+- **2026-12-09** — Step 7a done, as laid out with the maintainer, without behaviour changes: what a
+  tool's call reads and writes is `Accesses` (`caelumora-domain/src/tool/access.rs`: nothing
+  known, or `Access`es of an `AccessMode` and a `ResourcePattern`, stored as its text), which a
+  tool says of a call as it is admitted (`Tool::accesses`, by default what its description
+  declares, `ToolDescription::accesses`) and the call keeps (`ToolCallState::accesses`, left out
+  where nothing is known). The calls that may run are those whose every earlier call they
+  conflict with has ended (`ToolStep::runnable`, in place of `ready`), and a step waits for a
+  person once none runs or may run and one waits (`ToolStep::waits`). The `AgentMachine` names
+  its steps (`StepId`: the turn's one step, or a call by its place) and starts every call that may
+  run at once, each stored as running before it starts, while others run (`TurnAt::Calling`, the
+  calls that run); the turn's end breaks off every call that runs, a call interrupted alone only
+  its own. A turn that fails while calls run - what any move told cannot be told, whether it
+  started calls or not, or a step fails - is given up once the last has ended, the others broken
+  off, so that no end of a call comes after the turn is gone, the first failure standing; the
+  calls a move started whose telling failed never ran, and are answered as not executed with the
+  turn given up, as every call without a result is; an end of a call it no longer runs is
+  nothing, and no call starts once the turn failed. A failure of the step that takes a call's end
+  is not reached by the tests: it needs the turn gone, which nothing else allows. A call still to
+  run that a user interrupts while others run lets what it blocked start once a call ends, not
+  with the signal's move, which starts nothing (as the external agent's). Every tool still
+  declares nothing, so calls run one after another in their order, as before. Fixed along the
+  way: `tokio-util` is a dependency of the agents crate's tests alone, as 6c-2 left it unused by
+  the library, whose build alone it failed.

@@ -86,6 +86,7 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                 visibility: ToolVisibility::SHOWN,
                 classification: None,
                 presentation: QUESTIONS_PRESENTATION,
+                accesses: Default::default(),
             },
             &limits,
         )?,

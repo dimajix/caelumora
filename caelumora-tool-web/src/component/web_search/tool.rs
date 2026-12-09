@@ -73,6 +73,7 @@ impl SearchWebTool {
             visibility: ToolVisibility::SHOWN,
             classification: None,
             presentation: WEB_RESULTS_PRESENTATION,
+            accesses: Default::default(),
         };
         let values = json!({ "default_results": DEFAULT_RESULTS, "max_results": MAX_RESULTS });
         let description = described(prompts, NAMESPACE, WEB_SEARCH_KIND, tool, values)?;

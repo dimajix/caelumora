@@ -10,20 +10,20 @@ person, is in [APPROVALS.md](APPROVALS.md); how components are built in
 
 Every tool is an object of its own, a `Tool` (issue 584): it holds its `ToolDescription`, carries
 out a call (`execute`), and says what a call does in words for a person (`describe`), which calls
-are like a given one (`matcher`, for a rule derived from it), and what a call asks a person before
-it runs (`questions`). A component gives an agent tools through the facet `ToolProvider`, which
-hands out its tools as objects and answers for them as a set: what they are for, which of them it
-offers in a turn and why it offers none (`offered`, in general terms, never with the error), and
-where their arguments go (`destination`). A provider that decides none of this beyond a description
-and a destination is `FixedTools`, the tools its component made as it was built; one whose tools are
-discovered of its remote side - an MCP server, an OpenAPI server - is a `DiscoveredTools` over its
-`ToolSource`, which plugs in how they are discovered and made, while the set keeps them for a time
-and decides what is offered when discovering fails ([MCP servers](#mcp-servers)); one whose offer
-depends on its tools holds each with what it is offered by, never choosing among them by their
-names. A parameter written in a language - a bash command line, `ToolParameters::shell` - says so;
-the model is not told of it, but the default `matcher` derives from it a rule on the words a command
-begins with ([APPROVALS.md](APPROVALS.md#rules-on-commands)). A tool that knows more of what makes
-two calls alike says better than the default.
+are like a given one (`matcher`, for a rule derived from it), what a call asks a person before it
+runs (`questions`), and what a call reads and writes (`accesses`). A component gives an agent tools
+through the facet `ToolProvider`, which hands out its tools as objects and answers for them as a
+set: what they are for, which of them it offers in a turn and why it offers none (`offered`, in
+general terms, never with the error), and where their arguments go (`destination`). A provider that
+decides none of this beyond a description and a destination is `FixedTools`, the tools its component
+made as it was built; one whose tools are discovered of its remote side - an MCP server, an OpenAPI
+server - is a `DiscoveredTools` over its `ToolSource`, which plugs in how they are discovered and
+made, while the set keeps them for a time and decides what is offered when discovering fails ([MCP
+servers](#mcp-servers)); one whose offer depends on its tools holds each with what it is offered by,
+never choosing among them by their names. A parameter written in a language - a bash command line,
+`ToolParameters::shell` - says so; the model is not told of it, but the default `matcher` derives
+from it a rule on the words a command begins with ([APPROVALS.md](APPROVALS.md#rules-on-commands)).
+A tool that knows more of what makes two calls alike says better than the default.
 
 **A call reads its turn, and changes nothing of it** (issue
 [667](../issues/667-an-agents-state-machine-is-implicit.md)). It is given a view of its turn as it
@@ -144,6 +144,18 @@ to it. Only agents call tools:
 the kernel makes an `ActorRuntime` for an agent alone, so that the executor need not ask. Afterwards
 the executor times the call, turns an error into a status and a next step, classifies the result,
 withholds what may not flow into the channel and marks what only the owner sees.
+
+**What a call reads and writes** its tool says as the call is admitted (`Tool::accesses`, issue
+667), kept with the call (`ToolCallState::accesses`): `Accesses`, either nothing known, or each
+resource it reads or writes (`Access`: an `AccessMode` and a `ResourcePattern`, a name in the form
+of a URI with placeholders - `workspace://w1/**`, `notes://**`, `turn://plan` -, `*` for one
+segment of its path and `**` for any number). By default it is what the tool's description
+declares (`ToolDescription::accesses`), nothing known unless it says otherwise; a tool that knows
+more of a call - the file it writes - says better. Two calls conflict where one writes what both
+name, decided conservatively - a placeholder may name anything -, and a call of which nothing is
+known conflicts with every call. The calls of one answer run at once where they do not conflict:
+none before an earlier one it conflicts with has ended (`ToolStep::runnable`). A scheme is named
+after the kind of entity whose resources it names, where there is one.
 
 **Two tools of the same name** are a configuration error that keeps the agent from starting, naming
 both components: resolved by order, one of them would be silently unreachable. User commands follow

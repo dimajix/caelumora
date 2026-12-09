@@ -87,6 +87,7 @@ impl FetchPageTool {
             visibility: ToolVisibility::SHOWN,
             classification: None,
             presentation: WEB_PAGE_PRESENTATION,
+            accesses: Default::default(),
         };
         let description = described(&prompts, NAMESPACE, WEB_FETCH_KIND, tool, ())?;
         Ok(Self { description, client, prompts, keep_whole_above })
