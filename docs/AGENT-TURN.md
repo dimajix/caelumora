@@ -19,24 +19,25 @@ never kept (`Doing::standing`): `Sleeping` while it sleeps - kept in its state
 states wait between turns, four belong to a turn.
 
 The machine decides, a move at a time, and none of its moves awaits anything: a move changes the
-agent's state, gathers what it tells (`Telling`) and hands its shell what it leaves to do (`Moved`):
-what a turn staged, whether to store, what to tell - which the shell, and it alone, carries out in
-this order: commit, store, tell -, the steps it starts and breaks off, and what comes next (`Next`,
-exactly one): the next move, waiting for a step's end, taking in what was said while the turn worked
-or what the inbox holds already, or waiting for what reaches the agent. The shell (`shell::run`) is
-generic over its machine (`Machine`) and the actor that runs its effects (`Effects`): it runs the
-effects a machine starts, several at once, each bringing back what it brings, broken off one by one;
-an agent's effects are its steps (`Step`: preparing a new turn, a model call, an activity, a tool's
-call, a command), each bringing its end (`StepEnd`). What takes long or reaches out the shell does,
-and gives back to the machine what it brought or what it took in (`Input`). Whoever reacts to what
-the agent tells so reads the state as the move left it. A step changes nothing of the turn: it reads
-the turn and brings what it produced. Nothing of the agent's state is lent to it: what it reads the
-move that starts it copies - a model call its request (`ModelRequest`) and the turn
-(`TurnSnapshot`), a tool's call the turn as it stood when the call started, without the transcript;
-preparing a turn, an activity and a command, which work on the whole branch, a copy of the agent's
-state. What could not be told costs the turn under way, which is given up; between turns it is
-logged only. For now an agent runs one step at a time. An external agent's machine
-(`ExternalMachine`) runs on the same shell (see [CHANNELS.md](CHANNELS.md#external-agents)).
+agent's state, gathers what it tells and does (`Moving`) and hands its shell what it leaves to do
+(`Moved`): what a turn staged, whether to store, what to tell - which the shell, and it alone,
+carries out in this order: commit, store, tell -, the steps it starts and breaks off, and what comes
+next (`Next`, exactly one): the next move, waiting for a step's end, taking in what was said while
+the turn worked or what the inbox holds already, or waiting for what reaches the agent. The shell
+(`shell::run`) is generic over its machine (`Machine`) and the actor that runs its effects
+(`Effects`): it runs the effects a machine starts, several at once, each bringing back what it
+brings, broken off one by one; an agent's effects are its steps (`Step`: preparing a new turn, a
+model call, an activity, a tool's call, a command), each bringing its end (`StepEnd`). What takes
+long or reaches out the shell does, and gives back to the machine what it brought or what it took in
+(`Input`). Whoever reacts to what the agent tells so reads the state as the move left it. A step
+changes nothing of the turn: it reads the turn and brings what it produced. Nothing of the agent's
+state is lent to it: what it reads the move that starts it copies - a model call its request
+(`ModelRequest`) and the turn (`TurnSnapshot`), a tool's call the turn as it stood when the call
+started, without the transcript; preparing a turn, an activity and a command, which work on the
+whole branch, a copy of the agent's state. What could not be told costs the turn under way, which is
+given up; between turns it is logged only. For now an agent runs one step at a time. An external
+agent's machine (`ExternalMachine`) runs on the same shell (see
+[CHANNELS.md](CHANNELS.md#external-agents)).
 
 **Signals.** What the methods of `Actor` ask past the channel's events - `cancel`, `retry_turn`,
 `interrupt_tool_call`, `stop`, `end`, `wakeup` - they leave in the agent's control

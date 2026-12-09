@@ -632,3 +632,18 @@ no lock over the state; the methods leave signals and answer from what the machi
   counted as an open task going on besides it. Left to the maintainer: what both machines repeat -
   the move under way, carrying out a command -, and whether the open tasks' handling becomes an
   owner of its own.
+- **2026-12-09** — Step 6d, decided with the maintainer, a refactoring without behaviour changes.
+  Of what both machines repeat, only the move under way is a type (`Moving`, beside `Moved`: what
+  a move tells, commits, starts and breaks off, what its turn answered, whether what is stored
+  changed, handed over with `Storing::Now` or `HeldBack`), which both machines hold in place of
+  their fields of it; a whole shared run would have turned what the machines do differently - when
+  they tell and store - into parameters of a shared method, and telling where the agent stands and
+  publishing stay each machine's. A turn being prepared holds back only what its beginning told
+  (`Preparing`): what it changed waits in the move under way, as every move while it is prepared
+  stores nothing. Of the external agent's open tasks, what a cancel asked to end and what they
+  brought while it worked - typed as the machine's effects bring it - is `OpenTasks`'s, their
+  handling stays with the machine, in an `impl` block of its own: an owner of its own would need
+  the machine's parts passed to every method. Rather than as agreed, the remote cancels not come
+  back stay the machine's (`cancelling`): they are not only open tasks', but also the task of an
+  answer broken off and the one asked back before its channel was lowered. How far a run has come
+  (`Life`) is beside the signals that move it (`agent_control.rs`).

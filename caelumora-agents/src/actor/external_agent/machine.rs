@@ -10,17 +10,15 @@
 //! back a move each. Where the agent stands is derived from what it works on (`Doing::standing`),
 //! never kept, and told as it changes.
 
-use super::super::agent_control::{AgentControl, Published, Signal};
+use super::super::agent_control::{AgentControl, Life, Published, Signal};
 use super::super::body::{AgentBody, Told};
 use super::super::intake::{Batch, TakenIn, Taking};
-use super::super::shell::{self, Input, Life, Machine, Next};
+use super::super::shell::{self, Input, Machine, Moving, Next, Storing};
 use super::exchange::{answered, record, Answer, Asked, Asking, Ending, Exchange, Step, Taken};
 use super::open_tasks::OpenTasks;
 use crate::command::AgentCommandOutput;
 use crate::external::{ExternalAgentError, ExternalAgentResult, ExternalEvent, OutboundMessage};
-use crate::telling::Telling;
 use crate::tool::Interruption;
-use crate::turn::StagedCommit;
 use anyhow::{Error, Result};
 use caelumora_api::actor::Answering;
 use caelumora_api::command::CommandResult;
@@ -35,7 +33,7 @@ use caelumora_domain::course::Ending as TurnEnding;
 use caelumora_domain::external_agent::{ConversationId, TaskId};
 use caelumora_domain::turn::GivenUpReason;
 use caelumora_domain::work::{TurnId, Work};
-use std::collections::{BTreeSet, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashSet};
 use std::mem;
 use tokio::time::Instant;
 use tracing::{debug, info, trace, warn, Span};
@@ -144,33 +142,19 @@ pub(super) struct ExternalMachine<'a> {
     /// The prompt parts the remote agent has not been given yet, by what tells them apart, in the
     /// order they came: a part that changed, until a send that reaches the remote agent gave it.
     pending: Vec<(String, PromptPart)>,
-    /// The turns of the open tasks a cancel asked to end, as they went on when it came (issue
-    /// 591): ended once no answer is under way.
-    asked: Vec<TurnId>,
-    /// What its open tasks brought while it answered, in its order: taken once it answered.
-    held: VecDeque<(TaskId, Brought)>,
-    /// The open tasks cancelled at the remote agent whose cancel has not come back: the run ends
-    /// only once none is left.
-    cancelling: HashSet<TaskId>,
     /// Where it last told it stands.
     told: Told,
     /// The rest of a batch taken in that a command ended.
     batch: Batch,
-    /// What the move tells.
-    telling: Telling,
-    /// What the move committed.
-    committed: Vec<StagedCommit>,
-    /// The effects the move starts, each with what names it.
-    start: Vec<(EffectId, Effect)>,
-    /// The effects that run that the move breaks off.
-    abort: Vec<(EffectId, Interruption)>,
+    /// What the move under way gathers.
+    moving: Moving<EffectId, Effect>,
     /// The effects the last move started - none of which starts if what it told could not be
     /// (`Machine::untold`).
     started: Vec<EffectId>,
-    /// The thread and the initiator of the request the move's answer answered (issue 567).
-    answered_by: Option<(ThreadId, ActorId)>,
-    /// Whether the move changed what is stored.
-    changed: bool,
+    /// The tasks cancelled at the remote agent whose cancel has not come back - open tasks given
+    /// up, the task of an answer broken off, the task asked back before its channel was lowered:
+    /// the run ends only once none is left.
+    cancelling: HashSet<TaskId>,
     /// Whether the run is to end, once no cancel at the remote agent is left.
     ended: bool,
 }
@@ -195,18 +179,11 @@ impl<'a> ExternalMachine<'a> {
             doing: Doing::Nothing,
             open: OpenTasks::default(),
             pending: Vec::new(),
-            asked: Vec::new(),
-            held: VecDeque::new(),
-            cancelling: HashSet::new(),
             told: Told::default(),
             batch: Batch::default(),
-            telling: Telling::default(),
-            committed: Vec::new(),
-            start: Vec::new(),
-            abort: Vec::new(),
+            moving: Moving::default(),
             started: Vec::new(),
-            answered_by: None,
-            changed: false,
+            cancelling: HashSet::new(),
             ended: false,
         }
     }
@@ -225,7 +202,7 @@ impl<'a> ExternalMachine<'a> {
         if !stale.is_empty() {
             self.body.renew(self.state, stale);
             self.give_up_open_tasks();
-            self.changed = true;
+            self.moving.change();
         }
         self.moved(Next::Advance)
     }
@@ -241,7 +218,7 @@ impl<'a> ExternalMachine<'a> {
     /// no cancel at the remote agent is left. While a command is carried out, nothing is stored
     /// (issue 269). It publishes what the agent is (`AgentControl::publish`).
     fn moved(&mut self, next: Next) -> Moved {
-        self.body.tell_recorded(self.state, &mut self.telling);
+        self.body.tell_recorded(self.state, &mut self.moving.telling);
         let next = match next {
             _ if self.ended && self.cancelling.is_empty() => Next::Exit,
             _ if self.ended => Next::Await,
@@ -249,21 +226,16 @@ impl<'a> ExternalMachine<'a> {
         };
         let standing = self.standing();
         let in_turn = self.answering().map(|_| self.thread);
-        self.told.tell(self.body, standing, in_turn, &mut self.telling);
-        let held_back = matches!(self.doing, Doing::Command(_));
-        let store = !held_back && mem::take(&mut self.changed);
+        self.told.tell(self.body, standing, in_turn, &mut self.moving.telling);
+        let storing = match self.doing {
+            Doing::Command(_) => Storing::HeldBack,
+            Doing::Nothing | Doing::Answering { .. } => Storing::Now,
+        };
         self.told.published(standing);
         self.control.publish(published(&self.doing, self.state, self.thread));
-        self.started = self.start.iter().map(|(id, _)| id.clone()).collect();
-        Moved {
-            committed: mem::take(&mut self.committed),
-            store,
-            told: mem::take(&mut self.telling),
-            drop_answered: self.answered_by.take(),
-            start: mem::take(&mut self.start),
-            abort: mem::take(&mut self.abort),
-            next,
-        }
+        let moved = self.moving.moved(next, storing);
+        self.started = moved.start.iter().map(|(id, _)| id.clone()).collect();
+        moved
     }
 
     /// The exchange under way, if it answers.
@@ -283,12 +255,12 @@ impl<'a> ExternalMachine<'a> {
     /// it was given, and nothing here can take its answer back from it. One answer to all that was
     /// queued, to the last request.
     fn taken_in(&mut self, taken: TakenIn) -> Moved {
-        self.changed = true;
+        self.moving.change();
         let taken = match self.batch.take(taken) {
             Taking::Command(command) => return self.begin_command(*command),
             Taking::Whole(taken) => *taken,
         };
-        self.body.refuse_retries(taken.retries, RetryRefused::Elsewhere, &mut self.telling);
+        self.body.refuse_retries(taken.retries, RetryRefused::Elsewhere, &mut self.moving.telling);
         match taken.request {
             Some(request) => self.begin_answer(&request),
             None => self.moved(Next::Advance),
@@ -299,13 +271,13 @@ impl<'a> ExternalMachine<'a> {
     /// carrying it out meanwhile - and the batch goes on once it is carried out. One not carried
     /// out is answered so, and the batch goes on at once.
     fn begin_command(&mut self, request: Envelope) -> Moved {
-        if !self.body.begin_command(self.state, &request, &mut self.telling) {
+        if !self.body.begin_command(self.state, &request, &mut self.moving.telling) {
             return self.moved(Next::TakeIn);
         }
         let request = Box::new(request);
         self.doing = Doing::Command(request.clone());
         let state = Box::new(self.state.clone());
-        self.start.push((EffectId::Command, Effect::Command { request, state }));
+        self.moving.start(EffectId::Command, Effect::Command { request, state });
         self.moved(Next::Await)
     }
 
@@ -313,14 +285,255 @@ impl<'a> ExternalMachine<'a> {
     /// committed, stored, then answered -, and the batch it came in goes on.
     fn command_done(&mut self, carried_out: CommandResult<AgentCommandOutput>) -> Moved {
         if let Doing::Command(request) = mem::replace(&mut self.doing, Doing::Nothing) {
-            let (state, telling) = (&mut *self.state, &mut self.telling);
+            let (state, telling) = (&mut *self.state, &mut self.moving.telling);
             let staged = self.body.end_command(state, &request, carried_out, telling);
-            self.committed.extend(staged);
-            self.changed = true;
+            self.moving.commit(staged);
+            self.moving.change();
         }
         self.moved(Next::TakeIn)
     }
 
+    // --- An answer ---------------------------------------------------------------------------
+
+    /// Begins answering the `ResponseRequested` in `request` (`Exchange::begin`), telling
+    /// `ResponseStarted`, and asks the remote agent (`Exchange::ask`): refused if what it brings
+    /// may not be published; the task that asked back before its channel was lowered cancelled
+    /// first (`Exchanging::CancellingAsked`); nothing if nothing is new; else what is asked
+    /// gathered (`Effect::Gather`). As its run ends, nothing is asked: the request is answered at
+    /// once - with nothing as its channel stops, as before, since an external agent resumes no
+    /// answer; given up as it leaves.
+    fn begin_answer(&mut self, request: &Envelope) -> Moved {
+        let mut exchange =
+            Box::new(Exchange::begin(self.body, request, self.thread, &mut self.moving.telling));
+        match self.life {
+            Life::Stopping => {
+                let ending = exchange.stopped(self.body, self.state);
+                return self.finish(exchange, Ok(ending));
+            }
+            Life::Leaving => return self.finish(exchange, Ok(Ending::Left)),
+            Life::Running => {}
+        }
+        let declared = self.declared.clone();
+        let brings = declared.unwrap_or_else(|| exchange.work().classification.clone());
+        let at = match exchange.ask(self.body, self.state, brings) {
+            Err(e) => return self.finish(exchange, Err(e)),
+            Ok(Asked::Refused(reason)) => return self.finish(exchange, Ok(Ending::Failed(reason))),
+            Ok(Asked::Asking(asking)) => match asking.cancel.clone() {
+                // Closed in its state already: cancelled at the remote agent before it goes on.
+                Some((initiator, task)) => {
+                    self.cancel_at_remote(initiator, task);
+                    Exchanging::CancellingAsked(asking)
+                }
+                None if asking.is_empty() => {
+                    let id = self.body.id();
+                    debug!("External agent {} has nothing new to give; nothing to ask", id);
+                    return self.finish(exchange, Ok(Ending::Answered(None)));
+                }
+                None => gather(&mut self.moving, self.state, &exchange, asking),
+            },
+        };
+        self.doing = Doing::Answering { exchange, at, cancelled: false, failed: None };
+        self.moved(Next::Await)
+    }
+
+    /// Takes what the answer's effect `turn` brought - nothing of an answer that ended.
+    fn answer_brought(&mut self, turn: TurnId, brought: Brought) -> Moved {
+        let body = self.body;
+        let Doing::Answering { exchange, at, cancelled, .. } = &mut self.doing else {
+            return self.moved(Next::Advance);
+        };
+        if exchange.work().turn_id != turn {
+            return self.moved(Next::Await);
+        }
+        let after = match (brought, mem::replace(at, Exchanging::Streaming)) {
+            (Brought::Gathered(Ok((parts, knowledge))), Exchanging::Gathering(asking)) => {
+                let prompts =
+                    exchange.take_in_prompts(self.state, parts, knowledge, &mut self.pending);
+                let outbound = exchange.outbound(self.state, asking, &prompts);
+                trace!("External agent {} is given {:?}", body.id(), outbound);
+                let send = Effect::Send {
+                    initiator: exchange.work().initiator(),
+                    conversation: self.state.remote.conversation.clone(),
+                    outbound: Box::new(outbound),
+                };
+                self.moving.start(EffectId::Answer(turn), send);
+                *at = Exchanging::Sending(prompts);
+                After::Await
+            }
+            (Brought::Gathered(Err(e)), _) => After::End(Err(e)),
+            // Sent: from now on the remote agent has heard it, whatever comes back; a send that
+            // failed sends it again with the next call.
+            (Brought::Reached, Exchanging::Sending(prompts)) => {
+                self.pending.clear();
+                if exchange.sent(self.state, prompts) {
+                    self.moving.change();
+                }
+                After::Await
+            }
+            (Brought::Failed(e), _) => After::End(Err(e.into())),
+            (Brought::Event(Ok(event)), Exchanging::Streaming) => {
+                match exchange.take(body, self.state, event, &mut self.moving.telling) {
+                    Taken::On => After::Await,
+                    // Stored at once: a crash while the task works leaves it to be followed.
+                    Taken::Begun => {
+                        self.moving.change();
+                        After::Await
+                    }
+                    Taken::Ended => After::End(Ok(exchange.answered_so_far(body, self.state))),
+                    Taken::Failed(reason) => After::End(Ok(Ending::Failed(reason))),
+                }
+            }
+            (Brought::Event(Err(e)), Exchanging::Streaming) => {
+                let id = body.id();
+                warn!("External agent {}: the answer broke off before its task ended: {:#}", id, e);
+                After::End(exchange.broke(self.state).map_or_else(|| Err(e.into()), Ok))
+            }
+            (Brought::Ended, Exchanging::Streaming) => {
+                warn!("External agent {}: the answer ended before its task did", body.id());
+                let ending = exchange.broke(self.state);
+                After::End(Ok(ending.unwrap_or_else(|| exchange.answered_so_far(body, self.state))))
+            }
+            // Broken off by a signal (`on_signal`): how it ends is decided now.
+            (Brought::Interrupted, _) => After::BrokenOff,
+            // The task that asked back cancelled: unless a signal came meanwhile, what is asked is
+            // gathered - or nothing is asked, if nothing is new.
+            (Brought::Cancelled, Exchanging::CancellingAsked(_))
+                if *cancelled || self.life != Life::Running =>
+            {
+                After::BrokenOff
+            }
+            (Brought::Cancelled, Exchanging::CancellingAsked(asking)) if asking.is_empty() => {
+                debug!("External agent {} has nothing new to give; nothing to ask", body.id());
+                After::End(Ok(Ending::Answered(None)))
+            }
+            (Brought::Cancelled, Exchanging::CancellingAsked(asking)) => {
+                *at = gather(&mut self.moving, self.state, exchange, asking);
+                After::Await
+            }
+            // Its task cancelled at the remote agent: given up as left, or cancelled (`cancelled`).
+            (Brought::Cancelled, Exchanging::CancellingTask(_)) => match self.life {
+                Life::Leaving => After::End(Ok(Ending::Left)),
+                Life::Running | Life::Stopping => {
+                    After::End(Ok(exchange.cancelled(body, self.state)))
+                }
+            },
+            // Anything else leaves it where it stood.
+            (_, stood) => {
+                *at = stood;
+                After::Await
+            }
+        };
+        match after {
+            After::Await => self.moved(Next::Await),
+            After::End(ending) => self.end_answer(ending),
+            After::BrokenOff => self.broken_off(),
+        }
+    }
+
+    /// Takes that the remote agent was asked to cancel `task`, the answer under way: what it
+    /// awaits, if it cancels its task, or the task that asked back, first.
+    fn answer_brought_cancel(&mut self, task: TaskId) -> Moved {
+        let Doing::Answering { exchange, at, .. } = &self.doing else {
+            return self.moved(Next::Advance);
+        };
+        let awaits = match at {
+            Exchanging::CancellingAsked(asking) => {
+                asking.cancel.as_ref().is_some_and(|(_, asked)| *asked == task)
+            }
+            Exchanging::CancellingTask(cancelled) => *cancelled == task,
+            Exchanging::Gathering(_) | Exchanging::Sending(_) | Exchanging::Streaming => false,
+        };
+        match awaits {
+            true => self.answer_brought(exchange.work().turn_id, Brought::Cancelled),
+            false => self.moved(Next::Await),
+        }
+    }
+
+    /// Decides how the answer a signal broke off ends, once nothing of it runs - what could not be
+    /// told while it was sent decides first, then the first of a cancel and a stop: the channel
+    /// stopping, kept with its task (`Exchange::stopped`, issue 377); else its task, if any,
+    /// cancelled at the remote agent first (`Exchanging::CancellingTask`), as every cancel does -
+    /// and then given up as left, or cancelled (`Exchange::cancelled`).
+    fn broken_off(&mut self) -> Moved {
+        let body = self.body;
+        let Doing::Answering { exchange, at, cancelled, failed } = &mut self.doing else {
+            return self.moved(Next::Advance);
+        };
+        if let Some(failed) = failed.take() {
+            return self.end_answer(Err(failed));
+        }
+        // A cancel decided first stands, a stop after it notwithstanding (issue 667).
+        if self.life == Life::Stopping && !*cancelled {
+            let ending = exchange.stopped(body, self.state);
+            return self.end_answer(Ok(ending));
+        }
+        if let Some(task) = exchange.close_task(self.state) {
+            let initiator = exchange.work().initiator();
+            *at = Exchanging::CancellingTask(task.clone());
+            self.cancel_at_remote(initiator, task);
+            return self.moved(Next::Await);
+        }
+        let ending = match self.life {
+            Life::Leaving => Ending::Left,
+            Life::Running | Life::Stopping => exchange.cancelled(body, self.state),
+        };
+        self.end_answer(Ok(ending))
+    }
+
+    /// Breaks off the answer under way, for a signal, as `why` says: what runs of it is broken
+    /// off - and how it ends is decided once it is (`Brought::Interrupted`) -, or, while the task
+    /// that asked back is cancelled first, once that cancel comes back. Its prompt parts are not
+    /// sent once they are gathered; a send under way is not broken off before the remote agent has
+    /// it.
+    fn break_off(&mut self, why: Interruption) {
+        let Doing::Answering { exchange, at, .. } = &self.doing else { return };
+        match at {
+            Exchanging::Gathering(_) | Exchanging::Sending(_) | Exchanging::Streaming => {
+                let turn = exchange.work().turn_id;
+                self.moving.abort(EffectId::Answer(turn), why);
+            }
+            Exchanging::CancellingAsked(_) | Exchanging::CancellingTask(_) => {}
+        }
+    }
+
+    /// Ends the answer under way as `ended` says (`finish`).
+    fn end_answer(&mut self, ended: Result<Ending>) -> Moved {
+        match mem::replace(&mut self.doing, Doing::Nothing) {
+            Doing::Answering { exchange, .. } => self.finish(exchange, ended),
+            doing => {
+                self.doing = doing;
+                self.moved(Next::Advance)
+            }
+        }
+    }
+
+    /// Ends the answer of `exchange` as `ended` says, told as its turn's end (`Exchange::end`) and
+    /// stored; what runs of it broken off. Published or deferred, it answered a request to respond
+    /// that is the very next event in its thread too, in its authority, which is dropped (issue
+    /// 567); deferred, its turn goes on in its task, which a cancel reaches (issue 591).
+    fn finish(&mut self, exchange: Box<Exchange>, ended: Result<Ending>) -> Moved {
+        if matches!(ended, Ok(Ending::Answered(_) | Ending::Deferred)) {
+            self.moving.answered(self.thread, exchange.work().initiator());
+        }
+        let turn = exchange.work().turn_id;
+        self.moving.abort(EffectId::Answer(turn), Interruption::TurnEnded);
+        self.moving.change();
+        exchange.end(self.body, ended, &mut self.moving.telling);
+        self.moved(Next::Advance)
+    }
+
+    /// Has the remote agent asked, for `initiator`, to cancel `task` - closed in the agent's state
+    /// already -, once what the move told is out (`Effect::Cancel`).
+    fn cancel_at_remote(&mut self, initiator: ActorId, task: TaskId) {
+        self.cancelling.insert(task.clone());
+        self.moving.start(EffectId::Cancel(task.clone()), Effect::Cancel { initiator, task });
+    }
+}
+
+/// What the external agent does with its open tasks between requests (issue 591) - following them
+/// again, ending those a cancel asked to end, giving them up, taking what they bring and saying
+/// what came of them -, whose data `OpenTasks` keeps.
+impl ExternalMachine<'_> {
     /// Follows again every open task left working that is not followed and is due to be
     /// (`OpenTasks`), in the authority it is done with (`initiator_of`): after a restart, when the
     /// answer to a request ended before its task did, and again, after a pause that grows, when
@@ -332,7 +545,7 @@ impl<'a> ExternalMachine<'a> {
     fn follow_open_tasks(&mut self) {
         let working: Vec<TaskId> = self.state.remote.working().cloned().collect();
         for gone in self.open.keep_working(&working) {
-            self.abort.push((EffectId::Task(gone), Interruption::TurnEnded));
+            self.moving.abort(EffectId::Task(gone), Interruption::TurnEnded);
         }
         if self.life != Life::Running {
             return;
@@ -348,7 +561,7 @@ impl<'a> ExternalMachine<'a> {
             }
             self.open.follow(task.clone(), self.state.remote.unsaid_of(&task));
             let initiator = self.initiator_of(&task);
-            self.start.push((EffectId::Task(task.clone()), Effect::Follow { initiator, task }));
+            self.moving.start(EffectId::Task(task.clone()), Effect::Follow { initiator, task });
         }
     }
 
@@ -359,7 +572,7 @@ impl<'a> ExternalMachine<'a> {
     /// begun later is not reached. Nothing once the run is to end: leaving cancels every task
     /// anyway, and a stop keeps them (issue 377).
     fn cancel_asked_tasks(&mut self) {
-        let asked = mem::take(&mut self.asked);
+        let asked = self.open.take_asked();
         if self.life != Life::Running {
             return;
         }
@@ -368,7 +581,7 @@ impl<'a> ExternalMachine<'a> {
             info!("External agent {} {} cancels its open task", self.body.id(), self.body.name());
             let unsaid = self.state.remote.unsaid_of(&task);
             let answer = self.open.forget(&task).unwrap_or_else(|| Answer::after(unsaid));
-            self.abort.push((EffectId::Task(task.clone()), Interruption::TurnEnded));
+            self.moving.abort(EffectId::Task(task.clone()), Interruption::TurnEnded);
             let work = self.state.remote.work_of(&task);
             if !self.give_up_lowered(&task, work.as_ref()) {
                 self.cancel_remote(&task);
@@ -386,13 +599,13 @@ impl<'a> ExternalMachine<'a> {
         let open: Vec<TaskId> =
             self.state.remote.open_tasks.iter().map(|t| t.task.clone()).collect();
         for task in open {
-            self.abort.push((EffectId::Task(task.clone()), Interruption::TurnEnded));
+            self.moving.abort(EffectId::Task(task.clone()), Interruption::TurnEnded);
             match self.state.remote.work_of(&task).filter(|_| working.contains(&task)) {
                 Some(work) => self.give_up_task(&task, &work, GivenUpReason::Left),
                 None => self.cancel_remote(&task),
             }
         }
-        self.changed = true;
+        self.moving.change();
     }
 
     /// Takes what the open task `task` brought, it being followed (`Effect::Follow`) - nothing of
@@ -476,7 +689,7 @@ impl<'a> ExternalMachine<'a> {
             }
         };
         let answer = self.open.forget(&task).unwrap_or_default();
-        self.abort.push((EffectId::Task(task.clone()), Interruption::TurnEnded));
+        self.moving.abort(EffectId::Task(task.clone()), Interruption::TurnEnded);
         // Said now, if it asks back and stays open.
         self.state.remote.set_unsaid(&task, None);
         // Not said at all if its channel was lowered since it began.
@@ -498,7 +711,7 @@ impl<'a> ExternalMachine<'a> {
         let work = self.state.remote.work_of(task);
         self.state.remote.close(task);
         self.open.forget(task);
-        self.abort.push((EffectId::Task(task.clone()), Interruption::TurnEnded));
+        self.moving.abort(EffectId::Task(task.clone()), Interruption::TurnEnded);
         let reason = "its remote agent no longer knows the task".to_string();
         self.speak(work, Err(reason));
     }
@@ -528,9 +741,9 @@ impl<'a> ExternalMachine<'a> {
         if self.state.remote.work_of(task).is_some() {
             self.cancel_remote(task);
         }
-        self.changed = true;
+        self.moving.change();
         let given_up = ActorEvent::TurnGivenUp { turn_id: work.turn_id, reason };
-        self.telling.tell(&Answering::continuing(work), given_up);
+        self.moving.telling.tell(&Answering::continuing(work), given_up);
     }
 
     /// Says in the channel, on the agent's own account, what came of an open task - a long task
@@ -567,9 +780,9 @@ impl<'a> ExternalMachine<'a> {
                 answered(work.as_ref().map(|w| w.turn_id), message)
             }
         };
-        self.changed = true;
+        self.moving.change();
         for event in events {
-            self.telling.tell(&answering, event);
+            self.moving.telling.tell(&answering, event);
         }
     }
 
@@ -588,240 +801,6 @@ impl<'a> ExternalMachine<'a> {
         self.state.remote.close(task);
         self.cancel_at_remote(initiator, task.clone());
     }
-
-    // --- An answer ---------------------------------------------------------------------------
-
-    /// Begins answering the `ResponseRequested` in `request` (`Exchange::begin`), telling
-    /// `ResponseStarted`, and asks the remote agent (`Exchange::ask`): refused if what it brings
-    /// may not be published; the task that asked back before its channel was lowered cancelled
-    /// first (`Exchanging::CancellingAsked`); nothing if nothing is new; else what is asked
-    /// gathered (`Effect::Gather`). As its run ends, nothing is asked: the request is answered at
-    /// once - with nothing as its channel stops, as before, since an external agent resumes no
-    /// answer; given up as it leaves.
-    fn begin_answer(&mut self, request: &Envelope) -> Moved {
-        let mut exchange =
-            Box::new(Exchange::begin(self.body, request, self.thread, &mut self.telling));
-        match self.life {
-            Life::Stopping => {
-                let ending = exchange.stopped(self.body, self.state);
-                return self.finish(exchange, Ok(ending));
-            }
-            Life::Leaving => return self.finish(exchange, Ok(Ending::Left)),
-            Life::Running => {}
-        }
-        let declared = self.declared.clone();
-        let brings = declared.unwrap_or_else(|| exchange.work().classification.clone());
-        let at = match exchange.ask(self.body, self.state, brings) {
-            Err(e) => return self.finish(exchange, Err(e)),
-            Ok(Asked::Refused(reason)) => return self.finish(exchange, Ok(Ending::Failed(reason))),
-            Ok(Asked::Asking(asking)) => match asking.cancel.clone() {
-                // Closed in its state already: cancelled at the remote agent before it goes on.
-                Some((initiator, task)) => {
-                    self.cancel_at_remote(initiator, task);
-                    Exchanging::CancellingAsked(asking)
-                }
-                None if asking.is_empty() => {
-                    let id = self.body.id();
-                    debug!("External agent {} has nothing new to give; nothing to ask", id);
-                    return self.finish(exchange, Ok(Ending::Answered(None)));
-                }
-                None => gather(&mut self.start, self.state, &exchange, asking),
-            },
-        };
-        self.doing = Doing::Answering { exchange, at, cancelled: false, failed: None };
-        self.moved(Next::Await)
-    }
-
-    /// Takes what the answer's effect `turn` brought - nothing of an answer that ended.
-    fn answer_brought(&mut self, turn: TurnId, brought: Brought) -> Moved {
-        let body = self.body;
-        let Doing::Answering { exchange, at, cancelled, .. } = &mut self.doing else {
-            return self.moved(Next::Advance);
-        };
-        if exchange.work().turn_id != turn {
-            return self.moved(Next::Await);
-        }
-        let after = match (brought, mem::replace(at, Exchanging::Streaming)) {
-            (Brought::Gathered(Ok((parts, knowledge))), Exchanging::Gathering(asking)) => {
-                let prompts =
-                    exchange.take_in_prompts(self.state, parts, knowledge, &mut self.pending);
-                let outbound = exchange.outbound(self.state, asking, &prompts);
-                trace!("External agent {} is given {:?}", body.id(), outbound);
-                let send = Effect::Send {
-                    initiator: exchange.work().initiator(),
-                    conversation: self.state.remote.conversation.clone(),
-                    outbound: Box::new(outbound),
-                };
-                self.start.push((EffectId::Answer(turn), send));
-                *at = Exchanging::Sending(prompts);
-                After::Await
-            }
-            (Brought::Gathered(Err(e)), _) => After::End(Err(e)),
-            // Sent: from now on the remote agent has heard it, whatever comes back; a send that
-            // failed sends it again with the next call.
-            (Brought::Reached, Exchanging::Sending(prompts)) => {
-                self.pending.clear();
-                self.changed |= exchange.sent(self.state, prompts);
-                After::Await
-            }
-            (Brought::Failed(e), _) => After::End(Err(e.into())),
-            (Brought::Event(Ok(event)), Exchanging::Streaming) => {
-                match exchange.take(body, self.state, event, &mut self.telling) {
-                    Taken::On => After::Await,
-                    // Stored at once: a crash while the task works leaves it to be followed.
-                    Taken::Begun => {
-                        self.changed = true;
-                        After::Await
-                    }
-                    Taken::Ended => After::End(Ok(exchange.answered_so_far(body, self.state))),
-                    Taken::Failed(reason) => After::End(Ok(Ending::Failed(reason))),
-                }
-            }
-            (Brought::Event(Err(e)), Exchanging::Streaming) => {
-                let id = body.id();
-                warn!("External agent {}: the answer broke off before its task ended: {:#}", id, e);
-                After::End(exchange.broke(self.state).map_or_else(|| Err(e.into()), Ok))
-            }
-            (Brought::Ended, Exchanging::Streaming) => {
-                warn!("External agent {}: the answer ended before its task did", body.id());
-                let ending = exchange.broke(self.state);
-                After::End(Ok(ending.unwrap_or_else(|| exchange.answered_so_far(body, self.state))))
-            }
-            // Broken off by a signal (`on_signal`): how it ends is decided now.
-            (Brought::Interrupted, _) => After::BrokenOff,
-            // The task that asked back cancelled: unless a signal came meanwhile, what is asked is
-            // gathered - or nothing is asked, if nothing is new.
-            (Brought::Cancelled, Exchanging::CancellingAsked(_))
-                if *cancelled || self.life != Life::Running =>
-            {
-                After::BrokenOff
-            }
-            (Brought::Cancelled, Exchanging::CancellingAsked(asking)) if asking.is_empty() => {
-                debug!("External agent {} has nothing new to give; nothing to ask", body.id());
-                After::End(Ok(Ending::Answered(None)))
-            }
-            (Brought::Cancelled, Exchanging::CancellingAsked(asking)) => {
-                *at = gather(&mut self.start, self.state, exchange, asking);
-                After::Await
-            }
-            // Its task cancelled at the remote agent: given up as left, or cancelled (`cancelled`).
-            (Brought::Cancelled, Exchanging::CancellingTask(_)) => match self.life {
-                Life::Leaving => After::End(Ok(Ending::Left)),
-                Life::Running | Life::Stopping => {
-                    After::End(Ok(exchange.cancelled(body, self.state)))
-                }
-            },
-            // Anything else leaves it where it stood.
-            (_, stood) => {
-                *at = stood;
-                After::Await
-            }
-        };
-        match after {
-            After::Await => self.moved(Next::Await),
-            After::End(ending) => self.end_answer(ending),
-            After::BrokenOff => self.broken_off(),
-        }
-    }
-
-    /// Takes that the remote agent was asked to cancel `task`, the answer under way: what it
-    /// awaits, if it cancels its task, or the task that asked back, first.
-    fn answer_brought_cancel(&mut self, task: TaskId) -> Moved {
-        let Doing::Answering { exchange, at, .. } = &self.doing else {
-            return self.moved(Next::Advance);
-        };
-        let awaits = match at {
-            Exchanging::CancellingAsked(asking) => {
-                asking.cancel.as_ref().is_some_and(|(_, asked)| *asked == task)
-            }
-            Exchanging::CancellingTask(cancelled) => *cancelled == task,
-            Exchanging::Gathering(_) | Exchanging::Sending(_) | Exchanging::Streaming => false,
-        };
-        match awaits {
-            true => self.answer_brought(exchange.work().turn_id, Brought::Cancelled),
-            false => self.moved(Next::Await),
-        }
-    }
-
-    /// Decides how the answer a signal broke off ends, once nothing of it runs - what could not be
-    /// told while it was sent decides first, then the first of a cancel and a stop: the channel
-    /// stopping, kept with its task (`Exchange::stopped`, issue 377); else its task, if any,
-    /// cancelled at the remote agent first (`Exchanging::CancellingTask`), as every cancel does -
-    /// and then given up as left, or cancelled (`Exchange::cancelled`).
-    fn broken_off(&mut self) -> Moved {
-        let body = self.body;
-        let Doing::Answering { exchange, at, cancelled, failed } = &mut self.doing else {
-            return self.moved(Next::Advance);
-        };
-        if let Some(failed) = failed.take() {
-            return self.end_answer(Err(failed));
-        }
-        // A cancel decided first stands, a stop after it notwithstanding (issue 667).
-        if self.life == Life::Stopping && !*cancelled {
-            let ending = exchange.stopped(body, self.state);
-            return self.end_answer(Ok(ending));
-        }
-        if let Some(task) = exchange.close_task(self.state) {
-            let initiator = exchange.work().initiator();
-            *at = Exchanging::CancellingTask(task.clone());
-            self.cancel_at_remote(initiator, task);
-            return self.moved(Next::Await);
-        }
-        let ending = match self.life {
-            Life::Leaving => Ending::Left,
-            Life::Running | Life::Stopping => exchange.cancelled(body, self.state),
-        };
-        self.end_answer(Ok(ending))
-    }
-
-    /// Breaks off the answer under way, for a signal, as `why` says: what runs of it is broken
-    /// off - and how it ends is decided once it is (`Brought::Interrupted`) -, or, while the task
-    /// that asked back is cancelled first, once that cancel comes back. Its prompt parts are not
-    /// sent once they are gathered; a send under way is not broken off before the remote agent has
-    /// it.
-    fn break_off(&mut self, why: Interruption) {
-        let Doing::Answering { exchange, at, .. } = &self.doing else { return };
-        match at {
-            Exchanging::Gathering(_) | Exchanging::Sending(_) | Exchanging::Streaming => {
-                let turn = exchange.work().turn_id;
-                self.abort.push((EffectId::Answer(turn), why));
-            }
-            Exchanging::CancellingAsked(_) | Exchanging::CancellingTask(_) => {}
-        }
-    }
-
-    /// Ends the answer under way as `ended` says (`finish`).
-    fn end_answer(&mut self, ended: Result<Ending>) -> Moved {
-        match mem::replace(&mut self.doing, Doing::Nothing) {
-            Doing::Answering { exchange, .. } => self.finish(exchange, ended),
-            doing => {
-                self.doing = doing;
-                self.moved(Next::Advance)
-            }
-        }
-    }
-
-    /// Ends the answer of `exchange` as `ended` says, told as its turn's end (`Exchange::end`) and
-    /// stored; what runs of it broken off. Published or deferred, it answered a request to respond
-    /// that is the very next event in its thread too, in its authority, which is dropped (issue
-    /// 567); deferred, its turn goes on in its task, which a cancel reaches (issue 591).
-    fn finish(&mut self, exchange: Box<Exchange>, ended: Result<Ending>) -> Moved {
-        if matches!(ended, Ok(Ending::Answered(_) | Ending::Deferred)) {
-            self.answered_by = Some((self.thread, exchange.work().initiator()));
-        }
-        let turn = exchange.work().turn_id;
-        self.abort.push((EffectId::Answer(turn), Interruption::TurnEnded));
-        self.changed = true;
-        exchange.end(self.body, ended, &mut self.telling);
-        self.moved(Next::Advance)
-    }
-
-    /// Has the remote agent asked, for `initiator`, to cancel `task` - closed in the agent's state
-    /// already -, once what the move told is out (`Effect::Cancel`).
-    fn cancel_at_remote(&mut self, initiator: ActorId, task: TaskId) {
-        self.cancelling.insert(task.clone());
-        self.start.push((EffectId::Cancel(task.clone()), Effect::Cancel { initiator, task }));
-    }
 }
 
 /// What comes after what an answer's effect brought (`ExternalMachine::answer_brought`).
@@ -835,16 +814,16 @@ enum After {
 }
 
 /// Has the prompt parts of what `exchange` asks (`asking`) gathered from a copy of `state`
-/// (`Effect::Gather`), started with `start`; where the answer then stands.
+/// (`Effect::Gather`), started by the move under way (`moving`); where the answer then stands.
 fn gather(
-    start: &mut Vec<(EffectId, Effect)>,
+    moving: &mut Moving<EffectId, Effect>,
     state: &AgentChannelState,
     exchange: &Exchange,
     asking: Asking,
 ) -> Exchanging {
     let work = Box::new(exchange.work().clone());
     let gather = Effect::Gather { state: Box::new(state.clone()), work };
-    start.push((EffectId::Answer(exchange.work().turn_id), gather));
+    moving.start(EffectId::Answer(exchange.work().turn_id), gather);
     Exchanging::Gathering(asking)
 }
 
@@ -870,7 +849,7 @@ impl Machine for ExternalMachine<'_> {
         if self.batch.is_held() {
             return self.moved(Next::TakeIn);
         }
-        while let Some((task, brought)) = self.held.pop_front() {
+        for (task, brought) in self.open.take_held() {
             self.followed(task, brought);
         }
         match self.life {
@@ -913,7 +892,7 @@ impl Machine for ExternalMachine<'_> {
         match effect {
             EffectId::Answer(turn) => self.answer_brought(turn, brought),
             EffectId::Task(task) if !matches!(self.doing, Doing::Nothing) => {
-                self.held.push_back((task, brought));
+                self.open.hold(task, brought);
                 self.moved(Next::Await)
             }
             EffectId::Task(task) => {
@@ -944,7 +923,7 @@ impl Machine for ExternalMachine<'_> {
             Signal::Cancel(thread) if thread.is_none_or(|thread| thread == self.thread) => {
                 let answer = self.answering().map(|exchange| exchange.work().turn_id);
                 let working = self.state.remote.working_turns().map(|(_, turn)| turn);
-                self.asked.extend(working.filter(|turn| Some(*turn) != answer));
+                self.open.ask(working.filter(|turn| Some(*turn) != answer));
                 let stopping = self.life == Life::Stopping;
                 if let Doing::Answering { at, cancelled, .. } = &mut self.doing {
                     let decided = *cancelled || matches!(at, Exchanging::CancellingTask(_));

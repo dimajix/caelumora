@@ -1,7 +1,8 @@
 //! What controls an agent's actor from outside its task (issue 667) - an agent run here's and an
 //! external agent's alike: the signals the synchronous methods of its actor leave for it
-//! (`Signal`), and what its machine publishes of it for them to answer from (`Published`) - kept
-//! together in its `AgentControl`.
+//! (`Signal`), how far its run has come as they ask (`Life`), and what its machine publishes of it
+//! for them to answer from (`Published`) - the signals and what is published kept together in its
+//! `AgentControl`.
 
 use super::machine::Doing;
 use caelumora_domain::actor::ActorState;
@@ -32,6 +33,17 @@ pub(crate) enum Signal {
     End,
     /// End a sleep.
     Wakeup,
+}
+
+/// How far an agent's run has come: it runs, or it is to end as a signal asked (issue 377).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Life {
+    /// It runs.
+    Running,
+    /// Its channel stops: it ends, every turn kept where it stands, to be resumed.
+    Stopping,
+    /// It left its channel: it gives every turn up and ends.
+    Leaving,
 }
 
 /// A turn under way as an agent publishes it: which it is, whether its end is decided, and the

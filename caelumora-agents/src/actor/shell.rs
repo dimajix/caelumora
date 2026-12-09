@@ -3,11 +3,11 @@
 //! one by one as the machine asks - and takes in what reaches the agent, its control's signals
 //! first.
 //!
-//! The machine decides and awaits nothing (`Machine`); its actor runs its effects (`Effects`). How
-//! far a run has come (`Life`) every machine keeps alike, and finds it here. The
+//! The machine decides and awaits nothing (`Machine`); its actor runs its effects (`Effects`). The
 //! shell carries out every move in one order - commit what a turn staged, store, tell, drop what
 //! was answered (issues 65, 85, 405) -, so that what is told follows what is stored, whatever
-//! machine it drives.
+//! machine it drives. What a move gathers until it is handed over (`Moving`, `Storing`) every
+//! machine keeps alike, and finds here.
 
 use super::agent_control::{AgentControl, Signal};
 use super::body::AgentBody;
@@ -66,6 +66,90 @@ impl<I, E> Default for Moved<I, E> {
     }
 }
 
+/// What a move of an agent's machine gathers while it is under way (issue 667): what it tells,
+/// commits, starts and breaks off, what its turn answered, and whether what is stored changed
+/// since it last was - handed to the shell once the move is done (`moved`).
+pub(super) struct Moving<I, E> {
+    /// What the move tells.
+    pub(super) telling: Telling,
+    /// What the turns the move ended staged, for the kernel to commit.
+    committed: Vec<StagedCommit>,
+    /// The effects the move starts, each with what names it.
+    start: Vec<(I, E)>,
+    /// The effects that run that the move breaks off, and how.
+    abort: Vec<(I, Interruption)>,
+    /// The thread and the initiator of the request the move's turn answered too (issue 567).
+    answered_by: Option<(ThreadId, ActorId)>,
+    /// Whether what is stored changed since it last was - a move held back keeps it for a later
+    /// one.
+    changed: bool,
+}
+
+/// Whether a move stores what changed: now, or held back - while a turn is prepared, or a command
+/// carried out (issue 269), whose end stores it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Storing {
+    /// What changed is stored with this move.
+    Now,
+    /// What changed waits for a later move.
+    HeldBack,
+}
+
+impl<I, E> Default for Moving<I, E> {
+    fn default() -> Self {
+        Self {
+            telling: Telling::default(),
+            committed: Vec::new(),
+            start: Vec::new(),
+            abort: Vec::new(),
+            answered_by: None,
+            changed: false,
+        }
+    }
+}
+
+impl<I, E> Moving<I, E> {
+    /// What is stored changed: stored with this move, or a later one if this is held back.
+    pub(super) fn change(&mut self) {
+        self.changed = true;
+    }
+
+    /// The move committed `staged`, what the turns it ended staged (issue 518).
+    pub(super) fn commit(&mut self, staged: impl IntoIterator<Item = StagedCommit>) {
+        self.committed.extend(staged);
+    }
+
+    /// The move starts the effect `effect`, named `id`.
+    pub(super) fn start(&mut self, id: I, effect: E) {
+        self.start.push((id, effect));
+    }
+
+    /// The move breaks off the effect named `id`, as `why` says.
+    pub(super) fn abort(&mut self, id: I, why: Interruption) {
+        self.abort.push((id, why));
+    }
+
+    /// The move's turn answered the request of `initiator` in `thread` too (issue 567).
+    pub(super) fn answered(&mut self, thread: ThreadId, initiator: ActorId) {
+        self.answered_by = Some((thread, initiator));
+    }
+
+    /// Hands the move over to the shell with `next`, storing what changed unless `storing` holds
+    /// it back.
+    pub(super) fn moved(&mut self, next: Next, storing: Storing) -> Moved<I, E> {
+        let store = storing == Storing::Now && mem::take(&mut self.changed);
+        Moved {
+            committed: mem::take(&mut self.committed),
+            store,
+            told: mem::take(&mut self.telling),
+            drop_answered: self.answered_by.take(),
+            start: mem::take(&mut self.start),
+            abort: mem::take(&mut self.abort),
+            next,
+        }
+    }
+}
+
 /// What a move of the machine `M` leaves to do.
 pub(super) type MovedOf<M> = Moved<<M as Machine>::EffectId, <M as Machine>::Effect>;
 
@@ -102,17 +186,6 @@ pub(super) enum Input {
     Closed,
     /// The time it waited until has come (`Next::Wait`).
     Due,
-}
-
-/// How far an agent's run has come: it runs, or it is to end as a signal asked (issue 377).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum Life {
-    /// It runs.
-    Running,
-    /// Its channel stops: it ends, every turn kept where it stands, to be resumed.
-    Stopping,
-    /// It left its channel: it gives every turn up and ends.
-    Leaving,
 }
 
 /// A machine of an agent's actor, whose moves await nothing (issue 667): what its shell drives.
@@ -756,5 +829,25 @@ mod tests {
         let first = Moved { next: wait(Some(Instant::now())), ..Moved::default() };
         let noted = noted_on(true, Vec::new(), first, &control, Box::new(Silent)).await;
         assert_eq!(noted, ["take due"], "the time it waited until");
+    }
+
+    /// Issue 667: a move held back keeps what changed for a later move; a move handed over takes
+    /// what it gathered, once.
+    #[test]
+    fn a_move_held_back_keeps_what_changed_for_a_later_one() {
+        let mut moving: Moving<u8, u8> = Moving::default();
+        moving.change();
+        moving.start(1, 1);
+        moving.abort(2, Interruption::Stopped);
+        moving.answered(ThreadId::default(), ActorId::None);
+        let held = moving.moved(Next::Advance, Storing::HeldBack);
+        assert!(!held.store, "held back");
+        assert_eq!(held.start.len() + held.abort.len(), 2, "what it started and broke off");
+        assert!(held.drop_answered.is_some(), "what its turn answered");
+        let later = moving.moved(Next::Advance, Storing::Now);
+        assert!(later.store, "stored with a later move");
+        let taken = later.start.is_empty() && later.abort.is_empty();
+        assert!(taken && later.drop_answered.is_none(), "taken once");
+        assert!(!moving.moved(Next::Advance, Storing::Now).store, "stored once");
     }
 }

@@ -1,9 +1,13 @@
-//! The open tasks an external agent follows between requests (issue 591): what it decides of them
-//! (`OpenTasks`); the streams it follows them by are its effects (`Effect::Follow`).
+//! The open tasks an external agent follows between requests (issue 591): what it keeps of them
+//! (`OpenTasks`); what it does with them is its machine's (`ExternalMachine`), and the streams it
+//! follows them by are its effects (`Effect::Follow`).
 
 use super::exchange::Answer;
+use super::machine::Brought;
 use caelumora_domain::external_agent::TaskId;
-use std::collections::HashMap;
+use caelumora_domain::work::TurnId;
+use std::collections::{HashMap, VecDeque};
+use std::mem;
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -14,15 +18,23 @@ const FOLLOW_AGAIN_FIRST: Duration = Duration::from_secs(1);
 /// The longest pause before an open task is followed again.
 const FOLLOW_AGAIN_MOST: Duration = Duration::from_secs(300);
 
-/// What an external agent decides of the open tasks it follows (issue 591): what came of each
+/// What an external agent keeps of the open tasks it follows (issue 591): what came of each
 /// followed so far, and of each lost - whose stream ended or broke before the task did, or that
 /// could not be followed - when it is followed again: after a pause that doubles with each try in
 /// a row, from `FOLLOW_AGAIN_FIRST` up to `FOLLOW_AGAIN_MOST`, so that a remote side that keeps
 /// breaking off does not keep the actor busy. It keeps only tasks still working (`keep_working`).
+/// Beside it, what a cancel asked to end, and what the tasks brought while the agent worked on
+/// something else.
 #[derive(Default)]
 pub(super) struct OpenTasks {
     /// Where each task followed or lost stands.
     tasks: HashMap<TaskId, Following>,
+    /// The turns of the open tasks a cancel asked to end, as they went on when it came (issue
+    /// 591): ended once no answer is under way.
+    asked: Vec<TurnId>,
+    /// What the open tasks brought while the agent worked on something else, in its order - as
+    /// the machine's effects bring it -: taken once it is done.
+    held: VecDeque<(TaskId, Brought)>,
 }
 
 /// Where an open task an actor follows stands.
@@ -101,6 +113,26 @@ impl OpenTasks {
         gone
     }
 
+    /// A cancel asked the turns `turns` of the tasks going on to end, as they went on when it came.
+    pub(super) fn ask(&mut self, turns: impl IntoIterator<Item = TurnId>) {
+        self.asked.extend(turns);
+    }
+
+    /// The turns a cancel asked to end, taken.
+    pub(super) fn take_asked(&mut self) -> Vec<TurnId> {
+        mem::take(&mut self.asked)
+    }
+
+    /// Holds what `task` brought while the agent worked on something else, in its order.
+    pub(super) fn hold(&mut self, task: TaskId, brought: Brought) {
+        self.held.push_back((task, brought));
+    }
+
+    /// What was held, in its order, taken.
+    pub(super) fn take_held(&mut self) -> VecDeque<(TaskId, Brought)> {
+        mem::take(&mut self.held)
+    }
+
     /// When the next task lost is due to be followed again, if one is lost.
     pub(super) fn next_due(&self) -> Option<Instant> {
         let lost = self.tasks.values().filter_map(|followed| match followed {
@@ -151,5 +183,23 @@ mod tests {
         let answer = followed.forget(&task).and_then(Answer::finish);
         assert_eq!(answer.as_deref(), Some("so far"), "what came of it before");
         assert!(followed.answer(&task).is_none(), "forgotten");
+    }
+
+    /// Issue 591: what a cancel asked to end and what was held are kept until taken.
+    #[test]
+    fn what_was_asked_and_held_is_kept_until_taken() {
+        let mut open = OpenTasks::default();
+        let (first, second) = (TurnId::new(), TurnId::new());
+        open.ask([first]);
+        open.ask([second]);
+        assert_eq!(open.take_asked(), [first, second], "in order");
+        assert!(open.take_asked().is_empty(), "taken once");
+        let task = TaskId("t-1".to_string());
+        open.hold(task.clone(), Brought::Reached);
+        open.hold(task.clone(), Brought::Ended);
+        let held: Vec<bool> =
+            open.take_held().into_iter().map(|(_, b)| matches!(b, Brought::Ended)).collect();
+        assert_eq!(held, [false, true], "in the order brought");
+        assert!(open.take_held().is_empty(), "taken once");
     }
 }
