@@ -528,3 +528,31 @@ no lock over the state; the methods leave signals and answer from what the machi
   do not, and a type of their own would only bundle them; so does the rest of a batch
   (`batch`), which outlives its command by a move, and `given_up_for`, which belongs to threads
   the machine does not work on.
+- **2026-12-09** — Step 6 laid out with the maintainer, as the issue decided it: the external
+  agent gets a machine of its own on the agent's shell, and `RunControl` goes; keeping its loop
+  with only `AgentControl` in it, or folding its exchange into `AgentMachine`, conflict with that
+  decision. A step on the shell cannot borrow the state, since the shell takes signals while it
+  runs: what the remote agent sends comes in as inputs, a move each. Three parts: 6a, the shell
+  shared and generic over its machine (`Machine`, `Effects`), its effects running at once, each
+  bringing back what it brings - a step its end, a stream its events - and broken off one by one,
+  the one mechanism for the external agent and for the calls of step 7, the `AgentActor` on it one
+  step at a time, no behaviour changes; 6b, the external agent's code restructured in its loop -
+  what writes its state apart from what awaits -, no behaviour changes; 6c, its machine on the
+  shell. Decided for 6c: what another open task brings during an answer is taken in, but said
+  only after the answer; a second cancel finds the answer's end decided, as for an agent run
+  here; commands are a step, as for an agent run here; a cancel reaches only the open tasks going
+  on when it came (591), held by a test; `answering_in` is answered from what the machine
+  publishes, while `turn_under_way` and `retry_turn` keep their defaults.
+- **2026-12-09** — Step 6a done, a refactoring without behaviour changes: the shell is its own
+  module (`shell::run`), generic over its machine (`Machine`: what it starts, what that brings,
+  how it takes inputs and signals) and the actor that runs its effects (`Effects`). It runs the
+  effects a move starts, several at once, each bringing back what it brings, and breaks them off
+  one by one as a move names them (`Moved::start`, `Moved::abort`); a move that starts a step
+  awaits it (`Next::Await`) in place of `Next::Start`. The `AgentActor` runs its steps on it one at
+  a time, an effect each, named by nothing more. Rather than an `EffectId` of the shell, what names
+  an effect is the machine's own (`Machine::EffectId`, at most one running effect each), an effect
+  is given the output it shows on (`Effects::run`), as a model call shows its partials, and what
+  could not be told comes back to the shell to log where nothing pays for it
+  (`Machine::untold` answers a `Result`). The shell's own rules are held by tests with a machine
+  of their own: what could not be told costs the work under way, and an effect a signal breaks off
+  as it starts starts broken off.
