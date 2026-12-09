@@ -329,10 +329,10 @@ impl<'a> AgentMachine<'a> {
     /// The first move, as the run starts: in each of `stale` - the threads whose membership ended
     /// or changed since what the agent stored there began (`AgentBody::stale_threads`, issue 659) -
     /// its turn, running or waiting, is given up as one it left, and its part renewed
-    /// (`AgentBody::renew`). Then whatever step they resume at, its turns ask again for the
-    /// approvals and answers they wait for (issues 172, 602): the approver holds them only in
-    /// memory and starts empty after a restart. Whoever watches learns where it starts, as a whole
-    /// (issue 602): its first move tells it.
+    /// (`AgentBody::renew`). Then whatever step they resume at, its turns whose end is not
+    /// decided ask again for the approvals and answers they wait for (issues 172, 602): the
+    /// approver holds them only in memory and starts empty after a restart. Whoever watches learns
+    /// where it starts, as a whole (issue 602): its first move tells it.
     pub(super) fn start(&mut self, stale: &[(ThreadId, Option<Position>)]) -> Moved {
         if !stale.is_empty() {
             for (thread, _) in stale {
@@ -348,9 +348,7 @@ impl<'a> AgentMachine<'a> {
             .state
             .threads
             .iter()
-            .filter(|(_, part)| {
-                part.turn.as_ref().is_some_and(|turn| turn.standing() != ActorState::Cancelling)
-            })
+            .filter(|(_, part)| part.turn.as_ref().is_some_and(|turn| turn.ending().is_none()))
             .map(|(thread, _)| *thread)
             .collect();
         for thread in resumed {
@@ -368,7 +366,7 @@ impl<'a> AgentMachine<'a> {
     /// resumed (issues 75, 145), and the channel told, its farewell, which the channel takes until
     /// its task has ended (issue 262); told to stop, it ends with every turn stored where it
     /// stands, resumed when the channel runs again (issue 377); a turn whose end a cancel or a
-    /// retry decided is ended (`Cancelling`).
+    /// retry decided is ended, whatever step it stands at - as is one whose answer is done.
     pub(super) fn advance(&mut self) -> Moved {
         // The rest of a batch a command ended is taken in first, also before the run ends: it was
         // taken from the inbox, and where the agent stands in its history is past it.
@@ -412,6 +410,28 @@ impl<'a> AgentMachine<'a> {
             self.give_up(GivenUpReason::Lowered { channel });
             return self.handled();
         }
+        if let Some(ending) = self.ending() {
+            match ending {
+                // Its answer asked for again, it is given up (issue 235), nothing of it having
+                // reached the channel's history, and the request on its way begins the next one.
+                Ending::Retried => {
+                    if let Some(turn) = self.under_way().map(|turn| turn.work.turn_id) {
+                        self.given_up_for.insert(thread, turn);
+                    }
+                    self.give_up(GivenUpReason::Retried);
+                }
+                // Cancelled, it is taken over as it stands.
+                Ending::Cancelled => self.or_failed(|machine| machine.end_turn(true)),
+                // A request to respond that is the very next event, in the turn's authority, the
+                // turn answered too, and it is dropped (issue 567).
+                Ending::Done { .. } => {
+                    let initiator = self.under_way().map(|t| t.work.event_context.initiator_id);
+                    self.or_failed(|machine| machine.end_turn(false));
+                    self.answered_by = initiator.map(|initiator| (thread, initiator));
+                }
+            }
+            return self.handled();
+        }
         match self.standing() {
             // A turn that waits for a person waits, stored at that step, and the agent goes on
             // between turns (issue 602): what settles it is taken in there.
@@ -422,28 +442,8 @@ impl<'a> AgentMachine<'a> {
             ActorState::Planning => self.plan(thread),
             ActorState::Busy => self.busy(thread),
             ActorState::ExecutingTools => self.next_call(),
-            // Its end decided by a signal (`Ending::is_cut_short`): cancelled, it is taken over;
-            // its answer asked for again, it is given up (issue 235), nothing of it having reached
-            // the channel's history, and the request on its way begins the next one.
-            ActorState::Cancelling if self.ending() == Some(Ending::Retried) => {
-                if let Some(turn) = self.under_way().map(|turn| turn.work.turn_id) {
-                    self.given_up_for.insert(thread, turn);
-                }
-                self.give_up(GivenUpReason::Retried);
-                self.handled()
-            }
-            ActorState::Cancelling => {
-                self.or_failed(|machine| machine.end_turn(true));
-                self.handled()
-            }
-            // A request to respond that is the very next event, in the turn's authority, the turn
-            // answered too, and it is dropped (issue 567).
-            ActorState::Reflecting => {
-                let initiator = self.under_way().map(|t| t.work.event_context.initiator_id);
-                self.or_failed(|machine| machine.end_turn(false));
-                self.answered_by = initiator.map(|initiator| (thread, initiator));
-                self.handled()
-            }
+            // Its end decided: ended above.
+            ActorState::Reflecting | ActorState::Cancelling => self.handled(),
             // No turn there any more: nothing to work on.
             ActorState::Idle | ActorState::Sleeping | ActorState::CarryingOutCommand => {
                 self.doing = Doing::Nothing;

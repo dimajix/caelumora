@@ -490,3 +490,13 @@ no lock over the state; the methods leave signals and answer from what the machi
   carrying out the commands within what it takes in (`ExternalAgentActor::hear`, `carry_out`);
   the body keeps the context and the event that tell where an agent stands
   (`AgentBody::standing_in`), shared by both kinds of agent.
+- **2026-12-09** — Step 5c-4 laid out with the maintainer, in two commits: the machine deciding by
+  a turn's ending (5c-4a), a refactoring without behaviour changes, then `Reflecting` and
+  `Cancelling` no longer told (5c-4b). The name `standing` stays, the concept's name in every
+  place that says where an agent or a turn stands.
+- **2026-12-09** — Step 5c-4a done, a refactoring without behaviour changes: the machine ends a
+  turn whose end is decided by its ending (`TurnState::ending`), whatever step it stands at, rather
+  than by `Reflecting` and `Cancelling`; as it starts, a turn whose end is decided asks for nothing
+  again; a turn whose end is decided goes on by itself as the channel runs again
+  (`AgentThreadState::has_work_under_way`), also one that waited for a person, as it did by
+  `Cancelling`.

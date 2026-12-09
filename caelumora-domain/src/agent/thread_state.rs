@@ -92,11 +92,12 @@ impl AgentThreadState {
         left_open
     }
 
-    /// Whether its turn goes on by itself once the channel runs again (issue 388): a turn stored
-    /// at a step it resumes from - not one waiting for a person, whose answer starts the channel
-    /// anyway, nor a command turn, which is never resumed.
+    /// Whether its turn goes on by itself once the channel runs again (issue 388): one whose end
+    /// is decided, to be ended, or one stored at a step it resumes from - not one waiting for a
+    /// person, whose answer starts the channel anyway, nor a command turn, which is never resumed.
     pub fn has_work_under_way(&self) -> bool {
-        self.turn.as_ref().is_some_and(|turn| turn.standing().answers())
+        let goes_on = |turn: &TurnState| turn.ending().is_some() || turn.standing().answers();
+        self.turn.as_ref().is_some_and(goes_on)
     }
 }
 
@@ -233,6 +234,9 @@ mod tests {
             assert!(in_turn(going_on.clone()).has_work_under_way(), "{going_on:?}");
         }
         assert!(!in_turn(in_tools(vec![asking()])).has_work_under_way(), "it waits for a person");
+        let mut cancelled = in_turn(in_tools(vec![asking()]));
+        cancelled.turn.as_mut().unwrap().end_as(Ending::Cancelled);
+        assert!(cancelled.has_work_under_way(), "cancelled while it waited: it is to be ended");
         assert!(!AgentThreadState::default().has_work_under_way(), "idle");
         let command = in_turn(TurnKind::Command { command: a_command() });
         assert!(!command.has_work_under_way(), "a command turn is dropped");
