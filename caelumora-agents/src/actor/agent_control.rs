@@ -4,7 +4,7 @@
 //! for them to answer from (`Published`) - the signals and what is published kept together in its
 //! `AgentControl`.
 
-use super::machine::Doing;
+use super::doing::Doing;
 use caelumora_domain::actor::ActorState;
 use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::channel::ThreadId;

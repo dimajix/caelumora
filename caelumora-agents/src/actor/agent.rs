@@ -4,7 +4,8 @@
 
 use super::agent_control::{AgentControl, Published, Signal};
 use super::body::AgentBody;
-use super::machine::{AgentMachine, Doing, Step, StepEnd};
+use super::doing::Doing;
+use super::machine::{AgentMachine, Step, StepEnd};
 use super::shell::{self, Aborted, Effects};
 use crate::activity::ActivityProvider;
 use crate::command::AgentCommand;

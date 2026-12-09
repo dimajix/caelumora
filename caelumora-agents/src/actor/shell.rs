@@ -560,7 +560,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::super::agent_control::Published;
-    use super::super::machine::Doing;
+    use super::super::doing::Doing;
     use super::*;
     use async_trait::async_trait;
     use caelumora_api::actor::Answering;

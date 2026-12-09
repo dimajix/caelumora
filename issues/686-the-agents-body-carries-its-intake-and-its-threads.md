@@ -102,3 +102,12 @@ intake touches the type every part of the agent uses.
   still takes part in, of nothing -; the test of a leave stored with the state stays with the body,
   which it needs, built without perceive processors (`AgentBody::detached()`). The actors' module
   has its module docs.
+- **2026-12-09** — Step 2 done, without behaviour changes: what an agent run here works on and how
+  far its step is - `Doing`, `TurnAt`, `Preparing`, `CallEnd` and what a call brings (`Brought`) -
+  is a module of its own (`actor/doing.rs`), with its unit test, the machine using it.
+- **2026-12-09** — Decided with the maintainer, from the review of step 2: a step 2b before the
+  model call, so that `Doing` stands as a part of its own - constructors for what the machine
+  builds of it by hand (`TurnAt` then no longer visible outside its module), and tests of its own
+  for what is tested only through the machine (the order in which `end_call` hands over what calls
+  bring, the failure it holds, `standing`, `waiting`). Fixed along the way: the machine asked
+  whether calls run by a `match` on `TurnAt` rather than `Doing::calling`.
