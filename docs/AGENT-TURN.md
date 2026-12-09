@@ -8,14 +8,15 @@ components that take part in a turn in [COMPONENTS.md](COMPONENTS.md); tools in
 
 ## The cognitive cycle
 
-An agent run here moves as a state machine (`AgentMachine`, issue 667). Of its own it keeps only
-what it works on (`Doing`): nothing, a turn - from its beginning to its end, or until it waits for a
-person -, or a command. Where the agent stands (`ActorState`) is derived from that and the agent's
-state, never kept (`Doing::standing`): the step of the turn it works on (`TurnState::standing`),
-else `Sleeping` while it sleeps - kept in its state (`AgentChannelState::asleep`) -,
-`CarryingOutCommand` while it carries out a command (see [A command turn](#a-command-turn)),
-`WaitingForUser` while a turn of it waits, or `Idle`. Two states wait between turns, six belong to
-a turn.
+An agent run here moves as a state machine (`AgentMachine`, issue 667). Of its own it keeps what it
+works on (`Doing`): nothing, a turn - from its beginning to its end, or until it waits for a
+person -, with how far its step is (`TurnAt`: being prepared, a step running, between its steps),
+or a command. Where the agent stands (`ActorState`) is derived from that and the agent's state,
+never kept (`Doing::standing`): `Sleeping` while it sleeps - kept in its state
+(`AgentChannelState::asleep`) -, whatever it works on; else the step of the turn it works on
+(`TurnState::standing`), `CarryingOutCommand` while it carries out a command (see
+[A command turn](#a-command-turn)), `WaitingForUser` while a turn of it waits, or `Idle`. Two
+states wait between turns, four belong to a turn.
 
 The machine decides, a move at a time, and none of its moves awaits anything: a move changes the
 agent's state, gathers what it tells (`Telling`) and hands its shell, the actor's run, what it
@@ -148,8 +149,9 @@ its thread (see [The transcript as a tree](#the-transcript-as-a-tree)):
     has its result, the turn stands at `ExecutingTools` and runs again before the agent waits for
     anything else - once it is awake, if it sleeps; a cancel of its thread or a request to answer
     it again ends it from where it waits, and leaving the channel gives up every turn. What the
-    agent tells of itself is where it stands as a whole (`Doing::standing`): a turn's step while
-    it works on one, else `Sleeping`, else `WaitingForUser` while a turn waits, else `Idle`.
+    agent tells of itself is where it stands as a whole (`Doing::standing`): `Sleeping` while it
+    sleeps, else a turn's step while it works on one, else `WaitingForUser` while a turn waits,
+    else `Idle`.
 
 A turn's **end** is no step of its own (issue 667). Once it is decided (`Ending`) - by an answer
 without calls, by a turn-end tool's call that succeeded, by a cancel or by a request to answer

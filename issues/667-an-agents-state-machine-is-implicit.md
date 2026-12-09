@@ -517,3 +517,14 @@ no lock over the state; the methods leave signals and answer from what the machi
   is broken off, so that the web UI shows the stop button and the stop icon of a call that runs
   meanwhile, where a second cancel finds nothing to end and the call's interruption is refused; a
   turn cancelled as it is prepared tells no `Planning`, and `Idle` once it ended.
+- **2026-12-09** — Step 5c-5 done, decided with the maintainer, a refactoring without behaviour
+  changes: what the agent's machine works on carries how far the step of its turn is
+  (`Doing::Turn` with a `TurnAt`: being prepared, with what that holds back, a step running, or
+  between its steps), in place of the machine's `preparing` and `stepping`, so that a turn
+  prepared without a step running, or a step running without anything worked on, can no longer
+  be represented; `told` is `None` once the agent was published standing elsewhere, in place of
+  `shown_untold`. What a move gathers - what it tells, commits and answered, and whether what is
+  stored changed - stays the machine's: `changed` outlives the moves held back, which the others
+  do not, and a type of their own would only bundle them; so does the rest of a batch
+  (`batch`), which outlives its command by a move, and `given_up_for`, which belongs to threads
+  the machine does not work on.

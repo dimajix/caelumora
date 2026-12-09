@@ -14,8 +14,9 @@
 //! decided on the state as it is (`on_signal`), and what it ends the next move carries out (issue
 //! 152). After every move the machine publishes what it is (`AgentControl::publish`).
 //!
-//! Of its own it keeps what it works on (`Doing`): where the agent stands is derived from that and
-//! its state, never kept (`Doing::standing`), and told as it changes (`ActorEvent::StateChanged`).
+//! Of its own it keeps what it works on, and how far its step is (`Doing`): where the agent stands
+//! is derived from that and its state, never kept (`Doing::standing`), and told as it changes
+//! (`ActorEvent::StateChanged`).
 //! In this stage the shell runs one step at a time.
 
 use super::agent_control::{AgentControl, Published, Signal};
@@ -160,7 +161,8 @@ pub(super) enum Next {
 /// it told and whether it changed what is stored - held back until the turn is prepared, so that
 /// a turn without its tools and context is never stored, and what is told follows what is stored
 /// (issue 667).
-struct Preparing {
+#[derive(Debug)]
+pub(super) struct Preparing {
     request: Envelope,
     telling: Telling,
     changed: bool,
@@ -177,31 +179,79 @@ enum Life {
     Leaving,
 }
 
-/// What an agent run here works on (issue 667): nothing, a turn - from its beginning to its end, or
-/// until it waits for a person -, or a command. Where the agent stands is derived from it and the
-/// agent's state (`standing`), never kept.
+/// What an agent run here works on, and how far its step is (issue 667): nothing, a turn - from its
+/// beginning to its end, or until it waits for a person -, or a command. Where the agent stands is
+/// derived from it and the agent's state (`standing`), never kept.
 #[derive(Debug)]
 pub(super) enum Doing {
     /// Nothing: it is between turns, and its turns under way, if any, wait.
     Nothing,
-    /// The turn under way in a thread.
-    Turn(ThreadId),
-    /// The command a request asks for.
+    /// The turn under way in `thread`, at `at`.
+    Turn { thread: ThreadId, at: TurnAt },
+    /// The command a request asks for, carried out as a step from its beginning (issue 269).
     Command(Box<Envelope>),
+}
+
+/// How far the turn an agent works on is with its step.
+#[derive(Debug)]
+pub(super) enum TurnAt {
+    /// Being prepared (`Step::Prepare`), what beginning it told and changed held back.
+    Preparing(Box<Preparing>),
+    /// A step of it runs, whose end the machine has not taken.
+    Stepping,
+    /// Between its steps: the next move goes on with it.
+    Between,
 }
 
 impl Doing {
     /// What an agent whose state in its channel is `state` works on as it resumes: the turn it
-    /// goes on with (`AgentChannelState::resumes_in`), else nothing.
+    /// goes on with (`AgentChannelState::resumes_in`), between its steps, else nothing.
     pub(super) fn resuming(state: &AgentChannelState) -> Self {
-        state.resumes_in().map_or(Doing::Nothing, Doing::Turn)
+        let between = |thread| Doing::Turn { thread, at: TurnAt::Between };
+        state.resumes_in().map_or(Doing::Nothing, between)
     }
 
     /// The thread of the turn it works on.
     pub(super) fn thread(&self) -> Option<ThreadId> {
         match self {
-            Doing::Turn(thread) => Some(*thread),
+            Doing::Turn { thread, .. } => Some(*thread),
             Doing::Nothing | Doing::Command(_) => None,
+        }
+    }
+
+    /// Whether a step of what it works on runs - preparing a turn included, a command always.
+    fn stepping(&self) -> bool {
+        match self {
+            Doing::Turn { at, .. } => !matches!(at, TurnAt::Between),
+            Doing::Command(_) => true,
+            Doing::Nothing => false,
+        }
+    }
+
+    /// Whether a step of the turn in `thread` runs.
+    fn steps_in(&self, thread: ThreadId) -> bool {
+        self.thread() == Some(thread) && self.stepping()
+    }
+
+    /// Whether the turn it works on is being prepared: neither stored nor told before it is.
+    fn preparing(&self) -> bool {
+        matches!(self, Doing::Turn { at: TurnAt::Preparing(_), .. })
+    }
+
+    /// A step it asked for starts: the turn it works on steps - one being prepared is that step.
+    fn start_step(&mut self) {
+        if let Doing::Turn { at: at @ TurnAt::Between, .. } = self {
+            *at = TurnAt::Stepping;
+        }
+    }
+
+    /// The step it ran ended: the turn it works on is between its steps again; what preparing it
+    /// held back, if it was being prepared.
+    fn end_step(&mut self) -> Option<Preparing> {
+        let Doing::Turn { at, .. } = self else { return None };
+        match mem::replace(at, TurnAt::Between) {
+            TurnAt::Preparing(preparing) => Some(*preparing),
+            TurnAt::Stepping | TurnAt::Between => None,
         }
     }
 
@@ -213,7 +263,7 @@ impl Doing {
     pub(super) fn standing(&self, state: &AgentChannelState) -> ActorState {
         match self {
             _ if state.asleep => ActorState::Sleeping,
-            Doing::Turn(thread) => {
+            Doing::Turn { thread, .. } => {
                 state.turn(*thread).map_or(ActorState::Idle, TurnState::standing)
             }
             Doing::Command(_) => ActorState::CarryingOutCommand,
@@ -249,21 +299,14 @@ pub(super) struct AgentMachine<'a> {
     life: Life,
     /// What it works on.
     doing: Doing,
-    /// Where it last told it stands (`ActorEvent::StateChanged`, issue 243): nothing before its
-    /// first move.
+    /// Where it last told it stands (`ActorEvent::StateChanged`, issue 243), as long as it
+    /// published it standing nowhere else since (`AgentControl::publish`): `None` before its first
+    /// move, and once it was published standing elsewhere while that was held back - which a
+    /// reader of `Actor::state` may have seen, and the next telling corrects.
     told: Option<ActorState>,
-    /// Whether it published standing elsewhere than it last told (`AgentControl::publish`) - where
-    /// it stood while that was held back -, which a reader of `Actor::state` may have seen: the
-    /// next telling corrects it, also where the agent stands as it last told.
-    shown_untold: bool,
-    /// Whether a step it started runs - preparing a turn included: one it started, whose end it
-    /// has not taken.
-    stepping: bool,
     /// The turn given up in a thread because its answer was asked for again (issues 235, 602),
     /// until a turn begins there: the request that is on its way finds it so.
     given_up_for: BTreeMap<ThreadId, TurnId>,
-    /// The turn being prepared: neither stored nor told before it is (`Preparing`).
-    preparing: Option<Preparing>,
     /// The rest of a batch taken in that a command ended - the request to respond and the requests
     /// to answer again that came before it -, taken in with what follows once it is carried out
     /// (`TakenIn::then`, issue 269).
@@ -298,10 +341,7 @@ impl<'a> AgentMachine<'a> {
             life: Life::Running,
             doing,
             told: None,
-            shown_untold: false,
-            stepping: false,
             given_up_for: BTreeMap::new(),
-            preparing: None,
             batch: None,
             telling: Telling::default(),
             committed: Vec::new(),
@@ -471,9 +511,8 @@ impl<'a> AgentMachine<'a> {
 
     /// Takes the end of the step it asked for last.
     pub(super) fn step_ended(&mut self, end: StepEnd) -> Moved {
-        self.stepping = false;
         // What beginning a turn held back comes with the end of its preparing, however it ended.
-        let answered = self.preparing.take().map(|Preparing { request, telling, changed }| {
+        let answered = self.doing.end_step().map(|Preparing { request, telling, changed }| {
             self.telling = telling;
             self.changed |= changed;
             request
@@ -529,15 +568,18 @@ impl<'a> AgentMachine<'a> {
         // A turn being prepared is neither stored nor told before it is, nor where the agent
         // stands with it; a command turn is never stored under way (issue 269). What a signal
         // changes meanwhile is stored with the step's end.
-        let held_back = self.preparing.is_some() || matches!(self.doing, Doing::Command(_));
-        if self.preparing.is_none() {
+        let preparing = self.doing.preparing();
+        let held_back = preparing || matches!(self.doing, Doing::Command(_));
+        if !preparing {
             self.tell_standing();
         }
         let store = !held_back && mem::take(&mut self.changed);
         if matches!(next, Next::Start(_)) {
-            self.stepping = true;
+            self.doing.start_step();
         }
-        self.shown_untold |= self.told != Some(self.standing());
+        if self.told != Some(self.standing()) {
+            self.told = None;
+        }
         self.control.publish(Published::of(&self.doing, self.state));
         Moved {
             committed: mem::take(&mut self.committed),
@@ -550,20 +592,19 @@ impl<'a> AgentMachine<'a> {
     }
 
     /// Tells where the agent stands (`ActorEvent::StateChanged`, issue 243), if it moved since it
-    /// last told it, or was published standing elsewhere since (`shown_untold`) - in its own
-    /// context, in the thread of the turn it works on (`AgentBody::standing_in`). Not while the end
-    /// of that turn is decided: its end is no step of its own, and the next move ends it and tells
-    /// where the agent stands then (issue 667).
+    /// last told it, or was published standing elsewhere since (`told`) - in its own context, in
+    /// the thread of the turn it works on (`AgentBody::standing_in`). Not while the end of that
+    /// turn is decided: its end is no step of its own, and the next move ends it and tells where
+    /// the agent stands then (issue 667).
     fn tell_standing(&mut self) {
         if self.ending().is_some() {
             return;
         }
         let standing = self.standing();
-        if self.told == Some(standing) && !self.shown_untold {
+        if self.told == Some(standing) {
             return;
         }
         self.told = Some(standing);
-        self.shown_untold = false;
         let in_turn = self.doing.thread().filter(|_| standing.in_turn());
         let (own, changed) = self.body.standing_in(standing, in_turn);
         self.telling.tell(&own, changed);
@@ -592,7 +633,7 @@ impl<'a> AgentMachine<'a> {
                 let there = threads.into_iter().filter(|of| thread.is_none_or(|t| t == *of));
                 let mut abort = None;
                 for thread in there.collect::<Vec<_>>() {
-                    if self.decide(thread, Ending::Cancelled) && self.runs_in(thread) {
+                    if self.decide(thread, Ending::Cancelled) && self.doing.steps_in(thread) {
                         abort = Some(Interruption::TurnEnded);
                     }
                 }
@@ -606,16 +647,18 @@ impl<'a> AgentMachine<'a> {
                 };
                 let thread = threads.into_iter().find(of_turn);
                 let decided = thread.filter(|thread| self.decide(*thread, Ending::Retried));
-                decided.filter(|thread| self.runs_in(*thread)).map(|_| Interruption::TurnEnded)
+                decided
+                    .filter(|thread| self.doing.steps_in(*thread))
+                    .map(|_| Interruption::TurnEnded)
             }
             Signal::InterruptCall { turn, call, by } => self.interrupt_call(turn, &call, by),
             Signal::Stop => {
                 self.life = self.life.max(Life::Stopping);
-                self.stepping.then_some(Interruption::Stopped)
+                self.doing.stepping().then_some(Interruption::Stopped)
             }
             Signal::End => {
                 self.life = Life::Leaving;
-                self.stepping.then_some(Interruption::TurnEnded)
+                self.doing.stepping().then_some(Interruption::TurnEnded)
             }
             Signal::Wakeup => {
                 self.changed |= mem::take(&mut self.state.asleep);
@@ -626,11 +669,6 @@ impl<'a> AgentMachine<'a> {
         let mut moved = self.moved(Next::Advance);
         moved.abort = abort;
         moved
-    }
-
-    /// Whether a step of the turn in `thread` runs.
-    fn runs_in(&self, thread: ThreadId) -> bool {
-        self.stepping && self.doing.thread() == Some(thread)
     }
 
     /// Decides that the turn in `thread` ends as `ending` says, unless its end is decided already
@@ -651,7 +689,7 @@ impl<'a> AgentMachine<'a> {
         let of_turn =
             |thread: &ThreadId| state.turn(*thread).is_some_and(|of| of.work.turn_id == turn);
         let thread = self.threads_under_way().into_iter().find(of_turn)?;
-        let runs_there = self.runs_in(thread);
+        let runs_there = self.doing.steps_in(thread);
         let mut under_way = self.body.turn(self.state, thread)?;
         if under_way.ending().is_some() {
             return None;
@@ -700,7 +738,7 @@ impl<'a> AgentMachine<'a> {
         let asked = waiting.iter().find(decided).copied();
         let going_on = || waiting.iter().find(goes_on).copied().filter(|_| !state.asleep);
         let Some(thread) = asked.or_else(going_on) else { return false };
-        self.doing = Doing::Turn(thread);
+        self.doing = Doing::Turn { thread, at: TurnAt::Between };
         true
     }
 
@@ -759,7 +797,8 @@ impl<'a> AgentMachine<'a> {
         // not to be resumed, and what is told follows what is stored.
         let telling = mem::take(&mut self.telling);
         let changed = mem::take(&mut self.changed);
-        self.preparing = Some(Preparing { request: answered, telling, changed });
+        let preparing = Preparing { request: answered, telling, changed };
+        self.doing = Doing::Turn { thread, at: TurnAt::Preparing(Box::new(preparing)) };
         let prepare = Step::Prepare { thread, state: Box::new(self.state.clone()) };
         self.moved(Next::Start(prepare))
     }
@@ -888,7 +927,7 @@ impl<'a> AgentMachine<'a> {
     /// Begins a turn in answer to the `ResponseRequested` - or the retry accepted - in `request`,
     /// in its context continued in the agent's name, with the channel as it is now, and tells
     /// `ResponseStarted`: what the turn is offered and given its first step prepares
-    /// (`Step::Prepare`). It works on that turn now; returns its thread.
+    /// (`Step::Prepare`). Returns its thread.
     fn begin_answer(&mut self, request: &Envelope) -> ThreadId {
         let body = self.body;
         let (_, work) = body.work_for(request);
@@ -896,7 +935,6 @@ impl<'a> AgentMachine<'a> {
         let turn_id = self.state.begin_turn(thread, work.given_as(body.profile));
         // A turn begun - for a retry accepted asleep - has the agent awake (issue 235).
         self.state.asleep = false;
-        self.doing = Doing::Turn(thread);
         debug!(
             "Starting generating messages for agent {} {} in turn {}",
             body.id(),
@@ -1382,6 +1420,31 @@ mod tests {
         assert_eq!(machine.standing(), ActorState::Planning, "where it stood");
     }
 
+    /// Issue 667: the turn an agent works on is prepared, then steps, and stands between its
+    /// steps; what preparing it held back comes out once, as the preparing ends.
+    #[test]
+    fn the_turn_it_works_on_hands_back_what_its_preparing_held_back_once() {
+        let thread = ThreadId::default();
+        let asked = ActorEvent::ResponseRequested { reason: RequestReason::default() };
+        let request = Envelope::new(Default::default(), asked);
+        assert!(
+            Doing::Command(Box::new(request.clone())).stepping(),
+            "a command from its beginning"
+        );
+        assert!(!Doing::Nothing.stepping(), "nothing worked on, no step");
+        let preparing = Preparing { request, telling: Telling::default(), changed: true };
+        let mut doing = Doing::Turn { thread, at: TurnAt::Preparing(Box::new(preparing)) };
+        assert!(doing.preparing() && doing.steps_in(thread), "preparing is a step");
+        doing.start_step();
+        assert!(doing.preparing(), "the step it starts");
+        assert!(doing.end_step().is_some_and(|held| held.changed), "what it held back");
+        assert!(!doing.stepping() && !doing.preparing(), "between its steps");
+        assert!(doing.end_step().is_none(), "once");
+        doing.start_step();
+        assert!(doing.steps_in(thread) && !doing.steps_in(ThreadId::new()), "in its thread alone");
+        assert!(doing.end_step().is_none(), "nothing held back");
+    }
+
     #[test]
     fn a_turn_begun_is_stored_and_told_once_it_is_prepared() {
         let body = AgentBody::detached(Vec::new());
@@ -1746,6 +1809,27 @@ mod tests {
             ["tell []", "prepare"],
             "the request before it answered after it"
         );
+    }
+
+    /// Issue 667: a stop breaks off the step that runs - a command's from its beginning - and
+    /// nothing between steps.
+    #[test]
+    fn a_stop_breaks_off_a_command_that_runs_and_nothing_between_steps() {
+        let (body, taken) = noting();
+        let mut state = AgentChannelState::default();
+        let control = control_of(&state);
+        let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        machine.start(&[]);
+        machine.take(Input::TakenIn(Box::new(taken)));
+        let moved = signalled(&mut machine, &control, Signal::Stop);
+        assert_eq!(moved.abort, Some(Interruption::Stopped), "the command runs");
+
+        let (body, mut state) = under_way(ActorState::Planning);
+        let control = control_of(&state);
+        let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        machine.start(&[]);
+        let moved = signalled(&mut machine, &control, Signal::Stop);
+        assert_eq!(moved.abort, None, "between the turn's steps: nothing to break off");
     }
 
     /// Issue 299: a sleeping agent carries a command out asleep; a wakeup meanwhile is stored only
