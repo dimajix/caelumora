@@ -1450,12 +1450,12 @@ An **actor** is anything that sends and receives events in a channel.
 *   **What both kinds of agent are in a channel** is their `AgentBody` (issue 355): the agent, its
     runtime - which builds in whose name it acts there at every call (issue 516) -, its
     `AgentChannelState`, how it takes in what it hears, its context provider, the commands it
-    carries out itself, and for an external agent its `RunControl` - where its actor stands, and
-    what `cancel`, `stop` and `end` asked of it (issue 363); an agent run here keeps what it works
-    on in its machine, where it stands derived from that, and takes what it is asked as signals of
-    its control (`AgentControl`, issue 667). The two actors differ in their mind:
-    a model run here with its tools, or the remote agent, whose every answer is a turn of the run
-    control, ended by `cancel`, `stop` and `end` as an agent's turn is - one whose answer is
+    carries out itself. Where each stands is its actor's: an external agent keeps it in its
+    `RunControl`, with what `cancel`, `stop` and `end` asked of it (issue 363); an agent run here
+    keeps what it works on in its machine, where it stands derived from that, and takes what it is
+    asked as signals of its control (`AgentControl`, issue 667). The two actors differ in their
+    mind: a model run here with its tools, or the remote agent, whose every answer is a turn of the
+    run control, ended by `cancel`, `stop` and `end` as an agent's turn is - one whose answer is
     deferred set aside while its task goes on (`Aside::GoingOn`, issue 591), as an agent's turn
     waiting for a person waits. Both tell where they stand the same way;
     an external agent tells the begin and end of an answer at once.

@@ -1,7 +1,7 @@
-//! The run control of an agent's actor - an `AgentActor` or an `ExternalAgentActor` (issue 363):
-//! where it stands and which of its turns run or wait, and for an external agent what `cancel`,
-//! `stop` and `end` asked of its run loop (see `RunControl`). Held by its body (`AgentBody`). An
-//! agent run here takes those as signals of its control (`AgentControl`, issue 667).
+//! The run control of an external agent's actor (`ExternalAgentActor`, issue 363): where it stands
+//! and which of its turns run or wait, and what `cancel`, `stop` and `end` asked of its run loop
+//! (see `RunControl`). An agent run here keeps where it stands in its machine (`AgentMachine`) and
+//! takes what it is asked as signals of its control (`AgentControl`, issue 667).
 
 use caelumora_domain::actor::{ActorState, ProcessingStateHolder};
 use caelumora_domain::agent::AgentChannelState;
@@ -51,12 +51,11 @@ struct SetAside {
 /// `RunControl::interrupt` when nothing was asked.
 const NO_INTERRUPT: u8 = 0;
 
-/// Where the run loop of an agent stands and which of its turns run or wait, and for an external
-/// agent what `cancel`, `stop` and `end` asked of it. These come from other tasks and are
-/// synchronous: they only leave word here and interrupt the step under way; the run loop takes the
-/// word after every step and alone decides what follows (issue 152). An external agent's answer is
-/// a turn here, with a token of its own, and it never sleeps (issue 363). An agent run here takes
-/// what is asked of it as signals of its control (`AgentControl`, issue 667).
+/// Where the run loop of an external agent stands and which of its turns run or wait, and what
+/// `cancel`, `stop` and `end` asked of it. These come from other tasks and are synchronous: they
+/// only leave word here and interrupt the step under way; the run loop takes the word after every
+/// step and alone decides what follows (issue 152). An external agent's answer is a turn here, with
+/// a token of its own, and it never sleeps (issue 363).
 #[derive(Debug)]
 pub(crate) struct RunControl {
     state: ProcessingStateHolder,
@@ -91,7 +90,7 @@ pub(crate) struct RunControl {
 impl RunControl {
     /// The run control of an agent that stands at `state`, in the turn `turn` of its thread if it
     /// resumes one.
-    pub(crate) fn new(state: ActorState, turn: Option<(ThreadId, TurnId)>) -> Self {
+    fn new(state: ActorState, turn: Option<(ThreadId, TurnId)>) -> Self {
         let ending = CancellationToken::new();
         Self {
             state: ProcessingStateHolder::new(state),
@@ -149,7 +148,7 @@ impl RunControl {
 
     /// Where the agent stands as a whole (issue 602): where the run loop stands, but waiting for a
     /// person while it is idle and a turn set aside waits for one - what it tells of itself.
-    pub(crate) fn standing(&self) -> ActorState {
+    fn standing(&self) -> ActorState {
         match self.state() {
             ActorState::Idle if !self.waiting_threads().is_empty() => ActorState::WaitingForUser,
             state => state,

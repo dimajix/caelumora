@@ -26,7 +26,7 @@
 //! when the channel was lowered since.
 
 use super::body::AgentBody;
-use super::run_control::Aside;
+use super::run_control::{Aside, RunControl};
 use crate::command::AgentCommand;
 use crate::error::failure_message;
 use crate::external::{
@@ -79,16 +79,16 @@ use tracing::{debug, info, trace, warn, Instrument};
 
 #[derive(Debug)]
 pub(crate) struct ExternalAgentActor {
-    /// What it is in the channel, as every agent is (issue 355): who it is,
-    /// in whose name it acts, its state there, how it hears, its commands -
-    /// what they stage is in its transcript, given to the remote agent with
-    /// its next call. Its context provider gives the remote agent what it
-    /// is given besides what was said - the frame of it, such as who is in
-    /// the channel (issues 204, 214) -, by default
-    /// `external_context`. Where it stands is its run control's
-    /// (issue 363): `Planning` while the remote agent works on an answer -
-    /// a turn of its own, which `cancel` and `stop` end -, else `Idle`.
+    /// What it is in the channel, as every agent is (issue 355): who it is, in whose name it acts,
+    /// its state there, how it hears, its commands - what they stage is in its transcript, given to
+    /// the remote agent with its next call. Its context provider gives the remote agent what it is
+    /// given besides what was said - the frame of it, such as who is in the channel (issues 204,
+    /// 214) -, by default `external_context`.
     body: AgentBody,
+    /// Where it stands and which of its turns run or are set aside, and what `cancel`, `stop` and
+    /// `end` asked of it (issue 363): `Planning` while the remote agent works on an answer - a turn
+    /// of its own, which `cancel` and `stop` end -, else `Idle`.
+    control: RunControl,
     /// The remote agent: exactly one (issue 179).
     remote: ComponentImpl<dyn ExternalAgent>,
     /// The prompt parts the remote agent has not been given yet, by what
@@ -193,9 +193,11 @@ impl ExternalAgentActor {
             ));
         }
 
+        let control = RunControl::resuming(&*body.state.lock().await);
         Ok(Self {
             // A change of a message it was given is told by a notice (issue 236).
             body: body.handing_over(tell),
+            control,
             remote,
             pending_prompts: Mutex::new(Vec::new()),
         })
@@ -246,20 +248,38 @@ impl ExternalAgentActor {
     /// Moves it to `state` and tells the users at once, if that is a move
     /// (issue 243): an answer begins and ends as it happens.
     async fn go_to(&self, state: ActorState, output: &dyn EventSender) {
-        self.body.control.go_to(state);
-        self.body.announce_state(output).await;
+        self.control.go_to(state);
+        self.announce_state(output).await;
     }
 
-    /// Takes in `received` and everything queued behind it as an agent run
-    /// here does (`take_in`, issues 196, 206, 222, 224): what it hears of
-    /// what others said, as it passes its perceive processors, for the
-    /// remote agent to be given when it is next asked; stored at once, so
-    /// that a restart loses none of it. Returns the last request to
-    /// respond, if any. A request to answer again is refused (issue 234):
-    /// the remote agent keeps what it was given, and nothing here can take
-    /// its answer back from it. A message it was given that was modified
-    /// or taken back since is told to it by a notice (`tell`, issue 236). A
-    /// command is carried out where it came (`AgentBody::hear`, issue 269).
+    /// Tells the users where it stands, if it moved since it last told them (issue 243).
+    async fn announce_state(&self, output: &dyn EventSender) {
+        if let Some(now) = self.control.unannounced() {
+            self.announce(now, output).await;
+        }
+    }
+
+    /// Tells the users that it stands at `state` (issue 243) - in its own context
+    /// (`AgentBody::standing_in`), in the thread of the turn it runs while a step of it does. Not
+    /// sent is only logged.
+    async fn announce(&self, state: ActorState, output: &dyn EventSender) {
+        let running = state.in_turn() && self.control.state() == state;
+        let in_turn = self.control.thread().filter(|_| running);
+        let (own, changed) = self.body.standing_in(state, in_turn);
+        if let Err(e) = own.send(changed, output).await {
+            warn!("{:#}", e);
+        }
+    }
+
+    /// Takes in `received` and everything queued behind it as an agent run here does (`take_in`,
+    /// issues 196, 206, 222, 224): what it hears of what others said, as it passes its perceive
+    /// processors, for the remote agent to be given when it is next asked; stored at once, so that
+    /// a restart loses none of it. Returns the last request to respond, if any. A request to answer
+    /// again is refused (issue 234): the remote agent keeps what it was given, and nothing here can
+    /// take its answer back from it. A message it was given that was modified or taken back since
+    /// is told to it by a notice (`tell`, issue 236). A command is carried out where it came
+    /// (`carry_out`, issue 269), and then what follows it is taken in, what the inbox holds
+    /// already.
     async fn hear(
         &self,
         state: &mut AgentChannelState,
@@ -267,7 +287,14 @@ impl ExternalAgentActor {
         rx: &mut Box<dyn EventReceiver>,
         output: &dyn EventSender,
     ) -> Option<Envelope> {
-        let taken = self.body.hear(state, received, rx, output).await;
+        let waiting = self.control.waiting_threads();
+        let mut taken = self.body.take_in(state, received, rx, &waiting).await;
+        while let Some(command) = taken.command.take() {
+            self.carry_out(state, &command, output).await;
+            let waiting = self.control.waiting_threads();
+            let Some(next) = self.body.next_between_turns(rx, &waiting).await else { break };
+            taken = taken.then(self.body.take_in(state, next, rx, &waiting).await);
+        }
         let (request, retries) = (taken.request, taken.retries);
         self.body.store(state).await;
         let mut refused = Telling::default();
@@ -276,6 +303,38 @@ impl ExternalAgentActor {
             warn!("Agent {} cannot refuse a request to answer again: {:#}", self.body.id(), e);
         }
         request
+    }
+
+    /// Carries out the `CommandRequested` in `request` in a turn of its own
+    /// (`AgentBody::begin_command`, `execute_command`, `end_command`), committed and stored before
+    /// what it tells is sent. Idle, it is shown carrying it out meanwhile, told after it began, as
+    /// an agent run here is, and is idle again after - told with its run loop's next step; else -
+    /// only as it resumed from a state stored asleep, since it never sleeps - it is left where it
+    /// stands.
+    async fn carry_out(
+        &self,
+        state: &mut AgentChannelState,
+        request: &Envelope,
+        output: &dyn EventSender,
+    ) {
+        let mut telling = Telling::default();
+        if self.body.begin_command(state, request, &mut telling) {
+            telling.send(output).await.unwrap_or_else(|e| warn!("{:#}", e));
+            let awake = self.control.state() == ActorState::Idle;
+            if awake {
+                self.go_to(ActorState::CarryingOutCommand, output).await;
+            }
+            let carried_out = self.body.execute_command(state, request).await;
+            let staged = self.body.end_command(state, request, carried_out, &mut telling);
+            if let Some(staged) = staged {
+                staged.commit().await;
+                self.body.store(state).await;
+            }
+            if awake {
+                self.control.go_to(ActorState::Idle);
+            }
+        }
+        telling.send(output).await.unwrap_or_else(|e| warn!("{:#}", e));
     }
 
     /// Answers the `ResponseRequested` in `request`. Whatever happens, the answer ends here -
@@ -300,14 +359,14 @@ impl ExternalAgentActor {
         let (answering, work) = self.body.work_for(request);
         let mut work = work.given_as(self.body.profile);
         // A turn of its own, whose token `cancel`, `stop` and `end` reach.
-        self.body.control.begin_turn(self.thread(), work.turn_id);
-        let token = self.body.control.token();
+        self.control.begin_turn(self.thread(), work.turn_id);
+        let token = self.control.token();
         self.go_to(ActorState::Planning, output).await;
         let ending = self.exchange(state, &answering, &mut work, &token, output).await;
         // Its answer deferred, the turn goes on in its task: set aside, so that a cancel reaches
         // it there - one asked since the exchange ended goes with it (issue 591).
         if matches!(ending, Ok(Ending::Deferred)) {
-            self.body.control.set_aside(Aside::GoingOn);
+            self.control.set_aside(Aside::GoingOn);
         }
         if matches!(ending, Ok(Ending::Answered(_) | Ending::Deferred)) {
             self.body.drop_answered(state, self.thread(), request.context.initiator_id, rx).await;
@@ -474,7 +533,7 @@ impl ExternalAgentActor {
                     // with it, as when the answer breaks off (issue 195).
                     // Without a task there is nothing to follow: it ends as
                     // a cancel does.
-                    if self.body.control.is_ending() && !self.body.control.has_left() {
+                    if self.control.is_ending() && !self.control.has_left() {
                         if let Some(open) = &task {
                             state.remote.set_unsaid(open, answer.finish());
                             return Ok(Ending::Stopped);
@@ -484,7 +543,7 @@ impl ExternalAgentActor {
                     if let Some(task) = &task {
                         self.cancel_remote(state, work.initiator(), task).await;
                     }
-                    if self.body.control.has_left() {
+                    if self.control.has_left() {
                         return Ok(Ending::Left);
                     }
                     // A lowering cancels the channel's actors: what came so
@@ -572,7 +631,7 @@ impl ExternalAgentActor {
     ) {
         let working: Vec<TaskId> = state.remote.working().cloned().collect();
         followed.keep_working(&working);
-        if self.body.control.is_ending() {
+        if self.control.is_ending() {
             return;
         }
         for task in working {
@@ -607,7 +666,7 @@ impl ExternalAgentActor {
     /// one that works is, however it came to.
     fn keep_tasks_in_step(&self, state: &AgentChannelState) {
         let turns: Vec<(ThreadId, TurnId)> = state.remote.working_turns().collect();
-        self.body.control.keep_going_on(&turns);
+        self.control.keep_going_on(&turns);
     }
 
     /// Ends the open tasks whose turns a cancel asked to end (issue 591,
@@ -623,8 +682,8 @@ impl ExternalAgentActor {
         followed: &mut FollowedTasks,
         output: &dyn EventSender,
     ) {
-        while let Some((_, turn)) = self.body.control.asked_aside(Aside::GoingOn) {
-            if self.body.control.is_ending() {
+        while let Some((_, turn)) = self.control.asked_aside(Aside::GoingOn) {
+            if self.control.is_ending() {
                 return;
             }
             if let Some(task) = state.remote.working_as(turn).cloned() {
@@ -1347,7 +1406,7 @@ impl Actor for ExternalAgentActor {
             .map_err(|_| anyhow!("ExternalAgentActor {} already running", self.id()))?;
         info!("ExternalAgentActor {} is starting", self.id());
         // Whoever watches already learns where it starts.
-        self.body.announce(self.body.control.state(), &*output).await;
+        self.announce(self.control.state(), &*output).await;
         // The open tasks it follows between requests, and what came of them
         // so far. While it answers a request, what they send waits.
         let mut followed = FollowedTasks::default();
@@ -1360,7 +1419,7 @@ impl Actor for ExternalAgentActor {
             let next_due = followed.next_due();
             let due = time::sleep_until(next_due.unwrap_or_else(Instant::now));
             tokio::select! {
-                () = self.body.control.ending() => break,
+                () = self.control.ending() => break,
                 received = rx.recv() => {
                     let Some(received) = received else { break };
                     // One answer to all that was queued, to the last request.
@@ -1382,18 +1441,18 @@ impl Actor for ExternalAgentActor {
                     self.follow_open_tasks(&mut state, &mut followed, &*output).await;
                 }
                 // A cancel asked the turn of an open task to end (issue 591).
-                () = self.body.control.asked() => {
+                () = self.control.asked() => {
                     self.cancel_asked_tasks(&mut state, &mut followed, &*output).await;
                 }
             }
             // Where it stands now, if it moved without telling: after a
             // command, as an agent run here tells it.
-            self.body.announce_state(&*output).await;
+            self.announce_state(&*output).await;
         }
         // Left the channel: nobody waits for its open tasks any more. A
         // channel that merely stops keeps them, to be followed again (issue
         // 377).
-        if self.body.control.has_left() {
+        if self.control.has_left() {
             self.give_up_open_tasks(&mut state, &*output).await;
         }
         info!("ExternalAgentActor {} has finished", self.id());
@@ -1401,26 +1460,26 @@ impl Actor for ExternalAgentActor {
     }
 
     fn state(&self) -> ActorState {
-        self.body.control.state()
+        self.control.state()
     }
 
     /// Ends its answer under way and the open tasks that work between requests - their turns set
     /// aside as going on (issue 591) -, in `thread` or in every one.
     fn cancel(&self, thread: Option<ThreadId>) -> bool {
         info!("Cancelling external agent {} {}", self.id(), self.name());
-        self.body.control.cancel(thread)
+        self.control.cancel(thread)
     }
 
     fn stop(&self) {
         info!("Stopping external agent {} {}: its channel stops", self.id(), self.name());
         // The answer under way is left to its remote task, and `run` ends.
-        self.body.control.stop();
+        self.control.stop();
     }
 
     fn end(&self) {
         info!("Stopping external agent {} {}: it left the channel", self.id(), self.name());
         // The answer under way ends too, and so does `run`.
-        self.body.control.end();
+        self.control.end();
     }
 }
 
@@ -1434,6 +1493,38 @@ mod tests {
     use caelumora_store::memory::MemoryStore;
     use caelumora_store::transcript::{TranscriptStore, Transcripts};
     use caelumora_store::StateStore;
+
+    /// Issue 602: where it stands is announced in the thread of its turn while a step of it runs,
+    /// and else in its channel's line, as what names no thread is.
+    #[tokio::test]
+    async fn where_it_stands_is_announced_in_its_turns_thread_else_in_the_line() {
+        use crate::external::testing::ScriptedExternalAgent;
+        use caelumora_kernel::transport::InMemoryEventSender;
+        use tokio::sync::mpsc;
+        let there = ThreadId::new();
+        let actor = ExternalAgentActor {
+            body: AgentBody::detached(Vec::new()).taking_part_also_in(there),
+            control: RunControl::resuming(&AgentChannelState::default()),
+            remote: ComponentImpl {
+                id: "remote".to_string(),
+                fail_policy: Default::default(),
+                facet: Arc::new(ScriptedExternalAgent::answering(Vec::new())),
+            },
+            pending_prompts: Mutex::new(Vec::new()),
+        };
+        let (tx, mut rx) = mpsc::channel(8);
+        let output = InMemoryEventSender::new(tx);
+        actor.control.begin_turn(there, TurnId::new());
+        actor.go_to(ActorState::Planning, &output).await;
+        actor.go_to(ActorState::Idle, &output).await;
+
+        let line = ThreadId::line(actor.body.runtime.channel_id());
+        let mut told = Vec::new();
+        while let Ok(envelope) = rx.try_recv() {
+            told.push(envelope.context.thread_id);
+        }
+        assert_eq!(told, [there, line], "in its turn's thread, then in the line");
+    }
 
     /// Issue 591: a task lost is due again after a pause that doubles with each try in a row, up
     /// to the longest, and begins anew once something of its work was heard; a task followed is

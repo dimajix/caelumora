@@ -3,12 +3,10 @@
 //! elsewhere. Who the agent is in the channel and the runtime it asks the kernel through - which
 //! builds in whose name it acts (issue 516) -, what it holds of the channel (its
 //! `AgentChannelState`), how it takes in what it hears there (`intake`), the commands it carries
-//! out itself (`commands`), and for an external agent where its actor stands and which of its turns
-//! run or wait (`RunControl`, issue 363) - an agent run here keeps that in its machine
-//! (`AgentMachine`). What the two minds do with it is their actors'.
+//! out itself (`commands`). Where each stands is its actor's: an agent run here keeps it in its
+//! machine (`AgentMachine`), an external agent in its run control (`RunControl`, issue 363). What
+//! the two minds do with it is their actors'.
 
-use super::intake::TakenIn;
-use super::run_control::RunControl;
 use crate::command::AgentCommand;
 use crate::message::PerceiveInProcessor;
 use crate::prompt::ContextProvider;
@@ -23,7 +21,7 @@ use caelumora_api::component::ComponentContainer;
 use caelumora_api::component::ComponentImpl;
 use caelumora_api::model::ModelProfileProvider;
 use caelumora_api::runtime::ActorRuntime;
-use caelumora_api::transport::{EventReceiver, EventSender};
+use caelumora_api::transport::EventReceiver;
 use caelumora_domain::actor::{
     ActorDescription, ActorEvent, ActorId, ActorState, Envelope, RetryTarget,
 };
@@ -103,10 +101,6 @@ pub(super) struct AgentBody {
     /// Its state in this channel, held by its actor's run for as long as it
     /// runs.
     pub(super) state: Mutex<AgentChannelState>,
-    /// For an external agent, where its actor stands and which of its turns run or wait, and what
-    /// `cancel`, `stop` and `end` asked of it (issue 363); unused by an agent run here, which keeps
-    /// that in its machine (`AgentMachine`).
-    pub(super) control: RunControl,
     /// The threads it follows, as far as it has taken in (issue 602): those its runtime named as it
     /// was built - what its state held of others it gives up as it starts, its membership there
     /// ended (issue 659) -, then changed as it takes in its own join or leave of a thread
@@ -120,8 +114,8 @@ impl AgentBody {
     /// The body of the agent of `runtime` in its channel, as its personality makes it, and the
     /// components it was built with - those `facets` asks for (issue 337), with the components of
     /// `defaults` as the defaults of the singles they provide - for its actor to take its own from.
-    /// Its state in the channel is made fit to run from by `resume`, as its actor resumes, and its
-    /// run control stands where that state says. It hands nothing over (`handing_over`).
+    /// Its state in the channel is made fit to run from by `resume`, as its actor resumes. It hands
+    /// nothing over (`handing_over`).
     ///
     /// # Errors
     /// If its components cannot be built, two of them provide the same command, or its state
@@ -144,7 +138,6 @@ impl AgentBody {
             CommandSet::new(components.get_all::<dyn CommandProvider<dyn AgentCommand>>()?)?;
         let mut state = runtime.load_channel_state().await?;
         resume(&mut state);
-        let control = RunControl::resuming(&state);
         let followed = sync::Mutex::new(runtime.threads());
         let body = Self {
             runtime,
@@ -155,7 +148,6 @@ impl AgentBody {
             profile,
             built_from: components.components(),
             state: Mutex::new(state),
-            control,
             followed,
         };
         Ok((body, components))
@@ -419,57 +411,6 @@ impl AgentBody {
         }
     }
 
-    /// Tells the users where its actor stands, if it moved since it last
-    /// told them (issue 243).
-    pub(super) async fn announce_state(&self, output: &dyn EventSender) {
-        if let Some(now) = self.control.unannounced() {
-            self.announce(now, output).await;
-        }
-    }
-
-    /// Takes in `received` and everything queued behind it (`take_in`), and carries out every
-    /// command where it came in it (issue 269), then takes in the rest - what an external agent
-    /// does; an agent run here carries a command out as a step of its machine. A command is
-    /// carried out in a turn of its own (`begin_command`, `execute_command`, `end_command`),
-    /// committed and stored before what it tells is sent. An awake agent is shown carrying it out
-    /// meanwhile, told after it began, and is idle again after - told with its actor's next step;
-    /// a sleeping one carries it out asleep (issue 299): moved, it would be neither woken by
-    /// `/wakeup` nor left out by the moderator. Returns what was taken in, without the commands.
-    pub(super) async fn hear(
-        &self,
-        state: &mut AgentChannelState,
-        received: Envelope,
-        rx: &mut Box<dyn EventReceiver>,
-        output: &dyn EventSender,
-    ) -> TakenIn {
-        let waiting = self.control.waiting_threads();
-        let mut taken = self.take_in(state, received, rx, &waiting).await;
-        while let Some(command) = taken.command.take() {
-            let mut telling = Telling::default();
-            if self.begin_command(state, &command, &mut telling) {
-                telling.send(output).await.unwrap_or_else(|e| warn!("{:#}", e));
-                let awake = self.control.state() == ActorState::Idle;
-                if awake {
-                    self.control.go_to(ActorState::CarryingOutCommand);
-                    self.announce_state(output).await;
-                }
-                let carried_out = self.execute_command(state, &command).await;
-                if let Some(staged) = self.end_command(state, &command, carried_out, &mut telling) {
-                    staged.commit().await;
-                    self.store(state).await;
-                }
-                if awake {
-                    self.control.go_to(ActorState::Idle);
-                }
-            }
-            telling.send(output).await.unwrap_or_else(|e| warn!("{:#}", e));
-            let waiting = self.control.waiting_threads();
-            let Some(next) = self.next_between_turns(rx, &waiting).await else { break };
-            taken = taken.then(self.take_in(state, next, rx, &waiting).await);
-        }
-        taken
-    }
-
     /// The next envelope `rx` holds already between turns, without waiting - what goes on with
     /// the batch a command ended (issue 269) -, the turns in the threads `waiting` waiting; `None`
     /// if nothing is to be taken now (`between_turns`).
@@ -479,18 +420,6 @@ impl AgentBody {
         waiting: &BTreeSet<ThreadId>,
     ) -> Option<Envelope> {
         rx.try_recv_if(&|envelope: &Envelope| self.between_turns(envelope, waiting)).await
-    }
-
-    /// Tells the users that its actor stands at `state` (issue 243) - in its own context
-    /// (`standing_in`), in the thread of the turn it runs while a step of it does. Not sent is only
-    /// logged.
-    pub(super) async fn announce(&self, state: ActorState, output: &dyn EventSender) {
-        let running = state.in_turn() && self.control.state() == state;
-        let in_turn = self.control.thread().filter(|_| running);
-        let (own, changed) = self.standing_in(state, in_turn);
-        if let Err(e) = own.send(changed, output).await {
-            warn!("{:#}", e);
-        }
     }
 
     /// What tells that the agent stands at `state` (`ActorEvent::StateChanged`, issue 243), and
@@ -589,7 +518,6 @@ mod testing {
                 profile: ModelProfile::default(),
                 built_from: ComponentConfig::default(),
                 state: Mutex::new(AgentChannelState::default()),
-                control: RunControl::new(ActorState::Idle, None),
                 followed: sync::Mutex::new(BTreeSet::new()),
             }
             .following_its_threads()
@@ -688,29 +616,18 @@ mod tests {
         assert!(state.to_tell.is_empty(), "taken");
     }
 
-    /// Issue 602: where its actor stands is announced in the thread of its turn while it is in one,
-    /// and else in its channel's line, as what names no thread is.
-    #[tokio::test]
-    async fn where_it_stands_is_announced_in_its_turns_thread_else_in_the_line() {
+    /// Issue 602: where an agent stands is told in the thread of the turn it works on, and else in
+    /// its channel's line, as what names no thread is - in its own context.
+    #[test]
+    fn where_it_stands_is_told_in_its_turns_thread_else_in_the_line() {
         let there = ThreadId::new();
         let body = AgentBody::detached(Vec::new()).taking_part_also_in(there);
-        let mut state = AgentChannelState::default();
-        let work = Work::new(EventContext::default(), None, Classification::PUBLIC, TimeZone::UTC);
-        let turn = state.begin_turn(there, work);
-        body.control.begin_turn(there, turn);
-        let (tx, mut rx) = mpsc::channel(8);
-        let output = InMemoryEventSender::new(tx);
-        body.control.go_to(ActorState::Planning);
-        body.announce(ActorState::Planning, &output).await;
-        body.control.go_to(ActorState::Idle);
-        body.announce(ActorState::Idle, &output).await;
-
-        let line = ThreadId::line(body.runtime.channel_id());
-        let mut told = Vec::new();
-        while let Ok(envelope) = rx.try_recv() {
-            told.push(envelope.context.thread_id);
-        }
-        assert_eq!(told, [there, line], "in its turn's thread, then in the line");
+        let (own, told) = body.standing_in(ActorState::Planning, Some(there));
+        assert!(matches!(told, ActorEvent::StateChanged(ActorState::Planning)));
+        assert_eq!(own.event_context.thread_id, there, "in its turn's thread");
+        assert_eq!(own.event_context.sender_id, body.id(), "its own");
+        let (own, _) = body.standing_in(ActorState::Idle, None);
+        assert_eq!(own.event_context.thread_id, ThreadId::line(body.runtime.channel_id()));
     }
 
     /// Issue 602: let go from the thread of its last turn, nothing of the thread it left comes back

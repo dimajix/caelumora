@@ -485,3 +485,8 @@ no lock over the state; the methods leave signals and answer from what the machi
   the external agent too -, once as it starts, after the turns of stale threads were given up, and
   as it leaves the channel; what of it cannot be told costs the turn under way, as anything told
   does.
+- **2026-12-08** — Step 5c-3b done, a refactoring without behaviour changes: the `RunControl` is
+  the `ExternalAgentActor`'s, no longer the body's, and so are announcing where it stands and
+  carrying out the commands within what it takes in (`ExternalAgentActor::hear`, `carry_out`);
+  the body keeps the context and the event that tell where an agent stands
+  (`AgentBody::standing_in`), shared by both kinds of agent.
