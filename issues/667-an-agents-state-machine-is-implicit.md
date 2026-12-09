@@ -500,3 +500,20 @@ no lock over the state; the methods leave signals and answer from what the machi
   again; a turn whose end is decided goes on by itself as the channel runs again
   (`AgentThreadState::has_work_under_way`), also one that waited for a person, as it did by
   `Cancelling`.
+- **2026-12-09** — Step 5c-4b done: `Reflecting` and `Cancelling` are gone from `ActorState`, and
+  with them `ActorState::interruptible`, now `in_turn`: a turn's end is no step of its own. A turn
+  stands where its course stands also once its end is decided (`TurnKind::standing`), the next move
+  ends it, and where the agent stands is not told meanwhile, so that a turn-end tool tells no
+  `Planning` before the agent lands. A turn that waits, its end decided, is taken up between turns
+  and ended by the next move, as every turn whose end is decided (`AgentMachine::advance`), rather
+  than ended where it is taken up: of a lowered channel and a retry, the lowered channel gives it
+  up, and an end that fails gives it up as failed rather than being logged. An agent asleep stands
+  asleep whatever it works on (`Doing::standing`): the only turn it takes up asleep is one that
+  waited, to end it. Where the agent was published standing elsewhere than it last told, while
+  that was held back, the next telling corrects it (`AgentMachine::shown_untold`), so that what a
+  client read of `state()` meanwhile does not stay. Behaviour changes, for the web UI, the
+  terminal and the REST API alike: `StateChanged` no longer tells the two states, and `state()`
+  tells, until the next move, the step at which the end was decided - also while a cancelled step
+  is broken off, so that the web UI shows the stop button and the stop icon of a call that runs
+  meanwhile, where a second cancel finds nothing to end and the call's interruption is refused; a
+  turn cancelled as it is prepared tells no `Planning`, and `Idle` once it ended.

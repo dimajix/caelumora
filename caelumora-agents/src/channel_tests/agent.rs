@@ -1983,13 +1983,8 @@ async fn an_agent_tells_the_users_where_it_stands_and_that_it_was_woken() {
     let helper = channel.actor_of(ActorId::Agent(agent)).unwrap();
     assert_eq!(
         told_states(&mut shown, agent, ActorState::Sleeping).await,
-        [
-            ActorState::Planning,
-            ActorState::ExecutingTools,
-            ActorState::Reflecting,
-            ActorState::Sleeping
-        ],
-        "each step it moves to, once"
+        [ActorState::Planning, ActorState::ExecutingTools, ActorState::Sleeping],
+        "each step it moves to, once - its end no step, nor the model call it ends before (issue 667)"
     );
 
     let woken = channel.wakeup(&context, None).await.expect("alice may wake it");

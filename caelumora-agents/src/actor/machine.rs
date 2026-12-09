@@ -205,16 +205,17 @@ impl Doing {
         }
     }
 
-    /// Where the agent stands as a whole, its state in its channel `state`: at the step of the turn
-    /// it works on (`TurnState::standing`), else asleep - a command carried out asleep too (issue
-    /// 299) -, carrying out a command, waiting for a person while a turn of it waits (issue 602),
-    /// or idle.
+    /// Where the agent stands as a whole, its state in its channel `state`: asleep, whatever it
+    /// works on - a command carried out asleep (issue 299), or a turn that waited ended asleep, the
+    /// only turn it takes up asleep (issue 667) -, else at the step of the turn it works on
+    /// (`TurnState::standing`), carrying out a command, waiting for a person while a turn of it
+    /// waits (issue 602), or idle.
     pub(super) fn standing(&self, state: &AgentChannelState) -> ActorState {
         match self {
+            _ if state.asleep => ActorState::Sleeping,
             Doing::Turn(thread) => {
                 state.turn(*thread).map_or(ActorState::Idle, TurnState::standing)
             }
-            _ if state.asleep => ActorState::Sleeping,
             Doing::Command(_) => ActorState::CarryingOutCommand,
             Doing::Nothing if !self.waiting(state).is_empty() => ActorState::WaitingForUser,
             Doing::Nothing => ActorState::Idle,
@@ -251,6 +252,10 @@ pub(super) struct AgentMachine<'a> {
     /// Where it last told it stands (`ActorEvent::StateChanged`, issue 243): nothing before its
     /// first move.
     told: Option<ActorState>,
+    /// Whether it published standing elsewhere than it last told (`AgentControl::publish`) - where
+    /// it stood while that was held back -, which a reader of `Actor::state` may have seen: the
+    /// next telling corrects it, also where the agent stands as it last told.
+    shown_untold: bool,
     /// Whether a step it started runs - preparing a turn included: one it started, whose end it
     /// has not taken.
     stepping: bool,
@@ -293,6 +298,7 @@ impl<'a> AgentMachine<'a> {
             life: Life::Running,
             doing,
             told: None,
+            shown_untold: false,
             stepping: false,
             given_up_for: BTreeMap::new(),
             preparing: None,
@@ -332,7 +338,8 @@ impl<'a> AgentMachine<'a> {
     /// (`AgentBody::renew`). Then whatever step they resume at, its turns whose end is not
     /// decided ask again for the approvals and answers they wait for (issues 172, 602): the
     /// approver holds them only in memory and starts empty after a restart. Whoever watches learns
-    /// where it starts, as a whole (issue 602): its first move tells it.
+    /// where it starts, as a whole (issue 602): its first move tells it - or, if the end of the
+    /// turn it goes on with is decided, the move that ends it (`tell_standing`).
     pub(super) fn start(&mut self, stale: &[(ThreadId, Option<Position>)]) -> Moved {
         if !stale.is_empty() {
             for (thread, _) in stale {
@@ -442,8 +449,6 @@ impl<'a> AgentMachine<'a> {
             ActorState::Planning => self.plan(thread),
             ActorState::Busy => self.busy(thread),
             ActorState::ExecutingTools => self.next_call(),
-            // Its end decided: ended above.
-            ActorState::Reflecting | ActorState::Cancelling => self.handled(),
             // No turn there any more: nothing to work on.
             ActorState::Idle | ActorState::Sleeping | ActorState::CarryingOutCommand => {
                 self.doing = Doing::Nothing;
@@ -532,6 +537,7 @@ impl<'a> AgentMachine<'a> {
         if matches!(next, Next::Start(_)) {
             self.stepping = true;
         }
+        self.shown_untold |= self.told != Some(self.standing());
         self.control.publish(Published::of(&self.doing, self.state));
         Moved {
             committed: mem::take(&mut self.committed),
@@ -544,14 +550,20 @@ impl<'a> AgentMachine<'a> {
     }
 
     /// Tells where the agent stands (`ActorEvent::StateChanged`, issue 243), if it moved since it
-    /// last told it - in its own context, in the thread of the turn it works on
-    /// (`AgentBody::standing_in`).
+    /// last told it, or was published standing elsewhere since (`shown_untold`) - in its own
+    /// context, in the thread of the turn it works on (`AgentBody::standing_in`). Not while the end
+    /// of that turn is decided: its end is no step of its own, and the next move ends it and tells
+    /// where the agent stands then (issue 667).
     fn tell_standing(&mut self) {
+        if self.ending().is_some() {
+            return;
+        }
         let standing = self.standing();
-        if self.told == Some(standing) {
+        if self.told == Some(standing) && !self.shown_untold {
             return;
         }
         self.told = Some(standing);
+        self.shown_untold = false;
         let in_turn = self.doing.thread().filter(|_| standing.in_turn());
         let (own, changed) = self.body.standing_in(standing, in_turn);
         self.telling.tell(&own, changed);
@@ -672,12 +684,10 @@ impl<'a> AgentMachine<'a> {
     // --- Between turns ------------------------------------------------------------------------
 
     /// Takes up a turn that waits, between turns (issue 602): one whose end a cancel or a retry
-    /// decided - whether the agent sleeps or not - or else, awake, one that goes on by itself -
-    /// settled meanwhile, or resumed after a restart (`AgentThreadState::has_work_under_way`) -,
-    /// which it works on again at the step it stands at. One whose end was decided is ended at
-    /// once, from where it waits - taken over, or given up as `Retried`, its thread remembered in
-    /// `given_up_for` for the request on its way - and the agent stands as it stood, asleep or
-    /// idle - given up as lowered if it no longer flows into its channel. Whether it took one up.
+    /// decided - whether the agent sleeps or not -, which the next move ends as it ends every turn
+    /// whose end is decided (`advance`), or else, awake, one that goes on by itself - settled
+    /// meanwhile, or resumed after a restart (`AgentThreadState::has_work_under_way`) -, which it
+    /// works on again at the step it stands at. Whether it took one up.
     fn take_up_waiting(&mut self) -> bool {
         let waiting = self.waiting();
         let state = &*self.state;
@@ -691,27 +701,6 @@ impl<'a> AgentMachine<'a> {
         let going_on = || waiting.iter().find(goes_on).copied().filter(|_| !state.asleep);
         let Some(thread) = asked.or_else(going_on) else { return false };
         self.doing = Doing::Turn(thread);
-        if asked.is_none() {
-            return true;
-        }
-        // One that no longer flows into its channel is given up as lowered (issue 141), as before
-        // every step of a turn it works on.
-        let lowered = self.under_way().and_then(|turn| self.body.lowered(&turn.work));
-        if self.ending() == Some(Ending::Retried) {
-            if let Some(turn) = self.under_way().map(|turn| turn.work.turn_id) {
-                self.given_up_for.insert(thread, turn);
-            }
-            self.give_up(GivenUpReason::Retried);
-        } else if let Some(channel) = lowered {
-            self.give_up(GivenUpReason::Lowered { channel });
-        } else if let Err(e) = self.end_turn(true) {
-            warn!(
-                "Agent {} cannot end its turn waiting in thread {}: {:#}",
-                self.body.id(),
-                thread,
-                e
-            );
-        }
         true
     }
 
@@ -1282,7 +1271,7 @@ mod tests {
     use caelumora_domain::work::Work;
 
     /// The body of an agent with a turn under way in its line, standing at `step` - a model call,
-    /// an activity, its end, or a call waiting for a person -, and its state.
+    /// an activity, or a call waiting for a person -, and its state.
     fn under_way(step: ActorState) -> (AgentBody, AgentChannelState) {
         let body = AgentBody::detached(Vec::new());
         let mut state = AgentChannelState::default();
@@ -1293,9 +1282,6 @@ mod tests {
         match step {
             ActorState::Planning => {}
             ActorState::Busy => turn.take_up_activity(),
-            ActorState::Reflecting => {
-                turn.end_as(Ending::Done { then: Landing::Awake });
-            }
             ActorState::WaitingForUser => {
                 let asks = ToolCallState::pending(make_tool_call("ask"), false, None, None);
                 state.turn_mut(line).expect("begun").kind = in_tools(vec![asks]);
@@ -1383,11 +1369,17 @@ mod tests {
         });
         assert_eq!(
             kinds(&moved),
-            ["store", "tell [\"CompleteMessageGenerated\", \"StateChanged\"]"],
-            "where it stands told after what it did"
+            ["store", "tell [\"CompleteMessageGenerated\"]"],
+            "where it stands not told while it ends (issue 667)"
         );
         assert_eq!(label(&mut machine), internal, "seen with the answer");
-        assert_eq!(machine.standing(), ActorState::Reflecting, "an answer without calls ends it");
+        let done = Some(Ending::Done { then: Landing::Awake });
+        assert_eq!(
+            machine.under_way().and_then(TurnState::ending),
+            done,
+            "an answer without calls ends it"
+        );
+        assert_eq!(machine.standing(), ActorState::Planning, "where it stood");
     }
 
     #[test]
@@ -1415,7 +1407,9 @@ mod tests {
 
     #[test]
     fn a_turn_is_committed_and_stored_before_its_end_is_told() {
-        let (body, mut state) = under_way(ActorState::Reflecting);
+        let (body, mut state) = under_way(ActorState::Planning);
+        let line = ThreadId::default();
+        state.turn_mut(line).unwrap().end_as(Ending::Done { then: Landing::Awake });
         let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
         machine.start(&[]);
@@ -1436,8 +1430,9 @@ mod tests {
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
         machine.start(&[]);
         let moved = machine.step_ended(StepEnd::StreamEnded { seen: Vec::new() });
-        assert_eq!(kinds(&moved), ["store", "tell [\"StateChanged\"]"]);
-        assert_eq!(machine.standing(), ActorState::Reflecting, "not another call");
+        assert_eq!(kinds(&moved), ["store", "tell []"]);
+        let done = Some(Ending::Done { then: Landing::Awake });
+        assert_eq!(machine.under_way().and_then(TurnState::ending), done, "not another call");
     }
 
     #[test]
@@ -1510,9 +1505,9 @@ mod tests {
         assert_eq!(kinds(&machine.take(Input::HeardDuringTurn(false)))[2], "call the model");
         let moved = signalled(&mut machine, &control, Signal::Cancel(None));
         assert_eq!(moved.abort, Some(Interruption::TurnEnded), "the model call is broken off");
-        let decided = ["store", "tell [\"StateChanged\"]"];
-        assert_eq!(kinds(&moved), decided, "its end decided and stored at once");
-        assert_eq!(machine.standing(), ActorState::Cancelling, "and told so (issue 667)");
+        assert_eq!(kinds(&moved), ["store", "tell []"], "its end decided and stored at once");
+        assert_eq!(machine.under_way().and_then(TurnState::ending), Some(Ending::Cancelled));
+        assert_eq!(machine.standing(), ActorState::Planning, "not told: no step (issue 667)");
         let moved = machine.step_ended(StepEnd::Interrupted);
         assert_eq!(kinds(&moved), ["store", "tell []"]);
         let moved = machine.advance();
@@ -1544,7 +1539,7 @@ mod tests {
         machine.start(&[]);
         machine.advance();
         signalled(&mut machine, &control, Signal::Retry(turn));
-        assert_eq!(machine.standing(), ActorState::Cancelling);
+        assert_eq!(machine.under_way().and_then(TurnState::ending), Some(Ending::Retried));
         let moved = machine.advance();
         let given_up = ["store", "tell [\"TurnGivenUp\", \"StateChanged\"]"];
         assert_eq!(kinds(&moved), given_up, "given up (issue 235)");
@@ -1635,11 +1630,11 @@ mod tests {
         assert_eq!(kinds(&moved), ["tell []"], "neither stored nor told before it is prepared");
         let prepared =
             StepEnd::Prepared { tool_sets: Vec::new(), parts: Vec::new(), knowledge: Vec::new() };
-        let began = ["store", "tell [\"ResponseStarted\", \"StateChanged\"]"];
-        assert_eq!(kinds(&machine.step_ended(prepared)), began);
-        assert_eq!(machine.standing(), ActorState::Cancelling);
+        let began = ["store", "tell [\"ResponseStarted\"]"];
+        assert_eq!(kinds(&machine.step_ended(prepared)), began, "its end decided: not told");
+        assert_eq!(machine.under_way().and_then(TurnState::ending), Some(Ending::Cancelled));
         let ended = ["commit", "store", "tell [\"TurnFinished\", \"StateChanged\"]"];
-        assert_eq!(kinds(&machine.advance()), ended, "taken over");
+        assert_eq!(kinds(&machine.advance()), ended, "taken over: idle, as published in between");
     }
 
     /// Issue 269: a command is carried out where it came in what is taken in - one not carried
@@ -1785,6 +1780,45 @@ mod tests {
         assert_eq!(kinds(&machine.advance()), ["store", "tell []", "exit"]);
         assert_eq!(machine.standing(), ActorState::Planning, "to be resumed there");
         assert!(machine.state().turn(ThreadId::default()).is_some(), "nothing given up");
+    }
+
+    /// Issue 667: a turn that waits, its end decided by a cancel, is taken up between turns and
+    /// ended by the next move, as every turn whose end is decided - nothing told before it ended.
+    #[test]
+    fn a_turn_that_waits_cancelled_is_taken_up_and_ended_by_the_next_move() {
+        let (body, mut state) = under_way(ActorState::WaitingForUser);
+        let line = ThreadId::default();
+        let control = control_of(&state);
+        let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        machine.start(&[]);
+        assert_eq!(machine.waiting(), BTreeSet::from([line]));
+        let decided = signalled(&mut machine, &control, Signal::Cancel(None));
+        assert_eq!(kinds(&decided), ["store", "tell []"], "its end decided and stored");
+        assert_eq!(kinds(&machine.advance()), ["store", "tell []"], "taken up, nothing told");
+        assert_eq!(machine.under_way().and_then(TurnState::ending), Some(Ending::Cancelled));
+        let moved = machine.advance();
+        let told = kinds(&moved).pop().unwrap();
+        assert!(told.ends_with("\"TurnFinished\", \"StateChanged\"]"), "ended next: {told}");
+        assert_eq!(machine.standing(), ActorState::Idle);
+    }
+
+    /// Issue 667: asleep, an agent takes up a turn that waits only to end it, its end decided -
+    /// and stays asleep meanwhile, as published and told, so that a wakeup still reaches it.
+    #[test]
+    fn a_sleeping_agent_ends_a_turn_that_waits_cancelled_asleep() {
+        let (body, mut state) = under_way(ActorState::WaitingForUser);
+        state.asleep = true;
+        let control = control_of(&state);
+        let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        machine.start(&[]);
+        signalled(&mut machine, &control, Signal::Cancel(None));
+        assert_eq!(kinds(&machine.advance()), ["store", "tell []"], "taken up, nothing told");
+        assert!(machine.under_way().is_some(), "the agent works on it");
+        assert_eq!(control.standing(), ActorState::Sleeping, "and stays asleep");
+        let told = kinds(&machine.advance()).pop().unwrap();
+        assert!(told.ends_with("\"TurnFinished\"]"), "ended, still asleep as told: {told}");
+        assert!(machine.under_way().is_none());
+        assert_eq!(control.standing(), ActorState::Sleeping);
     }
 
     /// Issue 602: a turn whose step comes to wait for a person waits, and the agent goes on

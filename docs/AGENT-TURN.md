@@ -101,11 +101,12 @@ its thread (see [The transcript as a tree](#the-transcript-as-a-tree)):
     through its `LanguageModelClient` - for a model the platform offers, a client the plugin
     `caelumora-model` builds for the agent alone, which makes every call in the agent's name, for
     the work's initiator (issue 520). With tool calls it registers them for approval where their
-    tool requires it and goes to `ExecutingTools`; otherwise to `Reflecting`. A turn makes at most
-    `MAX_MODEL_CALLS` model calls, counted across a restart, and each step of its plan and the
-    plan's final answer as many again (issue 412); one that would make another is given up as
-    `CallLimit` (issue 411), its users are told, and the agent may be asked to answer anew. The
-    limit is a safety net against a model that does not come to an end; reaching it is no answer.
+    tool requires it and goes to `ExecutingTools`; otherwise its end is decided (below). A turn
+    makes at most `MAX_MODEL_CALLS` model calls, counted across a restart, and each step of its
+    plan and the plan's final answer as many again (issue 412); one that would make another is
+    given up as `CallLimit` (issue 411), its users are told, and the agent may be asked to answer
+    anew. The limit is a safety net against a model that does not come to an end; reaching it is
+    no answer.
     Before the call it takes in what was said since the last one, as far as its personality hears
     during a turn (see [Hearing during a turn](#hearing-during-a-turn)). Before a call for which one
     of its activities is due, it goes to `Busy` instead - not at the limit, where the call would not
@@ -129,7 +130,7 @@ its thread (see [The transcript as a tree](#the-transcript-as-a-tree)):
     made them, up to the first that waits for a person: what the model asks for in one answer may
     count on the order of their effects, so no call runs before an earlier one that has not ended
     (issue 667). Once every call of the step has finished, the tool message goes into the turn
-    and the agent returns to `Planning` - or to `Reflecting` if a turn-end tool's call succeeded.
+    and the agent returns to `Planning` - its end decided if a turn-end tool's call succeeded.
     Calls that wait for a person take it to `WaitingForUser`. A cancel or stop interrupts the call
     under way, which is answered as interrupted, and starts no further one.
 *   **`WaitingForUser`** waits for an approval decided or timed out, or questions answered or
@@ -149,13 +150,16 @@ its thread (see [The transcript as a tree](#the-transcript-as-a-tree)):
     it again ends it from where it waits, and leaving the channel gives up every turn. What the
     agent tells of itself is where it stands as a whole (`Doing::standing`): a turn's step while
     it works on one, else `Sleeping`, else `WaitingForUser` while a turn waits, else `Idle`.
-*   **`Reflecting`** takes the turn over, has the kernel commit what it staged, stores the state and
-    then tells what the turn said last and its end. The agent then lands as its ending says:
-    `Sleeping` after `stop` or `bye`, else `Idle`.
-*   **`Cancelling`** takes the turn over like `Reflecting` and returns to `Idle` - a turn whose
-    answer was asked for again it gives up as `Retried` instead (issue 235). Calls of the step
-    still without a result are answered as not executed, so that the transcript never holds a call
-    without an answer.
+
+A turn's **end** is no step of its own (issue 667). Once it is decided (`Ending`) - by an answer
+without calls, by a turn-end tool's call that succeeded, by a cancel or by a request to answer
+again -, the next move ends the turn, at whatever step it stands; where the agent stands is not
+told meanwhile. A turn whose answer is done is taken over: the kernel commits what it staged, the
+state is stored, and then what the turn said last and its end are told; the agent lands as its
+ending says, `Sleeping` after `stop` or `bye`, else `Idle`. A cancelled turn is taken over the same
+way and the agent returns to `Idle`; a turn whose answer was asked for again is given up as
+`Retried` instead (issue 235). Calls of the step still without a result are answered as not
+executed, so that the transcript never holds a call without an answer.
 
 An error in a turn ends the turn, not the agent: it is logged, the turn is given up as `Failed`
 and the agent returns to `Idle` (see [CODING-GUIDELINES.md](CODING-GUIDELINES.md)).
@@ -252,7 +256,9 @@ The agent announces its state to the users as it changes (`StateChanged`), each 
 own context rather than a turn's: its state is the agent's, not part of an answer. The machine
 tells it with what a move tells, after what the move did - `ResponseStarted`, then `Planning`;
 `CommandStarted`, then `CarryingOutCommand`; `TurnFinished`, then `Idle` -, and so after what the
-move stored; held back, as the rest, while a turn is prepared. It announces it in the thread of the
+move stored; held back, as the rest, while a turn is prepared, and not told while the end of the
+turn it works on is decided, which is no state of its own (issue 667): what it tells next is where
+it stands once the turn has ended. It announces it in the thread of the
 turn it works on, and else in its channel's line, as the channel names what is of no thread (issue
 602). A turn being prepared is the turn the agent works on: `Planning`, which a cancel reaches. The
 channel wakes a sleeping agent itself, synchronously, because the moderator, deciding right after
@@ -282,14 +288,13 @@ its course and, once decided, how it ends (`Ending`: done, landing awake or asle
 asked for again - the first decision stands).
 The step of the machine it stands at is derived from that (`TurnState::standing`), not kept
 beside it: `Planning`, `Busy` and `ExecutingTools` by its loop's step, `WaitingForUser` by a tool
-step whose first call without a result waits for an approval or for answers - not one that runs -,
-`Reflecting` and `Cancelling` by its ending - `Cancelling` for a turn cancelled or asked for again
-(`Ending::is_cut_short`), taken over or given up without reflecting. Where the agent stands outside
-a turn is its own as a whole, not a thread's: whether it sleeps (`AgentChannelState::asleep`). What
-reads them without a thread reads every thread's: the approvals and questions waiting, the work
-under way, what a state lets go of (`keep_window`). Its `Work` is what every piece of work of an
-agent has, a turn as much as an external agent's exchange with its remote agent
-(`caelumora_domain::work`):
+step whose first call without a result waits for an approval or for answers - not one that runs -;
+its end is no step: once it is decided (`TurnState::ending`), it stands where it stood until it has
+ended. Where the agent stands outside a turn is its own as a whole, not a thread's: whether it
+sleeps (`AgentChannelState::asleep`). What reads them without a thread reads every thread's: the
+approvals and questions waiting, the work under way, what a state lets go of (`keep_window`). Its
+`Work` is what every piece of work of an agent has, a turn as much as an external agent's exchange
+with its remote agent (`caelumora_domain::work`):
 
 *   which turn it is (`TurnId`),
 *   the envelope it answers, why it was asked to (see [Why the agent was
@@ -437,12 +442,11 @@ resumed:
 *   `Planning` asks the model again with the turn so far.
 *   `Busy` asks again which activity is due, and carries it out: one cut short is tried only once
     it is done.
-*   `Reflecting` takes the finished turn over.
 *   `WaitingForUser` keeps waiting (issue 602): of the turns stored, the agent goes on with the one
     that goes on by itself (`AgentChannelState::resumes_in`) - none while it sleeps -, the others
     wait. A call ready behind the one that waits is answered as *not
     executed*, as below.
-*   `Cancelling` ends the turn.
+*   A turn whose end is decided is ended, at whatever step it stands.
 *   `ExecutingTools` is the exception, since running a tool again would repeat its effect (issue
     20). Each call is stored as running before it starts and with its result as it ends, so a
     call found running ran as the agent was cut off: it is answered as *interrupted*, with when it

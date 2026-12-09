@@ -364,11 +364,10 @@ pub struct ChannelParticipantResponse {
     /// stream by `StateChanged`, which a turn's step announces in its thread.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub answering_in: Option<ThreadId>,
-    /// Where the participant stands now (issue 243), an agent's: `Idle`,
-    /// `Sleeping`, `Planning`, `ExecutingTools`, `WaitingForUser`,
-    /// `Reflecting`, `Cancelling`. Kept up by `StateChanged` on the
-    /// channel's stream. Absent for a user or an approver, and in a channel
-    /// that does not run.
+    /// Where the participant stands now (issue 243), an agent's: `Idle`, `Sleeping`, `Planning`,
+    /// `ExecutingTools`, `Busy`, `WaitingForUser`, `CarryingOutCommand`. Kept up by `StateChanged`
+    /// on the channel's stream. Absent for a user or an approver, and in a channel that does not
+    /// run.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub state: Option<ActorState>,
     /// The commands an agent carries out itself that the requesting user

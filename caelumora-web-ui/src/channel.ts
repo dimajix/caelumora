@@ -11,7 +11,7 @@ import {countedIn, isOthers} from './unread';
  * The states in which an agent answers, as the kernel's `ActorState::answers` says: a step of a
  * turn runs - not one that waits for a person, which is set aside (issue 602).
  */
-const ANSWERING: ActorState[] = ['Planning', 'ExecutingTools', 'Reflecting', 'Cancelling', 'Busy'];
+const ANSWERING: ActorState[] = ['Planning', 'ExecutingTools', 'Busy'];
 
 /**
  * `channel` with `thread`, just opened (issue 595), among its threads - the same `channel` where it

@@ -18,7 +18,7 @@ use tokio_util::sync::CancellationToken;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub(crate) enum Interrupt {
-    /// End the turn under way and take it over (`Cancelling`).
+    /// End the turn under way and take it over.
     Cancel = 1,
     /// Keep the turn under way at the step it stands at and end the run
     /// loop: the channel stops, and the turn is resumed when it runs again
@@ -259,11 +259,6 @@ impl RunControl {
         self.lock_turn().0.map(|(thread, _)| thread)
     }
 
-    /// Whether the run loop is in a turn that an interrupt can still end.
-    fn interruptible(&self) -> bool {
-        self.state().interruptible()
-    }
-
     /// The token of the current turn, cancelled by `cancel`, `stop` and `end`.
     pub(crate) fn token(&self) -> CancellationToken {
         self.lock_turn().1.clone()
@@ -278,13 +273,12 @@ impl RunControl {
     /// a person taken over once the run loop resumed it, one whose work goes on ended where that
     /// work goes on (issue 591) -, and returns whether there was one (issue 611) - decided under
     /// the turn's lock, so that a turn set aside or resumed meanwhile is found either running or
-    /// set aside. Outside a turn there is nothing to cancel, and a running turn
-    /// already ending is ended anyway: it is none. A turn set aside counts until the run loop has
-    /// taken it up.
+    /// set aside. Outside a turn there is nothing to cancel. A turn set aside counts until the run
+    /// loop has taken it up.
     pub(crate) fn cancel(&self, thread: Option<ThreadId>) -> bool {
         let under_way = self.lock_turn();
         let there = thread.is_none_or(|thread| under_way.0.is_some_and(|(t, _)| t == thread));
-        let running = there && self.interruptible();
+        let running = there && self.state().in_turn();
         if running {
             self.ask(Interrupt::Cancel);
             under_way.1.cancel();
@@ -504,9 +498,7 @@ mod tests {
 
     #[test]
     fn a_cancel_interrupts_only_a_turn_under_way() {
-        for state in
-            [ActorState::Idle, ActorState::Sleeping, ActorState::Reflecting, ActorState::Cancelling]
-        {
+        for state in [ActorState::Idle, ActorState::Sleeping, ActorState::CarryingOutCommand] {
             let control = RunControl::new(state, None);
             assert!(!control.cancel(None), "no turn to end: {state:?}");
             assert_eq!(control.take_interrupt(), None, "{state:?}");

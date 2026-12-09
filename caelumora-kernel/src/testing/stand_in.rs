@@ -93,7 +93,7 @@ impl Actor for StandIn {
     // It had a turn if a cancel could end its state.
     fn cancel(&self, _: Option<ThreadId>) -> bool {
         self.cancelled.store(true, Ordering::SeqCst);
-        self.state().interruptible()
+        self.state().in_turn()
     }
 
     fn stop(&self) {}

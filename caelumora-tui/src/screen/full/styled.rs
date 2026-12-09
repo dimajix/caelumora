@@ -556,8 +556,6 @@ fn state_words(state: Option<ActorState>) -> &'static str {
         Some(ActorState::Planning) => "is thinking",
         Some(ActorState::ExecutingTools) => "is running tools",
         Some(ActorState::WaitingForUser) => "is waiting for you",
-        Some(ActorState::Reflecting) => "is finishing",
-        Some(ActorState::Cancelling) => "is cancelling",
         Some(ActorState::CarryingOutCommand) => "is carrying out a command",
         Some(ActorState::Sleeping) => "is asleep",
         Some(ActorState::Busy) => "is busy",

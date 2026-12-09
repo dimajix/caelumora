@@ -257,12 +257,12 @@ mod tests {
     fn its_answers_follow_what_it_published() {
         let (thread, turn) = (ThreadId::default(), TurnId::new());
         let done = Some(Ending::Done { then: Landing::Awake });
-        let control = AgentControl::new(publishing(thread, turn, done, ActorState::Reflecting));
+        let control = AgentControl::new(publishing(thread, turn, done, ActorState::Planning));
         assert!(!control.signal(Signal::Cancel(None)), "its end is decided: nothing to cancel");
         assert!(!control.signal(Signal::Retry(turn)), "its answer is done");
         assert_eq!(control.turn_under_way(thread), None, "it can no longer be ended");
 
-        control.publish(publishing(thread, turn, Some(Ending::Cancelled), ActorState::Cancelling));
+        control.publish(publishing(thread, turn, Some(Ending::Cancelled), ActorState::Planning));
         assert!(control.signal(Signal::Retry(turn)), "a cancel decided first: still under way");
         control.publish(standing(ActorState::Idle));
         assert_eq!(control.answering_in(), None, "as published now");

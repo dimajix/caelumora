@@ -41,9 +41,10 @@ pub struct AgentThreadState {
 impl AgentThreadState {
     /// Makes it fit to run from (issue 75). A turn stored is a turn to resume - the server stopped
     /// or crashed in the middle of it - stored with the step that was to come next (issue 85), and
-    /// most steps resume as they are: `Planning` asks the model with the turn so far, `Reflecting`
-    /// takes the finished turn over, `WaitingForUser` keeps waiting, `Cancelling` ends the turn. A
-    /// deliberate end never leaves a turn in the store (`stop`, `cancel`, the stop tool).
+    /// most steps resume as they are: `Planning` asks the model with the turn so far,
+    /// `WaitingForUser` keeps waiting, and a turn whose end is decided is ended, at whatever step
+    /// (`TurnState::ending`). A deliberate end never leaves a turn in the store (`stop`, `cancel`,
+    /// the stop tool).
     ///
     /// A tool step is the exception: a tool may have run, and running it again would repeat its
     /// effect (issue 20). Every call is stored as running before it starts and with its result as
@@ -51,8 +52,8 @@ impl AgentThreadState {
     /// interrupted - it ran, with its start, and may have taken effect -, and every call that was
     /// ready to run as not executed, at whatever step: at `ExecutingTools`, behind a call that
     /// waits for a person at `WaitingForUser` (`ToolCalls::to_run`) - its answers, never stored,
-    /// are gone -, or at `Cancelling`, cut off before the cancelled turn ended, which then finds
-    /// it answered so rather than as ended by the cancel.
+    /// are gone -, or in a turn cancelled, cut off before it ended, which then finds it answered
+    /// so rather than as ended by the cancel.
     /// Each is answered with what `told` gives of the turn for how it is answered - what the model
     /// is told of it, in the variant the turn was begun with -, so that the step builds the tool
     /// message once every call has its result and the model decides again. Results stored stay.
@@ -202,8 +203,8 @@ mod tests {
             calls(&cancelling)[0].result().map(|r| r.status),
             Some(ToolResultStatus::NotExecuted)
         );
-        let standing = cancelling.turn.as_ref().map(TurnState::standing);
-        assert_eq!(standing, Some(ActorState::Cancelling));
+        let ending = cancelling.turn.as_ref().and_then(TurnState::ending);
+        assert_eq!(ending, Some(Ending::Cancelled), "to be ended as it resumes");
 
         // A command turn is never resumed, nor carrying it out.
         let mut command = in_turn(TurnKind::Command { command: a_command() });

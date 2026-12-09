@@ -84,7 +84,7 @@ export type ParticipantKind = 'user' | 'agent';
 export type PersonalityKind = 'internal' | 'external';
 
 /** Where an agent stands (issue 243), as `StateChanged` and a participant's `state` name it. */
-export type ActorState = 'Idle' | 'Sleeping' | 'Planning' | 'ExecutingTools' | 'WaitingForUser' | 'Reflecting' | 'Cancelling' | 'CarryingOutCommand' | 'Busy';
+export type ActorState = 'Idle' | 'Sleeping' | 'Planning' | 'ExecutingTools' | 'WaitingForUser' | 'CarryingOutCommand' | 'Busy';
 
 /** A participant of a channel. */
 /**

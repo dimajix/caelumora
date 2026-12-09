@@ -52,7 +52,7 @@ pub enum Ending {
 
 impl Ending {
     /// Whether it ends the turn short of its answer - cancelled, or asked for again -, as a signal
-    /// decides: taken over or given up without reflecting (`Cancelling`).
+    /// decides: taken over before its answer is done, or given up.
     pub fn is_cut_short(self) -> bool {
         matches!(self, Ending::Cancelled | Ending::Retried)
     }
@@ -270,15 +270,13 @@ impl ToolStep {
 }
 
 impl TurnKind {
-    /// Where a turn of this kind stands, as its agent tells it while the turn runs - the step of
-    /// today's run loop (`ActorState`), derived from what the turn keeps.
+    /// Where a turn of this kind stands, as its agent tells it while the turn runs (`ActorState`),
+    /// derived from what the turn keeps: carrying out a command, or the step of its course - also
+    /// once its end is decided, which is no step of its own (issue 667).
     pub fn standing(&self) -> ActorState {
         match self {
             TurnKind::Command { .. } => ActorState::CarryingOutCommand,
-            TurnKind::Answer { ending: Some(Ending::Done { .. }), .. } => ActorState::Reflecting,
-            // Cut short (`Ending::is_cut_short`): taken over or given up without reflecting.
-            TurnKind::Answer { ending: Some(_), .. } => ActorState::Cancelling,
-            TurnKind::Answer { course, ending: None } => match &course.active().step {
+            TurnKind::Answer { course, .. } => match &course.active().step {
                 LoopStep::CallModel => ActorState::Planning,
                 LoopStep::Activity => ActorState::Busy,
                 LoopStep::Tools(step) if step.waits() => ActorState::WaitingForUser,
@@ -369,10 +367,10 @@ mod tests {
         let calls = vec![finished(), running, waiting()];
         assert_eq!(in_tools(calls).standing(), ActorState::ExecutingTools, "a call that runs");
         let ending = |ending| TurnKind::Answer { course: Course::default(), ending: Some(ending) };
-        let done = ending(Ending::Done { then: Landing::Asleep });
-        assert_eq!(done.standing(), ActorState::Reflecting);
-        assert_eq!(ending(Ending::Cancelled).standing(), ActorState::Cancelling);
-        assert_eq!(ending(Ending::Retried).standing(), ActorState::Cancelling, "ended unreflected");
+        let decided = [Ending::Done { then: Landing::Asleep }, Ending::Cancelled, Ending::Retried];
+        for decided in decided {
+            assert_eq!(ending(decided).standing(), ActorState::Planning, "its end is no step");
+        }
     }
 
     #[test]
