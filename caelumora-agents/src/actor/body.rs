@@ -30,7 +30,7 @@ use caelumora_domain::agent::{AgentChannelState, AgentId, RetryRefused};
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::component::ComponentConfig;
-use caelumora_domain::confidentiality::{Classification, Visibility};
+use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, ModelProfile, PromptPart};
 use caelumora_domain::type_map::TypeKey;
 use caelumora_domain::value::name::Name;
@@ -141,12 +141,6 @@ impl AgentBody {
             name: self.name(),
             introduction: self.runtime.personality().introduction.clone(),
         }
-    }
-
-    /// Who sees its reasoning at least (issues 61, 133), as its
-    /// personality says now (issue 406).
-    pub(super) fn reasoning_visibility(&self) -> Visibility {
-        self.runtime.personality().reasoning_visibility
     }
 
     /// What it was built from, the component bundles it includes resolved

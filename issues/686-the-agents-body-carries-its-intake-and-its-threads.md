@@ -121,3 +121,16 @@ intake touches the type every part of the agent uses.
   where the agent stands, and which turns wait - no command turn. Beside the agreed parts: the
   constructor of a turn being prepared is named `begun`, as the query keeps `preparing`, beside
   `stepping`, `calling` and `failing`.
+- **2026-12-09** — Step 3 done, the interface agreed with the maintainer, without behaviour changes:
+  the model call of an agent run here is a type of its own (`ModelCall`, `actor/model_call.rs`),
+  holding its client, its emit processors, the `ToolExecutor` - shared with the actor, which runs
+  the tool calls and prepares turns with it (`Arc`) - and the runtime, so that it is asked with
+  what changes at every call alone: the request, the turn's copy, how it is broken off, where it
+  shows. It reads who sees the agent's reasoning at every call, as the body did
+  (`AgentBody::reasoning_visibility` gone); `stamp`, `label` and their tests moved with it. It is
+  tested alone with a scripted model: what streams shown, the agent's message with its calls
+  admitted, broken off, a stream that ends unanswered - the last with a model of the test's own,
+  as the scripted one never ends a stream without an answer -, and with emit processors, as the
+  review of the step asked: a message they drop admits no call, a call they make one of another
+  tool carries that tool's labels, one failing closed fails the call. The renaming processor this
+  needs is shared with the agent's channel tests (`message::testing::RenamingCalls`).

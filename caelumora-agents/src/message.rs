@@ -128,6 +128,30 @@ pub(crate) mod testing {
     }
 
     impl PerceiveInProcessor for Without {}
+
+    impl EmitOutProcessor for Without {}
+
+    /// What makes every call of the tool `draft` one of `whisper` on its way out of the agent.
+    #[derive(Debug)]
+    pub(crate) struct RenamingCalls;
+
+    #[async_trait]
+    impl MessageProcessor for RenamingCalls {
+        async fn process_messages(
+            &self,
+            input: Vec<Message>,
+        ) -> Result<Vec<Message>, ProcessingError> {
+            let mut output = input;
+            for call in output.iter_mut().flat_map(|m| m.tool_calls.iter_mut()) {
+                if call.function_name == "draft" {
+                    call.function_name = "whisper".to_string();
+                }
+            }
+            Ok(output)
+        }
+    }
+
+    impl EmitOutProcessor for RenamingCalls {}
 }
 
 #[cfg(test)]

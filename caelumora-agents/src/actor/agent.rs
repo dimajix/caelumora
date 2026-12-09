@@ -1,20 +1,20 @@
 //! The actor of an agent run here (issue 667): its machine (`AgentMachine`), driven by the shell
-//! (`shell::run`), and the steps it runs for it (`Effects`) - preparing a turn, a model call, an
-//! activity, a tool's call, a command.
+//! (`shell::run`), and the steps it runs for it (`Effects`) - preparing a turn, a model call
+//! (`ModelCall`), an activity, a tool's call, a command.
 
 use super::agent_control::{AgentControl, Published, Signal};
 use super::body::AgentBody;
 use super::doing::Doing;
 use super::machine::{AgentMachine, Step, StepEnd};
+use super::model_call::ModelCall;
 use super::shell::{self, Aborted, Effects};
 use crate::activity::ActivityProvider;
 use crate::command::AgentCommand;
-use crate::message::apply_stage_processors;
 use crate::message::{EmitOutProcessor, PerceiveInProcessor};
 use crate::prompt::ContextProvider;
 use crate::tool::Interruption;
 use crate::tool::{cut_off_result, not_executed_result, ToolExecutor, ToolProvider};
-use crate::turn::{ModelRequest, Turn, TurnSnapshot};
+use crate::turn::{Turn, TurnSnapshot};
 use anyhow::{anyhow, Context, Result};
 use async_trait::async_trait;
 use caelumora_api::actor::Actor;
@@ -28,9 +28,7 @@ use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::command::CommandDescription;
 use caelumora_domain::component::ComponentConfig;
-use caelumora_domain::confidentiality::Visibility;
 use caelumora_domain::history::Heard;
-use caelumora_domain::message::{Message, MessageEvent};
 use caelumora_domain::question::Answers;
 use caelumora_domain::tool::{ToolCall, ToolResultStatus, ToolSet};
 use caelumora_domain::type_map::TypeKey;
@@ -42,9 +40,6 @@ use std::future::Future;
 use std::sync::Arc;
 use tracing::{debug, info, warn};
 
-/// What fails a call of the model whose attachments given along cannot be read.
-const GIVEN_ALONG: &str = "an attachment the model is to be given cannot be read";
-
 #[derive(Debug)]
 pub(crate) struct AgentActor {
     /// What it is in the channel, as every agent is (issue 355): who it is,
@@ -53,15 +48,15 @@ pub(crate) struct AgentActor {
     body: AgentBody,
 
     // Components
-    /// The model it talks to: exactly one (issue 130).
-    model_client: ComponentImpl<dyn LanguageModelClient>,
+    /// How it asks its model, what the model produces made its own (issue 686).
+    model_call: ModelCall,
     /// What it does of its own accord before a model call - compacting its
     /// context -, in the order of its components (issue 464).
     activities: Vec<ComponentImpl<dyn ActivityProvider>>,
-    emit_out_processors: Vec<ComponentImpl<dyn EmitOutProcessor>>,
     /// Runs the agent's tool calls with the tools of its components, behind the kernel's permission
-    /// checks (issues 127, 280).
-    tool_executor: ToolExecutor,
+    /// checks (issues 127, 280) - shared with its model call, which admits the calls the model
+    /// makes.
+    tool_executor: Arc<ToolExecutor>,
     /// What controls it from outside its task: what it publishes of itself, and the signals the
     /// methods of `Actor` leave for it (issue 667).
     control: AgentControl,
@@ -114,34 +109,21 @@ impl AgentActor {
         let model_client = components.one::<dyn LanguageModelClient>().await?;
         let activities = components.get_all::<dyn ActivityProvider>()?;
         let emit_out_processors = components.get_all::<dyn EmitOutProcessor>()?;
-        let tool_executor = ToolExecutor::new(
+        let tool_executor = Arc::new(ToolExecutor::new(
             components.get_all::<dyn ToolProvider>()?,
             Arc::clone(&body.runtime),
-        )?;
+        )?);
+        let model_call = ModelCall::new(
+            model_client,
+            emit_out_processors,
+            Arc::clone(&tool_executor),
+            Arc::clone(&body.runtime),
+        );
 
         let state = body.state.lock().await;
         let control = AgentControl::new(Published::of(&Doing::resuming(&state), &state));
         drop(state);
-        Ok(AgentActor {
-            body,
-            model_client,
-            activities,
-            emit_out_processors,
-            tool_executor,
-            control,
-        })
-    }
-
-    /// A message as it leaves the agent, through the emit processors - a
-    /// complete one to be said, a partial one only shown. `None` if the
-    /// processors dropped it.
-    ///
-    /// # Errors
-    /// What a processor that fails closed reports: an error of the turn, which gives it up (issue
-    /// 557) - one that fails open is left out (`apply_stage_processors`).
-    async fn respond(&self, message: Message) -> Result<Option<Message>> {
-        let mut output = apply_stage_processors(&self.emit_out_processors, vec![message]).await?;
-        Ok((!output.is_empty()).then(|| output.remove(0)))
+        Ok(AgentActor { body, model_call, activities, tool_executor, control })
     }
 
     /// Runs `step`, with what it reads copied into it (`Step`), and returns how it ended (issue
@@ -155,7 +137,7 @@ impl AgentActor {
         let ran = match step {
             Step::Prepare { thread, mut state } => self.prepare(&mut state, thread).await,
             Step::CallModel { request, turn } => {
-                self.call_model(request, turn, aborted, output).await
+                self.model_call.run(request, turn, aborted, output).await
             }
             Step::CarryOut { activity, thread, mut state } => {
                 self.carry_out(&mut state, thread, activity, aborted).await
@@ -199,75 +181,6 @@ impl AgentActor {
         let assembled = self.body.current_context(&offered, turn.agent_channel_state()).await;
         let (parts, knowledge) = assembled?;
         Ok(StepEnd::Prepared { tool_sets, parts, knowledge })
-    }
-
-    /// Asks the model of the turn `turn`, copied as the call started, with `request` - the turn's
-    /// context: prompt parts, a planning nudge among them if `planning` is wired in, and the tools
-    /// the turn began with (issue 137) -, the content of the attachments given along loaded first
-    /// (`Turn::load_attachments`), and shows its partials as they stream. What the model produces
-    /// is derived from what it is given along: classified as the turn is once it has seen it - its
-    /// copy sees it -, its calls admitted so (issue 282). The turn sees it with the answer: a call
-    /// broken off raises no label. The stream ends at the first complete message.
-    ///
-    /// A message is "final" (shown to the user as the answer) exactly when it isn't part of
-    /// executing an in-progress plan (`Turn::internal`: not yet at the final answer) -
-    /// ordinary tool calls, pre-plan research, and the `create_plan` call itself are all shown like
-    /// any other message, same as a personality with no planning capability at all. Anything
-    /// internal instead gets `IntermediatePartialGenerated`/`IntermediateMessageGenerated` instead
-    /// of the `Partial`/`Complete` variants: kept in the transcript and the history like every
-    /// message (issues 258, 260), but heard by no other participant and not part of the answer.
-    async fn call_model(
-        &self,
-        request: ModelRequest,
-        turn: Arc<TurnSnapshot>,
-        aborted: impl Future<Output = Interruption>,
-        output: &dyn EventSender,
-    ) -> Result<StepEnd> {
-        use futures::stream::TryStreamExt;
-        tokio::pin!(aborted);
-        let ModelRequest { mut messages, tools } = request;
-        let turn = Turn::new(turn, &*self.body.runtime);
-        let seen = turn.load_attachments(&mut messages).await.context(GIVEN_ALONG)?;
-        let turn = turn.seeing(&seen);
-        let visibility = self.body.reasoning_visibility();
-        let initiator = turn.situation().initiator();
-        let mut response = self.model_client.chat_completion(initiator, &messages, &tools).await;
-        loop {
-            // Breaking it off wins over the next chunk, and returning drops the stream - and with
-            // it the request to the model.
-            let next = tokio::select! {
-                biased;
-                _ = &mut aborted => {
-                    info!("Interrupting the model call of agent {} {}", self.id(), turn.agent_name());
-                    return Ok(StepEnd::Interrupted);
-                }
-                next = response.try_next() => next.context("Error during the model's stream")?,
-            };
-            let Some(event) = next else { break };
-            match event {
-                MessageEvent::Partial(mut message) => {
-                    stamp(&mut message, &turn, visibility);
-                    if let Some(message) = self.respond(message).await? {
-                        turn.show(message, output).await?;
-                    }
-                }
-                MessageEvent::Complete(mut message) => {
-                    stamp(&mut message, &turn, visibility);
-                    // Labelled again as it left the emit processors, so that the calls that run
-                    // carry what their tools declare.
-                    let Some(mut message) = self.respond(message).await? else {
-                        return Ok(StepEnd::Answered { message: None, admitted: Vec::new(), seen });
-                    };
-                    label(&mut message, &turn, visibility);
-                    let mut admitted = Vec::with_capacity(message.tool_calls.len());
-                    for call in &mut message.tool_calls {
-                        admitted.push(self.tool_executor.admit(call, &turn).await);
-                    }
-                    return Ok(StepEnd::Answered { message: Some(message), admitted, seen });
-                }
-            }
-        }
-        Ok(StepEnd::StreamEnded { seen })
     }
 
     /// Carries out the activity at `activity` for the turn under way in `thread` of `state`, a copy
@@ -315,48 +228,6 @@ impl<'m> Effects<AgentMachine<'m>> for AgentActor {
     ) -> BoxStream<'a, StepEnd> {
         stream::once(self.run_step(step, aborted, output)).boxed()
     }
-}
-
-/// Makes `message` of the model the agent's: its sender, its turn (issue 235) - partial ones too,
-/// which the turn never keeps - its labels (`label`), and whether it is internal - part of
-/// executing a plan (`Turn::internal`); the final answer after the last step is not, and
-/// must reach the user live. `reasoning_visibility` as for `label`.
-fn stamp(message: &mut Message, turn: &Turn, reasoning_visibility: Visibility) {
-    message.sender_name = turn.agent_name().to_string();
-    message.sender_id = ActorId::Agent(turn.situation().agent_id());
-    message.turn_id = Some(turn.turn_id());
-    label(message, turn, reasoning_visibility);
-    message.internal = turn.internal();
-}
-
-/// Labels `message` and its parts (issues 54, 61, 133). The message is
-/// classified as the turn's channel - every message of the agent's
-/// model passes here, partial and complete, before it goes anywhere.
-/// Every tool call gets the labels its tool declares now, so that the call
-/// and its result are published by what applied at the time of the call; a
-/// call of an unknown tool is public: it fails, and its failure hides
-/// nothing.
-///
-/// The reasoning is the owner's (`Visibility::Owner`) if the personality says so
-/// (`reasoning_visibility`), or once the turn saw the agent's private knowledge - not because of a
-/// call it leads to, or a tool the agent could call, whose arguments are the owner's (issue 628).
-/// The message carries the turn's label, as everything the agent derives does (issues 133, 168):
-/// the join of what the turn has seen, knowledge read from other channels included, at most the
-/// channel's classification. The tools are those the turn began with, which the model was offered
-/// (issue 137).
-fn label(message: &mut Message, turn: &Turn, reasoning_visibility: Visibility) {
-    for call in &mut message.tool_calls {
-        let declared = turn.situation().tools().find(|t| t.name == call.function_name);
-        call.visibility = declared.map(|t| t.visibility).unwrap_or_default();
-        call.presentation = declared.map(|t| t.presentation).unwrap_or_default();
-    }
-    // What the model produces is derived from what the turn has seen - what its call was given
-    // along included, which the call's copy of the turn has seen -: it carries the turn's label, at
-    // most the channel's classification as the turn began with it (issue 168).
-    message.classification = turn.situation().label();
-
-    let owners = !reasoning_visibility.is_channel() || turn.saw_private_knowledge();
-    message.reasoning_visibility = if owners { Visibility::Owner } else { Visibility::Channel };
 }
 
 #[async_trait]
@@ -523,171 +394,5 @@ impl Actor for AgentActor {
     fn end(&self) {
         info!("Stopping agent {} {}: it left the channel", self.id(), self.body.scoped_name());
         self.control.signal(Signal::End);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::turn::TurnUnderWay;
-    use caelumora_domain::agent::AgentChannelState;
-    use caelumora_domain::agent::AgentId;
-    use caelumora_domain::channel::ThreadId;
-    use caelumora_domain::confidentiality::{Classification, Confidentiality};
-    use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
-    use caelumora_domain::message::testing::make_message;
-    use caelumora_domain::message::{MessageId, MessageRole};
-    use caelumora_domain::store::EntityKind;
-    use caelumora_domain::tool::testing::{make_tool_call, make_tool_description};
-    use caelumora_domain::tool::{ToolCall, ToolDescription, ToolSet, ToolVisibility};
-
-    fn tool(name: &str, visibility: ToolVisibility) -> ToolDescription {
-        ToolDescription { visibility, ..make_tool_description(name) }
-    }
-
-    fn call(name: &str) -> ToolCall {
-        // Labelled as the model can never label a call: `label` must set it.
-        ToolCall {
-            id: None,
-            arguments: serde_json::json!({}),
-            visibility: ToolVisibility::HIDDEN,
-            ..make_tool_call(name)
-        }
-    }
-
-    fn answer(calls: &[&str]) -> Message {
-        Message {
-            role: MessageRole::Assistant,
-            content: Some("answer".to_string()),
-            reasoning: Some("thinking".to_string()),
-            tool_calls: calls.iter().map(|name| call(name)).collect(),
-            classification: Classification::general(Confidentiality::Public),
-            ..make_message(MessageId::new())
-        }
-    }
-
-    #[test]
-    fn the_model_s_message_is_the_agent_s_classified_as_what_its_turn_has_seen_and_its_calls_as_their_tools_declare(
-    ) {
-        let agent = AgentId::new();
-        let channel = Classification::general(Confidentiality::Confidential);
-        let mut agent_channel_state = AgentChannelState::default();
-        agent_channel_state.begin_turn(
-            ThreadId::default(),
-            Work::new(Default::default(), None, channel.clone(), Default::default()),
-        );
-        agent_channel_state.offer_tools(
-            ThreadId::default(),
-            vec![ToolSet::new(
-                "tools",
-                "some tools",
-                vec![
-                    tool("shown", ToolVisibility::SHOWN),
-                    tool("call_only", ToolVisibility::CALL_ONLY),
-                ],
-            )],
-        );
-        let mut turn = TurnUnderWay::under_way(agent, &mut agent_channel_state);
-
-        let mut partial = answer(&[]);
-        stamp(&mut partial, &turn.view(), Visibility::Channel);
-        assert_eq!(
-            partial.turn_id,
-            Some(turn.turn_id()),
-            "a partial message too, which the turn never keeps"
-        );
-        let mut message = answer(&["shown", "call_only", "unknown"]);
-        stamp(&mut message, &turn.view(), Visibility::Channel);
-
-        assert_eq!(
-            (message.sender_id, message.sender_name.as_str()),
-            (ActorId::Agent(agent), "agent")
-        );
-        assert_eq!(message.turn_id, Some(turn.turn_id()));
-        assert!(!message.internal, "no plan under way");
-        assert_eq!(message.classification, Classification::PUBLIC, "the turn has seen nothing yet");
-        turn.record_seen(&Classification::general(Confidentiality::Internal));
-        stamp(&mut message, &turn.view(), Visibility::Channel);
-        assert_eq!(
-            message.classification,
-            Classification::general(Confidentiality::Internal),
-            "as what it has seen"
-        );
-        turn.record_seen(&Classification::general(Confidentiality::StrictlyConfidential));
-        stamp(&mut message, &turn.view(), Visibility::Channel);
-        assert_eq!(message.classification, channel, "never above the channel the turn began in");
-        let labels: Vec<_> = message.tool_calls.iter().map(|c| c.visibility).collect();
-        assert_eq!(
-            labels,
-            [ToolVisibility::SHOWN, ToolVisibility::CALL_ONLY, ToolVisibility::SHOWN],
-            "as their tools declare; an unknown tool's call fails and hides nothing"
-        );
-    }
-
-    /// Issues 61, 628: the reasoning is the owner's where the personality or what the turn saw
-    /// says so; a call it leads to, or a tool the agent could call, whose arguments are the
-    /// owner's, decides nothing.
-    #[test]
-    fn the_reasoning_is_the_owner_s_where_the_personality_or_what_the_turn_saw_says_so() {
-        let agent = AgentId::new();
-        let reasoning = |personality: Visibility, private_knowledge: bool, calls: &[&str]| {
-            let mut agent_channel_state = AgentChannelState::default();
-            agent_channel_state.begin_turn(
-                ThreadId::default(),
-                Work::new(
-                    Default::default(),
-                    None,
-                    Classification::CHANNEL_DEFAULT,
-                    Default::default(),
-                ),
-            );
-            let tools = vec![
-                tool("shown", ToolVisibility::SHOWN),
-                tool("call_only", ToolVisibility::CALL_ONLY),
-                tool("hidden", ToolVisibility::HIDDEN),
-            ];
-            agent_channel_state
-                .offer_tools(ThreadId::default(), vec![ToolSet::new("tools", "some tools", tools)]);
-            let mut turn = TurnUnderWay::under_way(agent, &mut agent_channel_state);
-            if private_knowledge {
-                turn.record_knowledge(KnowledgeRef {
-                    channel: turn.situation().channel_id(),
-                    session: turn.situation().session_id(),
-                    source: KnowledgeSource::Actor {
-                        actor: ActorId::Agent(agent),
-                        kind: EntityKind::new("notes"),
-                        place: Some("private".to_string()),
-                        digest: None,
-                    },
-                    classification: None,
-                    private: true,
-                });
-            }
-            let mut message = answer(calls);
-            label(&mut message, &turn.view(), personality);
-            message.reasoning_visibility
-        };
-
-        assert_eq!(
-            reasoning(Visibility::Channel, false, &[]),
-            Visibility::Channel,
-            "nothing says otherwise, though the agent could call tools whose arguments are the \
-             owner's"
-        );
-        assert_eq!(
-            reasoning(Visibility::Channel, false, &["call_only", "hidden"]),
-            Visibility::Channel,
-            "nor calls them"
-        );
-        assert_eq!(
-            reasoning(Visibility::Owner, false, &["shown"]),
-            Visibility::Owner,
-            "the personality says so"
-        );
-        assert_eq!(
-            reasoning(Visibility::Channel, true, &["shown"]),
-            Visibility::Owner,
-            "the turn saw private notes"
-        );
     }
 }

@@ -9,5 +9,6 @@ mod doing;
 pub(crate) mod external_agent;
 mod intake;
 mod machine;
+mod model_call;
 mod shell;
 mod threads;

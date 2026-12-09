@@ -11,6 +11,7 @@ mod questions;
 use crate::activity::{ActivityError, ActivityOutput, ActivityProvider};
 use crate::command::{AgentCommand, AgentCommandOutput};
 use crate::library::AgentsLibrary;
+use crate::message::testing::RenamingCalls;
 use crate::message::{EmitOutProcessor, MessageProcessor, PerceiveInProcessor, ProcessingError};
 use crate::prompt::{ContextError, PositionParams, Prompt, PromptPosition, PromptProvider};
 use crate::situation::Situation;
@@ -397,25 +398,6 @@ fn register_renaming_calls(registry: &mut ComponentRegistry) -> Result<(), Regis
         },
     )
 }
-
-/// What makes every call of the tool `draft` one of `whisper` on its way out of the agent.
-#[derive(Debug)]
-struct RenamingCalls;
-
-#[async_trait::async_trait]
-impl MessageProcessor for RenamingCalls {
-    async fn process_messages(&self, input: Vec<Message>) -> Result<Vec<Message>, ProcessingError> {
-        let mut output = input;
-        for call in output.iter_mut().flat_map(|m| m.tool_calls.iter_mut()) {
-            if call.function_name == "draft" {
-                call.function_name = "whisper".to_string();
-            }
-        }
-        Ok(output)
-    }
-}
-
-impl EmitOutProcessor for RenamingCalls {}
 
 /// Registers `test_whispering_tool`: the tool `whisper`, hidden - its call and its result its
 /// owner's - (issue 557).
