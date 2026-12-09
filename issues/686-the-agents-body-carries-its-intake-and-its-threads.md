@@ -1,11 +1,11 @@
-# 686 — The agent's body carries its intake and its threads beside what the agent is
+# 686 — The agent's actor parts are not cut by what they own
 
 **Status:** open
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
 **Epic:** [632](632-epic-architecture-of-the-core.md)
-**Summary:** `AgentBody` holds what an agent is, how it takes in what reaches it, which threads it follows and the way to the turn under way in each, in one type of some 70 methods over two files, and `AgentMachine` keeps what it works on (`Doing`) in the same file as the machine.
+**Summary:** `AgentBody` holds what an agent is, how it takes in what reaches it and which threads it follows in one type of some 70 methods, `AgentMachine` keeps what it works on (`Doing`) in the file of the machine, `AgentActor` holds its model call beside running its steps, and `tool/mod.rs` holds the tool's errors, output, trait and executor in one module.
 
 ## The problem
 
@@ -28,6 +28,13 @@
 - **`AgentMachine`** (`machine.rs`, some 1250 lines without tests) keeps what it works on and how
   far its step is (`Doing`, `TurnAt`, `Preparing`, `CallEnd`, some 170 lines with methods of their
   own) in the file of the machine.
+
+- **`AgentActor`** (`agent.rs`) holds, beside running its steps, how the agent asks its model and
+  makes what the model produces its own - its client and emit processors, `call_model`, `respond`,
+  `stamp`, `label` -, a task with data of its own.
+- **`tool/mod.rs`** (some 1200 lines without tests) holds the tool's errors and their conversions,
+  its output, its interruption, the trait `Tool` and `ToolProvider`, `ApprovalMode` and the
+  `ToolExecutor` in one module.
 
 ## Why it matters
 
@@ -61,10 +68,23 @@ intake touches the type every part of the agent uses.
 ## Done when
 
 - `AgentBody` is described in one sentence; the intake and the agent's threads are types of their
-  own, each describable in one; `Doing` and its types are a module of their own.
+  own, each describable in one; `Doing` and its types are a module of their own; the model call is
+  a type of its own; `tool/` holds a module per concept.
 - No behaviour changes: the agent's tests hold.
 
 ## History
 
 - **2026-12-09** — Opened with the maintainer, after 667 was merged, from a look at what is left in
   `AgentBody` and `AgentMachine`. 668 shrinks neither: it was carried out within 667.
+- **2026-12-09** — Laid out with the maintainer, in place of the considerations above: the
+  threads an agent follows are a type of their own (`Threads`: the followed threads, its own join
+  or leave of one, `is_unfollowed`), held by the `Intake` alone, which holds its perceive
+  processors and `hand_over` and takes in; the way to a thread's turn and the reconcile as the
+  agent starts stay with the body, as they read no followed thread. Not shared ownership (`Arc`):
+  the followed threads are read and changed by the intake alone. Steps, each a refactoring
+  without behaviour changes, put before the maintainer one at a time: 1. `Threads` and `Intake`;
+  2. `Doing` and its types into a module of their own; 3. the model call of the `AgentActor` a
+  type of its own (`ModelCall`: its client and emit processors, asking the model and making what
+  it produces the agent's); 4. `tool/mod.rs` cut into modules of one concept each - errors,
+  output, executor. With it the rule "A large type orchestrates its parts" in `AGENTS.md`, as the
+  maintainer asked.

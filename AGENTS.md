@@ -100,6 +100,15 @@ under `## History`), and numbers are never reused.
     `caelumora-rest-server` only maps HTTP to the kernel (see
     [ARCHITECTURE.md](docs/ARCHITECTURE.md)). When a caller needs something an owner does not offer,
     extend the owner rather than computing it at the caller.
+*   **A large type orchestrates its parts.** A type that has grown several groups of methods, each
+    on data of its own, is cut into parts, each with one clearly outlined task: a type that owns
+    the data its task needs and offers the methods on it. The large type keeps only what holds
+    them together - it builds its parts, hands each what it needs and orchestrates them. A part is
+    cut by its data, not by its code: one that would need the orchestrator's other parts handed to
+    every method is no part but glue, and stays a section of the orchestrator. How easily a piece
+    is tested alone is the touchstone: a part that can be built and tested without its
+    orchestrator is well cut; one whose test needs the whole is not, nor is a large type whose
+    every test needs all of it.
 *   **Few generic types, not many helpers.** A new type or trait needs a responsibility of its own.
     One that only bundles parameters, wraps a single call, or serves a single call site is a sign
     that the responsibility belongs to an existing type; a `…Spec` - what a caller chooses of a new
