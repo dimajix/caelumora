@@ -22,9 +22,9 @@
 //! one step at a time.
 
 use super::agent_control::{AgentControl, Published, Signal};
-use super::body::{retry_target, AgentBody};
-use super::intake::TakenIn;
-use super::shell::{self, Input, Machine, Next};
+use super::body::{retry_target, AgentBody, Told};
+use super::intake::{Batch, TakenIn, Taking};
+use super::shell::{self, Input, Life, Machine, Next};
 use crate::activity::{ActivityOutput, ActivityProvider};
 use crate::command::AgentCommandOutput;
 use crate::error::failure_message;
@@ -121,17 +121,6 @@ pub(super) struct Preparing {
     request: Envelope,
     telling: Telling,
     changed: bool,
-}
-
-/// How far an agent's run has come: it runs, or it is to end as a signal asked (issue 377).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Life {
-    /// It runs.
-    Running,
-    /// Its channel stops: it ends, every turn kept where it stands, to be resumed.
-    Stopping,
-    /// It left its channel: it gives every turn up and ends.
-    Leaving,
 }
 
 /// What an agent run here works on, and how far its step is (issue 667): nothing, a turn - from its
@@ -254,18 +243,13 @@ pub(super) struct AgentMachine<'a> {
     life: Life,
     /// What it works on.
     doing: Doing,
-    /// Where it last told it stands (`ActorEvent::StateChanged`, issue 243), as long as it
-    /// published it standing nowhere else since (`AgentControl::publish`): `None` before its first
-    /// move, and once it was published standing elsewhere while that was held back - which a
-    /// reader of `Actor::state` may have seen, and the next telling corrects.
-    told: Option<ActorState>,
+    /// Where it last told it stands.
+    told: Told,
     /// The turn given up in a thread because its answer was asked for again (issues 235, 602),
     /// until a turn begins there: the request that is on its way finds it so.
     given_up_for: BTreeMap<ThreadId, TurnId>,
-    /// The rest of a batch taken in that a command ended - the request to respond and the requests
-    /// to answer again that came before it -, taken in with what follows once it is carried out
-    /// (`TakenIn::then`, issue 269).
-    batch: Option<TakenIn>,
+    /// The rest of a batch taken in that a command ended.
+    batch: Batch,
     /// What the move tells.
     telling: Telling,
     /// What the move committed.
@@ -295,9 +279,9 @@ impl<'a> AgentMachine<'a> {
             state,
             life: Life::Running,
             doing,
-            told: None,
+            told: Told::default(),
             given_up_for: BTreeMap::new(),
-            batch: None,
+            batch: Batch::default(),
             telling: Telling::default(),
             committed: Vec::new(),
             answered_by: None,
@@ -430,9 +414,7 @@ impl<'a> AgentMachine<'a> {
         if step.is_some() {
             self.doing.start_step();
         }
-        if self.told != Some(self.standing()) {
-            self.told = None;
-        }
+        self.told.published(self.standing());
         self.control.publish(Published::of(&self.doing, self.state));
         Moved {
             committed: mem::take(&mut self.committed),
@@ -446,22 +428,17 @@ impl<'a> AgentMachine<'a> {
     }
 
     /// Tells where the agent stands (`ActorEvent::StateChanged`, issue 243), if it moved since it
-    /// last told it, or was published standing elsewhere since (`told`) - in its own context, in
-    /// the thread of the turn it works on (`AgentBody::standing_in`). Not while the end of that
-    /// turn is decided: its end is no step of its own, and the next move ends it and tells where
-    /// the agent stands then (issue 667).
+    /// last told it, or was published standing elsewhere since (`Told`) - in its own context, in
+    /// the thread of the turn it works on. Not while the end of that turn is decided: its end is
+    /// no step of its own, and the next move ends it and tells where the agent stands then (issue
+    /// 667).
     fn tell_standing(&mut self) {
         if self.ending().is_some() {
             return;
         }
         let standing = self.standing();
-        if self.told == Some(standing) {
-            return;
-        }
-        self.told = Some(standing);
         let in_turn = self.doing.thread().filter(|_| standing.in_turn());
-        let (own, changed) = self.body.standing_in(standing, in_turn);
-        self.telling.tell(&own, changed);
+        self.told.tell(self.body, standing, in_turn, &mut self.telling);
     }
 
     /// How the turn it works on ends, if that is decided.
@@ -562,14 +539,10 @@ impl<'a> AgentMachine<'a> {
             self.settle_waiting(&settling);
             return self.handled();
         }
-        let mut taken = match self.batch.take() {
-            Some(held) => held.then(taken),
-            None => taken,
+        let taken = match self.batch.take(taken) {
+            Taking::Command(command) => return self.begin_command(*command),
+            Taking::Whole(taken) => *taken,
         };
-        if let Some(command) = taken.command.take() {
-            self.batch = Some(taken);
-            return self.begin_command(command);
-        }
         let (request, mut retries) = (taken.request, taken.retries);
         // Read once taken in, not before waiting: the channel wakes an agent before it delivers
         // the message that asks it, and the request comes in the same batch.
@@ -1108,7 +1081,7 @@ impl Machine for AgentMachine<'_> {
     fn advance(&mut self) -> Moved {
         // The rest of a batch a command ended is taken in first, also before the run ends: it was
         // taken from the inbox, and where the agent stands in its history is past it.
-        if self.batch.is_some() {
+        if self.batch.is_held() {
             return self.moved(Next::TakeIn);
         }
         match self.life {
@@ -1132,7 +1105,7 @@ impl Machine for AgentMachine<'_> {
         let Some(thread) = self.doing.thread() else {
             return match self.take_up_waiting() {
                 true => self.handled(),
-                false => self.moved(Next::Wait),
+                false => self.moved(Next::Wait { until: None }),
             };
         };
         // Before every step of a turn: a turn that no longer flows into its channel - lowered
@@ -1197,6 +1170,8 @@ impl Machine for AgentMachine<'_> {
             }
             Input::TakenIn(taken) => self.taken_in(*taken),
             Input::HeardDuringTurn(heard) => self.heard_during_turn(heard),
+            // It waits until no time: nothing comes due.
+            Input::Due => self.moved(Next::Advance),
         }
     }
 
@@ -1352,7 +1327,7 @@ mod tests {
         let next = match moved.next {
             Next::Advance | Next::Await => None,
             Next::Hear(_) => Some("hear"),
-            Next::Wait => Some("wait"),
+            Next::Wait { .. } => Some("wait"),
             Next::TakeIn => Some("take in"),
             Next::Exit => Some("exit"),
         };

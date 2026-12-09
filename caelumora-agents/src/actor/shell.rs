@@ -3,7 +3,8 @@
 //! one by one as the machine asks - and takes in what reaches the agent, its control's signals
 //! first.
 //!
-//! The machine decides and awaits nothing (`Machine`); its actor runs its effects (`Effects`). The
+//! The machine decides and awaits nothing (`Machine`); its actor runs its effects (`Effects`). How
+//! far a run has come (`Life`) every machine keeps alike, and finds it here. The
 //! shell carries out every move in one order - commit what a turn staged, store, tell, drop what
 //! was answered (issues 65, 85, 405) -, so that what is told follows what is stored, whatever
 //! machine it drives.
@@ -25,6 +26,7 @@ use futures::StreamExt;
 use std::collections::BTreeSet;
 use std::mem;
 use tokio::sync::oneshot;
+use tokio::time::{self, Instant};
 use tracing::{warn, Instrument, Span};
 
 /// What a move leaves its shell to do: its effects on the world, which the shell carries out in
@@ -78,9 +80,9 @@ pub(super) enum Next {
     Await,
     /// Take in what was said in the thread of the turn while it worked (`Input::HeardDuringTurn`).
     Hear(ThreadId),
-    /// Wait for what reaches the agent (`Machine::take`) - not for what an effect brings, which is
-    /// taken only while it is awaited (`Await`).
-    Wait,
+    /// Wait for what reaches the agent (`Machine::take`), for what an effect that runs brings
+    /// (`Machine::brought`), and until `until`, if given (`Input::Due`).
+    Wait { until: Option<Instant> },
     /// Take in what the inbox holds already between turns, without waiting: the rest of a batch a
     /// command ended (`Input::TakenIn`, empty if nothing waits).
     TakeIn,
@@ -98,6 +100,19 @@ pub(super) enum Input {
     HeardDuringTurn(bool),
     /// The agent's input is closed: the run ends.
     Closed,
+    /// The time it waited until has come (`Next::Wait`).
+    Due,
+}
+
+/// How far an agent's run has come: it runs, or it is to end as a signal asked (issue 377).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Life {
+    /// It runs.
+    Running,
+    /// Its channel stops: it ends, every turn kept where it stands, to be resumed.
+    Stopping,
+    /// It left its channel: it gives every turn up and ends.
+    Leaving,
 }
 
 /// A machine of an agent's actor, whose moves await nothing (issue 667): what its shell drives.
@@ -232,7 +247,8 @@ struct Shell<'a, M: Machine, X> {
 /// do (`Moved`), always in one order - commit what a turn staged, store, tell, drop what was
 /// answered -, starts and breaks off the effects it names, as `effects` runs them, then what comes
 /// next (`Next`): the next move, waiting for what an effect brings, taking in what was said while
-/// a turn worked or what the inbox holds already, or waiting for what reaches the agent on `rx`.
+/// a turn worked or what the inbox holds already, or waiting for what reaches the agent on `rx`,
+/// for what an effect brings, and until a time named (`Input::Due`).
 /// The signals its `control` holds come first, before what comes next and before what it takes in,
 /// also while effects run, which a signal may break off: `cancel`, `stop` and `end` go past the
 /// events. What could not be told costs the work under way (`Machine::untold`); else, and as it
@@ -300,11 +316,7 @@ pub(super) async fn run<'a, M, X>(
                 let input = shell.take_in_queued(&mut machine).await;
                 span.in_scope(|| machine.take(input))
             }
-            Next::Wait => match shell.wait(&mut machine, &span).await {
-                // Woken for a signal: it is taken as the next move begins.
-                None => Moved::default(),
-                Some(input) => span.in_scope(|| machine.take(input)),
-            },
+            Next::Wait { until } => shell.wait(&mut machine, until, &span).await,
         };
     }
 }
@@ -400,25 +412,40 @@ where
     }
 
     /// Waits, between turns, for what reaches the agent, and takes it in with everything queued
-    /// behind it (`take_in`); what waits for a turn that waits it does not take (issue 602). The
-    /// signals left meanwhile are taken first: the channel wakes a sleeping agent before it
-    /// delivers the message that asks it. `None` once a signal is left in its control instead of
-    /// an event (`AgentControl::signalled`): it comes first.
-    async fn wait(&mut self, machine: &mut M, span: &Span) -> Option<Input> {
+    /// behind it (`take_in`) - what waits for a turn that waits it does not take (issue 602) -, for
+    /// what an effect that runs brings, and until `until`, if given. The signals left meanwhile
+    /// are taken first: the channel wakes a sleeping agent before it delivers the message that
+    /// asks it. Woken by a signal left in its control instead (`AgentControl::signalled`), it
+    /// moves on, and the signal is taken as the next move begins.
+    async fn wait(&mut self, machine: &mut M, until: Option<Instant>, span: &Span) -> MovedOf<M> {
         let waiting = machine.waiting();
         let body = self.body;
         let takes = |envelope: &Envelope| !body.waits_with_turn(envelope, &waiting);
+        let due = async {
+            match until {
+                Some(until) => time::sleep_until(until).await,
+                None => future::pending().await,
+            }
+        };
         let received = tokio::select! {
             biased;
-            () = self.control.signalled() => return None,
+            () = self.control.signalled() => return Moved::default(),
             received = self.rx.recv_matching(&takes) => received,
+            // In the span of the move that waits, as what it logs.
+            Some((id, brought)) = self.running.next().instrument(span.clone()) => {
+                return span.in_scope(|| machine.brought(id, brought));
+            }
+            () = due => return span.in_scope(|| machine.take(Input::Due)),
         };
         let signals = self.control.take();
         let (launch, told) = self.carry_out_signals(machine, signals, span).await;
         self.log_untold(told, span);
         self.launch(launch);
-        let Some(received) = received else { return Some(Input::Closed) };
-        Some(self.take_in(machine, received).await)
+        let input = match received {
+            Some(received) => self.take_in(machine, received).await,
+            None => Input::Closed,
+        };
+        span.in_scope(|| machine.take(input))
     }
 
     /// Takes in what the inbox holds already between turns, without waiting - the rest of a batch
@@ -508,8 +535,14 @@ mod tests {
             self.script.pop_front().unwrap_or_else(exit)
         }
 
-        fn take(&mut self, _: Input) -> ScriptedMove {
-            self.note("take".to_string());
+        fn take(&mut self, input: Input) -> ScriptedMove {
+            let input = match input {
+                Input::TakenIn(_) => "taken in",
+                Input::HeardDuringTurn(_) => "heard",
+                Input::Closed => "closed",
+                Input::Due => "due",
+            };
+            self.note(format!("take {input}"));
             exit()
         }
 
@@ -555,7 +588,12 @@ mod tests {
             aborted: Aborted,
             _: &'a dyn EventSender,
         ) -> BoxStream<'a, Option<Interruption>> {
-            let broken_off = async move { (effect == 1).then_some(aborted.broken_off().await) };
+            let broken_off = async move {
+                match effect {
+                    1 => Some(aborted.broken_off().await),
+                    _ => None,
+                }
+            };
             stream::once(broken_off).boxed()
         }
     }
@@ -592,6 +630,28 @@ mod tests {
         }
     }
 
+    /// An input on which nothing comes.
+    struct Silent;
+
+    #[async_trait]
+    impl EventReceiver for Silent {
+        async fn recv(&mut self) -> Option<Envelope> {
+            future::pending().await
+        }
+        async fn recv_matching(&mut self, _: &EventPredicate<'_>) -> Option<Envelope> {
+            future::pending().await
+        }
+        async fn try_recv(&mut self) -> Option<Envelope> {
+            None
+        }
+        async fn try_recv_if(&mut self, _: &EventPick<'_>) -> Option<Envelope> {
+            None
+        }
+        fn heard(&self) -> Heard {
+            Heard::default()
+        }
+    }
+
     /// A move that tells something, then moves on.
     fn telling() -> ScriptedMove {
         let agent = ActorId::Agent(AgentId::new());
@@ -603,19 +663,29 @@ mod tests {
     }
 
     /// What `Scripted`, working if `working` and moving as `script` says, notes as its shell drives
-    /// it from `first` with `control`, telling nothing that gets through.
+    /// it from `first` with `control`, telling nothing that gets through, its input closed.
     async fn noted(
         working: bool,
         script: Vec<ScriptedMove>,
         first: ScriptedMove,
         control: &AgentControl,
     ) -> Vec<String> {
+        noted_on(working, script, first, control, Box::new(Closed)).await
+    }
+
+    /// What `Scripted` notes as `noted` says, with `input`.
+    async fn noted_on(
+        working: bool,
+        script: Vec<ScriptedMove>,
+        first: ScriptedMove,
+        control: &AgentControl,
+        input: Box<dyn EventReceiver>,
+    ) -> Vec<String> {
         let noted = RefCell::new(Vec::new());
         let state = AgentChannelState::default();
         let script = script.into();
         let machine = Scripted { state, script, working, noted: &noted };
         let body = AgentBody::detached(Vec::new());
-        let input = Box::new(Closed);
         run(machine, first, &ScriptedEffects, &body, control, input, &Refusing).await;
         noted.into_inner()
     }
@@ -672,5 +742,19 @@ mod tests {
         let stopped = Some(('b', (3, Some(Interruption::Stopped))));
         assert_eq!(running.next().await, stopped, "the first word counts");
         assert_eq!(running.next().await, None, "none runs");
+    }
+
+    /// Issue 667: waiting, the shell takes what an effect that runs brings, and the time waited
+    /// until as it comes.
+    #[tokio::test]
+    async fn waiting_it_takes_what_an_effect_brings_and_the_time_it_waited_until() {
+        let control = idle();
+        let wait = |until| Next::Wait { until };
+        let first = Moved { start: vec![(2, 2)], next: wait(None), ..Moved::default() };
+        let noted = noted_on(true, Vec::new(), first, &control, Box::new(Silent)).await;
+        assert_eq!(noted, ["2 brought None"], "what the effect brought");
+        let first = Moved { next: wait(Some(Instant::now())), ..Moved::default() };
+        let noted = noted_on(true, Vec::new(), first, &control, Box::new(Silent)).await;
+        assert_eq!(noted, ["take due"], "the time it waited until");
     }
 }

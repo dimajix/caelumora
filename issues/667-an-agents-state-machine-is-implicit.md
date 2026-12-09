@@ -576,3 +576,18 @@ no lock over the state; the methods leave signals and answer from what the machi
   transcript of is read as it begins, not again after the send; what an open task's handling
   tells is made into envelopes as it is told, before the store and the remote cancel; and of what
   cannot be told, the first failure is logged, not each.
+- **2026-12-09** — Step 6c laid out with the maintainer, in two commits: 6c-1, what both machines
+  share, without behaviour changes; 6c-2, the external agent's machine on the shell
+  (`external_agent/machine.rs`, its `Doing` with how far an answer is, its effects - gathering
+  the prompt parts, sending, following a task, cancelling one, a command -), `RunControl` gone.
+  Agreed for 6c-2: a remote cancel starts after what its move told, except where the security
+  suite holds the order, where the machine awaits the cancel before it decides; what another
+  open task brings during an answer is held in its order and taken after it.
+- **2026-12-09** — Step 6c-1 done, without behaviour changes: the shell waits between turns also
+  for what an effect that runs brings, and until a time a move names (`Next::Wait { until }`,
+  `Input::Due`), held by tests with a machine of their own; how far a run has come (`Life`) is
+  the shell's, and what both machines would otherwise repeat is a type each - the rest of a batch
+  a command ended (`Batch`, `intake.rs`), and where an agent last told it stands (`Told`,
+  `body.rs`), which the `AgentMachine` takes. Rather than the `Result` agreed, what to handle of a
+  batch is a type of its own (`Taking`: the whole batch, or the command that ends it). Fixed along
+  the way: a test machine's effect waited to be broken off whatever it was.

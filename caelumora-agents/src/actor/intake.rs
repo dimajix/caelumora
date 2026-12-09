@@ -415,6 +415,43 @@ impl TakenIn {
     }
 }
 
+/// The rest of a batch taken in that a command ended (issue 269) - the request to respond and the
+/// requests to answer again that came before it -, taken in with what follows once the command is
+/// carried out (`TakenIn::then`), before anything else: for every agent's machine.
+#[derive(Default)]
+pub(super) struct Batch(Option<TakenIn>);
+
+/// What to handle of a batch taken in (`Batch::take`).
+pub(super) enum Taking {
+    /// The whole batch, after the rest held before it.
+    Whole(Box<TakenIn>),
+    /// The command that ended it, the rest held once more.
+    Command(Box<Envelope>),
+}
+
+impl Batch {
+    /// Whether a rest is held, to be taken in before anything else.
+    pub(super) fn is_held(&self) -> bool {
+        self.0.is_some()
+    }
+
+    /// What to handle of `taken`, after the rest held: the command that ends it, the rest held
+    /// once more, or the whole batch.
+    pub(super) fn take(&mut self, taken: TakenIn) -> Taking {
+        let mut taken = match self.0.take() {
+            Some(held) => held.then(taken),
+            None => taken,
+        };
+        match taken.command.take() {
+            Some(command) => {
+                self.0 = Some(taken);
+                Taking::Command(Box::new(command))
+            }
+            None => Taking::Whole(Box::new(taken)),
+        }
+    }
+}
+
 /// Which of two requests to respond, `earlier` and `later`, both taken in
 /// for one turn, the turn answers: the later, in whose context it acts -
 /// for the stronger reason of the two (issue 439), since a mention among
@@ -1244,5 +1281,31 @@ mod tests {
             Some(public),
             "on it, recorded"
         );
+    }
+
+    /// Issue 269: what came before a command in a batch is held, and taken in with what follows it
+    /// once the command is carried out.
+    #[test]
+    fn what_came_before_a_command_is_held_until_what_follows_it() {
+        let mut batch = Batch::default();
+        let asked = ActorEvent::ResponseRequested { reason: RequestReason::default() };
+        let commanded = ActorEvent::CommandRequested {
+            command: "note".to_string(),
+            args: String::new(),
+            agent: ActorId::None,
+        };
+        let taken = TakenIn {
+            request: Some(envelope(asked)),
+            retries: Vec::new(),
+            command: Some(envelope(commanded)),
+            settled: None,
+        };
+        assert!(matches!(batch.take(taken), Taking::Command(_)), "the command first");
+        assert!(batch.is_held(), "the rest held");
+        let Taking::Whole(rest) = batch.take(TakenIn::default()) else {
+            panic!("a command where the batch was expected")
+        };
+        assert!(rest.request.is_some(), "the request before it, after it");
+        assert!(!batch.is_held(), "taken");
     }
 }

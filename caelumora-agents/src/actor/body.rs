@@ -490,6 +490,40 @@ pub(super) fn retry_target(retry: &Envelope) -> Option<RetryTarget> {
     }
 }
 
+/// Where an agent last told it stands (`ActorEvent::StateChanged`, issue 243), as long as it was
+/// published standing nowhere else since (`AgentControl::publish`): nothing before its first move,
+/// and forgotten once it was published standing elsewhere while that was held back - which a
+/// reader of `Actor::state` may have seen, and the next telling corrects. For every agent's
+/// machine.
+#[derive(Default)]
+pub(super) struct Told(Option<ActorState>);
+
+impl Told {
+    /// Tells `standing` into `telling` as `body` tells it (`AgentBody::standing_in`) - in the
+    /// thread `in_turn`, else in the line -, if it moved since it was last told or published.
+    pub(super) fn tell(
+        &mut self,
+        body: &AgentBody,
+        standing: ActorState,
+        in_turn: Option<ThreadId>,
+        telling: &mut Telling,
+    ) {
+        if self.0 == Some(standing) {
+            return;
+        }
+        self.0 = Some(standing);
+        let (own, changed) = body.standing_in(standing, in_turn);
+        telling.tell(&own, changed);
+    }
+
+    /// It was published standing at `standing`: as told, or to be told next.
+    pub(super) fn published(&mut self, standing: ActorState) {
+        if self.0 != Some(standing) {
+            self.0 = None;
+        }
+    }
+}
+
 #[cfg(test)]
 mod testing {
     use super::*;
@@ -667,5 +701,23 @@ mod tests {
         state.thread_mut(joined);
         body.take_in_said(&mut state, in_thread(joined, its_leave())).await;
         assert!(state.thread(joined).is_some(), "a thread it takes part in keeps its part");
+    }
+
+    /// Issue 243: where the agent stands is told once, and again once it was published standing
+    /// elsewhere meanwhile.
+    #[test]
+    fn where_it_stands_is_told_once_until_it_was_published_elsewhere() {
+        let body = AgentBody::detached(Vec::new());
+        let mut told = Told::default();
+        let mut telling = Telling::default();
+        told.tell(&body, ActorState::Idle, None, &mut telling);
+        told.tell(&body, ActorState::Idle, None, &mut telling);
+        assert_eq!(telling.events().count(), 1, "once");
+        told.published(ActorState::Idle);
+        told.tell(&body, ActorState::Idle, None, &mut telling);
+        assert_eq!(telling.events().count(), 1, "as published");
+        told.published(ActorState::Planning);
+        told.tell(&body, ActorState::Idle, None, &mut telling);
+        assert_eq!(telling.events().count(), 2, "published elsewhere meanwhile: told again");
     }
 }
