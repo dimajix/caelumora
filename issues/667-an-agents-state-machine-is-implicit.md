@@ -1,6 +1,6 @@
 # 667 — An agent's state machine is implicit, spread over a flat enum, its turns and its run control
 
-**Status:** in progress
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -703,3 +703,17 @@ no lock over the state; the methods leave signals and answer from what the machi
   design carried over; its last state, with its README, is commit `56fc0fe6`. The "not kept yet"
   of `PATTERNS.md` on the agent's machine went with step 6c-2, once the external agent moved by a
   machine of its own. No behaviour changes.
+- **2026-12-09** — Step 9 taken up once more and closed with the maintainer, none of its four
+  points carried out. Measured again in a release build, messages of some 400 characters, on a
+  branch of 1000 and 5000 messages: a turn's copy for a tool step or a model call (`TurnSnapshot`)
+  0.31 and 1.96 ms - `Known` 0.16 and 1.08, the results of the turn's earlier steps 0.13 and
+  0.83 -, a model call's request 0.57 and 3.70 ms, a whole copy of the state 0.11 and 0.51 ms,
+  the transcript as it stands 0.13 and 0.83 ms, of which all but 0.006 and 0.09 ms is cloning
+  messages no change applies to. A turn of three model calls and two tool steps costs some 3 ms
+  at 1000 messages and 22 ms at 5000, well below a hundredth of its model calls, and a branch
+  stays bounded by its compaction. A narrower type for the model call, the earlier results read
+  from the turn's own messages - which no change of the transcript can take from it: none
+  changes a message's `turn_id` -, and the transcript as it stands cloning only the messages a
+  change applies to would each add code for milliseconds beside seconds; what is derived from
+  the branch is shared already by the calls a move starts at once (step 7a). The last is the one
+  to take up should branches far longer be kept.
