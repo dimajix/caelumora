@@ -64,7 +64,7 @@ answered at once if it is still to run. A step a signal ends the shell breaks of
 
 `Idle` and `Sleeping` wait for the next event, and take it in together with everything there
 behind it in the inbox - queued, or in the history behind the queue -, in order, and write where
-the agent stands into its state with it (`AgentBody::take_in`, issue 223), each on the branch of
+the agent stands into its state with it (`Intake::take_in`, issue 223), each on the branch of
 its thread (see [The transcript as a tree](#the-transcript-as-a-tree)):
 
 *   **Perceive.** A complete message of another participant - all that was offered to it, live or
@@ -94,7 +94,7 @@ its thread (see [The transcript as a tree](#the-transcript-as-a-tree)):
     channel wakes an agent before it delivers the message that asks it.
 *   **Answered by the turn that ended.** A request to respond that is the very next event as a
     turn ends as it should - nothing unheard ahead of it, in the turn's own authority - is
-    answered by that turn and dropped (`AgentBody::drop_answered`, issue 567): the conversation
+    answered by that turn and dropped (`Intake::drop_answered`, issue 567): the conversation
     stands as the turn answered it, as a request heard during the turn is answered by it. Whether
     an agent is answering already is so its own to tell; nobody who asks it checks. A request
     behind something unheard, or in another's authority, begins a turn of its own. An external
@@ -163,7 +163,7 @@ its thread (see [The transcript as a tree](#the-transcript-as-a-tree)):
     more (`Doing::Nothing`) and goes on between turns - it answers in its
     other threads meanwhile, one turn at a time. What happens in the waiting turn's thread stays
     queued - what is said, a request, a command, its own leave of the thread - but what settles the
-    turn, which is taken in as it comes, in a batch of its own (`AgentBody::settles`); a change of
+    turn, which is taken in as it comes, in a batch of its own (`Intake::settles`); a change of
     a message of the whole channel reaches the waiting branch after the step
     (`AgentChannelState::record_change`). Settled so far that a call may run, or that every call
     has its result, the turn stands at `ExecutingTools` and runs again before the agent waits for
@@ -200,7 +200,7 @@ A turn of many steps can so be steered by what is said while it works, without c
 with `from: none` an agent hears what was said when the turn has ended, as between turns.
 
 *   **When.** At the start of `Planning`, once the model may be called again and before the size of
-    the context is judged (`AgentBody::take_in_during_turn`): every call of the step before has its
+    the context is judged (`Intake::take_in_during_turn`): every call of the step before has its
     result there, so nothing comes between a call and its result, and the call that follows is
     given what was heard.
 *   **What.** What was said is perceived and who joined or left noted, as between turns. A request
@@ -570,25 +570,25 @@ every branch that holds it. The transcript gives every position, on whichever br
 threads never give one twice. An agent takes part in the threads its runtime names
 (`ActorRuntime::threads`), which the channel changes as it takes the agent into a further thread or
 lets it go from one, announcing it there; the agent follows them as it takes its own join or leave
-in, in the order of what reaches it (`AgentBody::follow`): its branch of a thread it joined forks as
+in, in the order of what reaches it (`Threads::follow`): its branch of a thread it joined forks as
 its branch of the thread that one hangs at stood at the message it hangs at, however far that branch
 went on since (`ActorRuntime::origin_of`, `AgentChannelState::join_thread`, `Transcript::fork`), or
 begins at the root without a branch there, and its part and its branch of a thread it left go where
-it no longer takes part there (`AgentBody::leaves`, `AgentChannelState::leave_thread`) - a leave of
+it no longer takes part there (`Threads::leaves`, `AgentChannelState::leave_thread`) - a leave of
 the channel ends its actor, and one read back as it joins again, of a thread it takes part in again,
 leaves its state as it was kept -, with what it was asked there and has not answered yet. During a
 turn its own join stops what the turn takes in, and its leave waits after what came before it of the
 thread. What it takes in, answers again or carries out goes on the branch of the thread the envelope
 happens in; what happens in a thread it does not follow - late, after it was let go from it, or by
 name, read again from the history as it was before - it does not take in
-(`AgentBody::is_unfollowed`) - so what was delivered of a thread before its leave goes on that
+(`Threads::is_unfollowed`) - so what was delivered of a thread before its leave goes on that
 thread's branch, though taken in after the channel announced the leave; a nudge, a request to
 answer again and a command are of a thread the agent takes part in, which the channel asks as it
 admits them. A turn runs on the branch it was begun on (`TurnUnderWay::of`,
 `Situation::branch_thread_id`), and the machine keeps the thread of the turn it works on (`Doing`).
 Taking in goes by branch: a request to respond on another branch than the
 one to be answered ends the batch and waits, unheard, for a turn of its own; during a turn and as it
-ends, what happens on another branch is passed over (`AgentBody::take_in_during_turn`,
+ends, what happens on another branch is passed over (`Intake::take_in_during_turn`,
 `drop_answered`). With one thread, everything goes on its one branch.
 
 Neither ending a turn nor changing a message moves a head: each is an entry after what it is about.

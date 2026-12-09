@@ -248,7 +248,7 @@ impl<'a> ExternalMachine<'a> {
 
     // --- Between requests --------------------------------------------------------------------
 
-    /// Takes in a batch taken in between requests (`AgentBody::take_in`, issues 196, 206, 222):
+    /// Takes in a batch taken in between requests (`Intake::take_in`, issues 196, 206, 222):
     /// what others said was taken in already, stored with this move. A command in it is carried
     /// out where it came (issue 269), what came before it held back and taken in with what follows
     /// it (`Batch`). A request to answer again is refused (issue 234): the remote agent keeps what
@@ -1093,7 +1093,7 @@ mod tests {
     /// remote agent once what came of it is said -, not one begun later.
     #[test]
     fn a_cancel_reaches_only_the_open_tasks_going_on_as_it_came() {
-        let body = AgentBody::detached(Vec::new());
+        let body = AgentBody::detached();
         let line = ThreadId::line(body.runtime.channel_id());
         let mut state = AgentChannelState::default();
         going_on(&mut state, "t-1", line);
@@ -1116,7 +1116,7 @@ mod tests {
     /// nothing to end; the answer ends once what runs of it is broken off.
     #[test]
     fn a_second_cancel_finds_the_end_of_the_answer_decided() {
-        let body = AgentBody::detached(Vec::new());
+        let body = AgentBody::detached();
         let line = ThreadId::line(body.runtime.channel_id());
         let mut state = AgentChannelState::default();
         state.remote.open(&TaskId("t-1".into()), OpenTaskState::InputRequired);
@@ -1139,7 +1139,7 @@ mod tests {
     /// taken once it answered.
     #[test]
     fn what_an_open_task_brings_during_an_answer_is_taken_after_it() {
-        let body = AgentBody::detached(Vec::new());
+        let body = AgentBody::detached();
         let line = ThreadId::line(body.runtime.channel_id());
         let mut state = AgentChannelState::default();
         going_on(&mut state, "t-1", line);
@@ -1163,7 +1163,7 @@ mod tests {
     /// was asked to cancel them.
     #[test]
     fn leaving_ends_the_run_once_its_open_tasks_are_cancelled() {
-        let body = AgentBody::detached(Vec::new());
+        let body = AgentBody::detached();
         let line = ThreadId::line(body.runtime.channel_id());
         let mut state = AgentChannelState::default();
         going_on(&mut state, "t-1", line);
@@ -1211,7 +1211,7 @@ mod tests {
             (Signal::Stop, "TurnFinished"),
             (Signal::End, "TurnGivenUp"),
         ] {
-            let body = AgentBody::detached(Vec::new());
+            let body = AgentBody::detached();
             let line = ThreadId::line(body.runtime.channel_id());
             let mut state = AgentChannelState::default();
             state.remote.open(&the_task("t-1"), OpenTaskState::InputRequired);
@@ -1232,7 +1232,7 @@ mod tests {
     /// is dropped after its end is told (issue 567).
     #[test]
     fn a_send_under_way_is_broken_off_once_the_remote_agent_has_the_message() {
-        let body = AgentBody::detached(Vec::new());
+        let body = AgentBody::detached();
         let line = ThreadId::line(body.runtime.channel_id());
         let mut state = AgentChannelState::default();
         state.remote.open(&the_task("t-1"), OpenTaskState::InputRequired);
@@ -1257,7 +1257,7 @@ mod tests {
     /// the first decides; and that cancel is awaited before it is decided how the answer ends.
     #[test]
     fn of_a_cancel_and_a_stop_of_an_answer_the_first_decides() {
-        let body = AgentBody::detached(Vec::new());
+        let body = AgentBody::detached();
         let line = ThreadId::line(body.runtime.channel_id());
         let mut state = AgentChannelState::default();
         state.remote.open(&the_task("t-1"), OpenTaskState::InputRequired);
@@ -1284,7 +1284,7 @@ mod tests {
     /// which goes on as the answer's turn - and is no open task a cancel reaches besides.
     #[test]
     fn the_answers_own_task_is_no_open_task_going_on_besides_it() {
-        let body = AgentBody::detached(Vec::new());
+        let body = AgentBody::detached();
         let line = ThreadId::line(body.runtime.channel_id());
         let mut state = AgentChannelState::default();
         state.remote.open(&the_task("t-1"), OpenTaskState::InputRequired);
@@ -1306,7 +1306,7 @@ mod tests {
     /// open task brings is held - and taken, told after it is stored, once it is carried out.
     #[test]
     fn a_command_carried_out_is_awaited_and_what_a_task_brings_held() {
-        let body = AgentBody::detached(Vec::new()).noting();
+        let body = AgentBody::detached().noting();
         let line = ThreadId::line(body.runtime.channel_id());
         let mut state = AgentChannelState::default();
         going_on(&mut state, "t-1", line);
@@ -1339,7 +1339,7 @@ mod tests {
     #[test]
     fn a_request_taken_in_as_the_run_ends_begins_nothing() {
         for (signal, end) in [(Signal::Stop, "TurnFinished"), (Signal::End, "TurnGivenUp")] {
-            let body = AgentBody::detached(Vec::new());
+            let body = AgentBody::detached();
             let line = ThreadId::line(body.runtime.channel_id());
             let mut state = AgentChannelState::default();
             state.remote.open(&the_task("t-1"), OpenTaskState::InputRequired);
@@ -1357,7 +1357,7 @@ mod tests {
     /// taken: its end was said already.
     #[test]
     fn what_a_task_followed_no_longer_brings_is_not_taken() {
-        let body = AgentBody::detached(Vec::new());
+        let body = AgentBody::detached();
         let line = ThreadId::line(body.runtime.channel_id());
         let mut state = AgentChannelState::default();
         going_on(&mut state, "t-1", line);
@@ -1376,7 +1376,7 @@ mod tests {
     /// what the move started not started; once the remote agent has it, a message being sent.
     #[test]
     fn what_could_not_be_told_ends_the_answer_its_message_kept_as_given() {
-        let body = AgentBody::detached(Vec::new());
+        let body = AgentBody::detached();
         let line = ThreadId::line(body.runtime.channel_id());
         let mut state = AgentChannelState::default();
         state.remote.open(&the_task("t-1"), OpenTaskState::InputRequired);
@@ -1403,7 +1403,7 @@ mod tests {
     /// awaited by nothing: leaving, the run ends.
     #[test]
     fn a_cancel_that_never_began_is_awaited_by_nothing() {
-        let body = AgentBody::detached(Vec::new());
+        let body = AgentBody::detached();
         let line = ThreadId::line(body.runtime.channel_id());
         let mut state = AgentChannelState::default();
         state.remote.open(&the_task("t-1"), OpenTaskState::InputRequired);
@@ -1433,7 +1433,7 @@ mod tests {
     /// back, a signal taken between that move and its telling notwithstanding.
     #[test]
     fn a_signal_between_a_move_and_its_failed_telling_leaves_what_the_move_started() {
-        let body = AgentBody::detached(Vec::new());
+        let body = AgentBody::detached();
         let mut state = AgentChannelState::default();
         let (line, control) = asked_back(&body, &mut state);
         let mut machine = ExternalMachine::new(&body, None, &control, &mut state, line);
@@ -1449,7 +1449,7 @@ mod tests {
     /// whose send failed ends so, and the next one broken off ends as its signal says.
     #[test]
     fn what_could_not_be_told_of_an_answer_ends_with_it() {
-        let body = AgentBody::detached(Vec::new());
+        let body = AgentBody::detached();
         let mut state = AgentChannelState::default();
         let (line, control) = asked_back(&body, &mut state);
         let mut machine = ExternalMachine::new(&body, None, &control, &mut state, line);
@@ -1479,7 +1479,7 @@ mod tests {
             (Signal::Cancel(None), Signal::Stop, true),
             (Signal::Stop, Signal::Cancel(None), false),
         ] {
-            let body = AgentBody::detached(Vec::new());
+            let body = AgentBody::detached();
             let mut state = AgentChannelState::default();
             let (line, control) = asked_back(&body, &mut state);
             let mut machine = ExternalMachine::new(&body, None, &control, &mut state, line);

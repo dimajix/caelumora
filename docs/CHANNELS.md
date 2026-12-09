@@ -326,7 +326,7 @@ said there before, it is not given. An agent's branch of the thread forks as its
 thread's origin stood at the message the thread hangs at (`ThreadOrigin`, `Transcript::fork`) -
 stable, however far that branch went on since -, or begins at the root without a branch there; let
 go, its turn running there ends (`Actor::cancel` of the thread), and what it kept of the thread
-goes - both as the agent takes its own join or leave in (`AgentBody::follow`, see
+goes - both as the agent takes its own join or leave in (`Threads::follow`, see
 [AGENT-TURN.md](AGENT-TURN.md)). Refused are a thread it takes part in already (`AlreadyInThread`),
 the last thread it takes part in, which it leaves by leaving the channel (`LastThread`), a thread
 whose circle is closed (`ClosedCircle`), and a further thread for an external agent, which keeps one
@@ -1449,15 +1449,15 @@ An **actor** is anything that sends and receives events in a channel.
     tells the two apart.
 *   **What both kinds of agent are in a channel** is their `AgentBody` (issue 355): the agent, its
     runtime - which builds in whose name it acts there at every call (issue 516) -, its
-    `AgentChannelState`, how it takes in what it hears, its context provider, the commands it
-    carries out itself. Each moves as a machine of its own on one shell (`shell::run`, issue 667) -
-    an agent run here as an `AgentMachine`, an external agent as an `ExternalMachine` -, which keeps
-    what it works on, where it stands derived from that, and takes what it is asked as signals of
-    its control (`AgentControl`). The two actors differ in their mind: a model run here with its
-    tools, or the remote agent, whose every answer is a turn of its own, ended by `cancel`, `stop`
-    and `end` as an agent's turn is - one whose answer is deferred goes on in its task, which a
-    cancel reaches as well (issue 591). Both tell where they stand the same way, after what a move
-    did.
+    `AgentChannelState`, its context provider, the commands it carries out itself, and its intake
+    (`Intake`): how it takes in what it hears, by the threads it follows (`Threads`). Each moves as
+    a machine of its own on one shell (`shell::run`, issue 667) - an agent run here as an
+    `AgentMachine`, an external agent as an `ExternalMachine` -, which keeps what it works on,
+    where it stands derived from that, and takes what it is asked as signals of its control
+    (`AgentControl`). The two actors differ in their mind: a model run here with its tools, or the
+    remote agent, whose every answer is a turn of its own, ended by `cancel`, `stop` and `end` as
+    an agent's turn is - one whose answer is deferred goes on in its task, which a cancel reaches as
+    well (issue 591). Both tell where they stand the same way, after what a move did.
 *   **`ActorId`** identifies an actor: a `User`, an `Agent` or an `Approver`, or `System` - the
     kernel itself, set only deliberately.
 *   **`Envelope`** is the unit of communication: a timestamp, an `EventContext` and the `ActorEvent`

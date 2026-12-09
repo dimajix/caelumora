@@ -176,7 +176,7 @@ pub(super) enum Next {
 
 /// What the shell takes in for its machine.
 pub(super) enum Input {
-    /// A batch taken in between turns (`AgentBody::take_in`): the request to answer, the retries,
+    /// A batch taken in between turns (`Intake::take_in`): the request to answer, the retries,
     /// what settles a turn that waits, and the command that ended it.
     TakenIn(Box<TakenIn>),
     /// Whether what was said in the turn's thread while it worked was taken in, before its next
@@ -382,7 +382,7 @@ pub(super) async fn run<'a, M, X>(
             Next::Await => shell.await_effect(&mut machine, &span).await,
             Next::Hear(thread) => {
                 let state = machine.state();
-                let heard = body.take_in_during_turn(state, thread, &mut shell.rx).await;
+                let heard = body.intake.take_in_during_turn(state, thread, &mut shell.rx).await;
                 span.in_scope(|| machine.take(Input::HeardDuringTurn(heard)))
             }
             Next::TakeIn => {
@@ -421,7 +421,7 @@ where
         }
         let sent = told.send(self.output).await;
         if let Some((thread, initiator)) = drop_answered {
-            self.body.drop_answered(machine.state(), thread, initiator, &mut self.rx).await;
+            self.body.intake.drop_answered(machine.state(), thread, initiator, &mut self.rx).await;
             self.body.store(machine.state()).await;
         }
         sent
@@ -493,7 +493,7 @@ where
     async fn wait(&mut self, machine: &mut M, until: Option<Instant>, span: &Span) -> MovedOf<M> {
         let waiting = machine.waiting();
         let body = self.body;
-        let takes = |envelope: &Envelope| !body.waits_with_turn(envelope, &waiting);
+        let takes = |envelope: &Envelope| !body.intake.waits_with_turn(envelope, &waiting);
         let due = async {
             match until {
                 Some(until) => time::sleep_until(until).await,
@@ -524,24 +524,24 @@ where
     /// Takes in what the inbox holds already between turns, without waiting - the rest of a batch
     /// a command ended (issue 269) -, as `take_in` takes it in; nothing if nothing waits.
     async fn take_in_queued(&mut self, machine: &mut M) -> Input {
-        match self.body.next_between_turns(&mut self.rx, &machine.waiting()).await {
+        match self.body.intake.next_between_turns(&mut self.rx, &machine.waiting()).await {
             Some(next) => self.take_in(machine, next).await,
             None => Input::TakenIn(Box::default()),
         }
     }
 
     /// Takes in `received` and everything queued behind it, up to a command, which is carried out
-    /// where it came (`AgentBody::take_in`, issues 222, 269), the turns that wait in `machine`
+    /// where it came (`Intake::take_in`, issues 222, 269), the turns that wait in `machine`
     /// waiting. Who left while a turn waits for a person is noted as between turns - after the
     /// step's results, where it may stand (`AgentChannelState::note_announced`) -, before they are
     /// taken off the questions.
     async fn take_in(&mut self, machine: &mut M, received: Envelope) -> Input {
         let waiting = machine.waiting();
         let state = machine.state();
-        let taken = self.body.take_in(state, received, &mut self.rx, &waiting).await;
+        let taken = self.body.intake.take_in(state, received, &mut self.rx, &waiting).await;
         if let Some(settling) = &taken.settled {
             if matches!(settling.event, ActorEvent::ParticipantLeft { .. }) {
-                self.body.take_in_said(state, settling.clone()).await;
+                self.body.intake.take_in_said(state, settling.clone()).await;
             }
             state.heard = self.rx.heard();
         }
@@ -758,7 +758,7 @@ mod tests {
         let state = AgentChannelState::default();
         let script = script.into();
         let machine = Scripted { state, script, working, noted: &noted };
-        let body = AgentBody::detached(Vec::new());
+        let body = AgentBody::detached();
         run(machine, first, &ScriptedEffects, &body, control, input, &Refusing).await;
         noted.into_inner()
     }

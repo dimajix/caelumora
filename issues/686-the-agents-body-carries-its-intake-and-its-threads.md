@@ -1,6 +1,6 @@
 # 686 — The agent's actor parts are not cut by what they own
 
-**Status:** open
+**Status:** in progress
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -88,3 +88,17 @@ intake touches the type every part of the agent uses.
   it produces the agent's); 4. `tool/mod.rs` cut into modules of one concept each - errors,
   output, executor. With it the rule "A large type orchestrates its parts" in `AGENTS.md`, as the
   maintainer asked.
+- **2026-12-09** — Step 1 done, a refactoring without behaviour changes: the threads an agent
+  follows are a type of their own (`threads.rs`: `Threads`, with `OwnChange`), held by its intake
+  alone; the intake is a type of its own (`Intake`, `intake.rs`: its perceive processors, its
+  `hand_over` - with `HandOver` -, its threads, and the methods that take in, `next_between_turns`
+  among them), held by the body (`AgentBody::intake`). What the intake read of the body before -
+  the agent's id, how its personality hears during a turn - it reads of its runtime
+  (`ActorRuntime::actor_id`, which `AgentBody::id` takes too); `AgentBody::hears_during_turn` is
+  gone with its last reader. The way to a thread's turn and the reconcile as the agent starts stay
+  with the body. The tests of the intake build an `Intake` alone (`Intake::detached`, `hearing`,
+  `taking_part_also_in`) and assert through what it takes in, not its fields; `Threads` is tested
+  alone - what is not followed, a join followed, a leave letting go of the thread or, of one it
+  still takes part in, of nothing -; the test of a leave stored with the state stays with the body,
+  which it needs, built without perceive processors (`AgentBody::detached()`). The actors' module
+  has its module docs.

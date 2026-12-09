@@ -1,12 +1,14 @@
-//! The body of an agent in one channel (issue 355): what both kinds of agent are there alike - the
-//! `AgentActor`, whose mind is a model run here, and the `ExternalAgentActor`, whose mind runs
-//! elsewhere. Who the agent is in the channel and the runtime it asks the kernel through - which
-//! builds in whose name it acts (issue 516) -, what it holds of the channel (its
-//! `AgentChannelState`), how it takes in what it hears there (`intake`), the commands it carries
-//! out itself (`commands`). Where each stands its machine derives, an agent run here's
-//! (`AgentMachine`) and an external agent's (`ExternalMachine`, issue 667). What the two minds do
-//! with it is their actors'.
+//! The body of an agent in one channel (issue 355): what an agent is there and what it works with,
+//! alike for both kinds of agent - the `AgentActor`, whose mind is a model run here, and the
+//! `ExternalAgentActor`, whose mind runs elsewhere. Who the agent is in the channel and the runtime
+//! it asks the kernel through - which builds in whose name it acts (issue 516) -, what it holds of
+//! the channel (its `AgentChannelState`) and the way to the turn under way in a thread, the work,
+//! context and telling it acts with, how it takes in what it hears there (its `Intake`), the
+//! commands it carries out itself (`commands`). Where each stands its machine derives, an agent
+//! run here's (`AgentMachine`) and an external agent's (`ExternalMachine`, issue 667). What the two
+//! minds do with it is their actors'.
 
+use super::intake::{HandOver, Intake};
 use crate::command::AgentCommand;
 use crate::message::PerceiveInProcessor;
 use crate::prompt::ContextProvider;
@@ -21,58 +23,24 @@ use caelumora_api::component::ComponentContainer;
 use caelumora_api::component::ComponentImpl;
 use caelumora_api::model::ModelProfileProvider;
 use caelumora_api::runtime::ActorRuntime;
-use caelumora_api::transport::EventReceiver;
 use caelumora_domain::actor::{
     ActorDescription, ActorEvent, ActorId, ActorState, Envelope, RetryTarget,
 };
-use caelumora_domain::agent::{AgentChannelState, AgentId, HearsDuringTurn, RetryRefused};
+use caelumora_domain::agent::{AgentChannelState, AgentId, RetryRefused};
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::confidentiality::{Classification, Visibility};
 use caelumora_domain::context::{KnowledgeRef, ModelProfile, PromptPart};
-use caelumora_domain::transcript::TranscriptEntry;
 use caelumora_domain::type_map::TypeKey;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::work::Work;
-use futures::future::BoxFuture;
-use std::collections::BTreeSet;
-use std::future::ready;
-use std::sync::{self, Arc};
+use std::sync::Arc;
 use tokio::sync::Mutex;
 use tracing::{info, warn};
 
-/// What an agent's actor does with a change of a message its transcript
-/// did not take (issue 236; `AgentBody::take_in`), given its runtime to read
-/// what lies beyond what its state holds (issue 380).
-pub(super) type HandOver = for<'a> fn(
-    &'a dyn ActorRuntime,
-    &'a mut AgentChannelState,
-    TranscriptEntry,
-) -> BoxFuture<'a, ()>;
-
-/// Hands over nothing: what an agent run here does, which gives its
-/// transcript nowhere else.
-fn hand_over_nothing<'a>(
-    _: &'a dyn ActorRuntime,
-    _: &'a mut AgentChannelState,
-    _: TranscriptEntry,
-) -> BoxFuture<'a, ()> {
-    Box::pin(ready(()))
-}
-
-/// The agent's own join or leave of a thread (issue 602), as it takes it in: what changes the
-/// threads it follows (`AgentBody::follow`) - a join with where it was recorded, the identity of
-/// the membership it begins (issue 659).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum OwnChange {
-    Joined(ThreadId, Option<Position>),
-    Left(ThreadId),
-}
-
-/// The body of one agent in one channel (issue 355): its runtime, its
-/// components that hear and frame what it is given, its commands, and its
-/// state in the channel.
+/// The body of one agent in one channel (issue 355): its runtime, its state in the channel, its
+/// intake, the component that frames what it is given, and its commands.
 #[derive(Debug)]
 pub(super) struct AgentBody {
     /// What it asks the kernel through (issue 516): who the agent and its personality are as they
@@ -80,14 +48,10 @@ pub(super) struct AgentBody {
     /// channel, and what it asks of its channel and of the system services bound to its work.
     /// Its components stay as they were built from its personality.
     pub(super) runtime: Arc<dyn ActorRuntime>,
-    /// What filters what reaches it (issue 196).
-    pub(super) perceive_in_processors: Vec<ComponentImpl<dyn PerceiveInProcessor>>,
+    /// How it takes in what reaches it, by the threads it follows.
+    pub(super) intake: Intake,
     /// What frames what its mind is given (issues 98, 204, 214): exactly one.
     context_provider: ComponentImpl<dyn ContextProvider>,
-    /// What it does with a change its transcript did not take: nothing for
-    /// an agent run here, which gives its transcript nowhere else; a notice
-    /// for an external one (issue 236).
-    pub(super) hand_over: HandOver,
     /// The commands it carries out itself (issue 269), from its
     /// personality's components; who may see and ask for them is the
     /// channel's to decide (issue 516).
@@ -101,13 +65,6 @@ pub(super) struct AgentBody {
     /// Its state in this channel, held by its actor's run for as long as it
     /// runs.
     pub(super) state: Mutex<AgentChannelState>,
-    /// The threads it follows, as far as it has taken in (issue 602): those its runtime named as it
-    /// was built - what its state held of others it gives up as it starts, its membership there
-    /// ended (issue 659) -, then changed as it takes in its own join or leave of a thread
-    /// (`AgentBody::follow`). What reaches it of a thread goes on that thread's branch from
-    /// its join on up to its leave, also what was delivered before its leave and waited to be
-    /// taken in; the threads its runtime names change already as the channel announces them.
-    followed: sync::Mutex<BTreeSet<ThreadId>>,
 }
 
 impl AgentBody {
@@ -138,17 +95,14 @@ impl AgentBody {
             CommandSet::new(components.get_all::<dyn CommandProvider<dyn AgentCommand>>()?)?;
         let mut state = runtime.load_channel_state().await?;
         resume(&mut state);
-        let followed = sync::Mutex::new(runtime.threads());
         let body = Self {
+            intake: Intake::new(Arc::clone(&runtime), perceive_in_processors),
             runtime,
-            perceive_in_processors,
             context_provider,
-            hand_over: hand_over_nothing,
             commands,
             profile,
             built_from: components.components(),
             state: Mutex::new(state),
-            followed,
         };
         Ok((body, components))
     }
@@ -156,7 +110,7 @@ impl AgentBody {
     /// This body, handing a change its transcript did not take to
     /// `hand_over` (issue 236).
     pub(super) fn handing_over(self, hand_over: HandOver) -> Self {
-        Self { hand_over, ..self }
+        Self { intake: self.intake.handing_over(hand_over), ..self }
     }
 
     /// The agent's id.
@@ -166,7 +120,7 @@ impl AgentBody {
 
     /// The agent as an actor.
     pub(super) fn id(&self) -> ActorId {
-        ActorId::Agent(self.agent_id())
+        self.runtime.actor_id()
     }
 
     /// The agent's name as it is now.
@@ -193,12 +147,6 @@ impl AgentBody {
     /// personality says now (issue 406).
     pub(super) fn reasoning_visibility(&self) -> Visibility {
         self.runtime.personality().reasoning_visibility
-    }
-
-    /// Whose messages it takes in between the steps of a turn (issue 431),
-    /// as its personality says now.
-    pub(super) fn hears_during_turn(&self) -> HearsDuringTurn {
-        self.runtime.personality().hears_during_turn
     }
 
     /// What it was built from, the component bundles it includes resolved
@@ -239,72 +187,6 @@ impl AgentBody {
         let channel = self.runtime.channel_classification();
         let flows = self.runtime.may_publish(work.initiator(), &work.classification, &channel);
         (!flows).then_some(channel)
-    }
-
-    /// Whether `envelope` happens in a thread the agent does not follow (issue 602): of a thread
-    /// (`Envelope::thread`), not of the whole channel, and not its own join of it, which it begins
-    /// to follow (`own_change`). What reaches it so - late, after it was let go from the thread,
-    /// or by name, read again from the history as it was before the channel admitted a nudge, a
-    /// request to answer again or a command only of one taking part (issue 602) - it does not take
-    /// in: everything it takes in goes on the branch of the thread it happens in.
-    pub(super) fn is_unfollowed(&self, envelope: &Envelope) -> bool {
-        let joins = matches!(self.own_change(envelope), Some(OwnChange::Joined(..)));
-        let followed = |thread| self.lock_followed().contains(&thread);
-        !joins && envelope.thread().is_some_and(|thread| !followed(thread))
-    }
-
-    /// The agent's own join or leave of a thread that `envelope` announces (issue 602): what
-    /// changes the threads it follows (`follow`).
-    pub(super) fn own_change(&self, envelope: &Envelope) -> Option<OwnChange> {
-        let thread = envelope.context.thread_id;
-        let (participant, change) = match envelope.event {
-            ActorEvent::ParticipantJoined { participant, .. } => {
-                (participant, OwnChange::Joined(thread, envelope.context.position))
-            }
-            ActorEvent::ParticipantLeft { participant, .. } => {
-                (participant, OwnChange::Left(thread))
-            }
-            _ => return None,
-        };
-        (participant == self.id()).then_some(change)
-    }
-
-    /// The thread the agent leaves by `change`, if it leaves one (issue 602): one it left and no
-    /// longer takes part in (`ActorRuntime::threads`). A leave of the channel ends its actor, and
-    /// one read back as it joins the channel again, of a thread it takes part in again, leaves
-    /// nothing.
-    pub(super) fn leaves(&self, change: Option<OwnChange>) -> Option<ThreadId> {
-        match change {
-            Some(OwnChange::Left(thread)) => {
-                (!self.runtime.threads().contains(&thread)).then_some(thread)
-            }
-            _ => None,
-        }
-    }
-
-    /// Follows its own join or leave of a thread, `change`, in `state` and in the threads it
-    /// follows (issue 602): its branch of a thread it joined forks as its branch of the thread that
-    /// one hangs at stood at its message (`ActorRuntime::origin_of`,
-    /// `AgentChannelState::join_thread`), its part there belonging to the membership the join began
-    /// (issue 659), and its part and its branch of a thread it leaves go (`leaves`,
-    /// `AgentChannelState::leave_thread`), what it kept there for when it joins again.
-    pub(super) fn follow(&self, state: &mut AgentChannelState, change: OwnChange) {
-        match change {
-            OwnChange::Joined(thread, membership) => {
-                state.join_thread(thread, self.runtime.origin_of(thread), membership);
-                self.lock_followed().insert(thread);
-            }
-            OwnChange::Left(_) => {
-                if let Some(thread) = self.leaves(Some(change)) {
-                    self.lock_followed().remove(&thread);
-                    state.leave_thread(thread);
-                }
-            }
-        }
-    }
-
-    fn lock_followed(&self) -> sync::MutexGuard<'_, BTreeSet<ThreadId>> {
-        self.followed.lock().unwrap_or_else(sync::PoisonError::into_inner)
     }
 
     /// The context `request` is answered in, continued in the agent's name
@@ -409,17 +291,6 @@ impl AgentBody {
                 e
             );
         }
-    }
-
-    /// The next envelope `rx` holds already between turns, without waiting - what goes on with
-    /// the batch a command ended (issue 269) -, the turns in the threads `waiting` waiting; `None`
-    /// if nothing is to be taken now (`between_turns`).
-    pub(super) async fn next_between_turns(
-        &self,
-        rx: &mut Box<dyn EventReceiver>,
-        waiting: &BTreeSet<ThreadId>,
-    ) -> Option<Envelope> {
-        rx.try_recv_if(&|envelope: &Envelope| self.between_turns(envelope, waiting)).await
     }
 
     /// What tells that the agent stands at `state` (`ActorEvent::StateChanged`, issue 243), and
@@ -529,14 +400,12 @@ mod testing {
     use super::*;
     use crate::command::AgentCommandOutput;
     use crate::prompt::external_context::ExternalContextProvider;
-    use crate::testing::{agent_runtime, detached_actor_runtime, detached_participant};
+    use crate::testing::detached_actor_runtime;
     use crate::turn::Turn;
     use caelumora_api::command::{Command, CommandResult};
     use caelumora_domain::agent::Branch;
-    use caelumora_domain::agent::Personality;
     use caelumora_domain::command::{CommandDescription, CommandOutput};
     use caelumora_domain::value::command_name::CommandName;
-    use caelumora_kernel::kernel::AgentRuntime;
 
     /// A command that notes nothing, carried out as `/note` (issue 269).
     #[derive(Debug)]
@@ -562,45 +431,23 @@ mod testing {
 
     /// What the tests make of an agent's body past its own API.
     impl AgentBody {
-        /// The body of an agent in a channel outside a session, perceiving
-        /// through `processors`: for tests of what it takes in.
-        pub(in crate::actor) fn detached(
-            processors: Vec<ComponentImpl<dyn PerceiveInProcessor>>,
-        ) -> Self {
+        /// The body of an agent in a channel outside a session: for the tests of the body and of
+        /// the machines.
+        pub(in crate::actor) fn detached() -> Self {
+            let runtime = detached_actor_runtime(AgentId::new());
             Self {
-                runtime: detached_actor_runtime(AgentId::new()),
-                perceive_in_processors: processors,
+                intake: Intake::new(Arc::clone(&runtime), Vec::new()),
+                runtime,
                 context_provider: ComponentImpl {
                     id: "context".to_string(),
                     fail_policy: Default::default(),
                     facet: Arc::new(ExternalContextProvider { prompt_providers: Vec::new() }),
                 },
-                hand_over: hand_over_nothing,
                 commands: CommandSet::empty(),
                 profile: ModelProfile::default(),
                 built_from: ComponentConfig::default(),
                 state: Mutex::new(AgentChannelState::default()),
-                followed: sync::Mutex::new(BTreeSet::new()),
             }
-            .following_its_threads()
-        }
-
-        /// This body, following the threads its runtime names.
-        fn following_its_threads(self) -> Self {
-            let followed = sync::Mutex::new(self.runtime.threads());
-            Self { followed, ..self }
-        }
-
-        /// This body, of a personality that hears between the steps of a
-        /// turn as `hears` says (issue 431).
-        pub(in crate::actor) fn hearing(self, hears: HearsDuringTurn) -> Self {
-            let personality = Personality {
-                hears_during_turn: hears,
-                ..Personality::clone(&self.runtime.personality())
-            };
-            let runtime = detached_participant(self.agent_id());
-            let runtime = AgentRuntime::in_test(runtime).with_personality(personality);
-            Self { runtime: Arc::new(runtime), ..self }
         }
 
         /// This body, carrying out `commands` (issue 269).
@@ -622,10 +469,10 @@ mod testing {
         }
 
         /// This body, its agent taking part in `thread` as well as in its line (issue 602), with a
-        /// runtime of its own: what `hearing` gave it before is gone.
+        /// runtime of its own.
         pub(in crate::actor) fn taking_part_also_in(self, thread: ThreadId) -> Self {
-            let runtime = detached_participant(self.agent_id()).taking_part_also_in(thread);
-            Self { runtime: agent_runtime(runtime), ..self }.following_its_threads()
+            let intake = self.intake.taking_part_also_in(thread);
+            Self { runtime: intake.runtime(), intake, ..self }
         }
     }
 }
@@ -636,40 +483,18 @@ mod tests {
     use caelumora_domain::actor::EventContext;
     use caelumora_domain::chain::Position;
     use caelumora_domain::confidentiality::Classification;
-    use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::MessageId;
     use caelumora_domain::value::time_zone::TimeZone;
     use caelumora_kernel::transport::InMemoryEventSender;
     use chrono::Utc;
     use tokio::sync::mpsc;
 
-    /// Issue 602: what happens in a thread the agent does not follow it does not take in - but its
-    /// own join of the thread, and what happens in the whole channel.
-    #[test]
-    fn what_happens_in_a_thread_it_does_not_follow_is_not_for_it() {
-        let (line, there, elsewhere) = (ThreadId::default(), ThreadId::new(), ThreadId::new());
-        let body = AgentBody::detached(Vec::new()).taking_part_also_in(there);
-        let in_thread = |thread_id, event| {
-            Envelope::new(EventContext { thread_id, ..EventContext::default() }, event)
-        };
-        let said = || ActorEvent::CompleteMessageGenerated(make_message(MessageId::new()));
-        assert!(!body.is_unfollowed(&in_thread(line, said())), "its line");
-        assert!(!body.is_unfollowed(&in_thread(there, said())), "a further thread of its");
-        assert!(body.is_unfollowed(&in_thread(elsewhere, said())), "one it takes no part in");
-        let name = "helper".to_string();
-        let its_join =
-            ActorEvent::ParticipantJoined { participant: body.id(), name, into_channel: false };
-        assert!(!body.is_unfollowed(&in_thread(elsewhere, its_join)), "but its join of it");
-        let revoked = ActorEvent::MessageRevoked { message: MessageId::new(), at: Utc::now() };
-        assert!(!body.is_unfollowed(&in_thread(elsewhere, revoked)), "and the whole channel's");
-    }
-
     /// Issue 602: what the agent recorded is told in the thread of the branch it was recorded on,
     /// what was recorded on one branch after another in one span.
     #[tokio::test]
     async fn what_it_recorded_is_told_in_the_thread_of_its_branch() {
         let (joined, there) = (ThreadId::default(), ThreadId::new());
-        let body = AgentBody::detached(Vec::new()).taking_part_also_in(there);
+        let body = AgentBody::detached().taking_part_also_in(there);
         let mut state = AgentChannelState::default();
         let withdrawn =
             |_| ActorEvent::MessageWithdrawn { message: MessageId::new(), at: Utc::now() };
@@ -695,7 +520,7 @@ mod tests {
     #[test]
     fn where_it_stands_is_told_in_its_turns_thread_else_in_the_line() {
         let there = ThreadId::new();
-        let body = AgentBody::detached(Vec::new()).taking_part_also_in(there);
+        let body = AgentBody::detached().taking_part_also_in(there);
         let (own, told) = body.standing_in(ActorState::Planning, Some(there));
         assert!(matches!(told, ActorEvent::StateChanged(ActorState::Planning)));
         assert_eq!(own.event_context.thread_id, there, "in its turn's thread");
@@ -710,7 +535,7 @@ mod tests {
     #[tokio::test]
     async fn let_go_from_the_thread_of_its_last_turn_nothing_of_it_comes_back() {
         let (joined, there) = (ThreadId::default(), ThreadId::new());
-        let body = AgentBody::detached(Vec::new());
+        let body = AgentBody::detached();
         let in_thread = |thread_id, event| {
             Envelope::new(EventContext { thread_id, ..EventContext::default() }, event)
         };
@@ -728,18 +553,18 @@ mod tests {
             out_of_channel: false,
         };
         let mut state = AgentChannelState::default();
-        body.take_in_said(&mut state, in_thread(there, its_join)).await;
+        body.intake.take_in_said(&mut state, in_thread(there, its_join)).await;
         let work = Work::new(EventContext::default(), None, Classification::PUBLIC, TimeZone::UTC);
         state.begin_turn(there, work);
         body.store(&mut state).await;
         assert!(state.thread(there).is_some(), "its part of the thread of its turn");
 
-        body.take_in_said(&mut state, in_thread(there, its_leave())).await;
+        body.intake.take_in_said(&mut state, in_thread(there, its_leave())).await;
         body.store(&mut state).await;
         assert!(state.thread(there).is_none(), "nothing of the thread it left comes back");
 
         state.thread_mut(joined);
-        body.take_in_said(&mut state, in_thread(joined, its_leave())).await;
+        body.intake.take_in_said(&mut state, in_thread(joined, its_leave())).await;
         assert!(state.thread(joined).is_some(), "a thread it takes part in keeps its part");
     }
 
@@ -747,7 +572,7 @@ mod tests {
     /// elsewhere meanwhile.
     #[test]
     fn where_it_stands_is_told_once_until_it_was_published_elsewhere() {
-        let body = AgentBody::detached(Vec::new());
+        let body = AgentBody::detached();
         let mut told = Told::default();
         let mut telling = Telling::default();
         told.tell(&body, ActorState::Idle, None, &mut telling);

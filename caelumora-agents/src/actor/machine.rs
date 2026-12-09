@@ -702,7 +702,7 @@ impl<'a> AgentMachine<'a> {
         true
     }
 
-    /// Takes in a batch taken in between turns (`AgentBody::take_in`, issue 222): what others said
+    /// Takes in a batch taken in between turns (`Intake::take_in`, issue 222): what others said
     /// was perceived already - no turn, nothing asked of the policy (issues 85, 90). What settles
     /// a turn that waits is recorded (`settle_waiting`). Else at most one turn begins, unless the
     /// agent sleeps, where only `wakeup()` ends the sleep. The channel woke the agent for the
@@ -1519,7 +1519,7 @@ impl Machine for AgentMachine<'_> {
     }
 
     /// The threads of its turns that wait (`Doing::waiting`): what happens there waits too, and
-    /// what settles one is taken alone (`AgentBody::take_in`).
+    /// what settles one is taken alone (`Intake::take_in`).
     fn waiting(&self) -> BTreeSet<ThreadId> {
         self.doing.waiting(self.state)
     }
@@ -1556,7 +1556,7 @@ mod tests {
     /// The body of an agent with a turn under way in its line, standing at `step` - a model call,
     /// an activity, or a call waiting for a person -, and its state.
     fn under_way(step: ActorState) -> (AgentBody, AgentChannelState) {
-        let body = AgentBody::detached(Vec::new());
+        let body = AgentBody::detached();
         let mut state = AgentChannelState::default();
         let work = Work::new(Default::default(), None, Default::default(), Default::default());
         let line = ThreadId::default();
@@ -1679,7 +1679,7 @@ mod tests {
             "a command from its beginning"
         );
         assert!(!Doing::Nothing.stepping(), "nothing worked on, no step");
-        let body = AgentBody::detached(Vec::new());
+        let body = AgentBody::detached();
         let mut telling = Telling::default();
         telling.tell(&body.own(thread), ActorEvent::ResponseStarted { turn_id: TurnId::new() });
         let preparing = Preparing { request, telling };
@@ -1698,7 +1698,7 @@ mod tests {
 
     #[test]
     fn a_turn_begun_is_stored_and_told_once_it_is_prepared() {
-        let body = AgentBody::detached(Vec::new());
+        let body = AgentBody::detached();
         let mut state = AgentChannelState::default();
         let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
@@ -2186,7 +2186,7 @@ mod tests {
     /// turn told and changed waits for the turn to be prepared (issue 667, step 5a).
     #[test]
     fn a_signal_while_a_turn_is_prepared_leaves_its_beginning_held_back() {
-        let body = AgentBody::detached(Vec::new());
+        let body = AgentBody::detached();
         let mut state = AgentChannelState::default();
         let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
@@ -2215,7 +2215,7 @@ mod tests {
     /// taken over.
     #[test]
     fn a_turn_being_prepared_is_cancelled_once_it_is_prepared() {
-        let body = AgentBody::detached(Vec::new());
+        let body = AgentBody::detached();
         let mut state = AgentChannelState::default();
         let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
@@ -2246,7 +2246,7 @@ mod tests {
     /// out answered so -, and what came before it is taken in with what follows it.
     #[test]
     fn a_command_is_carried_out_where_it_came_and_the_batch_goes_on() {
-        let body = AgentBody::detached(Vec::new());
+        let body = AgentBody::detached();
         let mut state = AgentChannelState::default();
         let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
@@ -2277,7 +2277,7 @@ mod tests {
 
     /// A body that carries out `/note`, and a batch of a request to respond followed by `/note`.
     fn noting() -> (AgentBody, TakenIn) {
-        let body = AgentBody::detached(Vec::new()).noting();
+        let body = AgentBody::detached().noting();
         let asked = ActorEvent::ResponseRequested { reason: RequestReason::default() };
         let commanded = ActorEvent::CommandRequested {
             command: "note".to_string(),
@@ -2487,7 +2487,7 @@ mod tests {
     /// threads whose membership ended were given up (issue 659).
     #[test]
     fn its_first_move_tells_where_it_stands_after_what_it_gave_up() {
-        let body = AgentBody::detached(Vec::new());
+        let body = AgentBody::detached();
         let mut state = AgentChannelState::default();
         let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
@@ -2505,7 +2505,7 @@ mod tests {
     /// joins again opens where it stood, awake.
     #[test]
     fn a_sleeping_agent_that_leaves_is_stored_awake() {
-        let body = AgentBody::detached(Vec::new());
+        let body = AgentBody::detached();
         let mut state = AgentChannelState { asleep: true, ..AgentChannelState::default() };
         let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
