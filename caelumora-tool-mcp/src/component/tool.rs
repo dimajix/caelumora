@@ -180,6 +180,7 @@ async fn discover_tools(
                 visibility: ToolVisibility::SHOWN,
                 classification: params.classification.clone(),
                 presentation: Default::default(),
+                accesses: Default::default(),
             };
             (t.name.to_string(), tool)
         })
@@ -260,7 +261,7 @@ impl Tool for McpTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let server = &self.server;
         let name = &self.description.name;
@@ -375,12 +376,14 @@ mod tests {
             (answer(None, None), json!([])),
         ] {
             let output = keeping.output_of("t", given).unwrap();
-            assert_eq!(output, value.into(), "nothing kept below the bound");
+            assert_eq!(output.value, value, "nothing kept below the bound");
+            assert!(output.files.is_empty(), "nothing kept below the bound");
         }
         let at = answer(Some(&long[1..]), None);
         assert!(keeping.output_of("t", at).unwrap().files.is_empty(), "at the bound");
         let whole = server().output_of("t", answer(Some(&long), None)).unwrap();
-        assert_eq!(whole, json!(long).into(), "without a bound, whatever its size");
+        assert_eq!(whole.value, json!(long), "without a bound, whatever its size");
+        assert!(whole.files.is_empty(), "without a bound, whatever its size");
     }
 
     #[test]

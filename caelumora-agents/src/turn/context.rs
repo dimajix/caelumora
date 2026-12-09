@@ -3,19 +3,26 @@
 //! parts placed in it - each kept once by digest - and the tools the turn
 //! offers, resolved the way a recorded message's context is.
 
-use super::Turn;
+use super::view::{message_of_agent, messages_of};
+use super::TurnUnderWay;
 use anyhow::{Context, Result};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{
-    ContextItem, ContextResolver, FrameRef, KnowledgeRef, Placement, PromptAt, PromptPart,
-    PromptRef,
+    ContextResolver, KnowledgeRef, Placement, PromptAt, PromptPart, PromptRef,
 };
-use caelumora_domain::digest::Digest;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::tool::{ToolDescription, ToolSet};
 
-impl Turn<'_> {
+/// What a call of the turn's model is given (`TurnUnderWay::model_request`): its messages - the
+/// attachments given along without their content yet - and the tools it is offered.
+#[derive(Debug)]
+pub(crate) struct ModelRequest {
+    pub(crate) messages: Vec<Message>,
+    pub(crate) tools: Vec<ToolDescription>,
+}
+
+impl TurnUnderWay<'_> {
     /// What the model is given for the next step - its messages and the
     /// tools it is offered: the transcript, continued
     /// by the messages the turn produced so far, with the prompt parts where
@@ -23,13 +30,13 @@ impl Turn<'_> {
     /// every prompt part as a message of the agent in its role - and the
     /// tools the turn offers (issue 137). Resolved from the turn's context the
     /// way a recorded message's context is (`ContextResolver`, issue 136),
-    /// so the two cannot diverge. The attachments the model is given along
-    /// carry their content (`given_along`).
+    /// so the two cannot diverge. Resolved from the agent's state, as the move that starts the call
+    /// holds it: the content of the attachments given along the call's step loads
+    /// (`Turn::load_attachments`), and the turn sees them with the model's answer (issue 667).
     ///
     /// # Errors
-    /// If the context names what the agent's state does not hold, or an
-    /// attachment given along cannot be read.
-    pub(crate) async fn full_context(&mut self) -> Result<(Vec<Message>, Vec<ToolDescription>)> {
+    /// If the context names what the agent's state does not hold.
+    pub(crate) fn model_request(&self) -> Result<ModelRequest> {
         let thread = self.thread;
         let resolved =
             ContextResolver::of(self.agent_channel_state, thread, self.runtime.prompts())
@@ -39,84 +46,11 @@ impl Turn<'_> {
                     ActorId::Agent(self.agent_id),
                 )?
                 .context("the context of the turn names what the agent's state does not hold")?;
-        let messages = self.given_along(self.as_messages(resolved.items)).await?;
+        let work = &self.current().work;
+        let messages = messages_of(resolved.items, work, self.agent_id, &self.agent_name);
         // The backends are given the tools natively, which knows no sets.
-        Ok((messages, resolved.tool_sets.into_iter().flat_map(|set| set.tools).collect()))
-    }
-
-    /// The transcript up to and including the entry `last` of the turn's branch, as the model of
-    /// the turn would be given it - each message as its profile gives it, with its time in the
-    /// turn's time zone (issue 430), a turn given up told where it ended, one that no longer flows
-    /// into the channel reduced to the tools it called -, without prompt parts or tools (issue
-    /// 16), nor what a compaction carries over (issues 537, 622): what a component hands a model to
-    /// work on the conversation itself, a summary say. Resolved as the turn's own context is
-    /// (`ContextResolver::conversation_until`), so the same rules hold, the attachments given along
-    /// with their content (`given_along`).
-    ///
-    /// # Errors
-    /// If the transcript holds no entry `last`, or an attachment given along cannot be read.
-    pub async fn conversation_until(&mut self, last: Digest) -> Result<Vec<Message>> {
-        let FrameRef { profile, time_zone, .. } = self.current().work.context.frame;
-        let thread = self.thread;
-        let items = ContextResolver::of(self.agent_channel_state, thread, self.runtime.prompts())
-            .conversation_until(
-                last,
-                profile,
-                time_zone,
-                self.turn_id(),
-                ActorId::Agent(self.agent_id),
-            )?
-            .context("the transcript holds no such entry")?;
-        self.given_along(self.as_messages(items)).await
-    }
-
-    /// `messages`, the attachments the turn's model is given along with
-    /// their content (issue 282), each seen by the turn as it is given: its
-    /// classification counts for what the turn produces from now on, as what
-    /// it heard does. One that cannot be read fails the call - a model told
-    /// of an image it is not given makes one up.
-    async fn given_along(&mut self, mut messages: Vec<Message>) -> Result<Vec<Message>> {
-        let profile = self.current().work.context.frame.profile;
-        let given = self
-            .runtime
-            .load_attachments(&mut messages, &profile)
-            .await
-            .context("an attachment the model is to be given cannot be read")?;
-        for classification in &given {
-            self.current_mut().work.see(classification);
-        }
-        Ok(messages)
-    }
-
-    /// The model's messages for `items`: a message as it is, a prompt part
-    /// as a message of the agent in its role.
-    fn as_messages(&self, items: Vec<ContextItem>) -> Vec<Message> {
-        items
-            .into_iter()
-            .map(|item| match item {
-                ContextItem::Conversation { message } => message,
-                ContextItem::Prompt { role, text, .. } => {
-                    self.message_of_agent(role, text, self.current().work.classification.clone())
-                }
-            })
-            .collect()
-    }
-
-    /// `text` as a message of the agent in `role`, classified `classification`: how a prompt
-    /// part is given to the model.
-    fn message_of_agent(
-        &self,
-        role: MessageRole,
-        text: String,
-        classification: Classification,
-    ) -> Message {
-        Message {
-            role,
-            content: Some(text),
-            sender_id: ActorId::Agent(self.agent_id),
-            sender_name: self.agent_name.clone(),
-            ..Message::new(classification)
-        }
+        let tools = resolved.tool_sets.into_iter().flat_map(|set| set.tools).collect();
+        Ok(ModelRequest { messages, tools })
     }
 
     /// Offers the turn's model the tools in `tool_sets` - once, at its start,
@@ -137,7 +71,7 @@ impl Turn<'_> {
     /// stands of their components' parts there (`AgentChannelState::give_parts`,
     /// issue 537), each a message of the agent, given to the model as what is given to read
     /// (issue 539).
-    pub fn set_context(&mut self, parts: Vec<PromptPart>, knowledge: Vec<KnowledgeRef>) {
+    pub(crate) fn set_context(&mut self, parts: Vec<PromptPart>, knowledge: Vec<KnowledgeRef>) {
         self.current_mut().work.take_in_context(&parts, knowledge);
         let mut prompts = Vec::new();
         let mut given = Vec::new();
@@ -151,9 +85,10 @@ impl Turn<'_> {
                     // A message of its own, which a change of the part takes back. Stored as a
                     // system message, as every gift is; the model is given it as what is given to
                     // read, whatever its role (`ModelProfile::given_to_read`, issue 539).
+                    let (agent, name) = (self.agent_id, &self.agent_name);
                     let message = Message {
                         id: MessageId::new(),
-                        ..self.message_of_agent(MessageRole::System, text, classification)
+                        ..message_of_agent(MessageRole::System, text, classification, agent, name)
                     };
                     given.push((component, message));
                 }
@@ -197,18 +132,18 @@ impl Turn<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::telling::Telling;
     use crate::testing::{self, agent_runtime};
-    use crate::turn::tests::seen;
+    use crate::turn::testing::seen;
     use caelumora_domain::actor::EventContext;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::channel::ThreadId;
-    use caelumora_domain::context::{KnowledgeRef, KnowledgeSource, ModelProfile};
+    use caelumora_domain::context::{ContextItem, KnowledgeRef, KnowledgeSource, ModelProfile};
+    use caelumora_domain::digest::Digest;
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::MessageId;
     use caelumora_domain::tool::testing::make_tool_description;
     use caelumora_domain::work::Work;
-    use caelumora_kernel::testing::Discard;
-    use futures::executor;
 
     /// The contents of the attachments of the first of `messages`, as its model is given them:
     /// `None` for each it is given without.
@@ -217,10 +152,10 @@ mod tests {
     }
 
     /// Issue 282: the model is given along what its profile says - an image, to a model that
-    /// sees -, with its content, which the turn has seen then; one whose bytes are not what its
-    /// message says fails the call.
+    /// sees -, with its content, classified as what the turn sees with the answer; one whose bytes
+    /// are not what its message says fails the call.
     #[tokio::test]
-    async fn the_model_is_given_along_what_its_profile_says_and_the_turn_sees_it() {
+    async fn the_model_is_given_along_what_its_profile_says_classified_as_it_is() {
         use crate::library::AgentsLibrary;
         use caelumora_domain::channel::testing::bare_channel;
         use caelumora_domain::confidentiality::Confidentiality;
@@ -294,9 +229,11 @@ mod tests {
                     Work::new(Default::default(), None, channel_classification, Default::default())
                         .given_as(profile),
                 );
-                let mut turn = Turn::of(&mut state, line, agent_runtime(runtime)).unwrap();
-                let context = turn.full_context().await.map(|(messages, _)| messages);
-                (context, turn.situation().label())
+                let turn = TurnUnderWay::of(&mut state, line, agent_runtime(runtime)).unwrap();
+                let mut messages = turn.model_request().unwrap().messages;
+                let seen = turn.view().load_attachments(&mut messages).await;
+                let label = turn.situation().label_having_seen(seen.as_deref().unwrap_or_default());
+                (seen.map(|_| messages), label)
             }
         };
         let (seeing, label) = given(4, vec![image.clone(), notes.clone()]).await;
@@ -360,16 +297,16 @@ mod tests {
                 )
                 .given_as(profile(ReasoningHistory::CurrentTurn)),
             );
-            let mut turn = Turn::under_way(agent, &mut state);
+            let mut turn = TurnUnderWay::under_way(agent, &mut state);
             turn.set_context(Vec::new(), Vec::new());
             let first = turn.push_message(first.clone());
             assert_eq!(
-                reasoning_of(&turn.full_context().await.unwrap().0),
+                reasoning_of(&turn.model_request().unwrap().messages),
                 [false, false, true],
                 "only the turn's own reasoning"
             );
             let second = turn.push_message(second.clone());
-            turn.commit(false, &Discard).await;
+            turn.commit(false, &mut Telling::default());
             (first, second)
         };
 
@@ -404,11 +341,11 @@ mod tests {
             Work::new(EventContext::default(), None, Classification::default(), Default::default())
                 .given_as(profile(ReasoningHistory::Always)),
         );
-        let mut turn = Turn::under_way(agent, &mut state);
+        let mut turn = TurnUnderWay::under_way(agent, &mut state);
         turn.set_context(Vec::new(), Vec::new());
         turn.push_message(third);
         assert_eq!(
-            reasoning_of(&turn.full_context().await.unwrap().0),
+            reasoning_of(&turn.model_request().unwrap().messages),
             [true, false, true, true, true]
         );
     }
@@ -448,14 +385,14 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let (first, second) = {
-            let mut turn = Turn::begun(agent, &mut state);
+            let mut turn = TurnUnderWay::begun(agent, &mut state);
             turn.set_context(vec![system()], Vec::new());
-            let (given, _) = turn.full_context().await.unwrap();
+            let given = turn.model_request().unwrap().messages;
             assert_eq!(given.len(), 2, "the prompt is given to the model as a message");
             assert_eq!(given[0].role, MessageRole::System);
             let first = turn.push_message(first.clone());
             let second = turn.push_message(second.clone());
-            turn.commit(false, &Discard).await;
+            turn.commit(false, &mut Telling::default());
             (first, second)
         };
 
@@ -482,12 +419,12 @@ mod tests {
             private: false,
         };
         let (before, after) = {
-            let mut turn = Turn::begun(agent, &mut state);
+            let mut turn = TurnUnderWay::begun(agent, &mut state);
             let before = turn.push_message(before.clone());
             turn.record_knowledge(read.clone());
             turn.record_knowledge(read.clone());
             let after = turn.push_message(after.clone());
-            turn.commit(false, &Discard).await;
+            turn.commit(false, &mut Telling::default());
             (before, after)
         };
         let knowledge_of = |said: &Message| {
@@ -498,7 +435,7 @@ mod tests {
 
         // The same prompt in another turn is kept once.
         {
-            let mut turn = Turn::begun(agent, &mut state);
+            let mut turn = TurnUnderWay::begun(agent, &mut state);
             turn.set_context(vec![system()], Vec::new());
         }
         assert_eq!(state.prompts.len(), 1);
@@ -533,12 +470,12 @@ mod tests {
                     Work::new(Default::default(), None, Default::default(), Default::default()),
                 );
                 state.offer_tools(ThreadId::default(), sets);
-                let mut turn = Turn::under_way(agent, state);
-                let (_, offered) = executor::block_on(turn.full_context()).unwrap();
+                let mut turn = TurnUnderWay::under_way(agent, state);
+                let offered = turn.model_request().unwrap().tools;
                 assert_eq!(offered, tools, "the model is offered what the turn began with");
                 let sent: Vec<Message> =
                     messages.iter().map(|message| turn.push_message((*message).clone())).collect();
-                executor::block_on(turn.commit(false, &Discard));
+                turn.commit(false, &mut Telling::default());
                 sent
             };
         let firsts = take_turn(
@@ -627,9 +564,9 @@ mod tests {
         let mut state = AgentChannelState::default();
         state.perceive(ThreadId::default(), vec![heard("hello")]);
         {
-            let mut turn = Turn::begun(agent, &mut state);
+            let mut turn = TurnUnderWay::begun(agent, &mut state);
             turn.set_context(time_and_rules("[Rules]\nBe brief."), Vec::new());
-            let (messages, _) = turn.full_context().await.unwrap();
+            let messages = turn.model_request().unwrap().messages;
             assert_eq!(
                 roles_and_texts(&messages),
                 [
@@ -640,13 +577,13 @@ mod tests {
                 "the frame where it was placed, the part after the input - as a user message, since \
                  the default profile keeps no system message after the start"
             );
-            turn.commit(false, &Discard).await;
+            turn.commit(false, &mut Telling::default());
         }
 
         state.perceive(ThreadId::default(), vec![heard("again")]);
-        let mut turn = Turn::begun(agent, &mut state);
+        let mut turn = TurnUnderWay::begun(agent, &mut state);
         turn.set_context(time_and_rules("[Rules]\nBe brief."), Vec::new());
-        let (messages, _) = turn.full_context().await.unwrap();
+        let messages = turn.model_request().unwrap().messages;
         assert_eq!(
             roles_and_texts(&messages)[1..],
             [
@@ -660,9 +597,9 @@ mod tests {
         state.thread_mut(ThreadId::default()).turn = None;
 
         state.perceive(ThreadId::default(), vec![heard("once more")]);
-        let mut turn = Turn::begun(agent, &mut state);
+        let mut turn = TurnUnderWay::begun(agent, &mut state);
         turn.set_context(time_and_rules("[Rules]\nBe very brief."), Vec::new());
-        let (messages, _) = turn.full_context().await.unwrap();
+        let messages = turn.model_request().unwrap().messages;
         assert_eq!(
             roles_and_texts(&messages)[1..],
             [
@@ -675,7 +612,16 @@ mod tests {
         );
     }
 
-    /// Issue 537: what a summary is written of (`Turn::conversation_until`) holds no part, given
+    /// What a summary of the branch of `turn` up to `last` is written of, as a compaction gives
+    /// it its model (`Branch::conversation_until`, `Turn::messages_of`).
+    async fn conversation_until(turn: &TurnUnderWay<'_>, last: Digest) -> Vec<Message> {
+        let items = turn.branch().conversation_until(last).unwrap().expect("an entry of it");
+        let mut messages = turn.view().messages_of(items);
+        turn.view().load_attachments(&mut messages).await.unwrap();
+        messages
+    }
+
+    /// Issue 537: what a summary is written of (`Branch::conversation_until`) holds no part, given
     /// or placed - also one taken back only after where it ends, which a compaction neither
     /// carries over nor keeps.
     #[tokio::test]
@@ -684,14 +630,14 @@ mod tests {
         let mut state = AgentChannelState::default();
         state.perceive(ThreadId::default(), vec![heard("hello")]);
         {
-            let mut turn = Turn::begun(agent, &mut state);
+            let mut turn = TurnUnderWay::begun(agent, &mut state);
             turn.set_context(time_and_rules("[Rules]\nBe brief."), Vec::new());
-            turn.commit(false, &Discard).await;
+            turn.commit(false, &mut Telling::default());
         }
         state.perceive(ThreadId::default(), vec![heard("again")]);
-        let mut turn = Turn::begun(agent, &mut state);
+        let mut turn = TurnUnderWay::begun(agent, &mut state);
         turn.set_context(time_and_rules("[Rules]\nBe very brief."), Vec::new());
-        let transcript = &turn.situation().agent_channel_state().transcript;
+        let transcript = &turn.agent_channel_state().transcript;
         let head = transcript.digest(ThreadId::default()).unwrap();
         let again = transcript
             .entries(ThreadId::default())
@@ -700,9 +646,9 @@ mod tests {
             .unwrap();
         let expected =
             [(MessageRole::User, "hello".to_string()), (MessageRole::User, "again".to_string())];
-        let summarised = turn.conversation_until(head).await.unwrap();
+        let summarised = conversation_until(&turn, head).await;
         assert_eq!(roles_and_texts(&summarised), expected, "no part, given or placed");
-        let summarised = turn.conversation_until(again).await.unwrap();
+        let summarised = conversation_until(&turn, again).await;
         assert_eq!(
             roles_and_texts(&summarised),
             expected,
@@ -710,21 +656,20 @@ mod tests {
         );
     }
 
-    /// Issue 622: what a summary is written of (`Turn::conversation_until`) holds the brief a turn
-    /// answered, but not the brief under way, which a compaction carries over.
+    /// Issue 622: what a summary is written of (`Branch::conversation_until`) holds the brief a
+    /// turn answered, but not the brief under way, which a compaction carries over.
     #[tokio::test]
     async fn what_a_summary_is_written_of_holds_no_brief_under_way() {
         let agent = AgentId::new();
         let mut state = AgentChannelState::default();
         state.given_brief(ThreadId::default(), heard("Find the bug."));
-        Turn::begun(agent, &mut state).commit(false, &Discard).await;
+        TurnUnderWay::begun(agent, &mut state).commit(false, &mut Telling::default());
         state.given_brief(ThreadId::default(), heard("Fix it."));
-        let mut turn = Turn::begun(agent, &mut state);
+        let mut turn = TurnUnderWay::begun(agent, &mut state);
         turn.set_context(Vec::new(), Vec::new());
-        let head =
-            turn.situation().agent_channel_state().transcript.digest(ThreadId::default()).unwrap();
+        let head = turn.agent_channel_state().transcript.digest(ThreadId::default()).unwrap();
 
-        let summarised = turn.conversation_until(head).await.unwrap();
+        let summarised = conversation_until(&turn, head).await;
 
         let texts: Vec<_> = roles_and_texts(&summarised).into_iter().map(|(_, t)| t).collect();
         assert!(texts.iter().any(|t| t.contains("Find the bug.")), "the brief answered: {texts:?}");

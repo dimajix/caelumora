@@ -92,6 +92,7 @@ impl GenerateImageTool {
             visibility: ToolVisibility::SHOWN,
             classification: None,
             presentation: IMAGE_PRESENTATION,
+            accesses: Default::default(),
         };
         let description = described(prompts, NAMESPACE, IMAGE_GENERATION_KIND, tool, &values)?;
         Ok(Self { description, models })
@@ -128,7 +129,7 @@ impl Tool for GenerateImageTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let Call { model, prompt, negative_prompt, width, height, seed } = arguments(params)?;
         let model = self.model(model.as_deref())?;
@@ -165,6 +166,7 @@ mod tests {
     use caelumora_agents::testing::detached_actor_runtime;
     use caelumora_agents::testing::tool_named;
     use caelumora_agents::tool::{FixedTools, ToolProvider};
+    use caelumora_agents::turn::TurnUnderWay;
     use caelumora_api::component::{ComponentResult, Params};
     use caelumora_api::model::{ModelError, ModelResult};
     use caelumora_domain::actor::ActorId;
@@ -223,10 +225,13 @@ mod tests {
             ThreadId::default(),
             Work::new(Default::default(), None, Default::default(), Default::default()),
         );
-        let mut turn =
-            Turn::of(&mut state, ThreadId::default(), detached_actor_runtime(AgentId::default()))
-                .expect("a turn was begun");
-        tool_named(tool, GENERATE_IMAGE).execute(&params, None, &mut turn).await
+        let turn = TurnUnderWay::of(
+            &mut state,
+            ThreadId::default(),
+            detached_actor_runtime(AgentId::default()),
+        )
+        .expect("a turn was begun");
+        tool_named(tool, GENERATE_IMAGE).execute(&params, None, &turn.view()).await
     }
 
     #[tokio::test]

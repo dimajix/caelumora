@@ -8,8 +8,8 @@ mod agent_commands;
 mod external_agent;
 mod questions;
 
-use crate::activity::{ActivityError, ActivityProvider};
-use crate::command::AgentCommand;
+use crate::activity::{ActivityError, ActivityOutput, ActivityProvider};
+use crate::command::{AgentCommand, AgentCommandOutput};
 use crate::library::AgentsLibrary;
 use crate::message::{EmitOutProcessor, MessageProcessor, PerceiveInProcessor, ProcessingError};
 use crate::prompt::{ContextError, PositionParams, Prompt, PromptPosition, PromptProvider};
@@ -28,8 +28,7 @@ use caelumora_api::model::{LanguageModelClient, ModelProfileProvider, ModelResul
 use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, Rejection};
 use caelumora_domain::actor::{EventContext, RetryTarget};
 use caelumora_domain::agent::testing::make_personality;
-use caelumora_domain::agent::{AgentId, HearsDuringTurn, Personality};
-use caelumora_domain::chain::Position;
+use caelumora_domain::agent::{AgentId, Branch, HearsDuringTurn, Personality};
 use caelumora_domain::channel::{Channel, Participant};
 use caelumora_domain::command::{CommandDescription, CommandOutput, CommandParameter};
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor, ComponentFailPolicy};
@@ -39,7 +38,7 @@ use caelumora_domain::history::HistoryEntry;
 use caelumora_domain::message::{Message, MessageEvent, MessageId};
 use caelumora_domain::question::{Answers, Questions};
 use caelumora_domain::tool::testing::make_tool_description;
-use caelumora_domain::tool::{ToolDescription, ToolVisibility};
+use caelumora_domain::tool::{Access, Accesses, ToolDescription, ToolVisibility};
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::command_name::CommandName;
 use caelumora_domain::work::TurnId;
@@ -60,6 +59,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::convert::Infallible;
 use std::future;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
@@ -244,6 +244,8 @@ pub(super) fn agent_kernel(
         register_failing_emit(registry)?;
         register_renaming_calls(registry)?;
         register_whispering_tool(registry)?;
+        register_calling_tool(registry)?;
+        register_shelf_tools(registry)?;
         Ok(())
     };
     let defaults = ComponentConfig {
@@ -333,26 +335,27 @@ impl MessageProcessor for NoSecrets {
 
 impl PerceiveInProcessor for NoSecrets {}
 
-/// A prompt part that changes with every message the agent hears: how
-/// many entries its transcript was given, on every branch - also an
-/// external agent's, which begins anew with every call.
-#[derive(Debug)]
-struct HeardCount;
+/// A prompt part that changes every time it is asked: how often it was, the first time 1.
+#[derive(Debug, Default)]
+struct AskedCount {
+    asked: AtomicUsize,
+}
 
 #[async_trait::async_trait]
-impl PromptProvider for HeardCount {
-    async fn get_prompt(&self, situation: &Situation<'_>) -> Result<Prompt, ContextError> {
-        Ok(Prompt::from(format!("[Heard]\n{}", situation.agent_channel_state().transcript.end())))
+impl PromptProvider for AskedCount {
+    async fn get_prompt(&self, _: &Situation<'_>) -> Result<Prompt, ContextError> {
+        let asked = self.asked.fetch_add(1, Ordering::Relaxed) + 1;
+        Ok(Prompt::from(format!("[Asked]\n{asked}")))
     }
 }
 
-/// A prompt part that holds something only while its agent's transcript
-/// was given two entries at most - for the first call of an external agent
-/// `external_channel` builds, the first turn of an agent run here -, at
-/// `position`, and its withdrawal (issue 537).
+/// A prompt part that holds something only the first time it is asked - for the first call of an
+/// external agent `external_channel` builds, the first turn of an agent run here -, at `position`,
+/// and its withdrawal (issue 537).
 #[derive(Debug)]
 struct FirstOnly {
     position: PromptPosition,
+    asked: AtomicBool,
 }
 
 /// Registers `test_dropping_calls`: emit processors that drop every message calling the tool
@@ -427,6 +430,129 @@ fn register_whispering_tool(registry: &mut ComponentRegistry) -> Result<(), Regi
     )
 }
 
+/// Registers `test_calling_tool`: the tool `calling`, which answers which message calls it
+/// (`Turn::calling_message`, issue 557).
+fn register_calling_tool(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
+    registry.register(
+        ComponentKind::new("test_calling_tool").provides::<dyn ToolProvider>(),
+        |_descriptor, _context| {
+            let tool = Calling(make_tool_description("calling"));
+            let tools = FixedTools::new("calling".to_string(), vec![Arc::new(tool)]);
+            let mut facets = ComponentFacets::empty();
+            facets.insert::<dyn ToolProvider>(Arc::new(tools));
+            Ok(facets)
+        },
+    )
+}
+
+/// Registers `test_shelf_tools`: the tools `look`, which reads the shelf, and `put`, which writes
+/// it, as they say (`Tool::accesses`, issue 667) - each telling how many looks ran with it, on the
+/// one shelf they share.
+fn register_shelf_tools(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
+    registry.register(
+        ComponentKind::new("test_shelf_tools").provides::<dyn ToolProvider>(),
+        |_descriptor, _context| {
+            let shelf = Arc::new(Shelf::default());
+            let described = |name: &str, access: Access| ToolDescription {
+                accesses: Accesses::Declared(vec![access]),
+                ..make_tool_description(name)
+            };
+            let look = Looking {
+                description: described("look", Access::read("shelf://**")),
+                shelf: Arc::clone(&shelf),
+            };
+            let put = Putting { description: described("put", Access::write("shelf://**")), shelf };
+            let tools: Vec<Arc<dyn Tool>> = vec![Arc::new(look), Arc::new(put)];
+            let mut facets = ComponentFacets::empty();
+            facets
+                .insert::<dyn ToolProvider>(Arc::new(FixedTools::new("shelf".to_string(), tools)));
+            Ok(facets)
+        },
+    )
+}
+
+/// The looks at the shelf that run now, and the most that ran at once.
+#[derive(Debug, Default)]
+struct Shelf {
+    looking: AtomicUsize,
+    most: AtomicUsize,
+}
+
+/// The tool `look` on a shelf: it waits a little for another look to run beside it, and answers
+/// how many ran at once at most.
+#[derive(Debug)]
+struct Looking {
+    description: ToolDescription,
+    shelf: Arc<Shelf>,
+}
+
+#[async_trait::async_trait]
+impl Tool for Looking {
+    fn description(&self) -> &ToolDescription {
+        &self.description
+    }
+    async fn execute(
+        &self,
+        _params: &Value,
+        _answers: Option<&Answers>,
+        _turn: &Turn<'_>,
+    ) -> ToolResult<ToolOutput> {
+        let shelf = &self.shelf;
+        let now = shelf.looking.fetch_add(1, Ordering::SeqCst) + 1;
+        shelf.most.fetch_max(now, Ordering::SeqCst);
+        for _ in 0..200 {
+            if shelf.most.load(Ordering::SeqCst) >= 2 {
+                break;
+            }
+            time::sleep(Duration::from_millis(10)).await;
+        }
+        shelf.looking.fetch_sub(1, Ordering::SeqCst);
+        Ok(serde_json::json!({ "together": shelf.most.load(Ordering::SeqCst) }).into())
+    }
+}
+
+/// The tool `put` on a shelf: it answers how many looks ran as it began.
+#[derive(Debug)]
+struct Putting {
+    description: ToolDescription,
+    shelf: Arc<Shelf>,
+}
+
+#[async_trait::async_trait]
+impl Tool for Putting {
+    fn description(&self) -> &ToolDescription {
+        &self.description
+    }
+    async fn execute(
+        &self,
+        _params: &Value,
+        _answers: Option<&Answers>,
+        _turn: &Turn<'_>,
+    ) -> ToolResult<ToolOutput> {
+        let looking = self.shelf.looking.load(Ordering::SeqCst);
+        Ok(serde_json::json!({ "looking": looking }).into())
+    }
+}
+
+/// The tool `calling`, which answers the message of the turn that calls it.
+#[derive(Debug)]
+struct Calling(ToolDescription);
+
+#[async_trait::async_trait]
+impl Tool for Calling {
+    fn description(&self) -> &ToolDescription {
+        &self.0
+    }
+    async fn execute(
+        &self,
+        _params: &Value,
+        _answers: Option<&Answers>,
+        turn: &Turn<'_>,
+    ) -> ToolResult<ToolOutput> {
+        Ok(serde_json::json!({ "calling": turn.calling_message() }).into())
+    }
+}
+
 /// The tool `whisper`, hidden, which answers "psst".
 #[derive(Debug)]
 struct Whispering {
@@ -453,7 +579,7 @@ impl Tool for Whispering {
         &self,
         _params: &Value,
         _answers: Option<&Answers>,
-        _turn: &mut Turn<'_>,
+        _turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         Ok(serde_json::json!("psst").into())
     }
@@ -494,7 +620,8 @@ fn register_first_only(registry: &mut ComponentRegistry) -> Result<(), Registere
         |descriptor, _context| {
             let position = PositionParams::position_of(&descriptor.params, PromptPosition::Start)?;
             let mut facets = ComponentFacets::empty();
-            facets.insert::<dyn PromptProvider>(Arc::new(FirstOnly { position }));
+            let first_only = FirstOnly { position, asked: AtomicBool::new(false) };
+            facets.insert::<dyn PromptProvider>(Arc::new(first_only));
             Ok(facets)
         },
     )
@@ -506,8 +633,8 @@ impl PromptProvider for FirstOnly {
         self.position
     }
 
-    async fn get_prompt(&self, situation: &Situation<'_>) -> Result<Prompt, ContextError> {
-        let first = situation.agent_channel_state().transcript.end() <= Position::new(2);
+    async fn get_prompt(&self, _: &Situation<'_>) -> Result<Prompt, ContextError> {
+        let first = !self.asked.swap(true, Ordering::Relaxed);
         Ok(Prompt::from(if first { "[Rules]\nBe brief.".to_string() } else { String::new() }))
     }
 
@@ -546,7 +673,7 @@ impl Tool for Asking {
         &self,
         _params: &Value,
         answers: Option<&Answers>,
-        _turn: &mut Turn<'_>,
+        _turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let answers =
             answers.ok_or_else(|| ToolError::ExecutionFailed("no answers".to_string()))?;
@@ -595,14 +722,19 @@ impl Command for Marking {
 
 #[async_trait::async_trait]
 impl AgentCommand for Marking {
-    async fn execute(&self, args: &str, _turn: &mut Turn<'_>) -> CommandResult<CommandOutput> {
+    async fn execute(
+        &self,
+        args: &str,
+        _turn: &Turn<'_>,
+        _branch: &Branch<'_>,
+    ) -> CommandResult<AgentCommandOutput> {
         if args == "fail" {
             return Err(CommandError::Failed {
                 command: "mark".to_string(),
                 reason: "it was told to".to_string(),
             });
         }
-        Ok(CommandOutput::private("Marked."))
+        Ok(CommandOutput::private("Marked.").into())
     }
 }
 
@@ -629,12 +761,16 @@ impl ActivityProvider for Tidying {
         &self.0
     }
 
-    fn is_due(&self, _: &Situation<'_>) -> bool {
+    fn is_due(&self, _: &Situation<'_>, _: &Branch<'_>) -> bool {
         true
     }
 
-    async fn carry_out(&self, _: &mut Turn<'_>) -> Result<String, ActivityError> {
-        Ok(format!("{} done", self.0))
+    async fn carry_out(
+        &self,
+        _: &Turn<'_>,
+        _: &Branch<'_>,
+    ) -> Result<ActivityOutput, ActivityError> {
+        Ok(ActivityOutput { told: format!("{} done", self.0), replacement: None })
     }
 }
 
@@ -649,11 +785,15 @@ impl ActivityProvider for Hanging {
         "hanging"
     }
 
-    fn is_due(&self, _: &Situation<'_>) -> bool {
+    fn is_due(&self, _: &Situation<'_>, _: &Branch<'_>) -> bool {
         true
     }
 
-    async fn carry_out(&self, _: &mut Turn<'_>) -> Result<String, ActivityError> {
+    async fn carry_out(
+        &self,
+        _: &Turn<'_>,
+        _: &Branch<'_>,
+    ) -> Result<ActivityOutput, ActivityError> {
         future::pending().await
     }
 }
@@ -680,9 +820,9 @@ fn register_activities(registry: &mut ComponentRegistry) -> Result<(), Registere
     Ok(())
 }
 
-/// What reaches `watch` of a command carried out (issues 269, 299):
-/// that it began, if it was told so, the states the agent told of
-/// meanwhile, and the answer.
+/// What reaches `watch` of a command carried out (issues 269, 299): that it began, if it was told
+/// so, the states the agent told of after it was told so - after what began, where it stands then
+/// (issue 667) -, and the answer.
 async fn command_events(watch: &mut ChannelWatch) -> (Option<Envelope>, Vec<ActorState>, Envelope) {
     time::timeout(Duration::from_secs(5), async {
         let (mut started, mut states) = (None, Vec::new());
@@ -690,7 +830,7 @@ async fn command_events(watch: &mut ChannelWatch) -> (Option<Envelope>, Vec<Acto
             let envelope = watch.recv().await.expect("the channel is running");
             match envelope.event {
                 ActorEvent::CommandStarted { .. } => started = Some(envelope),
-                ActorEvent::StateChanged(state) => states.push(state),
+                ActorEvent::StateChanged(state) if started.is_some() => states.push(state),
                 ActorEvent::CommandExecuted { .. } | ActorEvent::CommandFailed { .. } => {
                     break (started, states, envelope)
                 }

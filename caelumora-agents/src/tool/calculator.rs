@@ -12,7 +12,7 @@ use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
-use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolVisibility};
+use caelumora_domain::tool::{Accesses, ToolDescription, ToolParameters, ToolVisibility};
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -43,7 +43,7 @@ impl Tool for CalculateTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         #[derive(Deserialize)]
         struct Expression {
@@ -81,6 +81,7 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                 visibility: ToolVisibility::SHOWN,
                 classification: None,
                 presentation: Default::default(),
+                accesses: Accesses::Declared(Vec::new()),
             },
             (),
         )?,
@@ -107,6 +108,7 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 mod tests {
     use super::*;
     use crate::testing;
+    use crate::turn::TurnUnderWay;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use serde_json::json;
     use std::f64::consts::{E, PI};
@@ -116,7 +118,7 @@ mod tests {
         let calculate =
             testing::tool_named(&tools(&testing::prompts()).unwrap(), CALCULATE_TOOL_NAME);
         let mut agent_channel_state = AgentChannelState::default();
-        let mut turn = Turn::begun(AgentId::default(), &mut agent_channel_state);
+        let turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel_state);
 
         let cases = vec![
             // The examples of the description of `expression`.
@@ -139,7 +141,7 @@ mod tests {
 
         for (expr, expected) in cases {
             let params = json!({ "expression": expr });
-            let result = calculate.execute(&params, None, &mut turn).await.unwrap();
+            let result = calculate.execute(&params, None, &turn.view()).await.unwrap();
             let val = result.value.as_f64().unwrap();
             assert!(
                 (val - expected).abs() < 1e-10,
@@ -156,7 +158,7 @@ mod tests {
         let calculate =
             testing::tool_named(&tools(&testing::prompts()).unwrap(), CALCULATE_TOOL_NAME);
         let mut agent_channel_state = AgentChannelState::default();
-        let mut turn = Turn::begun(AgentId::default(), &mut agent_channel_state);
+        let turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel_state);
 
         let too_deep = format!("{}1{}", "(".repeat(33), ")".repeat(33));
         let cases = [
@@ -177,8 +179,16 @@ mod tests {
         ];
         for expr in cases {
             let params = json!({ "expression": expr });
-            let result = calculate.execute(&params, None, &mut turn).await;
+            let result = calculate.execute(&params, None, &turn.view()).await;
             assert!(result.is_err(), "Expression {} should fail, got {:?}", expr, result);
         }
+    }
+
+    /// Issue 667: a calculation touches nothing, and runs beside any call.
+    #[test]
+    fn a_calculation_touches_nothing() {
+        let calculate =
+            testing::tool_named(&tools(&testing::prompts()).unwrap(), CALCULATE_TOOL_NAME);
+        assert_eq!(calculate.accesses(&json!({})), Accesses::Declared(Vec::new()));
     }
 }

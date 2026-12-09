@@ -9,9 +9,10 @@ use super::{listed, ASK_SUBAGENT, END_SUBAGENT};
 use crate::extension::{ErrorClass, SubAgentError, SubAgentWriter};
 use crate::NAMESPACE;
 use async_trait::async_trait;
-use caelumora_agents::command::AgentCommand;
+use caelumora_agents::command::{AgentCommand, AgentCommandOutput};
 use caelumora_agents::turn::Turn;
 use caelumora_api::command::{Command, CommandError, CommandResult};
+use caelumora_domain::agent::Branch;
 use caelumora_domain::channel::{ThreadId, ThreadOrigin};
 use caelumora_domain::command::{
     CommandDescription, CommandOutput, CommandParameter, ParameterKind,
@@ -121,7 +122,12 @@ impl Command for SubagentCommand {
 impl AgentCommand for SubagentCommand {
     /// The sub-agent started at the message the agent is then given, in the thread the command was
     /// issued in; one whose start cannot be told to the agent is ended again.
-    async fn execute(&self, args: &str, turn: &mut Turn<'_>) -> CommandResult<CommandOutput> {
+    async fn execute(
+        &self,
+        args: &str,
+        turn: &Turn<'_>,
+        _branch: &Branch<'_>,
+    ) -> CommandResult<AgentCommandOutput> {
         let (personality, brief) = self.read(args)?;
         let writer = turn.writer::<dyn SubAgentWriter>().await;
         let writer =
@@ -147,12 +153,12 @@ impl AgentCommand for SubagentCommand {
             content: Some(content),
             ..Message::new(situation.classification())
         };
-        turn.give(given, None);
-        Ok(CommandOutput::private(format!(
+        let said = CommandOutput::private(format!(
             "{} started a sub-agent of '{}' in thread {}.",
             turn.agent_name(),
             personality,
             thread
-        )))
+        ));
+        Ok(AgentCommandOutput::from(said).give(given, None))
     }
 }

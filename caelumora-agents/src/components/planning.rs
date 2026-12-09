@@ -16,10 +16,13 @@ use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::confidentiality::Classification;
-use caelumora_domain::plan::{Plan, PlanId, PlanProgress, PlanState, PlanStep};
+use caelumora_domain::course::Steering;
+use caelumora_domain::plan::{Plan, PlanId, PlanStep};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
-use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolPresentation, ToolVisibility};
+use caelumora_domain::tool::{
+    Access, Accesses, ToolDescription, ToolParameters, ToolPresentation, ToolVisibility,
+};
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -59,8 +62,9 @@ impl PlanningComponent {
 /// The tool `create_plan`: available at every point in a turn (not phase-gated) and without
 /// approval, as a tool without an effect outside the turn - whoever wants to see plans first sets
 /// a rule of a place that asks for it (issue 13), and `describe` shows them the plan. `execute`
-/// parses the plan and either stores it on `Turn` as a fresh plan, or, if one is already in
-/// progress, appends the new steps to it.
+/// parses the plan and checks its size, and changes nothing of the turn: the turn adopts the plan
+/// from the successful call as its step is collected - as its plan, or as steps added to the plan
+/// in progress (`TurnUnderWay::collected`, issue 668).
 #[derive(Debug)]
 struct CreatePlanTool {
     description: ToolDescription,
@@ -98,6 +102,7 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                 visibility: ToolVisibility::SHOWN,
                 classification: None,
                 presentation: PLAN_PRESENTATION,
+                accesses: Accesses::Declared(vec![Access::write("turn://plan")]),
             },
             &values,
         )?,
@@ -156,41 +161,24 @@ impl Tool for CreatePlanTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let incoming = parse_plan(params)?;
         // A plan larger than a plan may be is the model's to correct; the
         // plan in play stays as it was (issue 412).
-        let steps = turn.plan().map_or(0, |state| state.plan.steps.len()) + incoming.steps.len();
+        let planned = turn.planned_steps();
+        let steps = planned.unwrap_or(0) + incoming.steps.len();
         if steps > Plan::MAX_STEPS {
             return Err(ToolError::InvalidParameter(format!(
                 "the plan would have {steps} steps, but a plan has at most {}: make the steps larger",
                 Plan::MAX_STEPS
             )));
         }
-        // What it answers tells nothing.
-        match turn.take_plan() {
-            Some(mut state) => {
-                let start = state.plan.steps.len();
-                state.plan.summary = incoming.summary;
-                state.plan.steps.extend(incoming.steps);
-                if state.progress == PlanProgress::Finalizing {
-                    // Already told the model to synthesize a final answer -
-                    // redirect it to the newly-added work instead of
-                    // silently dropping it.
-                    state.progress = PlanProgress::Step(start);
-                }
-                // Otherwise (mid Step(k), k < start): leave progress
-                // untouched - the current step continues uninterrupted, and
-                // the new steps get picked up once it converges.
-                turn.set_plan(state);
-                Ok(ToolOutput::of_turn(serde_json::json!({ "status": "steps_added" }), turn))
-            }
-            None => {
-                turn.set_plan(PlanState { plan: incoming, progress: PlanProgress::Step(0) });
-                Ok(ToolOutput::of_turn(serde_json::json!({ "status": "accepted" }), turn))
-            }
-        }
+        // What it answers tells nothing. The turn adopts the plan the successful call asks of its
+        // course as its step is collected (`TurnUnderWay::collected`, issue 668).
+        let status = if planned.is_some() { "steps_added" } else { "accepted" };
+        let output = ToolOutput::of_turn(serde_json::json!({ "status": status }), turn);
+        Ok(output.steer(Steering::Plan(incoming)))
     }
 
     fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
@@ -229,7 +217,11 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 mod tests {
     use super::*;
     use crate::testing;
+    use crate::turn::TurnUnderWay;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
+    use caelumora_domain::message::MessageId;
+    use caelumora_domain::tool::testing::make_tool_call;
+    use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolCallState, ToolResultStatus};
     use serde_json::json;
 
     /// The tool `create_plan`, as the component gives it.
@@ -247,11 +239,32 @@ mod tests {
         assert_eq!(create_plan().description().presentation, PLAN_PRESENTATION);
     }
 
+    /// A call of `create_plan` with `params` that succeeded, as a step holds it once it ran: asking
+    /// the course to adopt its plan.
+    fn succeeded(params: Value) -> ToolCallState {
+        let plan = parse_plan(&params).expect("a plan");
+        let call = ToolCall {
+            id: Some("1".to_string()),
+            arguments: params,
+            ..make_tool_call(CREATE_PLAN_TOOL_NAME)
+        };
+        let result = ToolCallResult::of(
+            &call,
+            ToolResultStatus::Ok,
+            String::new(),
+            Classification::default(),
+        );
+        ToolCallState::answered(
+            call,
+            ToolCallResult { steering: Some(Steering::Plan(plan)), ..result },
+        )
+    }
+
     #[tokio::test]
-    async fn create_plan_tool_execute_stores_the_parsed_plan() {
+    async fn create_plan_accepts_a_plan_and_changes_nothing_of_the_turn() {
         let create_plan = create_plan();
         let mut agent_channel_state = AgentChannelState::default();
-        let mut turn = Turn::begun(AgentId::default(), &mut agent_channel_state);
+        let turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel_state);
 
         let params = json!({
             "summary": "Investigate and fix the bug",
@@ -261,80 +274,37 @@ mod tests {
             ]
         });
 
-        let result = create_plan.execute(&params, None, &mut turn).await;
-        assert!(result.is_ok());
-
-        let plan_state = turn.plan().expect("plan should be set after execute");
-        assert_eq!(plan_state.plan.summary, "Investigate and fix the bug");
-        assert_eq!(plan_state.plan.steps.len(), 2);
-        assert_eq!(plan_state.progress, PlanProgress::Step(0));
+        let result = create_plan.execute(&params, None, &turn.view()).await.expect("accepted");
+        assert_eq!(result.value["status"], "accepted");
+        let Some(Steering::Plan(plan)) = result.steering else { panic!("asks for its plan") };
+        assert_eq!(plan.steps.len(), 2, "the plan it was given");
+        assert!(turn.plan().is_none(), "adopted as its step is collected, not by the tool");
     }
 
     #[tokio::test]
-    async fn create_plan_tool_execute_appends_steps_to_a_plan_mid_step() {
+    async fn create_plan_adds_steps_once_a_plan_is_planned() {
         let create_plan = create_plan();
         let mut agent_channel_state = AgentChannelState::default();
-        let mut turn = Turn::begun(AgentId::default(), &mut agent_channel_state);
+        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel_state);
+        let params = json!({ "summary": "more", "steps": [ { "description": "second" } ] });
+        let earlier =
+            succeeded(json!({ "summary": "first", "steps": [ { "description": "first" } ] }));
+        turn.tool_calls().register(
+            MessageId::new(),
+            vec![earlier, ToolCallState::approved(make_tool_call("x"))],
+        );
 
-        turn.set_plan(PlanState {
-            progress: PlanProgress::Step(0),
-            plan: Plan {
-                id: PlanId::new(),
-                summary: "original".to_string(),
-                steps: vec![PlanStep { description: "first".to_string() }],
-            },
-        });
-
-        let params = json!({
-            "summary": "updated",
-            "steps": [ { "description": "second" } ]
-        });
-        let result = create_plan.execute(&params, None, &mut turn).await;
-        assert!(result.is_ok());
-
-        let plan_state = turn.plan().expect("plan should still be set");
-        assert_eq!(plan_state.plan.summary, "updated");
-        assert_eq!(plan_state.plan.steps.len(), 2);
-        assert_eq!(plan_state.plan.steps[1].description, "second");
-        // Mid-step progress is untouched - the current step continues uninterrupted.
-        assert_eq!(plan_state.progress, PlanProgress::Step(0));
-    }
-
-    #[tokio::test]
-    async fn create_plan_tool_execute_resumes_a_finalizing_plan_when_steps_are_added() {
-        let create_plan = create_plan();
-        let mut agent_channel_state = AgentChannelState::default();
-        let mut turn = Turn::begun(AgentId::default(), &mut agent_channel_state);
-
-        turn.set_plan(PlanState {
-            progress: PlanProgress::Finalizing,
-            plan: Plan {
-                id: PlanId::new(),
-                summary: "original".to_string(),
-                steps: vec![PlanStep { description: "first".to_string() }],
-            },
-        });
-
-        let params = json!({
-            "summary": "updated",
-            "steps": [ { "description": "one more thing" } ]
-        });
-        let result = create_plan.execute(&params, None, &mut turn).await;
-        assert!(result.is_ok());
-
-        let plan_state = turn.plan().expect("plan should still be set");
-        assert_eq!(plan_state.plan.steps.len(), 2);
-        // Redirected back to the newly-added step instead of staying Finalizing.
-        assert_eq!(plan_state.progress, PlanProgress::Step(1));
+        let result = create_plan.execute(&params, None, &turn.view()).await.expect("accepted");
+        assert_eq!(result.value["status"], "steps_added", "an earlier call of its step planned");
     }
 
     #[tokio::test]
     async fn create_plan_tool_execute_rejects_malformed_arguments() {
         let create_plan = create_plan();
         let mut agent_channel_state = AgentChannelState::default();
-        let mut turn = Turn::begun(AgentId::default(), &mut agent_channel_state);
+        let turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel_state);
 
-        let result = create_plan.execute(&json!({}), None, &mut turn).await;
+        let result = create_plan.execute(&json!({}), None, &turn.view()).await;
         assert!(
             matches!(result, Err(ToolError::InvalidParameter(_))),
             "the model is asked to correct the call: {result:?}"
@@ -343,35 +313,33 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_plan_has_at_most_its_number_of_steps_those_appended_included() {
+    async fn a_plan_has_at_most_its_number_of_steps_those_planned_included() {
         let create_plan = create_plan();
         let mut agent_channel_state = AgentChannelState::default();
-        let mut turn = Turn::begun(AgentId::default(), &mut agent_channel_state);
+        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel_state);
         let steps = |n: usize| json!({ "summary": "work", "steps": (0..n).map(|i| json!({ "description": format!("step {i}") })).collect::<Vec<_>>() });
 
-        let result = create_plan.execute(&steps(Plan::MAX_STEPS + 1), None, &mut turn).await;
+        let result = create_plan.execute(&steps(Plan::MAX_STEPS + 1), None, &turn.view()).await;
         assert!(
             matches!(&result, Err(ToolError::InvalidParameter(m)) if m.contains("at most 20")),
             "the model is asked to correct the call: {result:?}"
         );
-        assert!(turn.plan().is_none());
 
-        create_plan
-            .execute(&steps(Plan::MAX_STEPS - 1), None, &mut turn)
-            .await
-            .expect("one step less than it may have");
-        let result = create_plan.execute(&steps(2), None, &mut turn).await;
+        // An earlier call of the step planned one step less than a plan may have.
+        let earlier = succeeded(steps(Plan::MAX_STEPS - 1));
+        turn.tool_calls().register(
+            MessageId::new(),
+            vec![earlier, ToolCallState::approved(make_tool_call("x"))],
+        );
+        let result = create_plan.execute(&steps(2), None, &turn.view()).await;
         assert!(
             matches!(result, Err(ToolError::InvalidParameter(_))),
-            "appended, it would have one too many: {result:?}"
+            "added, it would have one too many: {result:?}"
         );
-        assert_eq!(
-            turn.plan().expect("the plan stays").plan.steps.len(),
-            Plan::MAX_STEPS - 1,
-            "as it was"
-        );
-        create_plan.execute(&steps(1), None, &mut turn).await.expect("the last step it may have");
-        assert_eq!(turn.plan().unwrap().plan.steps.len(), Plan::MAX_STEPS);
+        create_plan
+            .execute(&steps(1), None, &turn.view())
+            .await
+            .expect("the last step it may have");
     }
 
     #[test]
@@ -397,7 +365,7 @@ mod tests {
     #[tokio::test]
     async fn create_plan_tool_contributes_the_planning_system_prompt() {
         let mut state = AgentChannelState::default();
-        let turn = Turn::begun(Default::default(), &mut state);
+        let turn = TurnUnderWay::begun(Default::default(), &mut state);
         let prompt = PlanningComponent::new(PromptPosition::Start, testing::prompts())
             .get_prompt(&turn.situation())
             .await
@@ -438,5 +406,12 @@ mod tests {
             ),
             "serde names what is missing"
         );
+    }
+
+    /// Issue 667: `create_plan` writes the turn's plan.
+    #[test]
+    fn create_plan_writes_the_turns_plan() {
+        let plan = Accesses::Declared(vec![Access::write("turn://plan")]);
+        assert_eq!(create_plan().accesses(&json!({})), plan);
     }
 }

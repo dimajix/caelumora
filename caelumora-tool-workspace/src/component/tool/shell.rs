@@ -180,7 +180,7 @@ impl Tool for RunCommandTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, shell) = shell(turn).await?;
         let Run { command, wait_secs } = arguments(params)?;
@@ -223,7 +223,7 @@ impl Tool for CommandOutputTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, shell) = shell(turn).await?;
         let Follow { id, offset, wait_secs } = arguments(params)?;
@@ -258,7 +258,7 @@ impl Tool for KillCommandTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, shell) = shell(turn).await?;
         let Follow { id, offset, .. } = arguments(params)?;
@@ -311,12 +311,12 @@ mod tests {
     async fn a_command_runs_in_the_session_s_workspace_and_its_result_is_classified_as_it() {
         let world = session_with_workspace().await;
         let mut state = AgentChannelState::default();
-        let mut turn = workspace_turn(&world, &mut state);
+        let turn = workspace_turn(&world, &mut state);
         let ran = tool_named(&the_component(), RUN_COMMAND)
             .execute(
                 &json!({ "command": "echo draft > notes.md; cat notes.md; ls" }),
                 None,
-                &mut turn,
+                &turn.view(),
             )
             .await
             .unwrap();
@@ -360,13 +360,13 @@ mod tests {
     async fn a_long_process_is_handed_back_followed_and_killed() {
         let world = session_with_workspace().await;
         let mut state = AgentChannelState::default();
-        let mut turn = workspace_turn(&world, &mut state);
+        let turn = workspace_turn(&world, &mut state);
         let tool = the_component();
         let running = tool_named(&tool, RUN_COMMAND)
             .execute(
                 &json!({ "command": "echo begun; sleep 30", "wait_secs": 0.3 }),
                 None,
-                &mut turn,
+                &turn.view(),
             )
             .await
             .unwrap();
@@ -378,7 +378,7 @@ mod tests {
             .execute(
                 &json!({ "id": begun.id, "offset": begun.next_offset, "wait_secs": 0.1 }),
                 None,
-                &mut turn,
+                &turn.view(),
             )
             .await
             .unwrap();
@@ -389,13 +389,13 @@ mod tests {
             "nothing new"
         );
         let killed = tool_named(&tool, KILL_COMMAND)
-            .execute(&json!({ "id": begun.id }), None, &mut turn)
+            .execute(&json!({ "id": begun.id }), None, &turn.view())
             .await
             .unwrap();
         let killed = read_back(&killed.value);
         assert_eq!(killed.status, ProcessStatus::Killed);
         let unknown = tool_named(&tool, COMMAND_OUTPUT)
-            .execute(&json!({ "id": "nonesuch" }), None, &mut turn)
+            .execute(&json!({ "id": "nonesuch" }), None, &turn.view())
             .await;
         assert!(
             matches!(unknown, Err(ToolError::InvalidParameter(_))),
@@ -407,13 +407,17 @@ mod tests {
     async fn an_interrupted_call_kills_its_process() {
         let world = session_with_workspace().await;
         let mut state = AgentChannelState::default();
-        let mut turn = workspace_turn(&world, &mut state);
+        let turn = workspace_turn(&world, &mut state);
         let tool = the_component();
         let marker = world.dir().join("still-running");
         let command = format!("sleep 1.5 && touch {}", marker.display());
         let interrupted = time::timeout(
             Duration::from_millis(300),
-            tool_named(&tool, RUN_COMMAND).execute(&json!({ "command": command }), None, &mut turn),
+            tool_named(&tool, RUN_COMMAND).execute(
+                &json!({ "command": command }),
+                None,
+                &turn.view(),
+            ),
         )
         .await;
         assert!(interrupted.is_err(), "dropped while it waited");

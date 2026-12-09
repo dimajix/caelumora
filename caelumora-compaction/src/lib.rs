@@ -28,6 +28,7 @@ pub mod summary_compaction;
 mod testing;
 
 use async_trait::async_trait;
+use caelumora_agents::situation::Situation;
 use caelumora_agents::turn::Turn;
 use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
 use caelumora_domain::message::{CallMeasures, Message};
@@ -93,15 +94,15 @@ pub trait KnowledgeRestorer: Send + Sync + Debug {
 
     /// What of `given` - knowledge of entities of its kind, each as the agent first knew it, in
     /// the order it last knew them: an entity by its id, a place within it by its place too (issue
-    /// 538) - it gives `turn`'s agent again, as each is now; one it can no longer give there is
-    /// left out.
+    /// 538) - it gives the agent of `situation` again, as each is now; one it can no longer give
+    /// there is left out.
     ///
     /// # Errors
     /// `KnowledgeUnreadable` if what it gives cannot be read, `NoSession`
     /// if the agent is in none.
     async fn give_again(
         &self,
-        turn: &mut Turn<'_>,
+        situation: &Situation<'_>,
         given: &[KnowledgeSource],
     ) -> Result<Vec<GivenAgain>, CompactionError>;
 }
@@ -184,8 +185,6 @@ pub enum CompactionError {
     KnowledgeUnreadable,
     #[error("the agent is in no session")]
     NoSession,
-    #[error("the context could not be replaced")]
-    NotReplaced,
     /// A text it is given, or asks its model with, cannot be had (issue 57).
     #[error("{0}")]
     Prompt(#[from] PromptError),

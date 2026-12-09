@@ -1,28 +1,29 @@
-//! The situation of a piece of work of an agent, to read (issues 204,
-//! 399): where it stands and what it sees from there - who works, for whom
-//! and bound by what, what it has seen so far, the agent's state in its
-//! channel, and its session to navigate. A piece of work is a turn of an agent run
-//! here or an external agent's exchange with its remote agent - both a
-//! `Work` in the domain; a [`Situation`] is what both kinds have. What only a
-//! turn has - staged changes, tool calls, the plan, what it says and does in
-//! its channel - is `Turn`'s, which reads through its situation
-//! (`Turn::situation`) and passes none of it on.
+//! The situation of a piece of work of an agent, to read (issues 204, 399): where it stands and
+//! what it sees from there - who works, for whom and bound by what, what it has seen so far, the
+//! tools it was offered, and its session to navigate. A piece of work is a turn of an agent run
+//! here or an external agent's exchange with its remote agent - both a `Work` in the domain; a
+//! [`Situation`] is what both kinds have. What only a turn has - staged changes, tool calls, the
+//! plan, what it says and does in its channel - is `TurnUnderWay`'s, which reads through its
+//! situation (`TurnUnderWay::situation`) and passes none of it on.
 //!
-//! Components that only read - a `PromptProvider`, a `ToolProvider` asked
-//! what it offers - are given a `Situation` rather than a `Turn`, so that
-//! they serve both kinds of agent.
+//! A situation holds none of the agent's state in its channel (issue 667): a tool's call reads
+//! where its work stands, never the agent's transcript. What reads that state is given it beside
+//! the situation: the `ContextProvider` the state, an activity the branch it works on (`Branch`).
+//!
+//! Components that only read - a `PromptProvider`, a `ToolProvider` asked what it offers - are
+//! given a `Situation` rather than a `TurnUnderWay`, so that they serve both kinds of agent.
 
 use caelumora_api::reader::{ChannelReader, SessionReader, ViewResult};
 use caelumora_api::runtime::ActorRuntime;
 use caelumora_domain::actor::{ActorId, RequestReason};
-use caelumora_domain::agent::{AgentChannelState, AgentId};
+use caelumora_domain::agent::AgentId;
 use caelumora_domain::channel::{ChannelId, ThreadId};
 use caelumora_domain::confidentiality::Classification;
-use caelumora_domain::context::{ContextResolver, ModelProfile};
-use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
+use caelumora_domain::context::ModelProfile;
+use caelumora_domain::prompt_catalogue::PromptTexts;
 use caelumora_domain::secret::Secrets;
 use caelumora_domain::session::SessionId;
-use caelumora_domain::tool::ToolSet;
+use caelumora_domain::tool::{ToolDescription, ToolSet};
 use caelumora_domain::value::name::Name;
 use caelumora_domain::value::time_zone::TimeZone;
 use caelumora_domain::work::Work;
@@ -36,23 +37,33 @@ pub struct Situation<'a> {
     work: &'a Work,
     /// The thread whose branch of the agent's transcript the work reads and extends (issue 602).
     branch_thread_id: ThreadId,
-    agent_channel_state: &'a AgentChannelState,
+    /// The tool sets the work began with (`AgentChannelState::tool_sets`).
+    tool_sets: &'a [ToolSet],
     /// The runtime of the agent's actor: what it asks of its channel and
     /// what it navigates.
     runtime: &'a dyn ActorRuntime,
 }
 
 impl<'a> Situation<'a> {
-    /// `work` of the agent of `runtime` on the branch of `branch_thread_id`, with its state in the
-    /// channel, read through the actor's `runtime`.
+    /// `work` of the agent of `runtime` on the branch of `branch_thread_id`, offered `tool_sets`,
+    /// read through the actor's `runtime`.
     pub(crate) fn new(
         work: &'a Work,
         branch_thread_id: ThreadId,
-        agent_channel_state: &'a AgentChannelState,
+        tool_sets: &'a [ToolSet],
         runtime: &'a dyn ActorRuntime,
     ) -> Self {
         let agent_id = runtime.agent().id;
-        Self { agent_id, work, branch_thread_id, agent_channel_state, runtime }
+        Self { agent_id, work, branch_thread_id, tool_sets, runtime }
+    }
+
+    /// The same work, offered `tool_sets` instead: as it is once they are offered - what a turn's
+    /// context is assembled for before it is (issue 667).
+    pub(crate) fn offered<'b>(&self, tool_sets: &'b [ToolSet]) -> Situation<'b>
+    where
+        'a: 'b,
+    {
+        Situation { tool_sets, ..*self }
     }
 
     /// The agent whose work this is.
@@ -116,6 +127,12 @@ impl<'a> Situation<'a> {
         self.work.label()
     }
 
+    /// Its label as it would be once it has seen what is classified `seen` (`Work::see`): what is
+    /// produced from what it is given along is classified at least so (issue 667).
+    pub fn label_having_seen(&self, seen: &[Classification]) -> Classification {
+        self.work.label_having_seen(seen)
+    }
+
     /// The agent's session as the work reads it from its channel (issue
     /// 163): the root of what it may read elsewhere - the other channels and
     /// their histories - at the
@@ -155,27 +172,6 @@ impl<'a> Situation<'a> {
         self.runtime.channel(self.initiator(), self.work.classification.clone()).await
     }
 
-    /// The agent's state in this channel as it stands: what components read
-    /// their state from (issue 65). Changes a turn made count only once it
-    /// completes.
-    pub fn agent_channel_state(&self) -> &'a AgentChannelState {
-        self.agent_channel_state
-    }
-
-    /// Where each entry of the agent's transcript stands in what its model
-    /// is given next, in tokens, and whether a call measured any of it
-    /// (`ContextResolver::token_positions`, issue 284): how full its context
-    /// is, and where it may be cut. `None` if the work's context cannot be
-    /// resolved.
-    ///
-    /// # Errors
-    /// `PromptError` if a text it is given cannot be had.
-    pub fn token_positions(&self) -> Result<Option<(Vec<u64>, bool)>, PromptError> {
-        let thread = self.branch_thread_id();
-        ContextResolver::of(self.agent_channel_state, thread, self.runtime.prompts())
-            .token_positions(&self.work.context, self.work.turn_id, ActorId::Agent(self.agent_id))
-    }
-
     /// How the agent's model is given its context (issue 135): what a
     /// prompt part tells of how what it is given is marked.
     pub fn profile(&self) -> ModelProfile {
@@ -195,18 +191,16 @@ impl<'a> Situation<'a> {
         self.work.context.frame.time_zone
     }
 
-    /// The tool sets the work began with, as its model is offered them
-    /// (issue 194) - kept in the agent's state by the digest its context
-    /// names. None for work that offers no tools, e.g. an external agent's.
+    /// The tool sets the work began with, as its model is offered them (issue 194). None for work
+    /// that offers no tools, e.g. an external agent's.
     pub fn tool_sets(&self) -> &'a [ToolSet] {
-        let state = self.agent_channel_state;
-        self.work
-            .context
-            .frame
-            .tools
-            .and_then(|digest| state.offered_tools.get(&digest))
-            .map(Vec::as_slice)
-            .unwrap_or_default()
+        self.tool_sets
+    }
+
+    /// The tools of the sets the work began with (`tool_sets`): what its model is offered, and
+    /// what its calls are labelled and put up for approval by (issue 137).
+    pub(crate) fn tools(&self) -> impl Iterator<Item = &'a ToolDescription> + 'a {
+        self.tool_sets.iter().flat_map(|set| &set.tools)
     }
 
     /// The secrets that may be read in the work's name (`ActorRuntime::secrets`, issue 516): what

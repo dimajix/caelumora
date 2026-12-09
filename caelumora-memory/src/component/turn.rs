@@ -2,12 +2,12 @@
 //!
 //! The memory is the plugin's to keep and to decide about: a work reads what it may recall where
 //! it reads from through the `MemoryReader` of its situation, and a turn reserves the number of a
-//! new entry through the `MemoryWriter` it is given. What a turn changes it stages
-//! (`Turn::stage`), and the plugin commits it when the turn completes, checking every change and
-//! deriving where it was made. [`TurnMemory`] is the logic on top: remembering, updating,
-//! forgetting and reclassifying, each only of what the turn sees - an entry recalled here, or one
-//! it remembered itself -, so that a tool can answer its model at once. The `agent_memory`
-//! component uses it for its tools.
+//! new entry through the `MemoryWriter` it is given. What a turn changes a tool's call stages with
+//! its output (`ToolOutput::stage`), and the plugin commits it when the turn completes, checking
+//! every change and deriving where it was made. [`TurnMemory`] is the logic on top: remembering,
+//! updating, forgetting and reclassifying, each only of what the turn sees - an entry recalled
+//! here, or one it remembered itself -, each giving the change to stage, so that a tool can answer
+//! its model at once. The `agent_memory` component uses it for its tools.
 
 use crate::extension::{MemoryReader, MemoryWriter};
 use crate::memory::{MemoryChange, MemoryId};
@@ -17,12 +17,13 @@ use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::ledger::Change;
 use std::sync::Arc;
 
-/// An agent's memory as a turn sees it: every function takes the turn.
+/// An agent's memory as a turn sees it: every function takes the view of the turn, and gives the
+/// change a call stages.
 pub(crate) struct TurnMemory;
 
 impl TurnMemory {
     /// Remembers `text`, classified as the turn has seen so far (`Situation::label`, issue 168):
-    /// committed when the turn completes. Returns its number.
+    /// committed when the turn completes. Returns its number, and the change to stage.
     ///
     /// As a note's, the number is reserved at once by the plugin, which keeps the agent's numbers
     /// (`MemoryWriter::reserve_id`), instead of being derived from the memory and the turn's staged
@@ -31,64 +32,62 @@ impl TurnMemory {
     /// don't write" (issues 19, 607).
     ///
     /// # Errors
-    /// `ExecutionFailed` where the memory cannot be reached - a turn in no session -, no number
-    /// can be reserved, or the change cannot be kept with the turn.
-    pub(crate) async fn remember(turn: &mut Turn<'_>, text: String) -> ToolResult<MemoryId> {
+    /// `ExecutionFailed` where the memory cannot be reached - a turn in no session -, or no number
+    /// can be reserved.
+    pub(crate) async fn remember(
+        turn: &Turn<'_>,
+        text: String,
+    ) -> ToolResult<(MemoryId, MemoryChange)> {
         let reserved = Self::writer(turn).await?.reserve_id().await;
         let id = reserved.map_err(|e| {
             ToolError::ExecutionFailed(format!("no number could be reserved for the entry: {e}"))
         })?;
         let classification = turn.situation().label();
-        Self::stage(turn, Change::Add { id, text, classification })?;
-        Ok(id)
+        Ok((id, MemoryChange(Change::Add { id, text, classification })))
     }
 
     /// Updates entry `id` - one the turn sees (`knows`) - to say `text` when the turn completes
     /// (issue 302): classified as the turn has seen so far and written in its channel, as an entry
-    /// it remembers is, and recalled from then on where one remembered here would be. Returns
-    /// whether there was one.
+    /// it remembers is, and recalled from then on where one remembered here would be. Returns the
+    /// change to stage, `None` if there is no such entry.
     ///
     /// # Errors
-    /// As `remember`.
+    /// `ExecutionFailed` where what the turn staged cannot be read.
     pub(crate) async fn update(
-        turn: &mut Turn<'_>,
+        turn: &Turn<'_>,
         id: MemoryId,
         text: String,
-    ) -> ToolResult<bool> {
+    ) -> ToolResult<Option<MemoryChange>> {
         if !Self::knows(turn, id).await? {
-            return Ok(false);
+            return Ok(None);
         }
         let classification = turn.situation().label();
-        Self::stage(turn, Change::Update { id, text, classification })?;
-        Ok(true)
+        Ok(Some(MemoryChange(Change::Update { id, text, classification })))
     }
 
-    /// Forgets entry `id` - one the turn sees (`knows`) - when the turn completes. Returns whether
-    /// there was one.
+    /// Forgets entry `id` - one the turn sees (`knows`) - when the turn completes. Returns the
+    /// change to stage, `None` if there is no such entry.
     ///
     /// # Errors
-    /// As `remember`.
-    pub(crate) async fn forget(turn: &mut Turn<'_>, id: MemoryId) -> ToolResult<bool> {
-        if !Self::knows(turn, id).await? {
-            return Ok(false);
-        }
-        Self::stage(turn, Change::Remove { id })?;
-        Ok(true)
+    /// As `update`.
+    pub(crate) async fn forget(turn: &Turn<'_>, id: MemoryId) -> ToolResult<Option<MemoryChange>> {
+        let known = Self::knows(turn, id).await?;
+        Ok(known.then_some(MemoryChange(Change::Remove { id })))
     }
 
     /// Reclassifies entry `id` as `classification` (issue 133) - one the turn sees (`knows`) - if
     /// the kernel lets the agent (`MemoryWriter::may_reclassify`): never above the turn's channel.
     /// Committed when the turn completes; from then on the entry is recalled where its new
-    /// classification may be read.
+    /// classification may be read. Returns the change to stage.
     ///
     /// # Errors
     /// `InvalidParameter` if there is no such entry here, `PermissionDenied` if the policy refuses,
-    /// or as `remember`.
+    /// or as `remember` and `update`.
     pub(crate) async fn reclassify(
-        turn: &mut Turn<'_>,
+        turn: &Turn<'_>,
         id: MemoryId,
         classification: Classification,
-    ) -> ToolResult<()> {
+    ) -> ToolResult<MemoryChange> {
         if !Self::knows(turn, id).await? {
             return Err(ToolError::InvalidParameter(format!(
                 "there is no entry #{id} you remember here"
@@ -99,7 +98,7 @@ impl TurnMemory {
                 "reclassifying entry #{id} as {classification}"
             )));
         }
-        Self::stage(turn, Change::Reclassify { id, classification })
+        Ok(MemoryChange(Change::Reclassify { id, classification }))
     }
 
     /// Whether entry `id` stands as the turn sees it, and is the turn's to change: recalled here
@@ -125,11 +124,5 @@ impl TurnMemory {
         turn.writer::<dyn MemoryWriter>()
             .await
             .ok_or_else(|| ToolError::ExecutionFailed("your memory cannot be reached here".into()))
-    }
-
-    /// Stages `change` on the turn.
-    fn stage(turn: &mut Turn<'_>, change: Change<MemoryId>) -> ToolResult<()> {
-        turn.stage(&MemoryChange(change))
-            .map_err(|e| ToolError::ExecutionFailed(format!("the change cannot be kept: {e}")))
     }
 }

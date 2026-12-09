@@ -206,8 +206,7 @@ where
 /// What the agent knows on `path` as a model given the path sees it whole (`as_seen_whole`, issue
 /// 538): each entry that holds a message, with the knowledge it holds - what it gives, if it is
 /// given (`TranscriptEntry::knowledge`), and what its tools read or wrote
-/// (`ToolCallResult::knowledge`). What a write is checked against
-/// (`AgentChannelState::last_known`), and a compaction gives again.
+/// (`ToolCallResult::knowledge`, `knowledge_of`). What a compaction gives again.
 pub fn knowledge_as_seen_whole<'a, P>(
     path: P,
 ) -> Vec<(&'a Node<TranscriptEntry>, Vec<KnowledgeSource>)>
@@ -217,12 +216,19 @@ where
 {
     as_seen_whole(path)
         .into_iter()
-        .map(|(node, message)| {
-            let read = message.tool_results.iter().flat_map(|r| &r.knowledge);
-            let known = node.entry.knowledge().into_iter().chain(read.map(|k| &k.source));
-            (node, known.cloned().collect())
-        })
+        .map(|(node, message)| (node, knowledge_of(node, &message).cloned().collect()))
         .collect()
+}
+
+/// The knowledge the entry `node` holds, its message standing as `message`: what it gives, if it
+/// is given (`TranscriptEntry::knowledge`), and what its tools read or wrote
+/// (`ToolCallResult::knowledge`, issue 538).
+pub(crate) fn knowledge_of<'a>(
+    node: &'a Node<TranscriptEntry>,
+    message: &'a Message,
+) -> impl Iterator<Item = &'a KnowledgeSource> {
+    let read = message.tool_results.iter().flat_map(|r| &r.knowledge);
+    node.entry.knowledge().into_iter().chain(read.map(|k| &k.source))
 }
 
 /// What is given on `path` as a model given the path is given it (issues 389, 537): each entry

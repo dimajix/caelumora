@@ -2,16 +2,17 @@
 //! own once its context fills `threshold` of its model's context size.
 //!
 //! How full the context is, is measured by the calls made on it and estimated beyond them
-//! (`Situation::token_positions`); only once a call made on the branch measured it, not
+//! (`Branch::token_positions`); only once a call made on the branch measured it, not
 //! right after a compaction, whose branch no call measured yet. A model that reports no context
 //! size gives nothing to measure against: its agent does not compact on its own, which the
 //! component says once.
 
 use super::{nothing_to_compact, CompactionComponent};
 use async_trait::async_trait;
-use caelumora_agents::activity::{ActivityError, ActivityProvider};
+use caelumora_agents::activity::{ActivityError, ActivityOutput, ActivityProvider};
 use caelumora_agents::situation::Situation;
 use caelumora_agents::turn::Turn;
+use caelumora_domain::agent::Branch;
 use std::sync::atomic::Ordering;
 use tracing::info;
 
@@ -24,13 +25,11 @@ impl ActivityProvider for CompactionComponent {
         ACTIVITY
     }
 
-    fn is_due(&self, situation: &Situation<'_>) -> bool {
+    fn is_due(&self, situation: &Situation<'_>, branch: &Branch<'_>) -> bool {
         // A text that cannot be had fails the next call of the model, not this.
-        let Ok(Some((positions, true))) = situation.token_positions() else { return false };
+        let Ok(Some((positions, true))) = branch.token_positions() else { return false };
         let tokens = positions.last().copied().unwrap_or(0);
-        let part = situation.agent_channel_state().thread(situation.branch_thread_id());
-        let size = part.and_then(|part| part.used).and_then(|usage| usage.context_size);
-        let Some(size) = size.filter(|size| *size > 0) else {
+        let Some(size) = branch.context_size().filter(|size| *size > 0) else {
             if !self.told_no_size.swap(true, Ordering::Relaxed) {
                 info!("Agent {}: its model reports no context size; it does not compact its context on its own", situation.agent_id());
             }
@@ -40,14 +39,23 @@ impl ActivityProvider for CompactionComponent {
         tokens as f64 >= self.threshold * size as f64
     }
 
-    async fn carry_out(&self, turn: &mut Turn<'_>) -> Result<String, ActivityError> {
-        let compacted = self.compact(turn).await.map_err(|e| {
+    async fn carry_out(
+        &self,
+        turn: &Turn<'_>,
+        branch: &Branch<'_>,
+    ) -> Result<ActivityOutput, ActivityError> {
+        let compacted = self.compact(turn, branch).await.map_err(|e| {
             ActivityError::Failed(format!(
                 "{} could not compact its context: {e}",
                 turn.agent_name()
             ))
         })?;
-        Ok(compacted.unwrap_or_else(|| nothing_to_compact(turn.agent_name())))
+        Ok(match compacted {
+            Some((told, replacement)) => ActivityOutput { told, replacement: Some(replacement) },
+            None => {
+                ActivityOutput { told: nothing_to_compact(turn.agent_name()), replacement: None }
+            }
+        })
     }
 }
 
@@ -75,7 +83,7 @@ mod tests {
         let component = component(&Arc::new(strategy));
         let mut turn = workspace_turn(&world, &mut state);
         before(&mut turn, world.agent);
-        component.carry_out(&mut turn).await
+        Ok(component.carry_out(&turn.view(), &turn.branch()).await?.told)
     }
 
     #[tokio::test]
@@ -110,7 +118,7 @@ mod tests {
         let mut state = AgentChannelState::default();
         state.perceive(ThreadId::line(world.session.channels()[0].id()), vec![heard("hello")]);
         let mut turn = workspace_turn(&world, &mut state);
-        assert!(!component.is_due(&turn.situation()), "nothing measured");
+        assert!(!component.is_due(&turn.situation(), &turn.branch()), "nothing measured");
 
         let call = |prompt: u64, size: Option<u64>| Message {
             sender_id: ActorId::Agent(world.agent),
@@ -126,10 +134,13 @@ mod tests {
             ..make_message(MessageId::new())
         };
         turn.record_said(call(700, Some(1000)));
-        assert!(!component.is_due(&turn.situation()), "701 of 1000");
+        assert!(!component.is_due(&turn.situation(), &turn.branch()), "701 of 1000");
         turn.record_said(call(800, Some(1000)));
-        assert!(component.is_due(&turn.situation()), "801 of 1000");
+        assert!(component.is_due(&turn.situation(), &turn.branch()), "801 of 1000");
         turn.record_said(call(900, None));
-        assert!(!component.is_due(&turn.situation()), "nothing to measure against without a size");
+        assert!(
+            !component.is_due(&turn.situation(), &turn.branch()),
+            "nothing to measure against without a size"
+        );
     }
 }

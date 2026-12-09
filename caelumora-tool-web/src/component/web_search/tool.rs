@@ -73,6 +73,7 @@ impl SearchWebTool {
             visibility: ToolVisibility::SHOWN,
             classification: None,
             presentation: WEB_RESULTS_PRESENTATION,
+            accesses: Default::default(),
         };
         let values = json!({ "default_results": DEFAULT_RESULTS, "max_results": MAX_RESULTS });
         let description = described(prompts, NAMESPACE, WEB_SEARCH_KIND, tool, values)?;
@@ -130,7 +131,7 @@ impl Tool for SearchWebTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let Search { query, max_results } = arguments(params)?;
         if query.trim().is_empty() {
@@ -160,6 +161,7 @@ mod tests {
     use axum::routing::post;
     use axum::{Json, Router};
     use caelumora_agents::testing::detached_actor_runtime;
+    use caelumora_agents::turn::TurnUnderWay;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::remote::RemoteEndpoint;
@@ -312,21 +314,24 @@ mod tests {
             ThreadId::default(),
             Work::new(Default::default(), None, Default::default(), Default::default()),
         );
-        let mut turn =
-            Turn::of(&mut state, ThreadId::default(), detached_actor_runtime(AgentId::new()))
-                .unwrap();
+        let turn = TurnUnderWay::of(
+            &mut state,
+            ThreadId::default(),
+            detached_actor_runtime(AgentId::new()),
+        )
+        .unwrap();
         for params in [
             json!({ "query": "tokio", "max_results": 0 }),
             json!({ "query": "tokio", "max_results": MAX_RESULTS + 1 }),
             json!({ "query": " " }),
         ] {
-            let refused = component.execute(&params, None, &mut turn).await;
+            let refused = component.execute(&params, None, &turn.view()).await;
             assert!(matches!(refused, Err(ToolError::InvalidParameter(_))), "{refused:?}");
         }
         assert!(asked.lock().unwrap().is_empty(), "nothing asked");
         // The key is resolved of the secrets of whoever acts in the turn: here, there are none.
         let params = json!({ "query": "tokio" });
-        let unresolved = component.execute(&params, None, &mut turn).await;
+        let unresolved = component.execute(&params, None, &turn.view()).await;
         assert!(
             matches!(&unresolved, Err(ToolError::ExecutionFailed(m)) if m.contains("TAVILY_KEY")),
             "{unresolved:?}"

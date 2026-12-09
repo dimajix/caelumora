@@ -22,7 +22,7 @@ pub use page::{page_of, page_parameters, TextPage, TextPosition};
 
 use crate::prompt::NAMESPACE;
 use crate::situation::Situation;
-use crate::turn::Turn;
+use crate::turn::{Turn, TurnChanges};
 use async_trait::async_trait;
 use caelumora_api::component::LibraryComponents;
 use caelumora_api::component::{ComponentImpl, ComponentResult};
@@ -40,13 +40,15 @@ use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::confidentiality::{Classification, Compartment, Confidentiality};
 use caelumora_domain::content::ContentRef;
 use caelumora_domain::context::KnowledgeRef;
+use caelumora_domain::course::Steering;
+use caelumora_domain::message::Message;
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::{Answers, Questions};
 use caelumora_domain::tool::{
-    ToolCall, ToolCallResult, ToolCallState, ToolContent, ToolDescription, ToolParameters,
-    ToolPresentation, ToolResultStatus, ToolSet, ToolVisibility,
+    Accesses, ToolCall, ToolCallResult, ToolCallState, ToolContent, ToolDescription,
+    ToolParameters, ToolPresentation, ToolResultStatus, ToolSet, ToolVisibility,
 };
-use caelumora_domain::turn::GivenUpReason;
+use caelumora_domain::turn::{GivenUpReason, StagedChange};
 use chrono::Utc;
 use providers::ToolProviders;
 use serde::de::DeserializeOwned;
@@ -207,13 +209,22 @@ impl From<StorageError> for ToolError {
 /// as the result's (`ToolCallResult::files`). And what the tool read for it (issue 538), which the
 /// executor records with the turn and keeps on the result (`ToolCallResult::knowledge`) where the
 /// model is given it.
-#[derive(Debug, Clone, PartialEq)]
+///
+/// And what the call changes of its turn (issue 667), which the executor takes over only where the
+/// model is given the result - a call that fails, is broken off or whose result is withheld leaves
+/// nothing: what it stages for a system service, committed with the turn (issue 518), what it
+/// gives the agent to read, after the step (issue 389), and the attachments it puts aside for the
+/// turn's answer (issue 282). And what it asks of the turn's course (issue 668), which goes with
+/// the result where the model is given it (`ToolCallResult::steering`).
+#[derive(Debug, Clone)]
 pub struct ToolOutput {
     pub value: Value,
     pub classification: Option<Classification>,
     pub shown: Vec<ContentRef>,
     pub files: Vec<ToolContent>,
     pub knowledge: Vec<KnowledgeRef>,
+    pub changes: TurnChanges,
+    pub steering: Option<Steering>,
 }
 
 impl ToolOutput {
@@ -227,6 +238,36 @@ impl ToolOutput {
     pub fn of_turn(value: Value, turn: &Turn<'_>) -> Self {
         Self::classified(value, turn.situation().label())
     }
+
+    /// The output with `change` staged for its system service after what it staged before.
+    ///
+    /// # Errors
+    /// `ExecutionFailed` if the change cannot be written to be kept with the turn.
+    pub fn stage<C: StagedChange>(mut self, change: &C) -> ToolResult<Self> {
+        self.changes
+            .stage(change)
+            .map_err(|e| ToolError::ExecutionFailed(format!("the change cannot be kept: {e}")))?;
+        Ok(self)
+    }
+
+    /// The output with `message` given the agent to read, as the knowledge `knowledge` if it is
+    /// knowledge - not a second time where it is given already (`Turn::given_already`).
+    pub fn give(mut self, message: Message, knowledge: Option<KnowledgeRef>) -> Self {
+        self.changes.give(message, knowledge);
+        self
+    }
+
+    /// The output with `attachment` put aside for the turn's answer.
+    pub fn put_aside(mut self, attachment: ContentRef) -> Self {
+        self.changes.put_aside(attachment);
+        self
+    }
+
+    /// The output asking `steering` of the turn's course: a plan adopted, the turn's end.
+    pub fn steer(mut self, steering: Steering) -> Self {
+        self.steering = Some(steering);
+        self
+    }
 }
 
 /// A value the tool does not classify.
@@ -238,6 +279,8 @@ impl From<Value> for ToolOutput {
             shown: Vec::new(),
             files: Vec::new(),
             knowledge: Vec::new(),
+            changes: TurnChanges::default(),
+            steering: None,
         }
     }
 }
@@ -437,13 +480,18 @@ pub(crate) fn unanswered_result(prompts: &PromptTexts) -> String {
     unsuccessful_result(ToolResultStatus::NotExecuted, result_text(prompts, "unanswered", ()))
 }
 
-/// The result for a call that was approved but has no result when its
-/// agent is loaded again (issue 75): the server or the session stopped
-/// before the call ran (issue 377), or before its result was stored. The
-/// executor cannot tell which, so it never runs the call again - the model
-/// decides.
+/// The result for a call that was approved but had not started when its agent was loaded again
+/// (issue 75): the server or the session stopped before the call ran (issue 377). Never run then -
+/// the model decides.
 pub(crate) fn not_executed_result(prompts: &PromptTexts) -> String {
     unsuccessful_result(ToolResultStatus::NotExecuted, result_text(prompts, "not_executed", ()))
+}
+
+/// The result for a call that was running when its agent was cut off - the server stopped or
+/// crashed - (issue 20), found so as its turn is resumed: it may have taken effect, and is never
+/// run again - the model checks before it calls it again.
+pub(crate) fn cut_off_result(prompts: &PromptTexts) -> String {
+    unsuccessful_result(ToolResultStatus::Interrupted, result_text(prompts, "cut_off", ()))
 }
 
 /// The result for a call that was running when its turn was cancelled or
@@ -594,12 +642,13 @@ pub trait Tool: Send + Sync + Debug {
     fn description(&self) -> &ToolDescription;
 
     /// Carries a call out with `params` - with the `answers` to the questions it asked for the
-    /// call (`questions`), if it asked any.
+    /// call (`questions`), if it asked any -, reading its turn through `turn`: what it changes of
+    /// the turn comes with its output (issue 667).
     async fn execute(
         &self,
         params: &Value,
         answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput>;
 
     /// What a call with `params` asks a person before it runs (issue 165): the answers are handed
@@ -615,6 +664,14 @@ pub trait Tool: Send + Sync + Debug {
     /// what makes two calls alike says better.
     fn matcher(&self, params: &Value) -> ToolMatcher {
         ToolMatcher::proposed(self.description(), params)
+    }
+
+    /// What a call with `params` reads and writes (issue 667): no call of a turn's step runs
+    /// before an earlier one it conflicts with has ended. By default what the tool's description
+    /// declares (`ToolDescription::accesses`); a tool that knows more of the call - the file it
+    /// writes - says better.
+    fn accesses(&self, _params: &Value) -> Accesses {
+        self.description().accesses.clone()
     }
 
     /// What a call with `params` does, in words for a person: put to whoever decides on it, and
@@ -767,7 +824,7 @@ fn suggested(tool: &dyn Tool, call: &ToolCall) -> Option<ToolMatcher> {
 /// Whether `call` names a tool `turn` was offered (issue 180): a tool of a
 /// set withheld in the turn's channel, or of none, is not called by name.
 fn offered(call: &ToolCall, turn: &Turn<'_>) -> bool {
-    turn.tools().any(|tool| tool.name == call.function_name)
+    turn.situation().tools().any(|tool| tool.name == call.function_name)
 }
 
 /// Runs an agent's tool calls with the tools of its components' providers (`ToolProviders`), and
@@ -832,7 +889,9 @@ impl ToolExecutor {
     }
 
     /// Runs `call` with the tool of its name as the tools are now (`ToolProviders::find`) if it may
-    /// be run now, with the `answers` to the questions its tool asked, and answers it either way.
+    /// be run now, with the `answers` to the questions its tool asked, reading its turn through
+    /// `turn`, and answers it either way - with what the call changes of its turn, where it is to
+    /// be taken over (`admitted`), nothing otherwise (issue 667).
     /// A call of a tool that is gone since it was admitted never ran: it has no timing. Once
     /// `interrupted` ends - the turn is cancelled or stopped (issue 161), or a user interrupts
     /// this call alone (issue 276) - the call is no longer waited for:
@@ -840,18 +899,20 @@ impl ToolExecutor {
     /// is answered as interrupted, saying why, with when it started, so that
     /// it counts as having run. Dropping a tool does not undo what it did
     /// (issue 20).
-    pub async fn execute(
+    pub(crate) async fn execute(
         &self,
         call: &ToolCall,
         answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &Turn<'_>,
         interrupted: impl Future<Output = Interruption>,
-    ) -> ToolCallResult {
+    ) -> (ToolCallResult, TurnChanges) {
+        let unchanged = |result| (result, TurnChanges::default());
         if let Err(e) = self.check(call, turn).await {
-            return self.failed(call, e, turn);
+            return unchanged(self.failed(call, e, turn));
         }
         let Some(tool) = self.providers.find(&call.function_name) else {
-            return self.failed(call, ToolError::UnknownTool(call.function_name.clone()), turn);
+            let unknown = ToolError::UnknownTool(call.function_name.clone());
+            return unchanged(self.failed(call, unknown, turn));
         };
         let started_at = Utc::now();
         // A tool that is done when it is interrupted has its result.
@@ -875,27 +936,27 @@ impl ToolExecutor {
                 );
                 result.started_at = Some(started_at);
                 result.finished_at = Some(finished_at);
-                return result;
+                return unchanged(result);
             }
         };
         // Session, channel and agent are on the turn's span.
         debug!(tool = %call.function_name, duration_ms = (finished_at - started_at).num_milliseconds(), ok = outcome.is_ok(), "Tool ran");
-        let mut result = match outcome {
+        let (mut result, changes) = match outcome {
             Ok(output) => self.admitted(call, output, turn).await,
             Err(e) => {
                 warn!("Tool call '{}' failed: {}", call.function_name, e);
-                self.failed(call, e, turn)
+                unchanged(self.failed(call, e, turn))
             }
         };
         result.started_at = Some(started_at);
         result.finished_at = Some(finished_at);
-        result
+        (result, changes)
     }
 
     /// The result for `call`, which failed with `error`: what went wrong and
     /// what to do next, classified as the channel.
     fn failed(&self, call: &ToolCall, error: ToolError, turn: &Turn<'_>) -> ToolCallResult {
-        let available: Vec<String> = turn.tools().map(|t| t.name.clone()).collect();
+        let available: Vec<String> = turn.situation().tools().map(|t| t.name.clone()).collect();
         let (status, content) = error.to_result(&turn.situation().texts(), &available);
         ToolCallResult::of(call, status, content, turn.situation().classification())
     }
@@ -903,19 +964,22 @@ impl ToolExecutor {
     /// The result for `call`, whose tool gave `output`: classified as the tool classified it, else
     /// as the tool is configured - as the turn began with its tools - else as the channel, and
     /// withheld - with what it showed (issue 282) - if that, or what it showed, may not flow into
-    /// the channel (`ActorRuntime::may_publish`, in the agent's name: the result enters
-    /// its context in the channel). The files it gave are kept as the result's (`keep`, issue 512)
-    /// only where it is not withheld; what cannot be kept fails the call. What it read or wrote is
-    /// recorded with `turn` and kept on the result where the model is given the result (issue
-    /// 538), and neither where it is withheld or fails.
+    /// the channel (`ActorRuntime::may_publish`, in the agent's name: the result enters its context
+    /// in the channel). The files it gave are kept as the result's (`keep`, issue 512) only where
+    /// it is not withheld; what cannot be kept fails the call. What it read or wrote is kept on the
+    /// result where the model is given the result (issue 538), and what it asks of the
+    /// course (issue 668); what it changes of `turn` is returned beside it there, to be taken over
+    /// (`TurnUnderWay::take_call`, issue 667) - none of it where it is withheld or fails.
     async fn admitted(
         &self,
         call: &ToolCall,
         output: ToolOutput,
-        turn: &mut Turn<'_>,
-    ) -> ToolCallResult {
+        turn: &Turn<'_>,
+    ) -> (ToolCallResult, TurnChanges) {
+        let unchanged = |result| (result, TurnChanges::default());
         let channel = turn.situation().classification();
         let configured = turn
+            .situation()
             .tools()
             .find(|t| t.name == call.function_name)
             .and_then(|t| t.classification.clone());
@@ -928,40 +992,39 @@ impl ToolExecutor {
             parts.into_iter().find(|part| !self.runtime.may_publish(initiator, part, &channel))
         {
             debug!(tool = %call.function_name, classification = %refused, "Withheld a result the channel does not admit");
-            return ToolCallResult::of(
+            return unchanged(ToolCallResult::of(
                 call,
                 ToolResultStatus::Withheld,
                 withheld_result(&turn.situation().texts(), refused),
                 channel,
-            );
+            ));
         }
         match successful_result(&turn.situation().texts(), output.value, call.visibility) {
             Ok(content) => match self.keep(output.files, &classification, turn).await {
                 Ok(files) => {
-                    for read in &output.knowledge {
-                        turn.record_knowledge(read.clone());
-                    }
-                    ToolCallResult {
+                    let result = ToolCallResult {
                         files,
                         shown: output.shown,
                         knowledge: output.knowledge,
+                        steering: output.steering,
                         ..ToolCallResult::of(call, ToolResultStatus::Ok, content, classification)
-                    }
+                    };
+                    (result, output.changes)
                 }
                 Err(e) => {
                     warn!("What tool call '{}' gave was not kept: {}", call.function_name, e);
-                    self.failed(call, e, turn)
+                    unchanged(self.failed(call, e, turn))
                 }
             },
             // Not given without the mark that it is the agent's alone.
             Err(e) => {
                 error!(tool = %call.function_name, "Withheld a result only its agent may see, which cannot be marked so: {e}");
-                ToolCallResult::of(
+                unchanged(ToolCallResult::of(
                     call,
                     ToolResultStatus::Withheld,
                     unsuccessful_result(ToolResultStatus::Withheld, Err(e)),
                     channel,
-                )
+                ))
             }
         }
     }
@@ -1000,8 +1063,9 @@ impl ToolExecutor {
     /// questions are asked once it is approved, or at once (`WaitingUser`), and a call that asks
     /// nothing is `Ready`. A call that comes so far is stamped with what its tool says it does
     /// (`ToolCall::description`, issue 586), which whoever decides on it is shown and its channel
-    /// shows with it; one answered before has none.
-    pub async fn admit(&self, call: &mut ToolCall, turn: &Turn<'_>) -> ToolCallState {
+    /// shows with it, and keeps what it reads and writes, as its tool says (`Tool::accesses`, issue
+    /// 667); one answered before has neither.
+    pub(crate) async fn admit(&self, call: &mut ToolCall, turn: &Turn<'_>) -> ToolCallState {
         let agent = turn.situation().agent_id();
         if !offered(call, turn) {
             info!(
@@ -1070,16 +1134,20 @@ impl ToolExecutor {
             }
         };
         let explicit = permit == CallPermit::Ask;
-        let asks =
-            explicit || turn.tools().any(|t| t.name == call.function_name && t.requires_approval);
-        match questions {
+        let asks = explicit
+            || turn
+                .situation()
+                .tools()
+                .any(|t| t.name == call.function_name && t.requires_approval);
+        let admitted = match questions {
             _ if asks => {
                 let suggested = suggested(tool.as_ref(), call);
                 ToolCallState::pending(call.clone(), explicit, suggested, questions)
             }
             Some(questions) => ToolCallState::asking(call.clone(), questions),
             None => ToolCallState::approved(call.clone()),
-        }
+        };
+        admitted.touching(tool.accesses(&call.arguments))
     }
 
     /// The tool sets the agent is offered in `situation` (issues 180, 290): what
@@ -1140,6 +1208,7 @@ mod tests {
     use super::*;
     use crate::library::AgentsLibrary;
     use crate::testing::{self, agent_runtime};
+    use crate::turn::TurnUnderWay;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::approval::{ApprovalRule, RuleDecision};
@@ -1150,12 +1219,15 @@ mod tests {
     use caelumora_domain::content::testing::make_content_ref;
     use caelumora_domain::content::ContentId;
     use caelumora_domain::context::{ContextRef, FrameRef, KnowledgeSource};
+    use caelumora_domain::course::Landing;
     use caelumora_domain::digest;
     use caelumora_domain::digest::Digest;
+    use caelumora_domain::message::testing::make_message;
+    use caelumora_domain::message::MessageId;
     use caelumora_domain::session::testing::bare_session;
     use caelumora_domain::session::{Session, SessionId};
     use caelumora_domain::tool::testing::{make_tool_call, make_tool_description};
-    use caelumora_domain::tool::{ToolCallStatus, ToolResultStatus};
+    use caelumora_domain::tool::{Access, ToolCallStatus, ToolResultStatus};
     use caelumora_domain::turn::TurnState;
     use caelumora_domain::value::name::Name;
     use caelumora_domain::work::Work;
@@ -1173,6 +1245,20 @@ mod tests {
     use std::sync::Arc;
     use tokio::time;
     use tokio_util::bytes::Bytes;
+
+    /// What `executor` answers `call` with in `turn`, what it changes of the turn taken over as the
+    /// agent takes it over (`TurnUnderWay::take_call`).
+    async fn executed(
+        executor: &ToolExecutor,
+        call: &ToolCall,
+        answers: Option<&Answers>,
+        turn: &mut TurnUnderWay<'_>,
+        interrupted: impl Future<Output = Interruption>,
+    ) -> ToolCallResult {
+        let (result, changes) = executor.execute(call, answers, &turn.view(), interrupted).await;
+        turn.take_call(&result, changes);
+        result
+    }
 
     /// What a storage of content reported is told alike, whatever it keeps (issue 466): what the
     /// model can correct as a parameter, a storage that failed as the tool's failure.
@@ -1268,7 +1354,7 @@ mod tests {
             &self,
             _params: &Value,
             _answers: Option<&Answers>,
-            turn: &mut Turn<'_>,
+            turn: &Turn<'_>,
         ) -> ToolResult<ToolOutput> {
             Ok((self.answer)(turn))
         }
@@ -1287,7 +1373,7 @@ mod tests {
             &self,
             _params: &Value,
             _answers: Option<&Answers>,
-            _turn: &mut Turn<'_>,
+            _turn: &Turn<'_>,
         ) -> ToolResult<ToolOutput> {
             future::pending().await
         }
@@ -1306,7 +1392,7 @@ mod tests {
             &self,
             _params: &Value,
             _answers: Option<&Answers>,
-            _turn: &mut Turn<'_>,
+            _turn: &Turn<'_>,
         ) -> ToolResult<ToolOutput> {
             Ok(json!({ "done": true }).into())
         }
@@ -1336,8 +1422,11 @@ mod tests {
     /// HR's; `configured_tool` does not classify, but is configured as HR's;
     /// `hanging_tool` never ends; `showing_tool` shows an attachment of the channel's,
     /// `showing_hr_tool` one of HR's (issue 282); `reading_tool` read the channel's history,
-    /// `reading_hr_tool` read it too and classifies its result as HR's (issue 538). Each asks for
-    /// approval if `requires_approval`.
+    /// `reading_hr_tool` read it too and classifies its result as HR's (issue 538); `changing_tool`
+    /// stages, gives and puts aside (`changed`), `changing_hr_tool` too, classifying its result as
+    /// HR's, and `changing_drawing_tool` too, giving its model an image (issue 667); `noting_tool`
+    /// declares that its calls write notes (issue 667). Each asks for approval if
+    /// `requires_approval`.
     fn mock_tools(requires_approval: bool) -> FixedTools {
         let answering = |name: &str, classification, answer| -> Arc<dyn Tool> {
             Arc::new(Answering {
@@ -1368,6 +1457,21 @@ mod tests {
                 answering("reading_hr_tool", None, |turn| ToolOutput {
                     knowledge: vec![history_read(turn, Some(digest::prompt("hr")))],
                     ..ToolOutput::classified(json!({"read": true}), hr())
+                }),
+                answering("changing_tool", None, |_| changed(json!({"changed": true}).into())),
+                answering("changing_hr_tool", None, |_| {
+                    changed(ToolOutput::classified(json!({"changed": true}), hr()))
+                }),
+                answering("changing_drawing_tool", None, |_| {
+                    let file = ToolContent { name: "a.png".to_string(), bytes: Bytes::from(PNG) };
+                    changed(ToolOutput { files: vec![file], ..json!({"changed": true}).into() })
+                }),
+                Arc::new(Answering {
+                    description: ToolDescription {
+                        accesses: notes_written(),
+                        ..tool("noting_tool", requires_approval, None)
+                    },
+                    answer: |_| json!({"noted": true}).into(),
                 }),
             ],
         )
@@ -1571,8 +1675,8 @@ mod tests {
         let access_policy: Arc<dyn AccessPolicy> = Arc::new(AllowAllPolicy::new());
         let admitted = |executor: ToolExecutor| async move {
             let mut agent_channel_state = agent_turn(&executor).await;
-            let turn = Turn::under_way(AgentId::new(), &mut agent_channel_state);
-            executor.admit(&mut call("test_tool"), &turn).await
+            let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+            executor.admit(&mut call("test_tool"), &turn.view()).await
         };
 
         let denied = admitted(
@@ -1670,9 +1774,9 @@ mod tests {
         let (executor, session) =
             guarded_in(Arc::new(AllowAllPolicy::new()), true, Places::default()).await;
         let mut agent_channel_state = agent_turn(&executor).await;
-        let mut turn = Turn::under_way(AgentId::new(), &mut agent_channel_state);
+        let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
         assert!(matches!(
-            executor.admit(&mut call("test_tool"), &turn).await,
+            executor.admit(&mut call("test_tool"), &turn.view()).await,
             ToolCallState { status: ToolCallStatus::WaitingApproval { .. }, .. }
         ));
 
@@ -1680,7 +1784,8 @@ mod tests {
         let denying = vec![rule("test_tool", RuleDecision::Deny)];
         let system = SecurityContext::system();
         session.set_approval_rules(&system, denying).await.expect("the rules are changed");
-        let result = executor.execute(&call("test_tool"), None, &mut turn, future::pending()).await;
+        let result =
+            executed(&executor, &call("test_tool"), None, &mut turn, future::pending()).await;
         assert_eq!(result.status, ToolResultStatus::Forbidden, "as it stands when run");
         assert!(result.started_at.is_none(), "it never ran");
     }
@@ -1694,9 +1799,9 @@ mod tests {
 
         let agent_id = AgentId::new();
         let mut agent_channel_state = offered(&executor, Work { ..Default::default() }).await;
-        let mut context = Turn::under_way(agent_id, &mut agent_channel_state);
+        let mut context = TurnUnderWay::under_way(agent_id, &mut agent_channel_state);
 
-        let admitted = executor.admit(&mut call("test_tool"), &context).await;
+        let admitted = executor.admit(&mut call("test_tool"), &context.view()).await;
         assert!(
             matches!(
                 admitted,
@@ -1707,7 +1812,7 @@ mod tests {
             "refused before anyone is asked: {admitted:?}"
         );
         let result =
-            executor.execute(&call("test_tool"), None, &mut context, future::pending()).await;
+            executed(&executor, &call("test_tool"), None, &mut context, future::pending()).await;
         assert_eq!(
             result.status,
             ToolResultStatus::Ok,
@@ -1723,7 +1828,7 @@ mod tests {
 
         let asking = executor(Arc::new(AllowAllPolicy::new())).await;
         let mut agent_channel_state = agent_turn(&asking).await;
-        let turn = Turn::under_way(AgentId::new(), &mut agent_channel_state);
+        let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
         let with =
             |text: String| ToolCall { arguments: json!({ "text": text }), ..call("test_tool") };
         let suggested = |admitted| match admitted {
@@ -1732,13 +1837,16 @@ mod tests {
             }
             other => panic!("its tool requires approval, got {other:?}"),
         };
-        let long =
-            suggested(asking.admit(&mut with("x".repeat(MAX_PATTERN_CHARS + 1)), &turn).await)
-                .expect("a rule by equality");
+        let long = suggested(
+            asking.admit(&mut with("x".repeat(MAX_PATTERN_CHARS + 1)), &turn.view()).await,
+        )
+        .expect("a rule by equality");
         assert!(matches!(long.arguments["text"], ArgumentMatcher::Equals { .. }), "{long:?}");
         assert!(
-            suggested(asking.admit(&mut with("x".repeat(MAX_EQUALS_CHARS + 1)), &turn).await)
-                .is_none(),
+            suggested(
+                asking.admit(&mut with("x".repeat(MAX_EQUALS_CHARS + 1)), &turn.view()).await
+            )
+            .is_none(),
             "no rule that cannot be kept"
         );
     }
@@ -1747,11 +1855,11 @@ mod tests {
     async fn a_call_is_asked_for_run_or_answered_at_once_as_it_can_succeed() {
         let asking = executor(Arc::new(AllowAllPolicy::new())).await;
         let mut agent_channel_state = agent_turn(&asking).await;
-        let turn = Turn::under_way(AgentId::new(), &mut agent_channel_state);
+        let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
         let mut asked = call("test_tool");
         assert!(
             matches!(
-                asking.admit(&mut asked, &turn).await,
+                asking.admit(&mut asked, &turn.view()).await,
                 ToolCallState {
                     status: ToolCallStatus::WaitingApproval { explicit: false, .. },
                     ..
@@ -1761,13 +1869,13 @@ mod tests {
         );
         assert_eq!(asked.description, None, "its tool says nothing of it beyond its arguments");
         let mut described = ToolCall { arguments: json!({ "x": 1 }), ..call("describing_tool") };
-        asking.admit(&mut described, &turn).await;
+        asking.admit(&mut described, &turn.view()).await;
         assert_eq!(
             described.description.as_deref(),
             Some(r#"Do it with {"x":1}"#),
             "stamped with what its tool says it does"
         );
-        match asking.admit(&mut call("does_not_exist"), &turn).await {
+        match asking.admit(&mut call("does_not_exist"), &turn.view()).await {
             ToolCallState { status: ToolCallStatus::Finished(result), .. } => {
                 assert_eq!(result.status, ToolResultStatus::UnknownTool);
                 assert!(
@@ -1781,10 +1889,10 @@ mod tests {
 
         let refusing = executor(Arc::new(DenyAllPolicy)).await;
         let mut agent_channel_state = agent_turn(&refusing).await;
-        let turn = Turn::under_way(AgentId::new(), &mut agent_channel_state);
+        let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
         assert!(
             matches!(
-                refusing.admit(&mut call("test_tool"), &turn).await,
+                refusing.admit(&mut call("test_tool"), &turn.view()).await,
                 ToolCallState { status: ToolCallStatus::Finished(r), .. }
                     if r.status == ToolResultStatus::Forbidden
             ),
@@ -1793,12 +1901,30 @@ mod tests {
 
         let running = guarded(Arc::new(AllowAllPolicy::new()), false, Places::default()).await;
         let mut agent_channel_state = agent_turn(&running).await;
-        let turn = Turn::under_way(AgentId::new(), &mut agent_channel_state);
-        let admitted = running.admit(&mut call("test_tool"), &turn).await;
+        let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+        let admitted = running.admit(&mut call("test_tool"), &turn.view()).await;
         assert!(
             matches!(admitted.status, ToolCallStatus::Ready { answers: None }),
             "no approval needed: to be run"
         );
+    }
+
+    /// What `noting_tool`'s calls touch: they write notes.
+    fn notes_written() -> Accesses {
+        Accesses::Declared(vec![Access::write("notes://**")])
+    }
+
+    /// Issue 667: a call keeps what its tool says it reads and writes, as it is admitted - nothing
+    /// known of a tool that says nothing.
+    #[tokio::test]
+    async fn a_call_keeps_what_its_tool_says_it_touches_as_it_is_admitted() {
+        let running = guarded(Arc::new(AllowAllPolicy::new()), false, Places::default()).await;
+        let mut agent_channel_state = agent_turn(&running).await;
+        let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+        let noting = running.admit(&mut call("noting_tool"), &turn.view()).await;
+        assert_eq!(noting.accesses, notes_written(), "as the tool declares");
+        let silent = running.admit(&mut call("test_tool"), &turn.view()).await;
+        assert_eq!(silent.accesses, Accesses::Unknown, "nothing known");
     }
 
     /// A tool whose arguments go to a remote side cleared for `destination` (issue 180).
@@ -1875,8 +2001,8 @@ mod tests {
             },
             confidential,
         );
-        let mut turn = Turn::under_way(AgentId::new(), &mut agent_channel_state);
-        let admitted = executor.admit(&mut call("send_out"), &turn).await;
+        let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+        let admitted = executor.admit(&mut call("send_out"), &turn.view()).await;
         assert!(
             matches!(
                 &admitted,
@@ -1885,7 +2011,8 @@ mod tests {
             ),
             "not called by its name: {admitted:?}"
         );
-        let result = executor.execute(&call("send_out"), None, &mut turn, future::pending()).await;
+        let result =
+            executed(&executor, &call("send_out"), None, &mut turn, future::pending()).await;
         assert_eq!(result.status, ToolResultStatus::UnknownTool, "nor run, approved or not");
         assert!(result.started_at.is_none());
     }
@@ -1919,7 +2046,7 @@ mod tests {
     /// The tool sets `executor` offers in a turn done as `work` says.
     async fn sets_offered(executor: &ToolExecutor, work: Work) -> Vec<ToolSet> {
         let mut state = offering(work, Vec::new());
-        let turn = Turn::under_way(AgentId::new(), &mut state);
+        let turn = TurnUnderWay::under_way(AgentId::new(), &mut state);
         executor.tool_sets(&turn.situation()).await
     }
 
@@ -1970,9 +2097,10 @@ mod tests {
     async fn a_call_runs_is_timed_and_classified_as_the_channel_unless_it_says_otherwise() {
         let executor = with_hr().await;
         let mut agent_channel_state = agent_turn(&executor).await;
-        let mut turn = Turn::under_way(AgentId::new(), &mut agent_channel_state);
+        let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
 
-        let result = executor.execute(&call("test_tool"), None, &mut turn, future::pending()).await;
+        let result =
+            executed(&executor, &call("test_tool"), None, &mut turn, future::pending()).await;
         assert_eq!(result.status, ToolResultStatus::Ok);
         assert_eq!(result.content, "{\"result\":\"ok\"}");
         assert_eq!(result.classification, Classification::CHANNEL_DEFAULT, "the channel's");
@@ -1985,7 +2113,7 @@ mod tests {
         );
 
         let unknown =
-            executor.execute(&call("does_not_exist"), None, &mut turn, future::pending()).await;
+            executed(&executor, &call("does_not_exist"), None, &mut turn, future::pending()).await;
         assert_eq!(unknown.status, ToolResultStatus::UnknownTool);
         assert!(unknown.content.contains("Available tools: test_tool"), "{}", unknown.content);
         assert_eq!(
@@ -2032,17 +2160,17 @@ mod tests {
         )
         .await;
         let mut agent_channel_state = agent_turn(&executor).await;
-        let mut turn = Turn::under_way(AgentId::new(), &mut agent_channel_state);
+        let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
         assert!(
             matches!(
-                executor.admit(&mut call("vanishing_tool"), &turn).await,
+                executor.admit(&mut call("vanishing_tool"), &turn.view()).await,
                 ToolCallState { status: ToolCallStatus::Ready { .. }, .. }
             ),
             "admitted while it is there"
         );
 
         vanishing.gone.store(true, Ordering::SeqCst);
-        let admitted = executor.admit(&mut call("vanishing_tool"), &turn).await;
+        let admitted = executor.admit(&mut call("vanishing_tool"), &turn.view()).await;
         assert!(
             matches!(
                 &admitted,
@@ -2052,7 +2180,7 @@ mod tests {
             "{admitted:?}"
         );
         let ran =
-            executor.execute(&call("vanishing_tool"), None, &mut turn, future::pending()).await;
+            executed(&executor, &call("vanishing_tool"), None, &mut turn, future::pending()).await;
         assert_eq!(ran.status, ToolResultStatus::UnknownTool);
         assert!(ran.started_at.is_none(), "it never ran");
     }
@@ -2061,13 +2189,13 @@ mod tests {
     async fn a_call_still_running_when_its_turn_ends_is_interrupted_and_counts_as_run() {
         let executor = executor(Arc::new(AllowAllPolicy::new())).await;
         let mut agent_channel_state = agent_turn(&executor).await;
-        let mut turn = Turn::under_way(AgentId::new(), &mut agent_channel_state);
+        let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
         let ending = async {
             time::sleep(Duration::from_millis(20)).await;
             Interruption::TurnEnded
         };
 
-        let result = executor.execute(&call("hanging_tool"), None, &mut turn, ending).await;
+        let result = executed(&executor, &call("hanging_tool"), None, &mut turn, ending).await;
         assert_eq!(
             result.status,
             ToolResultStatus::Interrupted,
@@ -2078,9 +2206,14 @@ mod tests {
         let finished_at = result.finished_at.expect("until it was interrupted");
         assert!(finished_at >= started_at);
 
-        let done = executor
-            .execute(&call("test_tool"), None, &mut turn, future::ready(Interruption::TurnEnded))
-            .await;
+        let done = executed(
+            &executor,
+            &call("test_tool"),
+            None,
+            &mut turn,
+            future::ready(Interruption::TurnEnded),
+        )
+        .await;
         assert_eq!(done.status, ToolResultStatus::Ok, "a tool that is done has its result");
     }
 
@@ -2088,13 +2221,14 @@ mod tests {
     async fn a_call_a_user_interrupts_tells_the_model_who_did_and_that_the_turn_goes_on() {
         let executor = executor(Arc::new(AllowAllPolicy::new())).await;
         let mut agent_channel_state = agent_turn(&executor).await;
-        let mut turn = Turn::under_way(AgentId::new(), &mut agent_channel_state);
+        let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
         let interrupting = async {
             time::sleep(Duration::from_millis(20)).await;
             Interruption::ByUser("alice".to_string())
         };
 
-        let result = executor.execute(&call("hanging_tool"), None, &mut turn, interrupting).await;
+        let result =
+            executed(&executor, &call("hanging_tool"), None, &mut turn, interrupting).await;
         assert_eq!(result.status, ToolResultStatus::Interrupted);
         let told: Value = serde_json::from_str(&result.content).expect("a status and a message");
         let message = told["message"].as_str().expect("a message");
@@ -2107,10 +2241,10 @@ mod tests {
     async fn a_result_that_may_not_flow_into_the_channel_never_reaches_the_model() {
         let executor = with_hr().await;
         let mut agent_channel_state = agent_turn(&executor).await;
-        let mut turn = Turn::under_way(AgentId::new(), &mut agent_channel_state);
+        let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
 
         for name in ["hr_tool", "configured_tool"] {
-            let result = executor.execute(&call(name), None, &mut turn, future::pending()).await;
+            let result = executed(&executor, &call(name), None, &mut turn, future::pending()).await;
             assert_eq!(
                 result.status,
                 ToolResultStatus::Withheld,
@@ -2137,13 +2271,13 @@ mod tests {
     async fn what_a_result_showed_goes_with_it_where_the_channel_admits_it() {
         let executor = with_hr().await;
         let mut agent_channel_state = agent_turn(&executor).await;
-        let mut turn = Turn::under_way(AgentId::new(), &mut agent_channel_state);
+        let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
 
         let shown =
-            executor.execute(&call("showing_tool"), None, &mut turn, future::pending()).await;
+            executed(&executor, &call("showing_tool"), None, &mut turn, future::pending()).await;
         assert_eq!((shown.status, shown.shown.len()), (ToolResultStatus::Ok, 1), "into the result");
         let withheld =
-            executor.execute(&call("showing_hr_tool"), None, &mut turn, future::pending()).await;
+            executed(&executor, &call("showing_hr_tool"), None, &mut turn, future::pending()).await;
         assert_eq!(withheld.status, ToolResultStatus::Withheld, "HR's, and the channel is general");
         assert!(withheld.shown.is_empty(), "withheld with the result");
         assert!(
@@ -2159,15 +2293,15 @@ mod tests {
     async fn what_a_tool_read_goes_with_its_result_where_the_model_is_given_it() {
         let executor = with_hr().await;
         let mut agent_channel_state = agent_turn(&executor).await;
-        let mut turn = Turn::under_way(AgentId::new(), &mut agent_channel_state);
+        let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
         let history = KnowledgeSource::History { digest: None, from: None };
 
         let withheld =
-            executor.execute(&call("reading_hr_tool"), None, &mut turn, future::pending()).await;
+            executed(&executor, &call("reading_hr_tool"), None, &mut turn, future::pending()).await;
         assert_eq!(withheld.status, ToolResultStatus::Withheld);
         assert!(withheld.knowledge.is_empty(), "nothing on the result");
         let read =
-            executor.execute(&call("reading_tool"), None, &mut turn, future::pending()).await;
+            executed(&executor, &call("reading_tool"), None, &mut turn, future::pending()).await;
         assert_eq!(read.status, ToolResultStatus::Ok, "{}", read.content);
         let kept: Vec<_> = read.knowledge.iter().map(|k| k.source.clone()).collect();
         assert_eq!(kept, vec![history.clone()], "on the result, for the transcript");
@@ -2179,6 +2313,59 @@ mod tests {
             matches!(recorded.as_slice(), [k] if k.source == history),
             "and with the turn, but what was withheld: {recorded:?}"
         );
+    }
+
+    /// A change a tool stages in the tests.
+    #[derive(Debug, PartialEq, Serialize, Deserialize)]
+    struct Noted(String);
+
+    impl StagedChange for Noted {
+        const KIND: &'static str = "test_noted";
+    }
+
+    /// `output` with what a tool changes of its turn: a change staged, a message given, an
+    /// attachment put aside - and asking the turn's course to end the turn.
+    fn changed(output: ToolOutput) -> ToolOutput {
+        let given =
+            Message { content: Some("given".to_string()), ..make_message(MessageId::new()) };
+        let output = output.stage(&Noted("noted".to_string())).expect("can be kept");
+        let output = output.give(given, None).put_aside(make_content_ref("a.png", b"a"));
+        output.steer(Steering::End { then: Landing::Awake })
+    }
+
+    /// Issue 667: what a call changes of its turn - what it stages, what it gives to read, what it
+    /// puts aside for the answer - is taken over where the model is given its result, and not
+    /// where it is withheld, or where what it gave its model cannot be kept; and what it asks of
+    /// the course goes with its result there alone (issue 668).
+    #[tokio::test]
+    async fn what_a_call_changes_of_its_turn_is_taken_over_only_where_its_result_is_given() {
+        let executor = with_hr().await;
+        let mut agent_channel_state = agent_turn(&executor).await;
+        let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+
+        let withheld =
+            executed(&executor, &call("changing_hr_tool"), None, &mut turn, future::pending())
+                .await;
+        assert_eq!(withheld.status, ToolResultStatus::Withheld);
+        let drawing = call("changing_drawing_tool");
+        let not_kept = executed(&executor, &drawing, None, &mut turn, future::pending()).await;
+        assert_eq!(not_kept.status, ToolResultStatus::Failed, "no channel keeps the image");
+        assert!(withheld.steering.is_none() && not_kept.steering.is_none(), "asking nothing");
+        let changed =
+            executed(&executor, &call("changing_tool"), None, &mut turn, future::pending()).await;
+        assert_eq!(changed.status, ToolResultStatus::Ok, "{}", changed.content);
+        assert!(
+            matches!(changed.steering, Some(Steering::End { then: Landing::Awake })),
+            "asking the course with its result"
+        );
+
+        drop(turn);
+        let state = agent_channel_state.turn(ThreadId::default()).unwrap();
+        assert_eq!(state.staged.of::<Noted>().unwrap(), [Noted("noted".to_string())], "once");
+        assert_eq!(state.attachments.len(), 1, "put aside once");
+        let given = agent_channel_state.transcript.messages(ThreadId::default());
+        let given: Vec<_> = given.iter().filter_map(|m| m.content.as_deref()).collect();
+        assert_eq!(given, ["given"], "given once");
     }
 
     const PNG: &[u8] = b"\x89PNG\r\n\x1a\nthe rest";
@@ -2239,14 +2426,14 @@ mod tests {
         let tools = state.keep_offer(tool_sets);
         let line = ThreadId::line(session.channels()[0].id());
         state.thread_mut(line).turn.as_mut().unwrap().work.context.frame.tools = tools;
-        let mut turn = Turn::of(
+        let mut turn = TurnUnderWay::of(
             &mut state,
             line,
             agent_runtime(participant_runtime_in(main, ActorId::Agent(helper))),
         )
         .unwrap();
 
-        let drawn = executor.execute(&call("draw"), None, &mut turn, future::pending()).await;
+        let drawn = executed(&executor, &call("draw"), None, &mut turn, future::pending()).await;
         assert_eq!(drawn.status, ToolResultStatus::Ok, "{}", drawn.content);
         let [image] = drawn.files.as_slice() else { panic!("one image: {:?}", drawn.files) };
         assert_eq!(
@@ -2265,11 +2452,11 @@ mod tests {
         let files = || world.attachments_kept().len();
         let before = files();
         let secret =
-            executor.execute(&call("draw_secret"), None, &mut turn, future::pending()).await;
+            executed(&executor, &call("draw_secret"), None, &mut turn, future::pending()).await;
         assert_eq!(secret.status, ToolResultStatus::Withheld);
         assert!(secret.files.is_empty());
         assert_eq!(files(), before, "nothing kept of a result withheld");
-        let other = executor.execute(&call("write"), None, &mut turn, future::pending()).await;
+        let other = executed(&executor, &call("write"), None, &mut turn, future::pending()).await;
         assert_eq!(other.status, ToolResultStatus::Ok, "{}", other.content);
         let [other] = other.files.as_slice() else { panic!("one file: {:?}", other.files) };
         assert_eq!(other.media_type, "application/pdf", "kept, whatever it is, as its bytes say");
@@ -2284,8 +2471,9 @@ mod tests {
         if let Some(turn) = agent_channel_state.thread_mut(ThreadId::default()).turn.as_mut() {
             turn.work.classification = hr();
         }
-        let mut turn = Turn::under_way(AgentId::new(), &mut agent_channel_state);
-        let result = executor.execute(&call("hr_tool"), None, &mut turn, future::pending()).await;
+        let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+        let result =
+            executed(&executor, &call("hr_tool"), None, &mut turn, future::pending()).await;
         assert_eq!(result.status, ToolResultStatus::Ok);
         assert_eq!(result.classification, hr(), "as the tool classified it");
     }

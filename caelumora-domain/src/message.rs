@@ -829,6 +829,7 @@ pub(crate) mod tests {
             files: Vec::new(),
             shown: Vec::new(),
             knowledge: Vec::new(),
+            steering: None,
         }
     }
 

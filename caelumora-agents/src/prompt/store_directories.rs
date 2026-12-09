@@ -94,7 +94,7 @@ mod tests {
     use super::*;
     use crate::library::AgentsLibrary;
     use crate::testing;
-    use crate::turn::Turn;
+    use crate::turn::TurnUnderWay;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
@@ -140,7 +140,7 @@ mod tests {
     async fn nothing_is_told_where_the_work_reads_no_channel() {
         let provider = StoreDirectoriesComponent::new(PromptPosition::Start, testing::prompts());
         let mut state = AgentChannelState::default();
-        let turn = Turn::begun(AgentId::new(), &mut state);
+        let turn = TurnUnderWay::begun(AgentId::new(), &mut state);
         let prompt = provider.get_prompt(&turn.situation()).await.unwrap();
         assert_eq!(prompt.text, "", "no session reached");
 

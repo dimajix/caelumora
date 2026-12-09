@@ -294,7 +294,7 @@ mod tests {
         let world = session_with_workspace().await;
         let mut state = AgentChannelState::default();
         let turn = workspace_turn(&world, &mut state);
-        strategy(model).replace(&turn, vec![heard("u1")], given).await
+        strategy(model).replace(&turn.view(), vec![heard("u1")], given).await
     }
 
     #[tokio::test]

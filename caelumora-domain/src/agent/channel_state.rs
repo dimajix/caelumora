@@ -1,7 +1,8 @@
 //! An agent in one channel as it is kept: its `AgentChannelState` - its transcript, its part of
 //! each thread - and the changes by which a store records it (`AgentChannelStateChange`).
 
-use super::{AgentId, AgentThreadState, AttachmentIndex};
+use super::known::alike;
+use super::{AgentId, AgentThreadState, AttachmentIndex, Branch, BranchReplacement, Known};
 use crate::actor::{ActorEvent, ActorId};
 use crate::approval::ApprovalRequest;
 use crate::chain::Position;
@@ -11,24 +12,21 @@ use crate::content::ContentId;
 use crate::context::{
     ContextRef, ContextResolver, FrameRef, KnowledgeRef, KnowledgeSource, PromptAt, PromptRef,
 };
+use crate::course::{AfterStep, ToolStep, TurnKind};
 use crate::digest;
 use crate::digest::Digest;
 use crate::external_agent::RemoteState;
 use crate::history::{Heard, HistoryEntry};
 use crate::kept::{Kept, KeptKind};
-use crate::message::{executed_calls, CallMeasures, Message, MessageId, MessageRole, TokenUsage};
+use crate::message::{executed_calls, Message, MessageId, MessageRole, TokenUsage};
 use crate::prompt_catalogue::PromptCatalogue;
 use crate::question::QuestionRequest;
-use crate::store;
 use crate::store::state::{Part, State, StateKind};
 use crate::store::Journaled;
-use crate::tool::{ToolCallState, ToolSet};
-use crate::transcript::{
-    as_they_stand, given_as_they_stand, knowledge_as_seen_whole, parts_as_given, GivenSource,
-    Transcript, TranscriptEntry,
-};
+use crate::tool::{ToolResultStatus, ToolSet};
+use crate::transcript::{as_they_stand, parts_as_given, GivenSource, Transcript, TranscriptEntry};
 use crate::turn::GivenUpReason;
-use crate::turn::{AfterStep, CommandRequest, TurnState};
+use crate::turn::{CommandRequest, TurnState};
 use crate::work::{TurnId, Work};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -51,7 +49,7 @@ pub struct AgentChannelState {
     /// Whether the agent sleeps in its channel (issue 602): where it stands outside a turn, its
     /// own as a whole, not of a thread - awake it waits idle. The actor owns the live value and
     /// writes it in when it stores; a turn under way stands at a step of its own
-    /// (`TurnState::step`).
+    /// (`TurnState::standing`).
     #[serde(default, skip_serializing_if = "Not::not")]
     pub asleep: bool,
     /// What the agent's model is given of the conversation: its own
@@ -183,6 +181,26 @@ impl AgentChannelState {
         self.transcript.start_anew(thread);
     }
 
+    /// The tool sets `work` began with, as its model is offered them (issue 194): kept by the
+    /// digest its context names (`offered_tools`). None for work that offers no tools, an external
+    /// agent's.
+    pub fn tool_sets(&self, work: &Work) -> &[ToolSet] {
+        let offered = work.context.frame.tools.and_then(|digest| self.offered_tools.get(&digest));
+        offered.map(Vec::as_slice).unwrap_or_default()
+    }
+
+    /// The branch of `thread` in its transcript, as `work` of the agent `agent` reads it, its
+    /// notices worded by `catalogue` (issue 667): what an activity of the work works on.
+    pub fn branch<'a>(
+        &'a self,
+        thread: ThreadId,
+        work: &'a Work,
+        agent: AgentId,
+        catalogue: &'a Arc<PromptCatalogue>,
+    ) -> Branch<'a> {
+        Branch::new(self, thread, work, ActorId::Agent(agent), catalogue)
+    }
+
     /// The turn under way in `thread`, `None` between turns there.
     pub fn turn(&self, thread: ThreadId) -> Option<&TurnState> {
         self.thread(thread).and_then(|part| part.turn.as_ref())
@@ -196,6 +214,17 @@ impl AgentChannelState {
     /// The turns under way in all its threads.
     pub fn turns(&self) -> impl Iterator<Item = &TurnState> {
         self.threads.values().filter_map(|part| part.turn.as_ref())
+    }
+
+    /// The thread of the turn the agent goes on with as it resumes (issue 75): the first stored
+    /// under way that goes on by itself (`AgentThreadState::has_work_under_way`) - one at a time
+    /// (issue 557) -, none while it sleeps, which takes no turn up before it is woken. Every other
+    /// turn waits.
+    pub fn resumes_in(&self) -> Option<ThreadId> {
+        let goes_on = |(thread, part): (&ThreadId, &AgentThreadState)| {
+            part.has_work_under_way().then_some(*thread)
+        };
+        self.threads.iter().filter(|_| !self.asleep).find_map(goes_on)
     }
 
     /// What its calls used in all its threads (issue 602): the calls and tokens summed, the
@@ -238,10 +267,14 @@ impl AgentChannelState {
     }
 
     /// Makes a loaded state fit to run from (issue 75): its part of every thread
-    /// (`AgentThreadState::prepare_resume`), each told what its model is given of a call not
-    /// executed by `not_executed` of its turn. Returns how many calls were answered so.
-    pub fn prepare_resume(&mut self, not_executed: impl Fn(&TurnState) -> String) -> usize {
-        self.threads.values_mut().map(|part| part.prepare_resume(&not_executed)).sum()
+    /// (`AgentThreadState::prepare_resume`), each told what its model is given of a call left
+    /// without its result by `told` of its turn, for how the call is answered. Returns how many
+    /// calls were answered so.
+    pub fn prepare_resume(
+        &mut self,
+        told: impl Fn(&TurnState, ToolResultStatus) -> String,
+    ) -> usize {
+        self.threads.values_mut().map(|part| part.prepare_resume(&told)).sum()
     }
 
     /// Takes in what it perceived of what others said (issues 196, 206), the same for both kinds of
@@ -282,7 +315,7 @@ impl AgentChannelState {
         let holding = self.transcript.holding(&change);
         for &thread in &holding {
             match self.in_step(thread) {
-                Some(turn) => turn.after_step.push(AfterStep::Noted { entry: change.clone() }),
+                Some(step) => step.after_step.push(AfterStep::Noted { entry: change.clone() }),
                 None => self.transcript.record_change(thread, change.clone()),
             }
         }
@@ -301,8 +334,8 @@ impl AgentChannelState {
             warn!("An entry of the history that is not announced was to be noted");
             return;
         };
-        if let Some(turn) = self.in_step(thread) {
-            turn.after_step.push(AfterStep::Noted { entry: told });
+        if let Some(step) = self.in_step(thread) {
+            step.after_step.push(AfterStep::Noted { entry: told });
             return;
         }
         self.note(thread, told);
@@ -328,9 +361,7 @@ impl AgentChannelState {
     /// (`TurnState::answer`), and the context moved on past it. Kept as it
     /// is said, so that nothing of it waits for the turn's end. Once it ends
     /// a step - its calls have their results -, what came to the turn while
-    /// they ran follows it (`TurnState::after_step`): what it was given
-    /// (`given`, issue 389) and who joined or left (`note_announced`, issue
-    /// 482). Returns the message
+    /// they ran follows it (`write_after_step`). Returns the message
     /// as the agent sends it: with what it was produced from - the turn's
     /// context as it stood, its frame kept once by digest (issue 426) - for
     /// its channel's history to hold (issue 417); its attachments numbered
@@ -359,17 +390,6 @@ impl AgentChannelState {
             turn.answer.push(message.clone());
         }
         turn.work.context.transcript = head;
-        if turn.tool_calls.is_empty() {
-            for put_aside in mem::take(&mut turn.after_step) {
-                match put_aside {
-                    AfterStep::Given { message, knowledge } => {
-                        self.given(thread, message, knowledge);
-                    }
-                    AfterStep::Brief { message } => self.given_brief(thread, message),
-                    AfterStep::Noted { entry } => self.note(thread, entry),
-                }
-            }
-        }
         let frame = self.keep_frame(&context.frame);
         message.produced_from_context(context.transcript, frame)
     }
@@ -383,12 +403,12 @@ impl AgentChannelState {
     /// next is produced from it. Not published: it is what the agent read, not what it said.
     /// Between turns it is recorded as heard would be, still as given.
     ///
-    /// Knowledge that stands given already (`stands_given`) is not given a second time (issue
+    /// Knowledge given already (`given_already`) is not given a second time (issue
     /// 541): the model has it before it. Its knowledge is recorded with the turn all the same, and
     /// `false` answered; `true` where it is given. What is no knowledge is always given.
     ///
     /// While the calls of a step run, it is put aside and written after the step's tool message
-    /// (`TurnState::after_step`, issue 389): a tool gives what it gives at any time, and nothing
+    /// (`ToolStep::after_step`, issue 389): what a call gives is taken over as it ends, and nothing
     /// stands between the calls and their results, which the models refuse. Knowledge put aside
     /// twice is given once, after the step.
     pub fn given(
@@ -398,9 +418,9 @@ impl AgentChannelState {
         knowledge: Option<KnowledgeRef>,
     ) -> bool {
         let stands =
-            knowledge.as_ref().is_some_and(|k| self.stands_given(thread, &message, &k.source));
-        if let Some(turn) = self.in_step(thread) {
-            turn.after_step.push(AfterStep::Given { message, knowledge });
+            knowledge.as_ref().is_some_and(|k| self.given_already(thread, &message, &k.source));
+        if let Some(step) = self.in_step(thread) {
+            step.after_step.push(AfterStep::Given { message, knowledge });
             return !stands;
         }
         let source =
@@ -421,63 +441,49 @@ impl AgentChannelState {
     /// since nothing may stand between calls and their results.
     pub fn given_brief(&mut self, thread: ThreadId, message: Message) {
         match self.in_step(thread) {
-            Some(turn) => turn.after_step.push(AfterStep::Brief { message }),
+            Some(step) => step.after_step.push(AfterStep::Brief { message }),
             None => self.give_as(thread, message, Some(GivenSource::Brief)),
         }
     }
 
-    /// The turn under way in `thread`, while the calls of its step run: what comes to it is put
-    /// aside to be written after the step's tool message (`TurnState::after_step`, issue 389).
-    fn in_step(&mut self, thread: ThreadId) -> Option<&mut TurnState> {
-        self.turn_mut(thread).filter(|turn| !turn.tool_calls.is_empty())
+    /// The tool step of the turn under way in `thread`, until it is collected: what comes to the
+    /// turn is put aside to be written after the step's tool message (`ToolStep::after_step`,
+    /// issue 389).
+    fn in_step(&mut self, thread: ThreadId) -> Option<&mut ToolStep> {
+        self.turn_mut(thread)?.tool_step_mut()
     }
 
-    /// Whether `message`, giving the knowledge `source`, stands given already: the same knowledge
-    /// with the same text and classification (`alike`), on the branch of `thread` as the
-    /// model is given it (`given_as_they_stand`) or put aside by the turn under way there to be
-    /// given after its step.
-    fn stands_given(&self, thread: ThreadId, message: &Message, source: &KnowledgeSource) -> bool {
-        let on_path = given_as_they_stand(self.transcript.entries(thread))
-            .into_iter()
-            .any(|(node, given)| node.entry.knowledge() == Some(source) && alike(&given, message));
-        let turn = self.turn(thread);
-        let put_aside = turn.iter().flat_map(|turn| &turn.after_step).any(|put| {
-            matches!(
-                put,
-                AfterStep::Given { message: given, knowledge: Some(k) }
-                    if k.source == *source && alike(given, message)
-            )
-        });
-        on_path || put_aside
+    /// Writes what came to the turn under way in `thread` while the calls of its step ran -
+    /// `after_step`, taken out of the step as it was collected -, after the step's tool message:
+    /// what it was given (`given`, issue 389), a brief (`given_brief`), who joined or left
+    /// (`note_announced`, issue 482) and a change of a message (`record_change`, issue 602).
+    pub fn write_after_step(&mut self, thread: ThreadId, after_step: Vec<AfterStep>) {
+        for put_aside in after_step {
+            match put_aside {
+                AfterStep::Given { message, knowledge } => {
+                    self.given(thread, message, knowledge);
+                }
+                AfterStep::Brief { message } => self.given_brief(thread, message),
+                AfterStep::Noted { entry } => self.note(thread, entry),
+            }
+        }
     }
 
-    /// The digest of `place` within the entity of kind `T` with `id` as the agent last knew it
-    /// (issue 538): of its last knowledge of that place that holds one - what a tool read or wrote
-    /// of it, what it was given to read -, on the branch of `thread` as the model sees it
-    /// (`as_seen_whole`), then among the results of the step under way there and what is put aside
-    /// to be given after it, as `stands_given` reads what is given. `None` if it never knew the
-    /// content of the place: a listing or a search holds none.
-    pub fn last_known<T: store::Stored>(
+    /// What the agent knows on the branch of `thread` (`Known`, issue 667): what it was given and
+    /// what it holds whole, as its model sees it.
+    pub fn known(&self, thread: ThreadId) -> Known {
+        Known::of(self.transcript.entries(thread))
+    }
+
+    /// Whether `message`, giving the knowledge `source`, is given already on the branch of
+    /// `thread`, or put aside by the turn under way there (`Known::given_already`, issue 541).
+    pub fn given_already(
         &self,
         thread: ThreadId,
-        id: T::Id,
-        place: &str,
-    ) -> Option<Digest> {
-        let path = knowledge_as_seen_whole(self.transcript.entries(thread));
-        let mut known: Vec<KnowledgeSource> = path.into_iter().flat_map(|(_, k)| k).collect();
-        if let Some(turn) = self.turn(thread) {
-            let results = turn.tool_calls.iter().filter_map(ToolCallState::result);
-            known.extend(results.flat_map(|r| &r.knowledge).map(|k| k.source.clone()));
-            let put_aside = turn.after_step.iter().filter_map(|put| match put {
-                AfterStep::Given { knowledge, .. } => knowledge.as_ref(),
-                AfterStep::Brief { .. } | AfterStep::Noted { .. } => None,
-            });
-            known.extend(put_aside.map(|k| k.source.clone()));
-        }
-        let of_place = |k: &&KnowledgeSource| {
-            k.place() == Some(place) && k.about::<T>().is_some_and(|(of, _)| of == id)
-        };
-        known.iter().filter(of_place).filter_map(KnowledgeSource::read_whole).next_back()
+        message: &Message,
+        source: &KnowledgeSource,
+    ) -> bool {
+        self.known(thread).given_already(self.turn(thread), message, source)
     }
 
     /// Makes `parts` - each the id of a prompt component and the message of its part - what
@@ -536,18 +542,19 @@ impl AgentChannelState {
     }
 
     /// Replaces the context of the turn under way in `thread` of `actor` - the agent whose state
-    /// this is - (issue 16): the branch of `thread` begins anew with `replacement` - what stands
-    /// for the older messages: a summary, the skills given again, each given to read with the
-    /// knowledge it is, if it is one -, what it carries over that stands before the entries kept -
-    /// the parts of prompt components and the brief under way (`Transcript::carried_over`, issues
-    /// 537, 622) -, and the entries of its branch from `keep_from` on - `None`: none - as they
-    /// stand (`Transcript::compact`). The turn's context moves to the new head, and the history
-    /// records the compaction (`HistoryEntry::Compacted`), then the replacement as messages the
-    /// agent was given. Returns the heads of the transcript before and after.
+    /// this is - (issue 16): the branch of `thread` begins anew with the messages of
+    /// `replacement` - what stands for the older messages: a summary, the skills given again, each
+    /// given to read with the knowledge it is, if it is one -, what it carries over that stands
+    /// before the entries kept - the parts of prompt components and the brief under way
+    /// (`Transcript::carried_over`, issues 537, 622) -, and the entries of its branch from its
+    /// `keep_from` on - `None`: none - as they stand (`Transcript::compact`). The turn's context
+    /// moves to the new head, and the history records the compaction (`HistoryEntry::Compacted`),
+    /// then the replacement as messages the agent was given. Returns the heads of the transcript
+    /// before and after.
     ///
     /// The calls of its model that wrote the replacement are counted (issue 514): those whose
-    /// measures a message of the replacement carries, and `further_calls`, whose answers stand in
-    /// no message.
+    /// measures a message of the replacement carries, and its `further_calls`, whose answers stand
+    /// in no message.
     ///
     /// Nothing is removed: every reference recorded before resolves to what it did. The replacement
     /// is seen by the turn; whose it is (`Message::turn_id`) is the caller's to say (issue 284).
@@ -564,16 +571,15 @@ impl AgentChannelState {
         &mut self,
         thread: ThreadId,
         actor: ActorId,
-        replacement: Vec<(Message, Option<KnowledgeRef>)>,
-        further_calls: &[CallMeasures],
-        keep_from: Option<Digest>,
+        replacement: BranchReplacement,
         catalogue: &Arc<PromptCatalogue>,
     ) -> Option<(Digest, Digest)> {
+        let BranchReplacement { messages: replacement, further_calls, keep_from } = replacement;
         let part = self.threads.get_mut(&thread)?;
         let turn = part.turn.as_mut()?;
         // A compaction comes before a call of the model, never while the
         // calls of a step run: nothing is put aside to be given (issue 389).
-        debug_assert!(turn.after_step.is_empty());
+        debug_assert!(turn.tool_step().is_none());
         let from = self.transcript.digest(thread)?;
         let given = replacement
             .iter()
@@ -597,7 +603,7 @@ impl AgentChannelState {
             self.last_message = Some(message.id);
             self.to_tell.push((thread, ActorEvent::MessageGiven { message }));
         }
-        for measures in further_calls {
+        for measures in &further_calls {
             part.used = TokenUsage::counted(part.used, measures);
         }
         turn.work.context.transcript = Some(to);
@@ -795,7 +801,7 @@ impl AgentChannelState {
     ) -> TurnId {
         let turn_id = self.begin_turn(thread, work);
         if let Some(turn) = self.turn_mut(thread) {
-            turn.command = Some(request);
+            turn.kind = TurnKind::Command { command: request };
         }
         turn_id
     }
@@ -860,13 +866,6 @@ impl AgentChannelState {
     pub fn pending_questions(&self) -> Vec<QuestionRequest> {
         self.turns().flat_map(TurnState::pending_questions).collect()
     }
-}
-
-/// Whether `a` and `b`, given to read, give the model the same: the same text, classified alike - a
-/// prompt part or knowledge that stands given where its message is alike (`give_parts`,
-/// `stands_given`).
-fn alike(a: &Message, b: &Message) -> bool {
-    a.content == b.content && a.classification == b.classification
 }
 
 /// Why an agent does not answer again instead of one of its messages (issue
@@ -998,8 +997,10 @@ mod tests {
     use crate::agent::AgentId;
     use crate::confidentiality::Confidentiality;
     use crate::context::{ContextResolver, KnowledgeSource};
+    use crate::course::testing::in_tools;
     use crate::digest;
     use crate::message::testing::{id, make_message};
+    use crate::message::CallMeasures;
     use crate::prompt_catalogue::testing::kernel_catalogue;
     use crate::question::{Addressee, Question, Questions};
     use crate::store::testing::{replayed, stored};
@@ -1012,6 +1013,25 @@ mod tests {
     /// Issue 659: a part belongs to the membership the join it took in began; one of another, or
     /// of none it knows, is stale, with the membership there now - none where it takes part no
     /// longer.
+    /// Issue 75: the agent goes on with a turn stored under way that goes on by itself - not one
+    /// that waits for a person -, none while it sleeps.
+    #[test]
+    fn it_resumes_in_the_thread_of_a_turn_that_goes_on_unless_it_sleeps() {
+        let mut state = AgentChannelState::default();
+        let there = ThreadId::new();
+        let work =
+            || Work::new(EventContext::default(), None, Classification::PUBLIC, Default::default());
+        state.begin_turn(there, work());
+        let waits = ToolCallState::pending(make_tool_call("ask"), false, None, None);
+        state.turn_mut(there).unwrap().kind = in_tools(vec![waits]);
+        assert_eq!(state.resumes_in(), None, "a turn that waits for a person waits");
+        let line = ThreadId::default();
+        state.begin_turn(line, work());
+        assert_eq!(state.resumes_in(), Some(line), "one that goes on goes on");
+        state.asleep = true;
+        assert_eq!(state.resumes_in(), None, "asleep, it takes no turn up");
+    }
+
     #[test]
     fn a_part_of_another_membership_is_stale() {
         let (same, again) = (ThreadId::new(), ThreadId::new());
@@ -1039,9 +1059,21 @@ mod tests {
         &mut state.thread_mut(ThreadId::default()).turn
     }
 
-    /// A state whose part of `thread` holds `turn`, standing at `step`.
-    fn in_thread(thread: ThreadId, step: ActorState, turn: Option<TurnState>) -> AgentChannelState {
-        let turn = turn.map(|turn| TurnState { step, ..turn });
+    /// The tool step of the turn under way in `ThreadId::default()`, to change it.
+    fn step_slot(state: &mut AgentChannelState) -> &mut ToolStep {
+        turn_slot(state).as_mut().and_then(TurnState::tool_step_mut).expect("in a tool step")
+    }
+
+    /// Takes the tool step out of the turn under way in `ThreadId::default()`, as its agent
+    /// collects it, the loop asking the model next: what was put aside during it, to be written
+    /// after its tool message (`write_after_step`).
+    fn take_step(state: &mut AgentChannelState) -> Vec<AfterStep> {
+        let course = turn_slot(state).as_mut().and_then(TurnState::course_mut).expect("answers");
+        course.active_mut().take_tools().map(|step| step.after_step).unwrap_or_default()
+    }
+
+    /// A state whose part of `thread` holds `turn`.
+    fn in_thread(thread: ThreadId, turn: Option<TurnState>) -> AgentChannelState {
         let part = AgentThreadState { turn, ..Default::default() };
         AgentChannelState {
             threads: BTreeMap::from([(thread, part)]),
@@ -1060,15 +1092,15 @@ mod tests {
         state.join_thread(there, None, None);
         state.perceive(there, vec![heard]);
         let call = ToolCallState::approved(make_tool_call("write_note"));
-        let step = ActorState::WaitingForUser;
-        let turn = TurnState { step, tool_calls: vec![call], ..TurnState::default() };
+        let turn = TurnState { kind: in_tools(vec![call]), ..TurnState::default() };
         state.thread_mut(there).turn = Some(turn);
 
         let revoked = TranscriptEntry::Revoked { message: id(1), at: Utc::now() };
         assert!(state.record_change(revoked));
         assert!(state.transcript.messages(line).is_empty(), "taken back on the line at once");
         assert_eq!(state.transcript.messages(there).len(), 1, "not yet where the turn waits");
-        let put_aside = state.turn(there).map(|turn| turn.after_step.len());
+        let put_aside =
+            state.turn(there).and_then(TurnState::tool_step).map(|s| s.after_step.len());
         assert_eq!(put_aside, Some(1), "but after its step");
     }
 
@@ -1076,8 +1108,7 @@ mod tests {
     fn every_thread_is_made_fit_to_run_from() {
         let executing = || {
             let call = ToolCallState::approved(make_tool_call("write_note"));
-            let step = ActorState::ExecutingTools;
-            let turn = TurnState { step, tool_calls: vec![call], ..TurnState::default() };
+            let turn = TurnState { kind: in_tools(vec![call]), ..TurnState::default() };
             AgentThreadState { turn: Some(turn), ..Default::default() }
         };
         let mut state = AgentChannelState::default();
@@ -1085,12 +1116,17 @@ mod tests {
         state.threads.insert(one, executing());
         state.threads.insert(other, executing());
         // Each told as its own turn says, in the variant it was begun with.
-        let told = |turn: &TurnState| format!("not executed in turn {}", turn.work.turn_id);
+        let told = |turn: &TurnState, _| format!("not executed in turn {}", turn.work.turn_id);
         assert_eq!(state.prepare_resume(told), 2, "a call answered in each thread");
         for thread in [one, other] {
             let turn = state.turn(thread).expect("a turn");
-            let answered = turn.tool_calls[0].result().expect("answered");
-            assert_eq!(answered.content, told(turn), "as its own turn says");
+            let calls = &turn.tool_step().expect("in its tool step").calls;
+            let answered = calls[0].result().expect("answered");
+            assert_eq!(
+                answered.content,
+                told(turn, ToolResultStatus::NotExecuted),
+                "as its own turn says"
+            );
         }
     }
 
@@ -1101,7 +1137,7 @@ mod tests {
     fn it_joins_and_leaves_threads() {
         let line = ThreadId::default();
         let (side, fresh, left) = (ThreadId::new(), ThreadId::new(), ThreadId::new());
-        let mut state = in_thread(left, ActorState::Idle, None);
+        let mut state = in_thread(left, None);
         state.transcript.push(line, make_message(id(1)));
         state.transcript.push(left, make_message(id(2)));
         let at_the_line = Some(ThreadOrigin { thread: line, message: id(1) });
@@ -1124,13 +1160,10 @@ mod tests {
     fn work_under_way_is_a_turn_of_any_thread_or_a_remote_task() {
         use crate::external_agent::{OpenTask, OpenTaskState, TaskId};
         assert!(!AgentChannelState::default().has_work_under_way(), "idle");
-        let mut state = in_thread(ThreadId::default(), ActorState::Idle, None);
+        let mut state = in_thread(ThreadId::default(), None);
         state.threads.insert(
             ThreadId::new(),
-            AgentThreadState {
-                turn: Some(TurnState { step: ActorState::Planning, ..TurnState::default() }),
-                ..Default::default()
-            },
+            AgentThreadState { turn: Some(TurnState::default()), ..Default::default() },
         );
         assert!(state.has_work_under_way(), "a turn in another thread goes on");
 
@@ -1157,17 +1190,22 @@ mod tests {
         assert!(decoded.threads.is_empty(), "no turn, nor any part of a thread");
 
         let thread = ThreadId::default();
-        let mut waiting = in_thread(thread, ActorState::WaitingForUser, Some(TurnState::default()));
+        let asking = ToolCallState::pending(make_tool_call("ask"), false, None, None);
+        let turn = TurnState { kind: in_tools(vec![asking]), ..TurnState::default() };
+        let mut waiting = in_thread(thread, Some(turn));
         waiting.said(thread, Message::new(Classification::CHANNEL_DEFAULT));
         let json = serde_json::to_string(&waiting).unwrap();
-        assert!(json.contains("\"WaitingForUser\""));
         let mut decoded: AgentChannelState = serde_json::from_str(&json).unwrap();
         assert!(
             decoded.transcript.digest(thread).is_none(),
             "the transcript is a store's to keep apart (issue 380)"
         );
         decoded.transcript = waiting.transcript.clone();
-        assert_eq!(decoded.turn(thread).map(|turn| turn.step), Some(ActorState::WaitingForUser));
+        assert_eq!(
+            decoded.turn(thread).map(TurnState::standing),
+            Some(ActorState::WaitingForUser),
+            "where it stood"
+        );
         let turn_id = decoded
             .turn(ThreadId::default())
             .map(|t| t.work.turn_id)
@@ -1255,7 +1293,7 @@ mod tests {
     }
 
     /// Lets the turn under way of `state` call the tools `names` in one step, approved and running,
-    /// so that what is given or noted meanwhile is put aside (`TurnState::after_step`): the calls,
+    /// so that what is given or noted meanwhile is put aside (`ToolStep::after_step`): the calls,
     /// for their results.
     fn a_step_calling(state: &mut AgentChannelState, names: &[&str]) -> Vec<ToolCall> {
         let calls: Vec<ToolCall> = names
@@ -1275,8 +1313,8 @@ mod tests {
                 ..said("", Classification::PUBLIC)
             },
         );
-        turn_slot(state).as_mut().unwrap().tool_calls =
-            calls.iter().cloned().map(ToolCallState::approved).collect();
+        let approved = calls.iter().cloned().map(ToolCallState::approved).collect();
+        turn_slot(state).as_mut().unwrap().kind = in_tools(approved);
         calls
     }
 
@@ -1606,13 +1644,14 @@ mod tests {
             "loaded".to_string(),
             Classification::PUBLIC,
         );
-        turn_slot(&mut state).as_mut().unwrap().tool_calls.clear();
+        let after_step = take_step(&mut state);
         let results = Message {
             role: MessageRole::Tool,
             tool_results: vec![result],
             ..said("", Classification::PUBLIC)
         };
         state.said(ThreadId::default(), results.clone());
+        state.write_after_step(ThreadId::default(), after_step);
         let order: Vec<_> =
             state.transcript.messages(ThreadId::default()).iter().map(|m| m.id).collect();
         assert_eq!(
@@ -1632,7 +1671,7 @@ mod tests {
             })
             .collect();
         assert_eq!(sources, ["known", "text", "brief"], "each as it was given");
-        assert!(state.turn(ThreadId::default()).unwrap().after_step.is_empty());
+        assert!(state.turn(ThreadId::default()).unwrap().tool_step().is_none());
         assert_eq!(
             state.turn(ThreadId::default()).unwrap().work.context.transcript,
             state.transcript.digest(ThreadId::default()),
@@ -1710,7 +1749,7 @@ mod tests {
             "the first given"
         );
         assert!(!state.given(ThreadId::default(), text.clone(), Some(skill)), "the second not");
-        turn_slot(&mut state).as_mut().unwrap().tool_calls.clear();
+        let after_step = take_step(&mut state);
         let results = calls
             .iter()
             .map(|call| {
@@ -1726,6 +1765,7 @@ mod tests {
                 ..said("", Classification::PUBLIC)
             },
         );
+        state.write_after_step(ThreadId::default(), after_step);
         let given = state
             .transcript
             .messages(ThreadId::default())
@@ -1751,13 +1791,15 @@ mod tests {
             knowledge: vec![knowing(place, of)],
             ..ToolCallResult::of(call, ToolResultStatus::Ok, String::new(), Classification::PUBLIC)
         };
-        let last = |state: &AgentChannelState, place: &str| {
-            state.last_known::<Workspace>(ThreadId::default(), workspace, place)
+        let last_known = |state: &AgentChannelState, workspace, place: &str| {
+            let thread = ThreadId::default();
+            state.known(thread).last_known::<Workspace>(state.turn(thread), workspace, place)
         };
+        let last = |state: &AgentChannelState, place: &str| last_known(state, workspace, place);
         assert_eq!(last(&state, "a.txt"), None, "nothing known");
 
         let calls = a_step_calling(&mut state, &["read_file"]);
-        turn_slot(&mut state).as_mut().unwrap().tool_calls.clear();
+        take_step(&mut state);
         let read = state.said(
             ThreadId::default(),
             Message {
@@ -1768,16 +1810,13 @@ mod tests {
         );
         assert_eq!(last(&state, "a.txt"), digest("one"), "as a result on the path holds it");
         assert_eq!(last(&state, "b.txt"), None, "of that place alone");
-        assert_eq!(
-            state.last_known::<Workspace>(ThreadId::default(), WorkspaceId::new(), "a.txt"),
-            None
-        );
+        assert_eq!(last_known(&state, WorkspaceId::new(), "a.txt"), None);
 
         let calls = a_step_calling(&mut state, &["write_file", "grep_files"]);
-        turn_slot(&mut state).as_mut().unwrap().tool_calls[0].status =
+        step_slot(&mut state).calls[0].status =
             ToolCallStatus::Finished(result(&calls[0], "a.txt", digest("two")));
         assert_eq!(last(&state, "a.txt"), digest("two"), "as the step under way wrote it");
-        turn_slot(&mut state).as_mut().unwrap().tool_calls[1].status =
+        step_slot(&mut state).calls[1].status =
             ToolCallStatus::Finished(result(&calls[1], "a.txt", None));
         assert_eq!(last(&state, "a.txt"), digest("two"), "a search holds no content");
         state.given(
@@ -1791,14 +1830,13 @@ mod tests {
             "as put aside to be given after the step"
         );
 
-        turn_slot(&mut state).as_mut().unwrap().tool_calls.clear();
-        turn_slot(&mut state).as_mut().unwrap().after_step.clear();
+        take_step(&mut state);
         assert!(state.record_change(TranscriptEntry::Revoked { message: read.id, at: Utc::now() }));
         assert_eq!(last(&state, "a.txt"), None, "taken back, as the model is no longer given it");
 
         let lowered = state.turn(ThreadId::default()).unwrap().work.turn_id;
         let calls = a_step_calling(&mut state, &["read_file"]);
-        turn_slot(&mut state).as_mut().unwrap().tool_calls.clear();
+        take_step(&mut state);
         state.said(
             ThreadId::default(),
             Message {
@@ -1848,7 +1886,7 @@ mod tests {
             "unanswered".to_string(),
             Classification::PUBLIC,
         );
-        turn_slot(&mut state).as_mut().unwrap().tool_calls.clear();
+        let after_step = take_step(&mut state);
         state.said(
             ThreadId::default(),
             Message {
@@ -1857,6 +1895,7 @@ mod tests {
                 ..said("", Classification::PUBLIC)
             },
         );
+        state.write_after_step(ThreadId::default(), after_step);
         assert!(
             matches!(
                 state.transcript.last(ThreadId::default()).map(|n| &n.entry),
@@ -1864,7 +1903,7 @@ mod tests {
             ),
             "after the results"
         );
-        assert!(state.turn(ThreadId::default()).unwrap().after_step.is_empty());
+        assert!(state.turn(ThreadId::default()).unwrap().tool_step().is_none());
         assert_eq!(
             state.turn(ThreadId::default()).unwrap().work.context.transcript,
             state.transcript.digest(ThreadId::default()),
@@ -1914,10 +1953,12 @@ mod tests {
             state.compact(
                 ThreadId::default(),
                 agent,
-                vec![(given("summary", Classification::PUBLIC), None)],
-                &[],
-                None,
-                kernel_catalogue()
+                BranchReplacement {
+                    messages: vec![(given("summary", Classification::PUBLIC), None)],
+                    further_calls: Vec::new(),
+                    keep_from: None
+                },
+                kernel_catalogue(),
             ),
             None,
             "not between turns"
@@ -1932,10 +1973,12 @@ mod tests {
             state.compact(
                 ThreadId::default(),
                 agent,
-                vec![(summary.clone(), None)],
-                &[],
-                Some(digest::content(b"elsewhere")),
-                kernel_catalogue()
+                BranchReplacement {
+                    messages: vec![(summary.clone(), None)],
+                    further_calls: Vec::new(),
+                    keep_from: Some(digest::content(b"elsewhere"))
+                },
+                kernel_catalogue(),
             ),
             None,
             "nor if the transcript is not compacted"
@@ -1955,9 +1998,14 @@ mod tests {
             .compact(
                 ThreadId::default(),
                 agent,
-                vec![(summary.clone(), None), (skill.clone(), Some(knowledge.clone()))],
-                &[],
-                Some(answered),
+                BranchReplacement {
+                    messages: vec![
+                        (summary.clone(), None),
+                        (skill.clone(), Some(knowledge.clone())),
+                    ],
+                    further_calls: Vec::new(),
+                    keep_from: Some(answered),
+                },
                 kernel_catalogue(),
             )
             .expect("compacted");
@@ -2059,9 +2107,11 @@ mod tests {
             .compact(
                 ThreadId::default(),
                 agent,
-                vec![(summary, None)],
-                &[question],
-                kept_from,
+                BranchReplacement {
+                    messages: vec![(summary, None)],
+                    further_calls: vec![question],
+                    keep_from: kept_from,
+                },
                 kernel_catalogue(),
             )
             .expect("compacted");
@@ -2117,9 +2167,11 @@ mod tests {
             .compact(
                 ThreadId::default(),
                 agent,
-                vec![(given("summary", Classification::PUBLIC), None)],
-                &[],
-                kept_at,
+                BranchReplacement {
+                    messages: vec![(given("summary", Classification::PUBLIC), None)],
+                    further_calls: Vec::new(),
+                    keep_from: kept_at,
+                },
                 kernel_catalogue(),
             )
             .expect("compacted");
@@ -2188,7 +2240,7 @@ mod tests {
             request.clone(),
         );
         let turn = state.turn(ThreadId::default()).expect("a turn was begun");
-        assert_eq!(turn.command.as_ref(), Some(&request), "kept with the turn, for one resumed");
+        assert_eq!(turn.command(), Some(&request), "kept with the turn, for one resumed");
         assert!(turn.work.context.frame.tools.is_none(), "a command turn offers its model nothing");
 
         *turn_slot(&mut state) = None;
@@ -2313,9 +2365,11 @@ mod tests {
             .compact(
                 ThreadId::default(),
                 agent,
-                vec![(given("[Summary]", Classification::CHANNEL_DEFAULT), None)],
-                &[],
-                None,
+                BranchReplacement {
+                    messages: vec![(given("[Summary]", Classification::CHANNEL_DEFAULT), None)],
+                    further_calls: Vec::new(),
+                    keep_from: None,
+                },
                 kernel_catalogue(),
             )
             .expect("compacted");
@@ -2505,8 +2559,9 @@ mod tests {
             }],
         );
         state.asleep = true;
-        let step = ActorState::WaitingForUser;
-        *turn_slot(&mut state) = Some(TurnState { step, model_calls: 3, ..TurnState::default() });
+        let asking = ToolCallState::pending(make_tool_call("ask"), false, None, None);
+        *turn_slot(&mut state) =
+            Some(TurnState { kind: in_tools(vec![asking]), ..TurnState::default() });
         let measures = CallMeasures { prompt_tokens: Some(5), ..CallMeasures::default() };
         state.thread_mut(ThreadId::default()).used = TokenUsage::counted(None, &measures);
         state.last_message = Some(id(2));
@@ -2537,7 +2592,7 @@ mod tests {
             "the running total with them"
         );
         assert_eq!(
-            copy.turn(ThreadId::default()).map(|turn| turn.step),
+            copy.turn(ThreadId::default()).map(TurnState::standing),
             Some(ActorState::WaitingForUser),
             "where its turn stands in the thread"
         );
@@ -2618,13 +2673,13 @@ mod tests {
         let agent = ActorId::Agent(AgentId::new());
         // Its turn waiting in `thread`, as a turn begun there knows its thread.
         let waiting = |name: &str, thread: ThreadId| {
-            let mut turn = TurnState { tool_calls: vec![call(name)], ..TurnState::default() };
+            let mut turn = TurnState { kind: in_tools(vec![call(name)]), ..TurnState::default() };
             turn.work.event_context.sender_id = agent;
             turn.work.event_context.thread_id = thread;
             turn
         };
         let (line, second, third) = (ThreadId::default(), ThreadId::new(), ThreadId::new());
-        let mut state = in_thread(line, ActorState::WaitingForUser, None);
+        let mut state = in_thread(line, None);
         *turn_slot(&mut state) = Some(waiting("first", line));
         state.thread_mut(second).turn = Some(waiting("second", second));
         let threads: BTreeSet<ThreadId> =
@@ -2642,7 +2697,7 @@ mod tests {
             sensitive: false,
         };
         let asking = TurnState {
-            tool_calls: vec![ToolCallState::asking(make_tool_call("ask"), questions)],
+            kind: in_tools(vec![ToolCallState::asking(make_tool_call("ask"), questions)]),
             ..waiting("third", third)
         };
         state.thread_mut(third).turn = Some(asking);

@@ -2,11 +2,12 @@
 //! and changes them (issue 607).
 //!
 //! The notes are the plugin's to keep and to decide about: a work reads its agent's chains in its
-//! channel through the `NotesReader` of its situation, and a turn stages what it changes of them
-//! (`Turn::stage`), which the plugin commits when the turn completes, checking every change.
-//! [`TurnNotes`] is the logic on top: noting - by a number the plugin reserves -, updating,
-//! revoking, reclassifying, each looking at the notes as they stand with the turn's own changes in
-//! them ([`TurnNotes::effective`], issue 156). The `notes` and `private_notes` components use it.
+//! channel through the `NotesReader` of its situation, and a tool's call stages what it changes of
+//! them with its output (`ToolOutput::stage`), which the plugin commits when the turn completes,
+//! checking every change. [`TurnNotes`] is the logic on top: noting - by a number the plugin
+//! reserves -, updating, revoking, reclassifying, each looking at the notes as they stand with the
+//! turn's own changes in them ([`TurnNotes::effective`], issue 156) and giving the change to stage.
+//! The tools of the `notes` and `private_notes` components use it.
 
 use crate::extension::{NotesReader, NotesWriter};
 use crate::note::{NoteChange, NoteId, NoteKind, Notes};
@@ -16,8 +17,8 @@ use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::ledger::{Change, Staged};
 use std::sync::Arc;
 
-/// An agent's chains of notes in a channel, as a turn sees them: every function takes the turn and
-/// which chain.
+/// An agent's chains of notes in a channel, as a turn sees them: every function takes the view of
+/// the turn and which chain, and gives the change a call stages.
 pub(crate) struct TurnNotes;
 
 impl TurnNotes {
@@ -35,76 +36,72 @@ impl TurnNotes {
     /// Notes `text` in this turn, classified as the turn has seen so far (`Situation::label`, issue
     /// 168), and returns the note's number: reserved at once by the plugin, which keeps the agent's
     /// numbers in the channel (`NotesWriter::reserve_id`), since its turns in the channel's other
-    /// threads note at the same time - as the memory's numbers are.
+    /// threads note at the same time - as the memory's numbers are. Returns the change to stage
+    /// with the number.
     ///
     /// # Errors
-    /// `ExecutionFailed` where the notes cannot be reached, no number can be reserved, or the
-    /// change cannot be kept with the turn.
+    /// `ExecutionFailed` where the notes cannot be reached, or no number can be reserved.
     pub(crate) async fn note(
-        turn: &mut Turn<'_>,
+        turn: &Turn<'_>,
         kind: NoteKind,
         text: String,
-    ) -> ToolResult<NoteId> {
+    ) -> ToolResult<(NoteId, NoteChange)> {
         let reserved = Self::writer(turn).await?.reserve_id(kind).await;
         let id = reserved.map_err(|e| {
             ToolError::ExecutionFailed(format!("no number could be reserved for the note: {e}"))
         })?;
         let classification = turn.situation().label();
-        Self::stage(turn, kind, Change::Add { id, text, classification })?;
-        Ok(id)
+        Ok((id, NoteChange { kind, change: Change::Add { id, text, classification } }))
     }
 
     /// Updates note `id` - one of the current notes, or one noted earlier in this turn - to say
     /// `text` when the turn completes (issue 302), classified as the turn has seen so far, as a new
-    /// note is. `false` if there is no such note (or it is revoked).
+    /// note is. Returns the change to stage, `None` if there is no such note (or it is revoked).
     ///
     /// # Errors
-    /// As `note`.
+    /// As `effective`.
     pub(crate) async fn update(
-        turn: &mut Turn<'_>,
+        turn: &Turn<'_>,
         kind: NoteKind,
         id: NoteId,
         text: String,
-    ) -> ToolResult<bool> {
+    ) -> ToolResult<Option<NoteChange>> {
         if Self::effective(turn, kind).await?.get(id).is_none() {
-            return Ok(false);
+            return Ok(None);
         }
         let classification = turn.situation().label();
-        Self::stage(turn, kind, Change::Update { id, text, classification })?;
-        Ok(true)
+        Ok(Some(NoteChange { kind, change: Change::Update { id, text, classification } }))
     }
 
     /// Revokes note `id` - one of the current notes, or one noted earlier in this turn - when the
-    /// turn completes. `false` if there is no such note (or it is revoked already).
+    /// turn completes. Returns the change to stage, `None` if there is no such note (or it is
+    /// revoked already).
     ///
     /// # Errors
-    /// As `note`.
+    /// As `effective`.
     pub(crate) async fn revoke(
-        turn: &mut Turn<'_>,
+        turn: &Turn<'_>,
         kind: NoteKind,
         id: NoteId,
-    ) -> ToolResult<bool> {
-        if Self::effective(turn, kind).await?.get(id).is_none() {
-            return Ok(false);
-        }
-        Self::stage(turn, kind, Change::Remove { id })?;
-        Ok(true)
+    ) -> ToolResult<Option<NoteChange>> {
+        let current = Self::effective(turn, kind).await?.get(id).is_some();
+        Ok(current.then_some(NoteChange { kind, change: Change::Remove { id } }))
     }
 
     /// Reclassifies note `id` as `classification` (issue 133) - one of the current notes, or one
     /// noted earlier in this turn, and not revoked - if the kernel lets the agent
     /// (`NotesWriter::may_reclassify`): never above the channel. Taken over when the turn
-    /// completes.
+    /// completes. Returns the change to stage.
     ///
     /// # Errors
     /// `InvalidParameter` if there is no such note, `PermissionDenied` if the policy refuses, or as
-    /// `note`.
+    /// `note` and `effective`.
     pub(crate) async fn reclassify(
-        turn: &mut Turn<'_>,
+        turn: &Turn<'_>,
         kind: NoteKind,
         id: NoteId,
         classification: Classification,
-    ) -> ToolResult<()> {
+    ) -> ToolResult<NoteChange> {
         if Self::effective(turn, kind).await?.get(id).is_none() {
             return Err(ToolError::InvalidParameter(format!(
                 "you have no note #{id}; only your own current notes can be reclassified"
@@ -115,7 +112,7 @@ impl TurnNotes {
                 "reclassifying note #{id} as {classification}"
             )));
         }
-        Self::stage(turn, kind, Change::Reclassify { id, classification })
+        Ok(NoteChange { kind, change: Change::Reclassify { id, classification } })
     }
 
     /// The reader of the notes bound to the turn's work.
@@ -141,12 +138,6 @@ impl TurnNotes {
         })?;
         Ok(staged.into_iter().filter(|c| c.kind == kind).map(|c| c.change).collect())
     }
-
-    /// Stages `change` to the chain of `kind` on the turn.
-    fn stage(turn: &mut Turn<'_>, kind: NoteKind, change: Change<NoteId>) -> ToolResult<()> {
-        turn.stage(&NoteChange { kind, change })
-            .map_err(|e| ToolError::ExecutionFailed(format!("the change cannot be kept: {e}")))
-    }
 }
 
 #[cfg(test)]
@@ -156,6 +147,7 @@ mod tests {
     use crate::plugin::NotesPlugin;
     use caelumora_agents::library::AgentsLibrary;
     use caelumora_agents::testing::agent_runtime;
+    use caelumora_agents::turn::TurnUnderWay;
     use caelumora_domain::actor::{ActorId, EventContext};
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::channel::ThreadId;
@@ -181,14 +173,27 @@ mod tests {
         main: &Arc<ChannelLoop>,
         helper: AgentId,
         state: &'a mut AgentChannelState,
-    ) -> Turn<'a> {
+    ) -> TurnUnderWay<'a> {
         let line = ThreadId::line(main.id());
         let asked = ActorId::User(world.alice);
         let context = EventContext::new(main.session_id(), main.id(), asked, String::new());
         let work = Work::new(context, None, main.classification(), Default::default());
         state.begin_turn(line, work);
         let runtime = agent_runtime(participant_runtime_in(main, ActorId::Agent(helper)));
-        Turn::of(state, line, runtime).expect("a turn was begun")
+        TurnUnderWay::of(state, line, runtime).expect("a turn was begun")
+    }
+
+    /// Notes `text` in the chain of `kind` in `turn`, the change staged as the executor takes over
+    /// the output of a call: its number.
+    async fn note(turn: &mut TurnUnderWay<'_>, kind: NoteKind, text: &str) -> NoteId {
+        let (id, change) = TurnNotes::note(&turn.view(), kind, text.into()).await.unwrap();
+        turn.record_staged(&change).unwrap();
+        id
+    }
+
+    /// Stages `change` on `turn`, if there is one: whether there was.
+    fn staged(turn: &mut TurnUnderWay<'_>, change: Option<NoteChange>) -> bool {
+        change.map(|change| turn.record_staged(&change).unwrap()).is_some()
     }
 
     /// The texts and numbers of the chain of `kind` of `helper` in `main`, as stored.
@@ -214,9 +219,9 @@ mod tests {
         let mut state = AgentChannelState::default();
         let mut turn = turn_in(&world, &main, helper, &mut state);
 
-        let public = TurnNotes::note(&mut turn, NoteKind::Public, "first".into()).await.unwrap();
-        let second = TurnNotes::note(&mut turn, NoteKind::Public, "second".into()).await.unwrap();
-        let private = TurnNotes::note(&mut turn, NoteKind::Private, "mine".into()).await.unwrap();
+        let public = note(&mut turn, NoteKind::Public, "first").await;
+        let second = note(&mut turn, NoteKind::Public, "second").await;
+        let private = note(&mut turn, NoteKind::Private, "mine").await;
         assert_eq!((public, second, private), (NoteId(1), NoteId(2), NoteId(1)));
         assert!(stored(&world, &main, helper, NoteKind::Public).await.is_empty(), "not before");
         turn.take_over().await;
@@ -235,22 +240,25 @@ mod tests {
         let (world, main, helper) = with_a_helper().await;
         let mut state = AgentChannelState::default();
         let mut turn = turn_in(&world, &main, helper, &mut state);
-        TurnNotes::note(&mut turn, NoteKind::Public, "tea".into()).await.unwrap();
+        note(&mut turn, NoteKind::Public, "tea").await;
         turn.take_over().await;
 
         let mut turn = turn_in(&world, &main, helper, &mut state);
-        assert!(TurnNotes::update(&mut turn, NoteKind::Public, NoteId(1), "coffee".into())
+        let updated = TurnNotes::update(&turn.view(), NoteKind::Public, NoteId(1), "coffee".into())
             .await
-            .unwrap());
-        let gone = TurnNotes::note(&mut turn, NoteKind::Public, "gone".into()).await.unwrap();
-        assert!(TurnNotes::revoke(&mut turn, NoteKind::Public, gone).await.unwrap());
-        assert!(!TurnNotes::update(&mut turn, NoteKind::Public, gone, "again".into())
-            .await
-            .unwrap());
+            .unwrap();
+        assert!(staged(&mut turn, updated));
+        let gone = note(&mut turn, NoteKind::Public, "gone").await;
+        let revoked = TurnNotes::revoke(&turn.view(), NoteKind::Public, gone).await.unwrap();
+        assert!(staged(&mut turn, revoked));
+        let again = TurnNotes::update(&turn.view(), NoteKind::Public, gone, "again".into()).await;
+        assert!(again.unwrap().is_none());
         let refused =
-            TurnNotes::reclassify(&mut turn, NoteKind::Public, gone, Classification::PUBLIC).await;
+            TurnNotes::reclassify(&turn.view(), NoteKind::Public, gone, Classification::PUBLIC)
+                .await;
         assert!(matches!(refused, Err(ToolError::InvalidParameter(_))), "{refused:?}");
-        assert!(!TurnNotes::revoke(&mut turn, NoteKind::Private, NoteId(1)).await.unwrap(), "none");
+        let none = TurnNotes::revoke(&turn.view(), NoteKind::Private, NoteId(1)).await.unwrap();
+        assert!(none.is_none(), "none");
         turn.take_over().await;
 
         assert_eq!(
@@ -258,7 +266,7 @@ mod tests {
             [(1, "coffee".to_string())]
         );
         let mut turn = turn_in(&world, &main, helper, &mut state);
-        let next = TurnNotes::note(&mut turn, NoteKind::Public, "next".into()).await.unwrap();
+        let next = note(&mut turn, NoteKind::Public, "next").await;
         assert_eq!(next, NoteId(3), "2 was used up by the note revoked in its turn");
     }
 
@@ -271,8 +279,8 @@ mod tests {
         let mut set_aside = turn_in(&world, &main, helper, &mut first);
         let mut taken = turn_in(&world, &main, helper, &mut second);
 
-        let one = TurnNotes::note(&mut set_aside, NoteKind::Public, "aside".into()).await.unwrap();
-        let other = TurnNotes::note(&mut taken, NoteKind::Public, "taken".into()).await.unwrap();
+        let one = note(&mut set_aside, NoteKind::Public, "aside").await;
+        let other = note(&mut taken, NoteKind::Public, "taken").await;
         assert_ne!(one, other, "each its own number");
         taken.take_over().await;
         set_aside.take_over().await;
@@ -292,12 +300,12 @@ mod tests {
         let (world, main, helper) = with_a_helper().await;
         let mut state = AgentChannelState::default();
         let mut turn = turn_in(&world, &main, helper, &mut state);
-        let id = TurnNotes::note(&mut turn, NoteKind::Public, "tea".into()).await.unwrap();
+        let id = note(&mut turn, NoteKind::Public, "tea").await;
 
         let secret = Classification::general(Confidentiality::Confidential);
-        let refused = TurnNotes::reclassify(&mut turn, NoteKind::Public, id, secret).await;
+        let refused = TurnNotes::reclassify(&turn.view(), NoteKind::Public, id, secret).await;
         assert!(matches!(refused, Err(ToolError::PermissionDenied(_))), "{refused:?}");
-        TurnNotes::reclassify(&mut turn, NoteKind::Public, id, Classification::PUBLIC)
+        TurnNotes::reclassify(&turn.view(), NoteKind::Public, id, Classification::PUBLIC)
             .await
             .expect("released by its author, also in the turn that wrote it");
     }

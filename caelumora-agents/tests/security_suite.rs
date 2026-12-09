@@ -20,7 +20,7 @@
 
 use anyhow::Error;
 use async_trait::async_trait;
-use caelumora_agents::command::AgentCommand;
+use caelumora_agents::command::{AgentCommand, AgentCommandOutput};
 use caelumora_agents::components::channel_history::CHANNEL_HISTORY_KIND;
 use caelumora_agents::external::{
     ExternalAgent, ExternalAgentResult, ExternalEvent, ExternalStream, OutboundMessage,
@@ -40,6 +40,7 @@ use caelumora_api::model::{LanguageModelClient, ModelProfileProvider, ModelResul
 use caelumora_api::reader::ViewError;
 use caelumora_api::workspace::WorkspaceError;
 use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, Rejection};
+use caelumora_domain::agent::Branch;
 use caelumora_domain::agent::{
     Agent, AgentChannelState, AgentId, HearsDuringTurn, HearsFrom, OthersWords, Personality,
     PersonalityKind,
@@ -774,7 +775,7 @@ impl Tool for Keeping {
         &self,
         _: &Value,
         _: Option<&Answers>,
-        _: &mut Turn<'_>,
+        _: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         Ok(serde_json::json!({}).into())
     }
@@ -1527,7 +1528,7 @@ impl Tool for Asking {
         &self,
         _: &Value,
         answers: Option<&Answers>,
-        _: &mut Turn<'_>,
+        _: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         Ok(serde_json::json!({ "answered": answers.is_some() }).into())
     }
@@ -1852,7 +1853,7 @@ impl Tool for Commands {
         &self,
         _: &Value,
         _: Option<&Answers>,
-        _: &mut Turn<'_>,
+        _: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         Ok(serde_json::json!({}).into())
     }
@@ -2308,7 +2309,7 @@ impl Tool for Outward {
         &self,
         _: &Value,
         _: Option<&Answers>,
-        _: &mut Turn<'_>,
+        _: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         panic!("a withheld tool is never run")
     }
@@ -4532,10 +4533,15 @@ impl Command for Commanded {
 
 #[async_trait]
 impl AgentCommand for Commanded {
-    async fn execute(&self, _args: &str, turn: &mut Turn<'_>) -> CommandResult<CommandOutput> {
+    async fn execute(
+        &self,
+        _args: &str,
+        turn: &Turn<'_>,
+        _branch: &Branch<'_>,
+    ) -> CommandResult<AgentCommandOutput> {
         let _ = turn.situation().session().await;
         self.seen.lock().unwrap().push(turn.situation().initiator());
-        Ok(CommandOutput::private(format!("{}: done", self.description.name)))
+        Ok(CommandOutput::private(format!("{}: done", self.description.name)).into())
     }
 }
 

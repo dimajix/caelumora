@@ -94,7 +94,7 @@ async fn external_channel(
     let components = move |registry: &mut ComponentRegistry| -> Result<(), RegisteredTwice> {
         register_remote(registry, "test_remote", remote)?;
         register_no_secrets(registry)?;
-        register_heard(registry)?;
+        register_asked(registry)?;
         register_first_only(registry)?;
         register_marking_command(registry)?;
         Ok(())
@@ -130,13 +130,13 @@ async fn external_channel(
     Ok((channel, context, agent_id, alice))
 }
 
-/// Registers `HeardCount` as the kind `test_heard`.
-fn register_heard(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
+/// Registers `AskedCount` as the kind `test_asked`.
+fn register_asked(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
     registry.register(
-        ComponentKind::new("test_heard").provides::<dyn PromptProvider>(),
+        ComponentKind::new("test_asked").provides::<dyn PromptProvider>(),
         |_descriptor, _context| {
             let mut facets = ComponentFacets::empty();
-            facets.insert::<dyn PromptProvider>(Arc::new(HeardCount));
+            facets.insert::<dyn PromptProvider>(Arc::new(AskedCount::default()));
             Ok(facets)
         },
     )
@@ -655,9 +655,8 @@ async fn an_external_agent_tells_its_remote_agent_of_a_message_it_was_given_that
     running.abort();
 }
 
-/// An external agent tells where it stands as an agent run here does
-/// (issue 243): working from before its answer starts until after it
-/// ends.
+/// An external agent tells where it stands as an agent run here does (issues 243, 667): working
+/// from as its answer starts until after it ends.
 #[tokio::test]
 async fn an_external_agent_tells_that_it_works_while_it_answers() {
     use crate::external::ExternalEvent;
@@ -693,7 +692,8 @@ async fn an_external_agent_tells_that_it_works_while_it_answers() {
     })
     .await
     .expect("it answers and is idle again");
-    assert_eq!(told, ["Planning", "ResponseStarted", "TurnFinished", "Idle"]);
+    // Where it stands told after what the move did, as by an agent run here (issue 667).
+    assert_eq!(told, ["ResponseStarted", "Planning", "TurnFinished", "Idle"]);
     running.abort();
 }
 
@@ -719,9 +719,9 @@ async fn an_external_agent_is_shown_carrying_out_a_command_as_an_agent_run_here_
         "she is told it began"
     );
     assert_eq!(
-        states.last(),
-        Some(&ActorState::CarryingOutCommand),
-        "shown carrying it out: {states:?}"
+        states,
+        [ActorState::CarryingOutCommand],
+        "shown carrying it out once it began, as an agent run here is (issue 667)"
     );
     assert!(matches!(answer.event, ActorEvent::CommandExecuted { .. }), "{:?}", answer.event);
     assert_eq!(
@@ -922,14 +922,14 @@ async fn what_an_external_agent_could_not_send_is_sent_with_its_next_call() {
 }
 
 /// The components of an external personality with prompt parts (issue
-/// 204): a fixed one, and one that changes with what it hears.
+/// 204): a fixed one, and one that changes every time it is asked.
 fn external_components_with_prompts() -> ComponentConfig {
     let mut components = external_components();
     let mut frame = ComponentDescriptor::new("frame", "system_prompt");
     frame.params =
         serde_json::json!({ "prompt": "[Frame]\nBe brief.", "position": "before_turn_input" });
     components.component_nodes.push(frame);
-    components.component_nodes.push(ComponentDescriptor::new("heard", "test_heard"));
+    components.component_nodes.push(ComponentDescriptor::new("asked", "test_asked"));
     components
 }
 
@@ -959,10 +959,10 @@ async fn an_external_agent_is_given_its_prompt_parts_first_and_again_only_when_t
     let prompts = &sent[0].1.prompts;
     assert_eq!(
         prompts,
-        &["[Frame]\nBe brief.", "[Heard]\n2"],
+        &["[Frame]\nBe brief.", "[Asked]\n1"],
         "first, in the order of the configuration, whatever their position"
     );
-    assert_eq!(sent[1].1.prompts, ["[Heard]\n3"], "again only what changed");
+    assert_eq!(sent[1].1.prompts, ["[Asked]\n2"], "again only what changed");
 
     // What it was given is the context of its answer (issue 205).
     let seen = channel.agent_context(agent).await;
@@ -1062,12 +1062,11 @@ async fn after_a_restart_an_external_agent_is_given_only_the_prompt_parts_it_was
         Ok(ExternalEvent::Message("Hello again.".to_string())),
         Ok(ExternalEvent::Completed),
     ]]));
-    // Before the restart it was given the frame, and how much it heard
-    // then.
+    // Before the restart it was given the frame, and a part that changed since.
     let mut stored = AgentChannelState::default();
     stored.remote.converse_in(ConversationId("c-1".to_string()));
     stored.remote.give("frame".to_string(), digest::prompt("[Frame]\nBe brief."));
-    stored.remote.give("heard".to_string(), digest::prompt("[Heard]\n0"));
+    stored.remote.give("asked".to_string(), digest::prompt("[Asked]\n0"));
     stored.heard = after_founding();
     let built =
         external_channel(Arc::clone(&remote), external_components_with_prompts(), |_, _| {
@@ -1081,7 +1080,7 @@ async fn after_a_restart_an_external_agent_is_given_only_the_prompt_parts_it_was
     let sent = remote.sent.lock().unwrap().clone();
     assert_eq!(
         sent[0].1.prompts,
-        ["[Heard]\n1"],
+        ["[Asked]\n1"],
         "what it has is not given again, what changed is"
     );
     running.abort();

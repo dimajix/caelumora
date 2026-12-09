@@ -3,7 +3,7 @@
 //! again, reads a text a page at a time, copies one into the workspace it may use to work on it
 //! there, or attaches one to its next message. Each reads the message that carries the attachment
 //! as it stands, through the view of the agent's channel: one a change removed is not found, and
-//! its label is the current one. What `attach` attaches, it has its turn copy
+//! its label is the current one. What `attach` attaches, it has copied in its turn's name
 //! (`Turn::copy_attachment`); what `copy_attachment` copies, the workspace's files write none
 //! larger than its storage takes (issue 516).
 
@@ -94,6 +94,7 @@ fn described_as(
             visibility: ToolVisibility::SHOWN,
             classification: None,
             presentation: ToolPresentation::default(),
+            accesses: Default::default(),
         },
         context! { copied_to => COPIED_TO },
     )
@@ -109,7 +110,7 @@ fn reference() -> (&'static str, ToolParameters) {
 /// # Errors
 /// `InvalidParameter` if its transcript numbered none so.
 fn attachment_named(turn: &Turn<'_>, reference: &str) -> ToolResult<(MessageId, ContentId)> {
-    turn.situation().agent_channel_state().attachments.named(reference).ok_or_else(|| {
+    turn.attachment_named(reference).ok_or_else(|| {
         ToolError::InvalidParameter(format!(
             "there is no attachment '{reference}' in this conversation"
         ))
@@ -213,7 +214,7 @@ impl Tool for ViewAttachmentTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let Named { reference } = arguments(params)?;
         let attachment = attachment(turn, &reference).await?;
@@ -260,7 +261,7 @@ impl Tool for ReadAttachmentTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let Read { reference, start_line, start_offset, line_count } = arguments(params)?;
         let (attachment, content) = attachment_content(turn, &reference).await?;
@@ -316,7 +317,7 @@ impl Tool for CopyAttachmentTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let CopyTo { reference, path } = arguments(params)?;
         // A workspace used in the channel takes what the channel holds: the attachment's
@@ -381,15 +382,14 @@ impl Tool for AttachTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let Named { reference } = arguments(params)?;
         let (message, id) = attachment_named(turn, &reference)?;
         let copy = turn.copy_attachment(message, id).await?;
         let (classification, name) = (copy.classification.clone(), copy.name.clone());
-        turn.put_aside(copy);
         let value = json!({ "ref": reference, "name": name.as_str(), "attached": self.attached });
-        Ok(ToolOutput::classified(value, classification))
+        Ok(ToolOutput::classified(value, classification).put_aside(copy))
     }
 }
 
@@ -399,11 +399,11 @@ mod tests {
     use crate::testing::prompts;
     use bytes::Bytes;
     use caelumora_agents::testing::{self, agent_runtime};
+    use caelumora_agents::turn::TurnUnderWay;
     use caelumora_api::content::ByteStream;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::channel::ThreadId;
-    use caelumora_domain::content::ContentRef;
     use caelumora_domain::context::ModelProfile;
     use caelumora_domain::history::HistoryEntry;
     use caelumora_domain::message::testing::make_message;
@@ -504,11 +504,11 @@ mod tests {
             ThreadId::line(session.channels()[0].id()),
             vec![Message { role: MessageRole::User, ..said }],
         );
-        let mut turn = testing::turn(&session, helper, world.alice, &mut state);
+        let turn = testing::turn(&session, helper, world.alice, &mut state);
 
         let args = json!({ "ref": "a1" });
         let first = testing::tool_named(&tool, READ_ATTACHMENT)
-            .execute(&args, None, &mut turn)
+            .execute(&args, None, &turn.view())
             .await
             .unwrap()
             .value;
@@ -516,7 +516,7 @@ mod tests {
         assert!(first["next"].as_str().unwrap().contains("start_offset 65536"), "{first}");
         let args = json!({ "ref": "a1", "start_offset": MAX_PAGE_BYTES });
         let last = testing::tool_named(&tool, READ_ATTACHMENT)
-            .execute(&args, None, &mut turn)
+            .execute(&args, None, &turn.view())
             .await
             .unwrap()
             .value;
@@ -550,18 +550,18 @@ mod tests {
         let unrecorded =
             Message { attachments: kept, classification, ..make_message(MessageId::new()) };
         state.perceive(ThreadId::line(session.channels()[0].id()), vec![unrecorded]);
-        let mut turn = testing::turn(&session, helper, world.alice, &mut state);
+        let turn = testing::turn(&session, helper, world.alice, &mut state);
         let tool = tool();
 
         let args = json!({ "ref": "a1" });
         let read = testing::tool_named(&tool, READ_ATTACHMENT)
-            .execute(&args, None, &mut turn)
+            .execute(&args, None, &turn.view())
             .await
             .unwrap();
         assert_eq!(read.value["content"], "\u{1b}[1mbold\u{1b}[0m\0\n", "nothing replaced");
         let args = json!({ "ref": "a2" });
         let refused =
-            testing::tool_named(&tool, READ_ATTACHMENT).execute(&args, None, &mut turn).await;
+            testing::tool_named(&tool, READ_ATTACHMENT).execute(&args, None, &turn.view()).await;
         assert!(
             matches!(&refused, Err(ToolError::InvalidParameter(e)) if e.contains("not UTF-8")),
             "{refused:?}"
@@ -589,17 +589,17 @@ mod tests {
         let unrecorded =
             Message { attachments: kept, classification, ..make_message(MessageId::new()) };
         state.perceive(ThreadId::line(session.channels()[0].id()), vec![unrecorded]);
-        let mut turn = testing::turn(&session, helper, world.alice, &mut state);
+        let turn = testing::turn(&session, helper, world.alice, &mut state);
         let tool = tool();
 
         let args = json!({ "ref": "a1" });
         let read = testing::tool_named(&tool, READ_ATTACHMENT)
-            .execute(&args, None, &mut turn)
+            .execute(&args, None, &turn.view())
             .await
             .unwrap();
         assert_eq!(read.value["content"], "text\n");
         let copied = testing::tool_named(&tool, COPY_ATTACHMENT)
-            .execute(&args, None, &mut turn)
+            .execute(&args, None, &turn.view())
             .await
             .unwrap();
         assert_eq!(copied.value["path"], "attachments/page.txt");
@@ -632,7 +632,7 @@ mod tests {
             ThreadId::line(session.channels()[0].id()),
             vec![Message { role: MessageRole::User, ..said.clone() }],
         );
-        let mut turn = testing::turn(&session, helper, world.alice, &mut state);
+        let turn = testing::turn(&session, helper, world.alice, &mut state);
         let offered: Vec<String> = tool
             .offered(&turn.situation())
             .await
@@ -648,7 +648,7 @@ mod tests {
 
         let (notes, chart) = (&said.attachments[0], &said.attachments[1]);
         let read = testing::tool_named(&tool, READ_ATTACHMENT)
-            .execute(&json!({ "ref": "a1", "line_count": 1 }), None, &mut turn)
+            .execute(&json!({ "ref": "a1", "line_count": 1 }), None, &turn.view())
             .await
             .unwrap();
         assert_eq!(
@@ -664,7 +664,7 @@ mod tests {
         assert!(
             matches!(
                 testing::tool_named(&tool, READ_ATTACHMENT)
-                    .execute(&json!({ "ref": "a2" }), None, &mut turn)
+                    .execute(&json!({ "ref": "a2" }), None, &turn.view())
                     .await,
                 Err(ToolError::InvalidParameter(e)) if e.contains("image/png")
             ),
@@ -672,7 +672,7 @@ mod tests {
         );
 
         let viewed = testing::tool_named(&tool, VIEW_ATTACHMENT)
-            .execute(&json!({ "ref": "a2" }), None, &mut turn)
+            .execute(&json!({ "ref": "a2" }), None, &turn.view())
             .await
             .unwrap();
         assert_eq!(
@@ -683,7 +683,7 @@ mod tests {
         assert!(
             matches!(
                 testing::tool_named(&tool, VIEW_ATTACHMENT)
-                    .execute(&json!({ "ref": "a1" }), None, &mut turn)
+                    .execute(&json!({ "ref": "a1" }), None, &turn.view())
                     .await,
                 Err(ToolError::InvalidParameter(e)) if e.contains("text/plain")
             ),
@@ -692,7 +692,7 @@ mod tests {
         assert!(
             matches!(
                 testing::tool_named(&tool, VIEW_ATTACHMENT)
-                    .execute(&json!({ "ref": "a9" }), None, &mut turn)
+                    .execute(&json!({ "ref": "a9" }), None, &turn.view())
                     .await,
                 Err(ToolError::InvalidParameter(_))
             ),
@@ -700,7 +700,7 @@ mod tests {
         );
 
         let copied = testing::tool_named(&tool, COPY_ATTACHMENT)
-            .execute(&json!({ "ref": "a2" }), None, &mut turn)
+            .execute(&json!({ "ref": "a2" }), None, &turn.view())
             .await
             .unwrap();
         assert_eq!(copied.value["path"], "attachments/chart.png");
@@ -717,19 +717,13 @@ mod tests {
         );
 
         let attached = testing::tool_named(&tool, ATTACH)
-            .execute(&json!({ "ref": "a1" }), None, &mut turn)
+            .execute(&json!({ "ref": "a1" }), None, &turn.view())
             .await
             .unwrap();
         let told = tool_text(&prompts(), NAMESPACE, ATTACHMENTS_KIND, "attached", ()).unwrap();
         assert_eq!(attached.value["attached"], told, "says what it did");
-        let aside: Vec<ContentRef> = turn
-            .situation()
-            .agent_channel_state()
-            .turn(turn.situation().branch_thread_id())
-            .unwrap()
-            .attachments
-            .clone();
-        assert_eq!(aside.len(), 1);
+        let aside = &attached.changes.put_aside;
+        assert_eq!(aside.len(), 1, "put aside with its output");
         assert!(
             aside[0].id != notes.id && aside[0].key != notes.key && aside[0].digest == notes.digest,
             "a copy of its own: {aside:?}"
@@ -761,11 +755,11 @@ mod tests {
         })
         .await
         .expect("modified");
-        let mut turn = testing::turn(&session, helper, world.alice, &mut state);
+        let turn = testing::turn(&session, helper, world.alice, &mut state);
         assert!(
             matches!(
                 testing::tool_named(&tool, READ_ATTACHMENT)
-                    .execute(&json!({ "ref": "a1" }), None, &mut turn)
+                    .execute(&json!({ "ref": "a1" }), None, &turn.view())
                     .await,
                 Err(ToolError::InvalidParameter(_))
             ),
@@ -781,7 +775,7 @@ mod tests {
             begun.work.context.frame.profile =
                 ModelProfile { max_images: 4, ..ModelProfile::default() };
         }
-        let seeing = Turn::of(
+        let seeing = TurnUnderWay::of(
             &mut state,
             ThreadId::line(session.channels()[0].id()),
             agent_runtime(participant_runtime_in(&session.channels()[0], ActorId::Agent(helper))),
@@ -813,27 +807,27 @@ mod tests {
             ThreadId::line(session.channels()[0].id()),
             vec![Message { role: MessageRole::User, ..said }],
         );
-        let mut turn = testing::turn(&session, helper, world.alice, &mut state);
+        let turn = testing::turn(&session, helper, world.alice, &mut state);
         let tool = tool();
         let (_, read) = world
             .asked(testing::tool_named(&tool, READ_ATTACHMENT).execute(
                 &json!({ "ref": "a1" }),
                 None,
-                &mut turn,
+                &turn.view(),
             ))
             .await;
         let (_, attached) = world
             .asked(testing::tool_named(&tool, ATTACH).execute(
                 &json!({ "ref": "a1" }),
                 None,
-                &mut turn,
+                &turn.view(),
             ))
             .await;
         let (_, copied) = world
             .asked(testing::tool_named(&tool, COPY_ATTACHMENT).execute(
                 &json!({ "ref": "a1" }),
                 None,
-                &mut turn,
+                &turn.view(),
             ))
             .await;
         let reaching = [

@@ -330,11 +330,11 @@ The path of one message shows how the parts fit together:
     what the model is given (prompt parts, the agent's transcript), the model answers, and tool
     calls in the answer are run - after approval, where a tool requires it - and their results fed
     back, until the model answers without calling a tool.
-4.  The answer is published.** What the agent sends is stripped of what only its owner may see,
-    delivered to the others through the channel, and the turn is committed: the messages go into the
-    agent's transcript, the channel records them in full for the agent and as published for the
-    others, what it staged for system services - its notes, its memory - is committed by their
-    writers, and everything is stored.
+4.  **The answer is published.** Each message goes into the agent's transcript and is stored before
+    it is sent; the channel delivers it to the others stripped of what only its owner may see, and
+    records it in full for the agent and as published for the others. As the turn ends, what it
+    staged for system services - its notes, its memory - is committed by their writers and the state
+    stored, before its end is told.
 5.  **Observers are told.** The channel's events reach the participants' live streams; changes to
     entities are announced on the event bus, which the web UI follows.
 
@@ -434,11 +434,11 @@ What exists only while a channel runs, where an actor stands, its tools, its tur
 read from the running loop.
 
 Two kinds of viewer walk the same steps: a user, who reads what they may read and are cleared for,
-and an agent, which reads from its channel by the confidentiality rules, through the `Turn` its
-components are called with. The REST server reads through the views and answers with their
-snapshots; the components read through readers of them (`SessionReader`, issue 516), which offer
-what an agent's work reads and nothing of the views' policies, managers or context; neither asks
-the policy itself.
+and an agent, which reads from its channel by the confidentiality rules, through the view of its
+turn (`Turn`) its components are called with. The REST server reads through the views and
+answers with their snapshots; the components read through readers of them (`SessionReader`, issue
+516), which offer what an agent's work reads and nothing of the views' policies, managers or
+context; neither asks the policy itself.
 
 Details: [SECURITY.md](SECURITY.md#views), [MEMORY.md](MEMORY.md#reading-other-channels).
 
@@ -687,9 +687,9 @@ authority - are entries of [PATTERNS.md](PATTERNS.md); the ones below need the o
     (`caelumora-app`, `caelumora` of `caelumora-tui`) link the kernel, its plugins and the
     libraries, and choose which are in. A library sees the kernel through the kernel's API alone -
     an actor its `ActorRuntime`, a component its `ComponentContext` and the `Turn` it is called
-    with -, and the kernel checks every call through it in the name of the actor it gave it to. A
-    library builds no `SecurityContext`, asks no policy and holds no manager, no store and no
-    controller of the kernel: what it needs decided, it asks the kernel to decide. A library
+    with -, and the kernel checks every call through it in the name of the actor it gave
+    it to. A library builds no `SecurityContext`, asks no policy and holds no manager, no store and
+    no controller of the kernel: what it needs decided, it asks the kernel to decide. A library
     registers with a `LibraryBuilder`, which offers nothing of the kernel, and the kernel is not
     built where a component kind of a library provides a facet the kernel builds in its own name or
     uses a service of the kernel but the texts (issue

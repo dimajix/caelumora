@@ -72,6 +72,7 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                 visibility: ToolVisibility::SHOWN,
                 classification: None,
                 presentation: Default::default(),
+                accesses: Default::default(),
             },
             &values,
         )?,
@@ -92,7 +93,7 @@ impl Tool for ReadHistoryTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         #[derive(Deserialize)]
         struct Asked {
@@ -298,10 +299,10 @@ mod tests {
         let tool =
             testing::tool_named(&tools(&testing::prompts()).unwrap(), READ_HISTORY_TOOL_NAME);
         let mut state = AgentChannelState::default();
-        let mut turn = testing::turn(&session, helper, world.alice, &mut state);
+        let turn = testing::turn(&session, helper, world.alice, &mut state);
 
         let params = serde_json::json!({ "channel": main.name() });
-        let read = tool.execute(&params, None, &mut turn).await.unwrap();
+        let read = tool.execute(&params, None, &turn.view()).await.unwrap();
         let text = read.value["messages"][0]["text"].as_str().expect("her call");
         assert!(
             text.starts_with("I called `run_command` with ") && text.contains(r#"notes.md\n"#),
@@ -313,9 +314,9 @@ mod tests {
             "as what it answered"
         );
         let sought = |query| serde_json::json!({ "channel": main.name(), "query": query });
-        let found = tool.execute(&sought("ECHO notes"), None, &mut turn).await.unwrap();
+        let found = tool.execute(&sought("ECHO notes"), None, &turn.view()).await.unwrap();
         assert_eq!(found.value["messages"].as_array().map(Vec::len), Some(1), "by its description");
-        let found = tool.execute(&sought("coffee"), None, &mut turn).await.unwrap();
+        let found = tool.execute(&sought("coffee"), None, &turn.view()).await.unwrap();
         assert_eq!(found.value["messages"].as_array().map(Vec::len), Some(0), "or not at all");
         drop(turn);
         world.kernel.stop_session(&alice, session.id()).await.unwrap();
@@ -333,10 +334,10 @@ mod tests {
         let tool =
             testing::tool_named(&tools(&testing::prompts()).unwrap(), READ_HISTORY_TOOL_NAME);
         let mut state = AgentChannelState::default();
-        let mut turn = testing::turn(&session, helper, world.alice, &mut state);
+        let turn = testing::turn(&session, helper, world.alice, &mut state);
 
         let params = serde_json::json!({ "channel": main.name() });
-        let read = tool.execute(&params, None, &mut turn).await.unwrap();
+        let read = tool.execute(&params, None, &turn.view()).await.unwrap();
         assert!(
             matches!(
                 read.knowledge.as_slice(),

@@ -4,9 +4,10 @@
 use crate::extension::MemoryReader;
 use crate::memory::Memory;
 use async_trait::async_trait;
-use caelumora_agents::command::AgentCommand;
+use caelumora_agents::command::{AgentCommand, AgentCommandOutput};
 use caelumora_agents::turn::Turn;
 use caelumora_api::command::{Command, CommandError, CommandResult};
+use caelumora_domain::agent::Branch;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::value::command_name::CommandName;
 
@@ -43,7 +44,12 @@ impl AgentCommand for MemoryCommand {
     /// Carries out `/memory`: what the agent recalls of its memory in the channel, as its prompt
     /// part gives it - the entries the plugin hands the work through its `MemoryReader` -,
     /// answered to the issuer alone.
-    async fn execute(&self, _args: &str, turn: &mut Turn<'_>) -> CommandResult<CommandOutput> {
+    async fn execute(
+        &self,
+        _args: &str,
+        turn: &Turn<'_>,
+        _branch: &Branch<'_>,
+    ) -> CommandResult<AgentCommandOutput> {
         // None where the work reaches no session or its memory cannot be read.
         let memory = turn.situation().reader::<dyn MemoryReader>().await.ok_or_else(|| {
             CommandError::Failed {
@@ -51,7 +57,7 @@ impl AgentCommand for MemoryCommand {
                 reason: "the memory cannot be read here".to_string(),
             }
         })?;
-        Ok(CommandOutput::private(listed(turn.agent_name(), memory.recalled())))
+        Ok(CommandOutput::private(listed(turn.agent_name(), memory.recalled())).into())
     }
 }
 

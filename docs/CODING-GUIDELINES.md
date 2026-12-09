@@ -30,8 +30,9 @@ against this list, rule by rule, before it is reported (the self-review of
 *   No `unwrap()` or `expect()` in production code ([Types](#types); clippy checks it).
 *   A method of a trait answers a specific error type, never `anyhow` - except the few named in
     [Types](#types).
-*   Errors in a turn end the turn, not the agent: don't let a turn-time error escape
-    `AgentActor::run` ([Errors in a turn](#errors-in-a-turn-end-the-turn-not-the-agent)).
+*   Errors in a turn end the turn, not the agent: a step of a turn ends with its error
+    (`StepEnd::Failed`), it does not escape the actor's run ([Errors in a
+    turn](#errors-in-a-turn-end-the-turn-not-the-agent)).
 *   Error messages name what failed and never contain secret values or file paths - but those of
     reading the configuration at startup, which name the file
     ([Messages name what failed](#messages-name-what-failed)).
@@ -53,8 +54,8 @@ against this list, rule by rule, before it is reported (the self-review of
 *   A library of the agent side - `caelumora-agents`, a crate that brings an agent's components -
     links `caelumora-api`, the domain and other libraries, never the kernel, `caelumora-security` or
     `caelumora-store` - but as a dev-dependency, for the world of its tests -: it registers through
-    its `LibraryBuilder` alone, asks the kernel through `ActorRuntime`, `Situation` and `Turn`, and
-    reads through the readers ([ARCHITECTURE.md](ARCHITECTURE.md#principles);
+    its `LibraryBuilder` alone, asks the kernel through `ActorRuntime`, `Situation` and `Turn`,
+    and reads through the readers ([ARCHITECTURE.md](ARCHITECTURE.md#principles);
     `scripts/library-deps.sh` checks its dependencies).
 *   A new action that acts in someone's name, or a change to what an action asks, comes with its
     test in the security suite (`caelumora-kernel/tests/security_suite.rs`, an agent's in
@@ -328,11 +329,12 @@ parts has no `Default`; one without has nothing but `Default` (`SessionSpec`).
 ### Small return values
 
 A function that returns two values, called from a few places close to it - inside its module or
-crate, not a public API - returns a tuple, not a type made for it: `Turn::full_context` returns
-`(messages, tools)`, and the caller names the parts where it destructures them. A type that only
-bundles a return value is one more name to read and keep. A type is worth it once the value has a
-meaning of its own: it gets methods, travels further than its caller, is stored or serialized, has
-more than two parts, or its parts have the same type and could be swapped unnoticed.
+crate, not a public API - returns a tuple, not a type made for it: `TurnUnderWay::give_up`
+returns `(answering, abandoned_calls)`, and the caller names the parts where it destructures them.
+A type that only bundles a return value is one more name to read and keep. A type is worth it once
+the value has a meaning of its own: it gets methods, travels further than its caller, is stored or
+serialized, has more than two parts, or its parts have the same type and could be swapped
+unnoticed.
 
 One exception: what builds several new documents at once for its one caller to store returns
 them as a tuple, also from another crate and with more than two parts - `SessionTemplate::build`
@@ -588,8 +590,9 @@ them out of the others ended their turns or recorded their leaves - asking again
 
 If an error occurs while an `AgentActor` is in a turn - an unreachable model, a fail-closed
 component, a failing tool executor - the agent logs it, discards the turn's unfinished work, emits
-`ActorEvent::TurnGivenUp` with `GivenUpReason::Failed { message }` and returns to `Idle`. Don't
-let a turn-time error escape `AgentActor::run`.
+`ActorEvent::TurnGivenUp` with `GivenUpReason::Failed { message }` and returns to `Idle`. A step
+of a turn ends with its error (`StepEnd::Failed`), which its machine decides on; don't let a
+turn-time error escape the actor's run.
 
 Moderators forward `TurnGivenUp` to the users, whose actors pass it on to the UI. The failure's
 message is not given to a model: what it is told of a turn given up is a fixed text of the kernel's,

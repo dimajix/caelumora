@@ -3,10 +3,13 @@
 //! `ToolCall` and how it ended (`ToolCallResult`) - with what its tool gave its model
 //! (`ToolContent`) -, and where a call stands while its turn runs (`ToolCallState`).
 //!
-//! A call as it is recorded, and where it stands, is `call`'s; here a tool as it is offered.
+//! A call as it is recorded, and where it stands, is `call`'s; what a call reads and writes is
+//! `access`'s (issue 667); here a tool as it is offered.
 
+mod access;
 mod call;
 
+pub use access::{Access, AccessMode, Accesses, ResourcePattern};
 pub use call::{
     ToolCall, ToolCallResult, ToolCallState, ToolCallStatus, ToolContent, ToolResultStatus,
 };
@@ -440,6 +443,10 @@ pub struct ToolDescription {
     /// How frontends show its calls.
     #[serde(default, skip_serializing_if = "ToolPresentation::is_default")]
     pub presentation: ToolPresentation,
+    /// What its calls read and write (issue 667), unless the tool says better of a call
+    /// (`Tool::accesses`): nothing known by default, so that a call conflicts with every other.
+    #[serde(default, skip_serializing_if = "Accesses::is_unknown")]
+    pub accesses: Accesses,
 }
 
 /// The tools of one source of an agent - a component, e.g. an MCP server -
@@ -512,6 +519,7 @@ pub mod testing {
             visibility: Default::default(),
             classification: None,
             presentation: Default::default(),
+            accesses: Default::default(),
         }
     }
 }

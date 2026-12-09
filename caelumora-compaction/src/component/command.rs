@@ -3,9 +3,10 @@
 
 use super::{nothing_to_compact, CompactionComponent};
 use async_trait::async_trait;
-use caelumora_agents::command::AgentCommand;
+use caelumora_agents::command::{AgentCommand, AgentCommandOutput};
 use caelumora_agents::turn::Turn;
 use caelumora_api::command::{Command, CommandError, CommandResult};
+use caelumora_domain::agent::Branch;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::value::command_name::CommandName;
 use std::sync::Arc;
@@ -45,18 +46,24 @@ impl Command for CompactCommand {
 
 #[async_trait]
 impl AgentCommand for CompactCommand {
-    async fn execute(&self, _args: &str, turn: &mut Turn<'_>) -> CommandResult<CommandOutput> {
+    async fn execute(
+        &self,
+        _args: &str,
+        turn: &Turn<'_>,
+        branch: &Branch<'_>,
+    ) -> CommandResult<AgentCommandOutput> {
         let name = COMPACT_COMMAND_NAME;
-        let compacted = self
+        let (told, replacement) = self
             .compaction
-            .compact(turn)
+            .compact(turn, branch)
             .await
             .map_err(|e| CommandError::Failed { command: name.to_string(), reason: e.to_string() })?
             .ok_or_else(|| CommandError::InvalidArguments {
                 command: name.to_string(),
                 reason: nothing_to_compact(turn.agent_name()),
             })?;
-        Ok(CommandOutput::channel(compacted))
+        // Written by the agent as a whole once it took it over, as what an activity replaces is.
+        Ok(AgentCommandOutput::from(CommandOutput::channel(told)).replace(replacement))
     }
 }
 
@@ -64,7 +71,7 @@ impl AgentCommand for CompactCommand {
 mod tests {
     use super::*;
     use crate::component::testing::{component, nothing, Before};
-    use crate::testing::{heard, two_calls, Scripted};
+    use crate::testing::{heard, two_calls, Scripted, SUMMARY};
     use crate::CompactionError;
     use caelumora_agents::testing::workspace_turn;
     use caelumora_domain::agent::AgentChannelState;
@@ -72,34 +79,43 @@ mod tests {
     use caelumora_domain::command::CommandVisibility;
     use caelumora_kernel::workspace::testing::session_with_workspace;
 
-    /// What `/compact` answers, after `before`, with `strategy`, and how often the strategy was
-    /// asked.
-    async fn compact(strategy: Scripted, before: Before) -> (CommandResult<CommandOutput>, usize) {
+    /// What `/compact` answers, after `before`, with `strategy`, how often the strategy was asked,
+    /// and the texts of the agent's transcript then.
+    async fn compact(
+        strategy: Scripted,
+        before: Before,
+    ) -> (CommandResult<CommandOutput>, usize, Vec<String>) {
         let world = session_with_workspace().await;
+        let line = ThreadId::line(world.session.channels()[0].id());
         let mut state = AgentChannelState::default();
-        state.perceive(ThreadId::line(world.session.channels()[0].id()), vec![heard("u1")]);
+        state.perceive(line, vec![heard("u1")]);
         let strategy = Arc::new(strategy);
         let command = CompactCommand::new(Arc::new(component(&strategy)));
         let mut turn = workspace_turn(&world, &mut state);
         before(&mut turn, world.agent);
-        let result = command.execute("", &mut turn).await;
-        (result, strategy.times_asked())
+        let result = turn.carry_out(&command, "").await;
+        drop(turn);
+        let texts = state.transcript.messages(line).into_iter().filter_map(|m| m.content).collect();
+        (result, strategy.times_asked(), texts)
     }
 
+    /// Issue 667: `/compact` replaces the start of the agent's context as the activity does, and
+    /// tells the channel what it did.
     #[tokio::test]
-    async fn compact_tells_the_channel_what_it_did() {
-        let (answer, _) = compact(Scripted::default(), two_calls).await;
+    async fn compact_replaces_the_context_and_tells_the_channel_what_it_did() {
+        let (answer, _, texts) = compact(Scripted::default(), two_calls).await;
         let answer = answer.expect("compacted");
         assert_eq!(
             answer.text,
             "Jonathan compacted its context: 3 messages replaced, 2 kept as they were."
         );
         assert_eq!(answer.visibility, CommandVisibility::Channel, "everyone should know");
+        assert_eq!(texts.first().map(String::as_str), Some(SUMMARY), "replaced: {texts:?}");
     }
 
     #[tokio::test]
     async fn compact_refuses_what_it_cannot_shorten() {
-        let (refused, asked) = compact(Scripted::default(), nothing).await;
+        let (refused, asked, _) = compact(Scripted::default(), nothing).await;
         assert!(
             matches!(
                 refused,
@@ -114,7 +130,7 @@ mod tests {
     #[tokio::test]
     async fn compact_fails_with_the_reason_its_strategy_failed() {
         let failing = Scripted::failing(|| CompactionError::ModelUnreachable);
-        let (failed, _) = compact(failing, two_calls).await;
+        let (failed, _, _) = compact(failing, two_calls).await;
         assert!(
             matches!(
                 failed,

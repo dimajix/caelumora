@@ -4,7 +4,7 @@
 use super::super::tool;
 use super::super::{changing, of_workspace};
 use super::MOVE_FILE;
-use super::{changing_alike, knowing, known, last_known, path};
+use super::{changing_alike, knowing, known, path, writing_files};
 use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
@@ -13,8 +13,9 @@ use caelumora_api::workspace::StorageError;
 use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
-use caelumora_domain::tool::ToolDescription;
+use caelumora_domain::tool::{Accesses, ToolDescription};
 use caelumora_domain::tool::{ToolParameters, ToolPresentation};
+use caelumora_domain::workspace::Workspace;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -71,11 +72,16 @@ impl Tool for MoveFileTool {
         &self.description
     }
 
+    /// What a call writes: where it moves from, and where to (issue 667).
+    fn accesses(&self, params: &Value) -> Accesses {
+        writing_files(params, &["from", "to"])
+    }
+
     async fn execute(
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, files) = changing(turn).await?;
         let Move { from, to } = arguments(params)?;
@@ -94,8 +100,8 @@ impl Tool for MoveFileTool {
             "renamed": renames(&from, &to)
         });
         // Where it lies now, as the agent knew it where it was, if it did.
-        let knew = last_known(turn, &workspace, &from).map(|digest| {
-            known(turn, (workspace.id, &workspace.classification), &to, Some(digest))
+        let knew = turn.last_known::<Workspace>(workspace.id, &from.to_string()).map(|digest| {
+            known(&turn.situation(), (workspace.id, &workspace.classification), &to, Some(digest))
         });
         Ok(of_workspace(knowing(moved, knew), workspace))
     }
@@ -127,14 +133,18 @@ mod tests {
     async fn a_file_or_directory_is_renamed_or_moved_but_never_over_something() {
         let world = session_with_workspace().await;
         let mut state = AgentChannelState::default();
-        let mut turn = workspace_turn(&world, &mut state);
+        let turn = workspace_turn(&world, &mut state);
         let tool = component(json!({}));
         fs::create_dir_all(world.dir().join("docs")).unwrap();
         fs::write(world.dir().join("docs/plan.md"), "plan").unwrap();
         fs::write(world.dir().join("docs/notes.md"), "notes").unwrap();
 
         let renamed = tool_named(&tool, MOVE_FILE)
-            .execute(&json!({ "from": "docs/plan.md", "to": "docs/plan-v2.md" }), None, &mut turn)
+            .execute(
+                &json!({ "from": "docs/plan.md", "to": "docs/plan-v2.md" }),
+                None,
+                &turn.view(),
+            )
             .await
             .unwrap();
         assert_eq!(
@@ -146,7 +156,7 @@ mod tests {
             .execute(
                 &json!({ "from": "docs/plan-v2.md", "to": "archive/2026/plan.md" }),
                 None,
-                &mut turn,
+                &turn.view(),
             )
             .await
             .unwrap()
@@ -162,7 +172,7 @@ mod tests {
             .execute(
                 &json!({ "from": "docs/notes.md", "to": "archive/2026/plan.md" }),
                 None,
-                &mut turn,
+                &turn.view(),
             )
             .await;
         assert!(
@@ -171,11 +181,11 @@ mod tests {
         );
         assert_eq!(fs::read_to_string(world.dir().join("archive/2026/plan.md")).unwrap(), "plan");
         let missing = tool_named(&tool, MOVE_FILE)
-            .execute(&json!({ "from": "docs/gone.md", "to": "docs/here.md" }), None, &mut turn)
+            .execute(&json!({ "from": "docs/gone.md", "to": "docs/here.md" }), None, &turn.view())
             .await;
         assert!(matches!(missing, Err(ToolError::InvalidParameter(_))), "{missing:?}");
         let top = tool_named(&tool, MOVE_FILE)
-            .execute(&json!({ "from": "", "to": "elsewhere" }), None, &mut turn)
+            .execute(&json!({ "from": "", "to": "elsewhere" }), None, &turn.view())
             .await;
         assert!(
             matches!(
@@ -186,7 +196,7 @@ mod tests {
         );
 
         tool_named(&tool, MOVE_FILE)
-            .execute(&json!({ "from": "docs", "to": "old/docs" }), None, &mut turn)
+            .execute(&json!({ "from": "docs", "to": "old/docs" }), None, &turn.view())
             .await
             .expect("a directory with what it holds");
         assert_eq!(fs::read_to_string(world.dir().join("old/docs/notes.md")).unwrap(), "notes");

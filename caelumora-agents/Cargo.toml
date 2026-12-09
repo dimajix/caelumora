@@ -18,7 +18,6 @@ futures.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time", "fs", "io-util", "process"] }
 serde.workspace = true
 serde_json.workspace = true
-tokio-util = { workspace = true, features = ["io", "rt"] }
 nanoexpr.workspace = true
 tracing.workspace = true
 
@@ -36,6 +35,7 @@ test-support = [
 caelumora-security = { workspace = true, features = ["test-support"] }
 caelumora-store = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["full"] }
+tokio-util = { workspace = true }
 caelumora-domain = { workspace = true, features = ["test-support"] }
 caelumora-kernel = { workspace = true, features = ["test-support"] }
 caelumora-agents = { workspace = true, features = ["test-support"] }

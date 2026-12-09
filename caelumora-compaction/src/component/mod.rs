@@ -24,6 +24,7 @@ use caelumora_api::command::CommandProvider;
 use caelumora_api::component::{ComponentError, ComponentResult, Params};
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
+use caelumora_domain::agent::{Branch, BranchReplacement};
 use command::CompactCommand;
 use serde::Deserialize;
 use std::sync::atomic::AtomicBool;
@@ -97,14 +98,16 @@ impl CompactionComponent {
         Self { compactor, threshold, told_no_size: AtomicBool::new(false) }
     }
 
-    /// Compacts the context of `turn`'s agent: what it did, in words for its channel, or `None`
-    /// if there was nothing to compact.
-    async fn compact(&self, turn: &mut Turn<'_>) -> Result<Option<String>, CompactionError> {
-        Ok(self
-            .compactor
-            .compact(turn)
-            .await?
-            .map(|compaction| compaction.describe(turn.agent_name())))
+    /// Compacts `branch`, the context of `turn`'s agent: what it did, in words for its channel,
+    /// and what replaces the start of the branch, or `None` if there was nothing to compact.
+    async fn compact(
+        &self,
+        turn: &Turn<'_>,
+        branch: &Branch<'_>,
+    ) -> Result<Option<(String, BranchReplacement)>, CompactionError> {
+        let compacted = self.compactor.compact(turn, branch).await?;
+        Ok(compacted
+            .map(|(compaction, replacement)| (compaction.describe(turn.agent_name()), replacement)))
     }
 }
 

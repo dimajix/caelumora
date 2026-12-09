@@ -10,20 +10,37 @@ person, is in [APPROVALS.md](APPROVALS.md); how components are built in
 
 Every tool is an object of its own, a `Tool` (issue 584): it holds its `ToolDescription`, carries
 out a call (`execute`), and says what a call does in words for a person (`describe`), which calls
-are like a given one (`matcher`, for a rule derived from it), and what a call asks a person before
-it runs (`questions`). A component gives an agent tools through the facet `ToolProvider`, which
-hands out its tools as objects and answers for them as a set: what they are for, which of them it
-offers in a turn and why it offers none (`offered`, in general terms, never with the error), and
-where their arguments go (`destination`). A provider that decides none of this beyond a description
-and a destination is `FixedTools`, the tools its component made as it was built; one whose tools are
-discovered of its remote side - an MCP server, an OpenAPI server - is a `DiscoveredTools` over its
-`ToolSource`, which plugs in how they are discovered and made, while the set keeps them for a time
-and decides what is offered when discovering fails ([MCP servers](#mcp-servers)); one whose offer
-depends on its tools holds each with what it is offered by, never choosing among them by their
-names. A parameter written in a language - a bash command line, `ToolParameters::shell` - says so;
-the model is not told of it, but the default `matcher` derives from it a rule on the words a command
-begins with ([APPROVALS.md](APPROVALS.md#rules-on-commands)). A tool that knows more of what makes
-two calls alike says better than the default.
+are like a given one (`matcher`, for a rule derived from it), what a call asks a person before it
+runs (`questions`), and what a call reads and writes (`accesses`). A component gives an agent tools
+through the facet `ToolProvider`, which hands out its tools as objects and answers for them as a
+set: what they are for, which of them it offers in a turn and why it offers none (`offered`, in
+general terms, never with the error), and where their arguments go (`destination`). A provider that
+decides none of this beyond a description and a destination is `FixedTools`, the tools its component
+made as it was built; one whose tools are discovered of its remote side - an MCP server, an OpenAPI
+server - is a `DiscoveredTools` over its `ToolSource`, which plugs in how they are discovered and
+made, while the set keeps them for a time and decides what is offered when discovering fails ([MCP
+servers](#mcp-servers)); one whose offer depends on its tools holds each with what it is offered by,
+never choosing among them by their names. A parameter written in a language - a bash command line,
+`ToolParameters::shell` - says so; the model is not told of it, but the default `matcher` derives
+from it a rule on the words a command begins with ([APPROVALS.md](APPROVALS.md#rules-on-commands)).
+A tool that knows more of what makes two calls alike says better than the default.
+
+**A call reads its turn, and changes nothing of it** (issue
+[667](../issues/667-an-agents-state-machine-is-implicit.md)). It is given a view of its turn as it
+stood when the call started (`Turn`, read from a copy, `TurnSnapshot`): where the turn's work
+stands (`Situation`), what the turn staged, how many steps its plan has (`planned_steps`), the
+results of its calls so far and the message whose calls run
+(`tool_results`, `calling_message`), what the agent last knew of a place and whether something is
+given to it already (`last_known`, `given_already`), the attachments its transcript numbers - never
+the agent's transcript itself. What a call changes of its turn comes with its output, which the
+executor hands back beside the result, and the agent takes it over where the model is given the
+result (`TurnUnderWay::take_call`): what it stages for a system service
+(`ToolOutput::stage`), what it gives the agent to read (`give`), what it puts aside for the answer
+(`put_aside`), and what it asks of the turn's course (`steer`: a plan, the turn's end, issue 668),
+kept with its result. A call that fails, is broken off or whose result is withheld leaves nothing.
+What a call does in the world - a file written, a request sent - it does itself, through the writers
+the view hands out in the turn's name (`Turn::writer`), and that is not undone
+([20](../issues/20-transactional-effects.md)).
 
 What a call does, as its tool describes it, is the call's: the agent stamps it on the call as the
 executor admits it (`ToolCall::description`, issue 586), whoever decides on the call is shown it,
@@ -128,6 +145,43 @@ the kernel makes an `ActorRuntime` for an agent alone, so that the executor need
 the executor times the call, turns an error into a status and a next step, classifies the result,
 withholds what may not flow into the channel and marks what only the owner sees.
 
+**What a call reads and writes** its tool says as the call is admitted (`Tool::accesses`, issue
+667), kept with the call (`ToolCallState::accesses`): `Accesses`, either nothing known, or each
+resource it reads or writes (`Access`: an `AccessMode` and a `ResourcePattern`, a name in the form
+of a URI with placeholders - `workspace://src/**`, `notes://**`, `turn://plan` -, `*` for one
+segment of its path and `**` for any number). By default it is what the tool's description
+declares (`ToolDescription::accesses`), nothing known unless it says otherwise; a tool that knows
+more of a call - the file it writes - says better. Two calls conflict where one writes what both
+name, decided conservatively - a placeholder may name anything -, and a call of which nothing is
+known conflicts with every call. The calls of one answer run at once where they do not conflict:
+none before an earlier one it conflicts with has ended (`ToolStep::runnable`). A scheme is named
+after the kind of entity whose resources it names, where there is one.
+
+What the tools say they touch:
+
+| Tools | Their calls |
+|---|---|
+| `read_notes` | read `notes://**` |
+| the notes' and the private notes' `write`, `update`, `revoke`, `reclassify` | write `notes://**` |
+| the memory's `remember`, `update`, `forget`, `reclassify` | write `memory://**` |
+| `read_file`, `publish_file` | read `workspace://<path>` |
+| `list_files`, `grep_files` | read `workspace://<path>/**`, the whole workspace without a path |
+| `write_file`, `replace_in_file`, `delete_file` | write `workspace://<path>/**` |
+| `move_file` | write `workspace://<from>/**` and `workspace://<to>/**` |
+| `create_plan` | write `turn://plan` |
+| the turn-end tools | write `turn://end` |
+| `calculate`, `echo` | nothing |
+
+Every other tool says nothing is known - `run_command`, which may touch anything its place
+reaches, among them -, and its calls run one after another. A workspace path is taken as the call
+gives it, made plain (`WorkspacePath`); one the call cannot run on names the whole workspace. A
+call that changes the workspace writes what its path names and all under it: a directory it moves
+or deletes, with what it holds. The turn's one workspace needs no name of its own in the pattern,
+and the notes of both kinds are named as one. Paths are compared as written: a link - a symbolic
+link to a directory - and a filesystem that ignores case are not seen, so that two calls naming one
+file by two paths may run at once; minding them is the user's and the agent's matter, not the
+application's.
+
 **Two tools of the same name** are a configuration error that keeps the agent from starting, naming
 both components: resolved by order, one of them would be silently unreachable. User commands follow
 the same rule. A provider whose tools change while the agent runs - an MCP server's - can bring
@@ -143,14 +197,16 @@ it with its result - and the model is told to check its effect before calling it
 A user may also interrupt one call alone and let the turn go on (see
 [CHANNELS.md](CHANNELS.md#cancelling)). A call interrupted while it runs is dropped as above and
 answered as `interrupted`, saying who interrupted it and that the turn goes on; one interrupted
-before it runs is answered as `not_executed`. The other calls of the step run. A process
+before it runs is answered as `not_executed`, also one behind a call that waits for a person. The
+other calls of the step run. A process
 handed back as running is no call any more; a user ends it in its channel (see [The
 workspace](#the-workspace)).
 
 Dropping a future is all the stopping a tool gets: none of its code runs after the `await` it stood
 at, and what the future holds is released. A tool therefore:
 
-*   expects to be dropped at any `await`, and never leaves the turn half changed across one;
+*   expects to be dropped at any `await`: what it changes of its turn comes with its output, so
+    a call dropped changes nothing of it, but what it did in the world stays done;
 *   binds whatever it starts to its own future: a task it spawns is aborted on drop (a plain
     `JoinHandle` only detaches it), a child process is killed on drop, and work on a thread of its
     own cannot be interrupted at all;
@@ -192,10 +248,11 @@ that answered for them where one did, and when (`ToolCallResult::approval`, see
 [APPROVALS.md](APPROVALS.md#what-is-recorded-of-an-approval)); a call that asked questions, how they
 were answered (`answers`). Both are for the record and never given to the model.
 
-A tool may give the agent something to read besides its result (`Turn::give`) - a skill it loaded,
-say, with the knowledge it is. It is written after the results of the step, since nothing may stand
-between the calls and their results (see
-[AGENT-TURN.md](AGENT-TURN.md#beginning-and-ending-a-turn)).
+A tool may give the agent something to read besides its result (`ToolOutput::give`) - a skill it
+loaded, say, with the knowledge it is. It is written after the results of the step, since nothing
+may stand between the calls and their results (see
+[AGENT-TURN.md](AGENT-TURN.md#beginning-and-ending-a-turn)); knowledge given already is not given
+again, which a tool that tells so asks first (`Turn::given_already`).
 
 What a tool read for its result - a file by its place, a channel's history, notes - it gives with
 its output (`ToolOutput::knowledge`), never records itself (issue 538). The executor records it with
@@ -501,8 +558,11 @@ skills in [SKILLS.md](SKILLS.md).
 
 `stop`, `bye` and `silence` end the turn with the current tool step: after `stop` and `bye` the
 agent sleeps, after `silence` it stays idle without an answer. `create_plan` submits a multi-step
-plan of at most `Plan::MAX_STEPS` steps; a plan in progress is extended, not replaced. `sleep`
-waits at most 60 seconds, for testing a cancel or a stop while a tool runs.
+plan of at most `Plan::MAX_STEPS` steps; a plan in progress is extended, not replaced. Neither
+changes the turn itself: each asks it of the turn's course with its output (`ToolOutput::steer`,
+issue 668), which the course takes from their successful calls as their step is collected - by
+what they ask, never by their names (see [AGENT-TURN.md](AGENT-TURN.md#what-leaves-the-agent)).
+`sleep` waits at most 60 seconds, for testing a cancel or a stop while a tool runs.
 
 ### The workspace
 
@@ -540,13 +600,13 @@ wrote, by its path and the digest of what they wrote - what the agent knows of t
 what it found before a replacement -, and a file moved, where it lies now, by its content as the
 agent knew it where it did. A file the agent last knew otherwise than it is now - a person, a
 process or an agent of another channel changed it since - is neither written nor replaced in, and
-the model is told to read it again (`AgentChannelState::last_known`): a workspace is used by several
-channels and people at once, and a stale write would destroy their work unnoticed. A file never
-known - a listing, a search or an offer tells no content -, or gone since, is written as now. A
-refused call wrote nothing; the next is approved as any call. The check and the write are not one
-step: what changes the file between them is overwritten. The approver reads a change whole, and a
-rule derived from an approved change covers the file, whatever is written into it - for a move, both
-places.
+the model is told to read it again (`Turn::last_known`, `Known::last_known`): a workspace is used
+by several channels and people at once, and a stale write would destroy their work unnoticed. A
+file never known - a listing, a search or an offer tells no content -, or gone since, is written as
+now. A refused call wrote nothing; the next is approved as any call. The check and the write are not
+one step: what changes the file between them is overwritten. The approver reads a change whole, and
+a rule derived from an approved change covers the file, whatever is written into it - for a move,
+both places.
 
 After a compaction, the component gives again the files the agent read or wrote whole in the part
 replaced and still needs (`KnowledgeRestorer`, see [AGENT-TURN.md](AGENT-TURN.md#compaction)): each
@@ -603,10 +663,10 @@ where a workspace may be written to.
 *   `copy_attachment` writes an attachment into the workspace the turn may use, to be worked on
     there: a document converted, data processed. A workspace used in the channel takes what the
     channel holds. It writes, so it is always asked.
-*   `attach` puts a copy aside for the turn's next answer (`Turn::put_aside`), under an id and a key
-    of its own (`AttachmentManager::copy`), so that what an agent shows of what it heard is its
-    message's own. What a turn put aside is not stored: a turn resumed after a restart has lost it,
-    not its answer. Its calls are presented `quiet`: the answer shows what was attached.
+*   `attach` puts a copy aside for the turn's next answer (`ToolOutput::put_aside`), under an id
+    and a key of its own (`AttachmentManager::copy`), so that what an agent shows of what it heard
+    is its message's own. What a turn put aside is not stored: a turn resumed after a restart has
+    lost it, not its answer. Its calls are presented `quiet`: the answer shows what was attached.
 
 Each result is classified as the attachment, `copy_attachment`'s as the workspace; nothing is
 recorded as knowledge besides - the result in the transcript is what was read.

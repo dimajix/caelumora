@@ -1,20 +1,25 @@
-//! How a turn ends: taken over when it completes (`Turn::commit`), or
-//! given up when it fails or is stopped (`Turn::give_up`, issue 145). Either
+//! How a turn ends: taken over when it completes (`TurnUnderWay::commit`), or
+//! given up when it fails or is stopped (`TurnUnderWay::give_up`, issue 145). Either
 //! way its messages stay where they were said, followed by its end (issue
-//! 258). Both use the turn up and return what is still needed of it: the
-//! contexts its last events are sent in (`Answering`) and the tool calls it
-//! abandoned.
+//! 258). Both use the turn up, tell what they say (`Telling`), and return what is still needed of
+//! it: the context its last events are told in (`Answering`), the tool calls it abandoned, and -
+//! taken over - what it staged for system services, which the kernel commits (`StagedCommit`).
 
-use super::Turn;
+use super::TurnUnderWay;
+use crate::telling::Telling;
 use crate::tool::TurnEnd;
 use crate::turn::tool_calls::ToolCalls;
 use caelumora_api::actor::Answering;
 use caelumora_api::error::describe_chain;
-use caelumora_api::transport::EventSender;
-use caelumora_domain::message::Message;
+use caelumora_api::runtime::ActorRuntime;
+use caelumora_domain::actor::ActorId;
+use caelumora_domain::agent::AgentId;
+use caelumora_domain::confidentiality::Classification;
+use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::tool::ToolCallState;
-use caelumora_domain::turn::GivenUpReason;
 use caelumora_domain::turn::TurnState;
+use caelumora_domain::turn::{GivenUpReason, StagedChanges};
+use std::sync::Arc;
 use tracing::warn;
 
 /// What is still needed of a turn once it is taken over (`commit`).
@@ -26,12 +31,47 @@ pub(crate) struct CommittedTurn {
     /// What its answer is sent with: the context the turn had (issue 85).
     pub(crate) answering: Answering,
     /// The tool calls that had no result when it ended, answered as not
-    /// executed (`Turn::abandon_tool_calls`, issue 148): their approval
+    /// executed (`TurnUnderWay::abandon_tool_calls`, issue 148): their approval
     /// requests are to be withdrawn.
     pub(crate) abandoned_calls: Vec<ToolCallState>,
+    /// What it staged for system services, for the kernel to commit (issue 518).
+    pub(crate) staged: StagedCommit,
 }
 
-impl Turn<'_> {
+/// What a turn taken over staged for system services - the agent's memory, its notes -, for the
+/// kernel to commit in the turn's name, kind by kind, anchored after the last message of the
+/// agent's channel it took in (issue 518).
+#[derive(Debug)]
+pub(crate) struct StagedCommit {
+    /// The runtime of the agent's actor, through which the kernel is asked.
+    runtime: Arc<dyn ActorRuntime>,
+    agent: AgentId,
+    initiator: ActorId,
+    classification: Classification,
+    staged: StagedChanges,
+    after: MessageId,
+}
+
+impl StagedCommit {
+    /// Has the kernel commit what was staged. The turn's answer is out already, so what cannot be
+    /// committed costs the turn's changes of that kind, not the turn: it is logged.
+    pub(crate) async fn commit(self) {
+        let Self { runtime, agent, initiator, classification, staged, after } = self;
+        for kind in staged.kinds() {
+            let committed = runtime
+                .commit_staged(initiator, classification.clone(), &staged, kind, after)
+                .await;
+            if let Err(e) = committed {
+                warn!(
+                    "Agent {agent}: what its turn staged as '{kind}' is lost: {}",
+                    describe_chain(&e)
+                );
+            }
+        }
+    }
+}
+
+impl TurnUnderWay<'_> {
     /// Takes the completed turn over and ends it (issues 06, 17, 47, 62, 65):
     ///
     /// - its answer is what it said that is not internal, kept with the turn
@@ -39,12 +79,8 @@ impl Turn<'_> {
     ///   transcript, of which a compaction may have summarised a part (issue
     ///   284);
     /// - records its end, `TurnFinished`;
-    /// - applies the changes staged to its state in this channel, anchored at
-    ///   the last message of its transcript;
-    /// - hands what it staged for system services - the agent's memory - to
-    ///   the kernel to commit, kind by kind, in the turn's name (issue 518).
-    ///   The answer is already out, so what cannot be committed costs the
-    ///   turn's changes of that kind, not the turn: it is logged.
+    /// - returns what it staged for system services - the agent's memory - for the kernel to
+    ///   commit, kind by kind, in the turn's name (`StagedCommit`, issue 518).
     ///
     /// A step whose calls do not all have their result yet - only a
     /// `cancelled` turn is taken over so - are abandoned first
@@ -52,13 +88,8 @@ impl Turn<'_> {
     ///
     /// The turn's working state is gone afterwards, so none of it is stored
     /// with the channel state. What is still needed is returned.
-    pub(crate) async fn commit(
-        mut self,
-        cancelled: bool,
-        output: &dyn EventSender,
-    ) -> CommittedTurn {
-        let abandoned_calls =
-            self.abandon_tool_calls(TurnEnd::Committed { cancelled }, output).await;
+    pub(crate) fn commit(mut self, cancelled: bool, telling: &mut Telling) -> CommittedTurn {
+        let abandoned_calls = self.abandon_tool_calls(TurnEnd::Committed { cancelled }, telling);
         let answering = self.answering();
         let initiator = self.situation().initiator();
         let classification = self.situation().classification();
@@ -71,20 +102,10 @@ impl Turn<'_> {
         let TurnState { staged, answer: final_messages, .. } = turn;
         self.agent_channel_state.finish_turn(self.thread, turn_id);
         let after = self.agent_channel_state.last_message.unwrap_or_default();
-        for kind in staged.kinds() {
-            let committed = self
-                .runtime
-                .commit_staged(initiator, classification.clone(), &staged, kind, after)
-                .await;
-            if let Err(e) = committed {
-                warn!(
-                    "Agent {}: what its turn staged as '{kind}' is lost: {}",
-                    self.agent_id,
-                    describe_chain(&e)
-                );
-            }
-        }
-        CommittedTurn { final_messages, answering, abandoned_calls }
+        let agent = self.agent_id;
+        let runtime = Arc::clone(&self.runtime);
+        let staged = StagedCommit { runtime, agent, initiator, classification, staged, after };
+        CommittedTurn { final_messages, answering, abandoned_calls, staged }
     }
 
     /// Gives the turn up after it failed or was stopped, for `reason`
@@ -101,12 +122,12 @@ impl Turn<'_> {
     ///
     /// Returns what its last events are sent with, and the calls it
     /// abandoned.
-    pub(crate) async fn give_up(
+    pub(crate) fn give_up(
         mut self,
         reason: GivenUpReason,
-        output: &dyn EventSender,
+        telling: &mut Telling,
     ) -> (Answering, Vec<ToolCallState>) {
-        let abandoned_calls = self.abandon_tool_calls(TurnEnd::GivenUp(&reason), output).await;
+        let abandoned_calls = self.abandon_tool_calls(TurnEnd::GivenUp(&reason), telling);
         let answering = self.answering();
         let thread = self.thread;
         let turn = self.agent_channel_state.thread_mut(thread).turn.take().unwrap_or_default();
@@ -121,29 +142,21 @@ impl Turn<'_> {
     /// left unanswered in the transcript, and the results of those that ran
     /// are not lost with the turn's working state. Returns the calls
     /// abandoned.
-    ///
-    /// The turn is ending: a failed send is logged, not returned. The
-    /// message is kept all the same (`Turn::say`).
-    async fn abandon_tool_calls(
+    fn abandon_tool_calls(
         &mut self,
         end: TurnEnd<'_>,
-        output: &dyn EventSender,
+        telling: &mut Telling,
     ) -> Vec<ToolCallState> {
-        let internal = self.in_plan_step();
+        let internal = self.internal();
         let texts = self.situation().texts();
         let thread = self.thread;
         let Some(turn) = self.agent_channel_state.turn_mut(thread) else {
             return Vec::new();
         };
-        let (abandoned, message) =
+        let (abandoned, collected) =
             ToolCalls::new(turn, &self.agent_name, texts).abandon(end, internal);
-        if let Some(message) = message {
-            if let Err(e) = self.say(message, output).await {
-                warn!(
-                    "Agent {}: the answers to the calls it abandoned were not published: {:#}",
-                    self.agent_id, e
-                );
-            }
+        if let Some((message, step)) = collected {
+            self.close_step(message, step.after_step, telling);
         }
         abandoned
     }
@@ -153,8 +166,10 @@ impl Turn<'_> {
 mod tests {
     use super::*;
     use crate::message::testing::given_up_turns;
-    use crate::turn::tests::message;
+    use crate::telling::Telling;
+    use crate::turn::testing::message;
     use caelumora_domain::actor::ActorEvent;
+    use caelumora_domain::agent::BranchReplacement;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::confidentiality::{Classification, Confidentiality};
@@ -162,17 +177,19 @@ mod tests {
     use caelumora_domain::message::{MessageId, MessageRole};
     use caelumora_domain::tool::testing::{make_tool_call, make_tool_description};
     use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
-    use caelumora_kernel::testing::Discard;
     use caelumora_kernel::transport::memory::InMemoryEventSender;
     use chrono::Utc;
-    use futures::executor;
     use serde_json::Value;
     use tokio::sync::mpsc;
 
     /// A turn begun on `state`, whose model called `tool` with `arguments`;
     /// the call ran if `ran`.
-    fn a_turn_that_called<'a>(state: &'a mut AgentChannelState, tool: &str, ran: bool) -> Turn<'a> {
-        let mut turn = Turn::begun(AgentId::default(), state);
+    fn a_turn_that_called<'a>(
+        state: &'a mut AgentChannelState,
+        tool: &str,
+        ran: bool,
+    ) -> TurnUnderWay<'a> {
+        let mut turn = TurnUnderWay::begun(AgentId::default(), state);
         let call = ToolCall {
             id: Some("1".to_string()),
             arguments: serde_json::json!({ "to": "bob" }),
@@ -212,7 +229,7 @@ mod tests {
     async fn a_turn_given_up_keeps_what_it_said() {
         let mut state = a_state_with("mail bob");
         let turn = a_turn_that_called(&mut state, "send_mail", false);
-        turn.give_up(GivenUpReason::Left, &Discard).await;
+        turn.give_up(GivenUpReason::Left, &mut Telling::default());
 
         assert!(state.turn(ThreadId::default()).is_none(), "the turn is over");
         assert_eq!(
@@ -232,8 +249,8 @@ mod tests {
 
     /// What the model of the next turn begun on `state` is given.
     fn given_next(state: &mut AgentChannelState) -> Vec<Message> {
-        let mut turn = Turn::begun(AgentId::default(), state);
-        executor::block_on(turn.full_context()).expect("resolved").0
+        let turn = TurnUnderWay::begun(AgentId::default(), state);
+        turn.model_request().expect("resolved").messages
     }
 
     #[tokio::test]
@@ -241,7 +258,10 @@ mod tests {
     ) {
         let mut state = a_state_with("mail bob");
         let turn = a_turn_that_called(&mut state, "send_mail", true);
-        turn.give_up(GivenUpReason::Failed { message: "boom".to_string() }, &Discard).await;
+        turn.give_up(
+            GivenUpReason::Failed { message: "boom".to_string() },
+            &mut Telling::default(),
+        );
         let given = given_next(&mut state);
         assert_eq!(
             given[1].tool_calls[0].arguments,
@@ -258,7 +278,7 @@ mod tests {
         let mut state = a_state_with("mail bob");
         let lowered = Classification::general(Confidentiality::Public);
         let turn = a_turn_that_called(&mut state, "send_mail", true);
-        turn.give_up(GivenUpReason::Lowered { channel: lowered.clone() }, &Discard).await;
+        turn.give_up(GivenUpReason::Lowered { channel: lowered.clone() }, &mut Telling::default());
         let given = given_next(&mut state);
         assert_eq!(
             (given[1].tool_calls[0].function_name.as_str(), &given[1].tool_calls[0].arguments),
@@ -282,9 +302,9 @@ mod tests {
 
     /// A turn begun on `state`, whose model called `send_mail` and `delete`
     /// in one step: `send_mail` ran, `delete` waits for its approval.
-    fn a_turn_with_an_open_step(state: &mut AgentChannelState) -> Turn<'_> {
+    fn a_turn_with_an_open_step(state: &mut AgentChannelState) -> TurnUnderWay<'_> {
         use caelumora_domain::approval::ToolMatcher;
-        let mut turn = Turn::begun(AgentId::default(), state);
+        let mut turn = TurnUnderWay::begun(AgentId::default(), state);
         let call = |id: &str, name: &str| ToolCall {
             id: Some(id.to_string()),
             arguments: serde_json::json!({ "to": "bob" }),
@@ -309,7 +329,7 @@ mod tests {
                 None,
             ),
         ];
-        turn.tool_calls().register(states);
+        turn.tool_calls().register(MessageId::new(), states);
         let (id, ran, _) = turn.tool_calls().to_run().remove(0);
         let mut result = ToolCallResult::of(
             &ran,
@@ -327,7 +347,9 @@ mod tests {
         let mut state = a_state_with("mail bob, then delete");
         let turn = a_turn_with_an_open_step(&mut state);
         let (tx, mut rx) = mpsc::channel(8);
-        let committed = turn.commit(true, &InMemoryEventSender::new(tx)).await;
+        let mut told = Telling::default();
+        let committed = turn.commit(true, &mut told);
+        told.send(&InMemoryEventSender::new(tx)).await.unwrap();
 
         let messages = state.transcript.messages(ThreadId::default());
         let roles: Vec<MessageRole> = messages.iter().map(|m| m.role).collect();
@@ -373,7 +395,10 @@ mod tests {
     async fn a_turn_given_up_with_an_open_step_answers_it() {
         let mut state = a_state_with("mail bob, then delete");
         let turn = a_turn_with_an_open_step(&mut state);
-        turn.give_up(GivenUpReason::Failed { message: "boom".to_string() }, &Discard).await;
+        turn.give_up(
+            GivenUpReason::Failed { message: "boom".to_string() },
+            &mut Telling::default(),
+        );
 
         let turns = given_up_turns(&state, ThreadId::default());
         let answered: Vec<_> =
@@ -388,8 +413,8 @@ mod tests {
     #[tokio::test]
     async fn a_turn_given_up_before_it_said_anything_leaves_its_end() {
         let mut state = a_state_with("hello");
-        let turn = Turn::begun(AgentId::default(), &mut state);
-        turn.give_up(GivenUpReason::Left, &Discard).await;
+        let turn = TurnUnderWay::begun(AgentId::default(), &mut state);
+        turn.give_up(GivenUpReason::Left, &mut Telling::default());
         assert_eq!(
             given_up_turns(&state, ThreadId::default()).len(),
             1,
@@ -402,7 +427,7 @@ mod tests {
     #[tokio::test]
     async fn committing_a_turn_answers_with_its_final_messages_and_clears_its_work() {
         let mut agent_channel_state = AgentChannelState::default();
-        let mut turn = Turn::begun(AgentId::default(), &mut agent_channel_state);
+        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel_state);
 
         let mut internal = message("working on it");
         internal.internal = true;
@@ -412,7 +437,7 @@ mod tests {
         turn.push_message(internal);
         turn.push_message(final_answer.clone());
 
-        let committed = turn.commit(false, &Discard).await;
+        let committed = turn.commit(false, &mut Telling::default());
         assert_eq!(committed.final_messages.len(), 1, "internal steps are not part of the answer");
         assert_eq!(committed.final_messages[0].id, final_answer.id);
         assert_eq!(
@@ -429,18 +454,22 @@ mod tests {
     #[tokio::test]
     async fn a_turn_compacted_while_under_way_answers_with_all_it_said_and_nothing_else() {
         let mut agent_channel_state = AgentChannelState::default();
-        let mut turn = Turn::begun(AgentId::default(), &mut agent_channel_state);
+        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel_state);
         let first = message("first");
         let second = message("second");
         turn.push_message(first.clone());
         turn.push_message(second.clone());
-        let kept_from =
-            turn.situation().agent_channel_state().transcript.digest(ThreadId::default());
-        turn.compact(vec![(message("summary of first"), None)], &[], kept_from).expect("compacted");
+        let kept_from = turn.agent_channel_state().transcript.digest(ThreadId::default());
+        turn.compact(BranchReplacement {
+            messages: vec![(message("summary of first"), None)],
+            further_calls: Vec::new(),
+            keep_from: kept_from,
+        })
+        .expect("compacted");
         let third = message("third");
         turn.push_message(third.clone());
 
-        let committed = turn.commit(false, &Discard).await;
+        let committed = turn.commit(false, &mut Telling::default());
         let answer: Vec<MessageId> = committed.final_messages.iter().map(|m| m.id).collect();
         assert_eq!(
             answer,

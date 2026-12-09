@@ -8,14 +8,12 @@
 //! tools - and does not know still in the part kept is what is given again, as whoever first gave
 //! it; whose the replacement is and how it is classified follows from what it replaces.
 
-use caelumora_domain::channel::ThreadId;
+use caelumora_domain::chain::Node;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::KnowledgeSource;
 use caelumora_domain::digest::Digest;
 use caelumora_domain::message::{Message, MessageRole};
-use caelumora_domain::transcript::{
-    as_they_stand, knowledge_as_seen_whole, Transcript, TranscriptEntry,
-};
+use caelumora_domain::transcript::{as_they_stand, knowledge_as_seen_whole, TranscriptEntry};
 use caelumora_domain::work::TurnId;
 use std::collections::{HashMap, HashSet};
 
@@ -41,31 +39,32 @@ pub(crate) struct Cut {
 }
 
 impl Cut {
-    /// The branch of `thread` in `transcript` cut so that at most `keep` tokens are kept as they
-    /// stand, its entries standing in the context at `positions` (`Situation::token_positions`);
+    /// The branch of `entries` - a branch's, from its root to its head, of which a compaction
+    /// carries `carried` over (`Branch::carried_over`) - cut so that at most `keep` tokens are kept
+    /// as they stand, its entries standing in the context at `positions`
+    /// (`Branch::token_positions`);
     /// `under_way` is the turn under way. The oldest cut allowed behind which at most `keep`
     /// tokens stand, what is carried over counted with them; the newest allowed if none
     /// is. `None` if there is none, or nothing before it to replace.
-    pub(crate) fn of(
-        transcript: &Transcript,
-        thread: ThreadId,
+    pub(crate) fn of<'a>(
+        entries: impl Iterator<Item = &'a Node<TranscriptEntry>> + Clone,
+        carried: HashSet<Digest>,
         positions: &[u64],
         keep: u64,
         under_way: TurnId,
     ) -> Option<Self> {
-        let whole = kept_whole(transcript.entries(thread).map(|node| &node.entry));
-        let carried = transcript.carried_over(thread);
+        let whole = kept_whole(entries.clone().map(|node| &node.entry));
         // What can be given again as the model sees it: not what a turn given up as `Lowered`
         // read, which it does not see (issue 538).
         let mut known: HashMap<Digest, Vec<KnowledgeSource>> =
-            knowledge_as_seen_whole(transcript.entries(thread))
+            knowledge_as_seen_whole(entries.clone())
                 .into_iter()
                 .map(|(node, known)| {
                     let whole = known.into_iter().filter(|k| k.read_whole().is_some());
                     (node.digest, whole.collect())
                 })
                 .collect();
-        let mut path: Vec<Entry> = as_they_stand(transcript.entries(thread))
+        let mut path: Vec<Entry> = as_they_stand(entries)
             .map(|(node, message)| {
                 (node.digest, known.remove(&node.digest).unwrap_or_default(), message)
             })
@@ -233,7 +232,7 @@ mod tests {
     use super::*;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::AgentId;
-    use caelumora_domain::channel::ChannelId;
+    use caelumora_domain::channel::{ChannelId, ThreadId};
     use caelumora_domain::confidentiality::Confidentiality;
     use caelumora_domain::context::KnowledgeRef;
     use caelumora_domain::digest;
@@ -242,11 +241,23 @@ mod tests {
     use caelumora_domain::session::SessionId;
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
-    use caelumora_domain::transcript::GivenSource;
+    use caelumora_domain::transcript::{GivenSource, Transcript};
     use caelumora_domain::turn::GivenUpReason;
     use caelumora_domain::user::UserId;
     use caelumora_domain::workspace::{Workspace, WorkspaceId};
     use chrono::Utc;
+
+    /// `transcript`'s branch of `thread` cut as `Cut::of` cuts it.
+    fn cut_of(
+        transcript: &Transcript,
+        thread: ThreadId,
+        positions: &[u64],
+        keep: u64,
+        under_way: TurnId,
+    ) -> Option<Cut> {
+        let carried = transcript.carried_over(thread);
+        Cut::of(transcript.entries(thread), carried, positions, keep, under_way)
+    }
 
     /// A message saying `content` in `role`, of the turn `turn` if any, classified
     /// `classification`.
@@ -406,7 +417,7 @@ mod tests {
             message("u2", MessageRole::User, None, Classification::PUBLIC),
         );
 
-        let cut = Cut::of(&transcript, ThreadId::default(), &[0, 10, 20, 30], 10, TurnId::new())
+        let cut = cut_of(&transcript, ThreadId::default(), &[0, 10, 20, 30], 10, TurnId::new())
             .expect("cut");
         assert_eq!(
             (cut.messages_replaced(), cut.messages_kept()),
@@ -449,7 +460,7 @@ mod tests {
 
         // Behind a3 stand 30 tokens, with the 10 of b2 carried over 40: more than `keep`.
         let positions = [0, 10, 20, 20, 30, 40, 50, 60, 70, 80];
-        let cut = Cut::of(&transcript, thread, &positions, 35, under_way).expect("cut");
+        let cut = cut_of(&transcript, thread, &positions, 35, under_way).expect("cut");
         assert_eq!(
             (cut.messages_replaced(), cut.messages_kept()),
             (6, 2),
@@ -495,7 +506,7 @@ mod tests {
             message("u2", MessageRole::User, None, Classification::PUBLIC),
         );
 
-        let cut = Cut::of(
+        let cut = cut_of(
             &transcript,
             ThreadId::default(),
             &[0, 10, 20, 30, 40, 50, 60],
@@ -540,9 +551,8 @@ mod tests {
             message("u1", MessageRole::User, None, Classification::PUBLIC),
         );
 
-        let cut =
-            Cut::of(&transcript, ThreadId::default(), &[0, 10, 20, 30, 40], 10, TurnId::new())
-                .expect("cut");
+        let cut = cut_of(&transcript, ThreadId::default(), &[0, 10, 20, 30, 40], 10, TurnId::new())
+            .expect("cut");
         let wanted: Vec<_> = cut
             .wanted()
             .iter()
@@ -599,7 +609,7 @@ mod tests {
 
         let positions = [0, 10, 20, 30, 40, 50, 60, 60, 60];
         let cut =
-            Cut::of(&transcript, ThreadId::default(), &positions, 30, TurnId::new()).expect("cut");
+            cut_of(&transcript, ThreadId::default(), &positions, 30, TurnId::new()).expect("cut");
         assert_eq!(
             cut.keep_from(),
             Some(transcript.entries(ThreadId::default()).nth(3).unwrap().digest),
@@ -645,7 +655,7 @@ mod tests {
         transcript.push(ThreadId::default(), said("u2"));
 
         let cut =
-            Cut::of(&transcript, ThreadId::default(), &[0, 10, 20, 30, 30, 40], 35, TurnId::new())
+            cut_of(&transcript, ThreadId::default(), &[0, 10, 20, 30, 30, 40], 35, TurnId::new())
                 .expect("cut");
         assert_eq!(
             cut.keep_from(),
@@ -666,9 +676,8 @@ mod tests {
         );
         transcript.push(ThreadId::default(), said("u1"));
         transcript.push(ThreadId::default(), said("u2"));
-        let cut =
-            Cut::of(&transcript, ThreadId::default(), &[0, 10, 10, 20, 30], 15, TurnId::new())
-                .expect("cut");
+        let cut = cut_of(&transcript, ThreadId::default(), &[0, 10, 10, 20, 30], 15, TurnId::new())
+            .expect("cut");
         assert_eq!(
             cut.keep_from(),
             Some(transcript.entries(ThreadId::default()).nth(3).unwrap().digest),
@@ -725,9 +734,8 @@ mod tests {
             message("u2", MessageRole::User, None, Classification::PUBLIC),
         );
 
-        let cut =
-            Cut::of(&transcript, ThreadId::default(), &[0, 10, 20, 30, 40], 20, TurnId::new())
-                .expect("cut");
+        let cut = cut_of(&transcript, ThreadId::default(), &[0, 10, 20, 30, 40], 20, TurnId::new())
+            .expect("cut");
         let wanted: Vec<_> =
             cut.wanted().iter().map(|(k, m)| (k.place().map(str::to_string), m.id)).collect();
         assert_eq!(

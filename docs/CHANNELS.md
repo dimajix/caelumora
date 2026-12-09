@@ -791,7 +791,9 @@ naming a message or a turn.
     of the user reaches into no other actor to know. The moderator routes it to the agent alone,
     which the channel wakes first - ending the quiet of that thread, as for a nudge; no
     `WakeupRequested` goes ahead of it, which would wake every agent. A turn under way is ended as
-    the request is delivered (`Actor::retry_turn`), decided in one step under the turn's lock.
+    the request is delivered (`Actor::retry_turn`): the agent answers from where it stood after
+    its last move, and decides the turn's end as it takes the signal (see
+    [AGENT-TURN.md](AGENT-TURN.md#the-cognitive-cycle)).
     Whether a retry is possible is decided before anything is interrupted: a request about an older
     message never ends the answer under way.
 *   **The agent**, its turn under way asked for again, ends the step at once, as on a cancel, and
@@ -1172,7 +1174,7 @@ decision for the whole channel rather than one per actor.
 ### Cancelling
 
 `ChannelLoop::cancel` (`CancelChannel`) ends the turns that run in a thread, or wait there for a
-person, set aside - not the turn an actor taking part in it runs in another (issue 602) -, or in
+person - not the turn an actor taking part in it runs in another (issue 602) -, or in
 every thread of the channel: the web UI's stop button of the line cancels them all (issue 557), that
 of a thread's pane its thread alone (`POST …/threads/{tid}/cancel`, issue 595), and `/agent cancel`
 the thread it is issued in, or from the line the whole channel. Whoever reads the channel may - an
@@ -1206,7 +1208,8 @@ thread does not become quiet: being quiet is the thread's state, not one actor's
 on, and the answer the cancelled turn is taken over with reaches everyone as any answer does.
 
 `ChannelLoop::interrupt_tool_call` ends less: one tool call of an actor's turn, while it runs or
-waits to run. The call is answered as interrupted, and the turn goes on with its next step, so that
+waits to run in the step under way - also behind a call waiting for a person. The call is
+answered as interrupted, and the turn goes on with its next step, so that
 the model can deal with it. It is cancelling a part of a turn, under the same permission, asked
 first. See [TOOLS.md](TOOLS.md#running-tool-calls).
 
@@ -1217,8 +1220,9 @@ A quiet thread is woken in one of two ways:
 *   **Deliberately**: `ChannelLoop::wakeup` (`WakeChannel`), of a thread or of every one, as
     `/wakeup` does for the thread it is issued in, or from the line for the whole channel (issue
     595); `wakeup_actor` wakes a single actor under the same
-    permission, and ends the quiet of its threads. The channel moves a sleeping agent to `Idle`
-    itself; the agent announces it (see [AGENT-TURN.md](AGENT-TURN.md#the-cognitive-cycle)).
+    permission, and ends the quiet of its threads. The channel leaves a sleeping agent a wakeup,
+    which it tells awake at once (`Actor::state`); the agent moves itself to `Idle` with its next
+    move and announces it (see [AGENT-TURN.md](AGENT-TURN.md#the-cognitive-cycle)).
 *   **Because something is on its way**: a `WakeupRequested` that a user's actor sends ahead of its
     next message, which wakes the thread the message is said in alone - what is said in the line
     does not wake a thread cancelled. It asks nothing: it follows from an action that was already
@@ -1446,13 +1450,14 @@ An **actor** is anything that sends and receives events in a channel.
 *   **What both kinds of agent are in a channel** is their `AgentBody` (issue 355): the agent, its
     runtime - which builds in whose name it acts there at every call (issue 516) -, its
     `AgentChannelState`, how it takes in what it hears, its context provider, the commands it
-    carries out itself, and its `RunControl` - where its actor stands and what `cancel`, `stop` and
-    `end` asked of it (issue 363). The two actors differ in their mind:
-    a model run here with its tools, or the remote agent, whose every answer is a turn of the run
-    control, ended by `cancel`, `stop` and `end` as an agent's turn is - one whose answer is
-    deferred set aside while its task goes on (`Aside::GoingOn`, issue 591), as an agent's turn
-    waiting for a person is (`Aside::WaitingForAPerson`). Both tell where they stand the same way;
-    an external agent tells the begin and end of an answer at once.
+    carries out itself. Each moves as a machine of its own on one shell (`shell::run`, issue 667) -
+    an agent run here as an `AgentMachine`, an external agent as an `ExternalMachine` -, which keeps
+    what it works on, where it stands derived from that, and takes what it is asked as signals of
+    its control (`AgentControl`). The two actors differ in their mind: a model run here with its
+    tools, or the remote agent, whose every answer is a turn of its own, ended by `cancel`, `stop`
+    and `end` as an agent's turn is - one whose answer is deferred goes on in its task, which a
+    cancel reaches as well (issue 591). Both tell where they stand the same way, after what a move
+    did.
 *   **`ActorId`** identifies an actor: a `User`, an `Agent` or an `Approver`, or `System` - the
     kernel itself, set only deliberately.
 *   **`Envelope`** is the unit of communication: a timestamp, an `EventContext` and the `ActorEvent`
@@ -1521,7 +1526,19 @@ nothing of what came before, and a stream that breaks before the task ends says 
 stays open and is followed again, as is one that could not be followed, after a pause that doubles
 with each try in a row, from a second up to five minutes (issue 591). A task its remote agent does
 not know (`ExternalAgentError::UnknownTask`) is given up as failed. While it answers a request, what
-its other tasks send waits.
+its other tasks send waits, as it does while it carries out a command.
+
+**How it moves.** An external agent moves by a machine of its own on the shell every agent's
+machine has (`ExternalMachine`, issue 667, see [AGENT-TURN.md](AGENT-TURN.md#the-cognitive-cycle)):
+what reaches its remote agent - gathering the prompt parts, sending, following a task, cancelling
+one - is an effect, and what an effect brings a move of its own. A cancel, a stop or leaving while
+the prompt parts are gathered sends nothing; a send under way is broken off only once the remote
+agent has the message, so that what it was given is kept as given. Of a cancel and a stop of an
+answer, the first decides, as for an agent run here. The remote agent is asked to
+cancel a task after what the move that gave the task up told, except where the order is held: the
+task of an answer under way, cancelled - by a cancel or as the channel is lowered - before it is
+decided how the answer ends, and a task that asked back before its channel was lowered, cancelled
+before the next request is sent.
 
 What an external agent heard and said is kept in its `AgentChannelState` as every agent's, with
 what ties it to the remote side (see [STORAGE.md](STORAGE.md)).

@@ -146,6 +146,7 @@ impl OpenApiServer {
             visibility: ToolVisibility::SHOWN,
             classification: self.params.classification.clone(),
             presentation: Default::default(),
+            accesses: Default::default(),
         };
         (Arc::new(operation), description)
     }
@@ -333,7 +334,7 @@ impl Tool for OpenApiTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let server = &self.server;
         let name = &self.description.name;

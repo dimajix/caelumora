@@ -143,7 +143,7 @@ rewrite the past.
 A turn stages what it changes and applies it as it completes, so that a failed turn leaves nothing
 behind; a system service's writer commits with the turn.
 **Not:** a turn writing a system service as it goes.
-[AGENT-TURN.md](AGENT-TURN.md#the-turn),
+[AGENT-TURN.md](AGENT-TURN.md#the-turnunderway),
 [PLUGINS.md](PLUGINS.md#what-a-system-service-offers-an-agents-work)
 
 ## Running objects
@@ -163,7 +163,7 @@ another resource - a workspace, a manager - for its callers.
 What changes while an object does not run is stored in its document or state; as the object starts,
 it brings what it derives in line with it, by one function, as though the change had happened
 while it ran (`ChannelStateController::reconcile_stored`, `ChannelLoop::reconcile`,
-`AgentActor::reconcile`).
+`AgentMachine::start`).
 **Not:** starting an object in order to change it; queuing the act for later.
 [ARCHITECTURE.md](ARCHITECTURE.md#principles)
 
@@ -325,8 +325,10 @@ yet everywhere (issue [649](../issues/649-users-and-agents-differ-without-a-reas
 ### Steps read, the machine writes
 
 An agent's steps are given their input as data and bring their output as data; only the machine
-writes the stored state, and stores after every move. A signal is an input decided on the state.
-Not kept yet: the agent's code is being rebuilt to this (issue
+(`AgentMachine`, an external agent's `ExternalMachine`) writes the stored state, and stores after
+every move, before it tells what the move did. A signal is an input decided on the state
+(`AgentControl`, `on_signal`). Of its own the machine keeps what it works on (`Doing`), no
+standing: where the agent stands is derived (issue
 [667](../issues/667-an-agents-state-machine-is-implicit.md)).
 **Not:** a step that writes the agent's state, or blocks the run loop.
 

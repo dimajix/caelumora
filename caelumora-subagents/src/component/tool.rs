@@ -106,6 +106,7 @@ fn tool(
         visibility: ToolVisibility::SHOWN,
         classification: None,
         presentation: ToolPresentation::default(),
+        accesses: Default::default(),
     };
     described(prompts, NAMESPACE, SUBAGENTS_KIND, tool, values)
 }
@@ -160,7 +161,7 @@ impl Tool for StartSubagentTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let Start { personality, brief } = arguments(params)?;
         let known = Name::new(&personality).is_ok_and(|named| self.personalities.contains(&named));
@@ -219,7 +220,7 @@ impl Tool for AskSubagentTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let Ask { thread, text } = arguments(params)?;
         // Never answered within the turn: the answer is given to read between turns.
@@ -264,7 +265,7 @@ impl Tool for EndSubagentTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let End { thread } = arguments(params)?;
         writer(turn).await?.end(thread).await?;

@@ -165,7 +165,7 @@ mod tests {
     use caelumora_agents::testing::{prompts_with, tool_named};
     use caelumora_agents::tool::ToolError;
     use caelumora_agents::tool::{FixedTools, Tool};
-    use caelumora_agents::turn::Turn;
+    use caelumora_agents::turn::TurnUnderWay;
     use caelumora_api::command::{CommandError, CommandResult};
     use caelumora_api::runtime::ActorRuntime;
     use caelumora_api::staging::CommitError;
@@ -418,16 +418,14 @@ mod tests {
     ) {
         let mut state = AgentChannelState::default();
         memory.begin(&mut state, &at);
-        let mut turn = Turn::of(
+        let mut turn = TurnUnderWay::of(
             &mut state,
             ThreadId::line(at.0 .1),
             Arc::new(AgentRuntime::in_test(memory.runtime_in(sessions, &at, agent))),
         )
         .expect("a turn was begun");
-        turn.see(&at.1);
-        memory
-            .tool(REMEMBER_TOOL_NAME)
-            .execute(&serde_json::json!({ "text": text }), None, &mut turn)
+        turn.record_seen(&at.1);
+        turn.call(&*memory.tool(REMEMBER_TOOL_NAME), &serde_json::json!({ "text": text }), None)
             .await
             .unwrap();
         turn.take_over().await;
@@ -437,7 +435,7 @@ mod tests {
     async fn recall(memory: &Remembering, sessions: &Sessions, agent: AgentId, at: At) -> Prompt {
         let mut state = AgentChannelState::default();
         memory.begin(&mut state, &at);
-        let turn = Turn::of(
+        let turn = TurnUnderWay::of(
             &mut state,
             ThreadId::line(at.0 .1),
             Arc::new(AgentRuntime::in_test(memory.runtime_in(sessions, &at, agent))),
@@ -469,16 +467,19 @@ mod tests {
         let mut state = AgentChannelState::default();
         {
             memory.begin(&mut state, &team);
-            let mut turn = Turn::of(
+            let mut turn = TurnUnderWay::of(
                 &mut state,
                 ThreadId::line(team.0 .1),
                 Arc::new(AgentRuntime::in_test(memory.runtime_in(&sessions, &team, agent))),
             )
             .expect("a turn was begun");
-            turn.see(&team.1);
-            let result = memory
-                .tool(REMEMBER_TOOL_NAME)
-                .execute(&serde_json::json!({ "text": "Kaya likes tea." }), None, &mut turn)
+            turn.record_seen(&team.1);
+            let result = turn
+                .call(
+                    &*memory.tool(REMEMBER_TOOL_NAME),
+                    &serde_json::json!({ "text": "Kaya likes tea." }),
+                    None,
+                )
                 .await
                 .unwrap();
             assert_eq!(result.value["id"], 1);
@@ -511,27 +512,24 @@ mod tests {
         // Forgotten only where it may be recalled.
         let mut state = AgentChannelState::default();
         memory.begin(&mut state, &elsewhere);
-        let mut turn = Turn::of(
+        let mut turn = TurnUnderWay::of(
             &mut state,
             ThreadId::line(elsewhere.0 .1),
             Arc::new(AgentRuntime::in_test(memory.runtime_in(&sessions, &elsewhere, agent))),
         )
         .expect("a turn was begun");
-        assert!(memory
-            .tool(FORGET_TOOL_NAME)
-            .execute(&serde_json::json!({ "id": 1 }), None, &mut turn)
+        assert!(turn
+            .call(&*memory.tool(FORGET_TOOL_NAME), &serde_json::json!({ "id": 1 }), None)
             .await
             .is_err());
         memory.begin(&mut state, &team);
-        let mut turn = Turn::of(
+        let mut turn = TurnUnderWay::of(
             &mut state,
             ThreadId::line(team.0 .1),
             Arc::new(AgentRuntime::in_test(memory.runtime_in(&sessions, &team, agent))),
         )
         .expect("a turn was begun");
-        memory
-            .tool(FORGET_TOOL_NAME)
-            .execute(&serde_json::json!({ "id": 1 }), None, &mut turn)
+        turn.call(&*memory.tool(FORGET_TOOL_NAME), &serde_json::json!({ "id": 1 }), None)
             .await
             .unwrap();
         turn.take_over().await;
@@ -547,13 +545,13 @@ mod tests {
     ) -> CommandResult<CommandOutput> {
         let mut state = AgentChannelState::default();
         memory.begin(&mut state, &at);
-        let mut turn = Turn::of(
+        let mut turn = TurnUnderWay::of(
             &mut state,
             ThreadId::line(at.0 .1),
             Arc::new(AgentRuntime::in_test(memory.runtime_in(sessions, &at, agent))),
         )
         .expect("a turn was begun");
-        MemoryCommand::new().execute("", &mut turn).await
+        turn.carry_out(&MemoryCommand::new(), "").await
     }
 
     /// `/memory` (issue 574) shows what the prompt part shows the model: what may be recalled
@@ -611,15 +609,18 @@ mod tests {
 
         let mut state = AgentChannelState::default();
         memory.begin(&mut state, &elsewhere);
-        let mut turn = Turn::of(
+        let mut turn = TurnUnderWay::of(
             &mut state,
             ThreadId::line(elsewhere.0 .1),
             Arc::new(AgentRuntime::in_test(memory.runtime_in(&sessions, &elsewhere, agent))),
         )
         .expect("a turn was begun");
-        let there = memory
-            .tool(UPDATE_MEMORY_TOOL_NAME)
-            .execute(&serde_json::json!({ "id": 1, "text": "Kaya likes coffee." }), None, &mut turn)
+        let there = turn
+            .call(
+                &*memory.tool(UPDATE_MEMORY_TOOL_NAME),
+                &serde_json::json!({ "id": 1, "text": "Kaya likes coffee." }),
+                None,
+            )
             .await;
         assert!(
             matches!(there, Err(ToolError::InvalidParameter(_))),
@@ -628,16 +629,19 @@ mod tests {
 
         // Updated in a turn that has seen what is confidential ...
         memory.begin(&mut state, &confidential);
-        let mut turn = Turn::of(
+        let mut turn = TurnUnderWay::of(
             &mut state,
             ThreadId::line(confidential.0 .1),
             Arc::new(AgentRuntime::in_test(memory.runtime_in(&sessions, &confidential, agent))),
         )
         .expect("a turn was begun");
-        turn.see(&confidential.1);
-        let updated = memory
-            .tool(UPDATE_MEMORY_TOOL_NAME)
-            .execute(&serde_json::json!({ "id": 1, "text": "Kaya likes coffee." }), None, &mut turn)
+        turn.record_seen(&confidential.1);
+        let updated = turn
+            .call(
+                &*memory.tool(UPDATE_MEMORY_TOOL_NAME),
+                &serde_json::json!({ "id": 1, "text": "Kaya likes coffee." }),
+                None,
+            )
             .await
             .unwrap();
         assert_eq!(updated.value, serde_json::json!({ "status": "updated", "id": 1 }));
@@ -671,33 +675,30 @@ mod tests {
 
         let mut state = AgentChannelState::default();
         memory.begin(&mut state, &team);
-        let mut turn = Turn::of(
+        let mut turn = TurnUnderWay::of(
             &mut state,
             ThreadId::line(team.0 .1),
             Arc::new(AgentRuntime::in_test(memory.runtime_in(&sessions, &team, agent))),
         )
         .expect("a turn was begun");
-        memory
-            .tool(REMEMBER_TOOL_NAME)
-            .execute(&serde_json::json!({ "text": "draft" }), None, &mut turn)
+        turn.call(&*memory.tool(REMEMBER_TOOL_NAME), &serde_json::json!({ "text": "draft" }), None)
             .await
             .unwrap();
-        memory
-            .tool(FORGET_TOOL_NAME)
-            .execute(&serde_json::json!({ "id": 1 }), None, &mut turn)
+        turn.call(&*memory.tool(FORGET_TOOL_NAME), &serde_json::json!({ "id": 1 }), None)
             .await
             .expect("remembered in this turn");
         assert!(
-            memory
-                .tool(FORGET_TOOL_NAME)
-                .execute(&serde_json::json!({ "id": 1 }), None, &mut turn)
+            turn.call(&*memory.tool(FORGET_TOOL_NAME), &serde_json::json!({ "id": 1 }), None)
                 .await
                 .is_err(),
             "forgotten already"
         );
-        let forgotten = memory
-            .tool(RECLASSIFY_MEMORY_TOOL_NAME)
-            .execute(&serde_json::json!({ "id": 1, "level": "public" }), None, &mut turn)
+        let forgotten = turn
+            .call(
+                &*memory.tool(RECLASSIFY_MEMORY_TOOL_NAME),
+                &serde_json::json!({ "id": 1, "level": "public" }),
+                None,
+            )
             .await;
         assert!(
             matches!(forgotten, Err(ToolError::InvalidParameter(_))),
@@ -721,19 +722,21 @@ mod tests {
         let runtime = detached_participant_in(kernel, session, channel, ActorId::Agent(agent));
         let mut state = AgentChannelState::default();
         memory.begin(&mut state, &at);
-        let mut turn =
-            Turn::of(&mut state, ThreadId::line(at.0 .1), Arc::new(AgentRuntime::in_test(runtime)))
-                .expect("a turn was begun");
-        let refused = memory
-            .tool(REMEMBER_TOOL_NAME)
-            .execute(&serde_json::json!({ "text": "alone" }), None, &mut turn)
+        let mut turn = TurnUnderWay::of(
+            &mut state,
+            ThreadId::line(at.0 .1),
+            Arc::new(AgentRuntime::in_test(runtime)),
+        )
+        .expect("a turn was begun");
+        let refused = turn
+            .call(&*memory.tool(REMEMBER_TOOL_NAME), &serde_json::json!({ "text": "alone" }), None)
             .await;
         assert!(matches!(refused, Err(ToolError::ExecutionFailed(_))), "nothing to remember in");
         assert!(
             memory.get_prompt(&turn.situation()).await.unwrap().text.is_empty(),
             "nor to recall from"
         );
-        let unread = MemoryCommand::new().execute("", &mut turn).await;
+        let unread = turn.carry_out(&MemoryCommand::new(), "").await;
         assert!(matches!(unread, Err(CommandError::Failed { .. })), "nor to show: {unread:?}");
     }
 
@@ -836,16 +839,19 @@ mod tests {
         let mut state = AgentChannelState::default();
         {
             memory.begin(&mut state, &confidential);
-            let mut turn = Turn::of(
+            let mut turn = TurnUnderWay::of(
                 &mut state,
                 ThreadId::line(confidential.0 .1),
                 Arc::new(AgentRuntime::in_test(memory.runtime_in(&sessions, &confidential, agent))),
             )
             .expect("a turn was begun");
-            turn.see(&Classification::general(Confidentiality::Internal));
-            let result = memory
-                .tool(REMEMBER_TOOL_NAME)
-                .execute(&serde_json::json!({ "text": "Kaya likes tea." }), None, &mut turn)
+            turn.record_seen(&Classification::general(Confidentiality::Internal));
+            let result = turn
+                .call(
+                    &*memory.tool(REMEMBER_TOOL_NAME),
+                    &serde_json::json!({ "text": "Kaya likes tea." }),
+                    None,
+                )
                 .await
                 .unwrap();
             assert_eq!(
@@ -915,7 +921,7 @@ mod tests {
 
         let mut state = AgentChannelState::default();
         memory.begin(&mut state, &hr);
-        let mut turn = Turn::of(
+        let mut turn = TurnUnderWay::of(
             &mut state,
             ThreadId::line(hr.0 .1),
             Arc::new(AgentRuntime::in_test(memory.runtime_in(&sessions, &hr, agent))),
@@ -923,23 +929,17 @@ mod tests {
         .expect("a turn was begun");
         let above = serde_json::json!({ "id": 1, "level": "confidential", "compartments": ["hr"] });
         assert!(
-            memory
-                .tool(RECLASSIFY_MEMORY_TOOL_NAME)
-                .execute(&above, None, &mut turn)
-                .await
-                .is_err(),
+            turn.call(&*memory.tool(RECLASSIFY_MEMORY_TOOL_NAME), &above, None).await.is_err(),
             "never above the channel"
         );
         let unknown = serde_json::json!({ "id": 7, "level": "internal", "compartments": ["hr"] });
         assert!(matches!(
-            memory.tool(RECLASSIFY_MEMORY_TOOL_NAME).execute(&unknown, None, &mut turn).await,
+            turn.call(&*memory.tool(RECLASSIFY_MEMORY_TOOL_NAME), &unknown, None).await,
             Err(ToolError::InvalidParameter(_))
         ));
         let released =
             serde_json::json!({ "id": 1, "level": "internal", "compartments": ["hr", "finance"] });
-        memory
-            .tool(RECLASSIFY_MEMORY_TOOL_NAME)
-            .execute(&released, None, &mut turn)
+        turn.call(&*memory.tool(RECLASSIFY_MEMORY_TOOL_NAME), &released, None)
             .await
             .expect("the agent releases what it remembers");
         turn.take_over().await;

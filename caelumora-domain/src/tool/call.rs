@@ -2,12 +2,13 @@
 //! `ToolResultStatus`) with what its tool gave its model (`ToolContent`), and where it stands while
 //! its turn runs (`ToolCallState`, `ToolCallStatus`).
 
-use super::{ToolPresentation, ToolVisibility};
+use super::{Accesses, ToolPresentation, ToolVisibility};
 use crate::actor::ActorEvent;
 use crate::approval::{ApprovalDecision, ApprovalId, ToolMatcher};
 use crate::confidentiality::Classification;
 use crate::content::ContentRef;
 use crate::context::KnowledgeRef;
+use crate::course::Steering;
 use crate::question::{Answers, QuestionId, Questions};
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
@@ -84,9 +85,10 @@ pub enum ToolResultStatus {
     /// 148), or the server restarted or the session was stopped before it
     /// ran (issues 75, 377).
     NotExecuted,
-    /// The tool ran, but was interrupted before it ended: the turn that made
-    /// the call was cancelled or stopped meanwhile (issue 161). What it did
-    /// before is done; whether it took effect is unknown.
+    /// The tool ran, but was interrupted before it ended: the turn that made the call was
+    /// cancelled or stopped meanwhile (issue 161), a user interrupted it (issue 276), or its agent
+    /// was cut off while it ran (issue 20). What it did before is done; whether it took effect is
+    /// unknown.
     Interrupted,
     /// No tool of that name exists.
     UnknownTool,
@@ -177,6 +179,12 @@ pub struct ToolCallResult {
     /// agent saw reads it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub knowledge: Vec<KnowledgeRef>,
+    /// What the call asks of its turn's course (issue 668), where it succeeded and its tool asks
+    /// anything (`ToolOutput::steer`): kept with the call in its turn's tool step, and read by the
+    /// course as the step is collected - no part of the step's tool message, so never given to the
+    /// model, nor recorded in the channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steering: Option<Steering>,
 }
 
 impl ToolCallResult {
@@ -204,6 +212,7 @@ impl ToolCallResult {
             files: Vec::new(),
             shown: Vec::new(),
             knowledge: Vec::new(),
+            steering: None,
         }
     }
 }
@@ -228,6 +237,12 @@ pub struct ToolCallState {
     /// result as it ends.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub approval: Vec<ApprovalDecision>,
+    /// What it reads and writes (issue 667), as its tool said of it as it was admitted
+    /// (`Tool::accesses`): no call runs before an earlier one it conflicts with has ended. Left out
+    /// where nothing is known - so also in a call stored before it was kept -, and then it
+    /// conflicts with every call.
+    #[serde(default, skip_serializing_if = "Accesses::is_unknown")]
+    pub accesses: Accesses,
 }
 
 /// Where a tool call stands in its life - not how it ended, which its
@@ -262,6 +277,18 @@ pub enum ToolCallStatus {
         #[serde(skip)]
         answers: Option<Answers>,
     },
+    /// It runs since `started_at`, with the `answers` it was started with (issue 20): stored so
+    /// before it starts, and until its end is taken over - held behind an earlier call that runs
+    /// beside it (issue 667) -, so that a call found so as its turn is resumed - its agent cut off
+    /// while it ran, or after it ended - is told as one that ran and may have taken effect, not as
+    /// one that did not run.
+    /// The answers are not stored, as those of a call ready to run are not: one cut off while it
+    /// ran is resumed without the record of them.
+    Running {
+        started_at: DateTime<Utc>,
+        #[serde(skip)]
+        answers: Option<Answers>,
+    },
     /// It ended - ran, or was answered before it ran - with its one result
     /// (issue 100).
     Finished(ToolCallResult),
@@ -285,6 +312,7 @@ impl ToolCallState {
                 questions,
             },
             approval: Vec::new(),
+            accesses: Accesses::Unknown,
         }
     }
 
@@ -294,17 +322,48 @@ impl ToolCallState {
             tool_call,
             status: ToolCallStatus::WaitingUser { id: QuestionId::new(), questions },
             approval: Vec::new(),
+            accesses: Accesses::Unknown,
         }
     }
 
     /// `tool_call`, to be run as it is.
     pub fn approved(tool_call: ToolCall) -> Self {
-        Self { tool_call, status: ToolCallStatus::Ready { answers: None }, approval: Vec::new() }
+        let status = ToolCallStatus::Ready { answers: None };
+        Self { tool_call, status, approval: Vec::new(), accesses: Accesses::Unknown }
     }
 
     /// `tool_call`, answered with `result` before it ran: it is not run.
     pub fn answered(tool_call: ToolCall, result: ToolCallResult) -> Self {
-        Self { tool_call, status: ToolCallStatus::Finished(result), approval: Vec::new() }
+        let status = ToolCallStatus::Finished(result);
+        Self { tool_call, status, approval: Vec::new(), accesses: Accesses::Unknown }
+    }
+
+    /// It, reading and writing what `accesses` names (issue 667).
+    pub fn touching(self, accesses: Accesses) -> Self {
+        Self { accesses, ..self }
+    }
+
+    /// Ends it with `result`, its one result (issue 100), which keeps the record of the answers it
+    /// was to run with (issue 165), if it had any - unless they are sensitive
+    /// (`Answers::record`) -, of who approved it (issue 419), and of when it started if it was
+    /// running and `result` does not say: what is told as having run is what has a start (issue
+    /// 145).
+    pub fn finish(&mut self, mut result: ToolCallResult) {
+        let answers = match &self.status {
+            ToolCallStatus::Ready { answers } => answers.as_ref(),
+            ToolCallStatus::Running { started_at, answers } => {
+                result.started_at = result.started_at.or(Some(*started_at));
+                answers.as_ref()
+            }
+            ToolCallStatus::WaitingApproval { .. }
+            | ToolCallStatus::WaitingUser { .. }
+            | ToolCallStatus::Finished(_) => None,
+        };
+        if let Some(answers) = answers {
+            result.answers = answers.record();
+        }
+        result.approval = self.approval.clone();
+        self.status = ToolCallStatus::Finished(result);
     }
 
     /// Its result, once it ended.
@@ -384,6 +443,36 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(ready.status, ToolCallStatus::Ready { answers: None }));
+    }
+
+    /// Issue 668: what a call asks of its course is stored with its result, read back as it was -
+    /// a plan, the turn's end -, and not written where it asks nothing.
+    #[test]
+    fn what_a_call_asks_of_its_course_is_stored_with_its_result() {
+        use crate::course::{Landing, Steering};
+        use crate::plan::{Plan, PlanId, PlanStep};
+        let ended = |steering| ToolCallResult {
+            steering,
+            ..ToolCallResult::of(
+                &make_tool_call("t"),
+                ToolResultStatus::Ok,
+                "{}".to_string(),
+                Default::default(),
+            )
+        };
+        let read = |result: &ToolCallResult| -> ToolCallResult {
+            serde_json::from_value(serde_json::to_value(result).unwrap()).unwrap()
+        };
+        let steps = vec![PlanStep { description: "first".to_string() }];
+        let plan = Plan { id: PlanId::new(), summary: "work".to_string(), steps };
+        let Some(Steering::Plan(stored)) = read(&ended(Some(Steering::Plan(plan)))).steering else {
+            panic!("a plan")
+        };
+        assert_eq!((stored.summary.as_str(), stored.steps.len()), ("work", 1));
+        let end = read(&ended(Some(Steering::End { then: Landing::Asleep }))).steering;
+        assert!(matches!(end, Some(Steering::End { then: Landing::Asleep })), "{end:?}");
+        let plain = serde_json::to_value(ended(None)).unwrap();
+        assert!(plain.get("steering").is_none(), "nothing asked is not written");
     }
 
     /// A status is written as the content of a result the tool did not give, with its message

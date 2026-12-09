@@ -74,6 +74,7 @@ impl PublishArtifactTool {
             visibility: ToolVisibility::SHOWN,
             classification: None,
             presentation: ARTIFACT_PUBLISH_PRESENTATION,
+            accesses: Default::default(),
         };
         Ok(Self { description: described(prompts, NAMESPACE, ARTIFACTS_KIND, tool, ())? })
     }
@@ -142,7 +143,7 @@ impl Tool for PublishArtifactTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let Publish { path, name, description } = arguments(params)?;
         let at = WorkspacePath::parse(&path)?;

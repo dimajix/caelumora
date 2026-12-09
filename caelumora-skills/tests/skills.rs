@@ -16,7 +16,7 @@ use caelumora_agents::testing::{
     saying, tool_named,
 };
 use caelumora_agents::tool::{ToolError, ToolOutput, ToolProvider, ToolResult};
-use caelumora_agents::turn::Turn;
+use caelumora_agents::turn::TurnUnderWay;
 use caelumora_api::command::CommandProvider;
 use caelumora_api::reader::ViewError;
 use caelumora_compaction::component::COMPACTION_KIND;
@@ -112,11 +112,11 @@ async fn with_an_agent(world: &World) -> (Arc<SessionLoop>, AgentId) {
 
 async fn call(
     provider: &dyn ToolProvider,
-    turn: &mut Turn<'_>,
+    turn: &mut TurnUnderWay<'_>,
     name: &str,
     params: Value,
 ) -> ToolResult<ToolOutput> {
-    tool_named(provider, name).execute(&params, None, turn).await
+    turn.call(&*tool_named(provider, name), &params, None).await
 }
 
 // --- The component --------------------------------------------------------
@@ -281,7 +281,7 @@ async fn an_agent_writes_a_skill_of_its_owners_classified_as_what_it_saw_and_rai
     let internal = Classification::general(Confidentiality::Internal);
     let mut state = AgentChannelState::default();
     let mut turn = agent_testing::turn(&session, helper, world.alice, &mut state);
-    turn.see(&internal);
+    turn.record_seen(&internal);
     let updated = call(
         provider.as_ref(),
         &mut turn,
@@ -408,7 +408,7 @@ async fn the_skills_given_are_given_again_where_they_may_still_be_loaded() {
         .unwrap();
     let mut state = AgentChannelState::default();
     let mut turn = agent_testing::turn(&session, helper, world.alice, &mut state);
-    skill_command(&world).await.execute("release-notes", &mut turn).await.expect("given");
+    turn.carry_out(&*skill_command(&world).await, "release-notes").await.expect("given");
     let system = SecurityContext::system();
     let kept_skill = manager.controller(&system, kept.id).await.unwrap();
     kept_skill.set_body(&system, "1. Collect.\n2. Group.").await.unwrap();
@@ -417,7 +417,7 @@ async fn the_skills_given_are_given_again_where_they_may_still_be_loaded() {
     let again = skills::<dyn KnowledgeRestorer>(&world, json!({}))
         .await
         .give_again(
-            &mut turn,
+            &turn.situation(),
             &[
                 KnowledgeSource::entity::<Skill>(gone.id, None),
                 KnowledgeSource::entity::<Skill>(kept.id, None),
@@ -461,7 +461,7 @@ async fn a_skill_that_stands_given_as_it_is_is_not_given_again() {
     let load = json!({ "name": "release-notes" });
     let mut state = AgentChannelState::default();
     let mut turn = agent_testing::turn(&session, helper, world.alice, &mut state);
-    let given = skill.execute("release-notes", &mut turn).await.expect("given");
+    let given = turn.carry_out(&*skill, "release-notes").await.expect("given");
     assert!(given.text.ends_with(" now."), "{}", given.text);
 
     let loaded = call(tools.as_ref(), &mut turn, LOAD_SKILL_TOOL_NAME, load.clone()).await.unwrap();
@@ -470,7 +470,7 @@ async fn a_skill_that_stands_given_as_it_is_is_not_given_again() {
         json!({ "status": "given above", "name": "release-notes", "skill_id": made.id }),
         "the skill alice gave stands above"
     );
-    let again = skill.execute("release-notes", &mut turn).await.expect("answered");
+    let again = turn.carry_out(&*skill, "release-notes").await.expect("answered");
     assert!(again.text.ends_with(" already."), "{}", again.text);
 
     let system = SecurityContext::system();
@@ -745,8 +745,8 @@ async fn a_skills_writer_is_handed_out_where_the_work_acts_its_reader_where_it_r
     assert!(turn.situation().reader::<dyn SkillReader>().await.is_some(), "read where it reads");
     assert!(turn.situation().reader::<dyn SkillWriter>().await.is_none(), "but not written by");
     assert!(turn.situation().has_writer::<dyn SkillWriter>().await, "though there is one");
-    assert!(turn.writer::<dyn SkillWriter>().await.is_some(), "written where it acts");
-    assert!(turn.writer::<dyn SkillReader>().await.is_none(), "a reader is no writer");
+    assert!(turn.view().writer::<dyn SkillWriter>().await.is_some(), "written where it acts");
+    assert!(turn.view().writer::<dyn SkillReader>().await.is_none(), "a reader is no writer");
     drop(turn);
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }

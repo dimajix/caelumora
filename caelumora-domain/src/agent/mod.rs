@@ -9,16 +9,26 @@
 //!   there (`AgentThreadState`, issue 602) -, and the numbers its transcript
 //!   gives attachments (`AttachmentIndex`, issue 282). What it remembers
 //!   across its channels is the memory plugin's (issue 518).
+//! - A `Branch` (`branch`) is a branch of its transcript as a piece of its work
+//!   reads it, what an activity works on, and a `BranchReplacement` what
+//!   replaces its start when it is compacted (issue 667).
+//! - `Known` (`known`) is what it knows on a branch, read from the transcript
+//!   once: what it was given and what it last knew of a place (issues 538,
+//!   541), for a step of a turn that reads no transcript (issue 667).
 
 mod attachments;
+mod branch;
 mod channel_state;
+mod known;
 mod personality;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 mod thread_state;
 
 pub use attachments::AttachmentIndex;
+pub use branch::{Branch, BranchReplacement};
 pub use channel_state::{AgentChannelState, AgentChannelStateChange, RetryRefused};
+pub use known::Known;
 pub use personality::{HearsDuringTurn, HearsFrom, OthersWords, Personality, PersonalityKind};
 pub use thread_state::AgentThreadState;
 

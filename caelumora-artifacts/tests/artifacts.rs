@@ -172,7 +172,7 @@ async fn a_file_is_published_as_versions_of_an_artifact_kept_apart_from_the_work
     let world = world().await;
     let (session, helper, docs, tool) = with_the_tool(&world, json!({})).await;
     let mut state = AgentChannelState::default();
-    let mut turn = agent_testing::turn(&session, helper, world.alice, &mut state);
+    let turn = agent_testing::turn(&session, helper, world.alice, &mut state);
     let dir = world.files.path().join(docs.id.to_string());
     fs::create_dir_all(dir.join("out")).unwrap();
     fs::write(dir.join("out/report.csv"), "a,b").unwrap();
@@ -181,7 +181,7 @@ async fn a_file_is_published_as_versions_of_an_artifact_kept_apart_from_the_work
         .asked(tool_named(tool.as_ref(), PUBLISH_ARTIFACT).execute(
             &json!({ "path": "out/report.csv", "description": "The figures" }),
             None,
-            &mut turn,
+            &turn.view(),
         ))
         .await;
     let first = first.unwrap();
@@ -230,7 +230,7 @@ async fn a_file_is_published_as_versions_of_an_artifact_kept_apart_from_the_work
 
     fs::write(dir.join("out/report.csv"), "a,b\n1,2").unwrap();
     let second = tool_named(tool.as_ref(), PUBLISH_ARTIFACT)
-        .execute(&json!({ "path": "out/report.csv", "name": "report.csv" }), None, &mut turn)
+        .execute(&json!({ "path": "out/report.csv", "name": "report.csv" }), None, &turn.view())
         .await
         .unwrap()
         .value;
@@ -251,16 +251,16 @@ async fn a_file_is_published_as_versions_of_an_artifact_kept_apart_from_the_work
     assert!(content(2).is_file(), "kept beyond the file");
 
     let missing = tool_named(tool.as_ref(), PUBLISH_ARTIFACT)
-        .execute(&json!({ "path": "out/report.csv" }), None, &mut turn)
+        .execute(&json!({ "path": "out/report.csv" }), None, &turn.view())
         .await;
     assert!(matches!(missing, Err(ToolError::InvalidParameter(_))), "{missing:?}");
     let directory = tool_named(tool.as_ref(), PUBLISH_ARTIFACT)
-        .execute(&json!({ "path": "out" }), None, &mut turn)
+        .execute(&json!({ "path": "out" }), None, &turn.view())
         .await;
     assert!(matches!(directory, Err(ToolError::InvalidParameter(_))), "{directory:?}");
     fs::write(dir.join("out/x.csv"), "x").unwrap();
     let long = tool_named(tool.as_ref(), PUBLISH_ARTIFACT)
-        .execute(&json!({ "path": "out/x.csv", "name": "x".repeat(101) }), None, &mut turn)
+        .execute(&json!({ "path": "out/x.csv", "name": "x".repeat(101) }), None, &turn.view())
         .await;
     assert!(
         matches!(long, Err(ToolError::InvalidParameter(_))),

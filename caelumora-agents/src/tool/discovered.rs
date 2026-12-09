@@ -166,7 +166,7 @@ mod tests {
             &self,
             _params: &Value,
             _answers: Option<&Answers>,
-            _turn: &mut Turn<'_>,
+            _turn: &Turn<'_>,
         ) -> ToolResult<ToolOutput> {
             Ok(Value::Null.into())
         }

@@ -97,6 +97,7 @@ fn tools(
                 visibility: ToolVisibility::SHOWN,
                 classification: None,
                 presentation: Default::default(),
+                accesses: Default::default(),
             },
             &values,
         )?,
@@ -125,7 +126,7 @@ impl Tool for SleepTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         #[derive(Deserialize)]
         struct Asked {
@@ -162,6 +163,7 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 mod tests {
     use super::*;
     use crate::testing;
+    use crate::turn::TurnUnderWay;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use std::time::Instant;
 
@@ -170,18 +172,18 @@ mod tests {
         let tool =
             testing::tool_named(&tools(0.05, false, &testing::prompts()).unwrap(), SLEEP_TOOL_NAME);
         let mut state = AgentChannelState::default();
-        let mut turn = Turn::begun(AgentId::default(), &mut state);
+        let turn = TurnUnderWay::begun(AgentId::default(), &mut state);
 
         let started = Instant::now();
-        let slept = tool.execute(&Value::Null, None, &mut turn).await.unwrap();
+        let slept = tool.execute(&Value::Null, None, &turn.view()).await.unwrap();
         assert!(started.elapsed() >= Duration::from_millis(50), "the component's default");
         assert_eq!(slept.value["seconds"], 0.05);
 
         let told =
-            tool.execute(&serde_json::json!({ "seconds": 0 }), None, &mut turn).await.unwrap();
+            tool.execute(&serde_json::json!({ "seconds": 0 }), None, &turn.view()).await.unwrap();
         assert_eq!(told.value["seconds"], 0.0, "the call's");
         let too_long = tool
-            .execute(&serde_json::json!({ "seconds": MAX_SECONDS + 1.0 }), None, &mut turn)
+            .execute(&serde_json::json!({ "seconds": MAX_SECONDS + 1.0 }), None, &turn.view())
             .await;
         assert!(matches!(too_long, Err(ToolError::InvalidParameter(_))));
     }

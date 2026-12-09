@@ -129,14 +129,12 @@ const ROW_MENU = 'text-gray-400 opacity-0 group-hover:opacity-100 focus:opacity-
 const WORKING: Partial<Record<ActorState, string>> = {
   Planning: 'Working: thinking',
   ExecutingTools: 'Working: running tools',
-  Reflecting: 'Working: finishing its answer',
-  Cancelling: 'Working: stopping',
   CarryingOutCommand: 'Working: carrying out a command',
   Busy: 'Working: on something of its own',
 };
 
-/** The states in which a cancel still ends an agent's answer (`ActorState::interruptible`). */
-const INTERRUPTIBLE: ActorState[] = ['Planning', 'ExecutingTools', 'WaitingForUser', 'Busy'];
+/** The states of a turn (`ActorState::in_turn`): those in which a cancel ends an agent's answer. */
+const IN_TURN: ActorState[] = ['Planning', 'ExecutingTools', 'WaitingForUser', 'Busy'];
 
 /**
  * The dot that shows where a participant stands (issue 243): an agent's state as
@@ -1435,7 +1433,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
             <div className="space-y-2">
               {participants.map(participant => {
                 const dot = stateDot(participant, activities[actorKey(participant.id)]);
-                const stoppable = participant.can_cancel && participant.state !== undefined && INTERRUPTIBLE.includes(participant.state);
+                const stoppable = participant.can_cancel && participant.state !== undefined && IN_TURN.includes(participant.state);
                 return (
                   <div key={actorKey(participant.id)} className="group flex items-center space-x-2 p-2 rounded-md hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors">
                     {dot

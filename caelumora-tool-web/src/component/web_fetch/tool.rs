@@ -87,6 +87,7 @@ impl FetchPageTool {
             visibility: ToolVisibility::SHOWN,
             classification: None,
             presentation: WEB_PAGE_PRESENTATION,
+            accesses: Default::default(),
         };
         let description = described(&prompts, NAMESPACE, WEB_FETCH_KIND, tool, ())?;
         Ok(Self { description, client, prompts, keep_whole_above })
@@ -134,7 +135,7 @@ impl Tool for FetchPageTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let Fetch { url, start_line, start_offset, line_count } = arguments(params)?;
         let page = self.client.fetch(&url).await?;
@@ -194,6 +195,7 @@ mod tests {
         ONCE_MODEL_KIND,
     };
     use caelumora_agents::tool::{ApprovalMode, ToolProvider};
+    use caelumora_agents::turn::TurnUnderWay;
     use caelumora_api::component::{ComponentFacets, ComponentKind};
     use caelumora_domain::actor::ActorEvent;
     use caelumora_domain::agent::{AgentChannelState, AgentId, Personality};
@@ -233,10 +235,13 @@ mod tests {
             ThreadId::default(),
             Work::new(Default::default(), None, Default::default(), Default::default()),
         );
-        let mut turn =
-            Turn::of(&mut state, ThreadId::default(), detached_actor_runtime(AgentId::new()))
-                .unwrap();
-        tool.execute(&params, None, &mut turn).await
+        let turn = TurnUnderWay::of(
+            &mut state,
+            ThreadId::default(),
+            detached_actor_runtime(AgentId::new()),
+        )
+        .unwrap();
+        tool.execute(&params, None, &turn.view()).await
     }
 
     /// What `tool` gives for each call of `fetch_page` with one of `calls`, each fetched, in a
@@ -254,8 +259,8 @@ mod tests {
         let mut outputs = Vec::new();
         for params in calls {
             let mut state = AgentChannelState::default();
-            let mut turn = turn(&session, helper, world.alice, &mut state);
-            let output = tool.execute(params, None, &mut turn).await;
+            let turn = turn(&session, helper, world.alice, &mut state);
+            let output = tool.execute(params, None, &turn.view()).await;
             outputs.push(output.expect("fetched"));
         }
         world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();

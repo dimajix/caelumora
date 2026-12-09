@@ -16,9 +16,6 @@ pub enum ActorState {
     Planning,
     /// Running approved tool calls.
     ExecutingTools,
-    /// Persisting context/history and closing out the turn.
-    Reflecting,
-    Cancelling,
     /// Fall asleep, do not generate new messages
     Sleeping,
     /// Waiting for a person: an approval of a tool call (issue 165).
@@ -39,21 +36,20 @@ pub enum ActorState {
 impl ActorState {
     /// Every state, in the order of its declaration - its byte
     /// (`#[repr(u8)]`) is its place here.
-    const ALL: [ActorState; 9] = [
+    const ALL: [ActorState; 7] = [
         ActorState::Idle,
         ActorState::Planning,
         ActorState::ExecutingTools,
-        ActorState::Reflecting,
-        ActorState::Cancelling,
         ActorState::Sleeping,
         ActorState::WaitingForUser,
         ActorState::CarryingOutCommand,
         ActorState::Busy,
     ];
 
-    /// Whether the state belongs to a turn - an error in it ends the turn,
-    /// not the actor - rather than waiting between turns. Carrying out a
-    /// command is between turns: it is done while the actor waits.
+    /// Whether the state belongs to a turn - an error in it ends the turn, not the actor, and a
+    /// cancel can end it (issues 235, 243) - rather than waiting between turns. Carrying out a
+    /// command is between turns: it is done while the actor waits, and no cancel ends it. A turn
+    /// whose end is decided stands where it stood until it has ended (issue 667).
     pub fn in_turn(self) -> bool {
         !matches!(self, ActorState::Idle | ActorState::Sleeping | ActorState::CarryingOutCommand)
     }
@@ -62,18 +58,6 @@ impl ActorState {
     /// waits for a person, which is set aside (issue 602).
     pub fn answers(self) -> bool {
         self.in_turn() && self != ActorState::WaitingForUser
-    }
-
-    /// Whether a cancel can still end the turn in this state (issues 235,
-    /// 243): not one ending already, nor none.
-    pub fn interruptible(self) -> bool {
-        matches!(
-            self,
-            ActorState::Planning
-                | ActorState::ExecutingTools
-                | ActorState::WaitingForUser
-                | ActorState::Busy
-        )
     }
 
     fn from_raw(v: u8) -> Self {
@@ -132,10 +116,6 @@ mod tests {
         assert!(holder.replace(ActorState::Sleeping, ActorState::Idle));
         assert_eq!(holder.load(), ActorState::Idle);
         assert!(ActorState::WaitingForUser.in_turn() && !ActorState::Sleeping.in_turn());
-        assert!(
-            !ActorState::CarryingOutCommand.in_turn()
-                && !ActorState::CarryingOutCommand.interruptible(),
-            "no answer, and no cancel ends it"
-        );
+        assert!(!ActorState::CarryingOutCommand.in_turn(), "no answer, and no cancel ends it");
     }
 }

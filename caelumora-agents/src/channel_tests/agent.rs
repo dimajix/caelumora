@@ -27,7 +27,7 @@ use caelumora_domain::session::testing::make_session;
 use caelumora_domain::tool::testing::make_tool_call;
 use caelumora_domain::tool::{ToolDescription, ToolResultStatus};
 use caelumora_domain::transcript::TranscriptEntry;
-use caelumora_domain::turn::GivenUpReason;
+use caelumora_domain::turn::{GivenUpReason, TurnState};
 use caelumora_domain::work::TurnId;
 use caelumora_kernel::actor::user::UserActor;
 use caelumora_kernel::procedure::participant::{LetGo, LetGoFromThread, TakeIn, TakeIntoThread};
@@ -1783,6 +1783,99 @@ async fn a_call_an_emit_processor_changes_runs_as_it_changed_it() {
     running.abort();
 }
 
+/// Issue 557: a call reads as its calling message the message of the model that carries it, as it
+/// was said.
+#[tokio::test]
+async fn a_call_reads_the_message_that_carries_it_as_its_calling_message() {
+    use caelumora_domain::tool::ToolCall;
+
+    let calling = Message {
+        role: MessageRole::Assistant,
+        tool_calls: vec![ToolCall {
+            id: Some("1".to_string()),
+            arguments: serde_json::json!({}),
+            ..make_tool_call("calling")
+        }],
+        content: None,
+        ..make_message(MessageId::new())
+    };
+    let answer = Message {
+        role: MessageRole::Assistant,
+        content: Some("Done.".to_string()),
+        ..make_message(MessageId::new())
+    };
+    let components = ComponentConfig {
+        component_nodes: vec![ComponentDescriptor::new("calling", "test_calling_tool")],
+    };
+    let model = Scripted::new([calling.clone(), answer]);
+    let Stuck { channel, agent, mut events, running, .. } =
+        with_an_agent(Arc::new(model), components).await;
+
+    answered(&mut events, agent).await;
+    let stored = channel.stored_agent_channel_state(agent).await.unwrap();
+    let said = stored.transcript.messages(ThreadId::line(channel.id()));
+    let carrying: Vec<_> = said.iter().filter(|m| !m.tool_calls.is_empty()).map(|m| m.id).collect();
+    assert_eq!(carrying, [calling.id], "said with the id the model gave it");
+    let results: Vec<Value> = said
+        .iter()
+        .flat_map(|m| m.tool_results.iter())
+        .map(|r| serde_json::from_str(&r.content).unwrap())
+        .collect();
+    assert_eq!(results, [serde_json::json!({ "calling": calling.id })]);
+    running.abort();
+}
+
+/// Issue 667: the calls of one answer that do not conflict run at once - two looks at the shelf -,
+/// one that conflicts with them after they ended - the put -, and their results are told in the
+/// order the model made the calls.
+#[tokio::test]
+async fn calls_that_do_not_conflict_run_at_once_and_one_that_does_after_them() {
+    use caelumora_domain::tool::ToolCall;
+
+    let call = |id: &str, name: &str| ToolCall {
+        id: Some(id.to_string()),
+        arguments: serde_json::json!({}),
+        ..make_tool_call(name)
+    };
+    let calling = Message {
+        role: MessageRole::Assistant,
+        tool_calls: vec![call("1", "look"), call("2", "look"), call("3", "put")],
+        content: None,
+        ..make_message(MessageId::new())
+    };
+    let answer = Message {
+        role: MessageRole::Assistant,
+        content: Some("Done.".to_string()),
+        ..make_message(MessageId::new())
+    };
+    let components = ComponentConfig {
+        component_nodes: vec![ComponentDescriptor::new("shelf", "test_shelf_tools")],
+    };
+    let model = Scripted::new([calling, answer]);
+    let Stuck { channel, agent, mut events, running, .. } =
+        with_an_agent(Arc::new(model), components).await;
+
+    answered(&mut events, agent).await;
+    let stored = channel.stored_agent_channel_state(agent).await.unwrap();
+    let said = stored.transcript.messages(ThreadId::line(channel.id()));
+    let results: Vec<(String, Value)> = said
+        .iter()
+        .flat_map(|m| m.tool_results.iter())
+        .map(|r| (r.id.clone().unwrap_or_default(), serde_json::from_str(&r.content).unwrap()))
+        .collect();
+    let together = serde_json::json!({ "together": 2 });
+    assert_eq!(
+        results,
+        [
+            ("1".to_string(), together.clone()),
+            ("2".to_string(), together),
+            ("3".to_string(), serde_json::json!({ "looking": 0 })),
+        ],
+        "both looks at once, the put after them, told in the order made"
+    );
+    running.abort();
+}
+
 /// Issue 557: an emit processor that fails closed gives the turn up, as every error of a turn does,
 /// as soon as a message streams; one that fails open is left out, and the message is said as it
 /// was.
@@ -1941,13 +2034,8 @@ async fn an_agent_tells_the_users_where_it_stands_and_that_it_was_woken() {
     let helper = channel.actor_of(ActorId::Agent(agent)).unwrap();
     assert_eq!(
         told_states(&mut shown, agent, ActorState::Sleeping).await,
-        [
-            ActorState::Planning,
-            ActorState::ExecutingTools,
-            ActorState::Reflecting,
-            ActorState::Sleeping
-        ],
-        "each step it moves to, once"
+        [ActorState::Planning, ActorState::ExecutingTools, ActorState::Sleeping],
+        "each step it moves to, once - its end no step, nor the model call it ends before (issue 667)"
     );
 
     let woken = channel.wakeup(&context, None).await.expect("alice may wake it");
@@ -2306,7 +2394,7 @@ async fn a_turn_is_stored_with_the_step_that_comes_next() {
             if has_result
                 && state
                     .turn(ThreadId::line(channel.id()))
-                    .is_some_and(|turn| turn.step == ActorState::Planning)
+                    .is_some_and(|turn| turn.standing() == ActorState::Planning)
             {
                 break state;
             }
@@ -2316,7 +2404,7 @@ async fn a_turn_is_stored_with_the_step_that_comes_next() {
     .await
     .expect("stored in Planning, with the tool's result");
     assert!(
-        stored.turn(ThreadId::line(channel.id())).is_some_and(|t| t.tool_calls.is_empty()),
+        stored.turn(ThreadId::line(channel.id())).is_some_and(|t| t.tool_step().is_none()),
         "the calls of the step are done"
     );
     running.abort();
@@ -3312,6 +3400,58 @@ async fn a_turn_waiting_for_approval_can_be_decided_after_a_restart() {
     running.abort();
 }
 
+/// What the model asks for in one answer may count on the order of the calls' effects (issue
+/// 667): a call ready to run waits behind an earlier one that waits for its approval, and runs
+/// once that one is decided and has run.
+#[tokio::test]
+async fn a_call_waits_behind_an_earlier_one_that_waits_for_its_approval() {
+    use caelumora_domain::tool::{ToolCall, ToolCallStatus};
+
+    let (mut call, mut components) = a_call_needing_approval();
+    call.tool_calls.push(ToolCall {
+        id: Some("2".to_string()),
+        arguments: serde_json::json!({ "expression": "1+1" }),
+        ..make_tool_call("calculate")
+    });
+    components.component_nodes.push(ComponentDescriptor {
+        id: "calculator".to_string(),
+        kind: CALCULATOR_KIND.to_string(),
+        params: Value::Null,
+        fail_policy: ComponentFailPolicy::FailClosed,
+    });
+    let Stuck { channel, context, agent, helper, mut events, running } =
+        with_an_agent(Arc::new(Scripted::new([call, saying("Done.")])), components).await;
+    let asked = approval_requested(&mut events).await;
+    settled(&helper, ActorState::WaitingForUser).await;
+
+    let stored = channel.stored_agent_channel_state(agent).await.unwrap();
+    let waiting = stored.turn(ThreadId::line(channel.id())).and_then(TurnState::tool_step);
+    let calls = waiting.expect("waiting in its tool step").calls.clone();
+    assert!(
+        matches!(
+            calls.iter().map(|call| &call.status).collect::<Vec<_>>().as_slice(),
+            [ToolCallStatus::WaitingApproval { .. }, ToolCallStatus::Ready { .. }]
+        ),
+        "the second call has not run: {calls:?}"
+    );
+
+    let ActorId::User(alice) = context.caller_id else { panic!("alice asked") };
+    channel.user_actor(alice).unwrap().send_approval(asked.id, true).await.unwrap();
+    let finished = answered(&mut events, agent).await;
+    let results: Vec<_> = finished.iter().flat_map(|m| m.tool_results.iter()).collect();
+    assert_eq!(
+        results.iter().map(|r| r.status).collect::<Vec<_>>(),
+        [ToolResultStatus::Ok, ToolResultStatus::Ok],
+        "both ran: {finished:?}"
+    );
+    assert!(
+        results[0].finished_at <= results[1].started_at,
+        "the second after the first: {results:?}"
+    );
+    assert_eq!(texts(&finished), ["Done."]);
+    running.abort();
+}
+
 /// An agent whose model calls the `sleep` tool, which sleeps longer
 /// than any test waits, and would then say what it is never asked for.
 async fn with_an_agent_in_a_long_tool() -> (Stuck, Arc<Scripted>) {
@@ -3622,7 +3762,7 @@ async fn an_agent_stopped_in_a_model_call_keeps_its_turn_and_asks_again_when_its
     stop_and_wait(&channel, running).await;
     let stored = channel.stored_agent_channel_state(agent).await.unwrap();
     assert_eq!(
-        stored.turn(ThreadId::line(channel.id())).map(|turn| turn.step),
+        stored.turn(ThreadId::line(channel.id())).map(TurnState::standing),
         Some(ActorState::Planning),
         "stored at the step it stood at"
     );
@@ -3650,7 +3790,7 @@ async fn an_agent_stopped_while_a_tool_runs_records_the_call_as_stopped_and_goes
     stop_and_wait(&channel, running).await;
     let stored = channel.stored_agent_channel_state(agent).await.unwrap();
     assert_eq!(
-        stored.turn(ThreadId::line(channel.id())).map(|turn| turn.step),
+        stored.turn(ThreadId::line(channel.id())).map(TurnState::standing),
         Some(ActorState::ExecutingTools),
         "the second call has no result yet"
     );
@@ -3676,6 +3816,94 @@ async fn an_agent_stopped_while_a_tool_runs_records_the_call_as_stopped_and_goes
     let said: Vec<_> = finished.iter().filter_map(|m| m.content.clone()).collect();
     assert_eq!(said, ["never given"], "the turn goes on with the results");
     assert_eq!(model.left(), 0, "the model was asked again");
+    running.abort();
+}
+
+/// Each call is stored as running before it starts and with its result as it ends (issue 20): an
+/// agent cut off in the middle of a tool step keeps the result of the call that ran, tells the
+/// one that was running as interrupted - it may have taken effect -, and only the one that never
+/// started as not executed.
+#[tokio::test]
+async fn an_agent_cut_off_while_a_tool_runs_keeps_what_ran_and_tells_the_running_call_as_interrupted(
+) {
+    use caelumora_domain::tool::{ToolCall, ToolCallStatus};
+
+    let call = Message {
+        role: MessageRole::Assistant,
+        tool_calls: [("1", 0), ("2", 60), ("3", 60)]
+            .into_iter()
+            .map(|(id, seconds)| ToolCall {
+                id: Some(id.to_string()),
+                arguments: serde_json::json!({ "seconds": seconds }),
+                ..make_tool_call("sleep")
+            })
+            .collect(),
+        content: None,
+        ..make_message(MessageId::new())
+    };
+    let components = ComponentConfig {
+        component_nodes: vec![ComponentDescriptor {
+            id: "sleep".to_string(),
+            kind: SLEEP_KIND.to_string(),
+            params: serde_json::json!({}),
+            fail_policy: ComponentFailPolicy::FailClosed,
+        }],
+    };
+    let model = Arc::new(Scripted::new([call, saying("Checked.")]));
+    let Stuck { channel, agent, running, .. } =
+        with_an_agent(Arc::<Scripted>::clone(&model), components).await;
+    let thread = ThreadId::line(channel.id());
+
+    let statuses = |state: &AgentChannelState| {
+        let step = state.turn(thread).and_then(TurnState::tool_step);
+        let calls = step.map(|step| step.calls.clone()).unwrap_or_default();
+        calls.into_iter().map(|call| call.status).collect::<Vec<_>>()
+    };
+    let stored = time::timeout(Duration::from_secs(5), async {
+        loop {
+            let stored = channel.stored_agent_channel_state(agent).await.unwrap();
+            if matches!(statuses(&stored).get(1), Some(ToolCallStatus::Running { .. })) {
+                break stored;
+            }
+            time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the second call is stored as running");
+    assert!(
+        matches!(
+            statuses(&stored).as_slice(),
+            [
+                ToolCallStatus::Finished(_),
+                ToolCallStatus::Running { .. },
+                ToolCallStatus::Ready { .. }
+            ]
+        ),
+        "the first stored with its result, the third still to run: {:?}",
+        statuses(&stored)
+    );
+
+    // Cut off: the channel and its actors are gone, and built again from the stores.
+    running.abort();
+    let _ = running.await;
+    let (_restarted, mut events, running) = run_again(&channel).await;
+    let finished = answered(&mut events, agent).await;
+    let results: Vec<_> = finished.iter().flat_map(|m| m.tool_results.iter()).collect();
+    assert_eq!(
+        results.iter().map(|r| r.status).collect::<Vec<_>>(),
+        [ToolResultStatus::Ok, ToolResultStatus::Interrupted, ToolResultStatus::NotExecuted],
+        "{finished:?}"
+    );
+    assert!(
+        results[1].content.contains("server stopped or crashed"),
+        "the model is told it may have taken effect: {}",
+        results[1].content
+    );
+    assert!(
+        results[1].started_at.is_some() && results[2].started_at.is_none(),
+        "the second ran, as a retry is told (issue 145); the third never did"
+    );
+    assert_eq!(texts(&finished), ["Checked."], "the turn goes on with the results");
     running.abort();
 }
 
@@ -4187,14 +4415,15 @@ async fn an_activity_cut_short_by_a_stop_is_carried_out_again_as_the_turn_resume
     stop_and_wait(&channel, running).await;
     let stored = channel.stored_agent_channel_state(agent).await.unwrap();
     assert_eq!(
-        stored.turn(ThreadId::line(channel.id())).map(|turn| turn.step),
+        stored.turn(ThreadId::line(channel.id())).map(TurnState::standing),
         Some(ActorState::Busy),
         "stored at the step it stood at"
     );
     assert!(
         stored
             .turn(ThreadId::line(channel.id()))
-            .is_some_and(|turn| turn.activities_tried.is_empty()),
+            .and_then(TurnState::course)
+            .is_some_and(|course| course.active().activities_tried.is_empty()),
         "not tried, since it was not done"
     );
 

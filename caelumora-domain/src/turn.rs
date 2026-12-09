@@ -12,35 +12,16 @@ use crate::actor::{ActorId, ActorState};
 use crate::approval::ApprovalRequest;
 use crate::confidentiality::Classification;
 use crate::content::ContentRef;
-use crate::context::KnowledgeRef;
+use crate::course::{Course, Ending, ToolStep, TurnKind};
 use crate::message::Message;
-use crate::plan::PlanState;
 use crate::prompt_catalogue::KERNEL;
 use crate::question::QuestionRequest;
-use crate::tool::{ToolCallState, ToolCallStatus};
-use crate::transcript::TranscriptEntry;
+use crate::tool::ToolCallStatus;
 use crate::work::Work;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
-
-/// What came to a turn while the calls of its step ran, put aside to be
-/// written after the step's tool message (`TurnState::after_step`).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum AfterStep {
-    /// A message it was given to read, with the knowledge it is, if it is
-    /// knowledge (`AgentChannelState::given`, issue 389).
-    Given { message: Message, knowledge: Option<KnowledgeRef> },
-    /// A brief it was given (`AgentChannelState::given_brief`, issue 619) - none is known to come
-    /// during a step, which the delegation's order of briefs rules out.
-    Brief { message: Message },
-    /// Who joined or left, as the transcript notes it (`AgentChannelState::note_announced`, issues
-    /// 408, 482), or a change of a message of the whole channel
-    /// (`AgentChannelState::record_change`, issue 602).
-    Noted { entry: TranscriptEntry },
-}
 
 /// Why a turn was given up.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -130,47 +111,20 @@ pub struct TurnState {
     /// were before work was one type.
     #[serde(flatten)]
     pub work: Work,
-    /// The step the turn stands at (issues 75, 85, 602): where its agent resumes it, written in by
-    /// its actor whenever it stores - a turn cut off in the middle stands at the step that was to
-    /// come next.
-    pub step: ActorState,
     /// What the turn staged for system services - the agent's memory, its notes -, committed by
     /// the kernel when the turn completes (issues 518, 607).
     #[serde(default, skip_serializing_if = "StagedChanges::is_empty")]
     pub staged: StagedChanges,
-    /// The tool calls of the current step, with their approvals and results.
-    pub tool_calls: Vec<ToolCallState>,
-    /// What came to the turn while the calls of its step ran, in order:
-    /// written after the step's tool message (`AgentChannelState::said`),
-    /// since nothing may stand between calls and their results (issue 389).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub after_step: Vec<AfterStep>,
     /// What the turn said that is not a step of it, as it said it
     /// (`AgentChannelState::said`, issue 417): its answer, which its end
     /// carries - kept with the turn, since a compaction in the middle of it
     /// may leave nothing of it in the transcript the agent holds.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub answer: Vec<Message>,
-    /// The plan in progress, if any.
-    pub plan: Option<PlanState>,
-    /// Set by a tool (the stop tool): the turn ends with this tool step, and
-    /// the agent lands in this state instead of `Idle`.
-    pub requested_state: Option<ActorState>,
-    /// How many times the turn asked its model so far - kept with the turn,
-    /// so that its limit holds for a turn resumed after a restart too
-    /// (issue 157).
-    #[serde(default)]
-    pub model_calls: u32,
-    /// The activities the turn tried since its last model call (issues 284,
-    /// 464), each by the id of the component that does it: it tries each
-    /// once before a call, not again when it changed nothing.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub activities_tried: Vec<String>,
-    /// The command the turn carries out (issue 269), `None` for a turn
-    /// that answers. A command turn has no tools and no context of its
-    /// own; one resumed after a restart runs its command again.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub command: Option<CommandRequest>,
+    /// What kind of turn it is - an answer with its course and its ending once decided, or a
+    /// command (issues 269, 668) -, which says where it stands (`TurnState::standing`) and where
+    /// its agent resumes it (issues 75, 85, 602).
+    pub kind: TurnKind,
     /// What the turn put aside for its answer (issue 282): copies of
     /// attachments, waiting for that message as an upload waits - in
     /// memory, so not stored: a turn resumed after a restart has lost them,
@@ -214,6 +168,13 @@ impl StagedChanges {
         Ok(())
     }
 
+    /// Stages what `other` staged after what was staged of each kind before.
+    pub fn append(&mut self, other: StagedChanges) {
+        for (kind, mut changes) in other.0 {
+            self.0.entry(kind).or_default().append(&mut changes);
+        }
+    }
+
     /// What was staged of the kind `C`, in the order staged.
     ///
     /// # Errors
@@ -235,6 +196,66 @@ impl StagedChanges {
 }
 
 impl TurnState {
+    /// Where it stands, as its agent tells it while it runs (`TurnKind::standing`).
+    pub fn standing(&self) -> ActorState {
+        self.kind.standing()
+    }
+
+    /// Its course, if it answers.
+    pub fn course(&self) -> Option<&Course> {
+        match &self.kind {
+            TurnKind::Answer { course, .. } => Some(course),
+            TurnKind::Command { .. } => None,
+        }
+    }
+
+    /// Its course, if it answers, to change.
+    pub fn course_mut(&mut self) -> Option<&mut Course> {
+        match &mut self.kind {
+            TurnKind::Answer { course, .. } => Some(course),
+            TurnKind::Command { .. } => None,
+        }
+    }
+
+    /// How it ends, if it answers and that is decided.
+    pub fn ending(&self) -> Option<Ending> {
+        match &self.kind {
+            TurnKind::Answer { ending, .. } => *ending,
+            TurnKind::Command { .. } => None,
+        }
+    }
+
+    /// Decides that it ends as `decided` says, if it answers and its end is not decided yet: the
+    /// first decision stands - a cancel or a retry over an answer that comes after it, and the
+    /// other way round (issue 667). Whether it decided.
+    pub fn end_as(&mut self, decided: Ending) -> bool {
+        match &mut self.kind {
+            TurnKind::Answer { ending: ending @ None, .. } => {
+                *ending = Some(decided);
+                true
+            }
+            TurnKind::Answer { .. } | TurnKind::Command { .. } => false,
+        }
+    }
+
+    /// The command it carries out, if it is a command turn.
+    pub fn command(&self) -> Option<&CommandRequest> {
+        match &self.kind {
+            TurnKind::Command { command } => Some(command),
+            TurnKind::Answer { .. } => None,
+        }
+    }
+
+    /// The tool step its course stands in, if it does.
+    pub fn tool_step(&self) -> Option<&ToolStep> {
+        self.course()?.tool_step()
+    }
+
+    /// The tool step its course stands in, if it does, to change.
+    pub fn tool_step_mut(&mut self) -> Option<&mut ToolStep> {
+        self.course_mut()?.tool_step_mut()
+    }
+
     /// The approval requests of the calls of the current step that still
     /// wait for a decision, as the turn asks for them - the same ids every
     /// time, in the name of the agent the turn's context is sent by. The
@@ -243,7 +264,8 @@ impl TurnState {
     /// for a turn whose context is sent by no agent.
     pub fn pending_approvals(&self) -> Vec<ApprovalRequest> {
         let ActorId::Agent(agent) = self.work.event_context.sender_id else { return Vec::new() };
-        self.tool_calls
+        let calls = self.tool_step().map(|step| step.calls.as_slice()).unwrap_or_default();
+        calls
             .iter()
             .filter_map(|c| match &c.status {
                 ToolCallStatus::WaitingApproval { id, explicit, suggested, .. } => {
@@ -270,7 +292,8 @@ impl TurnState {
     /// context is sent by no agent.
     pub fn pending_questions(&self) -> Vec<QuestionRequest> {
         let ActorId::Agent(agent) = self.work.event_context.sender_id else { return Vec::new() };
-        self.tool_calls
+        let calls = self.tool_step().map(|step| step.calls.as_slice()).unwrap_or_default();
+        calls
             .iter()
             .filter_map(|c| match &c.status {
                 ToolCallStatus::WaitingUser { id, questions } => Some(QuestionRequest {
@@ -318,5 +341,17 @@ mod tests {
             serde_json::from_value(serde_json::to_value(&staged).unwrap()).unwrap();
         assert_eq!(stored, staged, "kept with the turn as it was staged");
         assert_eq!(stored.kinds().collect::<Vec<_>>(), ["done", "said"]);
+    }
+
+    /// Issue 667: what a call staged is staged after what its turn staged, of each kind.
+    #[test]
+    fn what_is_appended_is_staged_after_what_was_staged_of_its_kind() {
+        let (mut turn, mut call) = (StagedChanges::default(), StagedChanges::default());
+        turn.push(&Said(1)).unwrap();
+        call.push(&Said(2)).unwrap();
+        call.push(&Done("it".to_string())).unwrap();
+        turn.append(call);
+        assert_eq!(turn.of::<Said>().unwrap(), [Said(1), Said(2)]);
+        assert_eq!(turn.of::<Done>().unwrap(), [Done("it".to_string())]);
     }
 }

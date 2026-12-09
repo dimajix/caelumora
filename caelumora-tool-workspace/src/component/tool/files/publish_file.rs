@@ -5,13 +5,13 @@
 use super::super::reading;
 use super::super::tool;
 use super::PUBLISH_FILE;
-use super::{digest, of_file, path};
+use super::{digest, of_file, path, reading_files};
 use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::Answers;
-use caelumora_domain::tool::ToolDescription;
+use caelumora_domain::tool::{Accesses, ToolDescription};
 use caelumora_domain::tool::{ToolParameters, ToolPresentation};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -75,11 +75,16 @@ impl Tool for PublishFileTool {
         &self.description
     }
 
+    /// What a call reads: the file it offers, as it is now - it changes nothing (issue 667).
+    fn accesses(&self, params: &Value) -> Accesses {
+        reading_files(params, "path", false)
+    }
+
     async fn execute(
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, files) = reading(turn).await?;
         let Publish { path: at, name, description } = arguments(params)?;
@@ -138,12 +143,12 @@ mod tests {
     async fn a_file_is_offered_for_download_as_it_is_with_its_digest() {
         let world = session_with_workspace().await;
         let mut state = AgentChannelState::default();
-        let mut turn = workspace_turn(&world, &mut state);
+        let turn = workspace_turn(&world, &mut state);
         let tool = component(json!({}));
         fs::create_dir_all(world.dir().join("out")).unwrap();
         fs::write(world.dir().join("out/report.csv"), "a,b\n1,2\n").unwrap();
 
-        let offered = tool_named(&tool, PUBLISH_FILE).execute(&json!({ "path": "out/report.csv", "name": " Report Q3.csv ", "description": "The figures" }), None, &mut turn).await.unwrap();
+        let offered = tool_named(&tool, PUBLISH_FILE).execute(&json!({ "path": "out/report.csv", "name": " Report Q3.csv ", "description": "The figures" }), None, &turn.view()).await.unwrap();
         let read: Vec<_> = offered.knowledge.iter().map(|k| k.source.clone()).collect();
         let value = offered.value;
         assert_eq!(
@@ -161,7 +166,7 @@ mod tests {
         assert!(value["modified"].is_string(), "{value}");
         assert_eq!(offered.classification.as_ref(), Some(&world.workspace.classification));
         let plain = tool_named(&tool, PUBLISH_FILE)
-            .execute(&json!({ "path": "out/report.csv" }), None, &mut turn)
+            .execute(&json!({ "path": "out/report.csv" }), None, &turn.view())
             .await
             .unwrap()
             .value;
@@ -169,7 +174,7 @@ mod tests {
         assert!(plain.get("description").is_none());
 
         let directory = tool_named(&tool, PUBLISH_FILE)
-            .execute(&json!({ "path": "out" }), None, &mut turn)
+            .execute(&json!({ "path": "out" }), None, &turn.view())
             .await;
         assert!(
             matches!(
@@ -179,11 +184,11 @@ mod tests {
             "{directory:?}"
         );
         let missing = tool_named(&tool, PUBLISH_FILE)
-            .execute(&json!({ "path": "out/gone.csv" }), None, &mut turn)
+            .execute(&json!({ "path": "out/gone.csv" }), None, &turn.view())
             .await;
         assert!(matches!(missing, Err(ToolError::InvalidParameter(_))), "{missing:?}");
         let slashed = tool_named(&tool, PUBLISH_FILE)
-            .execute(&json!({ "path": "out/report.csv", "name": "../x.csv" }), None, &mut turn)
+            .execute(&json!({ "path": "out/report.csv", "name": "../x.csv" }), None, &turn.view())
             .await;
         assert!(matches!(slashed, Err(ToolError::InvalidParameter(_))), "{slashed:?}");
         assert!(world.dir().join("out/report.csv").is_file(), "nothing changed");

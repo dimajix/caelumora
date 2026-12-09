@@ -119,11 +119,12 @@ A command is an object of its own (issue 583): it holds its `CommandDescription`
 it does, what it takes, whether it is for an agent's owners alone - and gives it as a `Command`, the
 trait every command implements; how it is carried out is the trait of its kind, derived from
 `Command`: `ChannelCommand` for one run on the channel, given the issuer's actor and the channel,
-`AgentCommand` for one an agent carries out in its `Turn`, `TerminalCommand` for one the terminal
-carries out itself in the user's `Talk`. A component contributes commands of a kind through the one
-facet `CommandProvider<C>`, as a list of them - mostly made as it is built, `Vec<Arc<C>>` being
-one. No provider dispatches by a command's name: whoever runs a command finds the command itself.
-The channel's commands come from two places:
+`AgentCommand` for one an agent carries out in a turn of its own - given the view of the turn and
+its branch, it brings what it changes (`AgentCommandOutput`) -, `TerminalCommand` for one the
+terminal carries out itself in the user's `Talk`. A component contributes commands of a kind through
+the one facet `CommandProvider<C>`, as a list of them - mostly made as it is built, `Vec<Arc<C>>`
+being one. No provider dispatches by a command's name: whoever runs a command finds the command
+itself. The channel's commands come from two places:
 
 *   `AppConfig::commands`, the global set - by default `/help` and the groups `participant`,
     `agent` and `channel`, a component each; an empty list switches them off (see
@@ -276,7 +277,8 @@ command is not run by the session but carried out by the agent itself - an agent
 external agent alike.
 
 *   **Contributed by components.** A component of the personality offers them as `AgentCommand`s
-    (`CommandProvider<dyn AgentCommand>`), as a tool is offered, carried out in the agent's `Turn`.
+    (`CommandProvider<dyn AgentCommand>`), as a tool is offered, carried out in a turn of the
+    agent's own, reading it through its view (`Turn`) as a tool's call does.
     Which commands an agent carries out follows from its personality alone. Two that a line could
     not tell apart, or one that a line could not tell from a command of the session, keep the
     agent from starting.

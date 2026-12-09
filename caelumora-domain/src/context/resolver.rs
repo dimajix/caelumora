@@ -565,7 +565,7 @@ fn participant_notice(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent::AgentId;
+    use crate::agent::{AgentId, BranchReplacement};
     use crate::content::testing::make_content_ref;
     use crate::content::ContentRef;
     use crate::context::testing::text;
@@ -1226,9 +1226,11 @@ mod tests {
             .compact(
                 ThreadId::default(),
                 agent,
-                vec![(summary, None)],
-                &[],
-                kept_from,
+                BranchReplacement {
+                    messages: vec![(summary, None)],
+                    further_calls: Vec::new(),
+                    keep_from: kept_from,
+                },
                 kernel_catalogue(),
             )
             .expect("compacted");

@@ -73,6 +73,7 @@ pub(super) fn tools(
             visibility: ToolVisibility::SHOWN,
             classification: None,
             presentation,
+            accesses: Default::default(),
         };
         described(prompts, NAMESPACE, SKILLS_KIND, tool, ())
     };
@@ -257,7 +258,7 @@ impl Tool for ListSkillsTool {
         &self,
         _params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let skills = tool_reader(turn).await?.usable_skills().await?;
         let listed: Vec<Value> = skills.iter().map(|s| serde_json::json!({ "name": s.name.name.as_str(), "description": s.description.as_str(), "skill_id": s.id })).collect();
@@ -286,7 +287,7 @@ impl Tool for LoadSkillTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         #[derive(Deserialize)]
         struct Load {
@@ -309,11 +310,13 @@ impl Tool for LoadSkillTool {
         };
         let knowledge =
             skill.knowledge(turn.situation().channel_id(), turn.situation().session_id());
-        let status = if turn.give(given, Some(knowledge)) { "loaded" } else { "given above" };
-        Ok(ToolOutput::classified(
+        let given_already = turn.given_already(&given, &knowledge.source);
+        let status = if given_already { "given above" } else { "loaded" };
+        let output = ToolOutput::classified(
             serde_json::json!({ "status": status, "name": skill.name.name.as_str(), "skill_id": skill.id }),
             skill.classification.clone(),
-        ))
+        );
+        Ok(output.give(given, Some(knowledge)))
     }
 }
 
@@ -333,7 +336,7 @@ impl Tool for CreateSkillTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let Create { name, description, body, scope } = arguments(params)?;
         let skills = tool_writer(turn).await?;
@@ -379,7 +382,7 @@ impl Tool for UpdateSkillTool {
         &self,
         params: &Value,
         _answers: Option<&Answers>,
-        turn: &mut Turn<'_>,
+        turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let Update { name, description, body } = Update::of(params)?;
         let skill = tool_reader(turn).await?.usable_skill_named(name.trim()).await?;

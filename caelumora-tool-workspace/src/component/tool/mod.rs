@@ -81,6 +81,7 @@ fn tool(
         visibility: ToolVisibility::SHOWN,
         classification: None,
         presentation,
+        accesses: Default::default(),
     };
     described(prompts, NAMESPACE, WORKSPACE_KIND, tool, values)
 }
@@ -233,13 +234,13 @@ mod tests {
         fs::write(place.join("notes/a.md"), "present").unwrap();
         let tool = component(json!({}));
         let mut state = AgentChannelState::default();
-        let mut turn = agent_testing::turn(&session, helper, world.alice, &mut state);
+        let turn = agent_testing::turn(&session, helper, world.alice, &mut state);
 
         let (read, asked) = world
             .asked(agent_testing::tool_named(&tool, READ_FILE).execute(
                 &json!({ "path": "notes/a.md" }),
                 None,
-                &mut turn,
+                &turn.view(),
             ))
             .await;
         let asked = asked.lines();
@@ -281,7 +282,7 @@ mod tests {
             .await
             .unwrap();
         let mut state = AgentChannelState::default();
-        let mut turn = workspace_turn(&world, &mut state);
+        let turn = workspace_turn(&world, &mut state);
         let unavailable = tool.offered(&turn.situation()).await.map(|tools| tools.len());
         assert_eq!(
             unavailable,
@@ -293,7 +294,7 @@ mod tests {
             (WRITE_FILE, json!({ "path": "here", "content": "x" })),
         ] {
             let refused =
-                agent_testing::tool_named(&tool, name).execute(&params, None, &mut turn).await;
+                agent_testing::tool_named(&tool, name).execute(&params, None, &turn.view()).await;
             assert!(
                 matches!(
                     &refused,
