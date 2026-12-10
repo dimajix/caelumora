@@ -3,9 +3,10 @@
 //! worked through step by step, each holding its own part of the turn's stored state - and how it
 //! ends once that is decided (`Ending`).
 //!
-//! A loop stands at the step that comes next (`LoopStep`): the model is to be asked, an activity
-//! due is to be carried out first (issue 284), or the calls of the model's last answer are to run,
-//! wait for a person, or are to be collected (`ToolStep`). What a successful call asks of the
+//! A loop stands at the step that comes next (`LoopStep`): the model is to be asked - after any
+//! activity due (issue 284), which is carried out as a step of the agent's and stored as no step
+//! of its own -, or the calls of the model's last answer are to run, wait for a person, or are to
+//! be collected (`ToolStep`). What a successful call asks of the
 //! course is its `Steering`. What the course does as a step ends - a plan adopted, the next step of
 //! a plan, the turn's end asked for - is the agent's (`caelumora_agents::turn`); what is kept of it
 //! is here, so that a turn resumes where it stood after a restart (issue 85).
@@ -109,11 +110,11 @@ pub struct Loop {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum LoopStep {
-    /// The model is to be asked - after any activity due.
+    /// The model is to be asked - after any activity due, which is asked for again before every
+    /// call (issue 688): a turn stored while one was carried out resumes here and carries it out
+    /// again.
     #[default]
     CallModel,
-    /// An activity due is to be carried out before the model is asked (issue 284).
-    Activity,
     /// The calls of the model's last answer: to run, waiting for a person, or with their results.
     Tools(ToolStep),
 }
@@ -177,7 +178,7 @@ impl Course {
     pub fn tool_step(&self) -> Option<&ToolStep> {
         match &self.active().step {
             LoopStep::Tools(step) => Some(step),
-            LoopStep::CallModel | LoopStep::Activity => None,
+            LoopStep::CallModel => None,
         }
     }
 
@@ -185,7 +186,7 @@ impl Course {
     pub fn tool_step_mut(&mut self) -> Option<&mut ToolStep> {
         match &mut self.active_mut().step {
             LoopStep::Tools(step) => Some(step),
-            LoopStep::CallModel | LoopStep::Activity => None,
+            LoopStep::CallModel => None,
         }
     }
 }
@@ -193,13 +194,13 @@ impl Course {
 impl TurnKind {
     /// Where a turn of this kind stands, as its agent tells it while the turn runs (`ActorState`),
     /// derived from what the turn keeps: carrying out a command, or the step of its course - also
-    /// once its end is decided, which is no step of its own (issue 667).
+    /// once its end is decided, which is no step of its own (issue 667). An activity carried out
+    /// is no step it keeps: the agent is busy while it runs (`Doing::standing`, issue 688).
     pub fn standing(&self) -> ActorState {
         match self {
             TurnKind::Command { .. } => ActorState::CarryingOutCommand,
             TurnKind::Answer { course, .. } => match &course.active().step {
                 LoopStep::CallModel => ActorState::Planning,
-                LoopStep::Activity => ActorState::Busy,
                 LoopStep::Tools(step) if step.waits() => ActorState::WaitingForUser,
                 LoopStep::Tools(_) => ActorState::ExecutingTools,
             },
@@ -234,9 +235,6 @@ mod tests {
     #[test]
     fn where_a_turn_stands_is_derived_from_what_it_keeps() {
         assert_eq!(TurnKind::default().standing(), ActorState::Planning);
-        let activity = Loop { step: LoopStep::Activity, ..Loop::default() };
-        let busy = TurnKind::Answer { course: Course::Loop(activity), ending: None };
-        assert_eq!(busy.standing(), ActorState::Busy);
         assert_eq!(in_tools(vec![make_ready_call("run")]).standing(), ActorState::ExecutingTools);
         assert_eq!(
             in_tools(vec![make_finished_call("ran")]).standing(),

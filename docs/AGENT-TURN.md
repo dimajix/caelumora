@@ -120,15 +120,16 @@ its thread (see [The transcript as a tree](#the-transcript-as-a-tree)):
     no answer.
     Before the call it takes in what was said since the last one, as far as its personality hears
     during a turn (see [Hearing during a turn](#hearing-during-a-turn)). Before a call for which one
-    of its activities is due, it goes to `Busy` instead - not at the limit, where the call would not
-    be made. The call is counted, and stored so, before it is made; what the model answers is said,
-    and stored, before it is told.
+    of its activities is due, it carries that out instead, and is `Busy` while it runs - not at the
+    limit, where the call would not be made. The call is counted, and stored so, before it is made;
+    what the model answers is said, and stored, before it is told.
 *   **`Busy`** does something of the agent's own accord, besides answering - the counterpart of
     `CarryingOutCommand`, which it does when asked: an *activity*, which a component provides
     (`ActivityProvider`), such as compacting its context (see [Compaction](#compaction)). Before
     every call the actor asks its activities, in the order of its components, whether one is due,
     and carries out the first one due that it did not try since its last call - each at most once
-    before a call (`Loop::activities_tried`). It tells the users what it does
+    before a call (`Loop::activities_tried`). `Busy` is no step a turn keeps, but where the agent
+    stands while the activity runs (issue 688). It tells the users what it does
     (`ActivityStarted`) and what came of it (`ActivityFinished`), and returns to `Planning`, which
     asks for the next one due - stored before `ActivityFinished` is sent, so that whoever reacts to
     it reads the context as the activity left it. A cancel ends it as it ends a call; a failure
@@ -263,19 +264,19 @@ How a turn works towards its answer is its **course** (`Course`, issue 668): the
 calls and tools, or a plan worked through, each of whose steps, and its final answer, runs a loop of
 its own (`Loop`) - which may call the model `MAX_MODEL_CALLS` times, as a turn without a plan may
 (issue 412). A step that would call it once more gives the turn up, as a turn does. A loop stands at
-the step that comes next (`LoopStep`): the model is to be asked, an activity is to be carried out
-first, or the calls of the model's last answer are to run or be collected (`ToolStep`). The step
-owns how each of its calls goes on to its result: decided, answered, declined, left unanswered,
-started, recorded, skipped, abandoned, or answered as its turn is resumed; a call that does not run
-it answers by a fixed text the agent words and labels as the turn (`UnrunResults`). The course knows
-no tool, not even by its name, but by what its successful calls ask of it, as their step is
-collected, after its tool message (`Steering`, kept with a call's result,
-`ToolCallResult::steering`): a plan proposed - by `create_plan` - becomes the turn's, or adds its
-steps to the plan in play - worked on at once if the plan was finalizing -, and the turn's end asked
-for - by `stop`, `bye`, `silence` - decides that the turn ends with its step. The tools themselves
-change nothing of the turn: they ask with their output (`ToolOutput::steer`). What a plan may cost
-is bounded by its steps: `create_plan` refuses a plan of more than `Plan::MAX_STEPS`, those planned
-already included - by the plan in play and by the calls of its step that succeeded
+the step that comes next (`LoopStep`): the model is to be asked - after any activity due, which is
+no step of its own -, or the calls of the model's last answer are to run or be collected
+(`ToolStep`). The step owns how each of its calls goes on to its result: decided, answered,
+declined, left unanswered, started, recorded, skipped, abandoned, or answered as its turn is
+resumed; a call that does not run it answers by a fixed text the agent words and labels as the turn
+(`UnrunResults`). The course knows no tool, not even by its name, but by what its successful calls
+ask of it, as their step is collected, after its tool message (`Steering`, kept with a call's
+result, `ToolCallResult::steering`): a plan proposed - by `create_plan` - becomes the turn's, or
+adds its steps to the plan in play - worked on at once if the plan was finalizing -, and the turn's
+end asked for - by `stop`, `bye`, `silence` - decides that the turn ends with its step. The tools
+themselves change nothing of the turn: they ask with their output (`ToolOutput::steer`). What a plan
+may cost is bounded by its steps: `create_plan` refuses a plan of more than `Plan::MAX_STEPS`, those
+planned already included - by the plan in play and by the calls of its step that succeeded
 (`Turn::planned_steps`) -, and the plan stays as it was.
 
 The agent announces its state to the users as it changes (`StateChanged`), each state once, in its
@@ -313,7 +314,7 @@ The working state of a turn is one value per thread, the `turn` of the agent's p
 its course and, once decided, how it ends (`Ending`: done, landing awake or asleep, cancelled, or
 asked for again - the first decision stands).
 The step of the machine it stands at is derived from that (`TurnState::standing`), not kept
-beside it: `Planning`, `Busy` and `ExecutingTools` by its loop's step, `WaitingForUser` by a tool
+beside it: `Planning` and `ExecutingTools` by its loop's step, `WaitingForUser` by a tool
 step whose first call without a result waits for an approval or for answers - not one that runs -;
 its end is no step: once it is decided (`TurnState::ending`), it stands where it stood until it has
 ended. Where the agent stands outside a turn is its own as a whole, not a thread's: whether it
@@ -465,9 +466,9 @@ it is stored besides as each call starts and as its end is taken over. What a st
 changed (see [STORAGE.md](STORAGE.md#what-a-state-tells-a-store)). When the agent is loaded
 again, the turn is resumed:
 
-*   `Planning` asks the model again with the turn so far.
-*   `Busy` asks again which activity is due, and carries it out: one cut short is tried only once
-    it is done.
+*   `Planning` asks the model again with the turn so far - after what was said meanwhile, and
+    after any activity due: one cut short, stored at `Planning` as it ran, is tried only once it is
+    done, and carried out again.
 *   `WaitingForUser` keeps waiting (issue 602): of the turns stored, the agent goes on with the one
     that goes on by itself (`AgentChannelState::resumes_in`) - none while it sleeps -, the others
     wait. A call ready behind the one that waits is answered as *not

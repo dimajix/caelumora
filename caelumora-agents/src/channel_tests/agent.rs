@@ -4402,12 +4402,13 @@ async fn an_agent_carries_out_each_activity_due_once_before_each_call_one_after_
         asked_to_nap(vec![tidying("dusting"), tidying("sweeping")], vec![saying("Done.")]).await;
     let (told, answer) = activities_until_the_turn_ends(&mut events, agent).await;
 
+    // Each told as it begins, the agent busy while it runs (issue 688).
     let before_a_call = [
-        "busy",
         "started dusting",
-        "finished: dusting done",
         "busy",
+        "finished: dusting done",
         "started sweeping",
+        "busy",
         "finished: sweeping done",
     ];
     let expected: Vec<String> =
@@ -4430,11 +4431,27 @@ async fn an_activity_cut_short_by_a_stop_is_carried_out_again_as_the_turn_resume
     activity_started(&mut events, agent).await;
 
     stop_and_wait(&channel, running).await;
+    let mut told = Vec::new();
+    while let Ok(envelope) = events.try_recv() {
+        match envelope.event {
+            ActorEvent::StateChanged(state)
+                if envelope.context.sender_id == ActorId::Agent(agent) =>
+            {
+                told.push(state)
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(
+        told,
+        [ActorState::Busy, ActorState::Planning],
+        "busy while it ran, where its turn stands once it was broken off (issue 688)"
+    );
     let stored = channel.stored_agent_channel_state(agent).await.unwrap();
     assert_eq!(
         stored.turn(ThreadId::line(channel.id())).map(TurnState::standing),
-        Some(ActorState::Busy),
-        "stored at the step it stood at"
+        Some(ActorState::Planning),
+        "an activity is no step stored: the turn resumes asking its model, which carries it out"
     );
     assert!(
         stored

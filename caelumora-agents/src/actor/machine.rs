@@ -345,15 +345,19 @@ impl<'a> AgentMachine<'a> {
         // changes meanwhile is stored with the step's end.
         let preparing = self.doing.preparing();
         let held_back = preparing || matches!(self.doing, Doing::Command(_));
+        // Started before where the agent stands is told: an activity has it busy.
+        for (id, step) in &steps {
+            match (id, step) {
+                (StepId::Turn, Step::CarryOut { .. }) => self.doing.start_activity(),
+                (StepId::Turn, _) => self.doing.start_step(),
+                (StepId::Call(index), _) => self.doing.start_call(*index),
+            }
+        }
         if !preparing {
             self.tell_standing();
         }
         self.started = steps.iter().map(|(id, _)| *id).collect();
         for (id, step) in steps {
-            match id {
-                StepId::Turn => self.doing.start_step(),
-                StepId::Call(index) => self.doing.start_call(index),
-            }
             self.moving.start(id, step);
         }
         self.told.published(self.standing());
@@ -736,7 +740,9 @@ impl<'a> AgentMachine<'a> {
     /// sure to be made, and before the size of the context is judged -, followed by a prompt part
     /// that tells the model so: it is to go on with its work rather than lose its thread, and to
     /// answer what it was asked there, since no other turn follows for it. Then an activity due
-    /// goes first (`Busy`); else the call is counted - and stored so - before it is made.
+    /// goes first: told as it begins (`ActivityStarted`), then carried out on the turn's branch,
+    /// the agent busy while it runs (issue 688); else the call is counted - and stored so - before
+    /// it is made.
     fn heard_during_turn(&mut self, heard: bool) -> Moved {
         let under_way = self.body.turn_under_way(self.state, self.doing.thread());
         let prepared = under_way.and_then(|mut turn| {
@@ -744,18 +750,21 @@ impl<'a> AgentMachine<'a> {
                 let text = self.body.runtime.prompts().render(HEARD_WHILE_WORKING, ())?;
                 turn.place_turn_prompt(MessageRole::System, text);
             }
-            if due_activity(self.activities, &turn).is_some() {
-                turn.take_up_activity();
-                return Ok(None);
+            if let Some(activity) = due_activity(self.activities, &turn) {
+                let name = self.activities[activity].activity().to_string();
+                let started =
+                    ActorEvent::ActivityStarted { turn_id: turn.turn_id(), activity: name };
+                turn.tell(started, &mut self.moving.telling);
+                let state = Box::new(turn.agent_channel_state().clone());
+                return Ok(Step::CarryOut { activity, thread: turn.thread(), state });
             }
             turn.count_model_call();
             let request = turn.model_request()?;
-            Ok(Some(Step::CallModel { request, turn: Arc::new(turn.snapshot()) }))
+            Ok(Step::CallModel { request, turn: Arc::new(turn.snapshot()) })
         });
         self.moving.change();
         match prepared {
-            Ok(None) => self.handled(),
-            Ok(Some(call)) => self.started(call),
+            Ok(step) => self.started(step),
             Err(e) => {
                 self.fail_turn(&e);
                 self.handled()
@@ -796,36 +805,10 @@ impl<'a> AgentMachine<'a> {
         Ok(())
     }
 
-    /// The activity due before the next model call (issue 284) - asked again as before the call;
-    /// should none be due any more, the call is made -, told as it begins (`ActivityStarted`),
-    /// then carried out, on the branch of `thread`.
-    fn busy(&mut self, thread: ThreadId) -> Moved {
-        let started = self.body.turn_under_way(self.state, Some(thread)).map(|mut turn| {
-            let Some(activity) = due_activity(self.activities, &turn) else {
-                turn.call_model_next();
-                return None;
-            };
-            let name = self.activities[activity].activity().to_string();
-            let started = ActorEvent::ActivityStarted { turn_id: turn.turn_id(), activity: name };
-            turn.tell(started, &mut self.moving.telling);
-            Some(activity)
-        });
-        match started {
-            Ok(Some(activity)) => {
-                let state = Box::new(self.state.clone());
-                self.started(Step::CarryOut { activity, thread, state })
-            }
-            Ok(None) => self.handled(),
-            Err(e) => {
-                self.fail_turn(&e);
-                self.handled()
-            }
-        }
-    }
-
     /// The activity at `activity` was carried out: what it brought taken over
     /// (`TurnUnderWay::take_activity_output`) and tried - once it is done, not as it began: one
-    /// cut short by a stop is carried out again as the turn resumes in `Busy` -, the call follows,
+    /// cut short by a stop is carried out again before the resumed turn calls its model -, the
+    /// call follows,
     /// after any other activity due. It is told as finished once stored (issue 405): whoever
     /// reacts to it - a user interface reading what the agent uses - reads the context as it is
     /// now. A failure ends the turn - of a compaction, the call it was to make room for would not
@@ -838,7 +821,6 @@ impl<'a> AgentMachine<'a> {
             .take_activity_output(&name, output)
             .with_context(|| format!("component '{}' failed at {}", component.id, name))?;
         turn.try_activity(&component.id);
-        turn.call_model_next();
         let finished =
             ActorEvent::ActivityFinished { turn_id: turn.turn_id(), activity: name, output: said };
         turn.tell(finished, &mut self.moving.telling);
@@ -1174,10 +1156,13 @@ impl Machine for AgentMachine<'_> {
                 self.handled()
             }
             ActorState::Planning => self.plan(thread),
-            ActorState::Busy => self.busy(thread),
             ActorState::ExecutingTools => self.next_call(),
-            // No turn there any more: nothing to work on.
-            ActorState::Idle | ActorState::Sleeping | ActorState::CarryingOutCommand => {
+            // No turn there any more: nothing to work on. Busy only while an activity runs, which
+            // is a step awaited.
+            ActorState::Idle
+            | ActorState::Sleeping
+            | ActorState::CarryingOutCommand
+            | ActorState::Busy => {
                 self.doing = Doing::Nothing;
                 self.handled()
             }
@@ -1337,18 +1322,16 @@ mod tests {
     use caelumora_domain::tool::{Access, Accesses, ToolResultStatus};
     use caelumora_domain::work::Work;
 
-    /// The body of an agent with a turn under way in its line, standing at `step` - a model call,
-    /// an activity, or a call waiting for a person -, and its state.
+    /// The body of an agent with a turn under way in its line, standing at `step` - a model call
+    /// or a call waiting for a person -, and its state.
     fn under_way(step: ActorState) -> (AgentBody, AgentChannelState) {
         let body = AgentBody::detached();
         let mut state = AgentChannelState::default();
         let work = Work::new(Default::default(), None, Default::default(), Default::default());
         let line = ThreadId::default();
         state.begin_turn(line, work);
-        let mut turn = body.turn(&mut state, line).expect("begun");
         match step {
             ActorState::Planning => {}
-            ActorState::Busy => turn.take_up_activity(),
             ActorState::WaitingForUser => {
                 let asks = ToolCallState::pending(make_tool_call("ask"), false, None, None);
                 state.turn_mut(line).expect("begun").kind = in_tools(vec![asks]);
@@ -1824,7 +1807,7 @@ mod tests {
 
     #[test]
     fn a_step_that_fails_gives_its_turn_up_and_says_so() {
-        let (body, mut state) = under_way(ActorState::Busy);
+        let (body, mut state) = under_way(ActorState::Planning);
         let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
         machine.start(&[]);

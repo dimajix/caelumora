@@ -121,3 +121,7 @@ decision puts the turn's step into the course's loop.
 - **2026-12-09** — Done: since 667 the agent's machine takes up an activity due before a model call
   (`due_activity`, `StepEnd::ActivityDone`), so that the run loop asks for none of its own any
   more; nothing of the turn's work is decided outside its course or the machine.
+- **2026-12-10** — With step 1 of [688](688-the-course-of-a-turn-has-no-owner.md), decided with the
+  maintainer: an activity is no longer carried out as a stored step `Activity` of the loop. The
+  machine carries an activity due out as it finds it before a model call, and the agent is `Busy`
+  while it runs.

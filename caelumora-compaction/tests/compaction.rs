@@ -132,8 +132,8 @@ async fn an_agent_whose_context_fills_up_compacts_it_on_its_own_before_its_next_
     assert_eq!(
         told,
         [
-            "busy".to_string(),
             "started compacting its context".to_string(),
+            "busy".to_string(),
             "finished: helper compacted its context: 2 messages replaced, 3 kept as they were."
                 .to_string(),
         ],
@@ -180,7 +180,7 @@ async fn a_compaction_that_fails_ends_the_turn() {
     let (world, session, main, helper, (told, ended)) =
         napping_with(vec![compaction()], vec![saying("")]).await;
 
-    assert_eq!(told, ["busy".to_string(), "started compacting its context".to_string()]);
+    assert_eq!(told, ["started compacting its context".to_string(), "busy".to_string()]);
     assert_eq!(
         ended.err().as_deref(),
         Some("helper could not compact its context: its model wrote no summary"),

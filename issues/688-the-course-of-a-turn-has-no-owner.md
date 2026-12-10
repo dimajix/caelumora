@@ -1,6 +1,6 @@
 # 688 — The course of a turn has no owner of its transitions
 
-**Status:** open
+**Status:** in progress
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -85,6 +85,92 @@ and have none today:
   `close_step` would go, and `ToolStep::message` and `after_step` could be closed for writing as
   `calls` is, leaving the step one rule of visibility.
 
+## The interface
+
+Agreed with the maintainer on 2026-12-10: the owners are `Loop` and `Course`, in the domain, where
+their data and the rules read from it already are (`TurnKind::standing`, `TurnState::end_as`,
+`Plan::MAX_STEPS`, `ToolStep`) - not the agents' crate, as the module docs of `course` had it. The
+course does nothing to its turn: it returns what happened, in order, for `TurnUnderWay` to place,
+tell and decide. The texts of a plan's instructions are handed in as a closure - no type as
+`UnrunResults`, which carries a label besides -, worded by the agents' crate in one place, which
+`name_plan_again` finds them by.
+
+```rust
+// caelumora-domain/src/course/turn_loop.rs (Loop, LoopStep)
+pub const MAX_MODEL_CALLS: u32;          // moved here from the agents' crate
+
+impl Loop {
+    /// Whether it may still ask its model: not once it made `MAX_MODEL_CALLS`.
+    pub fn may_call_model(&self) -> bool;
+    /// Counts a call of its model; each activity may be tried again before the next.
+    pub fn count_model_call(&mut self);
+    /// Whether it tried the activity of `component` since its last model call.
+    pub fn tried(&self, component: &str) -> bool;
+    /// Records the activity of `component` as tried before its next model call.
+    pub fn try_activity(&mut self, component: &str);
+    /// Stands in a tool step of `calls`, carried by `message`; without calls nothing changes.
+    pub fn enter_tools(&mut self, message: MessageId, calls: Vec<ToolCallState>);
+    /// Takes its tool step out once every call has its result, asking the model next.
+    pub fn take_tools(&mut self) -> Option<ToolStep>;
+    /// The tool step it stands in, if it does (and `tool_step_mut`).
+    pub fn tool_step(&self) -> Option<&ToolStep>;
+    /// Where it stands: the step that comes next.
+    pub fn step(&self) -> &LoopStep;
+}
+
+impl Course {
+    /// The model answered without calls: the loop's answer ends the turn, a plan's step moves the
+    /// plan on; `instruct` words the instruction for the plan where it stands.
+    pub fn answered(&mut self, instruct: impl Fn(&Plan, PlanProgress) -> Result<String, PromptError>)
+        -> Result<Vec<CourseEvent>, PromptError>;
+    /// A tool step of `calls` was collected: takes what their successful calls ask, in order.
+    pub fn collected(&mut self, calls: &[ToolCallState], instruct: impl Fn(..) -> ..)
+        -> Result<Vec<CourseEvent>, PromptError>;
+    /// How many steps its plan has once its loop's tool step is collected (issue 412).
+    pub fn planned_steps(&self) -> Option<usize>;
+}
+
+/// What happened in the course as it went on, in order, for its turn to place and tell.
+pub enum CourseEvent {
+    StepFinished { step_index: usize, total_steps: usize, description: String },
+    StepStarted { step_index: usize, total_steps: usize, description: String, instruction: String },
+    Finalizing { instruction: String },
+    Ends { then: Landing },
+}
+```
+
+`TurnUnderWay` keeps the way to them (`running_loop`, `running_loop_mut`) and places and tells
+what the course returns. `Course` and `LoopStep` stay enums open for writing: closing them takes a
+private wrapper of their stored form, and no writer outside the domain is left once the course's
+transitions are its own.
+
+The two questions above, decided with the maintainer as recommended:
+
+- **`LoopStep::Activity` is not stored.** An activity due is carried out as the agent finds it
+  before a model call; the agent is `Busy` while it runs (`TurnAt::CarryingOut`). A turn stored as
+  one ran resumes asking its model, hearing first what was said meanwhile, and carries it out
+  again. This revises 668's decision that an activity is carried
+  out "as the step `Activity`".
+- **A stream that ends without a complete message is an answer without one**: in a step of a plan
+  the plan moves on, as it does for an answer the emit processors drop, rather than ending the
+  turn; in the plain loop nothing changes.
+
+## Order
+
+1. `LoopStep::Activity` goes (question 1): the machine carries an activity due out as it finds it,
+   `Busy` derived from the step that runs. Changes behaviour: after a restart; `ActivityStarted` is
+   told before `StateChanged(Busy)`; a stop that breaks an activity off tells `Planning`.
+2. `Loop` a part of its own, with its transitions and `MAX_MODEL_CALLS`, tested without a turn;
+   its fields closed for writing. The machine calls them on the loop that runs.
+3. Collecting a step is one method of the turn: it collects the step, says its tool message,
+   writes what was put aside and returns the calls; `close_step` goes, `ToolStep::message` and
+   `after_step` are closed for writing.
+4. The course's transitions in the domain (`Course::answered`, `collected`, `planned_steps`,
+   `CourseEvent`), tested without a turn; a plan adopted is worded before the course changes, which
+   `adopt` did after.
+5. `StepEnd::StreamEnded` goes (question 2): a model call whose stream ends without a complete
+   message is answered without one. Changes behaviour in a step of a plan.
+
 ## Done when
 
 - The course's transitions are methods of one type, the loop's of one type - the course's or a
@@ -105,3 +191,15 @@ and have none today:
   collecting the step are `TurnUnderWay::register_calls` and `collect_calls` now -, and the
   finding on collecting the step is noted under Considerations, decided by the maintainer to be
   this issue's.
+- **2026-12-10** — Interface and order agreed with the maintainer: the owners `Loop` and `Course`
+  in the domain, the texts of a plan handed in as a closure, the course returning `CourseEvent`s;
+  both questions decided as recommended (The interface).
+- **2026-12-10** — Step 1 done: `LoopStep::Activity` is gone. The machine carries an activity due
+  out as `heard_during_turn` finds it - the move `busy`, which asked again, is gone -, and the
+  agent is `Busy` while it runs (`TurnAt::CarryingOut`, `Doing::standing`); a step started is
+  marked before where the agent stands is told (`AgentMachine::hand_over`). Without
+  compatibility code (CODING-GUIDELINES): an agent's state that holds a turn stored at the former
+  step `activity` is to be deleted. Changes behaviour: a turn cut off while an activity ran resumes
+  asking its model, hearing first what was said meanwhile, and carries it out again;
+  `ActivityStarted` is told before `StateChanged(Busy)`; an activity a stop breaks off has the
+  agent tell `StateChanged(Planning)` as the run ends, where it told nothing before.

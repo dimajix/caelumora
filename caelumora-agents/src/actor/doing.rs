@@ -1,6 +1,7 @@
 //! What an agent run here works on, and how far its step is (issue 667): nothing, a turn - being
-//! prepared, a step of it running, the calls of its tool step that run, or between its steps -, or
-//! a command (`Doing`); where the agent stands is derived from it and its state, never kept.
+//! prepared, a step of it running, an activity among them, the calls of its tool step that run, or
+//! between its steps -, or a command (`Doing`); where the agent stands is derived from it and its
+//! state, never kept.
 
 use crate::telling::Telling;
 use crate::turn::TurnChanges;
@@ -49,6 +50,9 @@ enum TurnAt {
     Preparing(Box<Preparing>),
     /// A step of it runs, whose end the machine has not taken.
     Stepping,
+    /// An activity due before its next model call is carried out (`Step::CarryOut`, issue 284),
+    /// whose end the machine has not taken: the agent is busy (issue 688).
+    CarryingOut,
     /// Calls of its tool step run (issue 667), whose ends the machine has not taken: by their
     /// places in the step, the failure it gives the turn up for once the last has ended, if the
     /// turn failed meanwhile - so that no end of a call comes after the turn is gone -, and what
@@ -147,6 +151,13 @@ impl Doing {
         }
     }
 
+    /// The activity it asked for starts, a step of the turn it works on: the agent is busy.
+    pub(super) fn start_activity(&mut self) {
+        if let Some(at @ TurnAt::Between) = self.at_mut() {
+            *at = TurnAt::CarryingOut;
+        }
+    }
+
     /// The call at `index` of the turn's tool step it asked for starts, beside those that run.
     pub(super) fn start_call(&mut self, index: usize) {
         let Some(at) = self.at_mut() else { return };
@@ -165,7 +176,9 @@ impl Doing {
     /// held back - the request it answers, and what its beginning told -, if it was being prepared.
     /// Calls that run are no such step (`end_call`).
     pub(super) fn end_step(&mut self) -> Option<(Envelope, Telling)> {
-        let Some(at @ (TurnAt::Preparing(_) | TurnAt::Stepping)) = self.at_mut() else {
+        let Some(at @ (TurnAt::Preparing(_) | TurnAt::Stepping | TurnAt::CarryingOut)) =
+            self.at_mut()
+        else {
             return None;
         };
         match mem::replace(at, TurnAt::Between) {
@@ -245,12 +258,14 @@ impl Doing {
 
     /// Where the agent stands as a whole, its state in its channel `state`: asleep, whatever it
     /// works on - a command carried out asleep (issue 299), or a turn that waited ended asleep, the
-    /// only turn it takes up asleep (issue 667) -, else at the step of the turn it works on
-    /// (`TurnState::standing`), carrying out a command, waiting for a person while a turn of it
+    /// only turn it takes up asleep (issue 667) -, else busy while an activity of the turn it works
+    /// on runs (issue 688), at the step of that turn (`TurnState::standing`), carrying out a
+    /// command, waiting for a person while a turn of it
     /// waits (issue 602), or idle.
     pub(super) fn standing(&self, state: &AgentChannelState) -> ActorState {
         match self {
             _ if state.asleep => ActorState::Sleeping,
+            Doing::Turn(TurnWorkedOn { at: TurnAt::CarryingOut, .. }) => ActorState::Busy,
             Doing::Turn(turn) => {
                 state.turn(turn.thread).map_or(ActorState::Idle, TurnState::standing)
             }
@@ -366,6 +381,15 @@ mod tests {
         };
         state.turn_mut(commanded).expect("begun").kind = TurnKind::Command { command };
         assert_eq!(on_line.standing(&state), ActorState::Planning, "the step of its turn");
+        let mut busy = Doing::between(line);
+        busy.start_activity();
+        assert_eq!(busy.standing(&state), ActorState::Busy, "while an activity of it runs");
+        assert!(busy.steps_in(line), "an activity is a step");
+        assert!(busy.end_step().is_none(), "nothing held back");
+        assert_eq!(busy.standing(&state), ActorState::Planning, "once it ended, its step again");
+        busy.start_step();
+        busy.start_activity();
+        assert_eq!(busy.standing(&state), ActorState::Planning, "only between its steps");
         assert_eq!(on_line.waiting(&state), BTreeSet::from([other]), "all but the one worked on");
         let waiting = BTreeSet::from([line, other]);
         assert_eq!(Doing::Nothing.waiting(&state), waiting, "every answering turn, no command");

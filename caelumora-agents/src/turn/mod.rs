@@ -65,7 +65,7 @@ use caelumora_domain::channel::ThreadId;
 use caelumora_domain::command::CommandOutput;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::KnowledgeRef;
-use caelumora_domain::course::{AfterStep, Ending, Loop, LoopStep};
+use caelumora_domain::course::{AfterStep, Ending, Loop};
 use caelumora_domain::message::Message;
 use caelumora_domain::tool::ToolCallResult;
 use caelumora_domain::turn::TurnState;
@@ -128,6 +128,11 @@ impl<'a> TurnUnderWay<'a> {
     /// turn's context is assembled from (`ContextProvider`).
     pub(crate) fn agent_channel_state(&self) -> &AgentChannelState {
         self.agent_channel_state
+    }
+
+    /// The thread it is under way in (issue 602).
+    pub(crate) fn thread(&self) -> ThreadId {
+        self.thread
     }
 
     /// Which turn this is (issue 235).
@@ -277,21 +282,6 @@ impl<'a> TurnUnderWay<'a> {
     pub(crate) fn try_activity(&mut self, component: &str) {
         if let Some(active) = self.active_mut() {
             active.activities_tried.push(component.to_string());
-        }
-    }
-
-    /// Has the turn ask its model next, after any activity due: where it resumes.
-    pub(crate) fn call_model_next(&mut self) {
-        if let Some(active) = self.active_mut() {
-            active.step = LoopStep::CallModel;
-        }
-    }
-
-    /// Has the turn carry out an activity due before its next model call (issue 284): its loop
-    /// stands at the activity, where it resumes.
-    pub(crate) fn take_up_activity(&mut self) {
-        if let Some(active) = self.active_mut() {
-            active.step = LoopStep::Activity;
         }
     }
 
