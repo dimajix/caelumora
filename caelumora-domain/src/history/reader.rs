@@ -1,6 +1,6 @@
 //! Who reads a history and where they stand in it (issues 223, 417): the reader, who is given what
-//! of an entry they may see (`Reader`), the positions delivered to them (`Heard`), and where they
-//! took part (`Attended`, issue 557).
+//! of an entry they may see (`Reader`), how a participant takes in its channel (`Takes`), the
+//! positions delivered to them (`Heard`), and where they took part (`Attended`, issue 557).
 
 use crate::actor::ActorId;
 use crate::agent::AgentId;
@@ -13,10 +13,21 @@ use std::ops::Range;
 /// Every position of a history: the range of a participant from its start on.
 pub const EVERY_POSITION: Range<Position> = Position::START..Position::MAX;
 
+/// How a participant takes in its channel (issue 643): what of what goes to every participant
+/// reaches it (`Recipients`), told by its actor (`Actor::takes`) and carried by its reader.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Takes {
+    /// The whole channel, which it sorts by thread itself - a person's frontend.
+    Channel,
+    /// The threads it takes part in - an agent.
+    Threads,
+}
+
 /// Where a participant took part in a channel (issues 417, 557): a range of positions of its
 /// history, in the thread it took part in - the one the context of its join names. What went to
-/// every participant of its kind while it took part reached it: for an agent, what happened in
-/// that thread or in the whole channel (`holds`); for a user, anything.
+/// every participant that takes it in as it does while it took part reached it: for one that takes
+/// in its threads, what happened in that thread or in the whole channel (`holds`); for one that
+/// takes in the whole channel, anything.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Attended {
     pub thread: ThreadId,
@@ -96,8 +107,9 @@ impl Heard {
 pub enum Reader {
     /// A participant, now or formerly - or whom may read what an agent saw, reading as that agent:
     /// what went to them and what they sent, the latter in full. `contexts` are the agents whose
-    /// context it may read (`ReadContextAgent`, issue 630).
-    Participant { actor: ActorId, contexts: BTreeSet<AgentId> },
+    /// context it may read (`ReadContextAgent`, issue 630); `takes` how it takes in the channel,
+    /// told by whoever reads for it.
+    Participant { actor: ActorId, contexts: BTreeSet<AgentId>, takes: Takes },
     /// Someone who may read the channel but takes no part in it - its
     /// session's owner, a reader from another channel: what went to
     /// everybody, as everybody was given it.
@@ -108,9 +120,9 @@ pub enum Reader {
 }
 
 impl Reader {
-    /// `actor`, reading as itself, of no agent's context.
-    pub fn participant(actor: ActorId) -> Self {
-        Self::Participant { actor, contexts: BTreeSet::new() }
+    /// `actor`, reading as itself, of no agent's context, taking in the channel as `takes` says.
+    pub fn participant(actor: ActorId, takes: Takes) -> Self {
+        Self::Participant { actor, contexts: BTreeSet::new(), takes }
     }
 }
 

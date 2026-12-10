@@ -21,7 +21,7 @@ use caelumora_domain::context::PromptAt;
 use caelumora_domain::course::testing::in_tools;
 use caelumora_domain::digest;
 use caelumora_domain::group::Group;
-use caelumora_domain::history::{Attendance, Audience, HistoryEntry, Reader, Recorded};
+use caelumora_domain::history::{Attendance, Audience, HistoryEntry, Reader, Recorded, Takes};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::query::{FieldPath, FieldValue, Filter};
@@ -413,20 +413,16 @@ fn said(by: ActorId, content: Option<&str>) -> HistoryEntry {
     }
 }
 
-/// The database gives a reader of a history what the domain gives them
-/// (issue 451): what they sent, what went to them by name, what went to
-/// every participant while they were one, an approver what went to the
-/// approvers, an outsider what went to every user - each only if anything
-/// of it is published; a reader of an agent's context also what is
-/// published of the agent's with the owner's reasoning (issue 630).
-#[tokio::test]
-async fn the_database_gives_a_reader_what_the_model_gives_them() {
-    let Some(database) = Database::new() else { return };
-    let store: Arc<dyn StateStore> = database.backend();
-    let channel = ChannelId::new();
-    let (alice, bob) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
-    let agent_id = AgentId::new();
-    let (agent, approver) = (ActorId::Agent(agent_id), ActorId::Approver(ApproverId::new()));
+/// The history of `channel` as `alice`, `bob`, `agent` and `approver` lived it: her join and her
+/// word, a history shared with bob and his join, the agent's word to her and to the approvers, her
+/// leave, bob's word after it, and the agent's reasoning that is the owner's.
+fn lived_by(
+    channel: ChannelId,
+    alice: ActorId,
+    bob: ActorId,
+    agent: ActorId,
+    approver: ActorId,
+) -> ChannelState {
     let thought = HistoryEntry::Said {
         message: Message {
             content: None,
@@ -473,6 +469,24 @@ async fn the_database_gives_a_reader_what_the_model_gives_them() {
     ] {
         state.enter(Recorded::new(entry, sender, audience, &context));
     }
+    state
+}
+
+/// The database gives a reader of a history what the domain gives them (issue 451): what they sent,
+/// what went to them by name, what went to every participant that takes in the channel as they do
+/// while they were one, whatever kind its id is (issue 643), an approver what went to the
+/// approvers, an outsider what went to every watcher - each only if anything of it is published; a
+/// reader of an agent's context also what is published of the agent's with the owner's reasoning
+/// (issue 630).
+#[tokio::test]
+async fn the_database_gives_a_reader_what_the_model_gives_them() {
+    let Some(database) = Database::new() else { return };
+    let store: Arc<dyn StateStore> = database.backend();
+    let channel = ChannelId::new();
+    let (alice, bob) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
+    let agent_id = AgentId::new();
+    let (agent, approver) = (ActorId::Agent(agent_id), ActorId::Approver(ApproverId::new()));
+    let mut state = lived_by(channel, alice, bob, agent, approver);
     store.put(channel, &mut state).await.unwrap();
     let asked_of_all = |state: &ChannelState| {
         state.history().entries().filter(|node| node.entry.entry.is_item()).count()
@@ -482,11 +496,17 @@ async fn the_database_gives_a_reader_what_the_model_gives_them() {
     for reader in [
         Reader::Channel,
         Reader::Outsider,
-        Reader::participant(alice),
-        Reader::participant(bob),
-        Reader::Participant { actor: bob, contexts: BTreeSet::from([agent_id]) },
-        Reader::participant(agent),
-        Reader::participant(approver),
+        Reader::participant(alice, Takes::Channel),
+        Reader::participant(bob, Takes::Channel),
+        Reader::Participant {
+            actor: bob,
+            contexts: BTreeSet::from([agent_id]),
+            takes: Takes::Channel,
+        },
+        // A user's id that takes in its threads (issue 643).
+        Reader::participant(bob, Takes::Threads),
+        Reader::participant(agent, Takes::Threads),
+        Reader::participant(approver, Takes::Threads),
     ] {
         let ranges = attendance.of_reader(&reader);
         let given: Vec<i64> = state

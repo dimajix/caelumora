@@ -228,25 +228,27 @@ share the set (`ChannelActor::threads`, `ParticipantRuntime::threads`, an agent'
 `ActorRuntime::threads`), which the channel alone changes: only their moderators may ask it, and its
 join and its leave are announced in each of them. What an agent says of itself without a thread to
 name - where it stands outside a turn, the tools it would be offered - happens in the channel's
-line, as what names no thread does. A user names the thread of what they say,
-nudge or issue, the line where they name none (see [Acting in a channel](#acting-in-a-channel)); a
-request to answer again happens where what it asks again was said or runs. Whether something happens
-in one thread or in the whole channel is the kind of what the history records of it
-(`HistoryEntry::is_of_thread`): a message said, a turn's end, a request, an approval, and who joined
-or left, happen in a thread - the one the context names (`Recorded::thread`, `Envelope::thread`),
-for a join the one joined -; a change of a message and a classification of the channel happen in the
-whole channel. By one rule (`Recipients::goes_to`, `reaches`), what goes to every participant of a
-kind is delivered and read so: an agent is given what happens in its threads and in the whole
-channel - what it hears enters its context, and is paid for by every call after it -, a user
-everything of the channel, which a frontend sorts by thread; what goes to someone by name reaches
+line, as what names no thread does. A user names the thread of what they say, nudge or issue, the
+line where they name none (see [Acting in a channel](#acting-in-a-channel)); a request to answer
+again happens where what it asks again was said or runs. Whether something happens in one thread or
+in the whole channel is the kind of what the history records of it (`HistoryEntry::is_of_thread`): a
+message said, a turn's end, a request, an approval, and who joined or left, happen in a thread - the
+one the context names (`Recorded::thread`, `Envelope::thread`), for a join the one joined -; a
+change of a message and a classification of the channel happen in the whole channel. By one rule
+(`Recipients::goes_to`, `reaches`), what goes to every participant is delivered and read as the
+participant takes in its channel (`Takes`), as its actor tells (`Actor::takes`) and its reader
+carries it (`Reader::Participant`): one that hears its threads - an agent - is given what happens in
+them and in the whole channel - what it hears enters its context, and is paid for by every call
+after it -, one that watches the whole channel - a user's frontend - everything of the channel,
+which it sorts by thread (`Recipients { watchers, hearers }`); what goes to someone by name reaches
 them wherever it happens. The web UI and the TUI show the line (`Envelope::is_shown_in_line`,
 `ChannelView::shown_in_line`): what happens in it and in the whole channel, and of another thread
 its approvals and its questions, which its calls wait for, and what addresses the viewer. A view of
 another thread shows what happens in it and in the whole channel (`Envelope::is_shown_in_thread`,
-`Filter::in_thread`, issue 595): the web UI's pane beside the line, the thread the TUI follows.
-What **concerns** a user wherever they look is one rule beside them (`Envelope::concerns`, issue
-594): an approval, from its request to its end - the request names nobody who may approve it -,
-but a person's answer to it, which goes to the approver; questions put to them, and the closing of
+`Filter::in_thread`, issue 595): the web UI's pane beside the line, the thread the TUI follows. What
+**concerns** a user wherever they look is one rule beside them (`Envelope::concerns`, issue 594): an
+approval, from its request to its end - the request names nobody who may approve it -, but a
+person's answer to it, which goes to the approver; questions put to them, and the closing of
 questions where shown to them, which does not name whom they were put to; and a message heard that
 addresses them. The TUI tells it of a channel not talked in (`Followed::concerns_user`), with what
 tells the user of what they did themselves: an answer of theirs to an approval, a call they made.
@@ -758,7 +760,7 @@ message, and what they said in reply stays.
 *   **The channel admits it** as it admits a message (above): the message is in its history, its
     author may change it, it can be changed so as it stands - not taken back, modified by its own
     sender in its own role - and a modification may flow in. It records the change in its history.
-*   **Everyone who heard it follows.** The moderator routes the change to every user and agent but
+*   **Everyone who heard it follows.** The moderator routes the change to every participant but
     its sender and asks nobody to respond. An agent takes it in between turns, in order with what it
     hears; a modification passes its perceive processors as anything it hears. A turn under way ends
     as it began; the next is given what stands. An agent that never held the message records
@@ -818,7 +820,7 @@ naming a message or a turn.
 *   **An external agent** refuses every request to answer again: its remote agent keeps what it was
     given, and nothing here takes the answer back from it.
 
-Whether a retry was accepted is told to the users and recorded for them (`RetryAccepted`,
+Whether a retry was accepted is told to the watchers and recorded for them (`RetryAccepted`,
 `RetryRefused`, issue 417). Whether a viewer may ask is part of each participant's snapshot - the
 viewer's `RetryChannel`, of an agent whose kind answers again - so a client offers it only where it
 is permitted and can succeed.
@@ -1148,9 +1150,9 @@ participant's name as it was, so that it reads the same after a renaming.
     starts under the same id. Until then the channel takes what the actor still sends; after it,
     nothing of the actor enters the channel. That is how a frontend ends what an actor aborted
     without a word left under way.
-*   **Told to everybody**: the channel delivers it to the users and the agents by the rule, without
-    a moderator (see [Moderators](#moderators)), also to whoever it is told in the name of - nothing
-    of theirs is echoed back to them; it is no word of theirs.
+*   **Told to everybody**: the channel delivers it to the watchers and the hearers by the rule,
+    without a moderator (see [Moderators](#moderators)), also to whoever it is told in the name of -
+    nothing of theirs is echoed back to them; it is no word of theirs.
     An agent takes note of it without responding (see [AGENT-TURN.md](AGENT-TURN.md)).
 
 A participant removed without an actor - a resting agent, one left out as the channel started -
@@ -1322,7 +1324,7 @@ delegates into; `DelegateActor`). It is no participant but an internal actor of 
 no configuration names (`Channel::is_internal`): started with the first brief, built from the
 channel's state and kept in step with it by `run` (`sync`), acting in a context of its own
 answered for by the channel's owner, as the approver's is (`SecurityContext::of_delegate`). It is
-given what goes to the users and happens in its thread or the whole channel
+given what goes to the watchers and happens in its thread or the whole channel
 (`Recipients::reaches`), and:
 
 *   **gives the open brief** to the recipient, in the thread, once (`GivenToRead`);
@@ -1368,7 +1370,7 @@ What a delegate gives:
     where the thread was opened, of the recipient to the giver -, in the delegating chain's name, to
     whom runs there; a text alone, of a classification the channel may hold (see
     [PERMISSION-CHECKS.md](PERMISSION-CHECKS.md)).
-*   **Whom it reaches.** It is recorded to the recipient by name and to the users; no other agent
+*   **Whom it reaches.** It is recorded to the recipient by name and to the watchers; no other agent
     hears it. The moderator asks the recipient alone to respond, as for a nudge - no policy
     consulted, no chain counted (`RequestReason::Given`, the strongest reason) -, so that it is
     woken, and the request recorded and read again from the history, as every request is. Unlike a
@@ -1630,24 +1632,26 @@ so that what a moderator keeps - the messages heard, a policy's turns, the hops 
 thread's, and an event is routed by the moderator of the thread it happens in.
 
 Every channel delivers by one rule, the channel's and not a moderator's (`Envelope::recipients`),
-which for what the history records is the rule its entry is read by (`HistoryEntry::recipients`):
+which for what the history records is the rule its entry is read by (`HistoryEntry::recipients`).
+It names the participants by how they take in the channel (`Takes`): the *watchers*, given the
+whole channel - a user's frontend -, and the *hearers*, given their threads - an agent:
 
-*   every message said goes, as it was said, to every other participant: to the users always, to the
-    agents if there is something to hear in it - its words, or the calls a person made in it (issue
-    587) -, each agent takes it in itself;
-*   a change of a message, and who joined or left, go to every user and agent, who left to them as
-    well (issue 602), and who joined or left to the approvers too (issue 603);
+*   every message said goes, as it was said, to every other participant: to the watchers always, to
+    the hearers if there is something to hear in it - its words, or the calls a person made in it
+    (issue 587) -, each hearer takes it in itself;
+*   a change of a message, and who joined or left, go to every watcher and hearer, who left to them
+    as well (issue 602), and who joined or left to the approvers too (issue 603);
 *   how an answer comes about - its start, partial and intermediate messages, plan steps - where an
-    agent stands, how a turn ended and what an agent does of its own accord go to the users, not to
-    the agents;
+    agent stands, how a turn ended and what an agent does of its own accord go to the watchers, not
+    to the hearers;
 *   approvals, questions and commands go to whom they concern: a request for a command to the agent
     it names, that it began to the issuer, its answer to the issuer alone if private, else to every
-    user; an approval through the approvers - their request to every user, or to the one user it
-    names (issue 603); questions to the users asked;
+    watcher; an approval through the approvers - their request to every watcher, or to the one
+    person it names (issue 603); questions to the persons asked;
 *   nothing goes back to its sender, but what the channel announces in their name;
-*   what goes to every agent goes to those of the thread it happens in, and to every agent if it
-    happens in the whole channel (see [Its threads](#its-threads)); a user is given it wherever it
-    happens.
+*   what goes to every hearer goes to those of the thread it happens in, and to every hearer if it
+    happens in the whole channel (see [Its threads](#its-threads)); a watcher is given it wherever
+    it happens.
 
 Everybody is given an event as published (`Envelope::published`, see
 [CONFIDENTIALITY.md](CONFIDENTIALITY.md#redaction)), and so is the moderator, which decides on that
@@ -1725,10 +1729,10 @@ A policy that could not choose says so (`Undecided`, issue 441) - of those above
 `decision_policy` can -, and the moderator asks whom its `on_undecided` says: nobody (`none`, the
 default), so that a policy that is slow or failing leaves the agents quiet rather than makes every
 one of them answer, or every agent the policy could have chosen (`all`), so that nothing said is
-left unanswered. When nobody is asked, it tells the users so (`ResponderUndecided`, in the system's
-name), recorded to them, after a user's message and an agent's alike: the channel is silent because
-nobody could be chosen, and a mention asks someone. Why the policy could not choose is logged, and
-told to nobody.
+left unanswered. When nobody is asked, it tells the watchers so (`ResponderUndecided`, in the
+system's name), recorded to them, after a user's message and an agent's alike: the channel is silent
+because nobody could be chosen, and a mention asks someone. Why the policy could not choose is
+logged, and told to nobody.
 
 A `Routing` also says why it asks (`RequestReason`, issue 439): `mentioned` - by the agent's handle
 or `@all` -, `nudged` by a user (see [Nudging someone](#nudging-someone)), `given` something to read
@@ -1785,13 +1789,14 @@ shows what its user says itself.
 An agent's message that makes other agents respond - because it mentions them, or because the policy
 chooses them - is a *hop* of a chain between agents. Whose message counts so is the actor's to tell:
 one that answers in turns of its own (`Actor::turns`), as the channel knows it from the actor's
-task, also while it leaves. The hops since the last message of a user are counted with the envelope
-(`EventContext::agent_hops`); an agent's answer carries the count of the request it answers. Once a
-request would exceed the moderator's `max_agent_hops` (default 3), it asks nobody - nor its policy,
-so a rotation is left as it is. The message is still delivered, and the moderator says that the
-chain was cut off (`ChainCutOff`, in the system's name), to the users and to the agents involved -
-the sender and those it mentioned -, recorded to them (issue 417). Since it is sent in another name,
-the channel delivers it to the sender too. With `max_agent_hops: 0`, agents answer only users.
+task, also while it leaves. The hops since the last message of one without turns - a user's - are
+counted with the envelope (`EventContext::agent_hops`); an agent's answer carries the count of the
+request it answers. Once a request would exceed the moderator's `max_agent_hops` (default 3), it
+asks nobody - nor its policy, so a rotation is left as it is. The message is still delivered, and
+the moderator says that the chain was cut off (`ChainCutOff`, in the system's name), to the watchers
+and to the agents involved - the sender and those it mentioned -, recorded to them (issue 417).
+Since it is sent in another name, the channel delivers it to the sender too. With `max_agent_hops:
+0`, agents answer only users.
 
 A user's message starts a new chain. What an external agent says unasked when a long task ends
 continues the context of its answer to the request that began the task, so it is as many hops away

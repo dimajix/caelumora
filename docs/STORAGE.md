@@ -627,8 +627,9 @@ participant (issue 417), and is kept apart from the channel state's document (is
     state: first the entries added since it was last stored, then the document. Every entry is
     recorded with the actor whose envelope it was and whom it went to, resolved as it is recorded
     into what a store filters by (`Recorded { entry, sender, recipients }`, issue 417): every
-    participant at the time of the kinds it names - users, agents -, the channel's approvers, and
-    some by name (`Recipients`), by the rule every channel delivers by. It is recorded with the head
+    participant at the time that takes in the channel as it names - its watchers, its hearers -,
+    the channel's approvers, and some by name (`Recipients`), by the rule every channel delivers
+    by. It is recorded with the head
     of the envelope it came in too - its context and when it was sent (issue 223) -, which no digest
     covers: what it is delivered again from (`Recorded::envelope`) to an actor whose inbox fell
     behind. What an actor depends on receiving is recorded for that alone - a command or a request
@@ -653,18 +654,20 @@ participant (issue 417), and is kept apart from the channel state's document (is
     `StateStore` - over the core, `Histories` -: a page of items before a position, of those that
     meet a filter, with the digest it was read from; the item that said a message, with what it was
     produced from; the chain from a
-    position. Every read is a reader's (`Reader`): a participant, given what went to them and what
-    they sent - the latter in full; an outsider - a session's owner who takes no part, a reader from
-    another channel -, given what went to every user; the channel itself, for its own checks.
+    position. Every read is a reader's (`Reader`): a participant, taking in the channel as told by
+    whoever reads for it (`Takes`), given what went to them and what they sent - the latter in
+    full; an
+    outsider - a session's owner who takes no part, a reader from another channel -, given what
+    went to every watcher; the channel itself, for its own checks.
     Whether a reader is given an entry is one predicate (`Recorded::seen_by`) over what the store
     keeps of it - its sender, its recipients, whether anything of it is published, its position,
     the thread it happened in - and where the reader took part: the channel everything; a
     participant what it sent, and of what is published - or, of an agent whose context it may read
     (`Reader::Participant`, issue 630), of what is published with the owner's reasoning - what went
-    to it by name or to every participant of its kind while
-    it was one - an agent only what happened in its thread or in the whole channel (see
-    [CHANNELS.md](CHANNELS.md#its-threads)); an outsider what went to every user. The domain gives
-    the same rule as data (`Filter::seen_by`, issue
+    to it by name or to every participant that takes in the channel as it does while it was one -
+    one that hears its threads only what happened in its thread or in the whole channel (see
+    [CHANNELS.md](CHANNELS.md#its-threads)); an outsider what went to every watcher. The domain
+    gives the same rule as data (`Filter::seen_by`, issue
     [451](../issues/451-history-reader-judged-after-reading.md)), over an item as it is kept
     (`KeptItem`: the item as recorded, its position, whether it is published - to everybody, and
     to whoever may read its sender's context -, its thread), which a

@@ -5,8 +5,8 @@
 //! `mentions_replace_policy` (parameter, default `anyone`; issue 437): a mention of any
 //! participant, so that a message to a person asks no agent the policy would choose, or of an agent
 //! alone. Whom it asks when the policy could not choose is `on_undecided` (parameter, default
-//! `none`; issue 441): nobody, and the users are told so, or every agent the policy could have
-//! chosen.
+//! `none`; issue 441): nobody, and those that take in the whole channel - its users - are told
+//! so, or every agent the policy could have chosen.
 //!
 //! A message that makes others respond, of one that has turns of its own (`Actor::turns`) - an
 //! agent's -, is a hop of a chain between agents, whether they were mentioned or chosen by the
@@ -22,6 +22,7 @@
 //! and tells its policy the conversation: what was said before what it is
 //! to choose for, and that.
 
+use crate::channel::Admitted;
 use crate::component::ComponentRegistry;
 use crate::moderator::{Moderator, Notice, ResponderPolicy, Routing, Undecided};
 use async_trait::async_trait;
@@ -32,6 +33,7 @@ use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::actor::{
     ActorDescription, ActorEvent, ActorId, ActorState, Envelope, RequestReason,
 };
+use caelumora_domain::history::Takes;
 use caelumora_domain::message::Message;
 use caelumora_security::SecurityContext;
 use serde::Deserialize;
@@ -73,8 +75,8 @@ pub enum MentionsReplacePolicy {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum OnUndecided {
-    /// Nobody, and the users are told so: a policy that is slow or failing leaves the agents quiet
-    /// rather than makes every one of them answer (issue 437).
+    /// Nobody, and the watchers are told so: a policy that is slow or failing leaves the agents
+    /// quiet rather than makes every one of them answer (issue 437).
     #[default]
     None,
     /// Every agent the policy could have chosen, so that nothing said is left unanswered.
@@ -256,12 +258,12 @@ impl PolicyModerator {
         // a response of tool calls only, of a turn cancelled before it said
         // anything, or of a person's call alone (issue 587).
         let heard = messages.iter().any(|m| m.is_heard() && m.says_something());
-        let (mentioned, candidates, users) = {
+        let (mentioned, candidates, watchers) = {
             let actors = self.actors();
             (
                 actors.mentioned_responders(messages, self.mentions_replace_policy),
                 actors.actor_candidates(messages),
-                actors.user_ids(),
+                actors.watcher_ids(),
             )
         };
         let conversation: Vec<Message> = self.heard().iter().chain(messages).cloned().collect();
@@ -285,7 +287,7 @@ impl PolicyModerator {
                 agent_hops,
                 "Asking nobody to respond: the chain between agents has reached its limit"
             );
-            return self.cut_off(event, messages, mentioned.unwrap_or_default(), users);
+            return self.cut_off(event, messages, mentioned.unwrap_or_default(), watchers);
         }
 
         // Mentioned agents respond instead of those the policy would choose -
@@ -302,7 +304,7 @@ impl PolicyModerator {
                             &undecided,
                             messages,
                             candidate_ids,
-                            users,
+                            watchers,
                             agent_hops,
                         )
                     }
@@ -313,14 +315,14 @@ impl PolicyModerator {
     }
 
     /// Whom to ask to respond to the response `messages` when the policy could not choose among
-    /// `candidates` (issue 441): whom `on_undecided` says - if nobody, the `users` are told so by a
-    /// `ResponderUndecided`.
+    /// `candidates` (issue 441): whom `on_undecided` says - if nobody, the `watchers` - those that
+    /// take in the whole channel - are told so by a `ResponderUndecided`.
     fn undecided(
         &self,
         undecided: &Undecided,
         messages: &[Message],
         candidates: Vec<ActorId>,
-        users: Vec<ActorId>,
+        watchers: Vec<ActorId>,
         agent_hops: u32,
     ) -> Routing {
         warn!(candidates = candidates.len(), on_undecided = ?self.on_undecided, "The responder policy could not choose who responds: {undecided}");
@@ -329,7 +331,7 @@ impl PolicyModerator {
             OnUndecided::None => Vec::new(),
         };
         let notices = match (ask.is_empty(), messages.last()) {
-            (true, Some(last)) => vec![(users, Notice::ResponderUndecided { message: last.id })],
+            (true, Some(last)) => vec![(watchers, Notice::ResponderUndecided { message: last.id })],
             _ => Vec::new(),
         };
         Routing { ask, reason: RequestReason::Undecided, agent_hops, notices, ..Routing::default() }
@@ -358,15 +360,15 @@ impl PolicyModerator {
     }
 
     /// Tells that the response `messages` of `event` made nobody respond,
-    /// since its chain reached the limit (issue 200): a `ChainCutOff` to the
-    /// `users` and to the agents involved - its sender and the agents it
+    /// since its chain reached the limit (issue 200): a `ChainCutOff` to the `watchers` - those
+    /// that take in the whole channel - and to the agents involved - its sender and the agents it
     /// mentioned, `not_asked`.
     fn cut_off(
         &self,
         event: &Envelope,
         messages: &[Message],
         not_asked: Vec<ActorId>,
-        users: Vec<ActorId>,
+        watchers: Vec<ActorId>,
     ) -> Routing {
         let Some(last) = messages.last() else {
             return Routing::default();
@@ -376,7 +378,7 @@ impl PolicyModerator {
             max_agent_hops: self.max_agent_hops,
             not_asked: not_asked.clone(),
         };
-        let mut recipients = users;
+        let mut recipients = watchers;
         recipients.push(event.context.sender_id);
         recipients.extend(not_asked);
         Routing { notices: vec![(recipients, notice)], ..Routing::default() }
@@ -388,12 +390,10 @@ impl Moderator for PolicyModerator {
     /// Every event goes where every channel delivers it; what is decided here is whom to ask to
     /// respond, and what to tell when a chain ends, nobody could be chosen, or someone mentioned
     /// was not drawn into the thread.
-    async fn route(
-        &self,
-        event: &Envelope,
-        context: &SecurityContext,
-        sender_has_turns: bool,
-    ) -> Routing {
+    async fn route(&self, admitted: &Admitted) -> Routing {
+        let event = admitted.envelope();
+        let context = admitted.context();
+        let sender_has_turns = admitted.has_turns();
         match &event.event {
             // The end of a turn: whoever is to respond is asked (issue 258).
             ActorEvent::TurnFinished { messages, .. } => {
@@ -443,56 +443,33 @@ impl Moderator for PolicyModerator {
     }
 }
 
-/// The actors of a channel, by what they are: whom a policy chooses from - those with turns of
-/// their own -, who is mentioned and who is told a chain ended. Plain maps behind the
-/// moderator's one lock (issue 114).
+/// The actors of a channel, each asked what it is: whom a policy chooses from - those with turns
+/// of their own -, who is mentioned and who is told a chain ended - those that take in the whole
+/// channel. A plain map behind the moderator's one lock (issue 114).
 #[derive(Debug, Default)]
-struct ModeratorActors {
-    /// Those with turns of their own (`Actor::turns`): whom a policy chooses from, and whom a
-    /// mention asks.
-    with_turns: HashMap<ActorId, Arc<dyn Actor>>,
-    user_actors: HashMap<ActorId, Arc<dyn Actor>>,
-    internal_actors: HashMap<ActorId, Arc<dyn Actor>>,
-}
+struct ModeratorActors(HashMap<ActorId, Arc<dyn Actor>>);
 
 impl ModeratorActors {
     fn new() -> Self {
         Self::default()
     }
 
-    /// Files `actor` by what it is: one with turns of its own as it tells, else by its kind, which
-    /// its id tells.
     fn add_actor(&mut self, actor: Arc<dyn Actor>) {
-        let id = actor.id();
-        if actor.turns().is_some() {
-            self.with_turns.insert(id, actor);
-            return;
-        }
-        match id {
-            ActorId::User(_) => {
-                self.user_actors.insert(id, actor);
-            }
-            // The channel's own (issue 420): an approver, a delegate (issue 557).
-            ActorId::Approver(_) | ActorId::Delegate(_) => {
-                self.internal_actors.insert(id, actor);
-            }
-            ActorId::Agent(_) | ActorId::None | ActorId::System => {
-                warn!("Actor {} takes no part in routing", id)
-            }
-        }
+        self.0.insert(actor.id(), actor);
     }
 
     fn remove_actor(&mut self, id: ActorId) {
-        self.with_turns.remove(&id);
-        self.user_actors.remove(&id);
-        self.internal_actors.remove(&id);
+        self.0.remove(&id);
     }
 
     /// Whether `participant`, of whatever kind, is in the channel.
     fn takes_part(&self, participant: ActorId) -> bool {
-        [&self.with_turns, &self.user_actors, &self.internal_actors]
-            .iter()
-            .any(|actors| actors.contains_key(&participant))
+        self.0.contains_key(&participant)
+    }
+
+    /// Whether the actor of `id` has turns of its own (`Actor::turns`).
+    fn has_turns(&self, id: ActorId) -> bool {
+        self.0.get(&id).is_some_and(|actor| actor.turns().is_some())
     }
 
     /// Those a policy may choose from - with turns of their own -, as they are described to
@@ -504,8 +481,9 @@ impl ModeratorActors {
         let asleep = |actor: &Arc<dyn Actor>| {
             actor.turns().is_some_and(|turns| turns.state() == ActorState::Sleeping)
         };
-        self.with_turns
+        self.0
             .iter()
+            .filter(|(_, actor)| actor.turns().is_some())
             .filter(|(id, actor)| !asleep(actor) && !sender_ids.contains(id))
             .map(|(_, actor)| actor.describe())
             .collect()
@@ -531,7 +509,7 @@ impl ModeratorActors {
         for id in
             messages.iter().flat_map(|m| m.addressees.iter()).filter(|id| !sender_ids.contains(id))
         {
-            let has_turns = self.with_turns.contains_key(id);
+            let has_turns = self.has_turns(*id);
             addressed |=
                 has_turns || (replacing == MentionsReplacePolicy::Anyone && self.takes_part(*id));
             if has_turns && !responders.contains(id) {
@@ -542,9 +520,11 @@ impl ModeratorActors {
         addressed.then_some(responders)
     }
 
-    /// The users in the channel.
-    fn user_ids(&self) -> Vec<ActorId> {
-        self.user_actors.keys().copied().collect()
+    /// Those in the channel that take in the whole channel (`Actor::takes`): who follows it all
+    /// and is told what the moderator could not decide.
+    fn watcher_ids(&self) -> Vec<ActorId> {
+        let watches = |actor: &Arc<dyn Actor>| actor.takes() == Takes::Channel;
+        self.0.iter().filter(|(_, actor)| watches(actor)).map(|(id, _)| *id).collect()
     }
 }
 
@@ -614,10 +594,16 @@ mod tests {
         Envelope::new(context, event)
     }
 
+    /// `event`, admitted in `context`, its sender having turns of its own if `has_turns`, as the
+    /// channel hands it to its moderator.
+    fn admitted(event: &Envelope, context: &SecurityContext, has_turns: bool) -> Admitted {
+        Admitted::new(event.clone(), context.clone(), has_turns)
+    }
+
     /// That the sender of what a test routes has turns of its own, as its actor tells the channel:
     /// the agents of these tests (`add_agents`).
     const HAS_TURNS: bool = true;
-    /// That it has none: the users of these tests (`StandIn::without_turns`).
+    /// That it has none: the users of these tests (`StandIn::watching`).
     const NO_TURNS: bool = false;
 
     /// Three agents, the middle one asleep, registered with `moderator`.
@@ -726,11 +712,11 @@ mod tests {
         let agents = add_agents(&moderator);
 
         moderator
-            .route(
+            .route(&admitted(
                 &message_from(agents[0], "who knows?", vec![]),
                 &SecurityContext::default(),
                 HAS_TURNS,
-            )
+            ))
             .await;
 
         let told = recording.0.lock().unwrap().clone();
@@ -758,22 +744,22 @@ mod tests {
             envelope(user, ActorEvent::CompleteMessageGenerated(text_from(user, content, vec![])))
         };
 
-        moderator.route(&said("one"), &SecurityContext::default(), NO_TURNS).await;
+        moderator.route(&admitted(&said("one"), &SecurityContext::default(), NO_TURNS)).await;
         let in_turn =
             Message { turn_id: Some(TurnId::new()), ..text_from(agents[0], "two", vec![]) };
         moderator
-            .route(
+            .route(&admitted(
                 &envelope(agents[0], ActorEvent::CompleteMessageGenerated(in_turn.clone())),
                 &SecurityContext::default(),
                 HAS_TURNS,
-            )
+            ))
             .await;
-        moderator.route(&said("three"), &SecurityContext::default(), NO_TURNS).await;
+        moderator.route(&admitted(&said("three"), &SecurityContext::default(), NO_TURNS)).await;
         assert_eq!(recording.last_told().0, ["one", "three"], "the turn has not ended yet");
 
         let tool_calls_only = Message { content: None, ..text_from(agents[0], "", vec![]) };
         moderator
-            .route(
+            .route(&admitted(
                 &envelope(
                     agents[0],
                     ActorEvent::TurnFinished {
@@ -784,11 +770,11 @@ mod tests {
                 ),
                 &SecurityContext::default(),
                 HAS_TURNS,
-            )
+            ))
             .await;
         assert_eq!(recording.last_told().0, ["one", "three", "two"], "what the turn said, last");
 
-        moderator.route(&said("four"), &SecurityContext::default(), NO_TURNS).await;
+        moderator.route(&admitted(&said("four"), &SecurityContext::default(), NO_TURNS)).await;
         assert_eq!(
             recording.last_told().0,
             ["one", "three", "two", "four"],
@@ -796,7 +782,7 @@ mod tests {
         );
 
         let five = said("five");
-        moderator.route(&five, &SecurityContext::default(), NO_TURNS).await;
+        moderator.route(&admitted(&five, &SecurityContext::default(), NO_TURNS)).await;
         assert_eq!(
             recording.last_told().0,
             ["three", "two", "four", "five"],
@@ -805,7 +791,7 @@ mod tests {
 
         let ActorEvent::CompleteMessageGenerated(five) = five.event else { unreachable!() };
         moderator
-            .route(
+            .route(&admitted(
                 &envelope(
                     user,
                     ActorEvent::MessageModified(Message {
@@ -815,19 +801,19 @@ mod tests {
                 ),
                 &SecurityContext::default(),
                 NO_TURNS,
-            )
+            ))
             .await;
         moderator
-            .route(
+            .route(&admitted(
                 &envelope(
                     agents[0],
                     ActorEvent::MessageRevoked { message: in_turn.id, at: Utc::now() },
                 ),
                 &SecurityContext::default(),
                 HAS_TURNS,
-            )
+            ))
             .await;
-        moderator.route(&said("six"), &SecurityContext::default(), NO_TURNS).await;
+        moderator.route(&admitted(&said("six"), &SecurityContext::default(), NO_TURNS)).await;
         assert_eq!(
             recording.last_told().0,
             ["four", "FIVE", "six"],
@@ -897,7 +883,11 @@ mod tests {
         let broadcast = built(&[("responders", broadcast_policy::BROADCAST_POLICY_KIND)]).await;
         let agents = add_agents(broadcast.as_ref());
         let asked = broadcast
-            .route(&message_from(user, "hello", Vec::new()), &SecurityContext::default(), NO_TURNS)
+            .route(&admitted(
+                &message_from(user, "hello", Vec::new()),
+                &SecurityContext::default(),
+                NO_TURNS,
+            ))
             .await
             .ask;
         assert_eq!(
@@ -909,11 +899,19 @@ mod tests {
         let default = built(&[]).await;
         let agents = add_agents(default.as_ref());
         let first = default
-            .route(&message_from(user, "one", Vec::new()), &SecurityContext::default(), NO_TURNS)
+            .route(&admitted(
+                &message_from(user, "one", Vec::new()),
+                &SecurityContext::default(),
+                NO_TURNS,
+            ))
             .await
             .ask;
         let second = default
-            .route(&message_from(user, "two", Vec::new()), &SecurityContext::default(), NO_TURNS)
+            .route(&admitted(
+                &message_from(user, "two", Vec::new()),
+                &SecurityContext::default(),
+                NO_TURNS,
+            ))
             .await
             .ask;
         assert_eq!(first.len(), 1, "one agent at a time");
@@ -931,7 +929,8 @@ mod tests {
             let user = ActorId::User(UserId::new());
             let event = message_from(user, "@b and @c, please", vec![agents[1], agents[2]]);
 
-            let routing = moderator.route(&event, &SecurityContext::default(), NO_TURNS).await;
+            let routing =
+                moderator.route(&admitted(&event, &SecurityContext::default(), NO_TURNS)).await;
 
             assert_eq!(
                 routing.ask,
@@ -951,11 +950,11 @@ mod tests {
                 moderator
             );
             let said = moderator
-                .route(
+                .route(&admitted(
                     &said_from(user, "@b and @c, please", vec![agents[1], agents[2]]),
                     &SecurityContext::default(),
                     NO_TURNS,
-                )
+                ))
                 .await;
             assert!(
                 said.audience == Audience::Everybody,
@@ -973,7 +972,8 @@ mod tests {
             let other_user = ActorId::User(UserId::new());
             let event = message_from(user, "@other", vec![other_user]);
 
-            let routing = moderator.route(&event, &SecurityContext::default(), NO_TURNS).await;
+            let routing =
+                moderator.route(&admitted(&event, &SecurityContext::default(), NO_TURNS)).await;
 
             assert!(!routing.ask.is_empty(), "{:?} must apply its own policy", moderator);
             assert!(
@@ -999,15 +999,15 @@ mod tests {
         for moderator in answering_moderators() {
             let agents = add_agents(&moderator);
             let (user, other) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
-            moderator.add_actor(Arc::new(StandIn::without_turns(user, "test")));
-            moderator.add_actor(Arc::new(StandIn::without_turns(other, "test")));
+            moderator.add_actor(Arc::new(StandIn::watching(user, "test")));
+            moderator.add_actor(Arc::new(StandIn::watching(other, "test")));
 
             let to_her = moderator
-                .route(
+                .route(&admitted(
                     &message_from(user, "@other, look", vec![other]),
                     &SecurityContext::default(),
                     NO_TURNS,
-                )
+                ))
                 .await;
             assert!(
                 to_her.ask.is_empty(),
@@ -1015,11 +1015,11 @@ mod tests {
                 moderator
             );
             let to_both = moderator
-                .route(
+                .route(&admitted(
                     &message_from(user, "@other and @c, look", vec![other, agents[2]]),
                     &SecurityContext::default(),
                     NO_TURNS,
-                )
+                ))
                 .await;
             assert_eq!(
                 to_both.ask,
@@ -1029,11 +1029,11 @@ mod tests {
             );
             assert_eq!(to_both.reason, RequestReason::Mentioned);
             let to_himself = moderator
-                .route(
+                .route(&admitted(
                     &message_from(user, "@user, note to self", vec![user]),
                     &SecurityContext::default(),
                     NO_TURNS,
-                )
+                ))
                 .await;
             assert!(
                 !to_himself.ask.is_empty(),
@@ -1045,14 +1045,14 @@ mod tests {
             let moderator = moderator.with_mentions_replace_policy(MentionsReplacePolicy::Agents);
             let agents = add_agents(&moderator);
             let (user, other) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
-            moderator.add_actor(Arc::new(StandIn::without_turns(other, "test")));
+            moderator.add_actor(Arc::new(StandIn::watching(other, "test")));
 
             let to_her = moderator
-                .route(
+                .route(&admitted(
                     &message_from(user, "@other, look", vec![other]),
                     &SecurityContext::default(),
                     NO_TURNS,
-                )
+                ))
                 .await;
             assert!(
                 !to_her.ask.is_empty() && !to_her.ask.contains(&agents[1]),
@@ -1077,19 +1077,19 @@ mod tests {
                 ..text_from(user, "", Vec::new())
             };
             let routing = moderator
-                .route(
+                .route(&admitted(
                     &envelope(user, ActorEvent::CompleteMessageGenerated(made)),
                     &SecurityContext::default(),
                     NO_TURNS,
-                )
+                ))
                 .await;
             assert!(as_every_channel(&routing), "{moderator:?} must ask nobody for a call alone");
             let said = moderator
-                .route(
+                .route(&admitted(
                     &said_from(user, "and now?", Vec::new()),
                     &SecurityContext::default(),
                     NO_TURNS,
-                )
+                ))
                 .await;
             assert!(!said.ask.is_empty(), "{moderator:?} must answer what is said");
         }
@@ -1116,7 +1116,8 @@ mod tests {
             let agents = add_agents(&moderator);
             let event = message_from(agents[0], "@b, your turn", vec![agents[1]]);
 
-            let routing = moderator.route(&event, &SecurityContext::default(), HAS_TURNS).await;
+            let routing =
+                moderator.route(&admitted(&event, &SecurityContext::default(), HAS_TURNS)).await;
 
             assert_eq!(
                 routing.ask,
@@ -1141,7 +1142,8 @@ mod tests {
                 vec![user, agents[1], agents[2]],
             );
 
-            let routing = moderator.route(&event, &SecurityContext::default(), HAS_TURNS).await;
+            let routing =
+                moderator.route(&admitted(&event, &SecurityContext::default(), HAS_TURNS)).await;
 
             assert_eq!(
                 routing.ask,
@@ -1177,16 +1179,20 @@ mod tests {
         let asked = |routing: &Routing| (routing.ask.len(), routing.agent_hops);
 
         let routing = moderator
-            .route(&hops_from(agents[0], 1, Vec::new()), &SecurityContext::default(), HAS_TURNS)
+            .route(&admitted(
+                &hops_from(agents[0], 1, Vec::new()),
+                &SecurityContext::default(),
+                HAS_TURNS,
+            ))
             .await;
         assert_eq!(asked(&routing), (1, 2), "the policy's choice is a hop, too");
 
         let routing = moderator
-            .route(
+            .route(&admitted(
                 &hops_from(agents[0], 2, vec![agents[2]]),
                 &SecurityContext::default(),
                 HAS_TURNS,
-            )
+            ))
             .await;
         assert!(routing.ask.is_empty(), "beyond the limit nobody is asked, mentioned or not");
         assert!(
@@ -1194,17 +1200,21 @@ mod tests {
             "but the end of the turn is delivered as ever"
         );
         let said = moderator
-            .route(
+            .route(&admitted(
                 &said_from(agents[0], "and you?", vec![agents[2]]),
                 &SecurityContext::default(),
                 HAS_TURNS,
-            )
+            ))
             .await;
         assert!(said.audience == Audience::Everybody, "and so is the message");
 
         let user = ActorId::User(UserId::new());
         let routing = moderator
-            .route(&hops_from(user, 2, Vec::new()), &SecurityContext::default(), NO_TURNS)
+            .route(&admitted(
+                &hops_from(user, 2, Vec::new()),
+                &SecurityContext::default(),
+                NO_TURNS,
+            ))
             .await;
         assert_eq!(asked(&routing), (2, 0), "a user's message starts a new chain");
     }
@@ -1222,7 +1232,7 @@ mod tests {
         );
         let agents = add_agents(&moderator);
         let user = ActorId::User(UserId::new());
-        moderator.add_actor(Arc::new(StandIn::without_turns(user, "test")));
+        moderator.add_actor(Arc::new(StandIn::watching(user, "test")));
         let outside = ActorId::Agent(AgentId::new());
         let not_drawn_in = |routing: &Routing| -> Vec<(Vec<ActorId>, Notice)> {
             let notices = routing.notices.iter().cloned();
@@ -1233,18 +1243,18 @@ mod tests {
         let event = said_from(user, "look", vec![outside, user, agents[0]]);
         let ActorEvent::CompleteMessageGenerated(message) = &event.event else { unreachable!() };
         let told = Notice::NotDrawnIn { message: message.id, mentioned: vec![outside] };
-        let routing = moderator.route(&event, &context, NO_TURNS).await;
+        let routing = moderator.route(&admitted(&event, &context, NO_TURNS)).await;
         assert_eq!(not_drawn_in(&routing), [(vec![user], told)], "of whom alone, to her alone");
 
         let event = message_from(agents[0], "look", vec![outside]);
         let ActorEvent::TurnFinished { messages, .. } = &event.event else { unreachable!() };
         let told = Notice::NotDrawnIn { message: messages[0].id, mentioned: vec![outside] };
-        let routing = moderator.route(&event, &context, HAS_TURNS).await;
+        let routing = moderator.route(&admitted(&event, &context, HAS_TURNS)).await;
         assert_eq!(not_drawn_in(&routing), [(vec![agents[0]], told)], "an agent's turn alike");
 
         let unheard = Message { internal: true, ..text_from(user, "step", vec![outside]) };
         let event = envelope(user, ActorEvent::CompleteMessageGenerated(unheard));
-        let routing = moderator.route(&event, &context, NO_TURNS).await;
+        let routing = moderator.route(&admitted(&event, &context, NO_TURNS)).await;
         assert!(not_drawn_in(&routing).is_empty(), "nothing of a message not heard");
     }
 
@@ -1257,7 +1267,7 @@ mod tests {
         );
         let agents = add_agents(&moderator);
         let user = ActorId::User(UserId::new());
-        moderator.add_actor(Arc::new(StandIn::without_turns(user, "test")));
+        moderator.add_actor(Arc::new(StandIn::watching(user, "test")));
         let told = |routing: &Routing| {
             routing
                 .notices
@@ -1269,11 +1279,11 @@ mod tests {
         };
 
         let routing = moderator
-            .route(
+            .route(&admitted(
                 &hops_from(agents[0], 1, vec![agents[2]]),
                 &SecurityContext::default(),
                 HAS_TURNS,
-            )
+            ))
             .await;
         assert!(routing.notices.is_empty(), "below the limit, nothing is cut off");
 
@@ -1285,7 +1295,7 @@ mod tests {
             not_asked: vec![agents[2]],
         };
         assert_eq!(
-            told(&moderator.route(&event, &SecurityContext::default(), HAS_TURNS).await),
+            told(&moderator.route(&admitted(&event, &SecurityContext::default(), HAS_TURNS)).await),
             [(HashSet::from([user, agents[0], agents[2]]), cut_off)],
             "the users, the sender and whom it mentioned - not agents[1] -, naming the message cut off"
         );
@@ -1298,7 +1308,7 @@ mod tests {
             not_asked: Vec::new(),
         };
         assert_eq!(
-            told(&moderator.route(&event, &SecurityContext::default(), HAS_TURNS).await),
+            told(&moderator.route(&admitted(&event, &SecurityContext::default(), HAS_TURNS)).await),
             [(HashSet::from([user, agents[0]]), cut_off)],
             "told even when nobody was mentioned"
         );
@@ -1318,12 +1328,12 @@ mod tests {
         let context = SecurityContext::default();
 
         let of_no_turns = hops_from(agents[0], 2, vec![agents[2]]);
-        let routing = moderator.route(&of_no_turns, &context, NO_TURNS).await;
+        let routing = moderator.route(&admitted(&of_no_turns, &context, NO_TURNS)).await;
         assert!(routing.notices.is_empty(), "an agent's id without turns starts a chain anew");
         assert_eq!(routing.ask, vec![agents[2]], "and whom it mentions is asked");
 
         let of_turns = hops_from(user, 2, vec![agents[2]]);
-        let routing = moderator.route(&of_turns, &context, HAS_TURNS).await;
+        let routing = moderator.route(&admitted(&of_turns, &context, HAS_TURNS)).await;
         assert!(routing.ask.is_empty(), "one hop further, past the limit: nobody is asked");
         assert!(
             matches!(&routing.notices[..], [(_, Notice::ChainCutOff { .. })]),
@@ -1349,6 +1359,30 @@ mod tests {
         }
     }
 
+    /// Issue 643: whom the moderator tells that its policy could not choose is who takes in the
+    /// whole channel, as its actor tells, not who has a user's id: an agent's id that watches is
+    /// told, a user's that takes in its threads is not.
+    #[tokio::test]
+    async fn the_undecided_is_told_to_who_takes_in_the_whole_channel_not_by_kind() {
+        let moderator =
+            PolicyModerator::new(policy(Failing), DEFAULT_MAX_AGENT_HOPS, DEFAULT_CONTEXT_MESSAGES);
+        add_agents(&moderator);
+        let watching = ActorId::Agent(AgentId::new());
+        moderator.add_actor(Arc::new(StandIn::watching(watching, "test")));
+        let hearing = ActorId::User(UserId::new());
+        moderator.add_actor(Arc::new(StandIn::without_turns(hearing, "test")));
+
+        let event = message_from(hearing, "who knows?", Vec::new());
+        let ActorEvent::TurnFinished { messages, .. } = &event.event else { unreachable!() };
+        let routing =
+            moderator.route(&admitted(&event, &SecurityContext::default(), NO_TURNS)).await;
+        assert_eq!(
+            routing.notices,
+            [(vec![watching], Notice::ResponderUndecided { message: messages[0].id })],
+            "the one watching, not the one hearing its threads"
+        );
+    }
+
     /// Issue 441: when its policy could not choose, the moderator asks nobody and tells the users
     /// so - after a user's message and after an agent's alike -, or asks every candidate, for being
     /// undecided, and tells nothing.
@@ -1358,13 +1392,14 @@ mod tests {
             PolicyModerator::new(policy(Failing), DEFAULT_MAX_AGENT_HOPS, DEFAULT_CONTEXT_MESSAGES);
         let agents = add_agents(&moderator);
         let user = ActorId::User(UserId::new());
-        moderator.add_actor(Arc::new(StandIn::without_turns(user, "test")));
+        moderator.add_actor(Arc::new(StandIn::watching(user, "test")));
 
         for sender in [user, agents[0]] {
             let event = message_from(sender, "who knows?", Vec::new());
             let ActorEvent::TurnFinished { messages, .. } = &event.event else { unreachable!() };
-            let routing =
-                moderator.route(&event, &SecurityContext::default(), sender == agents[0]).await;
+            let routing = moderator
+                .route(&admitted(&event, &SecurityContext::default(), sender == agents[0]))
+                .await;
             assert!(routing.ask.is_empty(), "nobody by default");
             assert_eq!(
                 routing.notices,
@@ -1377,13 +1412,13 @@ mod tests {
             PolicyModerator::new(policy(Failing), DEFAULT_MAX_AGENT_HOPS, DEFAULT_CONTEXT_MESSAGES)
                 .with_on_undecided(OnUndecided::All);
         let agents = add_agents(&moderator);
-        moderator.add_actor(Arc::new(StandIn::without_turns(user, "test")));
+        moderator.add_actor(Arc::new(StandIn::watching(user, "test")));
         let routing = moderator
-            .route(
+            .route(&admitted(
                 &message_from(user, "who knows?", Vec::new()),
                 &SecurityContext::default(),
                 NO_TURNS,
-            )
+            ))
             .await;
         assert_eq!(
             routing.ask.into_iter().collect::<HashSet<_>>(),
@@ -1426,11 +1461,11 @@ mod tests {
         let moderator = container.one::<dyn Moderator>().await.unwrap().facet;
         let agents = add_agents(moderator.as_ref());
         let asked = moderator
-            .route(
+            .route(&admitted(
                 &message_from(agents[0], "@c", vec![agents[2]]),
                 &SecurityContext::default(),
                 HAS_TURNS,
-            )
+            ))
             .await
             .ask;
         assert!(asked.is_empty(), "with no hops allowed, agents answer only users");
@@ -1477,20 +1512,24 @@ mod tests {
 
         assert_eq!(
             moderator
-                .route(&at_depth(4, vec![agents[1]]), &SecurityContext::default(), HAS_TURNS)
+                .route(&admitted(
+                    &at_depth(4, vec![agents[1]]),
+                    &SecurityContext::default(),
+                    HAS_TURNS
+                ))
                 .await
                 .ask,
             vec![agents[1]],
             "beneath the bound, as ever"
         );
         let deep = moderator
-            .route(&at_depth(5, vec![agents[1]]), &SecurityContext::default(), HAS_TURNS)
+            .route(&admitted(&at_depth(5, vec![agents[1]]), &SecurityContext::default(), HAS_TURNS))
             .await;
         assert!(deep.ask.is_empty(), "at the bound nobody is asked, mentioned or not");
         assert!(deep.audience == Audience::Everybody, "but what was said is delivered");
         assert!(
             moderator
-                .route(&at_depth(5, Vec::new()), &SecurityContext::default(), NO_TURNS)
+                .route(&admitted(&at_depth(5, Vec::new()), &SecurityContext::default(), NO_TURNS))
                 .await
                 .ask
                 .is_empty(),
@@ -1518,11 +1557,11 @@ mod tests {
         let moderator = container.one::<dyn Moderator>().await.unwrap().facet;
         let agents = add_agents(moderator.as_ref());
         let asked = moderator
-            .route(
+            .route(&admitted(
                 &message_from(ActorId::User(UserId::new()), "@b", vec![agents[1]]),
                 &SecurityContext::default(),
                 HAS_TURNS,
-            )
+            ))
             .await
             .ask;
         assert!(asked.is_empty(), "with no depth allowed, nobody is asked");
@@ -1544,20 +1583,20 @@ mod tests {
         let user = ActorId::User(UserId::new());
 
         let asked = moderator
-            .route(
+            .route(&admitted(
                 &message_from(user, "hello, everyone", Vec::new()),
                 &SecurityContext::default(),
                 NO_TURNS,
-            )
+            ))
             .await
             .ask;
         assert!(asked.is_empty(), "nobody was mentioned, so nobody answers");
         let said = moderator
-            .route(
+            .route(&admitted(
                 &said_from(user, "hello, everyone", Vec::new()),
                 &SecurityContext::default(),
                 NO_TURNS,
-            )
+            ))
             .await;
         assert!(
             said.audience == Audience::Everybody,
@@ -1565,11 +1604,11 @@ mod tests {
         );
 
         let asked = moderator
-            .route(
+            .route(&admitted(
                 &message_from(agents[0], "my answer", Vec::new()),
                 &SecurityContext::default(),
                 HAS_TURNS,
-            )
+            ))
             .await
             .ask;
         assert!(asked.is_empty(), "nor does anybody answer an agent without a mention");
@@ -1586,11 +1625,11 @@ mod tests {
         let user = ActorId::User(UserId::new());
 
         let asked = moderator
-            .route(
+            .route(&admitted(
                 &message_from(user, "hello, everyone", Vec::new()),
                 &SecurityContext::default(),
                 NO_TURNS,
-            )
+            ))
             .await
             .ask;
         assert_eq!(
@@ -1600,30 +1639,30 @@ mod tests {
         );
 
         let asked = moderator
-            .route(
+            .route(&admitted(
                 &message_from(user, "@b", vec![agents[1]]),
                 &SecurityContext::default(),
                 NO_TURNS,
-            )
+            ))
             .await
             .ask;
         assert_eq!(asked, vec![agents[1]], "a user's mention asks only the mentioned agent");
 
         let asked = moderator
-            .route(
+            .route(&admitted(
                 &message_from(agents[0], "my answer", Vec::new()),
                 &SecurityContext::default(),
                 HAS_TURNS,
-            )
+            ))
             .await
             .ask;
         assert!(asked.is_empty(), "an agent's message asks nobody");
         let said = moderator
-            .route(
+            .route(&admitted(
                 &said_from(agents[0], "my answer", Vec::new()),
                 &SecurityContext::default(),
                 HAS_TURNS,
-            )
+            ))
             .await;
         assert!(said.audience == Audience::Everybody, "but is delivered as every channel does");
     }
@@ -1641,23 +1680,35 @@ mod tests {
         awake.sort_unstable_by_key(|id| id.id());
 
         let first = moderator
-            .route(&message_from(user, "one", Vec::new()), &SecurityContext::default(), NO_TURNS)
+            .route(&admitted(
+                &message_from(user, "one", Vec::new()),
+                &SecurityContext::default(),
+                NO_TURNS,
+            ))
             .await
             .ask;
         let mentioned = moderator
-            .route(
+            .route(&admitted(
                 &message_from(user, "@b", vec![agents[1]]),
                 &SecurityContext::default(),
                 NO_TURNS,
-            )
+            ))
             .await
             .ask;
         let second = moderator
-            .route(&message_from(user, "two", Vec::new()), &SecurityContext::default(), NO_TURNS)
+            .route(&admitted(
+                &message_from(user, "two", Vec::new()),
+                &SecurityContext::default(),
+                NO_TURNS,
+            ))
             .await
             .ask;
         let third = moderator
-            .route(&message_from(user, "three", Vec::new()), &SecurityContext::default(), NO_TURNS)
+            .route(&admitted(
+                &message_from(user, "three", Vec::new()),
+                &SecurityContext::default(),
+                NO_TURNS,
+            ))
             .await
             .ask;
 
@@ -1676,7 +1727,7 @@ mod tests {
         for moderator in moderators() {
             let agents = add_agents(&moderator);
             let user = ActorId::User(UserId::new());
-            moderator.add_actor(Arc::new(StandIn::without_turns(user, "test")));
+            moderator.add_actor(Arc::new(StandIn::watching(user, "test")));
             let turn_id = TurnId::new();
             let in_turn =
                 Message { turn_id: Some(turn_id), ..text_from(agents[0], "@c?", vec![agents[2]]) };
@@ -1752,11 +1803,11 @@ mod tests {
                 assert!(
                     as_every_channel(
                         &moderator
-                            .route(
+                            .route(&admitted(
                                 &envelope(sender, event),
                                 &SecurityContext::default(),
                                 sender != user
-                            )
+                            ))
                             .await
                     ),
                     "{:?}: {kind}",
@@ -1771,18 +1822,18 @@ mod tests {
         for moderator in moderators() {
             let agents = add_agents(&moderator);
             let (user, other) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
-            moderator.add_actor(Arc::new(StandIn::without_turns(user, "test")));
-            moderator.add_actor(Arc::new(StandIn::without_turns(other, "test")));
+            moderator.add_actor(Arc::new(StandIn::watching(user, "test")));
+            moderator.add_actor(Arc::new(StandIn::watching(other, "test")));
 
             // The sleeping one, too: the channel wakes whom a decision asks;
             // and a user as well as an agent.
             for nudged in [agents[1], other] {
                 let routing = moderator
-                    .route(
+                    .route(&admitted(
                         &envelope(user, ActorEvent::NudgeRequested { participant: nudged }),
                         &SecurityContext::default(),
                         NO_TURNS,
-                    )
+                    ))
                     .await;
                 assert_eq!(
                     routing.ask,
@@ -1804,11 +1855,11 @@ mod tests {
             }
             let stranger = ActorId::Agent(AgentId::new());
             let routing = moderator
-                .route(
+                .route(&admitted(
                     &envelope(user, ActorEvent::NudgeRequested { participant: stranger }),
                     &SecurityContext::default(),
                     NO_TURNS,
-                )
+                ))
                 .await;
             assert!(routing.ask.is_empty(), "{:?} must ask nobody it does not know", moderator);
         }
@@ -1825,11 +1876,11 @@ mod tests {
             // message of no turn asks whom it mentions (issue 258).
             for sender in [user, agents[0]] {
                 let asked = moderator
-                    .route(
+                    .route(&admitted(
                         &said_from(sender, "@c?", mention()),
                         &SecurityContext::default(),
                         sender == agents[0],
-                    )
+                    ))
                     .await
                     .ask;
                 assert_eq!(
@@ -1844,16 +1895,16 @@ mod tests {
             let turn = TurnId::new();
             let in_turn = Message { turn_id: Some(turn), ..text_from(agents[0], "@c?", mention()) };
             let asked = moderator
-                .route(
+                .route(&admitted(
                     &envelope(agents[0], ActorEvent::CompleteMessageGenerated(in_turn.clone())),
                     &SecurityContext::default(),
                     HAS_TURNS,
-                )
+                ))
                 .await
                 .ask;
             assert!(asked.is_empty(), "{:?}: not before the turn ended", moderator);
             let asked = moderator
-                .route(
+                .route(&admitted(
                     &envelope(
                         agents[0],
                         ActorEvent::TurnFinished {
@@ -1864,7 +1915,7 @@ mod tests {
                     ),
                     &SecurityContext::default(),
                     HAS_TURNS,
-                )
+                ))
                 .await
                 .ask;
             assert_eq!(asked, vec![agents[2]], "{:?}: at its end", moderator);
@@ -1915,7 +1966,11 @@ mod tests {
                 assert!(
                     as_every_channel(
                         &moderator
-                            .route(&ended(nothing), &SecurityContext::default(), HAS_TURNS)
+                            .route(&admitted(
+                                &ended(nothing),
+                                &SecurityContext::default(),
+                                HAS_TURNS
+                            ))
                             .await
                     ),
                     "{:?}: nobody is asked",

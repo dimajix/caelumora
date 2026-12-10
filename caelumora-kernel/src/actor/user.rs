@@ -23,6 +23,7 @@ use caelumora_domain::channel::{ChannelId, ThreadId};
 use caelumora_domain::command::{addressed, CommandDescription, CommandVisibility};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::content::ContentId;
+use caelumora_domain::history::Takes;
 use caelumora_domain::mention::{handle_of, is_group_handle};
 use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::question::{QuestionError, QuestionId, QuestionRequest, Response};
@@ -1045,6 +1046,11 @@ impl Actor for UserActor {
             name: self.name(),
             introduction: self.user.profile().introduction.clone(),
         }
+    }
+
+    /// The whole channel: a person's frontend shows it all and sorts it by thread.
+    fn takes(&self) -> Takes {
+        Takes::Channel
     }
 
     /// Ends the actor: its channel stops (issue 377). Its task ends, which

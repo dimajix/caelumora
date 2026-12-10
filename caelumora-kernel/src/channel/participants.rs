@@ -465,7 +465,7 @@ mod tests {
     };
     use caelumora_domain::confidentiality::Classification;
     use caelumora_domain::group::GroupId;
-    use caelumora_domain::history::{HistoryEntry, Reader};
+    use caelumora_domain::history::{HistoryEntry, Reader, Takes};
     use caelumora_domain::message::MessageId;
     use caelumora_domain::security::{Grant, Subject};
     use caelumora_domain::session::testing::make_session;
@@ -817,18 +817,22 @@ mod tests {
         );
         for (reader, seen) in [(other, 1), (ctx.caller_id, 0), (ActorId::User(UserId::new()), 0)] {
             let shared = channel
-                .visible_entries(reader)
+                .visible_entries(reader, Takes::Channel)
                 .await
                 .into_iter()
                 .filter(|e| matches!(e, HistoryEntry::HistoryShared { .. }))
                 .count();
             assert_eq!(shared, seen, "to the newcomer alone: {reader}");
         }
-        let visible: Vec<_> =
-            channel.visible_messages(other).await.into_iter().map(|m| m.content).collect();
+        let visible: Vec<_> = channel
+            .visible_messages(other, Takes::Channel)
+            .await
+            .into_iter()
+            .map(|m| m.content)
+            .collect();
         assert_eq!(visible, vec![Some("three".to_string())], "the last message and no more");
         assert_eq!(
-            channel.visible_messages(ctx.initiator_id).await.len(),
+            channel.visible_messages(ctx.initiator_id, Takes::Channel).await.len(),
             before.len(),
             "the others still see everything"
         );
@@ -850,7 +854,7 @@ mod tests {
         // What is written after joining is visible.
         writer.send_message(None, Some("four".to_string()), None, Vec::new()).await.unwrap();
         history_of(&channel, 4).await;
-        assert_eq!(channel.visible_messages(other).await.len(), 2);
+        assert_eq!(channel.visible_messages(other, Takes::Channel).await.len(), 2);
 
         let refusal = |error: Error| error.downcast::<ChannelError>().expect("a ChannelError");
         let again =
@@ -927,7 +931,7 @@ mod tests {
             3,
             "granted nothing before its join, nothing shared is recorded (issue 417): {entries:?}"
         );
-        let visible = channel.visible_entries(other).await;
+        let visible = channel.visible_entries(other, Takes::Channel).await;
         assert!(
             matches!(
                 visible.as_slice(),
@@ -1333,7 +1337,7 @@ mod tests {
             matches!(e, HistoryEntry::HistoryShared { participant, .. } if participant == newcomer)
         });
         assert!(!shared, "{case}: nothing shared is recorded");
-        let visible = channel.visible_entries(newcomer).await;
+        let visible = channel.visible_entries(newcomer, Takes::Threads).await;
         assert!(
             matches!(
                 visible.first(),
@@ -1403,7 +1407,7 @@ mod tests {
         channel.add_participant(&ctx, other, more).await.expect("a user of the session joins");
 
         assert_eq!(joins_recorded(&channel, other).await, 1, "joined");
-        let visible = channel.visible_entries(other).await;
+        let visible = channel.visible_entries(other, Takes::Channel).await;
         assert!(
             visible
                 .first()

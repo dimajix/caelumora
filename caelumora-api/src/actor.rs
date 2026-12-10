@@ -12,7 +12,7 @@ use caelumora_domain::actor::{
 use caelumora_domain::channel::{ChannelId, ThreadId};
 use caelumora_domain::command::CommandDescription;
 use caelumora_domain::component::ComponentConfig;
-use caelumora_domain::history::Heard;
+use caelumora_domain::history::{Heard, Takes};
 use caelumora_domain::session::SessionId;
 use caelumora_domain::tool::ToolSet;
 use caelumora_domain::value::name::Name;
@@ -71,6 +71,12 @@ pub trait Actor: Any + Debug + Send + Sync {
     fn event_filter(&self) -> fn(&Envelope) -> bool;
 
     async fn run(&self, rx: Box<dyn EventReceiver>, tx: Box<dyn EventSender>) -> Result<()>;
+
+    /// How it takes in its channel (issue 643): by default the threads it takes part in, as an
+    /// agent hears them; the whole channel, sorted by thread, for a person's frontend.
+    fn takes(&self) -> Takes {
+        Takes::Threads
+    }
 
     /// Where it stands in its channel's history, as its state stores it
     /// (issue 223, `EventReceiver::heard`): where its inbox opens when it

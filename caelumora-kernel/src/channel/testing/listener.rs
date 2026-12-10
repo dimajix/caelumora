@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use caelumora_api::actor::Actor;
 use caelumora_api::transport::{EventReceiver, EventSender};
 use caelumora_domain::actor::{ActorId, Envelope};
-use caelumora_domain::history::Heard;
+use caelumora_domain::history::{Heard, Takes};
 use caelumora_domain::value::name::Name;
 use futures::future;
 use std::sync::Arc;
@@ -21,6 +21,8 @@ pub(crate) struct Listener {
     stopped: Arc<Notify>,
     hangs: bool,
     heard: Option<Heard>,
+    /// How it takes in its channel (`Actor::takes`).
+    takes: Takes,
 }
 
 /// What the test holds of a `Listener`: what is delivered to it, and how it is told to end its
@@ -38,13 +40,25 @@ impl Told {
 }
 
 impl Listener {
-    /// The actor `id`, keeping nothing of where it stands, ending as its inbox closes, with
-    /// what the test holds of it.
+    /// The actor `id`, keeping nothing of where it stands, taking in its threads, ending as its
+    /// inbox closes, with what the test holds of it.
     pub(crate) fn new(id: ActorId) -> (Self, Told) {
         let (told, delivered) = mpsc::unbounded_channel();
         let stopped = Arc::new(Notify::new());
-        let actor = Self { id, told, stopped: Arc::clone(&stopped), hangs: false, heard: None };
+        let actor = Self {
+            id,
+            told,
+            stopped: Arc::clone(&stopped),
+            hangs: false,
+            heard: None,
+            takes: Takes::Threads,
+        };
         (actor, Told { delivered, stopped })
+    }
+
+    /// It, taking in the whole channel, as a person's frontend does (`Actor::takes`).
+    pub(crate) fn watching(self) -> Self {
+        Self { takes: Takes::Channel, ..self }
     }
 
     /// It, ending only as it is aborted or told to, not as its inbox closes.
@@ -71,6 +85,10 @@ impl Actor for Listener {
     }
     async fn heard(&self) -> Option<Heard> {
         self.heard.clone()
+    }
+
+    fn takes(&self) -> Takes {
+        self.takes
     }
     async fn run(&self, mut rx: Box<dyn EventReceiver>, _: Box<dyn EventSender>) -> Result<()> {
         loop {

@@ -397,7 +397,9 @@ mod tests {
     };
     use caelumora_domain::content::testing::make_content_ref;
     use caelumora_domain::history::testing::{items_of, joined};
-    use caelumora_domain::history::{Attendance, Attended, Audience, History, StandingItems};
+    use caelumora_domain::history::{
+        Attendance, Attended, Audience, History, StandingItems, Takes,
+    };
     use caelumora_domain::message::testing::{id, make_generated, make_message};
     use caelumora_domain::message::{Message, MessageRole};
     use caelumora_domain::tool::testing::make_tool_call;
@@ -760,7 +762,7 @@ mod tests {
         let agent = ActorId::Agent(agent_id);
         let approver = ActorId::Approver(ApproverId::new());
         let (here, elsewhere) = (ThreadId::new(), ThreadId::new());
-        // The delegate of a thread, given what goes to the users there (issue 557).
+        // The delegate of a thread, given what goes to the watchers there (issue 557).
         let delegate = ActorId::Delegate(here);
         let actors = [alice, bob, agent, approver, delegate, ActorId::System];
         let entries = [
@@ -802,9 +804,12 @@ mod tests {
             ],
         ];
         let mut readers = vec![Reader::Channel, Reader::Outsider];
-        readers.extend(actors.iter().map(|actor| Reader::participant(*actor)));
+        // Each actor reading as it takes in the channel either way (issue 643).
+        for takes in [Takes::Channel, Takes::Threads] {
+            readers.extend(actors.iter().map(|actor| Reader::participant(*actor, takes)));
+        }
         let contexts = BTreeSet::from([agent_id]);
-        readers.push(Reader::Participant { actor: alice, contexts });
+        readers.push(Reader::Participant { actor: alice, contexts, takes: Takes::Channel });
         let mut decided = [0, 0];
         for entry in &entries {
             for sender in actors {
@@ -943,7 +948,7 @@ mod tests {
             "from what was shared with him, a participant still"
         );
         let seen = |reader: ActorId| -> Vec<u64> {
-            let reading = Reader::participant(reader);
+            let reading = Reader::participant(reader, Takes::Channel);
             let attended = attendance.of_reader(&reading);
             history
                 .entries()

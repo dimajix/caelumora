@@ -15,6 +15,7 @@ pub mod random_policy;
 pub mod round_robin_policy;
 pub mod user_driven_policy;
 
+use crate::channel::Admitted;
 use crate::component::ComponentRegistry;
 use async_trait::async_trait;
 use caelumora_api::actor::Actor;
@@ -35,17 +36,12 @@ use std::sync::Arc;
 /// what it changes behind its own lock.
 #[async_trait]
 pub(crate) trait Moderator: Send + Sync + Debug {
-    /// What becomes of `event`, sent by an actor and admitted, in its thread: whom it is delivered
-    /// to, whom to ask to respond, and what the moderator tells of its own. What a user sees is
-    /// what is delivered to their actor (issue 220). `context` is the one the channel admitted the
-    /// event in - its sender's, as the channel built it (issue 516) -, and `sender_has_turns`
-    /// whether its sender has turns of its own, as the actor tells (`Actor::turns`).
-    async fn route(
-        &self,
-        event: &Envelope,
-        context: &SecurityContext,
-        sender_has_turns: bool,
-    ) -> Routing;
+    /// What becomes of `admitted`, sent by an actor and admitted, in its thread: whom it is
+    /// delivered to, whom to ask to respond, and what the moderator tells of its own. What a user
+    /// sees is what is delivered to their actor (issue 220). It carries the context the channel
+    /// admitted it in - its sender's, as the channel built it (issue 516) -, and whether its sender
+    /// has turns of its own, as the actor tells (`Actor::turns`).
+    async fn route(&self, admitted: &Admitted) -> Routing;
     fn add_actor(&self, actor: Arc<dyn Actor>);
     fn remove_actor(&self, actor: ActorId);
 }

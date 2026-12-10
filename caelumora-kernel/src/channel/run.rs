@@ -17,7 +17,7 @@ use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, Rejection, RetryTar
 use caelumora_domain::agent::{Agent, AgentId};
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::ThreadId;
-use caelumora_domain::history::{Audience, Heard, Reader, Recorded};
+use caelumora_domain::history::{Audience, Heard, Reader, Recorded, Takes};
 use caelumora_security::{AccessQuestions, SecurityContext, Verb, READ_CONTEXT};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::convert::Infallible;
@@ -889,14 +889,15 @@ impl ChannelLoop {
         let Routing { audience, ask, reason, agent_hops, notices } = routing;
         let deliver_to = match audience {
             Audience::Everybody => {
-                // Of what happens in a thread, an agent is delivered what happens in its own
-                // (issue 557).
+                // Of what happens in a thread, one that takes in its threads is delivered what
+                // happens in its own (issue 557), as its actor tells (`Actor::takes`).
                 let (recipients, happened_in) = (event.recipients(), event.thread());
                 self.actors
                     .snapshot()
                     .iter()
-                    .filter(|(id, actor)| {
-                        recipients.goes_to(**id, &actor.threads.load(), happened_in)
+                    .filter(|(id, channel_actor)| {
+                        let takes = channel_actor.actor.takes();
+                        recipients.goes_to(**id, takes, &channel_actor.threads.load(), happened_in)
                     })
                     .map(|(id, _)| *id)
                     .collect()
@@ -997,6 +998,7 @@ impl Behind for ChannelLoop {
     async fn recorded_for(
         &self,
         actor: ActorId,
+        takes: Takes,
         from: Position,
     ) -> Result<(Vec<Envelope>, Position)> {
         let end = self.state.read(|state| state.history().end()).await;
@@ -1012,9 +1014,9 @@ impl Behind for ChannelLoop {
                     _ => None,
                 });
                 let contexts = self.contexts_read_by(actor, senders.collect()).await;
-                Reader::Participant { actor, contexts }
+                Reader::Participant { actor, contexts, takes }
             }
-            _ => Reader::participant(actor),
+            _ => Reader::participant(actor, takes),
         };
         let mut delivered = Vec::new();
         for node in self.history_store.entries(self.id, &reader, from..to).await? {
@@ -1103,6 +1105,7 @@ mod tests {
     /// channel delivers to it is read from there, as it is delivered.
     struct Handing {
         id: ActorId,
+        takes: Takes,
         inbox: Mutex<Option<oneshot::Sender<Box<dyn EventReceiver>>>>,
     }
 
@@ -1123,6 +1126,9 @@ mod tests {
         fn event_filter(&self) -> fn(&Envelope) -> bool {
             |_| true
         }
+        fn takes(&self) -> Takes {
+            self.takes
+        }
         async fn run(&self, rx: Box<dyn EventReceiver>, _tx: Box<dyn EventSender>) -> Result<()> {
             if let Some(inbox) = self.inbox.lock().unwrap().take() {
                 let _ = inbox.send(rx);
@@ -1140,13 +1146,29 @@ mod tests {
         channel.running_actors(event_tx)
     }
 
-    /// The inbox of an actor of `id` started among `running`, opened at the history's start: what
-    /// the channel delivers to it, read as it is delivered (`Handing`).
-    async fn handing(running: &mut RunningActors, id: ActorId) -> Box<dyn EventReceiver> {
+    /// The inbox of an actor of `id` that takes in the channel as `takes` says, started among
+    /// `running`, opened at the history's start, which it reads on from up to `end`: what the
+    /// channel delivers to it, read as it is delivered (`Handing`).
+    async fn handing_from(
+        running: &mut RunningActors,
+        id: ActorId,
+        takes: Takes,
+        end: Position,
+    ) -> Box<dyn EventReceiver> {
         let (inbox, handed) = oneshot::channel();
-        let actor = Arc::new(Handing { id, inbox: Mutex::new(Some(inbox)) });
-        running.start(actor, Heard::default(), Position::START);
+        let actor = Arc::new(Handing { id, takes, inbox: Mutex::new(Some(inbox)) });
+        running.start(actor, Heard::default(), end);
         handed.await.expect("its inbox, as it starts")
+    }
+
+    /// The inbox of an actor of `id` that takes in the channel as `takes` says, started among
+    /// `running` at the history's start: what the channel delivers to it from then on.
+    async fn handing(
+        running: &mut RunningActors,
+        id: ActorId,
+        takes: Takes,
+    ) -> Box<dyn EventReceiver> {
+        handing_from(running, id, takes, Position::START).await
     }
 
     /// Routes `event` in `channel` to `running` as the channel does once it
@@ -1200,8 +1222,8 @@ mod tests {
 
     #[async_trait::async_trait]
     impl Moderator for TellsTheSender {
-        async fn route(&self, event: &Envelope, _: &SecurityContext, _: bool) -> Routing {
-            let sender = event.context.sender_id;
+        async fn route(&self, admitted: &Admitted) -> Routing {
+            let sender = admitted.envelope().context.sender_id;
             let notice = Notice::ChainCutOff {
                 message: MessageId::new(),
                 max_agent_hops: 0,
@@ -1223,7 +1245,7 @@ mod tests {
         let bob = ActorId::Agent(AgentId::new());
         let channel = channel_moderated_by(&[&alice], Arc::new(TellsTheSender)).await;
         let mut actors = none_running(&channel);
-        let mut rx = handing(&mut actors, bob).await;
+        let mut rx = handing(&mut actors, bob, Takes::Threads).await;
         let said = Envelope::new(
             EventContext { sender_id: bob, ..channel.event_context() },
             ActorEvent::TurnFinished {
@@ -1254,8 +1276,8 @@ mod tests {
         let (alice, bob) = (make_user("alice"), make_user("bob"));
         let channel = channel_with(&[&alice, &bob], Arc::new(AllowAllPolicy::new())).await;
         let mut running = none_running(&channel);
-        let mut her_inbox = handing(&mut running, ActorId::User(alice.id)).await;
-        let mut his_inbox = handing(&mut running, ActorId::User(bob.id)).await;
+        let mut her_inbox = handing(&mut running, ActorId::User(alice.id), Takes::Channel).await;
+        let mut his_inbox = handing(&mut running, ActorId::User(bob.id), Takes::Channel).await;
         let helper = ActorId::Agent(AgentId::new());
         let piece = Message {
             reasoning: Some("weighing".to_string()),
@@ -1430,12 +1452,62 @@ mod tests {
         channel.let_in(from_her(command), &running).await;
         channel.let_in(from_her(said), &running).await;
 
-        let (delivered, _) = channel.recorded_for(its, Position::START).await.unwrap();
+        let (delivered, _) =
+            channel.recorded_for(its, Takes::Threads, Position::START).await.unwrap();
         let kinds: Vec<_> = delivered.iter().map(|envelope| envelope.event.kind()).collect();
         assert!(
             kinds.contains(&"CompleteMessageGenerated") && !kinds.contains(&"CommandRequested"),
             "the message delivered, the command it does not carry out left out: {kinds:?}"
         );
+    }
+
+    /// Issue 643: an inbox reads on from the history as its actor takes in the channel, told as
+    /// its task started: an actor with an agent's id that watches the whole channel is given what
+    /// was said in another thread, one that hears its threads is not.
+    #[tokio::test]
+    async fn an_inbox_reads_on_from_the_history_as_its_actor_takes_in_the_channel() {
+        use caelumora_domain::agent::testing::make_personality;
+        use caelumora_domain::channel::{Participant, ThreadOrigin};
+        use caelumora_security::Policies;
+        use caelumora_store::testing::{record_users, stored_agent};
+        use caelumora_store::{EntityStores, Persistence};
+        let store = Persistence::in_memory();
+        let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
+        let alice = make_user("alice");
+        let mut participants = record_users(&stores, &[&alice]).await;
+        let her = ActorId::User(alice.id);
+        let agent = stored_agent(&stores, "helper", make_personality("plain"), her).await.id;
+        participants.push(Participant::Agent(agent));
+        let channel = channel_of(store, participants, Arc::new(AllowAllPolicy::new())).await;
+        let origin = ThreadOrigin { thread: ThreadId::line(channel.id), message: MessageId::new() };
+        let system = SecurityContext::system();
+        let elsewhere = channel
+            .open_thread_by_procedure(&system, ThreadSpec::new(origin))
+            .await
+            .expect("opened");
+        carry_out_requests(&channel, &mut none_running(&channel)).await;
+        let said = Envelope::new(
+            EventContext { sender_id: her, thread_id: elsewhere, ..channel.event_context() },
+            ActorEvent::CompleteMessageGenerated(Message {
+                sender_id: her,
+                ..make_message(MessageId::new())
+            }),
+        );
+        channel.let_in(said, &none_running(&channel)).await;
+        let end = channel.state.read(|state| state.history().end()).await;
+
+        let replayed = async |takes| {
+            let mut running = none_running(&channel);
+            let mut inbox = handing_from(&mut running, ActorId::Agent(agent), takes, end).await;
+            let mut said_elsewhere = false;
+            while let Some(envelope) = inbox.try_recv().await {
+                said_elsewhere |= matches!(envelope.event, ActorEvent::CompleteMessageGenerated(_))
+                    && envelope.context.thread_id == elsewhere;
+            }
+            said_elsewhere
+        };
+        assert!(replayed(Takes::Channel).await, "watching the whole channel, what was said there");
+        assert!(!replayed(Takes::Threads).await, "hearing its threads, nothing of another");
     }
 
     /// Issue 630: a user's inbox that reads on from the history is given an agent's message with
@@ -1490,7 +1562,8 @@ mod tests {
                 })
                 .collect()
         };
-        let (delivered, _) = channel.recorded_for(her, Position::START).await.unwrap();
+        let (delivered, _) =
+            channel.recorded_for(her, Takes::Channel, Position::START).await.unwrap();
         let given: Vec<_> = said_by_it(delivered)
             .iter()
             .map(|m| (m.reasoning.clone(), m.reasoning_visibility, m.tool_calls.len()))
@@ -1500,8 +1573,13 @@ mod tests {
             [(Some("weighing".to_string()), Visibility::Owner, 0)],
             "alice, who may read its context: its reasoning, marked as hers, without the call"
         );
-        for (reader, who) in [(ActorId::User(bob.id), "bob, who may not"), (its, "the agent")] {
-            let (delivered, _) = channel.recorded_for(reader, Position::START).await.unwrap();
+        let readers = [
+            (ActorId::User(bob.id), Takes::Channel, "bob, who may not"),
+            (its, Takes::Threads, "the agent"),
+        ];
+        for (reader, takes, who) in readers {
+            let (delivered, _) =
+                channel.recorded_for(reader, takes, Position::START).await.unwrap();
             assert!(said_by_it(delivered).is_empty(), "nothing of it for {who}");
         }
     }
@@ -1580,7 +1658,7 @@ mod tests {
             Envelope::new(EventContext { sender_id: her, ..channel.event_context() }, event)
         };
         let mut actors = none_running(&channel);
-        let mut hers = handing(&mut actors, her).await;
+        let mut hers = handing(&mut actors, her, Takes::Channel).await;
 
         // In her own name, but no actor's to say (issue 408).
         channel
@@ -1675,7 +1753,7 @@ mod tests {
             Envelope::new(EventContext { sender_id: her, ..channel.event_context() }, event)
         };
         let mut actors = none_running(&channel);
-        let mut hers = handing(&mut actors, her).await;
+        let mut hers = handing(&mut actors, her, Takes::Channel).await;
         let part = |by: ActorId| ApprovalDecision {
             by,
             name: String::new(),
@@ -1722,8 +1800,8 @@ mod tests {
         let her = ActorId::User(alice.id);
         let (agent, stranger) = (ActorId::Agent(AgentId::new()), ActorId::User(UserId::new()));
         let mut actors = none_running(&channel);
-        let mut hers = handing(&mut actors, her).await;
-        let mut agents = handing(&mut actors, agent).await;
+        let mut hers = handing(&mut actors, her, Takes::Channel).await;
+        let mut agents = handing(&mut actors, agent, Takes::Threads).await;
         let sent = |sender: ActorId, event: ActorEvent| {
             Envelope::new(EventContext { sender_id: sender, ..channel.event_context() }, event)
         };
@@ -2044,7 +2122,7 @@ mod tests {
             ..make_message(MessageId::new())
         };
         let mut actors = none_running(&channel);
-        let _alices = handing(&mut actors, alice_id).await;
+        let _alices = handing(&mut actors, alice_id, Takes::Channel).await;
         let first = said(0);
         channel
             .process_envelope(from(ActorEvent::CompleteMessageGenerated(first.clone())), &actors)
@@ -2062,7 +2140,11 @@ mod tests {
             (end.before(WINDOW), Position::new(251)),
             "the channel holds the end of its history (issue 379), after her join"
         );
-        assert_eq!(channel.visible_messages(alice_id).await.len(), 250, "the store all of it");
+        assert_eq!(
+            channel.visible_messages(alice_id, Takes::Channel).await.len(),
+            250,
+            "the store all of it"
+        );
 
         // A message before the window is changed as any: the check reads the store.
         channel
@@ -2102,8 +2184,8 @@ mod tests {
             Envelope::new(EventContext { sender_id: sender, ..channel.event_context() }, event)
         };
         let mut actors = none_running(&channel);
-        let mut alices = handing(&mut actors, alice_id).await;
-        let mut bobs = handing(&mut actors, bob_id).await;
+        let mut alices = handing(&mut actors, alice_id, Takes::Channel).await;
+        let mut bobs = handing(&mut actors, bob_id, Takes::Channel).await;
         let rejected = async |rx: &mut Box<dyn EventReceiver>| {
             let mut rejections = Vec::new();
             while let Some(envelope) = rx.try_recv().await {
@@ -2814,7 +2896,7 @@ mod tests {
         };
         start_all(&mut running).await;
         let (newcomer, mut told) = Listener::new(ActorId::User(UserId::new()));
-        let newcomer = Arc::new(newcomer.keeping(Heard::default()));
+        let newcomer = Arc::new(newcomer.keeping(Heard::default()).watching());
         let from = channel.reading_history(|history| history.end()).await;
 
         // Taken in, but `run` has not started it yet: what is said meanwhile
@@ -2857,7 +2939,7 @@ mod tests {
         let bob = ActorId::Agent(AgentId::new());
         let channel = channel_moderated_by(&[&alice], Arc::new(AskBack(bob))).await;
         let mut actors = none_running(&channel);
-        let mut rx = handing(&mut actors, bob).await;
+        let mut rx = handing(&mut actors, bob, Takes::Threads).await;
         let from_alice = |event| {
             Envelope::new(
                 EventContext { sender_id: ActorId::User(alice.id), ..channel.event_context() },
@@ -2986,6 +3068,52 @@ mod tests {
         assert!(elsewhere.contains(&alice), "a user, what is said in any thread");
     }
 
+    /// Issue 643: of what happens in a thread, an actor is delivered as it takes in the channel,
+    /// not as its id says: one with an agent's id that watches the whole channel what happens in
+    /// any thread, one that hears its threads nothing of another.
+    #[tokio::test]
+    async fn an_actor_is_delivered_as_it_takes_in_the_channel_not_by_its_kind() {
+        let alice = make_user("alice");
+        let channel = channel_with(&[&alice], Arc::new(AllowAllPolicy::new())).await;
+        let watching = ActorId::Agent(AgentId::new());
+        let hearing = ActorId::Agent(AgentId::new());
+        for actor in [
+            StandIn::watching(watching, "watching"),
+            StandIn::new(hearing, "hearing", ActorState::Idle),
+        ] {
+            // Who it is does not matter to delivery: the channel asks the actor.
+            channel
+                .adopt(
+                    Arc::new(actor),
+                    ResolvedParticipant::approver(channel.session_id, channel.id),
+                    in_thread_alone(ThreadId::line(channel.id)),
+                    None,
+                    None,
+                )
+                .await;
+        }
+        let alice = ActorId::User(alice.id);
+        let elsewhere = Envelope::new(
+            EventContext {
+                sender_id: alice,
+                thread_id: ThreadId::new(),
+                ..channel.event_context()
+            },
+            ActorEvent::CompleteMessageGenerated(Message {
+                sender_id: alice,
+                ..make_message(MessageId::new())
+            }),
+        );
+        let delivered: Vec<ActorId> = channel
+            .deliveries(&elsewhere, Routing::default(), None, false, None)
+            .await
+            .into_iter()
+            .map(|(to, _)| to)
+            .collect();
+        assert!(delivered.contains(&watching), "one watching, what is said in any thread");
+        assert!(!delivered.contains(&hearing), "one hearing its threads, nothing of another");
+    }
+
     /// Issue 557: what enters the channel is routed in the thread it happens in - its line - and
     /// recorded there; what names a thread the channel does not have is not let in, and its
     /// sender is told why, in the thread it named.
@@ -3005,7 +3133,7 @@ mod tests {
             )
         };
         let mut actors = none_running(&channel);
-        let mut alices = handing(&mut actors, alice_id).await;
+        let mut alices = handing(&mut actors, alice_id, Takes::Channel).await;
         let (line, elsewhere) = (ThreadId::line(channel.id), ThreadId::new());
         channel.process_envelope(said(line, "in the line"), &actors).await;
         channel.process_envelope(said(elsewhere, "elsewhere"), &actors).await;
@@ -3124,8 +3252,8 @@ mod tests {
         let his = ActorId::User(bob.id);
         let delegate = ActorId::Delegate(thread);
         let mut actors = none_running(&channel);
-        let mut alices = handing(&mut actors, hers).await;
-        let mut bobs = handing(&mut actors, his).await;
+        let mut alices = handing(&mut actors, hers, Takes::Channel).await;
+        let mut bobs = handing(&mut actors, his, Takes::Channel).await;
         let line = ThreadId::line(channel.id);
         let back = given(&channel, delegate, line, his, hers, Classification::CHANNEL_DEFAULT);
         channel.process_envelope(back, &actors).await;
@@ -3243,7 +3371,7 @@ mod tests {
             channel_moderated_by(&[&alice, &bob], Arc::new(AskBack(ActorId::User(bob.id)))).await;
         let his = ActorId::User(bob.id);
         let mut running = none_running(&channel);
-        let mut rx = handing(&mut running, his).await;
+        let mut rx = handing(&mut running, his, Takes::Channel).await;
         let hers = ActorId::User(alice.id);
         let said = Message { sender_id: hers, ..make_message(MessageId::new()) };
         channel
@@ -3295,8 +3423,8 @@ mod tests {
 
     #[async_trait::async_trait]
     impl Moderator for Told {
-        async fn route(&self, event: &Envelope, _: &SecurityContext, _: bool) -> Routing {
-            self.0.lock().unwrap().push(event.clone());
+        async fn route(&self, admitted: &Admitted) -> Routing {
+            self.0.lock().unwrap().push(admitted.envelope().clone());
             Routing::default()
         }
         fn add_actor(&self, _: Arc<dyn Actor>) {}
@@ -3400,7 +3528,7 @@ mod tests {
         let channel = channel_moderated_by(&[&alice], Arc::<Told>::clone(&told)).await;
         let hers = ActorId::User(alice.id);
         let mut running = none_running(&channel);
-        let mut rx = handing(&mut running, hers).await;
+        let mut rx = handing(&mut running, hers, Takes::Channel).await;
         let agent = ActorId::Agent(AgentId::new());
         let hidden = ToolCall {
             id: Some("1".to_string()),

@@ -141,3 +141,40 @@ has to be found and changed when a third kind of party comes - a messenger conta
   `RunningActors` keeps while the actor leaves. The tests' persons stand in without turns
   (`StandIn::without_turns`), and a forged agent's turn is sent by one that has them
   (`Forger::with_turns`).
+- **2026-12-10** — Decided with the maintainer, in place of one value for what the channel learns
+  of an actor as its task starts: its turns and how it takes in its channel are never needed
+  together - the first at the door and for the hops, for an actor leaving too, the second for
+  delivery, an actor's inbox and the moderator's notices, of actors in the table -, so a value of
+  both would be a type of no concept of its own. The moderator is handed the event the door
+  admitted (`Moderator::route(&Admitted)`), which carries the envelope, the context and whether its
+  sender has turns, in place of the flag beside them; `Thread::route` hands it what is published
+  of it (`Admitted::published`). `SentBy::admits` keeps its flag, an input there.
+- **2026-12-10** — Step 4 done, as laid out with the maintainer: how a participant takes in its
+  channel is a value of its own (`Takes`: the whole channel, sorted by thread itself - a person's
+  frontend -, or the threads it takes part in - an agent), told by its actor (`Actor::takes`, the
+  threads by default, the whole channel for the user's actor) and carried by the reader of a
+  history (`Reader::Participant`, `Reader::participant(actor, takes)`). Whom something goes to
+  names those that take in the channel either way (`Recipients { watchers, hearers }`, the stored
+  fields and the store's filters `ToWatchers`, `ToHearers` renamed with them), and what reaches a
+  participant is decided by how it takes in the channel, no longer by its kind
+  (`Recipients::goes_to`, `reaches`, `Filter::seen_by`); an approver and a delegate stay keyed by
+  their id, which is who they are. The channel delivers as each actor tells; an actor's inbox is
+  told as its task starts how its actor takes in the channel, as it is told the actor's filter, and
+  reads on from the history so (`Inbox::open`, `Behind::recorded_for`) - no look-up in the table,
+  which an actor leaving is out of while its inbox may still be open. The moderator holds its
+  actors in one map, asking each whether it has turns - whom a policy chooses from, whom a mention
+  asks - and how it takes in the channel - who is told what it could not decide and a chain cut
+  off; the views read for a person through a frontend as the whole channel and for an agent, or its
+  context, as its threads. Kept by kind, with the reason at the place: what is asked of or told a
+  person alone - a question, the start of a command they asked for, an approval they are to give -
+  goes to the persons among those it names (`Recipients::persons_among`), the one way it is written
+  in all four places, the whole watchers being `Recipients::participants(false)`. Tests hold
+  delivery, an inbox reading on, a reader, the moderator's notice and the store's filter against
+  what is decided in memory by how a participant takes in the channel, not its id. Stored
+  histories break with the renamed fields (`recipients.users`, `recipients.agents` become
+  `recipients.watchers`, `recipients.hearers`): the stored channel states with their histories
+  are to be deleted, in whichever store keeps them (JSON, home, Postgres).
+- **2026-12-10** — Left as the issue's last step, decided with the maintainer: the shape of
+  `Actor::turns` - an optional capability of a trait, reached by an accessor with a `None` default,
+  as `fold` in the store - is discussed with the maintainer, alternatives included, before it goes
+  into PATTERNS.md; the issue stays in progress until then.

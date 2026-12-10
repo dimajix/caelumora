@@ -22,7 +22,7 @@ pub mod testing;
 
 pub use entry::HistoryEntry;
 pub use filter::{HistoryField, KeptItem};
-pub use reader::{Attended, Heard, Reader, EVERY_POSITION};
+pub use reader::{Attended, Heard, Reader, Takes, EVERY_POSITION};
 pub use recorded::{Audience, Recipients, Recorded};
 pub use standing::{Attendance, HistoryFold, StandingItems};
 

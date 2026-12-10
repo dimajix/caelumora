@@ -20,7 +20,7 @@ use caelumora_domain::channel::{HistoryAccess, ThreadId, ThreadOrigin};
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::ModelProfile;
-use caelumora_domain::history::{HistoryEntry, Reader, EVERY_POSITION};
+use caelumora_domain::history::{HistoryEntry, Reader, Takes, EVERY_POSITION};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{MessageEvent, MessageId, MessageRole};
 use caelumora_domain::session::testing::make_session;
@@ -250,7 +250,7 @@ async fn asked(model: &Gated, calls: usize) {
 async fn until_said(channel: &ChannelLoop, alice: UserId, text: &str) -> Vec<Message> {
     time::timeout(Duration::from_secs(10), async {
         loop {
-            let said = channel.visible_messages(ActorId::User(alice)).await;
+            let said = channel.visible_messages(ActorId::User(alice), Takes::Channel).await;
             if said.iter().any(|m| m.content.as_deref() == Some(text)) {
                 break said;
             }
@@ -1374,7 +1374,7 @@ async fn an_agent_takes_note_of_who_left_without_responding() {
             if participant == context.initiator_id && by == context.initiator_id
     )));
     assert!(matches!(
-        channel.visible_entries(ActorId::Agent(agent)).await.last(),
+        channel.visible_entries(ActorId::Agent(agent), Takes::Threads).await.last(),
         Some(HistoryEntry::ParticipantLeft { participant, by, .. })
             if *participant == context.initiator_id && *by == context.initiator_id
     ));
@@ -1596,7 +1596,7 @@ async fn an_agent_given_something_to_read_wakes_takes_it_in_and_answers() {
         "its record of what it was given: {recorded:?}"
     );
     // What it is given again from the history, as after a restart (issue 223): by name.
-    let readable = channel.visible_entries(ActorId::Agent(agent)).await;
+    let readable = channel.visible_entries(ActorId::Agent(agent), Takes::Threads).await;
     assert!(
         readable.iter().any(|entry| matches!(
             entry,
@@ -1981,7 +1981,7 @@ async fn an_agent_that_calls_stop_ends_its_turn_with_the_call_and_sleeps() {
     assert!(stored.turns().next().is_none(), "the turn was taken over");
     assert!(
         channel
-            .visible_messages(ActorId::Agent(agent))
+            .visible_messages(ActorId::Agent(agent), Takes::Threads)
             .await
             .iter()
             .any(|m| m.content.as_deref() == Some("Good bye.")),
@@ -2682,7 +2682,11 @@ async fn a_turn_that_fails_after_a_tool_ran_keeps_what_it_said_and_the_agent_is_
         "in the transcript"
     );
     assert!(
-        channel.visible_messages(ActorId::Agent(agent)).await.iter().any(|m| m.id == calculate.id),
+        channel
+            .visible_messages(ActorId::Agent(agent), Takes::Threads)
+            .await
+            .iter()
+            .any(|m| m.id == calculate.id),
         "and in the channel's history, as the agent said it"
     );
 
@@ -4229,7 +4233,7 @@ async fn an_agent_that_starts_hears_another_agents_answer_as_its_words_without_t
     );
     assert!(heard[0].tool_calls.is_empty(), "not the other's call, as if its own");
     let kept: Vec<_> = channel
-        .visible_messages(ActorId::Agent(agent))
+        .visible_messages(ActorId::Agent(agent), Takes::Threads)
         .await
         .iter()
         .map(|m| (m.id, m.role))
@@ -4300,7 +4304,7 @@ async fn an_agent_that_starts_takes_in_what_it_missed_as_what_it_hears() {
     let contents =
         |messages: Vec<Message>| messages.into_iter().filter_map(|m| m.content).collect::<Vec<_>>();
     assert_eq!(
-        contents(channel.visible_messages(ActorId::Agent(agent)).await),
+        contents(channel.visible_messages(ActorId::Agent(agent), Takes::Threads).await),
         ["hello", "the secret is 42"],
         "the channel's history holds all it missed, for it"
     );
@@ -4342,7 +4346,7 @@ async fn all_an_agent_was_offered_is_in_its_channels_history_and_what_passes_its
         |messages: Vec<Message>| messages.into_iter().filter_map(|m| m.content).collect::<Vec<_>>();
     let state = channel.stored_agent_channel_state(agent).await.unwrap();
     assert!(
-        contents(channel.visible_messages(ActorId::Agent(agent)).await)
+        contents(channel.visible_messages(ActorId::Agent(agent), Takes::Threads).await)
             .contains(&"the secret is 42".to_string()),
         "the channel's history holds all it was offered, for it"
     );

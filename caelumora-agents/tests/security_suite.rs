@@ -307,7 +307,7 @@ async fn who_sees_a_running_agents_reasoning_follows_its_personality_as_last_tak
 #[tokio::test]
 #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
 async fn what_only_an_agents_owner_sees_is_recorded_and_reaches_nobody_else() {
-    use caelumora_domain::history::{HistoryEntry, Reader};
+    use caelumora_domain::history::{HistoryEntry, Reader, Takes};
     use caelumora_domain::message::MessageRole;
     let answer = Message {
         role: MessageRole::Assistant,
@@ -360,7 +360,11 @@ async fn what_only_an_agents_owner_sees_is_recorded_and_reaches_nobody_else() {
     let recorded = time::timeout(Duration::from_secs(5), async {
         loop {
             if let Some((_, item)) = histories
-                .said(key, &Reader::participant(ActorId::Agent(helper)), answered.id)
+                .said(
+                    key,
+                    &Reader::participant(ActorId::Agent(helper), Takes::Threads),
+                    answered.id,
+                )
                 .await
                 .unwrap()
             {

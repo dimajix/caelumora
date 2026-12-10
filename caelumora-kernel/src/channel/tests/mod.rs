@@ -150,7 +150,8 @@ pub(super) struct AskBack(pub(super) ActorId);
 
 #[async_trait::async_trait]
 impl Moderator for AskBack {
-    async fn route(&self, event: &Envelope, _: &SecurityContext, _: bool) -> Routing {
+    async fn route(&self, admitted: &Admitted) -> Routing {
+        let event = admitted.envelope();
         Routing {
             audience: Audience::Only(vec![self.0]),
             ask: vec![self.0],

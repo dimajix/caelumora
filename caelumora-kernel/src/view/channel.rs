@@ -20,7 +20,7 @@ use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::confidentiality::{Place, Reading};
 use caelumora_domain::content::{ContentId, ContentRef};
-use caelumora_domain::history::{HistoryEntry, HistoryField, HistoryPage, Reader};
+use caelumora_domain::history::{HistoryEntry, HistoryField, HistoryPage, Reader, Takes};
 use caelumora_domain::message::{Message, MessageId, TokenUsage};
 use caelumora_domain::query::Filter;
 use caelumora_domain::removal::Removal;
@@ -479,6 +479,16 @@ impl ChannelView {
         self.views().viewer().context().caller_id
     }
 
+    /// How the viewer takes in the channel it reads through the views: a person through a
+    /// frontend that shows the whole channel, an agent its threads - who reads, not its actor,
+    /// which a channel that does not run has not.
+    fn reader_takes(&self) -> Takes {
+        match self.reader() {
+            ActorId::User(_) => Takes::Channel,
+            _ => Takes::Threads,
+        }
+    }
+
     /// As whom the viewer reads the history (issue 417): as the participant
     /// they are or were, given what went to them and what they sent - and of
     /// the agents whose context they may read, their reasoning that is the
@@ -491,7 +501,8 @@ impl ChannelView {
             || self.channel.former.iter().any(|left| left.participant.actor_id() == reader);
         match self.reading {
             Reading::Whole if took_part => {
-                Reader::Participant { actor: reader, contexts: self.contexts_read().await }
+                let contexts = self.contexts_read().await;
+                Reader::Participant { actor: reader, contexts, takes: self.reader_takes() }
             }
             _ => Reader::Outsider,
         }
@@ -704,7 +715,7 @@ impl ChannelView {
             Filter::addressing(viewer),
         ])));
         let key = self.channel.id;
-        let reader = Reader::participant(viewer);
+        let reader = Reader::participant(viewer, Takes::Channel);
         let counted = self
             .views()
             .histories()

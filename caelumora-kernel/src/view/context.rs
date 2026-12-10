@@ -14,7 +14,7 @@ use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{ContextResolver, ResolvedContext};
 #[cfg(any(test, feature = "test-support"))]
 use caelumora_domain::history::History;
-use caelumora_domain::history::{HistoryField, HistoryPage, Reader};
+use caelumora_domain::history::{HistoryField, HistoryPage, Reader, Takes};
 use caelumora_domain::message::MessageId;
 use caelumora_domain::prompt_catalogue::{PromptCatalogue, PromptError};
 use caelumora_domain::query::Filter;
@@ -117,11 +117,10 @@ impl AgentContextView {
         ActorId::Agent(self.agent)
     }
 
-    /// As whom what the agent saw is read (issue 417): as the agent - its
-    /// viewer may read its context, so it is given what the agent was, and
-    /// what it said in full.
+    /// As whom what the agent saw is read (issue 417): as the agent, taking in its threads - its
+    /// viewer may read its context, so it is given what the agent was, and what it said in full.
     fn reading_as(&self) -> Reader {
-        Reader::participant(self.actor())
+        Reader::participant(self.actor(), Takes::Threads)
     }
 
     /// What the agent is given of the conversation as its state holds it:

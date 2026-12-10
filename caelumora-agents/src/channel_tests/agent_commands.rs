@@ -5,6 +5,7 @@ use super::*;
 use crate::tool::turn_end::TURN_END_KIND;
 use caelumora_api::command::CommandError;
 use caelumora_domain::channel::ThreadId;
+use caelumora_domain::history::Takes;
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::tool::testing::make_tool_call;
 use caelumora_domain::transcript::TranscriptEntry;
@@ -205,7 +206,7 @@ async fn a_command_that_fails_is_told_to_the_issuer_and_leaves_nothing_behind() 
     );
     for (reader, told) in [(ActorId::User(alice), 1), (ActorId::User(UserId::new()), 0)] {
         let seen = channel
-            .visible_entries(reader)
+            .visible_entries(reader, Takes::Channel)
             .await
             .iter()
             .filter(|e| matches!(e, HistoryEntry::CommandFailed { .. }))

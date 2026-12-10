@@ -52,7 +52,9 @@ use caelumora_domain::component::ComponentFailPolicy;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::content::ContentId;
 use caelumora_domain::history::testing::{items_of, messages_of};
-use caelumora_domain::history::{Attended, Audience, History, HistoryEntry, Reader, Recorded};
+use caelumora_domain::history::{
+    Attended, Audience, History, HistoryEntry, Reader, Recorded, Takes,
+};
 use caelumora_domain::message::Message;
 use caelumora_domain::message::MessageId;
 use caelumora_domain::security::SecurityAttributes;
@@ -421,7 +423,11 @@ impl ChannelLoop {
         };
         // Shown as it is let in, recorded right after.
         time::timeout(Duration::from_secs(5), async {
-            while !self.visible_messages(ActorId::User(user)).await.iter().any(|m| m.id == said.id)
+            while !self
+                .visible_messages(ActorId::User(user), Takes::Channel)
+                .await
+                .iter()
+                .any(|m| m.id == said.id)
             {
                 time::sleep(Duration::from_millis(10)).await;
             }
@@ -462,10 +468,10 @@ impl ChannelLoop {
         state
     }
 
-    /// The messages `participant` sees of the history, read from the store
-    /// as a view reads them (issues 379, 417).
-    pub async fn visible_messages(&self, participant: ActorId) -> Vec<Message> {
-        self.visible_entries(participant)
+    /// The messages `participant`, taking in the channel as `takes` says, sees of the history, read
+    /// from the store as a view reads them (issues 379, 417).
+    pub async fn visible_messages(&self, participant: ActorId, takes: Takes) -> Vec<Message> {
+        self.visible_entries(participant, takes)
             .await
             .iter()
             .filter_map(HistoryEntry::said)
@@ -473,11 +479,18 @@ impl ChannelLoop {
             .collect()
     }
 
-    /// The entries `participant` sees of the history, as `visible_messages`
-    /// reads them: who joined or left among them (issue 408).
-    pub async fn visible_entries(&self, participant: ActorId) -> Vec<HistoryEntry> {
+    /// The entries `participant`, taking in the channel as `takes` says, sees of the history, as
+    /// `visible_messages` reads them: who joined or left among them (issue 408).
+    pub async fn visible_entries(&self, participant: ActorId, takes: Takes) -> Vec<HistoryEntry> {
         self.history_store
-            .page(self.id, &Reader::participant(participant), Position::START, None, 10_000, None)
+            .page(
+                self.id,
+                &Reader::participant(participant, takes),
+                Position::START,
+                None,
+                10_000,
+                None,
+            )
             .await
             .expect("the history is read")
             .entries()

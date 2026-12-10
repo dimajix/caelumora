@@ -525,15 +525,13 @@ impl Envelope {
         }
     }
 
-    /// Whom the envelope goes to by the rule every channel delivers by
-    /// (issue 418), unless a moderator decides otherwise. What the history
-    /// records goes to whom its entry goes to (`HistoryEntry::recipients`,
-    /// issue 223): one rule for what is delivered and what is read later.
-    /// Of the rest, how an answer comes about, where an agent stands and the
-    /// start of what it does of its own accord go to the users (issues 220,
-    /// 243, 284); the start of a command to whom asked for it (issue 299);
-    /// a user's answers to questions to the agent that asked them (issue
-    /// 165). Nothing that only asks - a nudge, a wakeup.
+    /// Whom the envelope goes to by the rule every channel delivers by (issue 418), unless a
+    /// moderator decides otherwise. What the history records goes to whom its entry goes to
+    /// (`HistoryEntry::recipients`, issue 223): one rule for what is delivered and what is read
+    /// later. Of the rest, how an answer comes about, where an agent stands and the start of what
+    /// it does of its own accord go to the watchers (issues 220, 243, 284); the start of a command
+    /// to the person who asked for it (issue 299); a person's answers to questions to the agent
+    /// that asked them (issue 165). Nothing that only asks - a nudge, a wakeup.
     ///
     /// Whether it goes back to its sender is the channel's to decide: only
     /// what it announces in someone's name does.
@@ -549,7 +547,7 @@ impl Envelope {
             | ActorEvent::IntermediatePartialGenerated(_)
             | ActorEvent::PlanStepFinished { .. }
             | ActorEvent::ActivityStarted { .. } => Recipients::participants(false),
-            ActorEvent::CommandStarted { to, .. } => Recipients::users(Some(vec![*to])),
+            ActorEvent::CommandStarted { to, .. } => Recipients::persons_among([*to]),
             ActorEvent::QuestionAnswered { agent_id, .. }
             | ActorEvent::QuestionDeclined { agent_id, .. }
                 if sender.as_user_id().is_some() =>
@@ -799,7 +797,7 @@ mod tests {
     use crate::approval::ApproverId;
     use crate::channel::ThreadOrigin;
     use crate::confidentiality::{Classification, Visibility};
-    use crate::history::{Audience, KeptItem, Recorded};
+    use crate::history::{Audience, KeptItem, Recorded, Takes};
     use crate::message::testing::{id, make_message};
     use crate::message::{Message, MessageId, MessageRole};
     use crate::query::Filter;
@@ -1199,8 +1197,19 @@ mod tests {
                 .chain(&self.users)
                 .chain([&self.approver])
                 .copied()
-                .filter(|id| recipients.goes_to(*id, &taking_part, envelope.thread()))
+                .filter(|id| {
+                    recipients.goes_to(*id, self.takes(*id), &taking_part, envelope.thread())
+                })
                 .collect()
+        }
+
+        /// How `id` takes in the channel: its users the whole channel, as a frontend does, the
+        /// others their threads.
+        fn takes(&self, id: ActorId) -> Takes {
+            match self.users.contains(&id) {
+                true => Takes::Channel,
+                false => Takes::Threads,
+            }
         }
 
         fn users_and_agents(&self) -> HashSet<ActorId> {

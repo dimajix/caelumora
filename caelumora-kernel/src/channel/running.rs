@@ -125,7 +125,8 @@ impl RunningActors {
         let id = actor.id();
         let has_turns = actor.turns().is_some();
         let behind = Weak::clone(&self.behind);
-        let (inbox, actor_rx) = Inbox::open(id, actor.event_filter(), heard, end, behind);
+        let (inbox, actor_rx) =
+            Inbox::open(id, actor.event_filter(), actor.takes(), heard, end, behind);
         let actor_rx: Box<InboxReceiver> = Box::new(actor_rx);
         // It sends only in its own name (issue 228).
         let output = Box::new(InMemoryEventSender::new(self.output.clone()));

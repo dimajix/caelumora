@@ -21,7 +21,7 @@ use std::iter;
 /// of (`ChannelLoop::record_and_route`): so that what the channel says itself never reaches one
 /// (issue 658).
 #[derive(Debug)]
-pub(super) struct Admitted {
+pub(crate) struct Admitted {
     envelope: Envelope,
     context: SecurityContext,
     has_turns: bool,
@@ -29,24 +29,40 @@ pub(super) struct Admitted {
 
 impl Admitted {
     /// The event as admitted.
-    pub(super) fn envelope(&self) -> &Envelope {
+    pub(crate) fn envelope(&self) -> &Envelope {
         &self.envelope
     }
 
     /// The context of its sender, as the channel admitted it.
-    pub(super) fn context(&self) -> &SecurityContext {
+    pub(crate) fn context(&self) -> &SecurityContext {
         &self.context
     }
 
     /// Whether its sender has turns of its own (`RunningActors::has_turns`): what it says counts as
     /// a hop of a chain between such actors.
-    pub(super) fn has_turns(&self) -> bool {
+    pub(crate) fn has_turns(&self) -> bool {
         self.has_turns
+    }
+
+    /// What everybody may see of it (`Envelope::published`), admitted as it was; `None` where
+    /// nothing of it is published.
+    pub(super) fn published(&self) -> Option<Admitted> {
+        let envelope = self.envelope.published()?;
+        Some(Admitted { envelope, context: self.context.clone(), has_turns: self.has_turns })
     }
 
     /// The event as admitted, taken out to be recorded and delivered.
     pub(super) fn into_envelope(self) -> Envelope {
         self.envelope
+    }
+}
+
+/// How the tests of a moderator have an event admitted, past the door.
+#[cfg(test)]
+impl Admitted {
+    /// `envelope`, admitted in `context`, its sender having turns of its own if `has_turns`.
+    pub(crate) fn new(envelope: Envelope, context: SecurityContext, has_turns: bool) -> Self {
+        Self { envelope, context, has_turns }
     }
 }
 

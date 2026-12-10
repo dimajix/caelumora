@@ -8,7 +8,7 @@ use super::{Answer, ChannelError, ChannelLoop, ChannelLoopChange, ThreadSpec};
 use anyhow::Result;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::{Channel, ChannelId, Opening, ThreadId, ThreadOrigin, ThreadState};
-use caelumora_domain::history::Reader;
+use caelumora_domain::history::{Reader, Takes};
 use caelumora_domain::store::Stored;
 use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext, OPEN_THREAD};
 use caelumora_store::history::HistoryStore;
@@ -264,7 +264,7 @@ pub(crate) async fn require_origin(
     origin: ThreadOrigin,
 ) -> Result<()> {
     let person @ ActorId::User(_) = context.caller_id else { return Ok(()) };
-    let reader = Reader::participant(person);
+    let reader = Reader::participant(person, Takes::Channel);
     let said = match histories.said(channel, &reader, origin.message).await {
         Ok(said) => said,
         Err(e) => {

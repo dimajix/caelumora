@@ -23,7 +23,7 @@ use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::ContextItem;
 use caelumora_domain::digest;
 use caelumora_domain::external_agent::{OpenTaskState, TaskId};
-use caelumora_domain::history::{Heard, HistoryEntry, Reader, EVERY_POSITION};
+use caelumora_domain::history::{Heard, HistoryEntry, Reader, Takes, EVERY_POSITION};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::security::SecurityAttributes;
 use caelumora_domain::session::testing::{bare_session, make_session};
@@ -275,7 +275,7 @@ async fn what_an_external_agents_perceive_processors_drop_is_kept_but_never_give
 
     let contents =
         |messages: Vec<Message>| messages.into_iter().filter_map(|m| m.content).collect::<Vec<_>>();
-    let seen = channel.visible_messages(ActorId::Agent(agent)).await;
+    let seen = channel.visible_messages(ActorId::Agent(agent), Takes::Threads).await;
     assert_eq!(
         contents(seen.clone()),
         vec!["hello", "Hello, alice.", "the secret is 42"],
@@ -396,7 +396,7 @@ async fn an_external_agent_is_given_what_was_said_since_it_was_last_asked_and_an
     let state = channel.stored_agent_channel_state(agent).await.unwrap();
     assert_eq!(state.remote.conversation, Some(conversation));
     assert!(state.remote.open_tasks.is_empty(), "both tasks ended");
-    let seen = channel.visible_messages(ActorId::Agent(agent)).await;
+    let seen = channel.visible_messages(ActorId::Agent(agent), Takes::Threads).await;
     let kept: Vec<_> = seen.iter().filter_map(|m| m.content.clone()).collect();
     assert_eq!(
         kept,
@@ -544,7 +544,7 @@ async fn an_agent_is_given_the_times_of_messages_in_its_sessions_time_zone_as_it
         .unwrap();
     let second = answered(&mut events, agent).await;
 
-    let seen = channel.visible_messages(ActorId::User(alice_of(&context))).await;
+    let seen = channel.visible_messages(ActorId::User(alice_of(&context)), Takes::Channel).await;
     let at = |text: &str| {
         seen.iter().find(|m| m.content.as_deref() == Some(text)).expect("said").timestamp
     };
@@ -649,7 +649,11 @@ async fn an_external_agent_tells_its_remote_agent_of_a_message_it_was_given_that
         "what its answer was given, word for word"
     );
     assert!(
-        channel.visible_messages(ActorId::Agent(agent)).await.iter().all(|m| m.notice_of.is_none()),
+        channel
+            .visible_messages(ActorId::Agent(agent), Takes::Threads)
+            .await
+            .iter()
+            .all(|m| m.notice_of.is_none()),
         "a notice is never in the channel's history"
     );
     running.abort();
@@ -769,7 +773,11 @@ async fn an_external_agent_s_answer_carries_the_turn_its_start_announced() {
         "and what it answers"
     );
     assert_eq!(
-        channel.visible_messages(ActorId::Agent(agent)).await.last().and_then(|m| m.turn_id),
+        channel
+            .visible_messages(ActorId::Agent(agent), Takes::Threads)
+            .await
+            .last()
+            .and_then(|m| m.turn_id),
         Some(started),
         "recorded so in the channel's history"
     );
@@ -1276,7 +1284,7 @@ async fn lowering_the_channel_gives_up_an_open_task_between_requests() {
     assert!(state.remote.open_tasks.is_empty(), "and forgotten");
     assert!(
         channel
-            .visible_messages(ActorId::Agent(agent))
+            .visible_messages(ActorId::Agent(agent), Takes::Threads)
             .await
             .iter()
             .all(|m| m.sender_id != ActorId::Agent(agent)),
@@ -1769,7 +1777,7 @@ async fn an_open_task_whose_answer_broke_off_is_followed_and_its_end_said_unaske
     assert!(state.remote.open_tasks.is_empty(), "the task ended");
     assert_eq!(
         channel
-            .visible_messages(ActorId::Agent(agent))
+            .visible_messages(ActorId::Agent(agent), Takes::Threads)
             .await
             .last()
             .and_then(|m| m.content.clone())
@@ -1954,7 +1962,7 @@ async fn an_answer_that_broke_off_is_said_once_in_full_when_its_task_ends() {
         assert_eq!(said.len(), 1);
         assert_eq!(said[0].content.as_deref(), Some(expected), "said once, in full");
         let own: Vec<_> = channel
-            .visible_messages(ActorId::Agent(agent))
+            .visible_messages(ActorId::Agent(agent), Takes::Threads)
             .await
             .into_iter()
             .filter(|m| m.sender_id == ActorId::Agent(agent))
@@ -2272,7 +2280,7 @@ async fn lowering_the_channel_gives_up_an_external_agents_answer_under_way() {
     assert!(state.remote.open_tasks.is_empty(), "and forgotten");
     assert!(
         channel
-            .visible_messages(ActorId::Agent(agent))
+            .visible_messages(ActorId::Agent(agent), Takes::Threads)
             .await
             .iter()
             .all(|m| m.sender_id != ActorId::Agent(agent)),
@@ -2385,7 +2393,7 @@ async fn a_followed_task_that_fails_says_so_and_keeps_nothing_of_what_came_befor
     assert!(state.remote.open_tasks.is_empty(), "the failed task ended");
     assert!(
         channel
-            .visible_messages(ActorId::Agent(agent))
+            .visible_messages(ActorId::Agent(agent), Takes::Threads)
             .await
             .iter()
             .all(|m| m.sender_id != ActorId::Agent(agent)),
@@ -2425,7 +2433,7 @@ async fn a_followed_task_whose_stream_breaks_says_nothing_and_stays_open() {
     );
     assert!(
         channel
-            .visible_messages(ActorId::Agent(agent))
+            .visible_messages(ActorId::Agent(agent), Takes::Threads)
             .await
             .iter()
             .all(|m| m.sender_id != ActorId::Agent(agent)),

@@ -38,7 +38,7 @@ use caelumora_domain::external_agent::ConversationId;
 use caelumora_domain::group::{Group, GroupId};
 use caelumora_domain::history::testing::items_of;
 use caelumora_domain::history::{
-    Attended, Audience, History, HistoryEntry, HistoryFold, HistoryPage, Reader, Recorded,
+    Attended, Audience, History, HistoryEntry, HistoryFold, HistoryPage, Reader, Recorded, Takes,
     EVERY_POSITION,
 };
 use caelumora_domain::kept::{Kept, KeptKind};
@@ -1807,22 +1807,37 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
         said.and_then(|(_, item)| item.entry.said().map(|m| m.tool_calls.len()))
     };
     assert_eq!(
-        calls(histories.said(key, &Reader::participant(speaker), id(602)).await.unwrap()),
+        calls(
+            histories
+                .said(key, &Reader::participant(speaker, Takes::Threads), id(602))
+                .await
+                .unwrap()
+        ),
         Some(1),
         "its sender reads it in full"
     );
     assert_eq!(
-        calls(histories.said(key, &Reader::participant(user), id(602)).await.unwrap()),
+        calls(
+            histories.said(key, &Reader::participant(user, Takes::Channel), id(602)).await.unwrap()
+        ),
         Some(0),
         "everyone else as it was published"
     );
     assert_eq!(calls(histories.said(key, &Reader::Outsider, id(602)).await.unwrap()), Some(0));
     assert!(
-        histories.said(key, &Reader::participant(user), id(603)).await.unwrap().is_some(),
+        histories
+            .said(key, &Reader::participant(user, Takes::Channel), id(603))
+            .await
+            .unwrap()
+            .is_some(),
         "what went to them alone"
     );
     assert!(
-        histories.said(key, &Reader::participant(other), id(603)).await.unwrap().is_none(),
+        histories
+            .said(key, &Reader::participant(other, Takes::Channel), id(603))
+            .await
+            .unwrap()
+            .is_none(),
         "not to another"
     );
     assert!(
@@ -1830,7 +1845,11 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
         "nor to an outsider"
     );
     assert!(
-        histories.said(key, &Reader::participant(stranger), id(602)).await.unwrap().is_none(),
+        histories
+            .said(key, &Reader::participant(stranger, Takes::Channel), id(602))
+            .await
+            .unwrap()
+            .is_none(),
         "nothing that went to every participant to who never was one"
     );
     assert_eq!(
@@ -1852,7 +1871,14 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
     assert_eq!(
         last(
             histories
-                .page(key, &Reader::participant(user), Position::START, None, 2, None)
+                .page(
+                    key,
+                    &Reader::participant(user, Takes::Channel),
+                    Position::START,
+                    None,
+                    2,
+                    None
+                )
                 .await
                 .unwrap()
         ),
@@ -1862,7 +1888,14 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
     assert_eq!(
         last(
             histories
-                .page(key, &Reader::participant(other), Position::START, None, 5, None)
+                .page(
+                    key,
+                    &Reader::participant(other, Takes::Channel),
+                    Position::START,
+                    None,
+                    5,
+                    None
+                )
                 .await
                 .unwrap()
         ),
@@ -1870,7 +1903,11 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
         "a page is filled with what they may see"
     );
     let seen = histories
-        .entries(key, &Reader::participant(other), Position::new(600)..Position::MAX)
+        .entries(
+            key,
+            &Reader::participant(other, Takes::Channel),
+            Position::new(600)..Position::MAX,
+        )
         .await
         .unwrap();
     assert_eq!(
@@ -1941,8 +1978,10 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
         )
     });
     states.put(channel, &mut turns).await.expect("put");
-    let head =
-        histories.entries(key, &Reader::participant(user), first..first.next()).await.unwrap();
+    let head = histories
+        .entries(key, &Reader::participant(user, Takes::Channel), first..first.next())
+        .await
+        .unwrap();
     assert_eq!(
         head.first().map(|node| {
             let context = &node.entry.context;
@@ -1951,13 +1990,15 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
         Some((thread, user, 2)),
         "with the context it came in"
     );
-    let answer = histories.answer(key, &Reader::participant(user), ended).await.unwrap();
+    let answer =
+        histories.answer(key, &Reader::participant(user, Takes::Channel), ended).await.unwrap();
     assert_eq!(
         answer.iter().map(|m| (m.id, m.tool_calls.len())).collect::<Vec<_>>(),
         [(id(701), 0), (id(703), 0)],
         "the turn's, not internal, as published"
     );
-    let of_sender = histories.answer(key, &Reader::participant(speaker), ended).await.unwrap();
+    let of_sender =
+        histories.answer(key, &Reader::participant(speaker, Takes::Threads), ended).await.unwrap();
     assert_eq!(
         of_sender.iter().map(|m| m.tool_calls.len()).collect::<Vec<_>>(),
         [1, 1],
@@ -1965,7 +2006,7 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
     );
     assert_eq!(
         histories
-            .answer(key, &Reader::participant(user), first.next())
+            .answer(key, &Reader::participant(user, Takes::Channel), first.next())
             .await
             .unwrap()
             .iter()
@@ -1975,12 +2016,16 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
         "the turn before"
     );
     assert!(
-        histories.answer(key, &Reader::participant(user), first).await.unwrap().is_empty(),
+        histories
+            .answer(key, &Reader::participant(user, Takes::Channel), first)
+            .await
+            .unwrap()
+            .is_empty(),
         "no turn ends there"
     );
     assert!(
         histories
-            .answer(key, &Reader::participant(user), Position::new(100_000))
+            .answer(key, &Reader::participant(user, Takes::Channel), Position::new(100_000))
             .await
             .unwrap()
             .is_empty(),
@@ -2013,7 +2058,7 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
     let opened = ActorEvent::ThreadOpened { thread: ThreadId::new(), origin };
     threads.enter(in_thread(its, user, opened));
     states.put(channel, &mut threads).await.expect("put");
-    let as_listener = Reader::participant(listener);
+    let as_listener = Reader::participant(listener, Takes::Threads);
     let page = histories.page(key, &as_listener, from, None, 10, None).await.unwrap();
     let paged: Vec<_> = page.entries().filter_map(HistoryEntry::said).map(|m| m.id).collect();
     assert_eq!(paged, [id(900)], "a page: what happened in its thread, nothing of another");

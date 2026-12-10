@@ -3,7 +3,7 @@
 //! the envelope it came in, so that it is delivered again as it came (issue 223); and what a reader
 //! is given of it (`Recorded::seen_by`, `Recorded::as_seen_by`).
 
-use super::{Attended, HistoryEntry, Reader, EVERY_POSITION};
+use super::{Attended, HistoryEntry, Reader, Takes, EVERY_POSITION};
 use crate::actor::{ActorId, Envelope, EventContext};
 use crate::agent::AgentId;
 use crate::chain::Position;
@@ -54,20 +54,23 @@ pub enum Audience {
 }
 
 /// Whom something in a channel goes to, resolved as it is recorded (issue 417): every participant
-/// of the kinds it names at the time and place - whoever's range holds the entry's position, an
-/// agent's in the thread it happened in, or any for the whole channel (issue 557, `reaches`) -,
-/// the channel's approvers, and whom it names, participant or not. What a store filters by - for a
+/// that takes in the channel as it names at the time and place - whoever's range holds the entry's
+/// position, of one that takes in its threads in the thread it happened in, or any for the whole
+/// channel (issue 557, `reaches`) -, the channel's approvers, and whom it names, participant or
+/// not. What a store filters by - for a
 /// database, a `WHERE` over the kept item and where the reader took part (`Recorded::seen_by`);
 /// and, read off an envelope, whom a channel delivers it to (`Envelope::recipients`, `goes_to`).
 /// Nobody if it names nobody.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Recipients {
-    /// Every user that took part at the time.
+    /// Every participant that took part at the time and takes in the whole channel
+    /// (`Takes::Channel`).
     #[serde(default, skip_serializing_if = "Not::not")]
-    pub users: bool,
-    /// Every agent that took part at the time, in the thread it happened in (issue 557).
+    pub watchers: bool,
+    /// Every participant that took part at the time and takes in its threads (`Takes::Threads`),
+    /// in the thread it happened in (issue 557).
     #[serde(default, skip_serializing_if = "Not::not")]
-    pub agents: bool,
+    pub hearers: bool,
     /// The channel's approvers: its own actors, no participants (issue
     /// 420), and so of no range - there all along.
     #[serde(default, skip_serializing_if = "Not::not")]
@@ -80,76 +83,76 @@ pub struct Recipients {
 impl Recipients {
     /// Nobody.
     pub const NOBODY: Recipients =
-        Recipients { users: false, agents: false, approvers: false, named: Vec::new() };
+        Recipients { watchers: false, hearers: false, approvers: false, named: Vec::new() };
 
-    /// Every user that took part at the time, and every agent too if
-    /// `agents`.
-    pub fn participants(agents: bool) -> Self {
-        Self { users: true, agents, ..Self::NOBODY }
+    /// Every watcher that took part at the time, and every hearer too if `hearers`.
+    pub fn participants(hearers: bool) -> Self {
+        Self { watchers: true, hearers, ..Self::NOBODY }
     }
 
     /// The channel's approvers.
     pub const APPROVERS: Recipients =
-        Recipients { users: false, agents: false, approvers: true, named: Vec::new() };
+        Recipients { watchers: false, hearers: false, approvers: true, named: Vec::new() };
 
     /// `named` alone.
     pub fn only(named: Vec<ActorId>) -> Self {
         Self { named, ..Self::NOBODY }
     }
 
-    /// Every user that took part at the time, or, if `shown_to` names
-    /// some, the users among them alone - by name, participant or not.
-    pub fn users(shown_to: Option<Vec<ActorId>>) -> Self {
-        match shown_to {
-            None => Self::participants(false),
-            Some(shown_to) => Self::only(
-                shown_to.into_iter().filter(|actor| matches!(actor, ActorId::User(_))).collect(),
-            ),
-        }
+    /// The persons among `named` alone, by name, participant or not: what is asked of a person or
+    /// told them alone - a question, the start of a command they asked for, an approval they are
+    /// to give - is a person's, whichever way they take in the channel.
+    pub fn persons_among(named: impl IntoIterator<Item = ActorId>) -> Self {
+        Self::only(named.into_iter().filter(|actor| matches!(actor, ActorId::User(_))).collect())
     }
 
-    /// Whether it goes to `actor`, which takes part in `threads` now, having happened in
-    /// `happened_in` - `None`: in the whole channel -: as `reaches` decides for one that takes part
-    /// all along (issues 557, 602).
+    /// Whether it goes to `actor`, which takes in the channel as `takes` says and takes part in
+    /// `threads` now, having happened in `happened_in` - `None`: in the whole channel -: as
+    /// `reaches` decides for one that takes part all along (issues 557, 602).
     pub fn goes_to(
         &self,
         actor: ActorId,
+        takes: Takes,
         threads: &BTreeSet<ThreadId>,
         happened_in: Option<ThreadId>,
     ) -> bool {
         let now: Vec<Attended> =
             threads.iter().map(|&thread| Attended { thread, range: EVERY_POSITION }).collect();
-        self.reaches(actor, Position::START, happened_in, &now)
+        self.reaches(actor, takes, Position::START, happened_in, &now)
     }
 
-    /// Whether it goes to `actor` for what it is: a user or an agent of the
-    /// kinds it names, or an approver. A delegate is reached as `reaches` says.
-    fn of_kind(&self, actor: ActorId) -> bool {
+    /// Whether it goes to every participant that takes in the channel as `takes` says, `actor`
+    /// being a participant - an approver is reached as one, a delegate as `reaches` says.
+    fn takes_in(&self, actor: ActorId, takes: Takes) -> bool {
         match actor {
-            ActorId::User(_) => self.users,
-            ActorId::Agent(_) => self.agents,
-            ActorId::Approver(_) => self.approvers,
-            ActorId::Delegate(_) | ActorId::System | ActorId::None => false,
+            ActorId::User(_) | ActorId::Agent(_) => match takes {
+                Takes::Channel => self.watchers,
+                Takes::Threads => self.hearers,
+            },
+            ActorId::Approver(_) | ActorId::Delegate(_) | ActorId::System | ActorId::None => false,
         }
     }
 
-    /// Whether it reached `actor` at the position `seq`, having happened in `happened_in` -
-    /// `None`: in the whole channel -, `attended` being where `actor` took part (issue 557): by
-    /// name; as an approver; as a delegate, what goes to the users and happened in its thread or
-    /// the whole channel - what it waits for, the recipient's answer; as a user while it took part;
-    /// as an agent while it took part in that thread, or in any for what happened in the whole
-    /// channel (`Attended::holds`). An agent hears the threads it takes part in, while a user is
-    /// given everything of the channel and sorts it by thread.
+    /// Whether it reached `actor`, which takes in the channel as `takes` says, at the position
+    /// `seq`, having happened in `happened_in` - `None`: in the whole channel -, `attended` being
+    /// where `actor` took part (issue 557): by name; as an approver; as a delegate, what goes to
+    /// the watchers and happened in its thread or the whole channel - what it waits for, the
+    /// recipient's answer; as a participant that takes in the whole channel while it took part, as
+    /// one that takes in its threads while it took part in that thread, or in any for what
+    /// happened in the whole channel (`Attended::holds`). One that takes in its threads hears
+    /// them, while one that takes in the whole channel is given everything of it and sorts it by
+    /// thread.
     fn reaches(
         &self,
         actor: ActorId,
+        takes: Takes,
         seq: Position,
         happened_in: Option<ThreadId>,
         attended: &[Attended],
     ) -> bool {
-        let while_taking_part = || match actor {
-            ActorId::Agent(_) => attended.iter().any(|at| at.holds(seq, happened_in)),
-            _ => attended.iter().any(|at| at.range.contains(&seq)),
+        let while_taking_part = || match takes {
+            Takes::Threads => attended.iter().any(|at| at.holds(seq, happened_in)),
+            Takes::Channel => attended.iter().any(|at| at.range.contains(&seq)),
         };
         let its_thread = matches!(
             actor,
@@ -158,8 +161,8 @@ impl Recipients {
         );
         self.named.contains(&actor)
             || (self.approvers && matches!(actor, ActorId::Approver(_)))
-            || (self.users && its_thread)
-            || (self.of_kind(actor) && while_taking_part())
+            || (self.watchers && its_thread)
+            || (self.takes_in(actor, takes) && while_taking_part())
     }
 }
 
@@ -259,14 +262,14 @@ impl Recorded {
         match reader {
             Reader::Channel => true,
             Reader::Participant { actor, .. } if *actor == self.sender => true,
-            Reader::Participant { actor, contexts } => {
+            Reader::Participant { actor, contexts, takes } => {
                 let shown = match self.of_context_in(contexts) {
                     true => self.entry.is_published_with_reasoning(),
                     false => self.entry.is_published(),
                 };
-                shown && self.recipients.reaches(*actor, seq, self.thread(), attended)
+                shown && self.recipients.reaches(*actor, *takes, seq, self.thread(), attended)
             }
-            Reader::Outsider => self.entry.is_published() && self.recipients.users,
+            Reader::Outsider => self.entry.is_published() && self.recipients.watchers,
         }
     }
 
@@ -335,14 +338,67 @@ mod tests {
         let agent = ActorId::Agent(AgentId::new());
         let user = ActorId::User(UserId::new());
         let to_all = Recipients::participants(true);
-        assert!(to_all.goes_to(agent, &in_here, Some(here)), "an agent, in its thread");
-        assert!(to_all.goes_to(agent, &in_here, None), "an agent, in the whole channel");
-        assert!(!to_all.goes_to(agent, &in_here, Some(elsewhere)), "an agent, not in another");
-        assert!(to_all.goes_to(user, &in_here, Some(elsewhere)), "a user, in every thread");
         assert!(
-            Recipients::only(vec![agent]).goes_to(agent, &in_here, Some(elsewhere)),
+            to_all.goes_to(agent, Takes::Threads, &in_here, Some(here)),
+            "an agent, in its thread"
+        );
+        assert!(
+            to_all.goes_to(agent, Takes::Threads, &in_here, None),
+            "an agent, in the whole channel"
+        );
+        assert!(
+            !to_all.goes_to(agent, Takes::Threads, &in_here, Some(elsewhere)),
+            "an agent, not in another"
+        );
+        assert!(
+            to_all.goes_to(user, Takes::Channel, &in_here, Some(elsewhere)),
+            "a user, in every thread"
+        );
+        assert!(
+            Recipients::only(vec![agent]).goes_to(agent, Takes::Threads, &in_here, Some(elsewhere)),
             "by name, wherever it happened"
         );
+    }
+
+    /// Issue 643: what goes to every participant reaches one as it takes in the channel, not as
+    /// its id says: an agent's id that takes in the whole channel is given every thread, a user's
+    /// that takes in its threads its own alone; what goes to the watchers reaches no hearer.
+    #[test]
+    fn a_participant_is_reached_as_it_takes_in_the_channel_not_by_its_kind() {
+        let (here, elsewhere) = (ThreadId::new(), ThreadId::new());
+        let in_here = BTreeSet::from([here]);
+        let agent = ActorId::Agent(AgentId::new());
+        let user = ActorId::User(UserId::new());
+        let to_all = Recipients::participants(true);
+        assert!(
+            to_all.goes_to(agent, Takes::Channel, &in_here, Some(elsewhere)),
+            "an agent's id taking in the whole channel, in every thread"
+        );
+        assert!(
+            !to_all.goes_to(user, Takes::Threads, &in_here, Some(elsewhere)),
+            "a user's id taking in its threads, not in another"
+        );
+        let to_watchers = Recipients::participants(false);
+        assert!(
+            !to_watchers.goes_to(user, Takes::Threads, &in_here, Some(here)),
+            "no hearer, whatever its id"
+        );
+        assert!(
+            to_watchers.goes_to(agent, Takes::Channel, &in_here, Some(here)),
+            "every watcher, whatever its id"
+        );
+        let recorded = Recorded::new(
+            HistoryEntry::Said { message: make_message(id(1)) },
+            ActorId::System,
+            Audience::Everybody,
+            &EventContext { thread_id: elsewhere, ..context_in(ChannelId::new()) },
+        );
+        let attended = [Attended { thread: here, range: EVERY_POSITION }];
+        let reads = |actor, takes| {
+            recorded.seen_by(Position::START, &Reader::participant(actor, takes), &attended)
+        };
+        assert!(reads(agent, Takes::Channel), "a reader taking in the whole channel");
+        assert!(!reads(user, Takes::Threads), "a reader taking in its threads");
     }
 
     /// Issue 602: an agent taking part in several threads is reached in each of them, and in no
@@ -353,28 +409,31 @@ mod tests {
         let in_both = BTreeSet::from([here, there]);
         let agent = ActorId::Agent(AgentId::new());
         let to_all = Recipients::participants(true);
-        assert!(to_all.goes_to(agent, &in_both, Some(here)), "in the one");
-        assert!(to_all.goes_to(agent, &in_both, Some(there)), "in the other");
-        assert!(!to_all.goes_to(agent, &in_both, Some(elsewhere)), "not in a third");
+        assert!(to_all.goes_to(agent, Takes::Threads, &in_both, Some(here)), "in the one");
+        assert!(to_all.goes_to(agent, Takes::Threads, &in_both, Some(there)), "in the other");
+        assert!(
+            !to_all.goes_to(agent, Takes::Threads, &in_both, Some(elsewhere)),
+            "not in a third"
+        );
     }
 
-    /// Issue 557: a thread's delegate is given what goes to the users and happens in its thread or
-    /// in the whole channel - what its recipient says, how its turns end -, nothing of another
-    /// thread, and nothing that goes to the agents alone.
+    /// Issue 557: a thread's delegate is given what goes to the watchers and happens in its thread
+    /// or in the whole channel - what its recipient says, how its turns end -, nothing of another
+    /// thread, and nothing that goes to the hearers alone.
     #[test]
-    fn a_delegate_is_given_what_the_users_are_of_its_thread() {
+    fn a_delegate_is_given_what_the_watchers_are_of_its_thread() {
         let (here, elsewhere) = (ThreadId::new(), ThreadId::new());
         let in_here = BTreeSet::from([here]);
         let delegate = ActorId::Delegate(here);
-        let to_users = Recipients::participants(false);
-        assert!(to_users.goes_to(delegate, &in_here, Some(here)), "in its thread");
-        assert!(to_users.goes_to(delegate, &in_here, None), "in the whole channel");
-        assert!(!to_users.goes_to(delegate, &in_here, Some(elsewhere)), "not in another thread");
-        let to_agents = Recipients { users: false, ..Recipients::participants(true) };
-        assert!(
-            !to_agents.goes_to(delegate, &in_here, Some(here)),
-            "not what goes to agents alone"
-        );
+        let to_watchers = Recipients::participants(false);
+        let given = |recipients: &Recipients, happened_in| {
+            recipients.goes_to(delegate, Takes::Threads, &in_here, happened_in)
+        };
+        assert!(given(&to_watchers, Some(here)), "in its thread");
+        assert!(given(&to_watchers, None), "in the whole channel");
+        assert!(!given(&to_watchers, Some(elsewhere)), "not in another thread");
+        let to_hearers = Recipients { watchers: false, ..Recipients::participants(true) };
+        assert!(!given(&to_hearers, Some(here)), "not what goes to the hearers alone");
     }
 
     /// Issue 417: a reader is given an entry only if it went to them or
@@ -419,17 +478,25 @@ mod tests {
         };
 
         assert_eq!(
-            calls(said.as_seen_by(Position::START, &Reader::participant(agent), all)),
+            calls(said.as_seen_by(
+                Position::START,
+                &Reader::participant(agent, Takes::Threads),
+                all
+            )),
             Some((1, Some("found it".to_string()))),
             "its sender, in full"
         );
         assert!(
-            said.as_seen_by(Position::START, &Reader::participant(agent), all)
+            said.as_seen_by(Position::START, &Reader::participant(agent, Takes::Threads), all)
                 .and_then(|seen| seen.entry.context().map(|_| ()))
                 .is_some(),
             "with what it was produced from"
         );
-        for reader in [Reader::participant(user), Reader::participant(other), Reader::Outsider] {
+        for reader in [
+            Reader::participant(user, Takes::Channel),
+            Reader::participant(other, Takes::Threads),
+            Reader::Outsider,
+        ] {
             let seen = said.as_seen_by(Position::START, &reader, all);
             assert_eq!(
                 calls(seen.clone()),
@@ -442,7 +509,8 @@ mod tests {
             );
         }
         assert!(
-            said.as_seen_by(Position::START, &Reader::participant(approver), all).is_none(),
+            said.as_seen_by(Position::START, &Reader::participant(approver, Takes::Threads), all)
+                .is_none(),
             "it concerns no approver"
         );
         assert_eq!(
@@ -460,8 +528,11 @@ mod tests {
             &context,
         );
         assert!(
-            step.as_seen_by(Position::START, &Reader::participant(user), all).is_some()
-                && step.as_seen_by(Position::START, &Reader::participant(other), all).is_none(),
+            step.as_seen_by(Position::START, &Reader::participant(user, Takes::Channel), all)
+                .is_some()
+                && step
+                    .as_seen_by(Position::START, &Reader::participant(other, Takes::Threads), all)
+                    .is_none(),
             "a step of a plan: the users', no other agent's"
         );
         let ended = Recorded::new(
@@ -476,8 +547,12 @@ mod tests {
             &context,
         );
         assert!(
-            ended.as_seen_by(Position::START, &Reader::participant(agent), all).is_some()
-                && ended.as_seen_by(Position::START, &Reader::participant(other), all).is_none(),
+            ended
+                .as_seen_by(Position::START, &Reader::participant(agent, Takes::Threads), all)
+                .is_some()
+                && ended
+                    .as_seen_by(Position::START, &Reader::participant(other, Takes::Threads), all)
+                    .is_none(),
             "a turn's end: its own and the users'"
         );
 
@@ -488,14 +563,16 @@ mod tests {
             &context,
         );
         assert!(
-            to_one.as_seen_by(Position::START, &Reader::participant(user), all).is_some(),
+            to_one
+                .as_seen_by(Position::START, &Reader::participant(user, Takes::Channel), all)
+                .is_some(),
             "whom it went to"
         );
         assert!(
             to_one
                 .as_seen_by(
                     Position::START,
-                    &Reader::participant(ActorId::User(UserId::new())),
+                    &Reader::participant(ActorId::User(UserId::new()), Takes::Channel),
                     all
                 )
                 .is_none(),
@@ -512,8 +589,12 @@ mod tests {
             &context,
         );
         assert!(
-            to_nobody.as_seen_by(Position::START, &Reader::participant(agent), all).is_some()
-                && to_nobody.as_seen_by(Position::START, &Reader::participant(user), all).is_none(),
+            to_nobody
+                .as_seen_by(Position::START, &Reader::participant(agent, Takes::Threads), all)
+                .is_some()
+                && to_nobody
+                    .as_seen_by(Position::START, &Reader::participant(user, Takes::Channel), all)
+                    .is_none(),
             "to nobody: its sender alone"
         );
     }
@@ -554,7 +635,11 @@ mod tests {
             let entry = HistoryEntry::Said { message: thinking(content) };
             Recorded::new(entry, agent, audience, &context)
         };
-        let reader = Reader::Participant { actor: user, contexts: BTreeSet::from([agent_id]) };
+        let reader = Reader::Participant {
+            actor: user,
+            contexts: BTreeSet::from([agent_id]),
+            takes: Takes::Channel,
+        };
         let said = |seen: Option<Recorded>| seen.and_then(|seen| seen.entry.said().cloned());
         for content in [Some("found it"), None] {
             let item = recorded(content, Audience::Everybody);
@@ -570,7 +655,7 @@ mod tests {
                 "with its reasoning, without its hidden call"
             );
             assert_eq!(given.reasoning_visibility, Visibility::Owner, "marked as the owner's");
-            for other in [Reader::participant(user), Reader::Outsider] {
+            for other in [Reader::participant(user, Takes::Channel), Reader::Outsider] {
                 let given = said(item.as_seen_by(Position::START, &other, all));
                 assert_eq!(
                     given.map(|given| given.reasoning),
@@ -800,19 +885,23 @@ mod tests {
             ] {
                 let thread = envelope.context.thread_id;
                 let taking_part_all_along = [Attended { thread, range: EVERY_POSITION }];
-                assert_eq!(
-                    recorded.seen_by(
-                        Position::START,
-                        &Reader::participant(participant),
-                        &taking_part_all_along
-                    ),
-                    envelope.recipients().goes_to(
-                        participant,
-                        &BTreeSet::from([thread]),
-                        envelope.thread()
-                    ),
-                    "{kind} of {sender} for {participant}"
-                );
+                // Either way it takes in the channel, whatever kind its id is (issue 643).
+                for takes in [Takes::Channel, Takes::Threads] {
+                    assert_eq!(
+                        recorded.seen_by(
+                            Position::START,
+                            &Reader::participant(participant, takes),
+                            &taking_part_all_along
+                        ),
+                        envelope.recipients().goes_to(
+                            participant,
+                            takes,
+                            &BTreeSet::from([thread]),
+                            envelope.thread()
+                        ),
+                        "{kind} of {sender} for {participant}, taking in {takes:?}"
+                    );
+                }
             }
         }
     }

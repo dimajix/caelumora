@@ -4,7 +4,7 @@
 use super::state::LiveState;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::{Channel, ChannelId, ThreadId};
-use caelumora_domain::history::Reader;
+use caelumora_domain::history::{Reader, Takes};
 use caelumora_domain::message::MessageId;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::{StoreError, StoreResult};
@@ -87,7 +87,7 @@ impl UserChannelStateController {
         let not_seen = || StoreError::NotFound { entity: "message", id: message_id.to_string() };
         let (position, said) = self
             .histories
-            .said(self.channel, &Reader::participant(reader), message_id)
+            .said(self.channel, &Reader::participant(reader, Takes::Channel), message_id)
             .await?
             .ok_or_else(not_seen)?;
         // The line's view shows messages of other threads too; another thread's, its own alone.

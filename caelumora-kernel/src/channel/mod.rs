@@ -21,6 +21,7 @@ mod tests;
 mod thread;
 mod threads;
 
+pub(crate) use door::Admitted;
 pub(crate) use history::history_start;
 pub(crate) use participation::Participation;
 pub(crate) use resolved::{ResolvedKind, ResolvedParticipant};

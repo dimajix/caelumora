@@ -60,9 +60,9 @@ impl Thread {
     /// it is published, and the moderator is not asked. Only what the channel admitted is routed so
     /// (issue 658).
     pub(super) async fn route(&self, admitted: &Admitted) -> Option<(Envelope, Routing)> {
-        let shown = admitted.envelope().published()?;
-        let routing = self.moderator.route(&shown, admitted.context(), admitted.has_turns()).await;
-        Some((shown, routing))
+        let shown = admitted.published()?;
+        let routing = self.moderator.route(&shown).await;
+        Some((shown.into_envelope(), routing))
     }
 
     /// `actor` takes part in the thread: its moderator may deliver to it and ask it.

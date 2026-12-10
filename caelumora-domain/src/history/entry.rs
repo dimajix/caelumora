@@ -612,26 +612,22 @@ impl HistoryEntry {
         }
     }
 
-    /// Whom the entry goes to when it goes to everybody, by the rule every
-    /// channel delivers by (issue 417, `Envelope::recipients`): a message to
-    /// every participant who is a user, and to every agent too if there is
-    /// something to hear in it; a change of a message and who joined or left
-    /// to every user and agent, who left to them as well (issue 602), and
-    /// who joined or left to the approvers too (issue 603); how a
-    /// turn went, what it carried out and what came of what it did of its
-    /// own accord to the users; what
-    /// answers a command to the user it answers; the part of the history
-    /// shared with a newcomer to the newcomer alone; what a delegate gives to read to its
-    /// recipient and to every user (issue 557); what an agent was given,
-    /// what it no longer has to read and a compaction to nobody; a command
-    /// and a request to answer again to the agent they name (issues 234,
-    /// 269); an approval through the approvers - an agent's request to them,
-    /// theirs to the users, or to the one user it names (issue 603), a
-    /// user's answer to them, their decision to the users and the agent
-    /// that asked (issues 81, 148); an agent's questions
-    /// and their closing to the users, to those asked alone if they are
-    /// sensitive (issue 165). Whether it went back to its sender is not this
-    /// rule's: a reader is given what it sent itself.
+    /// Whom the entry goes to when it goes to everybody, by the rule every channel delivers by
+    /// (issue 417, `Envelope::recipients`), naming the participants by how they take in the
+    /// channel (`Takes`): a message to every watcher, and to every hearer too if there is something
+    /// to hear in it; a change of a message and who joined or left to every watcher and hearer, who
+    /// left to them as well (issue 602), and who joined or left to the approvers too (issue 603);
+    /// how a turn went, what it carried out and what came of what it did of its own accord to the
+    /// watchers; what answers a command to the person it answers; the part of the history shared
+    /// with a newcomer to the newcomer alone; what a delegate gives to read to its recipient and to
+    /// every watcher (issue 557); what an agent was given, what it no longer has to read and a
+    /// compaction to nobody; a command and a request to answer again to the agent they name
+    /// (issues 234, 269); an approval through the approvers - an agent's request to them, theirs to
+    /// the watchers, or to the one person it names (issue 603), a person's answer to them, their
+    /// decision to the watchers and the agent that asked (issues 81, 148); an agent's questions and
+    /// their closing to the watchers, to the persons asked alone if they are sensitive (issue 165).
+    /// Whether it went back to its sender is not this rule's: a reader is given what it sent
+    /// itself.
     pub fn recipients(&self) -> Recipients {
         match self {
             HistoryEntry::HistoryShared { participant, .. } => Recipients::only(vec![*participant]),
@@ -639,9 +635,7 @@ impl HistoryEntry {
                 Recipients { named: vec![*recipient], ..Recipients::participants(false) }
             }
             HistoryEntry::CommandExecuted { to: Some(to), .. }
-            | HistoryEntry::CommandFailed { to, .. } => Recipients::only(
-                vec![*to].into_iter().filter(|to| matches!(to, ActorId::User(_))).collect(),
-            ),
+            | HistoryEntry::CommandFailed { to, .. } => Recipients::persons_among([*to]),
             HistoryEntry::Said { message } => Recipients::participants(message.is_heard()),
             HistoryEntry::Modified { .. }
             | HistoryEntry::Revoked { .. }
@@ -686,9 +680,7 @@ impl HistoryEntry {
                     .collect(),
             ),
             HistoryEntry::ApprovalRequested { by: ActorId::Approver(_), to: Some(to), .. } => {
-                Recipients::only(
-                    vec![*to].into_iter().filter(|to| matches!(to, ActorId::User(_))).collect(),
-                )
+                Recipients::persons_among([*to])
             }
             HistoryEntry::ApprovalRequested { by, .. }
             | HistoryEntry::ApprovalRequestWithdrawn { by, .. } => match by {
@@ -705,11 +697,11 @@ impl HistoryEntry {
                 },
                 _ => Recipients::NOBODY,
             },
-            HistoryEntry::QuestionRequested { by: ActorId::Agent(_), request, .. } => {
-                Recipients::users(request.shown_to())
-            }
+            HistoryEntry::QuestionRequested { by: ActorId::Agent(_), request, .. } => request
+                .shown_to()
+                .map_or(Recipients::participants(false), Recipients::persons_among),
             HistoryEntry::QuestionClosed { by: ActorId::Agent(_), shown_to, .. } => {
-                Recipients::users(shown_to.clone())
+                shown_to.clone().map_or(Recipients::participants(false), Recipients::persons_among)
             }
             HistoryEntry::QuestionRequested { .. } | HistoryEntry::QuestionClosed { .. } => {
                 Recipients::NOBODY
@@ -1018,7 +1010,7 @@ mod tests {
     use crate::digest;
     use crate::digest::message_chain;
     use crate::history::testing::recorded_context;
-    use crate::history::History;
+    use crate::history::{History, Takes};
     use crate::message::testing::{id, make_message};
     use crate::user::UserId;
     use std::collections::BTreeSet;
@@ -1088,11 +1080,17 @@ mod tests {
         assert!(given.is_item(), "an item");
         let recipients = given.recipients();
         let in_thread = BTreeSet::from([thread]);
-        assert!(recipients.goes_to(recipient, &in_thread, Some(thread)), "to its recipient");
+        assert!(
+            recipients.goes_to(recipient, Takes::Threads, &in_thread, Some(thread)),
+            "to its recipient"
+        );
         let other = ActorId::Agent(AgentId::new());
-        assert!(!recipients.goes_to(other, &in_thread, Some(thread)), "to no other agent");
+        assert!(
+            !recipients.goes_to(other, Takes::Threads, &in_thread, Some(thread)),
+            "to no other agent"
+        );
         let user = ActorId::User(UserId::new());
-        assert!(recipients.goes_to(user, &in_thread, Some(thread)), "to the users");
+        assert!(recipients.goes_to(user, Takes::Channel, &in_thread, Some(thread)), "to the users");
         assert!(
             matches!(
                 given.event(),

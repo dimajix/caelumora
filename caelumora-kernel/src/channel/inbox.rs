@@ -16,7 +16,7 @@ use async_trait::async_trait;
 use caelumora_api::transport::{EventPick, EventPredicate, EventReceiver};
 use caelumora_domain::actor::{ActorId, Envelope, Pick};
 use caelumora_domain::chain::Position;
-use caelumora_domain::history::Heard;
+use caelumora_domain::history::{Heard, Takes};
 use std::collections::VecDeque;
 use std::mem;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
@@ -33,16 +33,16 @@ pub(crate) const CAPACITY: usize = 100;
 /// channel's (`ChannelLoop`); a test's in the tests.
 #[async_trait]
 pub(crate) trait Behind: Send + Sync {
-    /// What `actor` is delivered of the history from the position `from`
-    /// on, of at most `CAPACITY` entries read, and the position after the
-    /// last entry read: where the next read begins - `from` once nothing is
-    /// left to read.
+    /// What `actor`, which takes in the channel as `takes` says, is delivered of the history from
+    /// the position `from` on, of at most `CAPACITY` entries read, and the position after the last
+    /// entry read: where the next read begins - `from` once nothing is left to read.
     ///
     /// # Errors
     /// If the history cannot be read.
     async fn recorded_for(
         &self,
         actor: ActorId,
+        takes: Takes,
         from: Position,
     ) -> Result<(Vec<Envelope>, Position)>;
 }
@@ -87,6 +87,8 @@ pub(crate) struct Inbox {
 /// once that fell short the history behind it, read through `channel`.
 pub(crate) struct InboxReceiver {
     actor: ActorId,
+    /// How the actor takes in its channel (`Actor::takes`): what of the history it reads on.
+    takes: Takes,
     shared: Arc<Shared>,
     channel: Weak<dyn Behind>,
     heard: Heard,
@@ -109,13 +111,14 @@ enum Read {
 }
 
 impl Inbox {
-    /// The inbox of `actor`, which takes what passes `filter`, opened at
-    /// `heard` in a history that ends at `end`: behind from the start if
-    /// `heard` lies before it - the actor joins, or starts again - and read
-    /// on through `channel` from there.
+    /// The inbox of `actor`, which takes what passes `filter` and takes in the channel as `takes`
+    /// says, opened at `heard` in a history that ends at `end`: behind from the start if `heard`
+    /// lies before it - the actor joins, or starts again - and read on through `channel` from
+    /// there.
     pub(crate) fn open(
         actor: ActorId,
         filter: fn(&Envelope) -> bool,
+        takes: Takes,
         heard: Heard,
         end: Position,
         channel: Weak<dyn Behind>,
@@ -126,6 +129,7 @@ impl Inbox {
         let shared = Arc::new(Shared { queue: Mutex::new(queue), arrived: Notify::new(), filter });
         let receiver = InboxReceiver {
             actor,
+            takes,
             shared: Arc::clone(&shared),
             channel,
             heard,
@@ -212,7 +216,7 @@ impl InboxReceiver {
         }
         let Some(channel) = self.channel.upgrade() else { return Read::Gone };
         let from = self.shared.queue().read_to.max(self.heard.next());
-        let (envelopes, to) = match channel.recorded_for(self.actor, from).await {
+        let (envelopes, to) = match channel.recorded_for(self.actor, self.takes, from).await {
             Ok(read) => read,
             Err(e) => {
                 // Read again once something arrives.
@@ -334,7 +338,7 @@ impl InboxReceiver {
         let Some(channel) = self.channel.upgrade() else { return Searched::Gone };
         let mut from = from;
         loop {
-            let (envelopes, to) = match channel.recorded_for(self.actor, from).await {
+            let (envelopes, to) = match channel.recorded_for(self.actor, self.takes, from).await {
                 Ok(read) => read,
                 Err(e) => {
                     warn!(
@@ -451,6 +455,7 @@ mod tests {
         async fn recorded_for(
             &self,
             _actor: ActorId,
+            _takes: Takes,
             from: Position,
         ) -> Result<(Vec<Envelope>, Position)> {
             let all = self.0.lock().unwrap();
@@ -478,7 +483,8 @@ mod tests {
 
     fn open(history: &Arc<History>, heard: Heard) -> (Inbox, InboxReceiver) {
         let behind: Arc<dyn Behind> = Arc::<History>::clone(history);
-        Inbox::open(ActorId::None, |_| true, heard, history.end(), Arc::downgrade(&behind))
+        let takes = Takes::Threads;
+        Inbox::open(ActorId::None, |_| true, takes, heard, history.end(), Arc::downgrade(&behind))
     }
 
     /// What `rx` hands out until nothing more is there.

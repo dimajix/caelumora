@@ -6,7 +6,7 @@
 //! a classification the reader may copy - conditions as data, so that a database answers them as a
 //! `WHERE`. The histories a store keeps, and how it reads them, are `caelumora_store::history`'s.
 
-use super::{Attended, Reader, Recorded};
+use super::{Attended, Reader, Recorded, Takes};
 use crate::actor::ActorId;
 use crate::chain::Position;
 use crate::channel::ThreadId;
@@ -44,10 +44,10 @@ pub enum HistoryField {
     /// Whose envelope the item was (`Recorded::sender`), the system for
     /// what the channel says itself - not always the message's sender.
     Origin,
-    /// Whether it went to every user, every agent, the channel's approvers
+    /// Whether it went to every watcher, every hearer, the channel's approvers
     /// that took part at the time (`Recipients`, issue 417).
-    ToUsers,
-    ToAgents,
+    ToWatchers,
+    ToHearers,
     ToApprovers,
     /// Whom it went to by name.
     Named,
@@ -82,8 +82,8 @@ impl Field for HistoryField {
             }
             HistoryField::Element => &[],
             HistoryField::Origin => &["sender"],
-            HistoryField::ToUsers => &["recipients", "users"],
-            HistoryField::ToAgents => &["recipients", "agents"],
+            HistoryField::ToWatchers => &["recipients", "watchers"],
+            HistoryField::ToHearers => &["recipients", "hearers"],
             HistoryField::ToApprovers => &["recipients", "approvers"],
             HistoryField::Named => &["recipients", "named"],
             HistoryField::Position => &["seq"],
@@ -213,15 +213,16 @@ impl Filter<HistoryField> {
         match reader {
             Reader::Channel => None,
             Reader::Outsider => {
-                Some(Filter::all_of([published, Filter::eq(HistoryField::ToUsers, true)]))
+                Some(Filter::all_of([published, Filter::eq(HistoryField::ToWatchers, true)]))
             }
-            Reader::Participant { actor, contexts } => {
-                // What went to every participant of `kind`, and `where_it_took_part` of the
-                // reader's: a user while it took part, an agent while and where - in that thread,
-                // or in the whole channel (`Attended::holds`).
-                let while_taking_part = |kind, where_it_took_part: &dyn Fn(&Attended) -> Self| {
+            Reader::Participant { actor, contexts, takes } => {
+                // What went to every participant that takes in the channel as the reader does, and
+                // `where_it_took_part` of the reader's: the whole channel while it took part, its
+                // threads while and where - in that thread, or in the whole channel
+                // (`Attended::holds`).
+                let while_taking_part = |to_all, where_it_took_part: &dyn Fn(&Attended) -> Self| {
                     let within = attended.iter().map(where_it_took_part).collect();
-                    Filter::all_of([Filter::eq(kind, true), Filter::Or(within)])
+                    Filter::all_of([Filter::eq(to_all, true), Filter::Or(within)])
                 };
                 let positions = |at: &Attended| {
                     let range = at.range.start.get()..at.range.end.get();
@@ -229,21 +230,25 @@ impl Filter<HistoryField> {
                 };
                 let in_its_thread =
                     |at: &Attended| Filter::all_of([positions(at), Filter::in_thread(at.thread)]);
-                let of_kind = match actor {
-                    ActorId::User(_) => while_taking_part(HistoryField::ToUsers, &positions),
-                    ActorId::Agent(_) => while_taking_part(HistoryField::ToAgents, &in_its_thread),
-                    ActorId::Approver(_) => Filter::eq(HistoryField::ToApprovers, true),
-                    // What goes to the users and happened in its thread or the whole channel
+                let to_all_like_it = match (actor, takes) {
+                    (ActorId::User(_) | ActorId::Agent(_), Takes::Channel) => {
+                        while_taking_part(HistoryField::ToWatchers, &positions)
+                    }
+                    (ActorId::User(_) | ActorId::Agent(_), Takes::Threads) => {
+                        while_taking_part(HistoryField::ToHearers, &in_its_thread)
+                    }
+                    (ActorId::Approver(_), _) => Filter::eq(HistoryField::ToApprovers, true),
+                    // What goes to the watchers and happened in its thread or the whole channel
                     // (`Recipients::reaches`).
-                    ActorId::Delegate(thread) => Filter::all_of([
-                        Filter::eq(HistoryField::ToUsers, true),
+                    (ActorId::Delegate(thread), _) => Filter::all_of([
+                        Filter::eq(HistoryField::ToWatchers, true),
                         Filter::in_thread(*thread),
                     ]),
-                    ActorId::System | ActorId::None => Filter::nothing(),
+                    (ActorId::System | ActorId::None, _) => Filter::nothing(),
                 };
                 let reaching = Filter::Or(vec![
                     Filter::any(HistoryField::Named, Filter::eq(HistoryField::Element, *actor)),
-                    of_kind,
+                    to_all_like_it,
                 ]);
                 // Of an agent whose context the reader may read, what is published with its
                 // reasoning that is the owner's.
