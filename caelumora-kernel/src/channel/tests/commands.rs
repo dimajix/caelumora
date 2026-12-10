@@ -413,17 +413,23 @@ async fn a_user_says_and_nudges_in_the_thread_they_name() {
     let said_in = channel.said_in(message.id).await.map(|(_, thread)| thread);
     assert_eq!(said_in, Some(thread), "where it is asked for again");
 
-    actor.request_response(helper_id, Some(thread)).await.expect("on its way");
-    let asked_there = |e: &Envelope| {
+    // The channel's policy asks the helper to answer what is said in its thread too: the nudge's
+    // request is the one after the aside's.
+    let asked_there = |e: &&Envelope| {
         matches!(e.event, ActorEvent::ResponseRequested { .. }) && e.context.thread_id == thread
     };
-    time::timeout(Duration::from_secs(5), async {
-        while !scripted(&helper).heard().iter().any(asked_there) {
+    let helper = &helper;
+    let asked = |times| async move {
+        while scripted(helper).heard().iter().filter(asked_there).count() < times {
             time::sleep(Duration::from_millis(10)).await;
         }
-    })
-    .await
-    .expect("the helper is asked in the thread it takes part in");
+    };
+    let timeout = Duration::from_secs(5);
+    time::timeout(timeout, asked(1)).await.expect("the helper is asked what is said there");
+    actor.request_response(helper_id, Some(thread)).await.expect("on its way");
+    time::timeout(timeout, asked(2))
+        .await
+        .expect("the helper is asked in the thread it takes part in");
 
     let mut hers = actor.watch();
     actor.request_response(helper_id, Some(elsewhere)).await.expect("on its way");

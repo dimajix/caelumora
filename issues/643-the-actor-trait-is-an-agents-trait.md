@@ -96,3 +96,11 @@ has to be found and changed when a third kind of party comes - a messenger conta
   wake or ask about, and not asleep - as the defaults answered before; the test actors that stand
   in for an agent (`ScriptedAgent`, `StandIn`) serve `Turns` too. SECURITY.md and CHANNELS.md name
   `Turns`.
+- **2026-12-10** — Step 2 taken back, decided with the maintainer: `Actor` stays `Any`. The typed
+  handle that replaced the downcast (`OwnActor`) answered the same question - the user's or the
+  delegate's actor behind an id - with a type of its own and wiring beside the `dyn Actor`, a
+  second pointer to the same actor; the downcast is two lines, at the two places where the channel
+  takes back the type of an actor it built itself, and nothing of the issue's goal hangs on it.
+  Kept of the step, as a fix of its own: the check that a nudge reaches the helper in its thread
+  took the request what was said there before had caused for the nudge's, and so held even where
+  the nudge never reached it; it waits for that request first, then for the nudge's.
