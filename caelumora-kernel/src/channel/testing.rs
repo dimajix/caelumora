@@ -8,6 +8,12 @@
     reason = "test code: what fails here fails the test that runs it"
 )]
 
+#[cfg(test)]
+mod listener;
+
+#[cfg(test)]
+pub(crate) use listener::{Listener, Told};
+
 use crate::channel::thread::Thread;
 use crate::channel::ResolvedParticipant;
 use crate::channel::{ChannelLoop, Ending, ThreadSpec};

@@ -1,6 +1,6 @@
 # 689 — The channel loop holds the tasks of its actors and the table of its participants itself
 
-**Status:** open
+**Status:** in progress
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -217,3 +217,27 @@ loop's signatures; then `ChannelActors`.
   [686](686-the-agents-body-carries-its-intake-and-its-threads.md). Interfaces, the way the event
   path reaches the tasks (a) and the answering of `end_all` by drop agreed before opening; one
   issue of two steps, as the maintainer decided.
+- **2026-12-10** — Step 1 done, without behaviour changes: the tasks of the actors `run` runs are a
+  part of their own (`RunningActors`, `channel/running.rs`), with the interface agreed; `run` holds
+  one, the event path takes `&RunningActors`, `apply_change` `&mut RunningActors`, and no method of
+  `ChannelLoop` touches a field of `RunningActor`. Into the part went `RunningActor`, `Ended`,
+  `Leaving` - whose fields the loop reads as it announces a leave -, `deliver`,
+  `abort_unless_stopped` with `stopped`, its only user, the starting of a task, the waiting for
+  every task's end and the leave of a task; `ChannelActor::task` is gone, made as the task starts.
+  An ended task is answered by dropping it (`TaskEnded`), as agreed; whoever waits with `end_all`
+  is still never answered where `run` ends first. `run` and the tests of `run.rs` build the part
+  through `ChannelLoop::running_actors(output)`, private to the loop, which hands it the channel to
+  read on from behind the history's end. Where the loop's tests built `RunningActor` maps by hand
+  to read what is delivered, they start through `RunningActors::start` an actor that hands them its
+  inbox (`Handing`), or one told to leave; they test the loop, and stay in `run.rs`. Fixed along
+  the way: a running actor's state is one value (`Phase`: running with its inbox, or leaving),
+  where two options held it of which exactly one was set; and the test actor that tells what is
+  delivered to it is one (`channel::testing::Listener`, which may hang or keep where it stands),
+  for the tests of the loop and of the part alike. The part has tests of its own that build no
+  channel: an actor delivered to until its task ends, one leaving that runs on without an inbox - a
+  leave asked again answered with it -, one aborted after the grace, a task taken out passed over,
+  `end_all` answered as the last end is dropped, and only one leaving taken out as left. Beside
+  the agreed interface, for the test that a brief delegated behind a starting delegate starts no
+  second one: `RunningActors::tasks`, how many tasks it holds, in a block of its own for tests;
+  and, decided with the maintainer from the review, `RunningActors::delivers_to`, whether what is
+  delivered reaches an actor - for `reject`, which asked whether it runs and is not leaving.

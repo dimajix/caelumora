@@ -149,13 +149,14 @@ that an actor cannot forget one:
 Both are synchronous and go past the events, like `Turns::cancel`: they take effect at once, not
 after what is queued - also for an actor whose task never ran, so that whoever follows it learns it
 ended (issue 104). Every actor ends its own task. The channel's run loop alone owns the actors'
-tasks, so that they end with the channel's, and waits for them: for a single participant let go
-(`ChannelLoopChange::Leave`) as for every actor of a channel that stops or is deleted
-(`ChannelLoop::end_actors`, `ChannelLoopChange::End`, issue 593). It answers whoever told them once
-their tasks have ended, so that what they sent on their way out - the step they were in, the end of
-their turn - is in the channel before it is stopped. All of them use the same grace: an actor that
-has not ended after `STOP_GRACE` is aborted, by the run loop. A tool that hangs does not keep an
-agent: both interrupt it, the call recorded as having run, and the agent ends within the grace.
+tasks (`RunningActors`), so that they end with the channel's, and waits for them: for a single
+participant let go (`ChannelLoopChange::Leave`) as for every actor of a channel that stops or is
+deleted (`ChannelLoop::end_actors`, `ChannelLoopChange::End`, issue 593). It answers whoever told
+them once their tasks have ended, so that what they sent on their way out - the step they were in,
+the end of their turn - is in the channel before it is stopped. All of them use the same grace: an
+actor that has not ended after `STOP_GRACE` is aborted, by the run loop. A tool that hangs does not
+keep an agent: both interrupt it, the call recorded as having run, and the agent ends within the
+grace.
 
 ### Shutting down
 

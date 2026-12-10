@@ -3,7 +3,7 @@
 //! opened - each thread's delegation kept in the channel's state, which its
 //! `ChannelStateController` writes.
 
-use super::run::RunningActor;
+use super::running::RunningActors;
 use super::ResolvedParticipant;
 use super::{ChannelActor, ChannelError, ChannelLoop, ChannelLoopChange, TakenIn};
 use crate::actor::delegate::DelegateActor;
@@ -16,9 +16,8 @@ use caelumora_domain::channel::{
 use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_security::{SecurityContext, Verb};
 use std::any::Any;
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
-use tokio_util::task::TaskTracker;
 use tracing::{debug, warn};
 
 impl ChannelLoop {
@@ -151,7 +150,7 @@ impl ChannelLoop {
         thread: ThreadId,
         delegation: Delegation,
         by: SecurityContext,
-        running: &HashMap<ActorId, RunningActor>,
+        running: &RunningActors,
     ) -> bool {
         let taken = match self.is_open(thread) {
             true => {
@@ -227,8 +226,7 @@ impl ChannelLoop {
                 return;
             }
         };
-        let task = TaskTracker::new();
-        let adopted = ChannelActor { actor: delegate, participant: resolved, threads, task };
+        let adopted = ChannelActor { actor: delegate, participant: resolved, threads };
         self.take_in_actor(&adopted);
         drop(self.request(ChannelLoopChange::Start(adopted, TakenIn::Already, None, None)));
     }
@@ -262,19 +260,15 @@ impl ChannelLoop {
     }
 
     /// Lets the delegate of `thread` go, as its thread is closed: out of the channel as an actor
-    /// is let go (`drop_actor`), and its task out of `running` - which closes its inbox; closing
-    /// the thread drops its delegation from the channel's state (`ChannelStateController::close`).
-    /// An internal actor of the channel: nothing announced.
-    pub(super) fn let_delegate_go(
-        &self,
-        thread: ThreadId,
-        running: &mut HashMap<ActorId, RunningActor>,
-    ) {
+    /// is let go (`drop_actor`), and its task out of `running` (`RunningActors::forget`) - which
+    /// closes its inbox; closing the thread drops its delegation from the channel's state
+    /// (`ChannelStateController::close`). An internal actor of the channel: nothing announced.
+    pub(super) fn let_delegate_go(&self, thread: ThreadId, running: &mut RunningActors) {
         let delegate = ActorId::Delegate(thread);
         let taken_in = self.actors.load().get(&delegate).cloned();
         if let Some(ChannelActor { actor, threads, .. }) = taken_in {
             self.drop_actor(delegate, &actor, &threads.load());
         }
-        running.remove(&delegate);
+        running.forget(delegate);
     }
 }

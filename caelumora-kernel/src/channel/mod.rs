@@ -11,6 +11,7 @@ mod participants;
 mod participation;
 mod resolved;
 mod run;
+mod running;
 mod spec;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
@@ -57,7 +58,6 @@ use caelumora_domain::value::name::Name;
 use caelumora_domain::work::TurnId;
 use caelumora_security::{ActionType, Enforcement, Policies, SecurityContext, Verb};
 use caelumora_store::history::HistoryStore;
-use futures::future;
 use std::any::Any;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync;
@@ -67,8 +67,6 @@ use thread::Thread;
 #[cfg(any(test, feature = "test-support"))]
 use tokio::sync::broadcast;
 use tokio::sync::{mpsc, oneshot};
-use tokio::time;
-use tokio_util::task::TaskTracker;
 use tracing::{info, warn};
 
 /// A participant of a channel, with the handle it is `@`-mentioned by.
@@ -214,7 +212,7 @@ fn cannot_run(error: &Error) -> bool {
 }
 
 /// The actor of a channel's participant, with the participant it was built
-/// from, resolved, and what tells when its task has ended.
+/// from, resolved, and the threads it takes part in.
 #[derive(Debug, Clone)]
 struct ChannelActor {
     actor: Arc<dyn Actor>,
@@ -224,10 +222,6 @@ struct ChannelActor {
     /// (`ParticipantRuntime::threads`), and changed by the channel alone, as it takes the actor
     /// into a further thread or lets it go from one.
     threads: Arc<ArcSwap<BTreeSet<ThreadId>>>,
-    /// Tracks the actor's task while `run` runs it, so that whoever stops
-    /// the actor can wait for the task to end without going through `run`
-    /// (issue 187) - `run`'s `JoinSet` alone owns the task.
-    task: TaskTracker,
 }
 
 impl ChannelActor {
@@ -251,16 +245,6 @@ pub const STOP_GRACE: Duration = Duration::from_secs(5);
 /// after which that actor's task is aborted, by as long as the abort takes to reach it. Past it, a
 /// procedure that waits at a key is logged (issue 593).
 pub(crate) const LEAVE_GRACE: Duration = Duration::from_secs(STOP_GRACE.as_secs() + 1);
-
-/// Waits until the tasks `tasks` track have ended, at most `STOP_GRACE`,
-/// and returns whether they did (issue 187). An actor whose task never
-/// started has nothing tracked, and is not waited for.
-async fn stopped(tasks: &[TaskTracker]) -> bool {
-    for task in tasks {
-        task.close();
-    }
-    time::timeout(STOP_GRACE, future::join_all(tasks.iter().map(TaskTracker::wait))).await.is_ok()
-}
 
 /// A change handed to `run` (`ChannelLoop::request`), with whom `run` answers once it has carried
 /// it out (issue 593).
@@ -625,8 +609,7 @@ impl ChannelLoop {
         from: Option<Position>,
         joined: Option<SecurityContext>,
     ) -> Answer {
-        let task = TaskTracker::new();
-        let adopted = ChannelActor { actor, participant: resolved, threads, task };
+        let adopted = ChannelActor { actor, participant: resolved, threads };
         self.change_runs(ChannelLoopChange::Start(adopted, TakenIn::ByRun, from, joined))
     }
 

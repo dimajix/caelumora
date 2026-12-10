@@ -2,15 +2,14 @@
 //! appending to the history what they send.
 
 use super::door::Admitted;
-use super::inbox::{Behind, Inbox, InboxReceiver, CAPACITY};
+use super::inbox::{Behind, CAPACITY};
+use super::running::{Leaving, RunningActors, TaskEnded};
 use super::{
-    stopped, ChannelActor, ChannelError, ChannelLoop, ChannelLoopChange, Request, TakenIn,
-    ThreadChange,
+    ChannelActor, ChannelError, ChannelLoop, ChannelLoopChange, Request, TakenIn, ThreadChange,
 };
 use crate::actor::ChannelAnswering;
 use crate::controller::Announcements;
 use crate::moderator::Routing;
-use crate::transport::{InMemoryEventSender, OriginEventSender};
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use caelumora_api::actor::Answering;
@@ -27,60 +26,11 @@ use std::sync::{self, Arc, Weak};
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::Sender;
 use tokio::sync::oneshot;
-use tokio::task::{AbortHandle, JoinSet};
-use tokio_util::task::TaskTracker;
-use tracing::{debug, error, info, trace, warn, Instrument};
+use tracing::{debug, info, trace, warn, Instrument};
 
 /// How many envelopes the actors of a channel may have sent it that it has yet to take: whoever
 /// sends one more waits until it takes them (issue 626).
 const INPUT_CAPACITY: usize = 100;
-
-/// The task of a running actor and its inbox. Owned by `run`, which keeps them apart from
-/// `ChannelLoop::actors`: that table says who takes part and is read from anywhere; this one is
-/// `run`'s, whose `JoinSet` owns the tasks - so that they end with the channel's own task - and
-/// which starts and stops them as `ChannelLoopChange`s tell it (issue 91).
-pub(super) struct RunningActor {
-    id: ActorId,
-    abort_handle: AbortHandle,
-    /// What to wait on for the task to end (`ChannelActor::task`).
-    task: TaskTracker,
-    /// Its inbox - none once it was told to stop: nothing is delivered to
-    /// an actor that is leaving, though what it sends is still taken.
-    inbox: Option<Inbox>,
-    /// How it leaves, once it was told to stop (issue 262): its task still runs - the step it was
-    /// in, its farewell - and `run` announces the removal once the task has ended.
-    leaving: Option<Leaving>,
-    /// Whom `run` answers once its task has ended, with every other actor it was asked to wait for
-    /// with it (`ChannelLoopChange::End`): each answered as the last of them has ended.
-    ended: Vec<Arc<Ended>>,
-}
-
-/// Whom `run` answers once every actor it was asked to wait for (`ChannelLoopChange::End`) has
-/// ended: held by each of them while its task runs - what it sends until then is routed first -,
-/// and answered as the last task ends, by itself or aborted after `STOP_GRACE` (`let_go`); at once
-/// if none runs. Never answered if `run` ends first, as no change under way then is.
-struct Ended(oneshot::Sender<()>);
-
-impl Ended {
-    /// Lets go of `ended`, held by an actor whose task has ended: whoever asked is answered once
-    /// the last lets go of it.
-    fn let_go(ended: Arc<Self>) {
-        if let Some(Ended(carried_out)) = Arc::into_inner(ended) {
-            let _ = carried_out.send(());
-        }
-    }
-}
-
-/// How an actor that was told to stop leaves the channel: on whose behalf it was removed, in whose
-/// name `run` announces it (issue 262), what it was called as it left, the position from which on
-/// nothing was delivered to it (issue 417), and whom `run` answers once it announced it - each who
-/// asked for its leave while it was leaving (issue 593).
-struct Leaving {
-    remover: SecurityContext,
-    name: String,
-    until: Position,
-    carried_out: Vec<oneshot::Sender<()>>,
-}
 
 /// `first` and what was queued behind it as it was taken, to be handled one after the other (issue
 /// 626): each envelope taken in by the last one taken of its sender if it is the next piece of the
@@ -99,34 +49,6 @@ fn taken_together(first: Envelope, queue: &mut mpsc::Receiver<Envelope>) -> Vec<
         }
     }
     taken
-}
-
-/// Delivers each of `deliveries` to its actor among `running` - not to one that is leaving: its
-/// inbox is closed.
-fn deliver(
-    running: &HashMap<ActorId, RunningActor>,
-    deliveries: impl IntoIterator<Item = (ActorId, Envelope)>,
-) {
-    for (target_id, envelope) in deliveries {
-        if let Some(inbox) = running.get(&target_id).and_then(|actor| actor.inbox.as_ref()) {
-            debug!(to = %target_id, "Forwarding {}", envelope.describe());
-            inbox.deliver(envelope);
-        }
-    }
-}
-
-/// Aborts the tasks `aborts` names unless those `tasks` track have ended by themselves within
-/// `STOP_GRACE` (`stopped`), logging `warning` then: for actors told to leave or to stop, which
-/// `run` keeps routing meanwhile.
-fn abort_unless_stopped(tasks: Vec<TaskTracker>, aborts: Vec<AbortHandle>, warning: String) {
-    tokio::spawn(async move {
-        if !stopped(&tasks).await {
-            warn!("{warning}");
-            for abort in aborts {
-                abort.abort();
-            }
-        }
-    });
 }
 
 /// Logs that `run` stopped, however its task ends - aborted, as it is (issue 593).
@@ -151,14 +73,13 @@ impl ChannelLoop {
         info!("Channel {}/{} is starting", self.channel.name(), self.id);
         let _end = EndOfRun(self);
         let (event_tx, mut event_rx) = mpsc::channel(INPUT_CAPACITY);
-        let mut join_set = JoinSet::new();
-        let mut running = HashMap::new();
+        let mut running = self.running_actors(event_tx);
         // The actors taken in before it ran - as the channel was built, and
         // the founders of a channel just created (issue 420) - are started,
         // and who joined announced, before anything is routed: what one of
         // them says must come after the joins of all who hear it.
         while let Ok(request) = requests_rx.try_recv() {
-            self.apply_change(request, &mut running, &event_tx, &mut join_set).await;
+            self.apply_change(request, &mut running).await;
         }
 
         loop {
@@ -168,33 +89,33 @@ impl ChannelLoop {
                 // its removal is announced, and before an actor that joins
                 // under its id starts.
                 biased;
-                // Never closed: `run` keeps a sender for the actors joining later.
+                // Never closed: `running` keeps a sender for the actors joining later.
                 Some(event) = event_rx.recv() => {
                     for event in taken_together(event, &mut event_rx) {
                         self.handle_actor_event(event, &running).await;
                     }
                 }
                 Some(request) = requests_rx.recv() => {
-                    self.apply_change(request, &mut running, &event_tx, &mut join_set)
-                        .await;
+                    self.apply_change(request, &mut running).await;
                 }
                 // Finished tasks are dropped as they end - a removed actor's with its removal
                 // announced (issue 262). The last one gone, the channel runs on, empty (issue 593).
-                Some(ended) = join_set.join_next_with_id(), if !join_set.is_empty() => {
-                    let task = match &ended {
-                        Ok((task, _)) => *task,
-                        Err(e) => e.id(),
-                    };
-                    let ended = running
-                        .iter()
-                        .find(|(_, actor)| actor.abort_handle.id() == task)
-                        .map(|(id, _)| *id);
-                    if let Some(actor) = ended.and_then(|id| running.remove(&id)) {
-                        self.task_ended(actor, &running).await;
-                    }
-                }
+                ended = running.next_ended() => self.task_ended(ended, &running).await,
             }
         }
+    }
+
+    /// The tasks of the actors `run` runs (`RunningActors`), none yet: what they send goes to
+    /// `output`, and an inbox opened behind the history's end reads on from the channel.
+    fn running_actors(&self, output: Sender<Envelope>) -> RunningActors {
+        let behind: Weak<dyn Behind> = match self.runtime.channel_loop() {
+            Some(channel) => {
+                let channel: Arc<dyn Behind> = channel;
+                Arc::downgrade(&channel)
+            }
+            None => Weak::<ChannelLoop>::new(),
+        };
+        RunningActors::new(self.id, output, behind)
     }
 
     /// Lets `id` go on behalf of `remover` (`ChannelLoopChange::Remove`): its actor, if one runs,
@@ -207,7 +128,7 @@ impl ChannelLoop {
         id: ActorId,
         remover: SecurityContext,
         carried_out: oneshot::Sender<()>,
-        running: &mut HashMap<ActorId, RunningActor>,
+        running: &mut RunningActors,
     ) {
         let left = match self.drop_running(id) {
             Some(name) => Some(name),
@@ -231,7 +152,7 @@ impl ChannelLoop {
         name: String,
         remover: SecurityContext,
         carried_out: oneshot::Sender<()>,
-        running: &mut HashMap<ActorId, RunningActor>,
+        running: &mut RunningActors,
     ) {
         let until = self.state.read(|state| state.history().end()).await;
         let carried_out = vec![carried_out];
@@ -243,13 +164,7 @@ impl ChannelLoop {
     /// left (issue 46); records a thread opened, or closes one (issue 557) - whoever closes it
     /// holds it, so that nobody is still leaving it; ends every actor (`end`); answers `request`
     /// once it carried its change out (issue 593).
-    async fn apply_change(
-        &self,
-        request: Request,
-        running: &mut HashMap<ActorId, RunningActor>,
-        event_tx: &Sender<Envelope>,
-        join_set: &mut JoinSet<ActorId>,
-    ) {
+    async fn apply_change(&self, request: Request, running: &mut RunningActors) {
         let Request { change, carried_out } = request;
         match change {
             ChannelLoopChange::Start(started, taken_in, from, joined) => {
@@ -268,10 +183,8 @@ impl ChannelLoop {
                 // Its old actor has ended - whoever let it go waited for that, holding the
                 // participant (`left`) - but its task's end may not have been seen yet: the
                 // removal is announced before anything of the new actor (issue 262).
-                if running.get(&id).is_some_and(|old| old.leaving.is_some()) {
-                    if let Some(old) = running.remove(&id) {
-                        self.task_ended(old, running).await;
-                    }
+                if let Some(old) = running.take_left(id) {
+                    self.task_ended(old, running).await;
                 }
                 // Who joined is recorded before the newcomer runs, in each thread it takes part in
                 // (issue 602), so that its join - and with it where its view of the history
@@ -297,9 +210,9 @@ impl ChannelLoop {
                         joined.is_some().then(|| from.unwrap_or(end)),
                         end,
                     );
-                    let handle =
-                        self.spawn_actor(&started, heard, event_tx.clone(), join_set).await;
-                    running.insert(handle.id, handle);
+                    // Read again: the join recorded above moved the history's end.
+                    let after_join = self.state.read(|state| state.history().end()).await;
+                    running.start(Arc::clone(&started.actor), heard, after_join);
                 }
                 let _ = carried_out.send(());
             }
@@ -322,7 +235,10 @@ impl ChannelLoop {
                 self.draw_in(thread, drawn, &by, running).await;
                 let _ = carried_out.send(());
             }
-            ChannelLoopChange::End => self.wait_for_end(carried_out, running),
+            // Every actor that runs is waited for, told by whoever asked
+            // (`ChannelLoop::end_actors`): until each has ended, what it sends is taken and routed
+            // (`handle_actor_event`), before its task's end is seen.
+            ChannelLoopChange::End => running.end_all(carried_out),
             // A thread opened or closed (issue 557) is of the whole channel: recorded among its
             // threads by its state, and announced in its line.
             ChannelLoopChange::Open(thread, opening, opened, by) => {
@@ -352,35 +268,16 @@ impl ChannelLoop {
         }
     }
 
-    /// Has `id` leave as `leaving` says (`ChannelLoopChange::Leave`). Dropping its inbox closes it;
-    /// told to end (`Actor::end`), the actor ends its task itself once its state is stored
-    /// consistent. Only if it does not - a tool that hangs - is it aborted. It keeps running until
-    /// then: what it sends is taken (`handle_actor_event`), and the removal is announced once its
-    /// task has ended (issue 262); no moderator asks it any more since it was taken out of the
-    /// channel (`drop_running`). An actor never started has nothing to say: announced at once.
-    async fn take_leave(
-        &self,
-        id: ActorId,
-        mut leaving: Leaving,
-        running: &mut HashMap<ActorId, RunningActor>,
-    ) {
-        let Some(handle) = running.get_mut(&id) else {
+    /// Has `id` leave as `leaving` says (`ChannelLoopChange::Leave`): its actor, told to end
+    /// (`Actor::end`), ends its task itself, aborted only if it does not (`RunningActors::leave`).
+    /// It keeps running until then: what it sends is taken (`handle_actor_event`), and the removal
+    /// is announced once its task has ended (issue 262); no moderator asks it any more since it was
+    /// taken out of the channel (`drop_running`). An actor never started has nothing to say:
+    /// announced at once.
+    async fn take_leave(&self, id: ActorId, leaving: Leaving, running: &mut RunningActors) {
+        if let Some(leaving) = running.leave(id, leaving) {
             self.announce_removal(id, leaving, running).await;
-            return;
-        };
-        handle.inbox = None;
-        // Asked for again while it was leaving: announced once, as asked last, and answered to
-        // both.
-        if let Some(earlier) = handle.leaving.take() {
-            leaving.carried_out.extend(earlier.carried_out);
         }
-        handle.leaving = Some(leaving);
-        abort_unless_stopped(
-            vec![handle.task.clone()],
-            vec![handle.abort_handle.clone()],
-            format!("Actor {id} did not stop by itself after leaving channel {}: aborted", self.id),
-        );
-        info!("Actor {} is stopping: it left channel {}", id, self.id);
     }
 
     /// Has `id`, called `name`, take part in `thread`, or no longer, as `change` says, on behalf of
@@ -398,7 +295,7 @@ impl ChannelLoop {
         thread: ThreadId,
         change: ThreadChange,
         by: SecurityContext,
-        running: &HashMap<ActorId, RunningActor>,
+        running: &RunningActors,
     ) -> bool {
         let by = self.controllers.answering(&self.channel(), &by, thread).await;
         let recorded = match change {
@@ -465,11 +362,11 @@ impl ChannelLoop {
         thread: ThreadId,
         drawn: Vec<ActorId>,
         by: &SecurityContext,
-        running: &HashMap<ActorId, RunningActor>,
+        running: &RunningActors,
     ) {
         for id in drawn {
             // One leaving would leave again at once.
-            if running.get(&id).is_some_and(|handle| handle.leaving.is_some()) {
+            if running.is_leaving(id) {
                 continue;
             }
             let taken_in = self.actors.load().get(&id).cloned();
@@ -505,40 +402,12 @@ impl ChannelLoop {
         }
     }
 
-    /// Waits for every actor that runs to end (`ChannelLoopChange::End`), told by whoever asked
-    /// (`ChannelLoop::end_actors`): each ends its task itself once its state is stored consistent,
-    /// and only one that does not, as a tool that hangs, is aborted after `STOP_GRACE`. Until then
-    /// what it sends is taken and routed (`handle_actor_event`), before its task's end is seen:
-    /// `carried_out` is answered once the last has ended (`Ended`), at once if none runs.
-    fn wait_for_end(
-        &self,
-        carried_out: oneshot::Sender<()>,
-        running: &mut HashMap<ActorId, RunningActor>,
-    ) {
-        let ended = Arc::new(Ended(carried_out));
-        let mut tasks = Vec::with_capacity(running.len());
-        let mut aborts = Vec::with_capacity(running.len());
-        for handle in running.values_mut() {
-            handle.ended.push(Arc::clone(&ended));
-            tasks.push(handle.task.clone());
-            aborts.push(handle.abort_handle.clone());
-        }
-        Ended::let_go(ended);
-        let warning =
-            format!("Not every actor of channel {} ended by itself: the rest is aborted", self.id);
-        abort_unless_stopped(tasks, aborts, warning);
-    }
-
-    /// Takes in that the task of `actor`, out of `running` now, has ended: its removal announced
-    /// if it was leaving (issue 262), and whoever waits for it to end with others answered once
-    /// the last has (`Ended`).
-    async fn task_ended(&self, actor: RunningActor, running: &HashMap<ActorId, RunningActor>) {
-        let RunningActor { id, leaving, ended, .. } = actor;
-        if let Some(leaving) = leaving {
-            self.announce_removal(id, leaving, running).await;
-        }
-        for ended in ended {
-            Ended::let_go(ended);
+    /// Takes in that the task of `ended` has ended: its removal announced if it was leaving (issue
+    /// 262), and whoever waits for it to end with others answered once the last has, as `ended` is
+    /// dropped (`TaskEnded`).
+    async fn task_ended(&self, mut ended: TaskEnded, running: &RunningActors) {
+        if let Some(leaving) = ended.leaving.take() {
+            self.announce_removal(ended.id, leaving, running).await;
         }
     }
 
@@ -547,12 +416,7 @@ impl ChannelLoop {
     /// Whoever closes it holds it (`procedure::thread::Close`), as letting someone go from it does
     /// until they have left (issue 593): what they still sent until their task ended entered it,
     /// and their leave is recorded there.
-    async fn close(
-        &self,
-        thread: ThreadId,
-        by: SecurityContext,
-        running: &HashMap<ActorId, RunningActor>,
-    ) {
+    async fn close(&self, thread: ThreadId, by: SecurityContext, running: &RunningActors) {
         let announcing =
             self.controllers.answering(&self.channel(), &by, ThreadId::line(self.id)).await;
         let closed = self.state.close(thread, &announcing).await;
@@ -577,7 +441,7 @@ impl ChannelLoop {
         &self,
         participant: ActorId,
         leaving: Leaving,
-        running: &HashMap<ActorId, RunningActor>,
+        running: &RunningActors,
     ) {
         let Leaving { remover, name, until, carried_out, .. } = leaving;
         let by =
@@ -602,7 +466,7 @@ impl ChannelLoop {
     async fn deliver_announced(
         &self,
         Announcements { announced, moved, stored }: Announcements,
-        running: &HashMap<ActorId, RunningActor>,
+        running: &RunningActors,
     ) {
         if let Err(e) = stored {
             warn!("Cannot store the state of channel {}: {}", self.id, e);
@@ -623,19 +487,19 @@ impl ChannelLoop {
     pub(super) async fn deliver_announcement(
         &self,
         announcement: Envelope,
-        running: &HashMap<ActorId, RunningActor>,
+        running: &RunningActors,
     ) {
         let position = announcement.context.position;
         let decided = announcement.published().map(|shown| (shown, Routing::default()));
         self.route_event(running, announcement, decided, None, position).await;
     }
 
-    async fn handle_actor_event(&self, event: Envelope, running: &HashMap<ActorId, RunningActor>) {
+    async fn handle_actor_event(&self, event: Envelope, running: &RunningActors) {
         // An actor that was removed still finishes the step it was in and ends its turn: what it
         // sends until its task has ended enters the channel as its own (issue 262); what arrives
         // after that - its task aborted - does not (issue 162). Its sender is the actor's own: its
         // `OriginEventSender` passes on nothing else (issue 228).
-        if !running.contains_key(&event.context.sender_id) {
+        if !running.runs(event.context.sender_id) {
             debug!("Dropped {}: its sender left channel {}", event.describe(), self.id);
             return;
         }
@@ -643,7 +507,7 @@ impl ChannelLoop {
         self.process_envelope(event, running).instrument(span).await;
     }
 
-    async fn process_envelope(&self, event: Envelope, running: &HashMap<ActorId, RunningActor>) {
+    async fn process_envelope(&self, event: Envelope, running: &RunningActors) {
         match event.event {
             // One per streamed chunk: far finer than per message.
             ActorEvent::PartialMessageGenerated(_)
@@ -668,7 +532,7 @@ impl ChannelLoop {
     /// admit the event: whoever it draws into its thread taken in there (issue 602) - of a message
     /// heard, whoever says it if of no turn, and whom it mentions by name (`draw_in`) -, then
     /// recorded and routed (`record_and_route`).
-    async fn enter(&self, admitted: Admitted, running: &HashMap<ActorId, RunningActor>) {
+    async fn enter(&self, admitted: Admitted, running: &RunningActors) {
         let (event, context) = (admitted.envelope(), admitted.context());
         // Their joins come before what draws them in, which they hear so - a message heard. A
         // message of a turn draws in no speaker: the turn runs where its agent takes part, or is
@@ -705,7 +569,7 @@ impl ChannelLoop {
     /// request, having asked whether it could be answered again (issue 567) -, and the request is
     /// dropped, unrecorded: its users see the answer end, and what is not delivered is not
     /// recorded, so that the history never delivers it either (issue 223).
-    async fn record_and_route(&self, admitted: Admitted, running: &HashMap<ActorId, RunningActor>) {
+    async fn record_and_route(&self, admitted: Admitted, running: &RunningActors) {
         let event = admitted.envelope();
         let Some(thread) = self.thread(event.context.thread_id) else {
             warn!(
@@ -821,52 +685,6 @@ impl ChannelLoop {
         }
     }
 
-    /// Starts the task of `channel_actor` with its inbox, opened at `heard`
-    /// (issue 223): behind if that lies before the history's end, so that
-    /// the actor reads on from there before what is delivered from now on.
-    async fn spawn_actor(
-        &self,
-        channel_actor: &ChannelActor,
-        heard: Heard,
-        actor_output: Sender<Envelope>,
-        join_set: &mut JoinSet<ActorId>,
-    ) -> RunningActor {
-        let ChannelActor { actor, task, .. } = channel_actor.clone();
-        let id = actor.id();
-        let end = self.state.read(|state| state.history().end()).await;
-        let behind: Weak<dyn Behind> = match self.runtime.channel_loop() {
-            Some(channel) => {
-                let channel: Arc<dyn Behind> = channel;
-                Arc::downgrade(&channel)
-            }
-            None => Weak::<ChannelLoop>::new(),
-        };
-        let (inbox, actor_rx) = Inbox::open(id, actor.event_filter(), heard, end, behind);
-        let actor_rx: Box<InboxReceiver> = Box::new(actor_rx);
-        // It sends only in its own name (issue 228).
-        let actor_tx =
-            Box::new(OriginEventSender::new(id, Box::new(InMemoryEventSender::new(actor_output))));
-
-        // Tracked inside the `JoinSet`'s task: a task that is aborted counts
-        // as ended, too.
-        let abort_handle = join_set.spawn(task.track_future(async move {
-            let result = actor.run(actor_rx, actor_tx).await;
-            if let Err(e) = result {
-                error!("Actor {} stopped with an error: {:#}", actor.id(), e)
-            }
-            id
-        }));
-
-        RunningActor {
-            id,
-            abort_handle,
-            task,
-            inbox: Some(inbox),
-            leaving: None,
-            ended: Vec::new(),
-        }
-    }
-
     /// Stamps `envelope` as the channel delivers it, live or read from the
     /// history (issue 223): in the channel and its session, one step deeper
     /// in its span than what it was delivered of.
@@ -910,17 +728,12 @@ impl ChannelLoop {
     /// shown after a reload (issue 417); what was rejected entered nothing and is not. Of an event
     /// naming a thread the channel does not have, the notice is recorded in that thread, and
     /// reaches its sender all the same: by name.
-    async fn reject(
-        &self,
-        event: &Envelope,
-        reason: Rejection,
-        running: &HashMap<ActorId, RunningActor>,
-    ) {
+    async fn reject(&self, event: &Envelope, reason: Rejection, running: &RunningActors) {
         warn!("Dropped {}: {}", event.describe(), reason);
         let sender = event.context.sender_id;
-        let Some(inbox) = running.get(&sender).and_then(|actor| actor.inbox.as_ref()) else {
+        if !running.delivers_to(sender) {
             return;
-        };
+        }
         let mut envelope = Answering::in_channel(
             self.session_id,
             self.id,
@@ -931,7 +744,7 @@ impl ChannelLoop {
         .envelope(event.rejection(reason));
         envelope.context.position =
             self.append_history(&envelope, Audience::Only(vec![sender])).await;
-        inbox.deliver(envelope);
+        running.deliver([(sender, envelope)]);
     }
 
     /// Delivers `event`, recorded at `position`, as `decided`: the event as published and its
@@ -944,7 +757,7 @@ impl ChannelLoop {
     /// moderator asked, which decides on what everybody may see alone.
     async fn route_event(
         &self,
-        running: &HashMap<ActorId, RunningActor>,
+        running: &RunningActors,
         event: Envelope,
         decided: Option<(Envelope, Routing)>,
         piece: Option<Envelope>,
@@ -991,7 +804,7 @@ impl ChannelLoop {
                         )
                         .await;
                     let only = |(id, _): &(ActorId, Envelope)| readers.contains(id);
-                    deliver(running, decision.into_iter().filter(only));
+                    running.deliver(decision.into_iter().filter(only));
                 }
             }
         }
@@ -1001,7 +814,7 @@ impl ChannelLoop {
     /// of the `readers` of its sender's context their piece in its place (`deliveries`).
     async fn route_event_impl(
         &self,
-        running: &HashMap<ActorId, RunningActor>,
+        running: &RunningActors,
         event: &Envelope,
         routing: Routing,
         position: Option<Position>,
@@ -1047,7 +860,7 @@ impl ChannelLoop {
                 || route.context.sender_id != sender
                 || event.event.sent_by() == SentBy::Channel
         };
-        deliver(running, decision.into_iter().filter(to_others));
+        running.deliver(decision.into_iter().filter(to_others));
     }
 
     /// What the channel delivers of `event`, recorded at `position`, as
@@ -1270,39 +1083,74 @@ mod tests {
     use caelumora_security::{AccessPolicy, AllowAllPolicy};
     use chrono::Utc;
     use std::collections::VecDeque;
+    use std::fmt;
+    use std::future;
     use std::iter;
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
-    use tokio::task::JoinSet;
     use tokio::time;
 
     impl ChannelLoop {
         /// `event` let in as the channel admits it, asking nothing (`admitted_unchecked`).
-        async fn let_in(&self, event: Envelope, running: &HashMap<ActorId, RunningActor>) {
+        async fn let_in(&self, event: Envelope, running: &RunningActors) {
             self.enter(self.admitted_unchecked(event).await, running).await;
         }
     }
 
-    /// An inbox the test reads what the channel delivers from, with nothing
-    /// behind it.
-    fn opened() -> (Inbox, InboxReceiver) {
-        Inbox::open(
-            ActorId::None,
-            |_| true,
-            Heard::default(),
-            Position::START,
-            Weak::<ChannelLoop>::new(),
-        )
+    /// An actor that hands the test its inbox as it starts, and runs until it is aborted: what the
+    /// channel delivers to it is read from there, as it is delivered.
+    struct Handing {
+        id: ActorId,
+        inbox: Mutex<Option<oneshot::Sender<Box<dyn EventReceiver>>>>,
+    }
+
+    impl fmt::Debug for Handing {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.debug_struct("Handing").field("id", &self.id).finish_non_exhaustive()
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl Actor for Handing {
+        fn id(&self) -> ActorId {
+            self.id
+        }
+        fn name(&self) -> Name {
+            Name::new("handing").expect("a name")
+        }
+        fn event_filter(&self) -> fn(&Envelope) -> bool {
+            |_| true
+        }
+        async fn run(&self, rx: Box<dyn EventReceiver>, _tx: Box<dyn EventSender>) -> Result<()> {
+            if let Some(inbox) = self.inbox.lock().unwrap().take() {
+                let _ = inbox.send(rx);
+            }
+            future::pending().await
+        }
+        fn stop(&self) {}
+        fn end(&self) {}
+    }
+
+    /// The tasks of `channel`'s actors as `run` holds them, none started yet; what the actors a
+    /// test starts there send goes nowhere.
+    fn none_running(channel: &ChannelLoop) -> RunningActors {
+        let (event_tx, _) = mpsc::channel(1);
+        channel.running_actors(event_tx)
+    }
+
+    /// The inbox of an actor of `id` started among `running`, opened at the history's start: what
+    /// the channel delivers to it, read as it is delivered (`Handing`).
+    async fn handing(running: &mut RunningActors, id: ActorId) -> Box<dyn EventReceiver> {
+        let (inbox, handed) = oneshot::channel();
+        let actor = Arc::new(Handing { id, inbox: Mutex::new(Some(inbox)) });
+        running.start(actor, Heard::default(), Position::START);
+        handed.await.expect("its inbox, as it starts")
     }
 
     /// Routes `event` in `channel` to `running` as the channel does once it
     /// recorded it: what is published of it decided by the moderator of its thread, then
     /// delivered.
-    async fn routed(
-        channel: &ChannelLoop,
-        running: &HashMap<ActorId, RunningActor>,
-        event: Envelope,
-    ) {
+    async fn routed(channel: &ChannelLoop, running: &RunningActors, event: Envelope) {
         let thread = channel.thread(event.context.thread_id).expect("its thread");
         let admitted = channel.admitted_unchecked(event).await;
         let decided = thread.route(&admitted).await;
@@ -1371,19 +1219,8 @@ mod tests {
         let alice = make_user("alice");
         let bob = ActorId::Agent(AgentId::new());
         let channel = channel_moderated_by(&[&alice], Arc::new(TellsTheSender)).await;
-        let (tx, mut rx) = opened();
-        let abort_handle = tokio::spawn(async {}).abort_handle();
-        let actors = HashMap::from([(
-            bob,
-            RunningActor {
-                id: bob,
-                abort_handle,
-                task: TaskTracker::new(),
-                inbox: Some(tx),
-                leaving: None,
-                ended: Vec::new(),
-            },
-        )]);
+        let mut actors = none_running(&channel);
+        let mut rx = handing(&mut actors, bob).await;
         let said = Envelope::new(
             EventContext { sender_id: bob, ..channel.event_context() },
             ActorEvent::TurnFinished {
@@ -1413,27 +1250,9 @@ mod tests {
         use caelumora_domain::confidentiality::Visibility;
         let (alice, bob) = (make_user("alice"), make_user("bob"));
         let channel = channel_with(&[&alice, &bob], Arc::new(AllowAllPolicy::new())).await;
-        let [(hers, mut her_inbox), (his, mut his_inbox)] = [opened(), opened()];
-        let running: HashMap<ActorId, RunningActor> = [(alice.id, hers), (bob.id, his)]
-            .into_iter()
-            .map(|(user, inbox)| {
-                let id = ActorId::User(user);
-                let abort_handle = tokio::spawn(async {}).abort_handle();
-                let task = TaskTracker::new();
-                let inbox = Some(inbox);
-                (
-                    id,
-                    RunningActor {
-                        id,
-                        abort_handle,
-                        task,
-                        inbox,
-                        leaving: None,
-                        ended: Vec::new(),
-                    },
-                )
-            })
-            .collect();
+        let mut running = none_running(&channel);
+        let mut her_inbox = handing(&mut running, ActorId::User(alice.id)).await;
+        let mut his_inbox = handing(&mut running, ActorId::User(bob.id)).await;
         let helper = ActorId::Agent(AgentId::new());
         let piece = Message {
             reasoning: Some("weighing".to_string()),
@@ -1569,7 +1388,7 @@ mod tests {
             sender_id: her,
             ..make_message(MessageId::new())
         });
-        let running = HashMap::new();
+        let running = none_running(&channel);
         channel.let_in(from_her(command), &running).await;
         channel.let_in(from_her(said), &running).await;
 
@@ -1622,7 +1441,7 @@ mod tests {
             EventContext { sender_id: its, ..channel.event_context() },
             ActorEvent::CompleteMessageGenerated(thinking.clone()),
         );
-        channel.let_in(from_it, &HashMap::new()).await;
+        channel.let_in(from_it, &none_running(&channel)).await;
 
         let said_by_it = |delivered: Vec<Envelope>| -> Vec<Message> {
             delivered
@@ -1722,18 +1541,8 @@ mod tests {
         let from_her = |event| {
             Envelope::new(EventContext { sender_id: her, ..channel.event_context() }, event)
         };
-        let (to_her, mut hers) = opened();
-        let actors = HashMap::from([(
-            her,
-            RunningActor {
-                id: her,
-                abort_handle: tokio::spawn(async {}).abort_handle(),
-                task: TaskTracker::new(),
-                inbox: Some(to_her),
-                leaving: None,
-                ended: Vec::new(),
-            },
-        )]);
+        let mut actors = none_running(&channel);
+        let mut hers = handing(&mut actors, her).await;
 
         // In her own name, but no actor's to say (issue 408).
         channel
@@ -1827,18 +1636,8 @@ mod tests {
         let from_her = |event| {
             Envelope::new(EventContext { sender_id: her, ..channel.event_context() }, event)
         };
-        let (to_her, mut hers) = opened();
-        let actors = HashMap::from([(
-            her,
-            RunningActor {
-                id: her,
-                abort_handle: tokio::spawn(async {}).abort_handle(),
-                task: TaskTracker::new(),
-                inbox: Some(to_her),
-                leaving: None,
-                ended: Vec::new(),
-            },
-        )]);
+        let mut actors = none_running(&channel);
+        let mut hers = handing(&mut actors, her).await;
         let part = |by: ActorId| ApprovalDecision {
             by,
             name: String::new(),
@@ -1884,17 +1683,9 @@ mod tests {
         let channel = channel_with(&[&alice], Arc::new(AllowAllPolicy::new())).await;
         let her = ActorId::User(alice.id);
         let (agent, stranger) = (ActorId::Agent(AgentId::new()), ActorId::User(UserId::new()));
-        let running = |id, inbox| RunningActor {
-            id,
-            abort_handle: tokio::spawn(async {}).abort_handle(),
-            task: TaskTracker::new(),
-            inbox: Some(inbox),
-            leaving: None,
-            ended: Vec::new(),
-        };
-        let ((to_her, mut hers), (to_agent, mut agents)) = (opened(), opened());
-        let actors =
-            HashMap::from([(her, running(her, to_her)), (agent, running(agent, to_agent))]);
+        let mut actors = none_running(&channel);
+        let mut hers = handing(&mut actors, her).await;
+        let mut agents = handing(&mut actors, agent).await;
         let sent = |sender: ActorId, event: ActorEvent| {
             Envelope::new(EventContext { sender_id: sender, ..channel.event_context() }, event)
         };
@@ -1967,14 +1758,14 @@ mod tests {
             )
         };
 
-        routed(&channel, &HashMap::new(), said()).await;
+        routed(&channel, &none_running(&channel), said()).await;
         assert!(asked.woken(), "asked to respond, it is woken to do so");
         assert!(!other.woken(), "not addressed, it sleeps on");
 
         // A quiet channel asks nobody, and wakes nobody.
         asked.sleep();
         channel.cancel(&context, None).await.expect("permitted");
-        routed(&channel, &HashMap::new(), said()).await;
+        routed(&channel, &none_running(&channel), said()).await;
         assert!(!asked.woken(), "nobody is asked in a quiet channel");
     }
 
@@ -1994,7 +1785,7 @@ mod tests {
             )
         };
         let internal = Classification::general(Confidentiality::Internal);
-        let actors = HashMap::new();
+        let actors = none_running(&channel);
         channel.process_envelope(from(alice_id, internal.clone()), &actors).await;
         channel
             .process_envelope(
@@ -2042,7 +1833,7 @@ mod tests {
             ..said.clone()
         };
         let revoked = || ActorEvent::MessageRevoked { message: said.id, at: Utc::now() };
-        let actors = HashMap::new();
+        let actors = none_running(&channel);
         channel
             .process_envelope(
                 from(alice_id, ActorEvent::CompleteMessageGenerated(said.clone())),
@@ -2214,18 +2005,8 @@ mod tests {
             content: Some(format!("message {n}")),
             ..make_message(MessageId::new())
         };
-        let (to_alice, _alices) = opened();
-        let actors = HashMap::from([(
-            alice_id,
-            RunningActor {
-                id: alice_id,
-                abort_handle: tokio::spawn(async {}).abort_handle(),
-                task: TaskTracker::new(),
-                inbox: Some(to_alice),
-                leaving: None,
-                ended: Vec::new(),
-            },
-        )]);
+        let mut actors = none_running(&channel);
+        let _alices = handing(&mut actors, alice_id).await;
         let first = said(0);
         channel
             .process_envelope(from(ActorEvent::CompleteMessageGenerated(first.clone())), &actors)
@@ -2282,23 +2063,10 @@ mod tests {
         let from = |sender: ActorId, event| {
             Envelope::new(EventContext { sender_id: sender, ..channel.event_context() }, event)
         };
-        let (to_alice, mut alices) = opened();
-        let (to_bob, mut bobs) = opened();
-        let running = |id: ActorId, tx| {
-            (
-                id,
-                RunningActor {
-                    id,
-                    abort_handle: tokio::spawn(async {}).abort_handle(),
-                    task: TaskTracker::new(),
-                    inbox: Some(tx),
-                    leaving: None,
-                    ended: Vec::new(),
-                },
-            )
-        };
-        let actors = HashMap::from([running(alice_id, to_alice), running(bob_id, to_bob)]);
-        let rejected = async |rx: &mut InboxReceiver| {
+        let mut actors = none_running(&channel);
+        let mut alices = handing(&mut actors, alice_id).await;
+        let mut bobs = handing(&mut actors, bob_id).await;
+        let rejected = async |rx: &mut Box<dyn EventReceiver>| {
             let mut rejections = Vec::new();
             while let Some(envelope) = rx.try_recv().await {
                 if let ActorEvent::EventRejected { rejected, message, reason } = envelope.event {
@@ -2545,7 +2313,7 @@ mod tests {
         );
 
         // Its actor no longer runs, nor is it leaving: it was aborted.
-        channel.handle_actor_event(late, &HashMap::new()).await;
+        channel.handle_actor_event(late, &none_running(&channel)).await;
 
         assert!(events.try_recv().is_err(), "what a removed participant sends is dropped");
     }
@@ -2557,27 +2325,25 @@ mod tests {
         let alice = make_user("alice");
         let channel = channel_with(&[&alice], Arc::new(AllowAllPolicy::new())).await;
         let (event_tx, _event_rx) = mpsc::channel(10);
-        let mut join_set = JoinSet::new();
-        let mut running = HashMap::new();
-        carry_out_requests(&channel, &mut running, &event_tx, &mut join_set).await;
+        let mut running = channel.running_actors(event_tx);
+        carry_out_requests(&channel, &mut running).await;
         let hers = ActorId::User(alice.id);
-        assert!(running.contains_key(&hers), "her actor runs");
+        assert!(running.runs(hers), "her actor runs");
 
         let ended = tokio::spawn(channel.request(ChannelLoopChange::End).carried_out());
-        carry_out_requests(&channel, &mut running, &event_tx, &mut join_set).await;
+        carry_out_requests(&channel, &mut running).await;
         time::sleep(Duration::from_millis(20)).await;
         assert!(!ended.is_finished(), "not while it runs");
         channel.actor(hers).expect("hers").stop();
-        let task = time::timeout(Duration::from_secs(1), join_set.join_next_with_id()).await;
-        let (task, _) = task.expect("told to stop, her task ends").unwrap().unwrap();
-        assert_eq!(running[&hers].abort_handle.id(), task, "hers");
-        assert!(!ended.is_finished(), "not before `run` has seen it end");
-        let actor = running.remove(&hers).expect("hers");
-        channel.task_ended(actor, &running).await;
+        let task = time::timeout(Duration::from_secs(1), running.next_ended()).await;
+        let task = task.expect("told to stop, her task ends");
+        assert_eq!(task.id, hers, "hers");
+        assert!(!ended.is_finished(), "not before `run` has taken its end in");
+        channel.task_ended(task, &running).await;
         assert!(ended.await.unwrap(), "once it has");
 
         let ended = tokio::spawn(channel.request(ChannelLoopChange::End).carried_out());
-        carry_out_requests(&channel, &mut running, &event_tx, &mut join_set).await;
+        carry_out_requests(&channel, &mut running).await;
         assert!(ended.await.unwrap(), "at once where none runs");
     }
 
@@ -2609,36 +2375,27 @@ mod tests {
         assert!(given_up, "the turn it gave up entered the channel");
     }
 
-    /// An actor told to stop whose task has not ended: no inbox, and who removed it.
-    fn leaving_actor(id: ActorId, remover: SecurityContext) -> RunningActor {
+    /// Starts an actor of `id` among `running` and tells it to leave on behalf of `remover`, its
+    /// task not ended: its inbox closed, `carried_out` answered once its leave is announced.
+    async fn told_to_leave(
+        running: &mut RunningActors,
+        id: ActorId,
+        remover: SecurityContext,
+        carried_out: Vec<oneshot::Sender<()>>,
+    ) {
+        let _inbox = handing(running, id).await;
         let name = "helper".to_string();
-        RunningActor {
-            id,
-            abort_handle: tokio::spawn(async {}).abort_handle(),
-            task: TaskTracker::new(),
-            inbox: None,
-            leaving: Some(Leaving {
-                remover,
-                name,
-                until: Position::START,
-                carried_out: Vec::new(),
-            }),
-            ended: Vec::new(),
-        }
+        let leaving = Leaving { remover, name, until: Position::START, carried_out };
+        assert!(running.leave(id, leaving).is_none(), "it runs");
     }
 
     /// Carries out what `channel` was handed so far, as `run` does with what it receives, and
     /// gives the receiver back.
-    async fn carry_out_requests(
-        channel: &ChannelLoop,
-        running: &mut HashMap<ActorId, RunningActor>,
-        event_tx: &Sender<Envelope>,
-        join_set: &mut JoinSet<ActorId>,
-    ) {
+    async fn carry_out_requests(channel: &ChannelLoop, running: &mut RunningActors) {
         let taken = channel.requests_rx.lock().unwrap().take();
         let mut requests = taken.expect("not taken by `run`");
         while let Ok(request) = requests.try_recv() {
-            channel.apply_change(request, running, event_tx, join_set).await;
+            channel.apply_change(request, running).await;
         }
         *channel.requests_rx.lock().unwrap() = Some(requests);
     }
@@ -2651,7 +2408,6 @@ mod tests {
         let channel = channel_with(&[&alice], Arc::new(AllowAllPolicy::new())).await;
         let system = SecurityContext::system();
         let (event_tx, _event_rx) = mpsc::channel(10);
-        let mut join_set = JoinSet::new();
         let line = ThreadId::line(channel.id);
         let gone = ActorId::Agent(AgentId::new());
         let leave = ChannelLoopChange::Leave(gone, "gone".to_string(), system.clone());
@@ -2674,8 +2430,8 @@ mod tests {
         };
         let delegating = ChannelLoopChange::Delegate(ThreadId::new(), delegation, system.clone());
         let delegated = channel.request(delegating);
-        let mut running = HashMap::new();
-        carry_out_requests(&channel, &mut running, &event_tx, &mut join_set).await;
+        let mut running = channel.running_actors(event_tx);
+        carry_out_requests(&channel, &mut running).await;
         assert!(left.carried_out().await, "a leave without an actor, announced at once");
         assert!(opened.carried_out().await, "an opening, announced");
         assert!(
@@ -2684,7 +2440,7 @@ mod tests {
         );
 
         let close = channel.request(ChannelLoopChange::Close(thread, system.clone()));
-        carry_out_requests(&channel, &mut running, &event_tx, &mut join_set).await;
+        carry_out_requests(&channel, &mut running).await;
         assert!(close.carried_out().await, "a closing, announced");
     }
 
@@ -2697,8 +2453,7 @@ mod tests {
         let channel = channel_with(&[&alice], Arc::new(AllowAllPolicy::new())).await;
         let system = SecurityContext::system();
         let (event_tx, _event_rx) = mpsc::channel(10);
-        let mut join_set = JoinSet::new();
-        let mut running = HashMap::new();
+        let mut running = channel.running_actors(event_tx);
         let line = ThreadId::line(channel.id);
         let opened = async |thread: ThreadId| {
             let origin = ThreadOrigin { thread: line, message: MessageId::new() };
@@ -2725,27 +2480,27 @@ mod tests {
         };
 
         // Its participants started, as it starts.
-        carry_out_requests(&channel, &mut running, &event_tx, &mut join_set).await;
-        let participants = join_set.len();
+        carry_out_requests(&channel, &mut running).await;
+        let participants = running.tasks();
         let thread = ThreadId::new();
         opened(thread).await;
         let first = delegating(thread);
         let second = delegating(thread);
-        carry_out_requests(&channel, &mut running, &event_tx, &mut join_set).await;
+        carry_out_requests(&channel, &mut running).await;
         assert!(first.carried_out().await && second.carried_out().await, "both briefs taken");
-        let started = join_set.len() - participants;
+        let started = running.tasks() - participants;
         assert_eq!(started, 1, "one delegate started, the second brief handed to it");
 
         let closed = ThreadId::new();
         opened(closed).await;
         let delegated = delegating(closed);
         let closing = channel.request(ChannelLoopChange::Close(closed, system.clone()));
-        carry_out_requests(&channel, &mut running, &event_tx, &mut join_set).await;
+        carry_out_requests(&channel, &mut running).await;
         assert!(delegated.carried_out().await && closing.carried_out().await, "both answered");
         let delegate = ActorId::Delegate(closed);
         assert!(channel.actor(delegate).is_none(), "its delegate let go with the thread");
-        assert!(!running.contains_key(&delegate), "and never started");
-        assert_eq!(join_set.len() - participants, 1, "only the first thread's delegate runs");
+        assert!(!running.runs(delegate), "and never started");
+        assert_eq!(running.tasks() - participants, 1, "only the first thread's delegate runs");
     }
 
     /// Issue 659: once it runs, `run` takes renames in - the handles built anew by the name
@@ -2757,8 +2512,7 @@ mod tests {
         let channel = channel_with(&[&alice], Arc::new(AllowAllPolicy::new())).await;
         let system = SecurityContext::system();
         let (event_tx, _event_rx) = mpsc::channel(10);
-        let mut join_set = JoinSet::new();
-        let mut running = HashMap::new();
+        let mut running = channel.running_actors(event_tx);
         let hers = ActorId::User(alice.id);
         let renamed = |id: ActorId, name: &str| {
             let renamed = Some((id, Name::new(name).unwrap()));
@@ -2768,7 +2522,7 @@ mod tests {
         let nobodys = renamed(ActorId::User(UserId::new()), "Alice");
         let nobody = ActorId::Agent(AgentId::new());
         let removal = channel.request(ChannelLoopChange::Remove(nobody, system));
-        carry_out_requests(&channel, &mut running, &event_tx, &mut join_set).await;
+        carry_out_requests(&channel, &mut running).await;
 
         assert!(as_alicia.carried_out().await && nobodys.carried_out().await, "renames answered");
         assert!(removal.carried_out().await, "the removal answered");
@@ -2785,12 +2539,12 @@ mod tests {
         let channel = channel_with(&[&alice], Arc::new(AllowAllPolicy::new())).await;
         let mut events = channel.observe();
         let (event_tx, _event_rx) = mpsc::channel(10);
-        let mut join_set = JoinSet::new();
+        let mut running = channel.running_actors(event_tx);
         let (line, thread) = (ThreadId::line(channel.id), ThreadId::new());
         let system = SecurityContext::system();
         let origin = ThreadOrigin { thread: line, message: MessageId::new() };
         channel.open_thread(&system, thread, &ThreadSpec::new(origin)).await.expect("opened");
-        carry_out_requests(&channel, &mut HashMap::new(), &event_tx, &mut join_set).await;
+        carry_out_requests(&channel, &mut running).await;
         let gone = ActorId::Agent(AgentId::new());
         let announcing = Answering::in_channel(channel.session_id, channel.id, "system", &system)
             .in_thread(line);
@@ -2798,7 +2552,7 @@ mod tests {
         let joined = channel.state.join(gone, "gone".to_string(), &in_both, None, &announcing);
         assert!(joined.await.stored.is_ok(), "who leaves took part");
         let left = channel.request(ChannelLoopChange::Leave(gone, "gone".to_string(), system));
-        carry_out_requests(&channel, &mut HashMap::new(), &event_tx, &mut join_set).await;
+        carry_out_requests(&channel, &mut running).await;
         assert!(left.carried_out().await, "announced");
 
         let mut announced = BTreeSet::new();
@@ -2888,26 +2642,24 @@ mod tests {
         let system = SecurityContext::system();
         let line = ThreadId::line(channel.id);
         let (event_tx, _event_rx) = mpsc::channel(10);
-        let mut join_set = JoinSet::new();
+        let mut running = channel.running_actors(event_tx);
         let helper = ActorId::Agent(AgentId::new());
         let in_line = BTreeSet::from([line]);
         let announcing = Answering::in_channel(channel.session_id, channel.id, "system", &system)
             .in_thread(line);
         let joined = channel.state.join(helper, "helper".to_string(), &in_line, None, &announcing);
         assert!(joined.await.stored.is_ok(), "who leaves took part");
-        let leaving = leaving_actor(helper, system.clone());
-        let mut running = HashMap::from([(helper, leaving)]);
+        told_to_leave(&mut running, helper, system.clone(), Vec::new()).await;
 
         let leave = || ChannelLoopChange::Leave(helper, "helper".to_string(), system.clone());
         let left = tokio::spawn(channel.request(leave()).carried_out());
         let again = tokio::spawn(channel.request(leave()).carried_out());
-        carry_out_requests(&channel, &mut running, &event_tx, &mut join_set).await;
+        carry_out_requests(&channel, &mut running).await;
         time::sleep(Duration::from_millis(20)).await;
         assert!(!left.is_finished() && !again.is_finished(), "not while it is still leaving");
 
-        let Some(RunningActor { leaving: Some(leaving), .. }) = running.remove(&helper) else {
-            panic!("leaving");
-        };
+        let Some(mut left_actor) = running.take_left(helper) else { panic!("leaving") };
+        let Some(leaving) = left_actor.leaving.take() else { panic!("leaving") };
         assert_eq!(leaving.carried_out.len(), 2, "both asked");
         channel.announce_removal(helper, leaving, &running).await;
         assert!(left.await.unwrap() && again.await.unwrap(), "both answered once announced");
@@ -2929,8 +2681,8 @@ mod tests {
         );
 
         // Told to stop, its task still runs: what it says is its own (issue 262).
-        let leaving = leaving_actor(going, SecurityContext::default());
-        let running = HashMap::from([(going, leaving)]);
+        let mut running = none_running(&channel);
+        told_to_leave(&mut running, going, SecurityContext::default(), Vec::new()).await;
         channel.handle_actor_event(farewell, &running).await;
 
         let heard = events.try_recv().expect("the farewell enters the channel");
@@ -2952,20 +2704,14 @@ mod tests {
         // Its old actor's task has ended - `add_participant` waited for it -
         // but `run` has not seen that yet when the new actor's start comes.
         let (event_tx, _event_rx) = mpsc::channel(10);
-        let mut join_set = JoinSet::new();
+        let mut running = channel.running_actors(event_tx);
         let (left, old_leave) = oneshot::channel();
-        let mut old = leaving_actor(participant, context.clone());
-        if let Some(leaving) = &mut old.leaving {
-            leaving.carried_out.push(left);
-        }
-        let mut running = HashMap::from([(participant, old)]);
+        told_to_leave(&mut running, participant, context.clone(), vec![left]).await;
         let from = Some(Position::START);
         let by = Some(context.clone());
         let change = ChannelLoopChange::Start(joined, TakenIn::Already, from, by);
         let (carried_out, started) = oneshot::channel();
-        channel
-            .apply_change(Request { change, carried_out }, &mut running, &event_tx, &mut join_set)
-            .await;
+        channel.apply_change(Request { change, carried_out }, &mut running).await;
         assert!(old_leave.await.is_ok(), "the old actor's leave answered (issue 593)");
         assert!(started.await.is_ok(), "and the start");
 
@@ -3003,62 +2749,7 @@ mod tests {
             "{}",
             added.describe()
         );
-        assert!(
-            running.get(&participant).is_some_and(|actor| actor.leaving.is_none()),
-            "and then the new actor runs"
-        );
-        join_set.abort_all();
-    }
-
-    /// What a `Listener` took in, in the order it took it in.
-    #[derive(Debug, PartialEq)]
-    enum Delivered {
-        Heard(&'static str, Option<Position>),
-    }
-
-    /// An actor that keeps where it stands, nothing yet, and tells what is
-    /// delivered to it, with the position of its entry.
-    #[derive(Debug)]
-    struct Listener {
-        id: ActorId,
-        taken_in: mpsc::UnboundedSender<Delivered>,
-    }
-
-    impl Listener {
-        fn new(id: ActorId) -> (Arc<Self>, mpsc::UnboundedReceiver<Delivered>) {
-            let (taken_in, told) = mpsc::unbounded_channel();
-            (Arc::new(Self { id, taken_in }), told)
-        }
-    }
-
-    #[async_trait::async_trait]
-    impl Actor for Listener {
-        fn id(&self) -> ActorId {
-            self.id
-        }
-        fn name(&self) -> Name {
-            Name::new("listener").expect("a name")
-        }
-        fn event_filter(&self) -> fn(&Envelope) -> bool {
-            |_| true
-        }
-        async fn heard(&self) -> Option<Heard> {
-            Some(Heard::default())
-        }
-        async fn run(
-            &self,
-            mut rx: Box<dyn EventReceiver>,
-            _tx: Box<dyn EventSender>,
-        ) -> Result<()> {
-            while let Some(envelope) = rx.recv().await {
-                let _ = self
-                    .taken_in
-                    .send(Delivered::Heard(envelope.event.kind(), envelope.context.position));
-            }
-            Ok(())
-        }
-        fn stop(&self) {}
-        fn end(&self) {}
+        assert!(running.delivers_to(participant), "and then the new actor runs");
     }
 
     #[tokio::test]
@@ -3077,14 +2768,13 @@ mod tests {
             )
         };
         let (event_tx, _event_rx) = mpsc::channel(10);
-        let mut join_set = JoinSet::new();
-        let mut running = HashMap::new();
-        let start_all = async |running: &mut HashMap<ActorId, RunningActor>,
-                               join_set: &mut JoinSet<ActorId>| {
-            carry_out_requests(&channel, running, &event_tx, join_set).await;
+        let mut running = channel.running_actors(event_tx);
+        let start_all = async |running: &mut RunningActors| {
+            carry_out_requests(&channel, running).await;
         };
-        start_all(&mut running, &mut join_set).await;
-        let (newcomer, mut taken_in) = Listener::new(ActorId::User(UserId::new()));
+        start_all(&mut running).await;
+        let (newcomer, mut told) = Listener::new(ActorId::User(UserId::new()));
+        let newcomer = Arc::new(newcomer.keeping(Heard::default()));
         let from = channel.reading_history(|history| history.end()).await;
 
         // Taken in, but `run` has not started it yet: what is said meanwhile
@@ -3099,24 +2789,23 @@ mod tests {
             )
             .await;
         channel.let_in(said(), &running).await;
-        start_all(&mut running, &mut join_set).await;
+        start_all(&mut running).await;
         channel.let_in(said(), &running).await;
 
-        let mut told = Vec::new();
-        while told.len() < 4 {
-            told.push(
-                time::timeout(Duration::from_secs(5), taken_in.recv())
-                    .await
-                    .expect("taken in")
-                    .expect("the listener runs"),
-            );
+        let mut heard = Vec::new();
+        while heard.len() < 4 {
+            let delivered = time::timeout(Duration::from_secs(5), told.delivered.recv())
+                .await
+                .expect("taken in")
+                .expect("the listener runs");
+            heard.push((delivered.event.kind(), delivered.context.position));
         }
-        join_set.abort_all();
-        assert_eq!(told, [
-            Delivered::Heard("CompleteMessageGenerated", Some(from)),
-            Delivered::Heard("HistoryShared", Some(from.next())),
-            Delivered::Heard("ParticipantJoined", Some(from.after(2))),
-            Delivered::Heard("CompleteMessageGenerated", Some(from.after(3))),
+        drop(running);
+        assert_eq!(heard, [
+            ("CompleteMessageGenerated", Some(from)),
+            ("HistoryShared", Some(from.next())),
+            ("ParticipantJoined", Some(from.after(2))),
+            ("CompleteMessageGenerated", Some(from.after(3))),
         ], "what was said before it ran, read from the history, its join, and what is said from there on: nothing twice, nothing missed (issues 423, 223)");
     }
 
@@ -3127,19 +2816,8 @@ mod tests {
             SecurityContext::new(ActorId::User(alice.id), Default::default(), Default::default());
         let bob = ActorId::Agent(AgentId::new());
         let channel = channel_moderated_by(&[&alice], Arc::new(AskBack(bob))).await;
-        let (tx, mut rx) = opened();
-        let abort_handle = tokio::spawn(async {}).abort_handle();
-        let actors = HashMap::from([(
-            bob,
-            RunningActor {
-                id: bob,
-                abort_handle,
-                task: TaskTracker::new(),
-                inbox: Some(tx),
-                leaving: None,
-                ended: Vec::new(),
-            },
-        )]);
+        let mut actors = none_running(&channel);
+        let mut rx = handing(&mut actors, bob).await;
         let from_alice = |event| {
             Envelope::new(
                 EventContext { sender_id: ActorId::User(alice.id), ..channel.event_context() },
@@ -3153,7 +2831,7 @@ mod tests {
                 deferred: false,
             })
         };
-        let delivered = async |rx: &mut InboxReceiver| {
+        let delivered = async |rx: &mut Box<dyn EventReceiver>| {
             let mut kinds = Vec::new();
             while let Some(envelope) = rx.try_recv().await {
                 kinds.push(envelope.event.kind());
@@ -3212,7 +2890,7 @@ mod tests {
                 deferred: false,
             },
         );
-        routed(&channel, &HashMap::new(), said).await;
+        routed(&channel, &none_running(&channel), said).await;
         assert!(other.woken(), "the channel is not quiet: the next message is answered");
 
         let stranger = ActorId::Agent(AgentId::new());
@@ -3286,16 +2964,8 @@ mod tests {
                 }),
             )
         };
-        let (to_alice, mut alices) = opened();
-        let running = RunningActor {
-            id: alice_id,
-            abort_handle: tokio::spawn(async {}).abort_handle(),
-            task: TaskTracker::new(),
-            inbox: Some(to_alice),
-            leaving: None,
-            ended: Vec::new(),
-        };
-        let actors = HashMap::from([(alice_id, running)]);
+        let mut actors = none_running(&channel);
+        let mut alices = handing(&mut actors, alice_id).await;
         let (line, elsewhere) = (ThreadId::line(channel.id), ThreadId::new());
         channel.process_envelope(said(line, "in the line"), &actors).await;
         channel.process_envelope(said(elsewhere, "elsewhere"), &actors).await;
@@ -3349,9 +3019,8 @@ mod tests {
         // What `run` does with the changes the channel hands it.
         let (event_tx, _event_rx) = mpsc::channel(10);
         let applied = async || {
-            let mut running = HashMap::new();
-            let mut join_set = JoinSet::new();
-            carry_out_requests(&channel, &mut running, &event_tx, &mut join_set).await;
+            let mut running = channel.running_actors(event_tx.clone());
+            carry_out_requests(&channel, &mut running).await;
         };
         applied().await;
         let said = |text: &str| {
@@ -3414,21 +3083,13 @@ mod tests {
         let hers = ActorId::User(alice.id);
         let his = ActorId::User(bob.id);
         let delegate = ActorId::Delegate(thread);
-        let (to_alice, mut alices) = opened();
-        let (to_bob, mut bobs) = opened();
-        let running = |id, inbox| RunningActor {
-            id,
-            abort_handle: tokio::spawn(async {}).abort_handle(),
-            task: TaskTracker::new(),
-            inbox: Some(inbox),
-            leaving: None,
-            ended: Vec::new(),
-        };
-        let actors = HashMap::from([(hers, running(hers, to_alice)), (his, running(his, to_bob))]);
+        let mut actors = none_running(&channel);
+        let mut alices = handing(&mut actors, hers).await;
+        let mut bobs = handing(&mut actors, his).await;
         let line = ThreadId::line(channel.id);
         let back = given(&channel, delegate, line, his, hers, Classification::CHANNEL_DEFAULT);
         channel.process_envelope(back, &actors).await;
-        let kinds = async |inbox: &mut InboxReceiver| {
+        let kinds = async |inbox: &mut Box<dyn EventReceiver>| {
             let mut kinds = Vec::new();
             while let Some(envelope) = inbox.try_recv().await {
                 kinds.push(
@@ -3495,7 +3156,7 @@ mod tests {
         };
 
         let everybody = channel_with(&[&alice, &bob], Arc::new(AllowAllPolicy::new())).await;
-        everybody.let_in(said(&everybody, "hello"), &HashMap::new()).await;
+        everybody.let_in(said(&everybody, "hello"), &none_running(&everybody)).await;
         assert_eq!(
             recorded(Arc::clone(&everybody)).await,
             Some((ActorId::User(alice.id), Recipients::participants(true))),
@@ -3504,7 +3165,7 @@ mod tests {
 
         let to_bob =
             channel_moderated_by(&[&alice, &bob], Arc::new(AskBack(ActorId::User(bob.id)))).await;
-        to_bob.let_in(said(&to_bob, "psst"), &HashMap::new()).await;
+        to_bob.let_in(said(&to_bob, "psst"), &none_running(&to_bob)).await;
         assert_eq!(
             recorded(Arc::clone(&to_bob)).await,
             Some((ActorId::User(alice.id), Recipients::only(vec![ActorId::User(bob.id)]))),
@@ -3540,20 +3201,9 @@ mod tests {
         let (alice, bob) = (make_user("alice"), make_user("bob"));
         let channel =
             channel_moderated_by(&[&alice, &bob], Arc::new(AskBack(ActorId::User(bob.id)))).await;
-        let (tx, mut rx) = opened();
         let his = ActorId::User(bob.id);
-        let abort_handle = tokio::spawn(async {}).abort_handle();
-        let running = HashMap::from([(
-            his,
-            RunningActor {
-                id: his,
-                abort_handle,
-                task: TaskTracker::new(),
-                inbox: Some(tx),
-                leaving: None,
-                ended: Vec::new(),
-            },
-        )]);
+        let mut running = none_running(&channel);
+        let mut rx = handing(&mut running, his).await;
         let hers = ActorId::User(alice.id);
         let said = Message { sender_id: hers, ..make_message(MessageId::new()) };
         channel
@@ -3708,20 +3358,9 @@ mod tests {
         let alice = make_user("alice");
         let told = Arc::new(Told::default());
         let channel = channel_moderated_by(&[&alice], Arc::<Told>::clone(&told)).await;
-        let (tx, mut rx) = opened();
         let hers = ActorId::User(alice.id);
-        let abort_handle = tokio::spawn(async {}).abort_handle();
-        let running = HashMap::from([(
-            hers,
-            RunningActor {
-                id: hers,
-                abort_handle,
-                task: TaskTracker::new(),
-                inbox: Some(tx),
-                leaving: None,
-                ended: Vec::new(),
-            },
-        )]);
+        let mut running = none_running(&channel);
+        let mut rx = handing(&mut running, hers).await;
         let agent = ActorId::Agent(AgentId::new());
         let hidden = ToolCall {
             id: Some("1".to_string()),
