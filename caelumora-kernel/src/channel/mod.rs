@@ -26,6 +26,7 @@ pub use spec::ThreadSpec;
 pub(crate) use threads::{require_closing, require_opening, require_origin};
 
 use crate::actor::approval::ApproverActor;
+use crate::actor::delegate::DelegateActor;
 use crate::actor::user::UserActor;
 use crate::actor::AgentKinds;
 use crate::attachment::AttachmentManager;
@@ -58,7 +59,6 @@ use caelumora_domain::work::TurnId;
 use caelumora_security::{ActionType, Enforcement, Policies, SecurityContext, Verb};
 use caelumora_store::history::HistoryStore;
 use futures::future;
-use std::any::Any;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync;
 use std::sync::Arc;
@@ -218,6 +218,8 @@ fn cannot_run(error: &Error) -> bool {
 #[derive(Debug, Clone)]
 struct ChannelActor {
     actor: Arc<dyn Actor>,
+    /// The same actor as what it is, for one of the kernel's own that the channel reaches so.
+    own: Option<OwnActor>,
     participant: ResolvedParticipant,
     /// The threads it takes part in (issues 557, 602): whose moderators may ask it, and what of the
     /// channel is delivered to it - an agent's. Shared with its runtime
@@ -236,6 +238,15 @@ impl ChannelActor {
     fn takes_part_in(&self, thread: ThreadId) -> bool {
         self.threads.load().contains(&thread)
     }
+}
+
+/// An actor of the kernel's own that the channel reaches as what it is (issue 643): the user's,
+/// through which a person acts (`ChannelLoop::user_actor`, issue 30), and a thread's delegate
+/// (`ChannelLoop::delegate_of`).
+#[derive(Debug, Clone)]
+enum OwnActor {
+    User(Arc<UserActor>),
+    Delegate(Arc<DelegateActor>),
 }
 
 /// The actors of a channel's participants.
@@ -612,7 +623,8 @@ impl ChannelLoop {
     }
 
     /// Hands `actor` to `run` to take into the channel and start (`ChannelLoopChange::Start`, given
-    /// `from` and `joined` as it says): it takes part in `threads` (issues 557, 602). The one way
+    /// `from` and `joined` as it says): it takes part in `threads` (issues 557, 602), reached as
+    /// what it is by `own` where it is one of the kernel's own (`OwnActor`). The one way
     /// an actor enters the channel - when the channel is built and when a participant joins (issue
     /// 91). Taken in at once while `run` has not run - as the channel is built, or as it is to
     /// start -, by `run` from then on alone (issue 659). What `run` answers once it started it
@@ -620,13 +632,14 @@ impl ChannelLoop {
     async fn adopt(
         &self,
         actor: Arc<dyn Actor>,
+        own: Option<OwnActor>,
         resolved: ResolvedParticipant,
         threads: Arc<ArcSwap<BTreeSet<ThreadId>>>,
         from: Option<Position>,
         joined: Option<SecurityContext>,
     ) -> Answer {
         let task = TaskTracker::new();
-        let adopted = ChannelActor { actor, participant: resolved, threads, task };
+        let adopted = ChannelActor { actor, own, participant: resolved, threads, task };
         self.change_runs(ChannelLoopChange::Start(adopted, TakenIn::ByRun, from, joined))
     }
 
@@ -873,27 +886,36 @@ impl ChannelLoop {
     /// whose name a message or an approval carries: there is deliberately no
     /// way to reach "some" user actor (issue 30).
     pub fn user_actor(&self, user: UserId) -> Option<Arc<UserActor>> {
-        let actor = self.actor(ActorId::User(user))?;
-        let any_actor: Arc<dyn Any + Send + Sync> = actor;
-        Arc::downcast::<UserActor>(any_actor).ok()
+        match &self.actors.load().get(&ActorId::User(user))?.own {
+            Some(OwnActor::User(actor)) => Some(Arc::clone(actor)),
+            _ => None,
+        }
     }
 
-    /// The actor of `resolved`, taking part in `threads`, built but not yet taken in (`adopt`).
+    /// The actor of `resolved`, taking part in `threads`, built but not yet taken in (`adopt`),
+    /// and the same actor as what it is if it is one of the kernel's own the channel reaches so.
     async fn create_actor(
         &self,
         resolved: &ResolvedParticipant,
         threads: &Arc<ArcSwap<BTreeSet<ThreadId>>>,
-    ) -> Result<Box<dyn Actor>> {
+    ) -> Result<(Arc<dyn Actor>, Option<OwnActor>)> {
         let participant_runtime = self.runtime.participant_runtime(resolved, threads);
         Ok(match resolved.kind().clone() {
-            ResolvedKind::User(user) => Box::new(UserActor::new(user, participant_runtime).await?),
+            ResolvedKind::User(user) => {
+                let actor = Arc::new(UserActor::new(user, participant_runtime).await?);
+                (Arc::<UserActor>::clone(&actor), Some(OwnActor::User(actor)))
+            }
             ResolvedKind::Agent(agent, personality) => {
-                self.agent_kinds.build(agent, personality, participant_runtime).await?
+                let actor = self.agent_kinds.build(agent, personality, participant_runtime).await?;
+                (Arc::from(actor), None)
             }
             ResolvedKind::Approver(approver) => {
-                Box::new(ApproverActor::new(approver, participant_runtime))
+                (Arc::new(ApproverActor::new(approver, participant_runtime)), None)
             }
-            ResolvedKind::Delegate(thread) => Box::new(self.build_delegate(thread).await?),
+            ResolvedKind::Delegate(thread) => {
+                let actor = Arc::new(self.build_delegate(thread).await?);
+                (Arc::<DelegateActor>::clone(&actor), Some(OwnActor::Delegate(actor)))
+            }
         })
     }
 }

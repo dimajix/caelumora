@@ -18,7 +18,6 @@ use caelumora_domain::tool::ToolSet;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::work::{TurnId, Work};
 use futures::future::BoxFuture;
-use std::any::Any;
 use std::fmt::Debug;
 use std::future::Future;
 use std::sync::Arc;
@@ -56,7 +55,7 @@ where
 /// `stop`, `end`, and those of its turns (`Turns`) - check nothing and are called by the channel
 /// alone, as the consequence of an act that was checked (SECURITY.md).
 #[async_trait]
-pub trait Actor: Any + Debug + Send + Sync {
+pub trait Actor: Debug + Send + Sync {
     fn id(&self) -> ActorId;
     fn name(&self) -> Name;
 

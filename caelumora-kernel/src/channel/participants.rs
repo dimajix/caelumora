@@ -182,8 +182,8 @@ impl ChannelLoop {
         joined: Option<&SecurityContext>,
     ) -> Result<Answer> {
         let threads = Arc::new(ArcSwap::from_pointee(threads));
-        let actor = self.create_actor(&resolved, &threads).await?;
-        Ok(self.adopt(Arc::from(actor), resolved, threads, from, joined.cloned()).await)
+        let (actor, own) = self.create_actor(&resolved, &threads).await?;
+        Ok(self.adopt(actor, own, resolved, threads, from, joined.cloned()).await)
     }
 
     /// Takes `resolved`, whom the channel lists, into `thread` as well, on behalf of `by` (issue

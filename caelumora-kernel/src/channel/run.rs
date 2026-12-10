@@ -1495,6 +1495,7 @@ mod tests {
         channel
             .adopt(
                 Forger::sending(talker, vec![answer]),
+                None,
                 ResolvedParticipant::approver(channel.session_id, channel.id),
                 in_thread_alone(ThreadId::line(channel.id)),
                 None,
@@ -1683,6 +1684,7 @@ mod tests {
         channel
             .adopt(
                 Forger::sending(talker, envelopes),
+                None,
                 ResolvedParticipant::approver(channel.session_id, channel.id),
                 in_thread_alone(ThreadId::line(channel.id)),
                 None,
@@ -1949,6 +1951,7 @@ mod tests {
             channel
                 .adopt(
                     Arc::<StandIn>::clone(actor),
+                    None,
                     ResolvedParticipant::approver(channel.session_id, channel.id),
                     in_thread_alone(ThreadId::line(channel.id)),
                     None,
@@ -3092,6 +3095,7 @@ mod tests {
         channel
             .adopt(
                 Arc::<Listener>::clone(&newcomer),
+                None,
                 ResolvedParticipant::approver(channel.session_id, channel.id),
                 in_thread_alone(ThreadId::line(channel.id)),
                 Some(from),
@@ -3192,6 +3196,7 @@ mod tests {
             channel
                 .adopt(
                     Arc::<StandIn>::clone(actor),
+                    None,
                     ResolvedParticipant::approver(channel.session_id, channel.id),
                     in_thread_alone(ThreadId::line(channel.id)),
                     None,
