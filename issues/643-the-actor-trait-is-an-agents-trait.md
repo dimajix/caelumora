@@ -96,18 +96,3 @@ has to be found and changed when a third kind of party comes - a messenger conta
   wake or ask about, and not asleep - as the defaults answered before; the test actors that stand
   in for an agent (`ScriptedAgent`, `StandIn`) serve `Turns` too. SECURITY.md and CHANNELS.md name
   `Turns`.
-- **2026-12-10** — Decided with the maintainer: the shape of `Actor::turns` - an optional
-  capability of a trait, reached by an accessor with a `None` default, as `fold` of the store's
-  state - is taken into PATTERNS.md at the end of this issue, after a discussion of alternatives.
-- **2026-12-10** — Step 2 done, decided with the maintainer, without behaviour changes: `Actor` is
-  no longer `Any`. The channel keeps the kernel's own actors it reaches as what they are - the
-  user's, through which a person acts (`user_actor`), and a thread's delegate (`delegate_of`) - as
-  a typed handle in its one table of actors (`ChannelActor::own`, an `OwnActor`), set as it builds
-  them, rather than in a second table to be kept in step with the first. The approver's test
-  builds its actor itself, as the channel does, of a runtime of that channel. Of the scripted
-  agent, the channel's tests read nothing any more: that the helper is asked in the thread it
-  takes part in is seen through the channel, by its answer there - the one after its answer to
-  what was said there before, which the review found the check had taken for it, before as well;
-  that the channel wakes whom it asks is left to the test of routing that holds the rule, and the
-  test of a nudge is named for what it holds. What the scripted agent heard and whether it was
-  woken went with their last readers.

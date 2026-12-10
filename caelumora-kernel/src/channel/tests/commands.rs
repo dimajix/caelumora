@@ -413,21 +413,14 @@ async fn a_user_says_and_nudges_in_the_thread_they_name() {
     let said_in = channel.said_in(message.id).await.map(|(_, thread)| thread);
     assert_eq!(said_in, Some(thread), "where it is asked for again");
 
-    // What the helper is asked it answers where it is asked: its answer in the thread. The
-    // channel's policy asks it to answer what is said there too: the nudge's answer is the one
-    // after the aside's.
-    let answered_there = |e: &Envelope| {
-        matches!(e.event, ActorEvent::TurnFinished { .. })
-            && (e.context.sender_id, e.context.thread_id) == (helper_id, thread)
+    actor.request_response(helper_id, Some(thread)).await.expect("on its way");
+    let asked_there = |e: &Envelope| {
+        matches!(e.event, ActorEvent::ResponseRequested { .. }) && e.context.thread_id == thread
     };
     time::timeout(Duration::from_secs(5), async {
-        while !answered_there(&events.recv().await.expect("open")) {}
-    })
-    .await
-    .expect("the helper answers what is said in its thread");
-    actor.request_response(helper_id, Some(thread)).await.expect("on its way");
-    time::timeout(Duration::from_secs(5), async {
-        while !answered_there(&events.recv().await.expect("open")) {}
+        while !scripted(&helper).heard().iter().any(asked_there) {
+            time::sleep(Duration::from_millis(10)).await;
+        }
     })
     .await
     .expect("the helper is asked in the thread it takes part in");
@@ -527,7 +520,7 @@ async fn wakeup_ends_the_quiet_of_the_thread_it_is_issued_in_or_of_the_channel()
 }
 
 #[tokio::test]
-async fn a_nudge_asks_the_agent_it_names_and_ends_a_quiet_channel() {
+async fn a_nudge_wakes_the_agent_it_names_and_ends_a_quiet_channel() {
     let Stuck { channel, context, agent, helper, mut events, running } =
         start(scripted_channel(Script::Answers("Awake.".to_string())).await).await;
     answered(&mut events, agent).await;
@@ -544,6 +537,7 @@ async fn a_nudge_asks_the_agent_it_names_and_ends_a_quiet_channel() {
         [Some("Awake.")],
         "asked, though the channel was quiet"
     );
+    assert!(scripted(&helper).woken(), "and woken");
     assert!(!channel.is_quiet(ThreadId::line(channel.id())), "its thread is quiet no longer");
     running.abort();
 }

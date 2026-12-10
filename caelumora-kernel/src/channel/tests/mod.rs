@@ -9,7 +9,7 @@ use super::*;
 use crate::component::ComponentRegistry;
 use crate::kernel::ChannelRuntime;
 use crate::moderator::{Moderator, Routing};
-use crate::testing::{Script, ScriptedAgents, StandIn, TestKernel};
+use crate::testing::{Script, ScriptedAgent, ScriptedAgents, StandIn, TestKernel};
 use caelumora_api::actor::Actor;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::actor::{
@@ -37,6 +37,7 @@ use caelumora_security::{AccessPolicy, ActionType, AllowAllPolicy, Policies, Sec
 use caelumora_store::testing::record_users;
 use caelumora_store::EntityStores;
 use caelumora_store::Persistence;
+use std::any::Any;
 use std::collections::VecDeque;
 use std::sync::{Arc, Weak};
 
@@ -215,7 +216,6 @@ pub(super) async fn channel_with_sleepers(
         channel
             .adopt(
                 Arc::<StandIn>::clone(sleeper),
-                None,
                 ResolvedParticipant::approver(channel.session_id, channel.id),
                 in_thread_alone(ThreadId::line(channel.id)),
                 None,
@@ -249,6 +249,12 @@ pub(super) async fn scripted_channel(
         TestKernel { store, libraries: vec![&ScriptedAgents(script)], ..Default::default() }
             .build();
     (channel_of_alice_and(kernel, alice, agent).await, context, agent, alice)
+}
+
+/// The scripted agent `actor` is (`ScriptedAgents`, issue 370).
+pub(super) fn scripted(actor: &Arc<dyn Actor>) -> &ScriptedAgent {
+    let any: &dyn Any = actor.as_ref();
+    any.downcast_ref::<ScriptedAgent>().expect("a scripted agent")
 }
 
 /// A channel of alice and bob with a thread at its line delegated into by bob, to alice, in

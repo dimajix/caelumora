@@ -468,11 +468,10 @@ impl Actor for ApproverActor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::channel::{ChannelLoop, ResolvedParticipant};
+    use crate::channel::ChannelLoop;
     use crate::kernel::ChannelRuntime;
     use crate::testing::TestKernel;
     use crate::transport::{InMemoryEventReceiver, InMemoryEventSender};
-    use arc_swap::ArcSwap;
     use caelumora_domain::actor::EventContext;
     use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::agent::Agent;
@@ -493,15 +492,14 @@ mod tests {
     use caelumora_store::testing::record_users;
     use caelumora_store::{EntityStores, Persistence};
     use serde_json::json;
-    use std::collections::BTreeSet;
+    use std::any::Any;
     use std::time::Duration;
     use tokio::sync::mpsc;
 
-    /// The approver of a channel of users, under the ownership policy, run on its own: the channel
-    /// is built, so that its users have their actors, but not run, and the approver is built as the
-    /// channel builds it, of a runtime of that channel, apart from the channel's own. The agent
-    /// whose calls are approved is stored, not taking part - the approver only reads its
-    /// attributes.
+    /// The approver of a channel of users, under the ownership policy, run
+    /// on its own: the channel is built, so that its users have their
+    /// actors, but not run. The agent whose calls are approved is stored,
+    /// not taking part - the approver only reads its attributes.
     struct Approving {
         channel: Arc<ChannelLoop>,
         approver: Arc<ApproverActor>,
@@ -549,22 +547,17 @@ mod tests {
             ..make_channel(SessionId::new(), "test")
         };
         kernel.entity_stores().channels.create(&system, &mut channel).await.unwrap();
-        let (session_id, line) = (channel.session_id, ThreadId::line(channel.id));
-        let resolved = ResolvedParticipant::internal(
-            &InternalActor::Approver(approver.clone()),
-            session_id,
-            channel.id,
-        );
-        let runtime = ChannelRuntime::outside_a_session(
+        let session_id = channel.session_id;
+        let channel = ChannelLoop::new(ChannelRuntime::outside_a_session(
             Arc::clone(&kernel),
             bare_session(session_id),
             channel,
-        );
-        let threads = Arc::new(ArcSwap::from_pointee(BTreeSet::from([line])));
-        let approver =
-            ApproverActor::new(approver, runtime.participant_runtime(&resolved, &threads));
-        let approver = Arc::new(approver);
-        let channel = ChannelLoop::new(runtime).await.unwrap();
+        ))
+        .await
+        .unwrap();
+        let actor: Arc<dyn Any + Send + Sync> =
+            channel.actor(ActorId::Approver(approver.id)).unwrap();
+        let approver = Arc::downcast::<ApproverActor>(actor).unwrap();
 
         let (input, rx) = mpsc::channel(100);
         let (tx, output) = mpsc::channel(100);

@@ -1,8 +1,9 @@
-//! An agent whose answers are scripted (issue 370): an actor of a kind of agent, registered in
-//! place of the agents' library's (`ScriptedAgents`), with nothing of an agent's logic - no model,
-//! no tools, no turn - for the tests of what a channel, a session and the views do with an agent
-//! among their participants. It tells where it stands, and begins and ends its answers as an agent
-//! does.
+//! An agent whose answers are scripted (issue 370): an actor of a kind of
+//! agent, registered in place of the agents' library's (`ScriptedAgents`),
+//! with nothing of an agent's logic - no model, no tools, no turn - for the
+//! tests of what a channel, a session and the views do with an agent among
+//! their participants. It tells where it stands, begins and ends its answers
+//! as an agent does, and keeps what it hears.
 
 use anyhow::Result;
 use async_trait::async_trait;
@@ -17,6 +18,7 @@ use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::turn::GivenUpReason;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::work::TurnId;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::Notify;
 
@@ -76,6 +78,10 @@ pub struct ScriptedAgent {
     state: Mutex<ActorState>,
     /// The turn under way, if one is, with the thread of the request it answers.
     turn: Mutex<Option<(ThreadId, TurnId)>>,
+    /// Everything it was given, in order.
+    heard: Mutex<Vec<Envelope>>,
+    /// Whether it was woken (`wakeup`).
+    woken: AtomicBool,
     /// What `cancel`, `retry_turn`, `stop` and `end` asked for, taken by `run`.
     interrupt: Mutex<Option<Interrupt>>,
     interrupted: Notify,
@@ -89,9 +95,21 @@ impl ScriptedAgent {
             script,
             state: Mutex::new(ActorState::Idle),
             turn: Mutex::new(None),
+            heard: Mutex::new(Vec::new()),
+            woken: AtomicBool::new(false),
             interrupt: Mutex::new(None),
             interrupted: Notify::new(),
         }
+    }
+
+    /// Everything it was given so far, in order.
+    pub fn heard(&self) -> Vec<Envelope> {
+        self.heard.lock().map(|heard| heard.clone()).unwrap_or_default()
+    }
+
+    /// Whether it was woken (`Turns::wakeup`) since it was built.
+    pub fn woken(&self) -> bool {
+        self.woken.load(Ordering::SeqCst)
     }
 
     /// Answers `request` as the script says. Returns whether it was told to
@@ -249,6 +267,9 @@ impl Actor for ScriptedAgent {
                 }
             };
             let Some(envelope) = received else { break };
+            if let Ok(mut heard) = self.heard.lock() {
+                heard.push(envelope.clone());
+            }
             if matches!(envelope.event, ActorEvent::ResponseRequested { .. })
                 && self.respond(&envelope, &*tx).await
             {
@@ -272,8 +293,9 @@ impl Turns for ScriptedAgent {
         self.state.lock().map(|state| *state).unwrap_or(ActorState::Idle)
     }
 
-    /// Nothing to wake: it never sleeps.
-    fn wakeup(&self) {}
+    fn wakeup(&self) {
+        self.woken.store(true, Ordering::SeqCst);
+    }
 
     fn cancel(&self, thread: Option<ThreadId>) -> bool {
         let there = |(there, _)| thread.is_none_or(|thread| thread == there);

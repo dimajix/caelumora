@@ -310,7 +310,7 @@ impl ChannelLoop {
         let resolved = ResolvedParticipant::delegate(thread, self.session_id, self.id);
         let forger = Forger::sending(delegate, envelopes(thread));
         let threads = Arc::new(ArcSwap::from_pointee(BTreeSet::from([thread])));
-        self.adopt(forger, None, resolved, threads, None, None).await;
+        self.adopt(forger, resolved, threads, None, None).await;
         thread
     }
 

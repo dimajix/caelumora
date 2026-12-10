@@ -5,7 +5,7 @@
 
 use super::run::RunningActor;
 use super::ResolvedParticipant;
-use super::{ChannelActor, ChannelError, ChannelLoop, ChannelLoopChange, OwnActor, TakenIn};
+use super::{ChannelActor, ChannelError, ChannelLoop, ChannelLoopChange, TakenIn};
 use crate::actor::delegate::DelegateActor;
 use anyhow::{anyhow, Result};
 use arc_swap::ArcSwap;
@@ -15,6 +15,7 @@ use caelumora_domain::channel::{
 };
 use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_security::{SecurityContext, Verb};
+use std::any::Any;
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 use tokio_util::task::TaskTracker;
@@ -216,8 +217,8 @@ impl ChannelLoop {
     async fn start_delegate(&self, thread: ThreadId) {
         let resolved = ResolvedParticipant::delegate(thread, self.session_id, self.id);
         let threads = Arc::new(ArcSwap::from_pointee(BTreeSet::from([thread])));
-        let (delegate, own) = match self.create_actor(&resolved, &threads).await {
-            Ok(built) => built,
+        let delegate = match self.create_actor(&resolved, &threads).await {
+            Ok(delegate) => Arc::from(delegate),
             Err(e) => {
                 warn!(
                     "The delegate of thread {} of channel {} cannot start: {:#}",
@@ -227,7 +228,7 @@ impl ChannelLoop {
             }
         };
         let task = TaskTracker::new();
-        let adopted = ChannelActor { actor: delegate, own, participant: resolved, threads, task };
+        let adopted = ChannelActor { actor: delegate, participant: resolved, threads, task };
         self.take_in_actor(&adopted);
         drop(self.request(ChannelLoopChange::Start(adopted, TakenIn::Already, None, None)));
     }
@@ -255,10 +256,9 @@ impl ChannelLoop {
 
     /// The delegate of `thread`, if it was taken in.
     fn delegate_of(&self, thread: ThreadId) -> Option<Arc<DelegateActor>> {
-        match &self.actors.load().get(&ActorId::Delegate(thread))?.own {
-            Some(OwnActor::Delegate(actor)) => Some(Arc::clone(actor)),
-            _ => None,
-        }
+        let actor = self.actor(ActorId::Delegate(thread))?;
+        let any_actor: Arc<dyn Any + Send + Sync> = actor;
+        Arc::downcast::<DelegateActor>(any_actor).ok()
     }
 
     /// Lets the delegate of `thread` go, as its thread is closed: out of the channel as an actor
