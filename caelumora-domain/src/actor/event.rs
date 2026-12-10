@@ -502,9 +502,10 @@ pub enum SentBy {
     Anyone,
     /// A person: a command asked of an agent, a nudge, an answer to an approval request.
     User,
-    /// An agent: the steps and the end of its turn, a command it begins or fails, what it was
-    /// given, a compaction of its context.
-    Agent,
+    /// An actor that answers in turns of its own: the steps and the end of its turn, a command it
+    /// begins or fails, what it was given, a compaction of its context. Whether it does is the
+    /// actor's to tell (`Actor::turns`), not its id's: the channel hands it to `admits`.
+    Turns,
     /// The channel's approver: what came of an approval request.
     Approver,
     /// A thread's delegate: what it gives to read.
@@ -517,12 +518,13 @@ pub enum SentBy {
 }
 
 impl SentBy {
-    /// Whether an event of this rule may come from `sender`.
-    pub fn admits(self, sender: ActorId) -> bool {
+    /// Whether an event of this rule may come from `sender`, which answers in turns of its own if
+    /// `answers`.
+    pub fn admits(self, sender: ActorId, answers: bool) -> bool {
         match self {
             SentBy::Anyone => true,
             SentBy::User => sender.as_user_id().is_some(),
-            SentBy::Agent => sender.as_agent_id().is_some(),
+            SentBy::Turns => answers,
             SentBy::Approver => matches!(sender, ActorId::Approver(_)),
             SentBy::Delegate => matches!(sender, ActorId::Delegate(_)),
             SentBy::Channel => false,
@@ -803,7 +805,7 @@ impl ActorEvent {
             // Why it did not let something in, to its sender alone (issue 304).
             | ActorEvent::EventRejected { .. } => SentBy::Channel,
             // What the channel records of a turn besides its messages, the start of an activity
-            // and the end of a step of its plan (issue 284): nobody else has turns; what an agent
+            // and the end of a step of its plan (issue 284): of one that has turns; what an agent
             // was given to read and a compaction of its context (issue 417). A command asked of an
             // agent is begun and fails as the agent says, in a turn or before one (issues 299,
             // 658).
@@ -818,7 +820,7 @@ impl ActorEvent {
             | ActorEvent::ActivityFinished { .. }
             | ActorEvent::TurnFinished { .. }
             | ActorEvent::TurnGivenUp { .. }
-            | ActorEvent::MessageGiven { .. } => SentBy::Agent,
+            | ActorEvent::MessageGiven { .. } => SentBy::Turns,
             // A command for an agent (issue 269), a nudge (issue 278), an answer to an approval
             // request (issue 419).
             ActorEvent::CommandRequested { .. }
@@ -1018,8 +1020,9 @@ mod tests {
 
     /// Issue 658: who may send an event into a channel is the event's: the channel's own word - an
     /// announcement, a notice of a routing, a request to respond - comes from no actor, what is
-    /// said from anyone, a nudge from a person, what an agent was given from an agent, and what a
-    /// delegate gives from a thread's delegate.
+    /// said from anyone, a nudge from a person, what an agent was given from one that answers in
+    /// turns of its own - as it tells, whatever its id -, and what a delegate gives from a thread's
+    /// delegate.
     #[test]
     fn who_may_send_an_event_into_a_channel_is_the_events() {
         use crate::agent::AgentId;
@@ -1033,17 +1036,20 @@ mod tests {
             (ActorEvent::ResponseRequested { reason: RequestReason::Mentioned }, SentBy::Channel),
             (ActorEvent::CompleteMessageGenerated(said.clone()), SentBy::Anyone),
             (ActorEvent::NudgeRequested { participant: agent }, SentBy::User),
-            (ActorEvent::MessageGiven { message: said.clone() }, SentBy::Agent),
+            (ActorEvent::MessageGiven { message: said.clone() }, SentBy::Turns),
             (ActorEvent::GivenToRead { recipient: agent, message: said }, SentBy::Delegate),
         ];
         for (event, rule) in &rules {
             assert_eq!(event.sent_by(), *rule, "{}", event.kind());
         }
-        let admitted = |rule: SentBy| [user, agent, delegate].map(|sender| rule.admits(sender));
+        // Of today's actors, the agent's alone answers in turns of its own.
+        let senders = [(user, false), (agent, true), (delegate, false)];
+        let admitted = |rule: SentBy| senders.map(|(sender, answers)| rule.admits(sender, answers));
         assert_eq!(admitted(SentBy::Channel), [false; 3], "by no actor");
         assert_eq!(admitted(SentBy::Anyone), [true; 3], "by anyone");
         assert_eq!(admitted(SentBy::User), [true, false, false], "by a person");
-        assert_eq!(admitted(SentBy::Agent), [false, true, false], "by an agent");
+        assert_eq!(admitted(SentBy::Turns), [false, true, false], "by one that answers in turns");
         assert_eq!(admitted(SentBy::Delegate), [false, false, true], "by a delegate");
+        assert!(!SentBy::Turns.admits(agent, false), "not by its id: as it tells");
     }
 }

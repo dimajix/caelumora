@@ -1905,6 +1905,59 @@ async fn a_message_is_let_in_by_the_channel_and_its_sender_told_if_not() {
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
+/// What the channel records of a turn besides its messages comes from an actor with turns of its
+/// own alone, as the channel admits it (issue 643, `SentBy::Turns`): asked of the actor
+/// (`Actor::turns`), not of its id. An actor without - a thread's delegate, forged here to send the
+/// end of a turn - is refused at the door, told why, and the history keeps nothing of the turn.
+#[tokio::test]
+async fn the_end_of_a_turn_is_let_in_from_an_actor_with_turns_of_its_own_alone() {
+    use caelumora_domain::actor::{Envelope, EventContext};
+    use caelumora_domain::chain::Position;
+    use caelumora_domain::channel::{Brief, BriefStage, Delegation, Word};
+    use caelumora_domain::history::HistoryEntry;
+    use caelumora_domain::message::{Message, MessageId};
+    use caelumora_domain::turn::GivenUpReason;
+    use caelumora_domain::work::TurnId;
+    use std::collections::VecDeque;
+    let world = World::new().await;
+    let session = world.shared_session(&[], &[]).await;
+    let main = Arc::clone(&session.channels()[0]);
+    let (hers, his) = (ActorId::User(world.alice), ActorId::User(world.bob));
+    let message = Message {
+        sender_id: his,
+        content: Some("look".to_string()),
+        ..make_message(MessageId::new())
+    };
+    let brief = Brief { message, stage: BriefStage::Given { at: Position::START } };
+    let briefs = VecDeque::from([brief]);
+    let delegation =
+        Delegation { giver: his, recipient: hers, initiator: hers, briefs, word: Word::NotDue };
+
+    let thread = main
+        .forge_delegate(delegation, |thread| {
+            let sender_id = ActorId::Delegate(thread);
+            let context = EventContext { sender_id, thread_id: thread, ..main.event_context() };
+            let given_up =
+                ActorEvent::TurnGivenUp { turn_id: TurnId::new(), reason: GivenUpReason::Left };
+            vec![Envelope::new(context, given_up)]
+        })
+        .await;
+
+    let rejected = |entry: &HistoryEntry| {
+        matches!(
+            entry,
+            HistoryEntry::EventRejected { rejected, reason: Rejection::Invalid, .. }
+                if rejected == "TurnGivenUp"
+        )
+    };
+    let entries = main.history_once(|entries| entries.iter().any(rejected)).await;
+    assert!(
+        !entries.iter().any(|entry| matches!(entry, HistoryEntry::TurnGivenUp { .. })),
+        "nothing of the turn of an actor without turns in thread {thread}: {entries:?}"
+    );
+    world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+}
+
 /// M1: a message is its author's to modify and to take back (issue 234) - not another
 /// participant's. Asked by the channel alone, as it admits the change (issue 304), with whether the
 /// modified message may enter the channel as classified; who is rejected is told why

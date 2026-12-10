@@ -16,13 +16,15 @@ use caelumora_security::{
 use std::iter;
 
 /// An event an actor sent into the channel, as the channel admitted it (`ChannelLoop::admit`): the
-/// envelope, its mentions resolved, and the context of its sender the channel built to admit it.
-/// Made by the door alone, and what a moderator is asked of (`ChannelLoop::record_and_route`): so
-/// that what the channel says itself never reaches one (issue 658).
+/// envelope, its mentions resolved, the context of its sender the channel built to admit it, and
+/// whether its sender has turns of its own. Made by the door alone, and what a moderator is asked
+/// of (`ChannelLoop::record_and_route`): so that what the channel says itself never reaches one
+/// (issue 658).
 #[derive(Debug)]
 pub(super) struct Admitted {
     envelope: Envelope,
     context: SecurityContext,
+    has_turns: bool,
 }
 
 impl Admitted {
@@ -34,6 +36,12 @@ impl Admitted {
     /// The context of its sender, as the channel admitted it.
     pub(super) fn context(&self) -> &SecurityContext {
         &self.context
+    }
+
+    /// Whether its sender has turns of its own (`RunningActors::has_turns`): what it says counts as
+    /// a hop of a chain between such actors.
+    pub(super) fn has_turns(&self) -> bool {
+        self.has_turns
     }
 
     /// The event as admitted, taken out to be recorded and delivered.
@@ -51,7 +59,8 @@ impl ChannelLoop {
     /// flow of what it carries. In order: its thread; its sender, as the event says who may send it
     /// (`ActorEvent::sent_by`, issue 658); the message it is about, if any; the action it asks of
     /// the access policy (`action`); what it needs of the channel as it stands (`precondition`);
-    /// its parts; its attachments. Decided:
+    /// its parts; its attachments. Whether its sender has turns of its own is the actor's to tell,
+    /// as its task started (`has_turns`, `RunningActors::has_turns`). Decided:
     ///
     /// - first, it happens in a thread the channel has (issue 557), else it does not fit the
     ///   channel as it is (`Rejection::Invalid`);
@@ -66,9 +75,9 @@ impl ChannelLoop {
     ///   (`Message::modify`, `Message::revoke`); a reclassification (issue 239) by its author or
     ///   the channel's owner (`ReclassifyMessage`), never above the channel;
     /// - a request to answer again (`RetryChannel`): of a message, not taken back, or of a turn, of
-    ///   an agent taking part in the thread it is made in (issues 362, 602), that can be answered
-    ///   again - under way, or its last turn given up with nothing after it, in that thread
-    ///   (`retryable_turn`, issue 567);
+    ///   an actor with turns of its own - an agent's - taking part in the thread it is made in
+    ///   (issues 362, 602), that can be answered again - under way, or its last turn given up with
+    ///   nothing after it, in that thread (`retryable_turn`, issue 567);
     /// - an answer to an agent's questions (`AnswerChannel`, issue 165) - whether its sender was
     ///   asked is the agent's to check;
     /// - a user's answer to an approval request (`ApprovalAnswered`), from that user, with their
@@ -87,8 +96,8 @@ impl ChannelLoop {
     ///   it is classified (`admit_given`);
     /// - what the channel records of a turn besides its messages - where a step of its plan began,
     ///   a command or an activity it carried out, how it ended -, the start of an activity and the
-    ///   end of a step come from an agent in its own name (issue 284): nobody else has turns; so
-    ///   does a command begun or failed, in a turn or before one (issue 658), what an agent was
+    ///   end of a step come from an actor that has turns of its own, in its own name (issue 284);
+    ///   so does a command begun or failed, in a turn or before one (issue 658), what an agent was
     ///   given to read and a compaction of its context (issue 417), what it was given classified so
     ///   that it may flow in;
     /// - who joined or left, a thread opened, closed or delegated, what came of a routing - a chain
@@ -104,20 +113,25 @@ impl ChannelLoop {
     pub(super) async fn admit(
         &self,
         event: Envelope,
+        has_turns: bool,
     ) -> Result<Admitted, Box<(Envelope, Rejection)>> {
         let context = self.admitted_in(&event);
-        match self.require_entry(&event, &context).await {
-            Ok(()) => Ok(Admitted { envelope: self.resolve_mentions(event).await, context }),
+        match self.require_entry(&event, &context, has_turns).await {
+            Ok(()) => {
+                let envelope = self.resolve_mentions(event).await;
+                Ok(Admitted { envelope, context, has_turns })
+            }
             Err(reason) => Err(Box::new((event, reason))),
         }
     }
 
-    /// Nothing if `event`, sent in `context`, may enter the channel; why not otherwise - in the
-    /// order `admit` names.
+    /// Nothing if `event`, sent in `context` by a sender that has turns of its own if `has_turns`,
+    /// may enter the channel; why not otherwise - in the order `admit` names.
     async fn require_entry(
         &self,
         event: &Envelope,
         context: &SecurityContext,
+        has_turns: bool,
     ) -> Result<(), Rejection> {
         // In a thread of the channel, and one still open (issue 557).
         let thread = event.context.thread_id;
@@ -130,7 +144,7 @@ impl ChannelLoop {
         // The channel as it is as the event is taken in, read once.
         let channel = self.security_attributes();
         let classification = self.classification();
-        if !event.event.sent_by().admits(event.context.sender_id) {
+        if !event.event.sent_by().admits(event.context.sender_id, has_turns) {
             return Err(Rejection::Invalid);
         }
         let about = self.about(&event.event).await?;
@@ -221,7 +235,7 @@ impl ChannelLoop {
                     return Err(Rejection::MessageUnchangeable);
                 }
                 let there = self.runs_in(*author, thread);
-                given(message.sender_id == *author && self.agent_actor(*author).is_some() && there)
+                given(message.sender_id == *author && self.has_turns(*author) && there)
             }
             // Whether the turn can be answered again is asked here (issue 567); whether it is still
             // under way as the request is delivered, where the turn is ended (`enter`). Where the
@@ -229,7 +243,7 @@ impl ChannelLoop {
             ActorEvent::RetryRequested { target: RetryTarget::Turn(turn), author } => {
                 let ran_there = self.retryable_turn(*author, *turn).await == Some(thread);
                 let in_its_thread = ran_there && self.runs_in(*author, thread);
-                given(self.agent_actor(*author).is_some() && in_its_thread)
+                given(self.has_turns(*author) && in_its_thread)
             }
             // A person's answer says their part alone (issue 419): who decided is the approver's to
             // say, from their answers - and which agent asked, and whether they may approve its
@@ -444,15 +458,18 @@ fn action<'a>(
 #[cfg(test)]
 impl ChannelLoop {
     /// `event` as the channel admits it - in the context it builds for its sender, its mentions
-    /// resolved -, without asking whether it may enter.
-    pub(super) async fn admitted_unchecked(&self, event: Envelope) -> Admitted {
+    /// resolved, its sender having turns of its own if `has_turns` -, without asking whether it may
+    /// enter.
+    pub(super) async fn admitted_unchecked(&self, event: Envelope, has_turns: bool) -> Admitted {
         let context = self.admitted_in(&event);
-        Admitted { envelope: self.resolve_mentions(event).await, context }
+        Admitted { envelope: self.resolve_mentions(event).await, context, has_turns }
     }
 
-    /// Whether `event` is admitted, as it is live (`admit`), or why not.
+    /// Whether `event` is admitted, as it is live (`admit`), or why not - its sender having turns
+    /// of its own as its actor taken in says, whether a task of it runs or not.
     pub(super) async fn try_admit(&self, event: &Envelope) -> Result<(), Rejection> {
-        self.admit(event.clone()).await.map(drop).map_err(|refused| refused.1)
+        let has_turns = self.has_turns(event.context.sender_id);
+        self.admit(event.clone(), has_turns).await.map(drop).map_err(|refused| refused.1)
     }
 }
 
@@ -460,10 +477,12 @@ impl ChannelLoop {
 mod tests {
     use super::*;
     use crate::channel::tests::*;
+    use crate::channel::ResolvedParticipant;
+    use crate::testing::StandIn;
     use crate::testing::{file, shown, World};
     use bytes::Bytes;
     use caelumora_api::error::AttachmentError;
-    use caelumora_domain::actor::EventContext;
+    use caelumora_domain::actor::{ActorState, EventContext};
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::{ChannelId, ThreadId};
     use caelumora_domain::confidentiality::Confidentiality;
@@ -482,12 +501,21 @@ mod tests {
     use std::time::Duration;
     use tokio::time;
 
+    /// What the channel records of a turn besides its messages comes from an actor that answers in
+    /// turns of its own, as it tells (`Actor::turns`): not from a user, nor from an actor that has
+    /// none, whatever its id.
     #[tokio::test]
     async fn what_an_agent_says_of_its_turns_and_commands_comes_from_it_alone() {
         let alice = make_user("alice");
         let channel = channel_with(&[&alice], Arc::new(AllowAllPolicy::new())).await;
-        let agent = ActorId::Agent(AgentId::new());
+        let (agent, without) = (ActorId::Agent(AgentId::new()), ActorId::Agent(AgentId::new()));
         let her = ActorId::User(alice.id);
+        let line = ThreadId::line(channel.id);
+        let participant = || ResolvedParticipant::approver(channel.session_id, channel.id);
+        let with_turns = Arc::new(StandIn::new(agent, "agent", ActorState::Idle));
+        channel.adopt(with_turns, participant(), in_thread_alone(line), None, None).await;
+        let no_turns = Arc::new(StandIn::without_turns(without, "without"));
+        channel.adopt(no_turns, participant(), in_thread_alone(line), None, None).await;
         let sent = |sender: ActorId, event: ActorEvent| {
             Envelope::new(EventContext { sender_id: sender, ..channel.event_context() }, event)
         };
@@ -547,6 +575,11 @@ mod tests {
                 "{kind} of an agent's turn, in its own name"
             );
             assert_eq!(
+                channel.try_admit(&sent(without, event.clone())).await,
+                Err(Rejection::Invalid),
+                "{kind}: not of an actor without turns of its own"
+            );
+            assert_eq!(
                 channel.try_admit(&sent(her, event)).await,
                 Err(Rejection::Invalid),
                 "{kind}: no user's to say"
@@ -563,6 +596,36 @@ mod tests {
             channel.try_admit(&sent(her, of_the_session)).await,
             Ok(()),
             "a command of the session is run by a user, in no turn"
+        );
+    }
+
+    /// A request to answer again names one with turns of its own (`Actor::turns`), whose turn
+    /// answers anew: of a message of one without turns, it is refused, whatever its id.
+    #[tokio::test]
+    async fn a_request_to_answer_again_names_one_with_turns_of_its_own() {
+        let alice = make_user("alice");
+        let channel = channel_with(&[&alice], Arc::new(AllowAllPolicy::new())).await;
+        let (her, line) = (ActorId::User(alice.id), ThreadId::line(channel.id));
+        let (with, without) = (ActorId::Agent(AgentId::new()), ActorId::Agent(AgentId::new()));
+        let participant = || ResolvedParticipant::approver(channel.session_id, channel.id);
+        let with_turns = Arc::new(StandIn::new(with, "with", ActorState::Idle));
+        channel.adopt(with_turns, participant(), in_thread_alone(line), None, None).await;
+        let no_turns = Arc::new(StandIn::without_turns(without, "without"));
+        channel.adopt(no_turns, participant(), in_thread_alone(line), None, None).await;
+        let said_by = |sender| Message { sender_id: sender, ..make_message(MessageId::new()) };
+        let (its, theirs) = (said_by(with), said_by(without));
+        channel.record_said(vec![its.clone(), theirs.clone()]).await;
+        let retry = |message: &Message| {
+            let target = RetryTarget::Message(message.id);
+            let asked = ActorEvent::RetryRequested { target, author: message.sender_id };
+            Envelope::new(EventContext { sender_id: her, ..channel.event_context() }, asked)
+        };
+
+        assert_eq!(channel.try_admit(&retry(&its)).await, Ok(()), "of one with turns");
+        assert_eq!(
+            channel.try_admit(&retry(&theirs)).await,
+            Err(Rejection::Invalid),
+            "not of one without turns"
         );
     }
 

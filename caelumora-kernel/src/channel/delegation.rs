@@ -26,12 +26,13 @@ impl ChannelLoop {
     /// behalf of whom `context` acts for - its caller, the giver -, and bring what came of it back
     /// to them where the thread was opened; it waits behind a brief still open. Asked: that the
     /// giver reads the channel; that the thread is not closed and was opened at another, its circle
-    /// closed (issue 602); that the recipient runs in it and the giver where it was opened; that a
-    /// thread delegated into before is delegated by the same giver to the same recipient, and was
-    /// not let go (issue 598); that the thread is not quiet after a cancel. The brief is classified
-    /// as the channel is, and both directions answer the chain `context` belongs to (its
-    /// initiator). Returns once `run` has recorded the brief, so that one delegated in the turn
-    /// that read what came of the last is the giver's word before that turn ends.
+    /// closed (issue 602); that the recipient has turns of its own and runs in it, and the giver
+    /// where it was opened; that a thread delegated into before is delegated by the same giver to
+    /// the same recipient, and was not let go (issue 598); that the thread is not quiet after a
+    /// cancel. The brief is classified as the channel is, and both directions answer the chain
+    /// `context` belongs to (its initiator). Returns once `run` has recorded the brief, so that one
+    /// delegated in the turn that read what came of the last is the giver's word before that turn
+    /// ends.
     ///
     /// # Errors
     /// `ChannelError::Forbidden`, `ThreadNotOpen`, `OpenCircle`, `NotInThread`, `ThreadQuiet`,
@@ -58,8 +59,9 @@ impl ChannelLoop {
             thread,
             channel: self.id,
         };
-        // An agent: what comes of a brief is the turn that answers it, which a person has not.
-        if !matches!(recipient, ActorId::Agent(_)) || !self.runs_in(recipient, thread) {
+        // One with turns of its own: what comes of a brief is the turn that answers it, which a
+        // person has not.
+        if !self.has_turns(recipient) || !self.runs_in(recipient, thread) {
             return Err(not_in(recipient, thread).into());
         }
         if !self.runs_in(giver, origin) {

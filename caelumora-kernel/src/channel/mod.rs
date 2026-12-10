@@ -760,10 +760,16 @@ impl ChannelLoop {
         self.actors.taking_part_in(thread, &self.channel())
     }
 
-    /// The actor of `actor_id` if it is an agent of this channel - whom a
-    /// request to answer again or to carry out a command may name.
+    /// The actor of `actor_id` if it is an agent of this channel - whom a request to carry out a
+    /// command may name, which its agent holds.
     fn agent_actor(&self, actor_id: ActorId) -> Option<Arc<dyn Actor>> {
         actor_id.as_agent_id().and_then(|_| self.actor(actor_id))
+    }
+
+    /// Whether the actor of `actor` taken into the channel has turns of its own (`Actor::turns`):
+    /// whose turn may be answered again, to whom a brief may be delegated.
+    fn has_turns(&self, actor: ActorId) -> bool {
+        self.actor(actor).is_some_and(|actor| actor.turns().is_some())
     }
 
     /// The turn under way of the participant `actor` in `thread` (issues 235, 602), if it is in one

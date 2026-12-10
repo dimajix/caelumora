@@ -69,3 +69,9 @@ thread may have a responder policy of its own, else the channel's applies (557, 
   which thread, and those three become plain uses of it. The threads themselves (`threads`, their
   quiet) are not cut by 689, since this issue rebuilds what a thread holds; if they become a part of
   their own, it is here. 689 comes first.
+- **2026-12-10** — From [643](643-the-actor-trait-is-an-agents-trait.md): `UserDrivenPolicy` still
+  answers by the sender's kind (`ActorId::User`). It should decide by whether the sender has turns
+  of its own (`Actor::turns`), which the moderator is told as it routes, but
+  `ResponderPolicy::choose` is not; asking whether what was said is of a turn instead is no answer,
+  as an external agent's task nobody asked for ends with a message of no turn, which every agent
+  would then answer. Taken up when this issue rebuilds `ResponderPolicy`.

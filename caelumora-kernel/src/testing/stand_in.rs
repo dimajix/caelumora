@@ -1,7 +1,8 @@
 //! An actor that stands in a channel or before a moderator and does nothing (issue 372): for the
 //! tests of what a channel or a moderator does with its participants - whom it finds, wakes or
-//! cancels - where who they are does not matter and no agent has to be stored. An agent the kernel
-//! builds itself is a `ScriptedAgent`.
+//! cancels - where who they are does not matter and no agent has to be stored: with turns of its
+//! own, as an agent (`StandIn::new`), or without, as a person (`StandIn::without_turns`). An agent
+//! the kernel builds itself is a `ScriptedAgent`.
 
 use anyhow::Result;
 use async_trait::async_trait;
@@ -13,19 +14,22 @@ use caelumora_domain::value::name::Name;
 use caelumora_domain::work::TurnId;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// An actor that does nothing: in the state it is put in until it is woken,
-/// then idle. It keeps whether it was woken or cancelled.
+/// An actor that does nothing: in the state it is put in until it is woken, then idle. It keeps
+/// whether it was woken or cancelled. It has turns of its own, unless it stands in for a person
+/// (`StandIn::without_turns`).
 #[derive(Debug)]
 pub(crate) struct StandIn {
     id: ActorId,
     name: Name,
     state: ActorState,
+    /// Whether it has turns of its own (`Actor::turns`).
+    has_turns: bool,
     woken: AtomicBool,
     cancelled: AtomicBool,
 }
 
 impl StandIn {
-    /// The actor `id`, called `name`, in `state`.
+    /// The actor `id`, called `name`, in `state`, with turns of its own.
     ///
     /// # Panics
     /// If `name` is no valid name.
@@ -34,9 +38,18 @@ impl StandIn {
             id,
             name: Name::new(name).expect("a name"),
             state,
+            has_turns: true,
             woken: AtomicBool::new(false),
             cancelled: AtomicBool::new(false),
         }
+    }
+
+    /// The actor `id`, called `name`, without turns of its own: as a person's.
+    ///
+    /// # Panics
+    /// If `name` is no valid name.
+    pub(crate) fn without_turns(id: ActorId, name: &str) -> Self {
+        Self { has_turns: false, ..Self::new(id, name, ActorState::Idle) }
     }
 
     /// The actor `id` asleep, called `name`.
@@ -80,7 +93,7 @@ impl Actor for StandIn {
     }
 
     fn turns(&self) -> Option<&dyn Turns> {
-        Some(self)
+        self.has_turns.then_some(self)
     }
 
     fn stop(&self) {}

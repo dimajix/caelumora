@@ -657,8 +657,9 @@ and the entry. An actor asks nothing of the policy for what it sends; it reads o
 what it needs to build what it sends, or to address it. It rejects first whatever names a thread it
 does not have (issue 557, `Rejection::Invalid`), or one closed (`Rejection::ThreadClosed`), then
 what comes from a sender the event is not for: who may send an event is the event's
-(`ActorEvent::sent_by`, issue 658) - anyone, a person, an agent, the approver, a thread's delegate,
-or no actor, for the channel's own word. The channel asks, in the sender's name, then whether the
+(`ActorEvent::sent_by`, issue 658) - anyone, a person, an actor with turns of its own - an
+agent's, as the actor tells (`Actor::turns`), not its id -, the approver, a thread's delegate, or no
+actor, for the channel's own word. The channel asks, in the sender's name, then whether the
 sender may act so - the action an event asks of the access policy is one table (`action`), but for a
 command asked of an agent, which asks the actions of the command it names (`admit_command`) -, then
 whether what it carries may flow in:
@@ -675,8 +676,8 @@ whether what it carries may flow in:
 | `ApprovalAnswered` | sent by a user, saying their own part alone - which agent asked, and whether they may approve its calls (`ApproveAgent`), is the approver's to tell, which holds the request (issues 312, 567) |
 | `ApprovalGranted`, `ApprovalDenied`, `ApprovalTimedOut` | sent by an approver: its decision |
 | `EventRefused` | sent by an actor in its own name, to someone else in the channel (issue 567) |
-| `PlanStepStarted`, `PlanStepFinished`, `CommandExecuted` of a turn, `ActivityStarted`, `ActivityFinished`, `TurnFinished`, `TurnGivenUp` | sent by an agent in its own name: nobody else has turns; the history records what it keeps of them (issue 284) |
-| `CommandStarted`, `CommandFailed` | sent by an agent in its own name, in a turn or before one (issue 658) |
+| `PlanStepStarted`, `PlanStepFinished`, `CommandExecuted` of a turn, `ActivityStarted`, `ActivityFinished`, `TurnFinished`, `TurnGivenUp` | sent in its own name by an actor that answers in turns of its own - an agent's -, as the actor told as its task started (`Actor::turns`), not as its id says; the history records what it keeps of them (issue 284) |
+| `CommandStarted`, `CommandFailed` | sent in its own name by an actor that answers in turns of its own, in a turn or before one (issue 658) |
 
 A message is admitted as it arrives, so one said after the channel was lowered below its turn is
 rejected. What is rejected is written nowhere and delivered to nobody. The channel tells its sender
@@ -1267,26 +1268,26 @@ them - no policy consulted, no chain between agents counted.
 ### Delegating into a thread
 
 A participant - the **giver** - has an agent - the **recipient** - work on a **brief** in a thread
-opened at the giver's, and is given back what came of it there (`ChannelLoop::delegate`, issue
-557): the giver is the caller - nobody delegates in another's name -, who reads the channel; the
-thread's circle is closed (`OpenCircle` otherwise, issue 602); the recipient runs in the thread,
-the giver where it was opened. What a thread was delegated is the
-thread's part of the channel's state (`Delegation`): the giver, the recipient, the root of the
-chain that delegated, and the briefs, the first the one open - a further brief waits behind it; a
-thread delegated into takes no other giver nor recipient (`DelegatedOtherwise`). Whom it was
-delegated to is announced in the line once, in the giver's name, as its first brief is recorded
-and before its delegate gives it (`ThreadDelegated`, issue 621): of the whole channel and told to
-its users, as the opening of a thread is, so that a frontend that keeps the threads from the
-stream need not guess it. The channel alone writes the delegation, by the controller of its state,
-one change after the other in `run`: a brief recorded as it is delegated - dropped,
-logged, and refused to the giver, if the thread is no longer open by then, or its delegation was
-let go meanwhile -, given as the channel records it, answered as the channel records what came of
-it (`Delegation::follow`), dropped with what came of it if that cannot reach the giver, gone from
-where the thread was opened (`Delegation::refused`), and dropped as the thread is closed. A brief
-given whose answer the recipient's turn deferred (`deferred` of `TurnFinished`, issue 591) is
-deferred as the channel records that end (`Delegation::follow_deferred`, `BriefStage`): what is
-given back of it first only tells the giver that the answer follows - the brief stays open, and no
-word of the giver's is due -, and what is given back after that answers it.
+opened at the giver's, and is given back what came of it there (`ChannelLoop::delegate`, issue 557):
+the giver is the caller - nobody delegates in another's name -, who reads the channel; the thread's
+circle is closed (`OpenCircle` otherwise, issue 602); the recipient has turns of its own
+(`Actor::turns`) and runs in the thread, the giver where it was opened. What a thread was delegated
+is the thread's part of the channel's state (`Delegation`): the giver, the recipient, the root of
+the chain that delegated, and the briefs, the first the one open - a further brief waits behind it;
+a thread delegated into takes no other giver nor recipient (`DelegatedOtherwise`). Whom it was
+delegated to is announced in the line once, in the giver's name, as its first brief is recorded and
+before its delegate gives it (`ThreadDelegated`, issue 621): of the whole channel and told to its
+users, as the opening of a thread is, so that a frontend that keeps the threads from the stream need
+not guess it. The channel alone writes the delegation, by the controller of its state, one change
+after the other in `run`: a brief recorded as it is delegated - dropped, logged, and refused to the
+giver, if the thread is no longer open by then, or its delegation was let go meanwhile -, given as
+the channel records it, answered as the channel records what came of it (`Delegation::follow`),
+dropped with what came of it if that cannot reach the giver, gone from where the thread was opened
+(`Delegation::refused`), and dropped as the thread is closed. A brief given whose answer the
+recipient's turn deferred (`deferred` of `TurnFinished`, issue 591) is deferred as the channel
+records that end (`Delegation::follow_deferred`, `BriefStage`): what is given back of it first only
+tells the giver that the answer follows - the brief stays open, and no word of the giver's is due -,
+and what is given back after that answers it.
 
 Once what came of its last brief is given back, the delegation waits for its **giver's word** on it
 (issue 598, `Delegation::word`): the channel follows the giver reading it, as the giver records what
@@ -1695,7 +1696,8 @@ it, and decides:
 
 Whom it asks when a message mentions nobody whose mention replaces it is the channel's
 `ResponderPolicy`, which is told the
-event to answer, the conversation and which agents could answer, as an `ActorDescription` each:
+event to answer, the conversation and which agents - those taking part that answer in turns of
+their own (`Actor::turns`) - could answer, as an `ActorDescription` each:
 what of an actor is public to everyone in its channel, its id, name and introduction
 (`Actor::describe`), and nothing a policy from another crate could act on. The conversation ends
 with what the event said - the message, or the messages of a turn -; before it come the last
@@ -1781,14 +1783,15 @@ shows what its user says itself.
 ### Chains between agents
 
 An agent's message that makes other agents respond - because it mentions them, or because the policy
-chooses them - is a *hop* of a chain between agents. The hops since the last message of a user are
-counted with the envelope (`EventContext::agent_hops`); an agent's answer carries the count of the
-request it answers. Once a request would exceed the moderator's `max_agent_hops` (default 3), it
-asks nobody - nor its policy, so a rotation is left as it is. The message is still delivered, and
-the moderator says that the chain was cut off (`ChainCutOff`, in the system's name), to the users
-and to the agents involved - the sender and those it mentioned -, recorded to them (issue 417).
-Since it is sent in another name, the channel delivers it to the sender too. With
-`max_agent_hops: 0`, agents answer only users.
+chooses them - is a *hop* of a chain between agents. Whose message counts so is the actor's to tell:
+one that answers in turns of its own (`Actor::turns`), as the channel knows it from the actor's
+task, also while it leaves. The hops since the last message of a user are counted with the envelope
+(`EventContext::agent_hops`); an agent's answer carries the count of the request it answers. Once a
+request would exceed the moderator's `max_agent_hops` (default 3), it asks nobody - nor its policy,
+so a rotation is left as it is. The message is still delivered, and the moderator says that the
+chain was cut off (`ChainCutOff`, in the system's name), to the users and to the agents involved -
+the sender and those it mentioned -, recorded to them (issue 417). Since it is sent in another name,
+the channel delivers it to the sender too. With `max_agent_hops: 0`, agents answer only users.
 
 A user's message starts a new chain. What an external agent says unasked when a long task ends
 continues the context of its answer to the request that began the task, so it is as many hops away

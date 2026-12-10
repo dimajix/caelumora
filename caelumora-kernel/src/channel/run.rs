@@ -518,7 +518,8 @@ impl ChannelLoop {
         }
         // The full envelope carries message content: trace level only.
         trace!("Envelope: {:?}", event);
-        match self.admit(event).await {
+        let has_turns = running.has_turns(event.context.sender_id);
+        match self.admit(event, has_turns).await {
             Ok(admitted) => self.enter(admitted, running).await,
             Err(refused) => {
                 let (event, reason) = *refused;
@@ -1093,7 +1094,8 @@ mod tests {
     impl ChannelLoop {
         /// `event` let in as the channel admits it, asking nothing (`admitted_unchecked`).
         async fn let_in(&self, event: Envelope, running: &RunningActors) {
-            self.enter(self.admitted_unchecked(event).await, running).await;
+            let has_turns = running.has_turns(event.context.sender_id);
+            self.enter(self.admitted_unchecked(event, has_turns).await, running).await;
         }
     }
 
@@ -1152,7 +1154,8 @@ mod tests {
     /// delivered.
     async fn routed(channel: &ChannelLoop, running: &RunningActors, event: Envelope) {
         let thread = channel.thread(event.context.thread_id).expect("its thread");
-        let admitted = channel.admitted_unchecked(event).await;
+        let has_turns = running.has_turns(event.context.sender_id);
+        let admitted = channel.admitted_unchecked(event, has_turns).await;
         let decided = thread.route(&admitted).await;
         let event = admitted.into_envelope();
         let piece = event.for_context_readers();
@@ -1197,7 +1200,7 @@ mod tests {
 
     #[async_trait::async_trait]
     impl Moderator for TellsTheSender {
-        async fn route(&self, event: &Envelope, _context: &SecurityContext) -> Routing {
+        async fn route(&self, event: &Envelope, _: &SecurityContext, _: bool) -> Routing {
             let sender = event.context.sender_id;
             let notice = Notice::ChainCutOff {
                 message: MessageId::new(),
@@ -1282,6 +1285,41 @@ mod tests {
         assert!(her_inbox.try_recv().await.is_none(), "once, in its place");
     }
 
+    /// What an actor leaving says still counts as it would have: one with turns of its own sends
+    /// the end of its turn at the limit of the chain, and the chain is cut off.
+    #[tokio::test]
+    async fn the_end_of_a_turn_of_an_actor_leaving_at_the_limit_of_a_chain_cuts_it_off() {
+        use crate::moderator::policy_moderator::{PolicyModerator, DEFAULT_CONTEXT_MESSAGES};
+        let alice = make_user("alice");
+        let responders = ComponentImpl {
+            id: "responders".to_string(),
+            fail_policy: Default::default(),
+            facet: Arc::new(BroadcastPolicy) as Arc<dyn ResponderPolicy>,
+        };
+        let moderator = Arc::new(PolicyModerator::new(responders, 1, DEFAULT_CONTEXT_MESSAGES));
+        let channel = channel_moderated_by(&[&alice], moderator).await;
+        let going = ActorId::Agent(AgentId::new());
+        let context = EventContext { sender_id: going, agent_hops: 1, ..channel.event_context() };
+        let said = Message {
+            sender_id: going,
+            role: MessageRole::Assistant,
+            content: Some("and you?".to_string()),
+            ..make_message(MessageId::new())
+        };
+        let turn_id = TurnId::new();
+        let finished = ActorEvent::TurnFinished { turn_id, messages: vec![said], deferred: false };
+
+        let mut running = none_running(&channel);
+        told_to_leave(&mut running, going, SecurityContext::default(), Vec::new()).await;
+        channel.handle_actor_event(Envelope::new(context, finished), &running).await;
+
+        let entries = channel.history_entries().await;
+        assert!(
+            entries.iter().any(|entry| matches!(entry, HistoryEntry::ChainCutOff { .. })),
+            "its end of the turn is one hop further, past the limit: {entries:?}"
+        );
+    }
+
     #[tokio::test]
     async fn a_user_following_the_channel_is_told_when_a_chain_is_cut_off() {
         use crate::moderator::policy_moderator::{PolicyModerator, DEFAULT_CONTEXT_MESSAGES};
@@ -1313,7 +1351,7 @@ mod tests {
         );
         channel
             .adopt(
-                Forger::sending(talker, vec![answer]),
+                Forger::with_turns(talker, vec![answer]),
                 ResolvedParticipant::approver(channel.session_id, channel.id),
                 in_thread_alone(ThreadId::line(channel.id)),
                 None,
@@ -2375,15 +2413,17 @@ mod tests {
         assert!(given_up, "the turn it gave up entered the channel");
     }
 
-    /// Starts an actor of `id` among `running` and tells it to leave on behalf of `remover`, its
-    /// task not ended: its inbox closed, `carried_out` answered once its leave is announced.
+    /// Starts an actor of `id` with turns of its own among `running` and tells it to leave on
+    /// behalf of `remover`, its end not taken in: its inbox closed, `carried_out` answered once its
+    /// leave is announced.
     async fn told_to_leave(
         running: &mut RunningActors,
         id: ActorId,
         remover: SecurityContext,
         carried_out: Vec<oneshot::Sender<()>>,
     ) {
-        let _inbox = handing(running, id).await;
+        let with_turns = StandIn::new(id, "helper", ActorState::Idle);
+        running.start(Arc::new(with_turns), Heard::default(), Position::START);
         let name = "helper".to_string();
         let leaving = Leaving { remover, name, until: Position::START, carried_out };
         assert!(running.leave(id, leaving).is_none(), "it runs");
@@ -2680,7 +2720,8 @@ mod tests {
             ActorEvent::TurnGivenUp { turn_id, reason: GivenUpReason::Left },
         );
 
-        // Told to stop, its task still runs: what it says is its own (issue 262).
+        // Told to stop, its task still runs: what it says is its own (issue 262) - the end of its
+        // turn, too, as it has turns of its own as it told as its task started.
         let mut running = none_running(&channel);
         told_to_leave(&mut running, going, SecurityContext::default(), Vec::new()).await;
         channel.handle_actor_event(farewell, &running).await;
@@ -3254,7 +3295,7 @@ mod tests {
 
     #[async_trait::async_trait]
     impl Moderator for Told {
-        async fn route(&self, event: &Envelope, _context: &SecurityContext) -> Routing {
+        async fn route(&self, event: &Envelope, _: &SecurityContext, _: bool) -> Routing {
             self.0.lock().unwrap().push(event.clone());
             Routing::default()
         }

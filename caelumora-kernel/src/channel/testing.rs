@@ -33,7 +33,7 @@ use crate::view::AgentContextView;
 use anyhow::{Error, Result};
 use arc_swap::ArcSwap;
 use async_trait::async_trait;
-use caelumora_api::actor::Actor;
+use caelumora_api::actor::{Actor, Turns};
 use caelumora_api::command::{CommandError, CommandProvider};
 use caelumora_api::component::ComponentImpl;
 use caelumora_api::transport::{EventReceiver, EventSender};
@@ -84,16 +84,27 @@ use tokio::time;
 /// An actor that sends the envelopes it is given as it starts, as they are written - in whatever
 /// name, with whatever hops - and waits: what no actor of the kernel can, which builds its
 /// envelopes itself (`Answering`). For the tests of what the channel does with such envelopes
-/// (issue 372), and in place of a delegate until its own actor is built (issue 557).
+/// (issue 372), and in place of a delegate until its own actor is built (issue 557). It answers
+/// in no turns of its own, unless made to send what an agent's turn sends (`answering`).
 #[derive(Debug)]
 pub(crate) struct Forger {
     id: ActorId,
     envelopes: sync::Mutex<Vec<Envelope>>,
+    /// Whether it has turns of its own (`Actor::turns`).
+    has_turns: bool,
 }
 
 impl Forger {
+    /// One that sends `envelopes` as `id`, of no turns of its own.
     pub(crate) fn sending(id: ActorId, envelopes: Vec<Envelope>) -> Arc<Self> {
-        Arc::new(Self { id, envelopes: sync::Mutex::new(envelopes) })
+        Arc::new(Self { id, envelopes: sync::Mutex::new(envelopes), has_turns: false })
+    }
+
+    /// One that sends `envelopes` as `id` and answers in turns of its own, as an agent: the steps
+    /// and the end of a turn among them.
+    #[cfg(test)]
+    pub(crate) fn with_turns(id: ActorId, envelopes: Vec<Envelope>) -> Arc<Self> {
+        Arc::new(Self { id, envelopes: sync::Mutex::new(envelopes), has_turns: true })
     }
 }
 
@@ -116,8 +127,34 @@ impl Actor for Forger {
         while rx.recv().await.is_some() {}
         Ok(())
     }
+    fn turns(&self) -> Option<&dyn Turns> {
+        self.has_turns.then_some(self)
+    }
     fn stop(&self) {}
     fn end(&self) {}
+}
+
+/// Turns it never takes: what it sends of a turn is forged, and nothing is done to it.
+impl Turns for Forger {
+    fn state(&self) -> ActorState {
+        ActorState::Idle
+    }
+    fn wakeup(&self) {}
+    fn cancel(&self, _: Option<ThreadId>) -> bool {
+        false
+    }
+    fn interrupt_tool_call(&self, _: TurnId, _: &str, _: String) -> bool {
+        false
+    }
+    fn turn_under_way(&self, _: ThreadId) -> Option<TurnId> {
+        None
+    }
+    fn answering_in(&self) -> Option<ThreadId> {
+        None
+    }
+    fn retry_turn(&self, _: TurnId) -> bool {
+        false
+    }
 }
 
 /// Decides by a rule over the action alone, to refuse one thing and

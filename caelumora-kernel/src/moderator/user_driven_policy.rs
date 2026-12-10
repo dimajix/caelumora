@@ -29,6 +29,9 @@ impl ResponderPolicy for UserDrivenPolicy {
         _messages: &[Message],
         candidates: Vec<ActorDescription>,
     ) -> Result<Vec<ActorId>, Undecided> {
+        // By the sender's kind, not whether what it said is of a turn: an external agent's task
+        // nobody asked for ends with a message of no turn, which every agent would answer. Keyed
+        // by whether the sender has turns of its own once `choose` is told it (issue 660).
         Ok(match event.context.sender_id {
             ActorId::User(_) => candidates.into_iter().map(|candidate| candidate.id).collect(),
             _ => Vec::new(),

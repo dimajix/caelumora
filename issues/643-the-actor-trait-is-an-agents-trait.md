@@ -118,3 +118,26 @@ has to be found and changed when a third kind of party comes - a messenger conta
   689 builds on `Turns`; steps 3 and 4 follow 689. The typed handles to the user actors that the
   entry before puts into `ChannelActors` are not built: `Actor` stays `Any` (step 2 taken back),
   and `user_actor` and `delegate_of` downcast what `ChannelActors::get` gives.
+- **2026-12-10** — Step 3 done, as laid out with the maintainer, without behaviour changes for the
+  actors there are: whether an actor has turns of its own is asked of the actor, not of its id -
+  `has_` for what a thing has, as the maintainer named it, since `answers` means a step of a turn
+  running now (`ActorState::answers`). `RunningActors` keeps what the actor said as its task
+  started (`has_turns`), so that it holds for one leaving, whose events still enter after it is out
+  of the table; the channel's door admits the steps and the end of a turn of such a sender alone
+  (`SentBy::Turns` in place of `SentBy::Agent`, told by the event path), the event admitted
+  carries it (`Admitted::has_turns`), and the moderator, given it as it routes, counts a hop for
+  such a sender; it files those whose actor has turns as those a policy chooses from and a mention
+  asks (`with_turns`). A request to answer again names, and a brief is delegated to, one whose
+  actor has turns (`ChannelLoop::has_turns`). The flag stays a bool in this step: step 4 holds what
+  the channel learns of an actor as its task starts - its turns, how it takes in the channel - as
+  one value in its place. `UserDrivenPolicy` stays keyed by the sender's kind, decided with the
+  maintainer: asking whether a message is part of a turn would have every agent answer an external
+  agent's task nobody asked for, which ends with a message of no turn, and keying it by whether the
+  sender has turns needs that in `ResponderPolicy::choose`, which is public - recorded in
+  [660](660-the-moderator-is-a-facet-nobody-can-implement.md), which rebuilds it. Tests hold a
+  leaving actor's end of its turn entering and, at the limit of a chain, cutting it off; the turn
+  events of an actor without turns refused at the door, in the security suite too; a hop counted by
+  the flag, not the id; a retry and a delegation refused to one without turns; and what
+  `RunningActors` keeps while the actor leaves. The tests' persons stand in without turns
+  (`StandIn::without_turns`), and a forged agent's turn is sent by one that has them
+  (`Forger::with_turns`).

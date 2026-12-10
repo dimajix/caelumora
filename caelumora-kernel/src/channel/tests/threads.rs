@@ -255,3 +255,39 @@ async fn a_group_handle_addresses_who_takes_part_in_the_thread_it_is_said_in() {
     assert_eq!(in_line.addressees, [helper_id], "who takes part in the line, but alice");
     running.abort();
 }
+
+/// A brief is delegated to one with turns of its own (`Actor::turns`), whose turn answers it: one
+/// taking part in the thread without turns is refused as one outside it, whatever its id.
+#[tokio::test]
+async fn a_brief_is_not_delegated_to_one_without_turns_of_its_own() {
+    use caelumora_domain::channel::Circle;
+    let alice = make_user("alice");
+    let channel = channel_with(&[&alice], Arc::new(AllowAllPolicy::new())).await;
+    let context =
+        SecurityContext::new(ActorId::User(alice.id), Default::default(), Default::default());
+    let line = ThreadId::line(channel.id());
+    // A closed thread at the line, as `run` opens one, and in it one without turns.
+    let thread = ThreadId::new();
+    let origin = ThreadOrigin { thread: line, message: MessageId::new() };
+    let spec = ThreadSpec { circle: Circle::Closed, ..ThreadSpec::new(origin) };
+    let opening = spec.opening(context.caller_id);
+    let moderator = channel.moderator().await.expect("a moderator");
+    channel.take_in_thread(thread, &Arc::new(Thread::new(moderator, Some(opening.clone()))));
+    let announcing = channel.controllers.answering(&channel.channel(), &context, line).await;
+    assert!(channel.state.open(thread, opening, &announcing).await.stored.is_ok(), "opened");
+    let without = ActorId::Agent(AgentId::new());
+    let no_turns = Arc::new(StandIn::without_turns(without, "without"));
+    let participant = ResolvedParticipant::approver(channel.session_id, channel.id);
+    let threads = Arc::new(ArcSwap::from_pointee(BTreeSet::from([line, thread])));
+    channel.adopt(no_turns, participant, threads, None, None).await;
+    assert!(channel.runs_in(without, thread), "it takes part in the thread");
+
+    // Refused at once: a brief taken would wait for `run`, which does not run here.
+    let delegated = channel.delegate(&context, thread, without, "look".to_string());
+    let refused = time::timeout(Duration::from_secs(5), delegated).await.expect("refused at once");
+    let refused = refused.expect_err("not to one without turns");
+    assert!(
+        matches!(refused.downcast_ref::<ChannelError>(), Some(ChannelError::NotInThread { .. })),
+        "{refused}"
+    );
+}

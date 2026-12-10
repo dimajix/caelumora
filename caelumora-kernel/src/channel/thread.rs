@@ -61,7 +61,7 @@ impl Thread {
     /// (issue 658).
     pub(super) async fn route(&self, admitted: &Admitted) -> Option<(Envelope, Routing)> {
         let shown = admitted.envelope().published()?;
-        let routing = self.moderator.route(&shown, admitted.context()).await;
+        let routing = self.moderator.route(&shown, admitted.context(), admitted.has_turns()).await;
         Some((shown, routing))
     }
 

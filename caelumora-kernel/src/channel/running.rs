@@ -46,6 +46,8 @@ struct RunningActor {
     task: TaskTracker,
     /// Whether it runs with its inbox, or leaves.
     phase: Phase,
+    /// Whether it has turns of its own, as it said as its task started (`Actor::turns`).
+    has_turns: bool,
     /// Whom `run` answers once its task has ended, with every other actor it was asked to wait for
     /// with it (`end_all`): each answered as the last of them has ended.
     ended: Vec<Arc<Ended>>,
@@ -121,6 +123,7 @@ impl RunningActors {
     /// delivered from now on (issue 223).
     pub(super) fn start(&mut self, actor: Arc<dyn Actor>, heard: Heard, end: Position) {
         let id = actor.id();
+        let has_turns = actor.turns().is_some();
         let behind = Weak::clone(&self.behind);
         let (inbox, actor_rx) = Inbox::open(id, actor.event_filter(), heard, end, behind);
         let actor_rx: Box<InboxReceiver> = Box::new(actor_rx);
@@ -136,8 +139,8 @@ impl RunningActors {
             }
             id
         }));
-        let running =
-            RunningActor { abort_handle, task, phase: Phase::Running(inbox), ended: Vec::new() };
+        let phase = Phase::Running(inbox);
+        let running = RunningActor { abort_handle, task, phase, has_turns, ended: Vec::new() };
         self.actors.insert(id, running);
     }
 
@@ -149,6 +152,12 @@ impl RunningActors {
     /// Whether the actor of `id` was told to leave and its task has not ended.
     pub(super) fn is_leaving(&self, id: ActorId) -> bool {
         self.actors.get(&id).is_some_and(|actor| matches!(actor.phase, Phase::Leaving(_)))
+    }
+
+    /// Whether the actor of `id` has turns of its own, leaving or not: as it said as its task
+    /// started (`Actor::turns`).
+    pub(super) fn has_turns(&self, id: ActorId) -> bool {
+        self.actors.get(&id).is_some_and(|actor| actor.has_turns)
     }
 
     /// Whether what is delivered reaches the actor of `id`: its task runs, and it is not leaving.
@@ -295,7 +304,8 @@ mod tests {
     use super::*;
     use crate::channel::testing::{Listener, Told};
     use crate::channel::ChannelLoop;
-    use caelumora_domain::actor::{ActorEvent, EventContext};
+    use crate::testing::StandIn;
+    use caelumora_domain::actor::{ActorEvent, ActorState, EventContext};
     use caelumora_domain::agent::AgentId;
     use std::time::Duration;
     use tokio::sync::mpsc;
@@ -424,6 +434,21 @@ mod tests {
         assert!(answered.try_recv().is_err(), "nor before the last");
         drop(second);
         assert!(answered.try_recv().is_ok(), "once the last is dropped");
+    }
+
+    #[tokio::test]
+    async fn whether_an_actor_has_turns_is_as_it_said_as_it_started_also_as_it_leaves() {
+        let mut running = none();
+        let without = started(&mut running, false);
+        assert!(!running.has_turns(without.id), "an actor without turns");
+        let id = ActorId::Agent(AgentId::new());
+        let with = StandIn::new(id, "agent", ActorState::Idle);
+        running.start(Arc::new(with), Heard::default(), Position::START);
+        assert!(running.has_turns(id), "one with turns");
+
+        assert!(running.leave(id, leaving(Vec::new())).is_none(), "it leaves");
+        assert!(running.has_turns(id), "leaving, it still has them: what it sends still enters");
+        assert!(!running.has_turns(ActorId::Agent(AgentId::new())), "one that runs not");
     }
 
     #[tokio::test]

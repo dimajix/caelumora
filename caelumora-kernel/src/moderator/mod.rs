@@ -38,8 +38,14 @@ pub(crate) trait Moderator: Send + Sync + Debug {
     /// What becomes of `event`, sent by an actor and admitted, in its thread: whom it is delivered
     /// to, whom to ask to respond, and what the moderator tells of its own. What a user sees is
     /// what is delivered to their actor (issue 220). `context` is the one the channel admitted the
-    /// event in - its sender's, as the channel built it (issue 516).
-    async fn route(&self, event: &Envelope, context: &SecurityContext) -> Routing;
+    /// event in - its sender's, as the channel built it (issue 516) -, and `sender_has_turns`
+    /// whether its sender has turns of its own, as the actor tells (`Actor::turns`).
+    async fn route(
+        &self,
+        event: &Envelope,
+        context: &SecurityContext,
+        sender_has_turns: bool,
+    ) -> Routing;
     fn add_actor(&self, actor: Arc<dyn Actor>);
     fn remove_actor(&self, actor: ActorId);
 }
@@ -104,8 +110,9 @@ pub trait ResponderPolicy: Send + Sync + Debug {
     /// which whatever the policy asks is asked (issue 516). `messages` is the conversation, the
     /// oldest first: what was heard before, as far as
     /// the moderator keeps it, as it stands (issue 414), and last what `event` said; each names its
-    /// sender. The candidates are the agents that are awake and did not say what `event` said, in
-    /// no particular order, as they are described to everyone in the channel (issue 403).
+    /// sender. The candidates are those taking part that have turns of their own (`Actor::turns`) -
+    /// the agents -, awake, that did not say what `event` said, in no particular order, as they are
+    /// described to everyone in the channel (issue 403).
     ///
     /// # Errors
     /// `Undecided` if the policy could not choose (issue 441), saying why without anything that was
