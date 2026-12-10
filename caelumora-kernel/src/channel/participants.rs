@@ -2,17 +2,16 @@
 //! threads and let go from one (issue 602), following whether their agents exist, their mentions,
 //! and finding them by name.
 
+use super::actors::ChannelActor;
 use super::{
-    Actors, Answer, ChannelActor, ChannelError, ChannelLoop, ChannelLoopChange, ChannelParticipant,
-    ResolvedParticipant, ThreadChange, LEAVE_GRACE,
+    Answer, ChannelError, ChannelLoop, ChannelLoopChange, ChannelParticipant, ResolvedParticipant,
+    ThreadChange, LEAVE_GRACE,
 };
 use anyhow::{Error, Result};
 use arc_swap::ArcSwap;
-use caelumora_api::actor::Actor;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::AgentId;
 use caelumora_domain::chain::Position;
-use caelumora_domain::channel::Channel;
 use caelumora_domain::channel::Participant;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::command::CommandDescription;
@@ -21,7 +20,7 @@ use caelumora_domain::question::{QuestionError, Questions};
 use caelumora_domain::security::SecurityAttributes;
 use caelumora_domain::value::name::{named, Name};
 use caelumora_security::{ActionType, SecurityContext};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 use tokio::time;
 use tracing::{info, warn};
@@ -55,10 +54,8 @@ impl ChannelLoop {
     /// any more -: what letting it go leaves to announce, what it is called. By `run`, or before it
     /// ran (`before_run`).
     pub(super) fn drop_running(&self, participant: ActorId) -> Option<String> {
-        let running = self.actors.load().get(&participant).cloned();
-        let ChannelActor { actor, threads, .. } = running?;
-        self.drop_actor(participant, &actor, &threads.load());
-        Some(actor.name().to_string())
+        let dropped = self.drop_actor(participant)?;
+        Some(dropped.actor.name().to_string())
     }
 
     /// Starts the actor of `resolved`, whom the channel lists and whose actor does not run - left
@@ -110,7 +107,7 @@ impl ChannelLoop {
         for participant in agents {
             let Participant::Agent(id) = participant else { continue };
             let actor = participant.actor_id();
-            let runs = self.actors.load().contains_key(&actor);
+            let runs = self.runs(actor);
             match runs {
                 // Running: only whether it still exists matters.
                 true => match self.controllers.agent_exists(id).await {
@@ -254,24 +251,16 @@ impl ChannelLoop {
     /// for an actor that takes part so already, no longer runs, or a thread no longer open.
     pub(super) fn take_part(&self, participant: ActorId, thread: ThreadId, change: ThreadChange) {
         let Some(there) = self.thread(thread) else { return };
-        let Some(running) = self.actors.load().get(&participant).cloned() else { return };
-        let joins = matches!(change, ThreadChange::Joins { .. });
-        if running.takes_part_in(thread) == joins {
-            return;
-        }
-        if change == ThreadChange::Leaves {
+        let Some(running) = self.actors.get(participant) else { return };
+        // Its turn there ends before it leaves the thread.
+        if change == ThreadChange::Leaves && running.takes_part_in(thread) {
             if let Some(turns) = running.actor.turns() {
                 turns.cancel(Some(thread));
             }
         }
-        running.threads.rcu(|threads| {
-            let mut threads = BTreeSet::clone(threads);
-            match change {
-                ThreadChange::Joins { .. } => threads.insert(thread),
-                ThreadChange::Leaves => threads.remove(&thread),
-            };
-            threads
-        });
+        if !running.follow(thread, change) {
+            return;
+        }
         let taking = match change {
             ThreadChange::Joins { .. } => {
                 there.add_actor(Arc::clone(&running.actor));
@@ -285,26 +274,18 @@ impl ChannelLoop {
         info!("{} {} thread {} of channel {}", participant, taking, thread, self.id);
     }
 
-    /// Takes `actor`, of `id`, out of the channel's actors, of the `threads` it takes part in and
-    /// of the mentions, and ends it (`Actor::end`): what letting it go means for the running
-    /// channel, a participant's actor (`run`, as it is removed) or a thread's delegate
-    /// (`let_delegate_go`).
-    pub(super) fn drop_actor(
-        &self,
-        id: ActorId,
-        actor: &Arc<dyn Actor>,
-        threads: &BTreeSet<ThreadId>,
-    ) {
-        self.actors.rcu(|actors| {
-            let mut actors = HashMap::clone(actors);
-            actors.remove(&id);
-            actors
-        });
+    /// Takes the actor of `id`, if one is taken in, out of the channel's actors and the mentions,
+    /// and of the threads it takes part in, and ends it (`Actor::end`): what letting it go means
+    /// for the running channel, a participant's actor (`run`, as it is removed) or a thread's
+    /// delegate (`let_delegate_go`). What was taken in.
+    pub(super) fn drop_actor(&self, id: ActorId) -> Option<ChannelActor> {
+        let dropped = self.actors.take_out(id, &self.channel())?;
+        let threads = dropped.threads.load();
         for taking_part in threads.iter().filter_map(|thread| self.thread(*thread)) {
             taking_part.remove_actor(id);
         }
-        self.store_mentions(None);
-        actor.end();
+        dropped.actor.end();
+        Some(dropped)
     }
 
     /// Waits until `run` carried out the leave of `participant` it answers with `left` (issue
@@ -350,25 +331,6 @@ impl ChannelLoop {
         drop(self.change_runs(ChannelLoopChange::Mentions(renamed)));
     }
 
-    /// Builds the handles anew, of `renamed` - if it takes part - by the name given.
-    pub(super) fn build_mentions(&self, renamed: Option<(ActorId, &Name)>) {
-        let takes_part = |(id, _): &(ActorId, &Name)| self.actors.load().contains_key(id);
-        if renamed.is_none_or(|renamed| takes_part(&renamed)) {
-            self.store_mentions(renamed);
-        }
-    }
-
-    /// Builds the handles of the participants from the names of the actors that run in the
-    /// channel - `renamed` called by the name given - and keeps them, warning of a handle that is
-    /// not one participant's: by `run`, or as the channel is built.
-    pub(super) fn store_mentions(&self, renamed: Option<(ActorId, &Name)>) {
-        let mentions = Self::mention_directory(&self.actors.load(), &self.channel(), renamed);
-        for handle in mentions.ambiguous() {
-            warn!("Channel {}: handle @{} is not a single participant's; mentioning it addresses more than one", self.id, handle);
-        }
-        self.mentions.store(Arc::new(mentions));
-    }
-
     /// The ids of all participants of the channel, as `participants` lists them.
     pub fn participant_ids(&self) -> Vec<ActorId> {
         self.participants().into_iter().map(|participant| participant.id).collect()
@@ -377,17 +339,7 @@ impl ChannelLoop {
     /// All participants of the channel that run, in no particular order:
     /// not its internal actors (issue 420), which take no part.
     pub fn participants(&self) -> Vec<ChannelParticipant> {
-        let channel = self.channel();
-        self.actors
-            .load()
-            .values()
-            .filter(|running| !channel.is_internal(running.actor.id()))
-            .map(|ChannelActor { actor: a, .. }| {
-                let name = a.name();
-                let handle = name.handle();
-                ChannelParticipant { id: a.id(), name, handle }
-            })
-            .collect()
+        self.actors.participants(&self.channel())
     }
 
     /// The agents of the channel `text` names, as a user names one in a command (issue 277),
@@ -476,33 +428,14 @@ impl ChannelLoop {
             .into_iter()
             .filter(|id| matches!(id, ActorId::User(_)))
             .collect();
-        questions.resolve(&self.mentions.load(), &users, context.owner_id, context.initiator_id)
-    }
-
-    /// Whom of `actors`, those of `channel`, a mention can name: its participants, not its
-    /// internal actors (issue 420), by their names - that of `renamed` the one given.
-    fn mention_directory(
-        actors: &Actors,
-        channel: &Channel,
-        renamed: Option<(ActorId, &Name)>,
-    ) -> MentionDirectory {
-        let name_of = |running: &ChannelActor| match renamed {
-            Some((participant, name)) if participant == running.actor.id() => name.clone(),
-            _ => running.actor.name(),
-        };
-        let names: Vec<(ActorId, Name)> = actors
-            .values()
-            .filter(|running| !channel.is_internal(running.actor.id()))
-            .map(|running| (running.actor.id(), name_of(running)))
-            .collect();
-        MentionDirectory::new(names.iter().map(|(id, name)| (*id, name.as_str())))
+        questions.resolve(&self.actors.mentions(), &users, context.owner_id, context.initiator_id)
     }
 
     /// The handles of the participants that run in the channel, by which it resolves the
     /// mentions of a message as it enters (issue 29) - for `@all` or `@channel` those taking part
     /// in the message's thread (issues 401, 594, `taking_part_in`).
     pub fn mentions(&self) -> Arc<MentionDirectory> {
-        self.mentions.load_full()
+        self.actors.mentions()
     }
 }
 

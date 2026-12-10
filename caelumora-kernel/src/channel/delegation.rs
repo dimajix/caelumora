@@ -3,9 +3,10 @@
 //! opened - each thread's delegation kept in the channel's state, which its
 //! `ChannelStateController` writes.
 
+use super::actors::ChannelActor;
 use super::running::RunningActors;
 use super::ResolvedParticipant;
-use super::{ChannelActor, ChannelError, ChannelLoop, ChannelLoopChange, TakenIn};
+use super::{ChannelError, ChannelLoop, ChannelLoopChange, TakenIn};
 use crate::actor::delegate::DelegateActor;
 use anyhow::{anyhow, Result};
 use arc_swap::ArcSwap;
@@ -265,10 +266,7 @@ impl ChannelLoop {
     /// (`ChannelStateController::close`). An internal actor of the channel: nothing announced.
     pub(super) fn let_delegate_go(&self, thread: ThreadId, running: &mut RunningActors) {
         let delegate = ActorId::Delegate(thread);
-        let taken_in = self.actors.load().get(&delegate).cloned();
-        if let Some(ChannelActor { actor, threads, .. }) = taken_in {
-            self.drop_actor(delegate, &actor, &threads.load());
-        }
+        self.drop_actor(delegate);
         running.forget(delegate);
     }
 }

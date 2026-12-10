@@ -198,8 +198,8 @@ impl ChannelLoop {
             // until its task has ended (issue 262).
             ActorEvent::CompleteMessageGenerated(_)
             | ActorEvent::IntermediateMessageGenerated(_) => {
-                let actors = self.actors.load();
-                let outside = actors.get(&sender).is_some_and(|actor| !actor.takes_part_in(thread));
+                let outside =
+                    self.actors.get(sender).is_some_and(|actor| !actor.takes_part_in(thread));
                 (there.circle() == Circle::Open || !outside)
                     .then_some(())
                     .ok_or(Rejection::ClosedCircle)

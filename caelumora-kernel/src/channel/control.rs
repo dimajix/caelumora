@@ -1,7 +1,8 @@
 //! Controlling the actors of a channel: cancelling, waking, interrupting and stopping them.
 
+use super::actors::ChannelActor;
 use super::thread::Thread;
-use super::{ChannelActor, ChannelError, ChannelLoop, ChannelLoopChange, Ending, LEAVE_GRACE};
+use super::{ChannelError, ChannelLoop, ChannelLoopChange, Ending, LEAVE_GRACE};
 use anyhow::Result;
 use caelumora_domain::actor::{ActorId, ActorState};
 use caelumora_domain::channel::ThreadId;
@@ -44,7 +45,7 @@ impl ChannelLoop {
         let in_scope =
             |actor: &&ChannelActor| thread.is_none_or(|thread| actor.takes_part_in(thread));
         let mut ended = Vec::new();
-        for ChannelActor { actor, .. } in self.actors.load().values().filter(in_scope) {
+        for ChannelActor { actor, .. } in self.actors.snapshot().values().filter(in_scope) {
             if actor.turns().is_some_and(|turns| turns.cancel(thread)) {
                 ended.push(actor.name().to_string());
             }
@@ -68,7 +69,7 @@ impl ChannelLoop {
         self.require_open(thread)?;
         let asleep = self
             .actors
-            .load()
+            .snapshot()
             .values()
             .filter(|a| thread.is_none_or(|thread| a.takes_part_in(thread)))
             .map(|a| &a.actor)
@@ -166,9 +167,7 @@ impl ChannelLoop {
         self.require(context, Verb::Custom(&WAKE), "waking the agents of").await?;
         let ChannelActor { actor, threads, .. } = self
             .actors
-            .load()
-            .get(&actor)
-            .cloned()
+            .get(actor)
             .ok_or(ChannelError::NotAParticipant { participant: actor, channel: self.id })?;
         let was_asleep = actor.turns().is_some_and(|turns| turns.state() == ActorState::Sleeping);
         threads.load().iter().for_each(|thread| self.end_quiet(*thread));
@@ -189,7 +188,7 @@ impl ChannelLoop {
     /// state stored consistent - or were aborted after `STOP_GRACE` (issue 187); at once where
     /// `run` never ran. The channel's task is the caller's to abort.
     pub(crate) async fn end_actors(&self, ending: Ending) {
-        for ChannelActor { actor, .. } in self.actors.load().values() {
+        for ChannelActor { actor, .. } in self.actors.snapshot().values() {
             match ending {
                 Ending::Stop => actor.stop(),
                 Ending::Leave => actor.end(),
@@ -216,7 +215,7 @@ impl ChannelLoop {
         }
         let in_scope =
             |actor: &&ChannelActor| thread.is_none_or(|thread| actor.takes_part_in(thread));
-        for ChannelActor { actor, .. } in self.actors.load().values().filter(in_scope) {
+        for ChannelActor { actor, .. } in self.actors.snapshot().values().filter(in_scope) {
             if let Some(turns) = actor.turns() {
                 turns.wakeup();
             }

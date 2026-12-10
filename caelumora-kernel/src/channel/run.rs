@@ -1,12 +1,11 @@
 //! The run loop of a channel: starting and stopping its actors, admitting, routing, recording and
 //! appending to the history what they send.
 
+use super::actors::ChannelActor;
 use super::door::Admitted;
 use super::inbox::{Behind, CAPACITY};
 use super::running::{Leaving, RunningActors, TaskEnded};
-use super::{
-    ChannelActor, ChannelError, ChannelLoop, ChannelLoopChange, Request, TakenIn, ThreadChange,
-};
+use super::{ChannelError, ChannelLoop, ChannelLoopChange, Request, TakenIn, ThreadChange};
 use crate::actor::ChannelAnswering;
 use crate::controller::Announcements;
 use crate::moderator::Routing;
@@ -178,7 +177,7 @@ impl ChannelLoop {
                         self.take_in_actor(&started);
                         true
                     }
-                    TakenIn::Already => self.is_taken_in(&started.actor),
+                    TakenIn::Already => self.actors.holds(&started.actor),
                 };
                 // Its old actor has ended - whoever let it go waited for that, holding the
                 // participant (`left`) - but its task's end may not have been seen yet: the
@@ -223,7 +222,8 @@ impl ChannelLoop {
                 self.leave_with(id, name, remover, carried_out, running).await;
             }
             ChannelLoopChange::Mentions(renamed) => {
-                self.build_mentions(renamed.as_ref().map(|(id, name)| (*id, name)));
+                let renamed = renamed.as_ref().map(|(id, name)| (*id, name));
+                self.actors.rename(renamed, &self.channel());
                 let _ = carried_out.send(());
             }
             ChannelLoopChange::Thread(id, name, thread, change, by) => {
@@ -341,7 +341,7 @@ impl ChannelLoop {
     /// What `participant` is called as the channel announces where it takes part: as its actor is
     /// named, where one is taken in, else as the channel names whoever it speaks of (`name_of`).
     pub(super) async fn participant_name(&self, participant: ActorId) -> String {
-        let named = self.actors.load().get(&participant).map(|it| it.actor.name().to_string());
+        let named = self.actors.get(participant).map(|it| it.actor.name().to_string());
         match named {
             Some(name) => name,
             None => self.name_of(participant).await,
@@ -369,7 +369,7 @@ impl ChannelLoop {
             if running.is_leaving(id) {
                 continue;
             }
-            let taken_in = self.actors.load().get(&id).cloned();
+            let taken_in = self.actors.get(id);
             let resolved = match &taken_in {
                 Some(drawn) => drawn.participant.clone(),
                 None => {
@@ -706,7 +706,7 @@ impl ChannelLoop {
         sender: ActorId,
         initiator: ActorId,
     ) -> SecurityContext {
-        match self.actors.load().get(&sender) {
+        match self.actors.get(sender) {
             Some(actor) => actor.participant.context_in(&self.channel.load(), initiator),
             None => SecurityContext {
                 initiator_id: initiator,
@@ -835,7 +835,7 @@ impl ChannelLoop {
         // message mentions are woken this way (issue 45). A quiet thread
         // asks nobody, and so wakes nobody.
         if !quiet {
-            let actors = self.actors.load();
+            let actors = self.actors.snapshot();
             let asked = decision.iter().filter(|(target_id, route)| {
                 *target_id != event.context.sender_id
                     && matches!(
@@ -892,7 +892,7 @@ impl ChannelLoop {
                 // (issue 557).
                 let (recipients, happened_in) = (event.recipients(), event.thread());
                 self.actors
-                    .load()
+                    .snapshot()
                     .iter()
                     .filter(|(id, actor)| {
                         recipients.goes_to(**id, &actor.threads.load(), happened_in)
@@ -2576,7 +2576,7 @@ mod tests {
         let (channel, context, agent, _) = scripted_channel(Script::Answers("ok".into())).await;
         let helper = ActorId::Agent(agent);
         let thread = channel.opened_as_run_opens(&context).await;
-        assert!(channel.actors.load().contains_key(&helper), "it runs");
+        assert!(channel.runs(helper), "it runs");
         let mut events = channel.observe();
         channel.remove_actor(helper, &context).await;
         // Its membership of the thread recorded, as a procedure taking it in would record it.
@@ -2698,8 +2698,7 @@ mod tests {
         let (channel, context, agent, _) = scripted_channel(Script::Hangs).await;
         let mut events = channel.observe();
         let participant = ActorId::Agent(agent);
-        let joined =
-            channel.actors.load().get(&participant).cloned().expect("the agent takes part");
+        let joined = channel.actors.get(participant).expect("the agent takes part");
 
         // Its old actor's task has ended - `add_participant` waited for it -
         // but `run` has not seen that yet when the new actor's start comes.

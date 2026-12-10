@@ -635,7 +635,7 @@ impl ChannelLoop {
     /// tests, where no actor runs: the participant's, acting in its context as the controllers
     /// hold it (issue 516), or, for an actor that takes no part, one in its own name without roles.
     pub(crate) fn new_participant_runtime(&self, actor: ActorId) -> ParticipantRuntime {
-        match self.actors.load().get(&actor) {
+        match self.actors.get(actor) {
             Some(taking_part) => {
                 self.runtime.participant_runtime(&taking_part.participant, &taking_part.threads)
             }

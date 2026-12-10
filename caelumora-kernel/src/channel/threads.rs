@@ -69,7 +69,7 @@ impl ChannelLoop {
         if !self.channel().lists(participant) {
             return BTreeSet::new();
         }
-        if let Some(actor) = self.actors.load().get(&participant) {
+        if let Some(actor) = self.actors.get(participant) {
             return BTreeSet::clone(&actor.threads.load());
         }
         if let Some(threads) = self.attending().await.remove(&participant) {
@@ -201,7 +201,7 @@ impl ChannelLoop {
     /// since it may have drawn someone in meanwhile (issue 602).
     pub(super) fn runs_anyone_in(&self, thread: ThreadId, leaving: &[ActorId]) -> bool {
         let delegate = ActorId::Delegate(thread);
-        let actors = self.actors.load();
+        let actors = self.actors.snapshot();
         actors.iter().any(|(id, actor)| {
             *id != delegate && !leaving.contains(id) && actor.takes_part_in(thread)
         })

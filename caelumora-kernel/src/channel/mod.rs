@@ -2,6 +2,7 @@
 //! a thread within it is `thread`'s, what is chosen of a new one `spec`'s, opening and closing one
 //! `threads`'.
 
+mod actors;
 mod control;
 mod delegation;
 mod door;
@@ -36,6 +37,7 @@ use crate::kernel::{owner_context, ChannelRuntime};
 use crate::moderator::Moderator;
 use crate::session::SessionError;
 use crate::session::SessionLoop;
+use actors::{ChannelActor, ChannelActors};
 use anyhow::{Error, Result};
 use arc_swap::ArcSwap;
 use caelumora_api::actor::Actor;
@@ -46,7 +48,6 @@ use caelumora_domain::actor::Envelope;
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::{Channel, ChannelId, Delegation, Opening, Participant, ThreadId};
 use caelumora_domain::confidentiality::Classification;
-use caelumora_domain::mention::MentionDirectory;
 use caelumora_domain::message::MessageId;
 use caelumora_domain::question::{QuestionError, QuestionId};
 use caelumora_domain::security::{Refused, SecurityAttributes};
@@ -211,30 +212,6 @@ fn cannot_run(error: &Error) -> bool {
             .any(|e| e.downcast_ref::<ComponentError>().is_some_and(ComponentError::is_unavailable))
 }
 
-/// The actor of a channel's participant, with the participant it was built
-/// from, resolved, and the threads it takes part in.
-#[derive(Debug, Clone)]
-struct ChannelActor {
-    actor: Arc<dyn Actor>,
-    participant: ResolvedParticipant,
-    /// The threads it takes part in (issues 557, 602): whose moderators may ask it, and what of the
-    /// channel is delivered to it - an agent's. Shared with its runtime
-    /// (`ParticipantRuntime::threads`), and changed by the channel alone, as it takes the actor
-    /// into a further thread or lets it go from one.
-    threads: Arc<ArcSwap<BTreeSet<ThreadId>>>,
-}
-
-impl ChannelActor {
-    /// Whether it takes part in `thread` (issue 602): whether the thread's moderator may ask it,
-    /// and what happens there is delivered to it.
-    fn takes_part_in(&self, thread: ThreadId) -> bool {
-        self.threads.load().contains(&thread)
-    }
-}
-
-/// The actors of a channel's participants.
-type Actors = HashMap<ActorId, ChannelActor>;
-
 /// How long an actor that stops or leaves gets to end its task by itself
 /// before it is aborted (issues 75, 377). An agent's tool under way is
 /// interrupted rather than waited for (issue 161); this is for whatever
@@ -386,19 +363,15 @@ pub struct ChannelLoop {
     attachments: Arc<AttachmentManager>,
     /// What builds the actors of its agents, as their kind says (issue 370).
     agent_kinds: Arc<AgentKinds>,
-    /// The actors of the participants and of the channel's internal actors
-    /// (issue 420), each with what it was built from - what its context in
-    /// the channel follows from; replaced as a whole
-    /// when someone joins or leaves (issue 46), so that every reader sees
-    /// one set. Filled as the channel is built, and changed by `run` alone
-    /// once it runs (issue 659), as are `threads` and `mentions`.
-    actors: ArcSwap<Actors>,
+    /// The actors of the participants and of the channel's internal actors (issue 420), with the
+    /// handles by which a mention names them; changed by `run` alone once it runs (issue 659), as
+    /// `threads` is.
+    actors: ChannelActors,
     /// Its open threads (issue 557), each with a moderator of its own: what an event's thread
     /// decides of it is what the channel delivers. Its line, and the threads opened since
     /// (`threads`), each with the actors that take part in it (issue 602); replaced as a whole
     /// when one is opened or closed, as `actors` is.
     threads: ArcSwap<HashMap<ThreadId, Arc<Thread>>>,
-    mentions: ArcSwap<MentionDirectory>,
     /// The users taking part who may read the context of each agent (issue 628), with the turn of
     /// the agent they were asked in: at the first piece of that turn's answer that streamed
     /// reasoning that is the owner's - whom such pieces are given with that reasoning. Asked anew
@@ -463,9 +436,8 @@ impl ChannelLoop {
             attachments: Arc::clone(runtime.attachment_manager()),
             agent_kinds: Arc::clone(runtime.agent_kinds()),
             runtime,
-            actors: ArcSwap::from_pointee(HashMap::new()),
+            actors: ChannelActors::new(),
             threads: ArcSwap::from_pointee(HashMap::new()),
-            mentions: ArcSwap::from_pointee(MentionDirectory::default()),
             context_readers: ArcSwap::from_pointee(HashMap::new()),
             requests_tx,
             requests_rx: sync::Mutex::new(Some(requests_rx)),
@@ -643,7 +615,8 @@ impl ChannelLoop {
                 Some(ChannelLoopChange::Open(thread, opening, opened, by))
             }
             ChannelLoopChange::Mentions(renamed) => {
-                self.build_mentions(renamed.as_ref().map(|(id, name)| (*id, name)));
+                let renamed = renamed.as_ref().map(|(id, name)| (*id, name));
+                self.actors.rename(renamed, &self.channel());
                 None
             }
             ChannelLoopChange::Remove(id, by) => match self.drop_running(id) {
@@ -664,11 +637,6 @@ impl ChannelLoop {
         });
     }
 
-    /// Whether `actor` is the one of its id taken into the channel.
-    fn is_taken_in(&self, actor: &Arc<dyn Actor>) -> bool {
-        self.actors.load().get(&actor.id()).is_some_and(|it| Arc::ptr_eq(&it.actor, actor))
-    }
-
     /// Takes `adopted` into the channel: it takes part in its threads, whose moderators route to
     /// it, it is among the participants' actors, and it can be mentioned. By `run`, as it starts
     /// it, and by the channel as it is built, or before `run` ran (`adopt`).
@@ -682,12 +650,7 @@ impl ChannelLoop {
                 }
             }
         }
-        self.actors.rcu(|actors| {
-            let mut actors = HashMap::clone(actors);
-            actors.insert(id, adopted.clone());
-            actors
-        });
-        self.store_mentions(None);
+        self.actors.take_in(adopted.clone(), &self.channel());
     }
 
     /// Whether `run` has started - running, or ended -, having taken the requests (issue 593).
@@ -774,35 +737,27 @@ impl ChannelLoop {
     }
 
     pub(crate) fn actor(&self, actor_id: ActorId) -> Option<Arc<dyn Actor>> {
-        self.actors.load().get(&actor_id).map(|a| Arc::clone(&a.actor))
+        self.actors.get(actor_id).map(|taken_in| taken_in.actor)
     }
 
     /// Whether an actor of `actor_id` runs in the channel: what another actor asks of it, the
     /// approver whether an agent asking still takes part (issue 567), without being handed the
     /// actor - actors reach each other through the channel alone.
     pub(crate) fn runs(&self, actor_id: ActorId) -> bool {
-        self.actors.load().contains_key(&actor_id)
+        self.actors.get(actor_id).is_some()
     }
 
     /// Whether an actor of `actor_id` runs in the channel and takes part in `thread` (issues 557,
     /// 602): whom a nudge, a request to answer again, a command or a brief there may ask.
     pub(crate) fn runs_in(&self, actor_id: ActorId, thread: ThreadId) -> bool {
-        let actors = self.actors.load();
-        actors.get(&actor_id).is_some_and(|actor| actor.takes_part_in(thread))
+        self.actors.get(actor_id).is_some_and(|actor| actor.takes_part_in(thread))
     }
 
     /// Who takes part in `thread` now (issue 602): the participants whose actors run there, in no
     /// particular order - not its internal actors (issue 420), which take no part. Whom a group
     /// handle said there addresses (`MentionDirectory::resolve`, issue 594).
     pub(crate) fn taking_part_in(&self, thread: ThreadId) -> Vec<ActorId> {
-        let channel = self.channel();
-        self.actors
-            .load()
-            .values()
-            .filter(|running| running.takes_part_in(thread))
-            .map(|running| running.actor.id())
-            .filter(|id| !channel.is_internal(*id))
-            .collect()
+        self.actors.taking_part_in(thread, &self.channel())
     }
 
     /// The actor of `actor_id` if it is an agent of this channel - whom a

@@ -1,6 +1,6 @@
 # 689 — The channel loop holds the tasks of its actors and the table of its participants itself
 
-**Status:** in progress
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -241,3 +241,32 @@ loop's signatures; then `ChannelActors`.
   second one: `RunningActors::tasks`, how many tasks it holds, in a block of its own for tests;
   and, decided with the maintainer from the review, `RunningActors::delivers_to`, whether what is
   delivered reaches an actor - for `reject`, which asked whether it runs and is not leaving.
+- **2026-12-10** — Step 2 done, without behaviour changes: the table of the participants' actors
+  and the handles by which a mention names them are a part of their own (`ChannelActors`,
+  `channel/actors.rs`), with the interface agreed; `ChannelLoop` holds one, and nothing outside
+  the part touches the `ArcSwap` of the table or of the handles. `ChannelActor` and `Actors` went
+  with it, `ChannelActor::follow` with the body of `take_part` that changed the threads it takes
+  part in; which actors are internal the part reads of the channel's document, handed in. In the
+  loop stay `take_in_actor`, `drop_actor` and `take_part`, the moderators of the threads, and
+  `cancel_actors`, `wake` and `end_actors`, the quiet of the threads, using the table; `actor`,
+  `runs`, `runs_in`, `participants` and `taking_part_in` pass to it. `user_actor` and
+  `delegate_of` downcast what the table gives, as decided in
+  [643](643-the-actor-trait-is-an-agents-trait.md). Beside the agreed parts: `drop_actor` takes
+  the actor out by its id and gives back what it took out, where both its callers looked it up
+  first to hand it in - nothing changed, the handles not built anew, where nothing is taken in, as
+  that lookup kept it: the review found that a removal of nobody, or a thread closed without a
+  delegate, would otherwise build the handles anew and lose a rename announced but not taken over
+  by the actor yet, which the test of `run` taking renames in caught. `take_part` ends the turn of
+  one leaving before it follows the thread, as before, and asks `follow` whether anything changed.
+  The loop's passing on to the part under names of its own (`is_taken_in`, `build_mentions`) is
+  gone, its callers using the part; where the loop looked the table up for whether an actor runs,
+  it asks `runs`; both parts are reached through their modules. The part has tests of its own that
+  build no channel: what is taken in or out changes the handles with it, and taking out what is
+  not taken in leaves them as they were; a rename builds them anew only where the actor is taken
+  in; the participants and those taking part in a thread are not the internal actors - a delegate,
+  and an approver as the channel handed in lists it -; the table holds the actor taken in and not
+  another of its id; and an actor follows a thread and tells whether that changed anything.
+  CHANNELS.md names the part. Left for [662](662-participation-is-written-per-place.md), which
+  rebuilds participation: as an actor starts, the loop sets the threads it takes part in from what
+  the channel stores (`follow_memberships`), a writer of `ChannelActor::threads` beside `follow`.
+  With it the issue is done.
