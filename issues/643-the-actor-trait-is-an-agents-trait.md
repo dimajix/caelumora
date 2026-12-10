@@ -1,6 +1,6 @@
 # 643 — The `Actor` trait is an agent's trait, and the channel tells actors apart by their kind
 
-**Status:** in progress
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Sessions and channels
@@ -178,3 +178,11 @@ has to be found and changed when a third kind of party comes - a messenger conta
   `Actor::turns` - an optional capability of a trait, reached by an accessor with a `None` default,
   as `fold` in the store - is discussed with the maintainer, alternatives included, before it goes
   into PATTERNS.md; the issue stays in progress until then.
+- **2026-12-10** — Done: the shape of `Actor::turns` discussed with the maintainer and taken into
+  PATTERNS.md as *Optional capability* - a group of methods only some implementations of a trait
+  have is a trait of its own, without defaults, reached by an accessor that is `None` by default,
+  as `ChainPart::fold` was already; a single method whose empty answer is true of all stays on the
+  trait with its default. Weighed and not chosen: defaults that answer falsely (as before this
+  issue), a second handle kept beside the object (step 2, taken back), a table of facets looked up
+  at run time - worth it only once plugins bring capabilities of their own -, and a downcast,
+  which reaches only types the owner knows itself (kept for `user_actor`, `delegate_of`).

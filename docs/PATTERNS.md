@@ -357,6 +357,18 @@ type or a trait implementation; a key looked up is a `Name`; a condition for lis
 **Not:** a `bool` switching a function; a `match` dispatching by name.
 [CODING-GUIDELINES.md](CODING-GUIDELINES.md#states-are-types)
 
+### Optional capability
+
+Methods only some implementations of a trait have - a group of them, on what those share - are a
+trait of their own, without defaults, reached by an accessor of the trait that is `None` by default
+(`Actor::turns`, `ChainPart::fold`); who has the capability answers `Some(self)`. A single method
+whose empty answer is true of every implementation stays on the trait with its default
+(`Actor::commands`).
+**Not:** defaults that answer falsely for whoever lacks the capability; a second handle to the same
+object kept beside it; a table of facets looked up at run time for a set of capabilities the code
+knows.
+[CODING-GUIDELINES.md](CODING-GUIDELINES.md#states-are-types)
+
 ### Tests assert outcomes
 
 A test checks what the code answers and does, through what it offers its callers.
