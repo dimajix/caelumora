@@ -6,10 +6,12 @@
 use crate::prompt::NAMESPACE;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::course::{TurnEnd, Unrun, UnrunResults};
-use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
+use caelumora_domain::prompt_catalogue::{context, PromptCatalogue, PromptError, PromptTexts};
 use caelumora_domain::tool::{ToolResultStatus, ToolVisibility};
+use caelumora_domain::work::Work;
 use serde::Serialize;
 use serde_json::Value;
+use std::sync::Arc;
 use std::time::Duration;
 use tracing::error;
 
@@ -136,10 +138,13 @@ fn unrun_result(prompts: &PromptTexts, why: &Unrun<'_>) -> String {
     unsuccessful_result(why.status(), message)
 }
 
-/// The results of the calls of a step that do not run, worded by `prompts` (`unrun_result`) and
-/// labelled `label`.
-pub(crate) fn unrun_results(prompts: PromptTexts, label: Classification) -> UnrunResults {
-    UnrunResults::new(label, move |why| unrun_result(&prompts, why))
+/// The results of the calls of a step of `work` - a turn's - that do not run: worded by the texts
+/// of `catalogue` in the variant the work's profile names (`unrun_result`) - its model's, or the
+/// one a turn resumed was begun with (issue 57) -, and labelled as the work is now (`Work::label`),
+/// since a fixed text is written as the turn (issue 168); as the turn runs and as it resumes alike.
+pub(crate) fn unrun_results(catalogue: &Arc<PromptCatalogue>, work: &Work) -> UnrunResults {
+    let texts = work.context.frame.profile.texts(catalogue);
+    UnrunResults::new(work.label(), move |why| unrun_result(&texts, why))
 }
 
 /// The key of the text that says why a turn ended with calls that never ran (issue 148), as the
@@ -179,6 +184,9 @@ pub(super) fn forbidden_result(prompts: &PromptTexts) -> String {
 mod tests {
     use super::*;
     use crate::testing;
+    use caelumora_domain::course::ToolStep;
+    use caelumora_domain::message::MessageId;
+    use caelumora_domain::tool::testing::make_ready_call;
     use serde_json::json;
 
     /// `result` as the JSON it is written as.
@@ -195,6 +203,18 @@ mod tests {
         assert_eq!(parse(&timed_out)["status"], "timed_out");
         assert!(denied.contains("Do not repeat it"));
         assert!(timed_out.contains("ask the user whether to try again"));
+    }
+
+    /// Issue 168: a call that does not run is labelled as its turn, not as its channel - one that
+    /// has seen nothing but what is public.
+    #[test]
+    fn a_call_that_does_not_run_is_labelled_as_its_turn() {
+        let work = Work { seen: Some(Classification::PUBLIC), ..Work::default() };
+        assert_ne!(work.classification, Classification::PUBLIC, "its channel is above");
+        let mut step = ToolStep::new(MessageId::new(), vec![make_ready_call("ready")]);
+        step.resume(&unrun_results(&testing::catalogue(), &work));
+        let result = step.calls[0].result().expect("answered");
+        assert_eq!(result.classification, Classification::PUBLIC);
     }
 
     #[test]

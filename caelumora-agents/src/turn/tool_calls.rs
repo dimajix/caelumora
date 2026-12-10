@@ -14,10 +14,11 @@ use caelumora_domain::actor::{ActorEvent, ActorId};
 use caelumora_domain::approval::{ApprovalDecision, ApprovalId, ApprovalStatus};
 use caelumora_domain::course::{LoopStep, ToolStep, TurnEnd, UnrunResults};
 use caelumora_domain::message::{Message, MessageId, MessageRole};
-use caelumora_domain::prompt_catalogue::PromptTexts;
+use caelumora_domain::prompt_catalogue::PromptCatalogue;
 use caelumora_domain::question::{Answers, QuestionError, QuestionId, Response};
 use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolCallState};
 use caelumora_domain::turn::TurnState;
+use std::sync::Arc;
 
 /// The tool calls of the current step of a turn, of the agent the turn's
 /// context is sent by, called `agent_name` now; what the model is told of
@@ -30,9 +31,12 @@ pub(crate) struct ToolCalls<'t> {
 }
 
 impl<'t> ToolCalls<'t> {
-    pub(crate) fn new(turn: &'t mut TurnState, agent_name: &'t str, prompts: PromptTexts) -> Self {
-        // A fixed text of the agents': as the turn (issue 168).
-        let unrun = unrun_results(prompts, turn.work.label());
+    pub(crate) fn new(
+        turn: &'t mut TurnState,
+        agent_name: &'t str,
+        catalogue: &Arc<PromptCatalogue>,
+    ) -> Self {
+        let unrun = unrun_results(catalogue, &turn.work);
         Self { turn, agent_name, unrun }
     }
 
@@ -225,7 +229,7 @@ mod tests {
     use chrono::Utc;
 
     fn view(turn: &mut TurnState) -> ToolCalls<'_> {
-        ToolCalls::new(turn, "agent", testing::prompts())
+        ToolCalls::new(turn, "agent", &testing::catalogue())
     }
 
     fn a_turn() -> TurnState {

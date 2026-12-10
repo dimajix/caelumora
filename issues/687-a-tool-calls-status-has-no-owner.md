@@ -149,7 +149,7 @@ open.
 - Every transition of `ToolCallStatus` but the first - which `admit` decides by the constructors -
   is a method of one type, whose tests build a step without a turn.
 - `prepare_resume` asks that type for what it does to the calls left open.
-- No behaviour changes: the agent's tests hold.
+- No behaviour changes but step 3's: the agent's tests hold.
 
 ## History
 
@@ -184,3 +184,15 @@ open.
   review: what is answered how is held by the step's test - with who approved and the start kept -,
   the test of `prepare_resume` keeps what it adds itself: each turn answered by what `unrun` makes
   of it, at whatever step, the count, and a command turn dropped.
+- **2026-12-10** — Step 3 done, changing behaviour: a call answered as its turn resumes is labelled
+  as its turn (`Work::label`), no longer at its channel's classification. The rule has one place:
+  `unrun_results` takes the turn's work, not a label, and labels by it, so the turn running and
+  the turn resuming cannot label apart again; held by a test of the agents' texts, with a turn that
+  has seen nothing but what is public below its channel. An agent's test of a resumed turn could
+  not hold it: there the turn's label is its channel's. What follows from it: collecting the
+  resumed step no longer raises the turn's label to its channel's, so the tool message and what
+  the turn writes after it - messages, notes, memory - are written as the turn, as
+  CONFIDENTIALITY.md ("What a turn writes as") already says. Decided with the maintainer from the
+  review: `unrun_results` takes the prompt catalogue, not texts, and picks the variant of the
+  work's profile itself, so that neither the label nor the variant is the caller's to get right;
+  the test of the texts' variants holds it for a call answered without running.

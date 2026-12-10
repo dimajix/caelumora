@@ -84,11 +84,7 @@ impl AgentActor {
         // A turn stored under way is resumed (issue 75).
         let prompts = Arc::clone(actor_runtime.prompts());
         let resume = |state: &mut AgentChannelState| {
-            // In the variant each turn was begun with.
-            let left_open = state.prepare_resume(|turn| {
-                let texts = turn.work.context.frame.profile.texts(&prompts);
-                unrun_results(texts, turn.work.classification.clone())
-            });
+            let left_open = state.prepare_resume(|turn| unrun_results(&prompts, &turn.work));
             if left_open > 0 {
                 warn!(
                     "Agent {} in channel {}: {} approved tool calls had no result when it stopped; the model is told",

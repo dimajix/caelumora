@@ -309,12 +309,11 @@ impl<'a> TurnUnderWay<'a> {
     /// their bookkeeping off `TurnUnderWay`. Short-lived on purpose - running a call
     /// needs the whole turn in between.
     pub(crate) fn tool_calls(&mut self) -> ToolCalls<'_> {
-        let texts = self.situation().texts();
         let thread = self.thread;
         let turn = &mut self.agent_channel_state.thread_mut(thread).turn;
         debug_assert!(turn.is_some(), "a turn's working state changed while no turn runs");
         let turn = turn.get_or_insert_with(TurnState::default);
-        ToolCalls::new(turn, &self.agent_name, texts)
+        ToolCalls::new(turn, &self.agent_name, self.runtime.prompts())
     }
 
     /// Records that the turn read `reference` (issue 17): it is recorded with every message the

@@ -148,13 +148,12 @@ impl TurnUnderWay<'_> {
         telling: &mut Telling,
     ) -> Vec<ToolCallState> {
         let internal = self.internal();
-        let texts = self.situation().texts();
         let thread = self.thread;
         let Some(turn) = self.agent_channel_state.turn_mut(thread) else {
             return Vec::new();
         };
         let (abandoned, collected) =
-            ToolCalls::new(turn, &self.agent_name, texts).abandon(end, internal);
+            ToolCalls::new(turn, &self.agent_name, self.runtime.prompts()).abandon(end, internal);
         if let Some((message, step)) = collected {
             self.close_step(message, step.after_step, telling);
         }

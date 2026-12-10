@@ -308,20 +308,23 @@ mod tests {
     use crate::prompt::tool_sets::TOOL_SETS_KIND;
     use crate::testing::agent_runtime;
     use crate::tool::calculator::CALCULATOR_KIND;
-    use crate::tool::ToolProvider;
+    use crate::tool::{unrun_results, ToolProvider};
     use caelumora_api::component::{ComponentError, ComponentFacets};
     use caelumora_api::model::{LanguageModelClient, ModelResult};
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::AgentId;
+    use caelumora_domain::approval::ApprovalStatus;
     use caelumora_domain::channel::testing::bare_channel;
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
     use caelumora_domain::config::AppConfig;
     use caelumora_domain::context::ModelProfile;
-    use caelumora_domain::message::{Message, MessageEvent};
+    use caelumora_domain::course::ToolStep;
+    use caelumora_domain::message::{Message, MessageEvent, MessageId};
     use caelumora_domain::prompt_catalogue::PromptVariant;
     use caelumora_domain::session::testing::bare_session;
     use caelumora_domain::session::SessionId;
+    use caelumora_domain::tool::testing::make_waiting_call;
     use caelumora_domain::tool::ToolDescription;
     use caelumora_domain::type_map::TypeKey;
     use caelumora_domain::work::Work;
@@ -505,5 +508,16 @@ mod tests {
                 .contains("The user declined"),
             "work of another profile, as it"
         );
+
+        // A call of its turn that does not run is answered so as well (`unrun_results`).
+        let refused = |work: &Work| {
+            let mut step = ToolStep::new(MessageId::new(), vec![make_waiting_call("asks")]);
+            let approval = step.calls[0].approval_id().expect("it waits");
+            let unrun = unrun_results(actor_runtime.prompts(), work);
+            step.decide(approval, ApprovalStatus::Denied, Vec::new(), &unrun).expect("it waited");
+            step.calls[0].result().map(|result| result.content.clone()).expect("answered")
+        };
+        assert!(refused(&work).contains("Declined."), "a call's result, by its turn's profile");
+        assert!(refused(&elsewhere).contains("The user declined"), "and by another's");
     }
 }
