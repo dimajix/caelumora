@@ -1,0 +1,71 @@
+//! How a tool is described by the texts of the prompt catalogue (issue 57): its texts
+//! (`tool_text`), its description and those of its parameters (`described`), and the parameters
+//! every tool that reclassifies shares (`reclassify_parameters`).
+
+use crate::prompt::NAMESPACE;
+use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
+use caelumora_domain::tool::{ToolDescription, ToolParameters};
+use serde::Serialize;
+
+/// The text `key` of `prompts` about the tools the component kind `kind`
+/// offers (issue 57), among the texts of `namespace` - the agents' or a
+/// plugin's -, rendered with `values`: `description` that of its tool set,
+/// `<tool>` that of a tool, `<tool>.<path>` that of a parameter
+/// (`ToolParameters::describe`), any other a text a tool's result gives. The
+/// texts of tools are rendered once, when their component is made.
+///
+/// # Errors
+/// `PromptError` if the catalogue has no such text, or it cannot be
+/// rendered with `values`.
+pub fn tool_text(
+    prompts: &PromptTexts,
+    namespace: &str,
+    kind: &str,
+    key: &str,
+    values: impl Serialize,
+) -> Result<String, PromptError> {
+    prompts.render(&format!("{namespace}.tools.{kind}.{key}"), values)
+}
+
+/// `tool`, one of the component kind `kind`, with its description and
+/// those of its parameters not described yet from the texts of `namespace`
+/// in `prompts`, rendered with `values` (`tool_text`).
+///
+/// # Errors
+/// As `tool_text`, for the first text that cannot be had.
+pub fn described(
+    prompts: &PromptTexts,
+    namespace: &str,
+    kind: &str,
+    mut tool: ToolDescription,
+    values: impl Serialize,
+) -> Result<ToolDescription, PromptError> {
+    tool.description = tool_text(prompts, namespace, kind, &tool.name, &values)?;
+    tool.parameters
+        .describe(&tool.name, &mut |path| tool_text(prompts, namespace, kind, path, &values))?;
+    Ok(tool)
+}
+
+/// The parameters of a tool that reclassifies the entry numbered `id`:
+/// `id`, which the tool's own text describes (`described`), and `level`
+/// and `compartments`, described by the texts every such tool shares.
+///
+/// # Errors
+/// As `tool_text`.
+pub fn reclassify_parameters(prompts: &PromptTexts) -> Result<ToolParameters, PromptError> {
+    let shared = |key| tool_text(prompts, NAMESPACE, "reclassify", key, ());
+    Ok(ToolParameters::object(
+        [
+            ("id", ToolParameters::number()),
+            ("level", ToolParameters::string().described(shared("level")?)),
+            (
+                "compartments",
+                ToolParameters::array(
+                    ToolParameters::string().described(shared("compartments.item")?),
+                )
+                .described(shared("compartments")?),
+            ),
+        ],
+        ["id", "level"],
+    ))
+}

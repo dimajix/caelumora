@@ -1,0 +1,1536 @@
+//! What runs an agent's tool calls (`ToolExecutor`, issues 127, 280): with the tools of its
+//! providers, and with the checks the kernel keeps to itself.
+
+use super::error::not_kept;
+use super::providers::ToolProviders;
+use super::result::{forbidden_result, unsuccessful_result, withheld_result};
+use super::{
+    successful_result, Interruption, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
+};
+use crate::situation::Situation;
+use crate::turn::{Turn, TurnChanges};
+use caelumora_api::component::{ComponentImpl, ComponentResult};
+use caelumora_api::runtime::{ActorRuntime, CallPermit};
+use caelumora_domain::approval::ToolMatcher;
+use caelumora_domain::confidentiality::Classification;
+use caelumora_domain::content::ContentRef;
+use caelumora_domain::question::{Answers, Questions};
+use caelumora_domain::tool::{
+    ToolCall, ToolCallResult, ToolCallState, ToolContent, ToolResultStatus, ToolSet,
+};
+use chrono::Utc;
+use std::future::Future;
+use std::iter;
+use std::sync::Arc;
+use tracing::{debug, error, info, warn};
+
+/// What other calls are like `call`, as its `tool` says (issue 13); `None` where that is no rule a
+/// person could keep (`ToolMatcher::check`, issue 400): a rule is offered only where it can be
+/// added.
+fn suggested(tool: &dyn Tool, call: &ToolCall) -> Option<ToolMatcher> {
+    let matcher = tool.matcher(&call.arguments);
+    matcher.check().is_ok().then_some(matcher)
+}
+
+/// Whether `call` names a tool `turn` was offered (issue 180): a tool of a
+/// set withheld in the turn's channel, or of none, is not called by name.
+fn offered(call: &ToolCall, turn: &Turn<'_>) -> bool {
+    turn.situation().tools().any(|tool| tool.name == call.function_name)
+}
+
+/// Runs an agent's tool calls with the tools of its components' providers (`ToolProviders`), and
+/// has the kernel decide what is the kernel's (issues 127, 133, 280, 516): only an agent calls
+/// tools, and only what the kernel admits (`ActorRuntime::admit_tool_call`) - the policy
+/// (`CallTool`), asked once before a call is put up for approval (`admit`, which also decides
+/// whether a user is asked), and the rules of the places the agent works in (issue 13), the
+/// system's, its session's and its channel's, as they stand: a rule that denies refuses a call as
+/// the policy does, before anyone is asked and again when it is run (`ActorRuntime::rule_denying`),
+/// and a rule that asks puts the call to a person for a decision of their own, whatever its tool
+/// says. And the result the model is given is made here, the one place: what the tool gave, or what
+/// went wrong and what to do next (issue 15), classified - as the tool classified it, else as the
+/// tool is configured, else as the channel - and withheld if that may not flow into the channel
+/// (`ActorRuntime::may_publish`), before the model sees it. A tool only ever sees permitted calls,
+/// and never decides what the model is told. It is no component: how a call runs is its tool's
+/// business (issue 280), and what is checked is never the choice of whoever may write a
+/// personality.
+#[derive(Debug)]
+pub struct ToolExecutor {
+    providers: ToolProviders,
+    /// The agent's runtime, which decides what is the kernel's to decide of its calls (issue 516) -
+    /// whether one may be called, the rules of its places, what may flow where -, through which a
+    /// call's questions are put to the users of its channel, and what its tool gave its model is
+    /// kept for the channel (issue 512).
+    runtime: Arc<dyn ActorRuntime>,
+}
+
+impl ToolExecutor {
+    /// An executor for the tools of `providers`, in the order of the configuration, for the agent
+    /// of `runtime`: guarded by what `runtime` decides - the policy and the rules of the system
+    /// (`AppConfig::approvals`), of the agent's session and of its channel (issues 13, 516) -,
+    /// the questions of its calls put to the users of its channel through it (issues 371, 374),
+    /// as what its tools give their model is kept (issue 512).
+    ///
+    /// # Errors
+    /// `ComponentError::InvalidConfig` if two providers have a tool of the
+    /// same name (`ToolProviders::new`).
+    pub(crate) fn new(
+        providers: Vec<ComponentImpl<dyn ToolProvider>>,
+        runtime: Arc<dyn ActorRuntime>,
+    ) -> ComponentResult<Self> {
+        Ok(Self { providers: ToolProviders::new(providers)?, runtime })
+    }
+
+    /// What `call` asks before it runs, as its `tool` says, checked and put to
+    /// the users of the channel (issue 165) - the agent's owner and whoever
+    /// caused the call as the context of `turn` names them (issues 255,
+    /// 341). Every error is the call's: it cannot be asked.
+    fn questions(
+        &self,
+        tool: &dyn Tool,
+        call: &ToolCall,
+        turn: &Turn<'_>,
+    ) -> ToolResult<Option<Questions>> {
+        let Some(questions) = tool.questions(&call.arguments)? else { return Ok(None) };
+        questions.check().map_err(|e| ToolError::InvalidParameter(e.to_string()))?;
+        let addressed = self
+            .runtime
+            .address_questions(turn.situation().initiator(), questions)
+            .ok_or_else(|| ToolError::ExecutionFailed("the channel does not run".to_string()))?;
+        addressed.map(Some).map_err(|e| ToolError::InvalidParameter(e.to_string()))
+    }
+
+    /// Runs `call` with the tool of its name as the tools are now (`ToolProviders::find`) if it may
+    /// be run now, with the `answers` to the questions its tool asked, reading its turn through
+    /// `turn`, and answers it either way - with what the call changes of its turn, where it is to
+    /// be taken over (`admitted`), nothing otherwise (issue 667).
+    /// A call of a tool that is gone since it was admitted never ran: it has no timing. Once
+    /// `interrupted` ends - the turn is cancelled or stopped (issue 161), or a user interrupts
+    /// this call alone (issue 276) - the call is no longer waited for:
+    /// whatever the executor and its tool are doing is dropped, and the call
+    /// is answered as interrupted, saying why, with when it started, so that
+    /// it counts as having run. Dropping a tool does not undo what it did
+    /// (issue 20).
+    pub(crate) async fn execute(
+        &self,
+        call: &ToolCall,
+        answers: Option<&Answers>,
+        turn: &Turn<'_>,
+        interrupted: impl Future<Output = Interruption>,
+    ) -> (ToolCallResult, TurnChanges) {
+        let unchanged = |result| (result, TurnChanges::default());
+        if let Err(e) = self.check(call, turn).await {
+            return unchanged(self.failed(call, e, turn));
+        }
+        let Some(tool) = self.providers.find(&call.function_name) else {
+            let unknown = ToolError::UnknownTool(call.function_name.clone());
+            return unchanged(self.failed(call, unknown, turn));
+        };
+        let started_at = Utc::now();
+        // A tool that is done when it is interrupted has its result.
+        let ran = tokio::select! {
+            biased;
+            outcome = tool.execute(&call.arguments, answers, turn) => Ok(outcome),
+            interruption = interrupted => Err(interruption),
+        };
+        let finished_at = Utc::now();
+        let outcome = match ran {
+            Ok(outcome) => outcome,
+            Err(interruption) => {
+                let after = (finished_at - started_at).to_std().unwrap_or_default();
+                info!(tool = %call.function_name, duration_ms = after.as_millis(), by_user = matches!(interruption, Interruption::ByUser(_)), "Tool interrupted");
+                // A fixed text of the agents': as the turn (issue 168).
+                let mut result = ToolCallResult::of(
+                    call,
+                    ToolResultStatus::Interrupted,
+                    interruption.result(&turn.situation().texts(), after),
+                    turn.situation().label(),
+                );
+                result.started_at = Some(started_at);
+                result.finished_at = Some(finished_at);
+                return unchanged(result);
+            }
+        };
+        // Session, channel and agent are on the turn's span.
+        debug!(tool = %call.function_name, duration_ms = (finished_at - started_at).num_milliseconds(), ok = outcome.is_ok(), "Tool ran");
+        let (mut result, changes) = match outcome {
+            Ok(output) => self.admitted(call, output, turn).await,
+            Err(e) => {
+                warn!("Tool call '{}' failed: {}", call.function_name, e);
+                unchanged(self.failed(call, e, turn))
+            }
+        };
+        result.started_at = Some(started_at);
+        result.finished_at = Some(finished_at);
+        (result, changes)
+    }
+
+    /// The result for `call`, which failed with `error`: what went wrong and
+    /// what to do next, classified as the channel.
+    fn failed(&self, call: &ToolCall, error: ToolError, turn: &Turn<'_>) -> ToolCallResult {
+        let available: Vec<String> = turn.situation().tools().map(|t| t.name.clone()).collect();
+        let (status, content) = error.to_result(&turn.situation().texts(), &available);
+        ToolCallResult::of(call, status, content, turn.situation().classification())
+    }
+
+    /// The result for `call`, whose tool gave `output`: classified as the tool classified it, else
+    /// as the tool is configured - as the turn began with its tools - else as the channel, and
+    /// withheld - with what it showed (issue 282) - if that, or what it showed, may not flow into
+    /// the channel (`ActorRuntime::may_publish`, in the agent's name: the result enters its context
+    /// in the channel). The files it gave are kept as the result's (`keep`, issue 512) only where
+    /// it is not withheld; what cannot be kept fails the call. What it read or wrote is kept on the
+    /// result where the model is given the result (issue 538), and what it asks of the
+    /// course (issue 668); what it changes of `turn` is returned beside it there, to be taken over
+    /// (`TurnUnderWay::take_call`, issue 667) - none of it where it is withheld or fails.
+    async fn admitted(
+        &self,
+        call: &ToolCall,
+        output: ToolOutput,
+        turn: &Turn<'_>,
+    ) -> (ToolCallResult, TurnChanges) {
+        let unchanged = |result| (result, TurnChanges::default());
+        let channel = turn.situation().classification();
+        let configured = turn
+            .situation()
+            .tools()
+            .find(|t| t.name == call.function_name)
+            .and_then(|t| t.classification.clone());
+        let classification =
+            output.classification.or(configured).unwrap_or_else(|| channel.clone());
+        let initiator = turn.situation().initiator();
+        let parts = iter::once(&classification)
+            .chain(output.shown.iter().map(|shown| &shown.classification));
+        if let Some(refused) =
+            parts.into_iter().find(|part| !self.runtime.may_publish(initiator, part, &channel))
+        {
+            debug!(tool = %call.function_name, classification = %refused, "Withheld a result the channel does not admit");
+            return unchanged(ToolCallResult::of(
+                call,
+                ToolResultStatus::Withheld,
+                withheld_result(&turn.situation().texts(), refused),
+                channel,
+            ));
+        }
+        match successful_result(&turn.situation().texts(), output.value, call.visibility) {
+            Ok(content) => match self.keep(output.files, &classification, turn).await {
+                Ok(files) => {
+                    let result = ToolCallResult {
+                        files,
+                        shown: output.shown,
+                        knowledge: output.knowledge,
+                        steering: output.steering,
+                        ..ToolCallResult::of(call, ToolResultStatus::Ok, content, classification)
+                    };
+                    (result, output.changes)
+                }
+                Err(e) => {
+                    warn!("What tool call '{}' gave was not kept: {}", call.function_name, e);
+                    unchanged(self.failed(call, e, turn))
+                }
+            },
+            // Not given without the mark that it is the agent's alone.
+            Err(e) => {
+                error!(tool = %call.function_name, "Withheld a result only its agent may see, which cannot be marked so: {e}");
+                unchanged(ToolCallResult::of(
+                    call,
+                    ToolResultStatus::Withheld,
+                    unsuccessful_result(ToolResultStatus::Withheld, Err(e)),
+                    channel,
+                ))
+            }
+        }
+    }
+
+    /// Keeps `files`, what the tool of a call in `turn` gave its model, as its result's (issue
+    /// 512): in the agent's name, classified `classification` as the result
+    /// (`ActorRuntime::create_content`) - images and texts alone, as their bytes say, as many as a
+    /// message may carry attachments, all of them or none.
+    ///
+    /// # Errors
+    /// `ExecutionFailed` for what could not be kept so, saying why.
+    async fn keep(
+        &self,
+        files: Vec<ToolContent>,
+        classification: &Classification,
+        turn: &Turn<'_>,
+    ) -> ToolResult<Vec<ContentRef>> {
+        if files.is_empty() {
+            return Ok(Vec::new());
+        }
+        let initiator = turn.situation().initiator();
+        self.runtime
+            .create_content(initiator, classification.clone(), files)
+            .await
+            .map_err(not_kept)
+    }
+
+    /// The state `call`, made by the model in `turn`, starts with, as it is admitted (issue 155): a
+    /// call that cannot succeed is answered at once (`Finished`) rather than put to a user who
+    /// could only approve it in vain - in the order `execute` would find out: first what the kernel
+    /// decides of it (`ActorRuntime::admit_tool_call`, issue 516) - the policy (`CallTool`) and a
+    /// rule of a place that denies it (issue 13; `execute` asks the rules again) -, then the call
+    /// itself (issue 118) and the questions it asks (issue 165). Otherwise a user is asked
+    /// (`WaitingApproval`) if a rule of a place asks for it - explicitly, for a decision of their
+    /// own - or if its tool, as the turn began with it (issue 137), requires approval; the
+    /// questions are asked once it is approved, or at once (`WaitingUser`), and a call that asks
+    /// nothing is `Ready`. A call that comes so far is stamped with what its tool says it does
+    /// (`ToolCall::description`, issue 586), which whoever decides on it is shown and its channel
+    /// shows with it, and keeps what it reads and writes, as its tool says (`Tool::accesses`, issue
+    /// 667); one answered before has neither.
+    pub(crate) async fn admit(&self, call: &mut ToolCall, turn: &Turn<'_>) -> ToolCallState {
+        let agent = turn.situation().agent_id();
+        if !offered(call, turn) {
+            info!(
+                "Tool call '{}' by agent {} names a tool it was not offered",
+                call.function_name, agent
+            );
+            let result =
+                self.failed(call, ToolError::UnknownTool(call.function_name.clone()), turn);
+            return ToolCallState::answered(call.clone(), result);
+        }
+        // The one question of the call's permission (issue 304, rule 4) is asked as it is admitted,
+        // not again when it runs: the kernel's.
+        let permit = self.runtime.admit_tool_call(turn.situation().initiator(), call).await;
+        let forbidden = || {
+            let result = ToolCallResult::of(
+                call,
+                ToolResultStatus::Forbidden,
+                forbidden_result(&turn.situation().texts()),
+                turn.situation().label(),
+            );
+            ToolCallState::answered(call.clone(), result)
+        };
+        match permit {
+            CallPermit::Forbidden => {
+                info!(
+                    "Tool call '{}' by agent {} forbidden by the access policy",
+                    call.function_name, agent
+                );
+                return forbidden();
+            }
+            CallPermit::Denied(rule_id) => {
+                info!(rule = %rule_id, "Tool call '{}' by agent {} denied by a rule", call.function_name, agent);
+                return forbidden();
+            }
+            CallPermit::Ask | CallPermit::Open => {}
+        }
+        // The tool as the tools are now: one offered may be gone since the turn began.
+        let Some(tool) = self.providers.find(&call.function_name) else {
+            info!(
+                "Tool call '{}' by agent {} names a tool that is gone",
+                call.function_name, agent
+            );
+            let result =
+                self.failed(call, ToolError::UnknownTool(call.function_name.clone()), turn);
+            return ToolCallState::answered(call.clone(), result);
+        };
+        call.description = match tool.describe(&call.arguments) {
+            Ok(description) => description,
+            Err(e @ ToolError::InvalidParameter(_)) => {
+                info!("Tool call '{}' by agent {} cannot run: {}", call.function_name, agent, e);
+                return ToolCallState::answered(call.clone(), self.failed(call, e, turn));
+            }
+            Err(e) => {
+                warn!("Cannot describe tool call '{}': {}", call.function_name, e);
+                None
+            }
+        };
+        let questions = match self.questions(tool.as_ref(), call, turn) {
+            Ok(questions) => questions,
+            Err(e) => {
+                info!(
+                    "Tool call '{}' by agent {} cannot ask its questions: {}",
+                    call.function_name, agent, e
+                );
+                return ToolCallState::answered(call.clone(), self.failed(call, e, turn));
+            }
+        };
+        let explicit = permit == CallPermit::Ask;
+        let asks = explicit
+            || turn
+                .situation()
+                .tools()
+                .any(|t| t.name == call.function_name && t.requires_approval);
+        let admitted = match questions {
+            _ if asks => {
+                let suggested = suggested(tool.as_ref(), call);
+                ToolCallState::pending(call.clone(), explicit, suggested, questions)
+            }
+            Some(questions) => ToolCallState::asking(call.clone(), questions),
+            None => ToolCallState::approved(call.clone()),
+        };
+        admitted.touching(tool.accesses(&call.arguments))
+    }
+
+    /// The tool sets the agent is offered in `situation` (issues 180, 290): what
+    /// each provider offers there, and a set whose destination the work's
+    /// channel may not flow into (`ActorRuntime::may_publish`, in the name
+    /// the work acts in) offered as unavailable, without its tools -
+    /// its arguments would carry what the channel holds out of the system.
+    pub async fn tool_sets(&self, situation: &Situation<'_>) -> Vec<ToolSet> {
+        let initiator = situation.initiator();
+        let channel = &situation.classification();
+        let mut offered = Vec::new();
+        for set in self.providers.tool_sets(situation).await {
+            let withheld = match (&set.destination, &set.unavailable) {
+                (Some(destination), None) => {
+                    !self.runtime.may_publish(initiator, channel, destination)
+                }
+                _ => false,
+            };
+            if withheld {
+                debug!(set = %set.name, %channel, "Withheld a tool set whose remote side is not cleared for the channel");
+            }
+            offered.push(if withheld { set.withheld() } else { set });
+        }
+        offered
+    }
+
+    /// Nothing if `call` may be run now: it was offered and no rule of a place denies it - one may
+    /// have been set while the call waited. Whether the policy permits it was asked as it was
+    /// admitted (`admit`), once (issue 304); that its caller is an agent, the runtime it acts
+    /// through says, which the kernel makes for an agent alone (issue 516).
+    async fn check(&self, call: &ToolCall, turn: &Turn<'_>) -> ToolResult<()> {
+        if !offered(call, turn) {
+            return Err(ToolError::UnknownTool(call.function_name.clone()));
+        }
+        // A rule that denies may have been set while the call waited.
+        match self.runtime.rule_denying(call) {
+            Some(rule_id) => Err(ToolError::PermissionDenied(format!("rule {rule_id}"))),
+            None => Ok(()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::library::AgentsLibrary;
+    use crate::testing::{self, agent_runtime};
+    use crate::tool::FixedTools;
+    use crate::turn::TurnUnderWay;
+    use async_trait::async_trait;
+    use caelumora_domain::actor::ActorId;
+    use caelumora_domain::agent::{AgentChannelState, AgentId};
+    use caelumora_domain::approval::{ApprovalRule, RuleDecision};
+    use caelumora_domain::channel::Channel;
+    use caelumora_domain::channel::ChannelId;
+    use caelumora_domain::channel::ThreadId;
+    use caelumora_domain::confidentiality::{Compartment, Confidentiality};
+    use caelumora_domain::config::{AppConfig, ApprovalsConfig};
+    use caelumora_domain::content::testing::make_content_ref;
+    use caelumora_domain::context::KnowledgeRef;
+    use caelumora_domain::context::{ContextRef, FrameRef, KnowledgeSource};
+    use caelumora_domain::course::Landing;
+    use caelumora_domain::course::Steering;
+    use caelumora_domain::digest;
+    use caelumora_domain::digest::Digest;
+    use caelumora_domain::message::testing::make_message;
+    use caelumora_domain::message::Message;
+    use caelumora_domain::message::MessageId;
+    use caelumora_domain::session::testing::bare_session;
+    use caelumora_domain::session::{Session, SessionId};
+    use caelumora_domain::tool::testing::{make_tool_call, make_tool_description};
+    use caelumora_domain::tool::{Access, ToolCallStatus, ToolResultStatus};
+    use caelumora_domain::tool::{Accesses, ToolDescription};
+    use caelumora_domain::turn::StagedChange;
+    use caelumora_domain::turn::TurnState;
+    use caelumora_domain::value::name::Name;
+    use caelumora_domain::work::Work;
+    use caelumora_kernel::controller::SessionController;
+    use caelumora_kernel::kernel::ChannelRuntime;
+    use caelumora_kernel::testing::{participant_runtime_in, TestKernel, World};
+    use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityRules};
+    use caelumora_security::{
+        AccessPolicy, ActionType, AllowAllPolicy, OwnershipPolicy, SecurityContext,
+    };
+    use serde::{Deserialize, Serialize};
+    use serde_json::json;
+    use serde_json::Value;
+    use std::fs;
+    use std::future;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    use std::time::Duration;
+    use tokio::time;
+    use tokio_util::bytes::Bytes;
+
+    /// What `executor` answers `call` with in `turn`, what it changes of the turn taken over as the
+    /// agent takes it over (`TurnUnderWay::take_call`).
+    async fn executed(
+        executor: &ToolExecutor,
+        call: &ToolCall,
+        answers: Option<&Answers>,
+        turn: &mut TurnUnderWay<'_>,
+        interrupted: impl Future<Output = Interruption>,
+    ) -> ToolCallResult {
+        let (result, changes) = executor.execute(call, answers, &turn.view(), interrupted).await;
+        turn.take_call(&result, changes);
+        result
+    }
+
+    /// A tool that answers what `answer` makes of the turn.
+    #[derive(Debug)]
+    struct Answering {
+        description: ToolDescription,
+        answer: fn(&Turn<'_>) -> ToolOutput,
+    }
+
+    #[async_trait]
+    impl Tool for Answering {
+        fn description(&self) -> &ToolDescription {
+            &self.description
+        }
+        async fn execute(
+            &self,
+            _params: &Value,
+            _answers: Option<&Answers>,
+            turn: &Turn<'_>,
+        ) -> ToolResult<ToolOutput> {
+            Ok((self.answer)(turn))
+        }
+    }
+
+    /// A tool that never ends.
+    #[derive(Debug)]
+    struct Hanging(ToolDescription);
+
+    #[async_trait]
+    impl Tool for Hanging {
+        fn description(&self) -> &ToolDescription {
+            &self.0
+        }
+        async fn execute(
+            &self,
+            _params: &Value,
+            _answers: Option<&Answers>,
+            _turn: &Turn<'_>,
+        ) -> ToolResult<ToolOutput> {
+            future::pending().await
+        }
+    }
+
+    /// A tool that says what a call of it does, by its arguments.
+    #[derive(Debug)]
+    struct Describing(ToolDescription);
+
+    #[async_trait]
+    impl Tool for Describing {
+        fn description(&self) -> &ToolDescription {
+            &self.0
+        }
+        async fn execute(
+            &self,
+            _params: &Value,
+            _answers: Option<&Answers>,
+            _turn: &Turn<'_>,
+        ) -> ToolResult<ToolOutput> {
+            Ok(json!({ "done": true }).into())
+        }
+        fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
+            Ok(Some(format!("Do it with {params}")))
+        }
+    }
+
+    fn hr() -> Classification {
+        Classification::new(Confidentiality::Internal, [Compartment::new("hr")]).unwrap()
+    }
+
+    fn tool(
+        name: &str,
+        requires_approval: bool,
+        classification: Option<Classification>,
+    ) -> ToolDescription {
+        ToolDescription {
+            description: "desc".to_string(),
+            requires_approval,
+            classification,
+            ..make_tool_description(name)
+        }
+    }
+
+    /// `test_tool` does not classify its result; `hr_tool` classifies it as
+    /// HR's; `configured_tool` does not classify, but is configured as HR's;
+    /// `hanging_tool` never ends; `showing_tool` shows an attachment of the channel's,
+    /// `showing_hr_tool` one of HR's (issue 282); `reading_tool` read the channel's history,
+    /// `reading_hr_tool` read it too and classifies its result as HR's (issue 538); `changing_tool`
+    /// stages, gives and puts aside (`changed`), `changing_hr_tool` too, classifying its result as
+    /// HR's, and `changing_drawing_tool` too, giving its model an image (issue 667); `noting_tool`
+    /// declares that its calls write notes (issue 667). Each asks for approval if
+    /// `requires_approval`.
+    fn mock_tools(requires_approval: bool) -> FixedTools {
+        let answering = |name: &str, classification, answer| -> Arc<dyn Tool> {
+            Arc::new(Answering {
+                description: tool(name, requires_approval, classification),
+                answer,
+            })
+        };
+        fn shown(classification: Classification) -> ToolOutput {
+            ToolOutput {
+                shown: vec![ContentRef { classification, ..make_content_ref("a.png", b"a") }],
+                ..json!({"shown": true}).into()
+            }
+        }
+        FixedTools::new(
+            "mock tools".to_string(),
+            vec![
+                answering("test_tool", None, |_| json!({"result": "ok"}).into()),
+                answering("hr_tool", None, |_| ToolOutput::classified(json!({"salary": 1}), hr())),
+                answering("configured_tool", Some(hr()), |_| json!({"salary": 2}).into()),
+                Arc::new(Hanging(tool("hanging_tool", requires_approval, None))),
+                Arc::new(Describing(tool("describing_tool", requires_approval, None))),
+                answering("showing_tool", None, |_| shown(Classification::CHANNEL_DEFAULT)),
+                answering("showing_hr_tool", None, |_| shown(hr())),
+                answering("reading_tool", None, |turn| ToolOutput {
+                    knowledge: vec![history_read(turn, None)],
+                    ..json!({"read": true}).into()
+                }),
+                answering("reading_hr_tool", None, |turn| ToolOutput {
+                    knowledge: vec![history_read(turn, Some(digest::prompt("hr")))],
+                    ..ToolOutput::classified(json!({"read": true}), hr())
+                }),
+                answering("changing_tool", None, |_| changed(json!({"changed": true}).into())),
+                answering("changing_hr_tool", None, |_| {
+                    changed(ToolOutput::classified(json!({"changed": true}), hr()))
+                }),
+                answering("changing_drawing_tool", None, |_| {
+                    let file = ToolContent { name: "a.png".to_string(), bytes: Bytes::from(PNG) };
+                    changed(ToolOutput { files: vec![file], ..json!({"changed": true}).into() })
+                }),
+                Arc::new(Answering {
+                    description: ToolDescription {
+                        accesses: notes_written(),
+                        ..tool("noting_tool", requires_approval, None)
+                    },
+                    answer: |_| json!({"noted": true}).into(),
+                }),
+            ],
+        )
+    }
+
+    /// That the work of `turn` read its channel's history as of `digest`.
+    fn history_read(turn: &Turn<'_>, digest: Option<Digest>) -> KnowledgeRef {
+        KnowledgeRef {
+            channel: turn.situation().channel_id(),
+            session: turn.situation().session_id(),
+            source: KnowledgeSource::History { digest, from: None },
+            classification: None,
+            private: false,
+        }
+    }
+
+    #[derive(Debug)]
+    struct DenyAllPolicy;
+
+    #[async_trait]
+    impl AccessPolicy for DenyAllPolicy {
+        async fn check(&self, _context: &SecurityContext, _action: ActionType<'_>) -> bool {
+            false
+        }
+    }
+
+    fn call(name: &str) -> ToolCall {
+        ToolCall { arguments: json!({}), ..make_tool_call(name) }
+    }
+
+    async fn executor(access_policy: Arc<dyn AccessPolicy>) -> ToolExecutor {
+        guarded(access_policy, true, Places::default()).await
+    }
+
+    /// The rules of the places an agent works in (issue 13).
+    #[derive(Default)]
+    struct Places {
+        system: Vec<ApprovalRule>,
+        session: Vec<ApprovalRule>,
+        channel: Vec<ApprovalRule>,
+    }
+
+    /// The mock tools - each requiring approval if `requires_approval` -
+    /// guarded by `access_policy` and the rules of `places`; the controller of
+    /// the session is returned, for its rules to be changed.
+    async fn guarded_in(
+        access_policy: Arc<dyn AccessPolicy>,
+        requires_approval: bool,
+        places: Places,
+    ) -> (ToolExecutor, Arc<SessionController>) {
+        guarding(access_policy, vec![("tools", Arc::new(mock_tools(requires_approval)))], places)
+            .await
+    }
+
+    /// The tools of `providers`, by their component ids, guarded by
+    /// `access_policy` and the rules of `places`.
+    async fn guarding(
+        access_policy: Arc<dyn AccessPolicy>,
+        providers: Vec<(&str, Arc<dyn ToolProvider>)>,
+        places: Places,
+    ) -> (ToolExecutor, Arc<SessionController>) {
+        let agent = ActorId::Agent(AgentId::new());
+        guarding_under(
+            access_policy,
+            Arc::new(ConfidentialityRules::default()),
+            providers,
+            places,
+            agent,
+        )
+        .await
+    }
+
+    /// As `guarding`, the flow decided by `confidentiality` (issue 304): for
+    /// the actor `actor` - an agent, as tools are called -, whose runtime
+    /// holds the policies, the system's rules and the session of the test
+    /// (issue 371).
+    async fn guarding_under(
+        access_policy: Arc<dyn AccessPolicy>,
+        confidentiality: Arc<dyn ConfidentialityPolicy>,
+        providers: Vec<(&str, Arc<dyn ToolProvider>)>,
+        places: Places,
+        actor: ActorId,
+    ) -> (ToolExecutor, Arc<SessionController>) {
+        let providers = providers
+            .into_iter()
+            .map(|(id, facet)| ComponentImpl {
+                id: id.to_string(),
+                fail_policy: Default::default(),
+                facet,
+            })
+            .collect();
+        let config =
+            AppConfig { approvals: ApprovalsConfig { rules: places.system }, ..Default::default() };
+        let session = Session { approval_rules: places.session, ..bare_session(SessionId::new()) };
+        let mut channel = Channel::build(
+            ChannelId::new(),
+            session.id,
+            ActorId::None,
+            Name::new("main").unwrap(),
+            Default::default(),
+            Classification::CHANNEL_DEFAULT,
+            None,
+        );
+        channel.approval_rules = places.channel;
+        let kernel = TestKernel {
+            access_policy,
+            confidentiality,
+            config,
+            libraries: vec![&AgentsLibrary],
+            ..Default::default()
+        }
+        .build();
+        // Stored too, so that a test can change its rules through its controller: the document
+        // alone, of a session that does not run - the channel runs outside one. A policy that
+        // refuses everything refuses storing it as well; its tests change no rule.
+        let mut stored = session.clone();
+        let sessions = &kernel.entity_stores().sessions;
+        let _ = sessions.create(&SecurityContext::system(), &mut stored).await;
+        let channel = ChannelRuntime::outside_a_session(kernel, stored, channel);
+        let session = channel.session_controller_of();
+        let executor =
+            ToolExecutor::new(providers, agent_runtime(channel.new_participant_runtime(actor)));
+        (executor.unwrap(), session)
+    }
+
+    async fn guarded(
+        access_policy: Arc<dyn AccessPolicy>,
+        requires_approval: bool,
+        places: Places,
+    ) -> ToolExecutor {
+        guarded_in(access_policy, requires_approval, places).await.0
+    }
+
+    fn rule(tool: &str, decision: RuleDecision) -> ApprovalRule {
+        ApprovalRule::new(
+            ToolMatcher { tool: tool.to_string(), arguments: Default::default() },
+            decision,
+            Default::default(),
+            None,
+        )
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_rule_of_a_place_denies_a_call_or_asks_for_it_explicitly() {
+        let access_policy: Arc<dyn AccessPolicy> = Arc::new(AllowAllPolicy::new());
+        let admitted = |executor: ToolExecutor| async move {
+            let mut agent_channel_state = agent_turn(&executor).await;
+            let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+            executor.admit(&mut call("test_tool"), &turn.view()).await
+        };
+
+        let denied = admitted(
+            guarded(
+                Arc::clone(&access_policy),
+                false,
+                Places {
+                    system: vec![rule("test_tool", RuleDecision::Deny)],
+                    ..Default::default()
+                },
+            )
+            .await,
+        )
+        .await;
+        assert!(
+            matches!(
+                denied,
+                ToolCallState { status: ToolCallStatus::Finished(ref r), .. }
+                    if r.status == ToolResultStatus::Forbidden
+                        && r.content == forbidden_result(&testing::prompts())
+            ),
+            "the system's, as the policy refuses: {denied:?}"
+        );
+        let asked = admitted(
+            guarded(
+                Arc::clone(&access_policy),
+                false,
+                Places {
+                    channel: vec![rule("test_tool", RuleDecision::Ask)],
+                    ..Default::default()
+                },
+            )
+            .await,
+        )
+        .await;
+        assert!(
+            matches!(
+                asked,
+                ToolCallState {
+                    status: ToolCallStatus::WaitingApproval { explicit: true, .. },
+                    ..
+                }
+            ),
+            "the channel's, of a tool that would not ask: {asked:?}"
+        );
+        let both = admitted(
+            guarded(
+                Arc::clone(&access_policy),
+                false,
+                Places {
+                    session: vec![rule("*", RuleDecision::Ask)],
+                    channel: vec![rule("test_tool", RuleDecision::Deny)],
+                    ..Default::default()
+                },
+            )
+            .await,
+        )
+        .await;
+        assert!(
+            matches!(
+                both,
+                ToolCallState { status: ToolCallStatus::Finished(ref r), .. }
+                    if r.status == ToolResultStatus::Forbidden
+            ),
+            "the strongest of all places: {both:?}"
+        );
+        let other = admitted(
+            guarded(
+                Arc::clone(&access_policy),
+                false,
+                Places { session: vec![rule("hr_tool", RuleDecision::Deny)], ..Default::default() },
+            )
+            .await,
+        )
+        .await;
+        assert!(
+            matches!(other, ToolCallState { status: ToolCallStatus::Ready { .. }, .. }),
+            "a rule about another tool: {other:?}"
+        );
+        let default = admitted(guarded(access_policy, true, Places::default()).await).await;
+        assert!(
+            matches!(
+                default,
+                ToolCallState {
+                    status: ToolCallStatus::WaitingApproval { explicit: false, .. },
+                    ..
+                }
+            ),
+            "the tool's own default is no rule: {default:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_rule_that_denies_set_while_a_call_waits_refuses_it_when_run() {
+        let (executor, session) =
+            guarded_in(Arc::new(AllowAllPolicy::new()), true, Places::default()).await;
+        let mut agent_channel_state = agent_turn(&executor).await;
+        let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+        assert!(matches!(
+            executor.admit(&mut call("test_tool"), &turn.view()).await,
+            ToolCallState { status: ToolCallStatus::WaitingApproval { .. }, .. }
+        ));
+
+        // Set through its controller, as the running session's are.
+        let denying = vec![rule("test_tool", RuleDecision::Deny)];
+        let system = SecurityContext::system();
+        session.set_approval_rules(&system, denying).await.expect("the rules are changed");
+        let result =
+            executed(&executor, &call("test_tool"), None, &mut turn, future::pending()).await;
+        assert_eq!(result.status, ToolResultStatus::Forbidden, "as it stands when run");
+        assert!(result.started_at.is_none(), "it never ran");
+    }
+
+    /// Issue 304, rule 4: the call's permission is asked once, as the call
+    /// is admitted - before anyone is asked to approve it -, not again when
+    /// it runs.
+    #[tokio::test]
+    async fn the_policy_is_checked_once_as_the_call_is_admitted() {
+        let executor = executor(Arc::new(DenyAllPolicy)).await;
+
+        let agent_id = AgentId::new();
+        let mut agent_channel_state = offered(&executor, Work { ..Default::default() }).await;
+        let mut context = TurnUnderWay::under_way(agent_id, &mut agent_channel_state);
+
+        let admitted = executor.admit(&mut call("test_tool"), &context.view()).await;
+        assert!(
+            matches!(
+                admitted,
+                ToolCallState { status: ToolCallStatus::Finished(ref r), .. }
+                    if r.status == ToolResultStatus::Forbidden
+                        && r.content == forbidden_result(&testing::prompts())
+            ),
+            "refused before anyone is asked: {admitted:?}"
+        );
+        let result =
+            executed(&executor, &call("test_tool"), None, &mut context, future::pending()).await;
+        assert_eq!(
+            result.status,
+            ToolResultStatus::Ok,
+            "running asks the policy nothing more: only an admitted call is run"
+        );
+    }
+
+    /// A rule is offered only where one can be kept (issue 400): of a call
+    /// with a value too long even to be compared by equality, none.
+    #[tokio::test]
+    async fn a_call_is_offered_a_rule_only_where_one_can_be_kept() {
+        use caelumora_domain::approval::{ArgumentMatcher, MAX_EQUALS_CHARS, MAX_PATTERN_CHARS};
+
+        let asking = executor(Arc::new(AllowAllPolicy::new())).await;
+        let mut agent_channel_state = agent_turn(&asking).await;
+        let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+        let with =
+            |text: String| ToolCall { arguments: json!({ "text": text }), ..call("test_tool") };
+        let suggested = |admitted| match admitted {
+            ToolCallState { status: ToolCallStatus::WaitingApproval { suggested, .. }, .. } => {
+                suggested
+            }
+            other => panic!("its tool requires approval, got {other:?}"),
+        };
+        let long = suggested(
+            asking.admit(&mut with("x".repeat(MAX_PATTERN_CHARS + 1)), &turn.view()).await,
+        )
+        .expect("a rule by equality");
+        assert!(matches!(long.arguments["text"], ArgumentMatcher::Equals { .. }), "{long:?}");
+        assert!(
+            suggested(
+                asking.admit(&mut with("x".repeat(MAX_EQUALS_CHARS + 1)), &turn.view()).await
+            )
+            .is_none(),
+            "no rule that cannot be kept"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_call_is_asked_for_run_or_answered_at_once_as_it_can_succeed() {
+        let asking = executor(Arc::new(AllowAllPolicy::new())).await;
+        let mut agent_channel_state = agent_turn(&asking).await;
+        let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+        let mut asked = call("test_tool");
+        assert!(
+            matches!(
+                asking.admit(&mut asked, &turn.view()).await,
+                ToolCallState {
+                    status: ToolCallStatus::WaitingApproval { explicit: false, .. },
+                    ..
+                }
+            ),
+            "its tool requires approval"
+        );
+        assert_eq!(asked.description, None, "its tool says nothing of it beyond its arguments");
+        let mut described = ToolCall { arguments: json!({ "x": 1 }), ..call("describing_tool") };
+        asking.admit(&mut described, &turn.view()).await;
+        assert_eq!(
+            described.description.as_deref(),
+            Some(r#"Do it with {"x":1}"#),
+            "stamped with what its tool says it does"
+        );
+        match asking.admit(&mut call("does_not_exist"), &turn.view()).await {
+            ToolCallState { status: ToolCallStatus::Finished(result), .. } => {
+                assert_eq!(result.status, ToolResultStatus::UnknownTool);
+                assert!(
+                    result.content.contains("Available tools: test_tool"),
+                    "the tools the turn began with: {}",
+                    result.content
+                );
+            }
+            other => panic!("an unknown tool is answered at once, got {other:?}"),
+        }
+
+        let refusing = executor(Arc::new(DenyAllPolicy)).await;
+        let mut agent_channel_state = agent_turn(&refusing).await;
+        let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+        assert!(
+            matches!(
+                refusing.admit(&mut call("test_tool"), &turn.view()).await,
+                ToolCallState { status: ToolCallStatus::Finished(r), .. }
+                    if r.status == ToolResultStatus::Forbidden
+            ),
+            "first the policy"
+        );
+
+        let running = guarded(Arc::new(AllowAllPolicy::new()), false, Places::default()).await;
+        let mut agent_channel_state = agent_turn(&running).await;
+        let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+        let admitted = running.admit(&mut call("test_tool"), &turn.view()).await;
+        assert!(
+            matches!(admitted.status, ToolCallStatus::Ready { answers: None }),
+            "no approval needed: to be run"
+        );
+    }
+
+    /// What `noting_tool`'s calls touch: they write notes.
+    fn notes_written() -> Accesses {
+        Accesses::Declared(vec![Access::write("notes://**")])
+    }
+
+    /// Issue 667: a call keeps what its tool says it reads and writes, as it is admitted - nothing
+    /// known of a tool that says nothing.
+    #[tokio::test]
+    async fn a_call_keeps_what_its_tool_says_it_touches_as_it_is_admitted() {
+        let running = guarded(Arc::new(AllowAllPolicy::new()), false, Places::default()).await;
+        let mut agent_channel_state = agent_turn(&running).await;
+        let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+        let noting = running.admit(&mut call("noting_tool"), &turn.view()).await;
+        assert_eq!(noting.accesses, notes_written(), "as the tool declares");
+        let silent = running.admit(&mut call("test_tool"), &turn.view()).await;
+        assert_eq!(silent.accesses, Accesses::Unknown, "nothing known");
+    }
+
+    /// A tool whose arguments go to a remote side cleared for `destination` (issue 180).
+    fn outward(destination: Classification) -> FixedTools {
+        let send_out = Answering {
+            description: tool("send_out", false, None),
+            answer: |_| json!({ "sent": true }).into(),
+        };
+        FixedTools {
+            destination: Some(destination),
+            ..FixedTools::new("sends out".to_string(), vec![Arc::new(send_out)])
+        }
+    }
+
+    #[tokio::test]
+    async fn a_set_whose_remote_side_the_channel_may_not_flow_to_is_withheld_and_its_tools_not_called(
+    ) {
+        use caelumora_domain::confidentiality::Confidentiality;
+        let access_policy: Arc<dyn AccessPolicy> = Arc::new(OwnershipPolicy::new());
+        let outward: Arc<dyn ToolProvider> =
+            Arc::new(outward(Classification::general(Confidentiality::Internal)));
+        let local: Arc<dyn ToolProvider> = Arc::new(mock_tools(false));
+        let (executor, _) = guarding(
+            access_policy,
+            vec![("outward", outward), ("local", local)],
+            Places::default(),
+        )
+        .await;
+
+        let internal = sets_offered(
+            &executor,
+            Work {
+                classification: Classification::general(Confidentiality::Internal),
+                ..Default::default()
+            },
+        )
+        .await;
+        assert!(
+            internal.iter().all(|set| set.unavailable.is_none() && !set.tools.is_empty()),
+            "offered where the channel flows to it: {internal:?}"
+        );
+        assert_eq!(
+            internal[0].destination,
+            Some(Classification::general(Confidentiality::Internal)),
+            "and says where"
+        );
+
+        let confidential = sets_offered(
+            &executor,
+            Work {
+                classification: Classification::general(Confidentiality::Confidential),
+                ..Default::default()
+            },
+        )
+        .await;
+        let (outward, local) = (&confidential[0], &confidential[1]);
+        assert!(
+            outward.tools.is_empty()
+                && outward
+                    .unavailable
+                    .as_deref()
+                    .is_some_and(|why| why.contains("not cleared for this channel")),
+            "withheld above it: {outward:?}"
+        );
+        assert!(
+            local.unavailable.is_none() && !local.tools.is_empty(),
+            "a set that sends nothing out is offered"
+        );
+
+        let mut agent_channel_state = offering(
+            Work {
+                classification: Classification::general(Confidentiality::Confidential),
+                ..Default::default()
+            },
+            confidential,
+        );
+        let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+        let admitted = executor.admit(&mut call("send_out"), &turn.view()).await;
+        assert!(
+            matches!(
+                &admitted,
+                ToolCallState { status: ToolCallStatus::Finished(r), .. }
+                    if r.status == ToolResultStatus::UnknownTool
+            ),
+            "not called by its name: {admitted:?}"
+        );
+        let result =
+            executed(&executor, &call("send_out"), None, &mut turn, future::pending()).await;
+        assert_eq!(result.status, ToolResultStatus::UnknownTool, "nor run, approved or not");
+        assert!(result.started_at.is_none());
+    }
+
+    /// A turn of an agent in a general internal channel, with the tools of
+    /// `executor` as it began with them.
+    async fn agent_turn(executor: &ToolExecutor) -> AgentChannelState {
+        offered(executor, Work { ..Default::default() }).await
+    }
+
+    /// The tool sets `executor` offers in a turn done as `work` says.
+    async fn sets_offered(executor: &ToolExecutor, work: Work) -> Vec<ToolSet> {
+        let mut state = offering(work, Vec::new());
+        let turn = TurnUnderWay::under_way(AgentId::new(), &mut state);
+        executor.tool_sets(&turn.situation()).await
+    }
+
+    /// A turn under way, done as `work` says, offered what `executor`
+    /// offers in it.
+    async fn offered(executor: &ToolExecutor, work: Work) -> AgentChannelState {
+        let tool_sets = sets_offered(executor, work.clone()).await;
+        offering(work, tool_sets)
+    }
+
+    /// A turn under way, done as `work` says, offered `tool_sets` as it
+    /// began with them.
+    fn offering(work: Work, tool_sets: Vec<ToolSet>) -> AgentChannelState {
+        let mut state = AgentChannelState::default();
+        let tools = state.keep_offer(tool_sets);
+        state.thread_mut(ThreadId::default()).turn = Some(TurnState {
+            work: Work {
+                context: ContextRef {
+                    frame: FrameRef { tools, ..work.context.frame },
+                    ..work.context
+                },
+                ..work
+            },
+            ..Default::default()
+        });
+        state
+    }
+
+    /// An executor whose flow knows the compartment "hr", and which lets
+    /// every action (issue 304: the flow is the policy's apart).
+    async fn with_hr() -> ToolExecutor {
+        use caelumora_domain::confidentiality::{Compartment, Compartments};
+        use caelumora_security::confidentiality::ConfidentialityRules;
+        let compartments = Compartments::new([(Compartment::new("hr"), vec![])]).unwrap();
+        let tools: Arc<dyn ToolProvider> = Arc::new(mock_tools(true));
+        guarding_under(
+            Arc::new(AllowAllPolicy::new()),
+            Arc::new(ConfidentialityRules::new(compartments)),
+            vec![("tools", tools)],
+            Places::default(),
+            ActorId::Agent(AgentId::new()),
+        )
+        .await
+        .0
+    }
+
+    #[tokio::test]
+    async fn a_call_runs_is_timed_and_classified_as_the_channel_unless_it_says_otherwise() {
+        let executor = with_hr().await;
+        let mut agent_channel_state = agent_turn(&executor).await;
+        let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+
+        let result =
+            executed(&executor, &call("test_tool"), None, &mut turn, future::pending()).await;
+        assert_eq!(result.status, ToolResultStatus::Ok);
+        assert_eq!(result.content, "{\"result\":\"ok\"}");
+        assert_eq!(result.classification, Classification::CHANNEL_DEFAULT, "the channel's");
+        let started_at = result.started_at.expect("a call that ran has its start");
+        let finished_at = result.finished_at.expect("and its end");
+        assert!(finished_at >= started_at);
+        assert!(
+            serde_json::to_string(&result).unwrap().contains("\"started_at\""),
+            "and it is stored with the history"
+        );
+
+        let unknown =
+            executed(&executor, &call("does_not_exist"), None, &mut turn, future::pending()).await;
+        assert_eq!(unknown.status, ToolResultStatus::UnknownTool);
+        assert!(unknown.content.contains("Available tools: test_tool"), "{}", unknown.content);
+        assert_eq!(
+            (unknown.id.as_deref(), unknown.tool_name.as_str()),
+            (Some("call_1"), "does_not_exist"),
+            "the result is the call's"
+        );
+        assert!(unknown.started_at.is_none(), "it never ran");
+    }
+
+    /// A provider whose one tool, `vanishing_tool`, is gone once `gone` is set: as an MCP server's
+    /// tools may be (issue 126).
+    #[derive(Debug, Default)]
+    struct Vanishing {
+        gone: AtomicBool,
+    }
+
+    impl ToolProvider for Vanishing {
+        fn description(&self) -> String {
+            "vanishing tools".to_string()
+        }
+        fn tools(&self) -> Vec<Arc<dyn Tool>> {
+            if self.gone.load(Ordering::SeqCst) {
+                return Vec::new();
+            }
+            vec![Arc::new(Answering {
+                description: tool("vanishing_tool", false, None),
+                answer: |_| json!({"result": "ok"}).into(),
+            })]
+        }
+    }
+
+    /// Issue 584: a tool is found as the tools are now, when a call is admitted and again when it
+    /// runs - one offered as the turn began that is gone since is answered as unknown, and never
+    /// ran.
+    #[tokio::test]
+    async fn a_call_of_a_tool_gone_since_the_turn_began_is_answered_as_unknown() {
+        let vanishing = Arc::new(Vanishing::default());
+        let provider = Arc::clone(&vanishing) as Arc<dyn ToolProvider>;
+        let (executor, _) = guarding(
+            Arc::new(AllowAllPolicy::new()),
+            vec![("vanishing", provider)],
+            Places::default(),
+        )
+        .await;
+        let mut agent_channel_state = agent_turn(&executor).await;
+        let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+        assert!(
+            matches!(
+                executor.admit(&mut call("vanishing_tool"), &turn.view()).await,
+                ToolCallState { status: ToolCallStatus::Ready { .. }, .. }
+            ),
+            "admitted while it is there"
+        );
+
+        vanishing.gone.store(true, Ordering::SeqCst);
+        let admitted = executor.admit(&mut call("vanishing_tool"), &turn.view()).await;
+        assert!(
+            matches!(
+                &admitted,
+                ToolCallState { status: ToolCallStatus::Finished(r), .. }
+                    if r.status == ToolResultStatus::UnknownTool
+            ),
+            "{admitted:?}"
+        );
+        let ran =
+            executed(&executor, &call("vanishing_tool"), None, &mut turn, future::pending()).await;
+        assert_eq!(ran.status, ToolResultStatus::UnknownTool);
+        assert!(ran.started_at.is_none(), "it never ran");
+    }
+
+    #[tokio::test]
+    async fn a_call_still_running_when_its_turn_ends_is_interrupted_and_counts_as_run() {
+        let executor = executor(Arc::new(AllowAllPolicy::new())).await;
+        let mut agent_channel_state = agent_turn(&executor).await;
+        let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+        let ending = async {
+            time::sleep(Duration::from_millis(20)).await;
+            Interruption::TurnEnded
+        };
+
+        let result = executed(&executor, &call("hanging_tool"), None, &mut turn, ending).await;
+        assert_eq!(
+            result.status,
+            ToolResultStatus::Interrupted,
+            "not waited for once the turn ends"
+        );
+        let interrupted = Interruption::TurnEnded.result(&testing::prompts(), Duration::ZERO);
+        assert_eq!(result.content, interrupted);
+        let started_at = result.started_at.expect("it ran");
+        let finished_at = result.finished_at.expect("until it was interrupted");
+        assert!(finished_at >= started_at);
+
+        let done = executed(
+            &executor,
+            &call("test_tool"),
+            None,
+            &mut turn,
+            future::ready(Interruption::TurnEnded),
+        )
+        .await;
+        assert_eq!(done.status, ToolResultStatus::Ok, "a tool that is done has its result");
+    }
+
+    #[tokio::test]
+    async fn a_call_a_user_interrupts_tells_the_model_who_did_and_that_the_turn_goes_on() {
+        let executor = executor(Arc::new(AllowAllPolicy::new())).await;
+        let mut agent_channel_state = agent_turn(&executor).await;
+        let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+        let interrupting = async {
+            time::sleep(Duration::from_millis(20)).await;
+            Interruption::ByUser("alice".to_string())
+        };
+
+        let result =
+            executed(&executor, &call("hanging_tool"), None, &mut turn, interrupting).await;
+        assert_eq!(result.status, ToolResultStatus::Interrupted);
+        let told: Value = serde_json::from_str(&result.content).expect("a status and a message");
+        let message = told["message"].as_str().expect("a message");
+        assert!(message.starts_with("alice interrupted this tool call after "), "who: {message}");
+        assert!(message.contains("your turn goes on"), "that the turn goes on: {message}");
+        assert!(result.started_at.is_some() && result.finished_at.is_some(), "it ran");
+    }
+
+    #[tokio::test]
+    async fn a_result_that_may_not_flow_into_the_channel_never_reaches_the_model() {
+        let executor = with_hr().await;
+        let mut agent_channel_state = agent_turn(&executor).await;
+        let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+
+        for name in ["hr_tool", "configured_tool"] {
+            let result = executed(&executor, &call(name), None, &mut turn, future::pending()).await;
+            assert_eq!(
+                result.status,
+                ToolResultStatus::Withheld,
+                "{name}: HR's, and the channel is general"
+            );
+            assert!(!result.content.contains("salary"), "{name}: {}", result.content);
+            assert!(
+                result.content.contains("internal {hr}"),
+                "the model is told why: {}",
+                result.content
+            );
+            assert_eq!(
+                result.classification,
+                Classification::CHANNEL_DEFAULT,
+                "what the model is told is the channel's"
+            );
+            assert!(result.started_at.is_some(), "it ran");
+        }
+    }
+
+    /// Issue 282: what a result showed goes with it to the model, and is withheld with it where it
+    /// may not flow into the channel.
+    #[tokio::test]
+    async fn what_a_result_showed_goes_with_it_where_the_channel_admits_it() {
+        let executor = with_hr().await;
+        let mut agent_channel_state = agent_turn(&executor).await;
+        let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+
+        let shown =
+            executed(&executor, &call("showing_tool"), None, &mut turn, future::pending()).await;
+        assert_eq!((shown.status, shown.shown.len()), (ToolResultStatus::Ok, 1), "into the result");
+        let withheld =
+            executed(&executor, &call("showing_hr_tool"), None, &mut turn, future::pending()).await;
+        assert_eq!(withheld.status, ToolResultStatus::Withheld, "HR's, and the channel is general");
+        assert!(withheld.shown.is_empty(), "withheld with the result");
+        assert!(
+            withheld.content.contains("internal {hr}"),
+            "the model is told why: {}",
+            withheld.content
+        );
+    }
+
+    /// Issue 538: what a tool read is recorded with the turn and kept on its result where the model
+    /// is given the result; withheld, neither.
+    #[tokio::test]
+    async fn what_a_tool_read_goes_with_its_result_where_the_model_is_given_it() {
+        let executor = with_hr().await;
+        let mut agent_channel_state = agent_turn(&executor).await;
+        let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+        let history = KnowledgeSource::History { digest: None, from: None };
+
+        let withheld =
+            executed(&executor, &call("reading_hr_tool"), None, &mut turn, future::pending()).await;
+        assert_eq!(withheld.status, ToolResultStatus::Withheld);
+        assert!(withheld.knowledge.is_empty(), "nothing on the result");
+        let read =
+            executed(&executor, &call("reading_tool"), None, &mut turn, future::pending()).await;
+        assert_eq!(read.status, ToolResultStatus::Ok, "{}", read.content);
+        let kept: Vec<_> = read.knowledge.iter().map(|k| k.source.clone()).collect();
+        assert_eq!(kept, vec![history.clone()], "on the result, for the transcript");
+
+        drop(turn);
+        let recorded =
+            &agent_channel_state.turn(ThreadId::default()).unwrap().work.context.frame.knowledge;
+        assert!(
+            matches!(recorded.as_slice(), [k] if k.source == history),
+            "and with the turn, but what was withheld: {recorded:?}"
+        );
+    }
+
+    /// A change a tool stages in the tests.
+    #[derive(Debug, PartialEq, Serialize, Deserialize)]
+    struct Noted(String);
+
+    impl StagedChange for Noted {
+        const KIND: &'static str = "test_noted";
+    }
+
+    /// `output` with what a tool changes of its turn: a change staged, a message given, an
+    /// attachment put aside - and asking the turn's course to end the turn.
+    fn changed(output: ToolOutput) -> ToolOutput {
+        let given =
+            Message { content: Some("given".to_string()), ..make_message(MessageId::new()) };
+        let output = output.stage(&Noted("noted".to_string())).expect("can be kept");
+        let output = output.give(given, None).put_aside(make_content_ref("a.png", b"a"));
+        output.steer(Steering::End { then: Landing::Awake })
+    }
+
+    /// Issue 667: what a call changes of its turn - what it stages, what it gives to read, what it
+    /// puts aside for the answer - is taken over where the model is given its result, and not
+    /// where it is withheld, or where what it gave its model cannot be kept; and what it asks of
+    /// the course goes with its result there alone (issue 668).
+    #[tokio::test]
+    async fn what_a_call_changes_of_its_turn_is_taken_over_only_where_its_result_is_given() {
+        let executor = with_hr().await;
+        let mut agent_channel_state = agent_turn(&executor).await;
+        let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+
+        let withheld =
+            executed(&executor, &call("changing_hr_tool"), None, &mut turn, future::pending())
+                .await;
+        assert_eq!(withheld.status, ToolResultStatus::Withheld);
+        let drawing = call("changing_drawing_tool");
+        let not_kept = executed(&executor, &drawing, None, &mut turn, future::pending()).await;
+        assert_eq!(not_kept.status, ToolResultStatus::Failed, "no channel keeps the image");
+        assert!(withheld.steering.is_none() && not_kept.steering.is_none(), "asking nothing");
+        let changed =
+            executed(&executor, &call("changing_tool"), None, &mut turn, future::pending()).await;
+        assert_eq!(changed.status, ToolResultStatus::Ok, "{}", changed.content);
+        assert!(
+            matches!(changed.steering, Some(Steering::End { then: Landing::Awake })),
+            "asking the course with its result"
+        );
+
+        drop(turn);
+        let state = agent_channel_state.turn(ThreadId::default()).unwrap();
+        assert_eq!(state.staged.of::<Noted>().unwrap(), [Noted("noted".to_string())], "once");
+        assert_eq!(state.attachments.len(), 1, "put aside once");
+        let given = agent_channel_state.transcript.messages(ThreadId::default());
+        let given: Vec<_> = given.iter().filter_map(|m| m.content.as_deref()).collect();
+        assert_eq!(given, ["given"], "given once");
+    }
+
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\nthe rest";
+
+    /// Tools that give their model a file (issue 512): `draw` an image, `draw_secret` one whose
+    /// result is classified above every channel, `write` a text.
+    fn drawing() -> FixedTools {
+        let drawn = |name: &str, answer| -> Arc<dyn Tool> {
+            Arc::new(Answering { description: tool(name, false, None), answer })
+        };
+        fn files(file: &str, content: &'static [u8]) -> Vec<ToolContent> {
+            vec![ToolContent { name: file.to_string(), bytes: Bytes::from(content) }]
+        }
+        FixedTools::new(
+            "draws".to_string(),
+            vec![
+                drawn("draw", |_| ToolOutput {
+                    files: files("drawn.png", PNG),
+                    ..json!({ "drawn": true }).into()
+                }),
+                drawn("draw_secret", |_| ToolOutput {
+                    files: files("drawn.png", PNG),
+                    ..ToolOutput::classified(
+                        json!({ "drawn": true }),
+                        Classification::general(Confidentiality::StrictlyConfidential),
+                    )
+                }),
+                drawn("write", |_| ToolOutput {
+                    files: files("notes.pdf", b"%PDF-1.7"),
+                    ..json!({ "drawn": true }).into()
+                }),
+            ],
+        )
+    }
+
+    /// Issue 512: what a tool gave its model is kept as the result's - in the agent's name, in the
+    /// channel's key space, classified as the result - where the result goes to the model, whatever
+    /// it gave; nothing is kept otherwise.
+    #[tokio::test]
+    async fn what_a_tool_gave_is_kept_as_the_results_where_it_may_be_given() {
+        let world = testing::world().await;
+        let personality = world.personality("plain", None, &[]).await;
+        let helper = world.agent("helper", world.alice, &personality).await;
+        let session = world.shared_session(&[helper], &[]).await;
+        let main = &session.channels()[0];
+        let drawing = ComponentImpl {
+            id: "drawing".to_string(),
+            fail_policy: Default::default(),
+            facet: Arc::new(drawing()) as Arc<dyn ToolProvider>,
+        };
+        let runtime = agent_runtime(participant_runtime_in(main, ActorId::Agent(helper)));
+        let executor = ToolExecutor::new(vec![drawing], runtime).unwrap();
+        let mut state = AgentChannelState::default();
+        let tool_sets = {
+            let turn = testing::turn(&session, helper, world.alice, &mut state);
+            executor.tool_sets(&turn.situation()).await
+        };
+        let tools = state.keep_offer(tool_sets);
+        let line = ThreadId::line(session.channels()[0].id());
+        state.thread_mut(line).turn.as_mut().unwrap().work.context.frame.tools = tools;
+        let mut turn = TurnUnderWay::of(
+            &mut state,
+            line,
+            agent_runtime(participant_runtime_in(main, ActorId::Agent(helper))),
+        )
+        .unwrap();
+
+        let drawn = executed(&executor, &call("draw"), None, &mut turn, future::pending()).await;
+        assert_eq!(drawn.status, ToolResultStatus::Ok, "{}", drawn.content);
+        let [image] = drawn.files.as_slice() else { panic!("one image: {:?}", drawn.files) };
+        assert_eq!(
+            (image.name.as_str(), image.media_type.as_str(), &image.classification),
+            ("drawn.png", "image/png", &drawn.classification),
+            "as its bytes say, classified as the result"
+        );
+        assert!(
+            image.key.starts_with(&format!("attachments/{}/", main.id())),
+            "in the channel's key space: {}",
+            image.key
+        );
+        let [kept] = world.attachments_kept().try_into().unwrap();
+        assert_eq!(fs::read(kept).unwrap(), PNG, "kept");
+
+        let files = || world.attachments_kept().len();
+        let before = files();
+        let secret =
+            executed(&executor, &call("draw_secret"), None, &mut turn, future::pending()).await;
+        assert_eq!(secret.status, ToolResultStatus::Withheld);
+        assert!(secret.files.is_empty());
+        assert_eq!(files(), before, "nothing kept of a result withheld");
+        let other = executed(&executor, &call("write"), None, &mut turn, future::pending()).await;
+        assert_eq!(other.status, ToolResultStatus::Ok, "{}", other.content);
+        let [other] = other.files.as_slice() else { panic!("one file: {:?}", other.files) };
+        assert_eq!(other.media_type, "application/pdf", "kept, whatever it is, as its bytes say");
+        assert_eq!(files(), before + 1);
+        world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_result_classified_by_the_tool_is_kept_where_the_channel_admits_it() {
+        let executor = with_hr().await;
+        let mut agent_channel_state = agent_turn(&executor).await;
+        if let Some(turn) = agent_channel_state.thread_mut(ThreadId::default()).turn.as_mut() {
+            turn.work.classification = hr();
+        }
+        let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+        let result =
+            executed(&executor, &call("hr_tool"), None, &mut turn, future::pending()).await;
+        assert_eq!(result.status, ToolResultStatus::Ok);
+        assert_eq!(result.classification, hr(), "as the tool classified it");
+    }
+}

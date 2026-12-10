@@ -1,6 +1,6 @@
 # 668 — The work of a turn is not composed: planning and activities are special cases of the agent's steps
 
-**Status:** in progress
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -118,3 +118,6 @@ decision puts the turn's step into the course's loop.
 - **2026-12-08** — With step 4a′ of 667: a call asks the course with its output
   (`ToolOutput::steer`, a `Steering`), kept with its result, and the course takes that, no longer
   the names of `create_plan` and the turn-end tools.
+- **2026-12-09** — Done: since 667 the agent's machine takes up an activity due before a model call
+  (`due_activity`, `StepEnd::ActivityDone`), so that the run loop asks for none of its own any
+  more; nothing of the turn's work is decided outside its course or the machine.

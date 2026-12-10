@@ -360,8 +360,9 @@ The built-in components live **one file per component kind**, named after the ki
 `command/` and `moderator/` are the kernel's own, in `caelumora-kernel/src/`
 (`ComponentRegistry::built_in`); the others are an agent's, in `caelumora-agents/src/`, registered
 by the agents' library (`caelumora_agents::library::register_components`, issue 370). That module's
-`mod.rs` holds the facet trait - with what consumes it, such as the `ToolExecutor` - and
-`register_all`; its other files are the components:
+`mod.rs` holds the facet trait and `register_all`; beside the components' files stand the modules
+of what goes with the facet, what consumes it among them, such as the `ToolExecutor`
+(`tool/executor.rs`):
 
 | Module | Components |
 |---|---|

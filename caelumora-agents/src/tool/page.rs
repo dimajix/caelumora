@@ -1,7 +1,8 @@
 //! A text given a page at a time (issues 282, 546): what a tool that reads a text - a workspace's
 //! file, an attachment, a page of the web - gives its model of it at once, and where it reads on.
 
-use super::{result_text, ToolError, ToolResult};
+use super::result::result_text;
+use super::{ToolError, ToolResult};
 use caelumora_domain::prompt_catalogue::{context, PromptTexts};
 use caelumora_domain::tool::ToolParameters;
 use serde_json::{json, Value};

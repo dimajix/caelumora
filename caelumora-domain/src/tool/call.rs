@@ -417,6 +417,16 @@ mod tests {
     use crate::tool::testing::{make_tool_call, make_tool_description};
 
     #[test]
+    fn a_result_is_written_without_its_status_when_ok_and_read_back() {
+        let result: ToolCallResult = serde_json::from_value(serde_json::json!({"id": "1", "tool_name": "echo", "content": "hi", "classification": {"level": "internal"}})).unwrap();
+        assert_eq!(result.status, ToolResultStatus::Ok);
+        assert!(!serde_json::to_string(&result).unwrap().contains("status"), "Ok is not written");
+
+        let denied = ToolCallResult { status: ToolResultStatus::Denied, ..result };
+        assert!(serde_json::to_string(&denied).unwrap().contains("\"status\":\"denied\""));
+    }
+
+    #[test]
     fn a_call_state_is_read_back_as_written() {
         let call = ToolCall {
             id: Some("1".to_string()),

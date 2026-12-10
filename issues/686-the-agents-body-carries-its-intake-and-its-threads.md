@@ -1,6 +1,6 @@
 # 686 — The agent's actor parts are not cut by what they own
 
-**Status:** in progress
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -134,3 +134,16 @@ intake touches the type every part of the agent uses.
   review of the step asked: a message they drop admits no call, a call they make one of another
   tool carries that tool's labels, one failing closed fails the call. The renaming processor this
   needs is shared with the agent's channel tests (`message::testing::RenamingCalls`).
+- **2026-12-09** — Step 4 done, without behaviour changes, decided with the maintainer: `tool/`
+  holds a module per concept - what a tool call fails with (`error`), what a tool gives back
+  (`output`), and the `ToolExecutor` (`executor`), as laid out, and beyond the plan, as `mod.rs`
+  held them too, what the model is given as a call's result (`result`: what a tool gave, marked
+  where the channel does not see it, or what happened instead, `Interruption`, `TurnEnd`), how a
+  tool reads its arguments (`arguments`) and how it is described by the prompt catalogue
+  (`described`). `mod.rs` keeps the trait `Tool`, `ToolProvider`, `FixedTools`, `ApprovalMode` -
+  which of a provider's calls require approval, part of its configuration, read by no executor -,
+  what tools share (`workspace_reader`, `workspace_writer`, `NOTE_PRESENTATION`) and
+  `register_all`, and re-exports what the modules offer, so that no path outside `tool/` changes;
+  each module's tests went with it. Fixed along the way: the test of how a `ToolCallResult` is
+  written and read back is with the domain type (`caelumora-domain`, `tool/call.rs`). With it the
+  issue is done.

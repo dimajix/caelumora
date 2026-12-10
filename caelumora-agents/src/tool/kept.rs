@@ -4,7 +4,8 @@
 //! is not kept (`cut_to_preview`).
 
 use super::page::beginning_of;
-use super::{result_text, TextPage, ToolOutput};
+use super::result::result_text;
+use super::{TextPage, ToolOutput};
 use caelumora_domain::prompt_catalogue::PromptTexts;
 use caelumora_domain::tool::ToolContent;
 use serde::Deserialize;
