@@ -512,10 +512,10 @@ mod tests {
         // A call of its turn that does not run is answered so as well (`unrun_results`).
         let refused = |work: &Work| {
             let mut step = ToolStep::new(MessageId::new(), vec![make_waiting_call("asks")]);
-            let approval = step.calls[0].approval_id().expect("it waits");
+            let approval = step.calls()[0].approval_id().expect("it waits");
             let unrun = unrun_results(actor_runtime.prompts(), work);
             step.decide(approval, ApprovalStatus::Denied, Vec::new(), &unrun).expect("it waited");
-            step.calls[0].result().map(|result| result.content.clone()).expect("answered")
+            step.calls()[0].result().map(|result| result.content.clone()).expect("answered")
         };
         assert!(refused(&work).contains("Declined."), "a call's result, by its turn's profile");
         assert!(refused(&elsewhere).contains("The user declined"), "and by another's");

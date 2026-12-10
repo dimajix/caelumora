@@ -76,6 +76,14 @@ and have none today:
 - **Where it lives**: in the domain, where its data is, the texts handed in; or a type of the
   agents' crate over the domain's data. As for 687.
 - **After 687**: the loop holds the tool step, which is cut first.
+- **Collecting the step is one sequence, done twice** (found in 687, step 5): the machine
+  (`AgentMachine::next_call`) and the turn's end (`TurnUnderWay::abandon_tool_calls`) each collect
+  the step (`TurnUnderWay::collect_calls`), say its tool message and write what was put aside
+  (`close_step`), and take `after_step` out of the step each their own way; `close_step` exists
+  only to be handed it. One method that collects the step, says the message, writes what was put
+  aside and gives back what the course reads (`collected`, the calls) would name the sequence,
+  `close_step` would go, and `ToolStep::message` and `after_step` could be closed for writing as
+  `calls` is, leaving the step one rule of visibility.
 
 ## Done when
 
@@ -92,3 +100,8 @@ and have none today:
   with [687](687-a-tool-calls-status-has-no-owner.md). Asked whether the loop becomes a machine of
   its own or goes into the course: proposed as a part of its own inside the course, to be decided
   with the issue.
+- **2026-12-10** — From [687](687-a-tool-calls-status-has-no-owner.md), done: the tool step is a
+  part of its own (`ToolStep`, in the domain), the view `ToolCalls` is gone - entering and
+  collecting the step are `TurnUnderWay::register_calls` and `collect_calls` now -, and the
+  finding on collecting the step is noted under Considerations, decided by the maintainer to be
+  this issue's.

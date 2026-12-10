@@ -100,7 +100,7 @@ impl<'a> Turn<'a> {
     /// the current step that ended.
     pub fn tool_results(&self) -> Vec<ToolCallResult> {
         let earlier = self.snapshot.earlier_results.iter();
-        let current = self.turn().tool_step().map(|step| step.calls.as_slice());
+        let current = self.turn().tool_step().map(|step| step.calls());
         let current = current.unwrap_or_default().iter().filter_map(ToolCallState::result);
         earlier.chain(current).cloned().collect()
     }

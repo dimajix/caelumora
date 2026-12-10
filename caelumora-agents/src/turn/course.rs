@@ -216,7 +216,7 @@ fn steering(call: &ToolCallState) -> Option<&Steering> {
 /// the size of a plan by (issue 412), through the view of its turn (`Turn::planned_steps`).
 pub(super) fn planned_steps(turn: &TurnState) -> Option<usize> {
     let in_play = turn.course().and_then(Course::plan).map(|(plan, _)| plan.steps.len());
-    let step = turn.tool_step().map(|step| step.calls.as_slice());
+    let step = turn.tool_step().map(|step| step.calls());
     let proposed = step.unwrap_or_default().iter().filter_map(|call| match steering(call) {
         Some(Steering::Plan(plan)) => Some(plan.steps.len()),
         _ => None,

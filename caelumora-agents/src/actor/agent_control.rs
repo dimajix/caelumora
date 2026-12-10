@@ -124,7 +124,7 @@ fn calls_to_interrupt(turn: &TurnState) -> Vec<String> {
 
 /// The id of the call at `at` of the tool step of `turn`, if it has one.
 fn call_id(turn: &TurnState, at: usize) -> Option<String> {
-    turn.tool_step()?.calls.get(at)?.tool_call.id.clone()
+    turn.tool_step()?.calls().get(at)?.tool_call.id.clone()
 }
 
 /// What the methods of an agent's actor left that its machine has not answered yet: the signals

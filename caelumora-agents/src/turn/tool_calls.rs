@@ -80,7 +80,7 @@ impl TurnUnderWay<'_> {
         let step = self.active_mut()?.take_tools()?;
         // What a call asked of the course is the step's, read from its calls (`collected`): the
         // message holds what the model is given, and the record of it.
-        let results = step.calls.iter().filter_map(ToolCallState::result);
+        let results = step.calls().iter().filter_map(ToolCallState::result);
         let tool_results: Vec<_> =
             results.map(|result| ToolCallResult { steering: None, ..result.clone() }).collect();
         let sender_name = self.agent_name.to_string();
@@ -250,6 +250,6 @@ mod tests {
         turn.register_calls(MessageId::new(), vec![ToolCallState::answered(call, result)]);
         let (message, step) = turn.collect_calls(false).expect("every call has its result");
         assert!(message.tool_results[0].steering.is_none(), "not in the message");
-        assert!(step.calls[0].result().is_some_and(|r| r.steering.is_some()), "the step's");
+        assert!(step.calls()[0].result().is_some_and(|r| r.steering.is_some()), "the step's");
     }
 }

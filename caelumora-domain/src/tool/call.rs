@@ -231,12 +231,13 @@ pub struct ToolContent {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolCallState {
     pub tool_call: ToolCall,
-    pub status: ToolCallStatus,
+    /// Changed by the transitions of its step alone (`ToolStep`, issue 687), read by `status`.
+    pub(crate) status: ToolCallStatus,
     /// Who decided its approval, once it was decided (issue 419): kept from
     /// the decision on, whatever the call waits for next, and taken into its
     /// result as it ends.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub approval: Vec<ApprovalDecision>,
+    pub(crate) approval: Vec<ApprovalDecision>,
     /// What it reads and writes (issue 667), as its tool said of it as it was admitted
     /// (`Tool::accesses`): no call runs before an earlier one it conflicts with has ended. Left out
     /// where nothing is known - so also in a call stored before it was kept -, and then it
@@ -348,7 +349,7 @@ impl ToolCallState {
     /// (`Answers::record`) -, of who approved it (issue 419), and of when it started if it was
     /// running and `result` does not say: what is told as having run is what has a start (issue
     /// 145).
-    pub fn finish(&mut self, mut result: ToolCallResult) {
+    pub(crate) fn finish(&mut self, mut result: ToolCallResult) {
         let answers = match &self.status {
             ToolCallStatus::Ready { answers } => answers.as_ref(),
             ToolCallStatus::Running { started_at, answers } => {
@@ -364,6 +365,11 @@ impl ToolCallState {
         }
         result.approval = self.approval.clone();
         self.status = ToolCallStatus::Finished(result);
+    }
+
+    /// Where it stands.
+    pub fn status(&self) -> &ToolCallStatus {
+        &self.status
     }
 
     /// Its result, once it ended.
@@ -446,13 +452,13 @@ mod tests {
         let read: ToolCallState =
             serde_json::from_str(&serde_json::to_string(&waiting).unwrap()).unwrap();
         assert_eq!(read.approval_id(), waiting.approval_id());
-        assert!(matches!(read.status, ToolCallStatus::WaitingApproval { explicit: true, .. }));
+        assert!(matches!(read.status(), ToolCallStatus::WaitingApproval { explicit: true, .. }));
         assert_eq!(read.tool_call.description.as_deref(), Some("Delete it?"), "with its call");
         let ready: ToolCallState = serde_json::from_str(
             &serde_json::to_string(&ToolCallState::approved(call.clone())).unwrap(),
         )
         .unwrap();
-        assert!(matches!(ready.status, ToolCallStatus::Ready { answers: None }));
+        assert!(matches!(ready.status(), ToolCallStatus::Ready { answers: None }));
     }
 
     /// Issue 668: what a call asks of its course is stored with its result, read back as it was -

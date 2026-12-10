@@ -1297,6 +1297,7 @@ mod tests {
     use caelumora_domain::agent::{AgentChannelState, Personality, PersonalityKind};
     use caelumora_domain::channel::testing::main_channel;
     use caelumora_domain::channel::{ChannelState, Participant, ThreadId};
+    use caelumora_domain::course::testing::in_tools;
     use caelumora_domain::history::{Audience, HistoryEntry, HistoryPage, Recorded};
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::{CallMeasures, MessageRole};
@@ -1930,9 +1931,10 @@ mod tests {
         let calls = vec![make_tool_call("delete")];
         let mut state = waiting_for_approval(session.id, channel.id, helper.id, calls);
         let turn = state.thread_mut(ThreadId::line(channel.id)).turn.as_mut().expect("a turn");
-        let step = turn.tool_step_mut().expect("in its tool step");
-        let waiting = step.calls.first().and_then(ToolCallState::approval_id);
-        step.calls.push(ToolCallState::approved(make_tool_call("echo")));
+        let asking =
+            turn.tool_step().map(|step| step.calls()[0].clone()).expect("in its tool step");
+        let waiting = asking.approval_id();
+        turn.kind = in_tools(vec![asking, ToolCallState::approved(make_tool_call("echo"))]);
         kernel.state_store().put((helper.id, channel.id), &mut state).await.unwrap();
 
         let main = kernel.views(as_user(alice.id)).channel(session.id, channel.id).await.unwrap();

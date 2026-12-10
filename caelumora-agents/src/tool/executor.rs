@@ -768,8 +768,8 @@ mod tests {
         .await;
         assert!(
             matches!(
-                denied,
-                ToolCallState { status: ToolCallStatus::Finished(ref r), .. }
+                denied.status(),
+                ToolCallStatus::Finished(r)
                     if r.status == ToolResultStatus::Forbidden
                         && r.content == forbidden_result(&testing::prompts())
             ),
@@ -788,13 +788,7 @@ mod tests {
         )
         .await;
         assert!(
-            matches!(
-                asked,
-                ToolCallState {
-                    status: ToolCallStatus::WaitingApproval { explicit: true, .. },
-                    ..
-                }
-            ),
+            matches!(asked.status(), ToolCallStatus::WaitingApproval { explicit: true, .. }),
             "the channel's, of a tool that would not ask: {asked:?}"
         );
         let both = admitted(
@@ -812,9 +806,8 @@ mod tests {
         .await;
         assert!(
             matches!(
-                both,
-                ToolCallState { status: ToolCallStatus::Finished(ref r), .. }
-                    if r.status == ToolResultStatus::Forbidden
+                both.status(),
+                ToolCallStatus::Finished(r) if r.status == ToolResultStatus::Forbidden
             ),
             "the strongest of all places: {both:?}"
         );
@@ -828,18 +821,12 @@ mod tests {
         )
         .await;
         assert!(
-            matches!(other, ToolCallState { status: ToolCallStatus::Ready { .. }, .. }),
+            matches!(other.status(), ToolCallStatus::Ready { .. }),
             "a rule about another tool: {other:?}"
         );
         let default = admitted(guarded(access_policy, true, Places::default()).await).await;
         assert!(
-            matches!(
-                default,
-                ToolCallState {
-                    status: ToolCallStatus::WaitingApproval { explicit: false, .. },
-                    ..
-                }
-            ),
+            matches!(default.status(), ToolCallStatus::WaitingApproval { explicit: false, .. }),
             "the tool's own default is no rule: {default:?}"
         );
     }
@@ -851,8 +838,8 @@ mod tests {
         let mut agent_channel_state = agent_turn(&executor).await;
         let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
         assert!(matches!(
-            executor.admit(&mut call("test_tool"), &turn.view()).await,
-            ToolCallState { status: ToolCallStatus::WaitingApproval { .. }, .. }
+            executor.admit(&mut call("test_tool"), &turn.view()).await.status(),
+            ToolCallStatus::WaitingApproval { .. }
         ));
 
         // Set through its controller, as the running session's are.
@@ -879,8 +866,8 @@ mod tests {
         let admitted = executor.admit(&mut call("test_tool"), &context.view()).await;
         assert!(
             matches!(
-                admitted,
-                ToolCallState { status: ToolCallStatus::Finished(ref r), .. }
+                admitted.status(),
+                ToolCallStatus::Finished(r)
                     if r.status == ToolResultStatus::Forbidden
                         && r.content == forbidden_result(&testing::prompts())
             ),
@@ -906,10 +893,8 @@ mod tests {
         let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
         let with =
             |text: String| ToolCall { arguments: json!({ "text": text }), ..call("test_tool") };
-        let suggested = |admitted| match admitted {
-            ToolCallState { status: ToolCallStatus::WaitingApproval { suggested, .. }, .. } => {
-                suggested
-            }
+        let suggested = |admitted: ToolCallState| match admitted.status() {
+            ToolCallStatus::WaitingApproval { suggested, .. } => suggested.clone(),
             other => panic!("its tool requires approval, got {other:?}"),
         };
         let long = suggested(
@@ -934,11 +919,8 @@ mod tests {
         let mut asked = call("test_tool");
         assert!(
             matches!(
-                asking.admit(&mut asked, &turn.view()).await,
-                ToolCallState {
-                    status: ToolCallStatus::WaitingApproval { explicit: false, .. },
-                    ..
-                }
+                asking.admit(&mut asked, &turn.view()).await.status(),
+                ToolCallStatus::WaitingApproval { explicit: false, .. }
             ),
             "its tool requires approval"
         );
@@ -950,8 +932,8 @@ mod tests {
             Some(r#"Do it with {"x":1}"#),
             "stamped with what its tool says it does"
         );
-        match asking.admit(&mut call("does_not_exist"), &turn.view()).await {
-            ToolCallState { status: ToolCallStatus::Finished(result), .. } => {
+        match asking.admit(&mut call("does_not_exist"), &turn.view()).await.status() {
+            ToolCallStatus::Finished(result) => {
                 assert_eq!(result.status, ToolResultStatus::UnknownTool);
                 assert!(
                     result.content.contains("Available tools: test_tool"),
@@ -967,9 +949,8 @@ mod tests {
         let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
         assert!(
             matches!(
-                refusing.admit(&mut call("test_tool"), &turn.view()).await,
-                ToolCallState { status: ToolCallStatus::Finished(r), .. }
-                    if r.status == ToolResultStatus::Forbidden
+                refusing.admit(&mut call("test_tool"), &turn.view()).await.status(),
+                ToolCallStatus::Finished(r) if r.status == ToolResultStatus::Forbidden
             ),
             "first the policy"
         );
@@ -979,7 +960,7 @@ mod tests {
         let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
         let admitted = running.admit(&mut call("test_tool"), &turn.view()).await;
         assert!(
-            matches!(admitted.status, ToolCallStatus::Ready { answers: None }),
+            matches!(admitted.status(), ToolCallStatus::Ready { answers: None }),
             "no approval needed: to be run"
         );
     }
@@ -1080,9 +1061,8 @@ mod tests {
         let admitted = executor.admit(&mut call("send_out"), &turn.view()).await;
         assert!(
             matches!(
-                &admitted,
-                ToolCallState { status: ToolCallStatus::Finished(r), .. }
-                    if r.status == ToolResultStatus::UnknownTool
+                admitted.status(),
+                ToolCallStatus::Finished(r) if r.status == ToolResultStatus::UnknownTool
             ),
             "not called by its name: {admitted:?}"
         );
@@ -1218,8 +1198,8 @@ mod tests {
         let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
         assert!(
             matches!(
-                executor.admit(&mut call("vanishing_tool"), &turn.view()).await,
-                ToolCallState { status: ToolCallStatus::Ready { .. }, .. }
+                executor.admit(&mut call("vanishing_tool"), &turn.view()).await.status(),
+                ToolCallStatus::Ready { .. }
             ),
             "admitted while it is there"
         );
@@ -1228,9 +1208,8 @@ mod tests {
         let admitted = executor.admit(&mut call("vanishing_tool"), &turn.view()).await;
         assert!(
             matches!(
-                &admitted,
-                ToolCallState { status: ToolCallStatus::Finished(r), .. }
-                    if r.status == ToolResultStatus::UnknownTool
+                admitted.status(),
+                ToolCallStatus::Finished(r) if r.status == ToolResultStatus::UnknownTool
             ),
             "{admitted:?}"
         );

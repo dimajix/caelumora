@@ -58,8 +58,8 @@ use caelumora_domain::store::{
 };
 use caelumora_domain::template::testing::{make_channel_template, make_template};
 use caelumora_domain::template::{ChannelTemplate, SessionTemplate, SessionTemplateId};
-use caelumora_domain::tool::testing::make_tool_call;
-use caelumora_domain::tool::{ToolCall, ToolCallState, ToolCallStatus, ToolSet, ToolVisibility};
+use caelumora_domain::tool::testing::{make_running_call, make_tool_call};
+use caelumora_domain::tool::{ToolCall, ToolCallState, ToolSet, ToolVisibility};
 use caelumora_domain::transcript::TranscriptEntry;
 use caelumora_domain::turn::TurnState;
 use caelumora_domain::user::testing::make_user;
@@ -1464,10 +1464,7 @@ async fn work_under_way_is_indexed(store: &dyn StateStore) {
     let waiting =
         || in_tools(vec![ToolCallState::pending(make_tool_call("ask"), false, None, None)]);
     // Cut off while a call runs: under way, not waiting (issue 20).
-    let running = ToolCallState {
-        status: ToolCallStatus::Running { started_at: Utc::now(), answers: None },
-        ..ToolCallState::approved(make_tool_call("run"))
-    };
+    let running = make_running_call("run");
     let mut planning = in_turn(TurnKind::default());
     store.put((agent, channel), &mut planning).await.expect("put");
     store.put((other_agent, channel), &mut planning).await.expect("put");

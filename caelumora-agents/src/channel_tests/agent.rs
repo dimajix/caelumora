@@ -20,12 +20,13 @@ use caelumora_domain::channel::{HistoryAccess, ThreadId, ThreadOrigin};
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::ModelProfile;
+use caelumora_domain::course::ToolStep;
 use caelumora_domain::history::{HistoryEntry, Reader, Takes, EVERY_POSITION};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{MessageEvent, MessageId, MessageRole};
 use caelumora_domain::session::testing::make_session;
 use caelumora_domain::tool::testing::make_tool_call;
-use caelumora_domain::tool::{ToolDescription, ToolResultStatus};
+use caelumora_domain::tool::{ToolCallState, ToolDescription, ToolResultStatus};
 use caelumora_domain::transcript::TranscriptEntry;
 use caelumora_domain::turn::{GivenUpReason, TurnState};
 use caelumora_domain::work::TurnId;
@@ -3442,10 +3443,10 @@ async fn a_call_waits_behind_an_earlier_one_that_waits_for_its_approval() {
 
     let stored = channel.stored_agent_channel_state(agent).await.unwrap();
     let waiting = stored.turn(ThreadId::line(channel.id())).and_then(TurnState::tool_step);
-    let calls = waiting.expect("waiting in its tool step").calls.clone();
+    let calls = waiting.expect("waiting in its tool step").calls().to_vec();
     assert!(
         matches!(
-            calls.iter().map(|call| &call.status).collect::<Vec<_>>().as_slice(),
+            calls.iter().map(ToolCallState::status).collect::<Vec<_>>().as_slice(),
             [ToolCallStatus::WaitingApproval { .. }, ToolCallStatus::Ready { .. }]
         ),
         "the second call has not run: {calls:?}"
@@ -3872,8 +3873,8 @@ async fn an_agent_cut_off_while_a_tool_runs_keeps_what_ran_and_tells_the_running
 
     let statuses = |state: &AgentChannelState| {
         let step = state.turn(thread).and_then(TurnState::tool_step);
-        let calls = step.map(|step| step.calls.clone()).unwrap_or_default();
-        calls.into_iter().map(|call| call.status).collect::<Vec<_>>()
+        let calls = step.map(ToolStep::calls).unwrap_or_default();
+        calls.iter().map(|call| call.status().clone()).collect::<Vec<_>>()
     };
     let stored = time::timeout(Duration::from_secs(5), async {
         loop {

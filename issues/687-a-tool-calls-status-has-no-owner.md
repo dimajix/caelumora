@@ -1,6 +1,6 @@
 # 687 — A tool call's status has no owner of its transitions
 
-**Status:** in progress
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -141,8 +141,9 @@ event context, which the step does not hold. The texts of the agents' crate - on
    are the turn's (`TurnUnderWay`), until [688](688-the-course-of-a-turn-has-no-owner.md) moves
    the loop's part. The documents follow.
 
-Whether `ToolStep::calls` and `ToolCallState::status` are closed for writing, as a further step, is
-open.
+5. `ToolStep::calls` and `ToolCallState::status` closed for writing outside the domain
+   (`pub(crate)`), read by `calls()` and `status()`: only the step's transitions change where a call
+   stands - decided with the maintainer after step 4.
 
 ## Done when
 
@@ -206,3 +207,13 @@ open.
   call asks now the turn asks by the id the step gave them (`TurnUnderWay::question_request`,
   from the review, held by the test of the turn's calls); a turn's end abandons the calls at the
   step and collects it. The documents name the step's methods.
+- **2026-12-10** — Step 5 done, without behaviour changes: `ToolStep::calls` and
+  `ToolCallState::status` are `pub(crate)`, read by `ToolStep::calls` and `ToolCallState::status`;
+  whoever holds a step to change it - the machine, the turn - changes where its calls stand by its
+  transitions alone. From the review, so that this holds: `ToolCallState::finish` and
+  `ToolCallState::approval`, which only the transitions use, are `pub(crate)` as well;
+  `accesses`, set as a call is admitted and written by no transition, stays as `tool_call` is. The
+  machine takes `after_step` out of the step collected rather than taking the step apart; the
+  tests read the status and the calls by their methods, and those that built a call or a step by
+  its fields build it by the fixtures (`make_running_call`, `in_tools`) or the transitions
+  (`record`). With it the issue is done.

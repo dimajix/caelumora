@@ -872,14 +872,14 @@ impl<'a> AgentMachine<'a> {
             return self.start_calls(to_run);
         }
         let internal = turn.internal();
-        let Some((tool_message, ToolStep { calls, after_step, .. })) = turn.collect_calls(internal)
-        else {
+        let Some((tool_message, mut step)) = turn.collect_calls(internal) else {
             // It waits for a person: so does the turn, and the agent goes on between turns.
             self.doing = Doing::Nothing;
             return self.handled();
         };
+        let after_step = mem::take(&mut step.after_step);
         turn.close_step(tool_message, after_step, &mut self.moving.telling);
-        match turn.collected(&calls) {
+        match turn.collected(step.calls()) {
             Ok(events) => {
                 for event in events {
                     turn.tell(event, &mut self.moving.telling);
@@ -1593,13 +1593,13 @@ mod tests {
         started_calls(&mut machine, reading_both());
         machine.step_ended(StepId::Call(1), giving("b", "of b"));
         let step = machine.under_way().and_then(TurnState::tool_step).expect("a tool step");
-        assert!(step.calls[1].result().is_none(), "held while the earlier call runs");
+        assert!(step.calls()[1].result().is_none(), "held while the earlier call runs");
         let turn = machine.under_way().map(|turn| turn.work.turn_id).expect("a turn");
         let interrupt = Signal::InterruptCall { turn, call: "b".into(), by: "alice".into() };
         assert!(!control.signal(interrupt), "a call that ended is none to interrupt");
         machine.step_ended(StepId::Call(0), giving("a", "of a"));
         let step = machine.under_way().and_then(TurnState::tool_step).expect("a tool step");
-        assert!(step.calls.iter().all(|call| call.result().is_some()), "both taken over");
+        assert!(step.calls().iter().all(|call| call.result().is_some()), "both taken over");
         let given: Vec<&str> = step
             .after_step
             .iter()

@@ -100,7 +100,7 @@ mod tests {
         };
         let calls = |state: &AgentThreadState| {
             let step = state.turn.as_ref().and_then(TurnState::tool_step);
-            step.map(|step| step.calls.clone()).unwrap_or_default()
+            step.map(|step| step.calls().to_vec()).unwrap_or_default()
         };
         let unrun = |turn: &TurnState| {
             let turn = turn.work.turn_id;

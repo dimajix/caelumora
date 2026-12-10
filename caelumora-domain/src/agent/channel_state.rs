@@ -1002,7 +1002,7 @@ mod tests {
     use crate::store::testing::{replayed, stored};
     use crate::tool::testing::{make_tool_call, make_tool_description};
     use crate::tool::{ToolCall, ToolCallState, ToolDescription};
-    use crate::tool::{ToolCallResult, ToolCallStatus, ToolResultStatus};
+    use crate::tool::{ToolCallResult, ToolResultStatus};
     use crate::user::UserId;
     use crate::workspace::{Workspace, WorkspaceId};
 
@@ -1120,7 +1120,7 @@ mod tests {
         assert_eq!(state.prepare_resume(unrun), 2, "a call answered in each thread");
         for thread in [one, other] {
             let turn = state.turn(thread).expect("a turn");
-            let calls = &turn.tool_step().expect("in its tool step").calls;
+            let calls = &turn.tool_step().expect("in its tool step").calls();
             let answered = calls[0].result().expect("answered");
             assert_eq!(answered.content, told(turn), "as its own turn says");
         }
@@ -1809,11 +1809,9 @@ mod tests {
         assert_eq!(last_known(&state, WorkspaceId::new(), "a.txt"), None);
 
         let calls = a_step_calling(&mut state, &["write_file", "grep_files"]);
-        step_slot(&mut state).calls[0].status =
-            ToolCallStatus::Finished(result(&calls[0], "a.txt", digest("two")));
+        step_slot(&mut state).record(0, result(&calls[0], "a.txt", digest("two")));
         assert_eq!(last(&state, "a.txt"), digest("two"), "as the step under way wrote it");
-        step_slot(&mut state).calls[1].status =
-            ToolCallStatus::Finished(result(&calls[1], "a.txt", None));
+        step_slot(&mut state).record(1, result(&calls[1], "a.txt", None));
         assert_eq!(last(&state, "a.txt"), digest("two"), "a search holds no content");
         state.given(
             ThreadId::default(),

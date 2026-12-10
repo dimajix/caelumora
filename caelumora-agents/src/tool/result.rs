@@ -213,7 +213,7 @@ mod tests {
         assert_ne!(work.classification, Classification::PUBLIC, "its channel is above");
         let mut step = ToolStep::new(MessageId::new(), vec![make_ready_call("ready")]);
         step.resume(&unrun_results(&testing::catalogue(), &work));
-        let result = step.calls[0].result().expect("answered");
+        let result = step.calls()[0].result().expect("answered");
         assert_eq!(result.classification, Classification::PUBLIC);
     }
 

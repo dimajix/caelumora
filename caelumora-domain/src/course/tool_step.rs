@@ -27,7 +27,8 @@ pub struct ToolStep {
     /// The message of the turn that carries the calls (issue 557): what a call that opens a thread
     /// hangs it at.
     pub message: MessageId,
-    pub calls: Vec<ToolCallState>,
+    /// Changed by its transitions alone (issue 687), read by `calls`.
+    pub(crate) calls: Vec<ToolCallState>,
     /// What came to the turn while its calls had no results, in order: written after the step's
     /// tool message, since nothing may stand between calls and their results (issue 389).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -122,6 +123,11 @@ impl ToolStep {
     /// The step of `calls`, carried by `message`, with nothing put aside yet.
     pub fn new(message: MessageId, calls: Vec<ToolCallState>) -> Self {
         Self { message, calls, after_step: Vec::new() }
+    }
+
+    /// Its calls, in the order the model made them.
+    pub fn calls(&self) -> &[ToolCallState] {
+        &self.calls
     }
 
     /// Records the decision on the approval `id`, with `decided_by`, whose answers made it (issue
@@ -405,7 +411,7 @@ mod tests {
 
     /// The call of `step` named `name`.
     fn named<'s>(step: &'s ToolStep, name: &str) -> &'s ToolCallState {
-        step.calls.iter().find(|c| c.tool_call.function_name == name).expect("a call of the step")
+        step.calls().iter().find(|c| c.tool_call.function_name == name).expect("a call of the step")
     }
 
     fn places(step: &ToolStep) -> Vec<usize> {
@@ -624,7 +630,7 @@ mod tests {
         };
         step.record(*index, ran(run));
         assert!(
-            step.calls.iter().all(|c| c.result().is_some_and(|r| r.answers.is_none())),
+            step.calls().iter().all(|c| c.result().is_some_and(|r| r.answers.is_none())),
             "neither the answers nor who declined"
         );
     }
@@ -685,13 +691,13 @@ mod tests {
         let mut step = step_of(vec![ToolCallState::approved(make_named_call("first"))]);
         let to_run = step.to_run();
         step.start(to_run[0].0);
-        let ToolCallStatus::Running { started_at, .. } = step.calls[0].status else {
+        let ToolCallStatus::Running { started_at, .. } = *step.calls()[0].status() else {
             panic!("running once started")
         };
         assert!(step.to_run().is_empty(), "a running call is not run again");
 
         step.record(to_run[0].0, ran(&to_run[0].1));
-        let result = step.calls[0].result().expect("finished");
+        let result = step.calls()[0].result().expect("finished");
         assert_eq!(
             result.started_at,
             Some(started_at),
@@ -713,7 +719,7 @@ mod tests {
             make_ready_call("run"),
         ]);
         step.skip(0, "bob", &unrun);
-        let skipped = step.calls[0].result().cloned().expect("answered");
+        let skipped = step.calls()[0].result().cloned().expect("answered");
         assert_eq!(
             (skipped.status, skipped.content.as_str()),
             (ToolResultStatus::NotExecuted, r#"Skipped { by: "bob" }"#)
@@ -722,12 +728,19 @@ mod tests {
         let abandoned = step.abandon(TurnEnd::Committed { cancelled: true }, &unrun);
         let stood: Vec<_> = abandoned.iter().map(|c| c.is_finished()).collect();
         assert_eq!(stood, [false, false, false], "the three left open, as they stood");
-        assert!(matches!(abandoned[1].status, ToolCallStatus::Running { .. }));
+        assert!(matches!(abandoned[1].status(), ToolCallStatus::Running { .. }));
         assert!(step.finished(), "no call is left unanswered");
-        let contents: Vec<_> =
-            step.calls[2..].iter().filter_map(|c| c.result()).map(|r| r.content.as_str()).collect();
+        let contents: Vec<_> = step.calls()[2..]
+            .iter()
+            .filter_map(|c| c.result())
+            .map(|r| r.content.as_str())
+            .collect();
         assert_eq!(contents, ["Abandoned(Committed { cancelled: true })"; 3]);
-        assert_eq!(step.calls[1].result().map(|r| r.content.as_str()), Some(""), "a result stays");
+        assert_eq!(
+            step.calls()[1].result().map(|r| r.content.as_str()),
+            Some(""),
+            "a result stays"
+        );
     }
 
     /// Issues 20, 75: as its turn resumes, a call found running is answered as cut off, with its
