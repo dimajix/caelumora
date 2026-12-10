@@ -62,3 +62,6 @@ None is large; each is a second way of doing one thing, which AGENTS.md asks to 
   Appendix A).
 - **2026-12-02** — The name `Admitted`, which two types bear, added from the review of issue 658,
   step 9.
+- **2026-12-10** — From [689](689-the-channel-loop-holds-its-actors-tasks-and-table-itself.md):
+  `message`, `said_in`, `rejoining` and `attending` read the store or the state alone; 689 leaves
+  them to their owners, and the store call `message` and `said_in` make twice stays this issue's.

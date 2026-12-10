@@ -56,3 +56,7 @@ has to be found and changed when a third kind of party comes - a messenger conta
 - **2026-11-29** — Opened from the architecture review of the core
   ([work/2026-11-29-architecture-review.md](../work/2026-11-29-architecture-review.md), T2.1,
   T2.3).
+- **2026-12-10** — From [689](689-the-channel-loop-holds-its-actors-tasks-and-table-itself.md): the
+  table of the participants' actors becomes `ChannelActors` (`channel/actors.rs`). The typed handles
+  to the user actors that *Considerations* keeps beside the `dyn Actor` table belong there, and the
+  downcast of `delegate_of` reads the table through `ChannelActors::get`.

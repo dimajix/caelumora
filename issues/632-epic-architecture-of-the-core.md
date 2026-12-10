@@ -169,3 +169,8 @@ and 71 (640), 520 step 1 (663), 557 T2 (664), T3 (661) and "a person branches on
   [680](680-documents-are-made-past-their-lifecycle.md), with the maintainer: a new version of an
   artifact is a write of its controller, which 677 gives every kind with attributes; 680 follows
   it.
+- **2026-12-10** — [689](689-the-channel-loop-holds-its-actors-tasks-and-table-itself.md) opened
+  with the maintainer: `ChannelLoop` cut into the parts it orchestrates, the tasks of its actors
+  (`RunningActors`) and the table of its participants (`ChannelActors`); a refactoring without a
+  change of behaviour, before [660](660-the-moderator-is-a-facet-nobody-can-implement.md) and
+  [662](662-participation-is-written-per-place.md).

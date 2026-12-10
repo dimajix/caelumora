@@ -56,3 +56,7 @@ parts, which stays within the exception 628 made to issue 61's principle.
 - **2026-11-29** — Opened from the architecture review of the core
   ([work/2026-11-29-architecture-review.md](../work/2026-11-29-architecture-review.md), T5.2),
   with the maintainer's answer to its question 5b.
+- **2026-12-10** — From [689](689-the-channel-loop-holds-its-actors-tasks-and-table-itself.md): the
+  cache of the readers of a context (`ChannelLoop::context_readers`, `context_readers_of`,
+  `contexts_read_by`) has data of its own and would be a part of the loop, but 689 deliberately does
+  not cut it, since this issue replaces it.

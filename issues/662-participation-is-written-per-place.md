@@ -52,3 +52,8 @@ A new place, or a new way in, multiplies types instead of adding a variant.
   issue's, as *Considerations* says, together with whether a session keeps former participants; 658
   leaves it here, since its fields are read in some 300 places and the procedures over every place
   build on it.
+- **2026-12-10** — From [689](689-the-channel-loop-holds-its-actors-tasks-and-table-itself.md): how
+  a running actor follows a membership the state recorded (`ChannelLoop::take_part`) stays in the
+  loop, over `ChannelActor::follow` of 689's `ChannelActors`; the procedures and the membership
+  value of this issue are not touched by it. Whatever of this issue reaches the running channel goes
+  through `ChannelActors` once 689 is done, which comes first.

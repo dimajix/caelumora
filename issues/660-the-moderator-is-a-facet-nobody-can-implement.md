@@ -61,3 +61,11 @@ thread may have a responder policy of its own, else the channel's applies (557, 
   call, in place of `ModeratorActors` and `Moderator::add_actor`/`remove_actor`, as
   *Considerations* says; until 659 derives them from the state, from the actors that take part in
   the thread (`ChannelActor::threads`).
+- **2026-12-10** — From [689](689-the-channel-loop-holds-its-actors-tasks-and-table-itself.md):
+  registering an actor with the moderators of its threads (`Thread::add_actor`, `remove_actor`,
+  called by `take_in_actor`, `drop_actor` and `take_part`) stays in the loop there, the one thing
+  that still binds taking an actor in and out to the threads. Given the members of its thread with
+  each call, the moderator reads them from 689's `ChannelActors`, which then holds alone who runs in
+  which thread, and those three become plain uses of it. The threads themselves (`threads`, their
+  quiet) are not cut by 689, since this issue rebuilds what a thread holds; if they become a part of
+  their own, it is here. 689 comes first.
