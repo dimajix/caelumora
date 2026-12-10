@@ -104,3 +104,11 @@ has to be found and changed when a third kind of party comes - a messenger conta
   Kept of the step, as a fix of its own: the check that a nudge reaches the helper in its thread
   took the request what was said there before had caused for the nudge's, and so held even where
   the nudge never reached it; it waits for that request first, then for the nudge's.
+- **2026-12-10** — Paused after step 1, decided with the maintainer, for
+  [689](689-the-channel-loop-holds-its-actors-tasks-and-table-itself.md): an actor leaving still
+  sends until its task has ended, after it is out of the table of participants, so whether a
+  sender answers in turns cannot be asked of that table at the door or for the hops it counts. It
+  is held where the actor's task is - `RunningActors`, which 689 makes the part the event path
+  holds -, told as the task starts and asked of it there, rather than carried as a flag through
+  the event path that 689 rebuilds. Step 1 is merged into `main` ahead of the issue's end, so that
+  689 builds on `Turns`; steps 3 and 4 follow 689.
