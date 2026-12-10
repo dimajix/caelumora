@@ -36,8 +36,8 @@ pub use executor::ToolExecutor;
 pub use kept::{cut_to_preview, KeepWholeAbove};
 pub use output::ToolOutput;
 pub use page::{page_of, page_parameters, TextPage, TextPosition};
+pub(crate) use result::unrun_results;
 pub use result::{successful_result, Interruption};
-pub(crate) use result::{unrun_result, unrun_results};
 
 use crate::situation::Situation;
 use crate::turn::Turn;

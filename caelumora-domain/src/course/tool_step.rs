@@ -1,6 +1,7 @@
 //! The calls of the model's last answer as a step of a turn (`ToolStep`, issue 83), and how each
 //! goes from waiting for a person or being ready to its result: decided, answered, declined, left
-//! unanswered, started, recorded, skipped or abandoned (issue 687).
+//! unanswered, started, recorded, skipped, abandoned, or answered as its turn is resumed (issue
+//! 687).
 //!
 //! A call that does not run is answered by a fixed text of its agent's, labelled as its turn
 //! (`UnrunResults`): what the model is told, and why (`Unrun`), is the agent's to word, which
@@ -331,6 +332,25 @@ impl ToolStep {
             call.finish(unrun.result(&call.tool_call, Unrun::Abandoned(end)));
         }
         abandoned
+    }
+
+    /// Answers the calls found ready or running as their turn is resumed after a restart (issue
+    /// 75), by `unrun`, without running them: one running as interrupted, since it ran as its
+    /// agent was cut off and may have taken effect (issue 20) - with its start -, and one ready to
+    /// run as not executed - its answers, never stored, are gone. Results stored stay; a call that
+    /// waits for a person keeps waiting. Returns how many calls were answered so.
+    pub fn resume(&mut self, unrun: &UnrunResults) -> usize {
+        let mut answered = 0;
+        for call in &mut self.calls {
+            let why = match call.status {
+                ToolCallStatus::Ready { .. } => Unrun::NotExecuted,
+                ToolCallStatus::Running { .. } => Unrun::CutOff,
+                _ => continue,
+            };
+            call.finish(unrun.result(&call.tool_call, why));
+            answered += 1;
+        }
+        answered
     }
 
     /// Whether every call of it has its result.
@@ -708,5 +728,39 @@ mod tests {
             step.calls[2..].iter().filter_map(|c| c.result()).map(|r| r.content.as_str()).collect();
         assert_eq!(contents, ["Abandoned(Committed { cancelled: true })"; 3]);
         assert_eq!(step.calls[1].result().map(|r| r.content.as_str()), Some(""), "a result stays");
+    }
+
+    /// Issues 20, 75: as its turn resumes, a call found running is answered as cut off, with its
+    /// start, one ready as not executed; one that waits keeps waiting, a result stays.
+    #[test]
+    fn calls_found_running_or_ready_as_their_turn_resumes_are_answered_without_running() {
+        let approved_by = vec![decision_of(ActorId::User(UserId::new()), "alice")];
+        let running =
+            ToolCallState { approval: approved_by.clone(), ..make_running_call("running") };
+        let calls = vec![
+            running,
+            make_ready_call("ready"),
+            make_waiting_call("waiting"),
+            make_finished_call("finished"),
+        ];
+        let mut step = step_of(calls);
+        assert_eq!(step.resume(&unrun()), 2, "the call running and the one ready");
+        let ended = |name: &str| named(&step, name).result().cloned().expect("answered");
+        let cut_off = ended("running");
+        assert_eq!(
+            (cut_off.status, cut_off.content.as_str()),
+            (ToolResultStatus::Interrupted, "CutOff")
+        );
+        let started_at = Some(Default::default());
+        assert_eq!(cut_off.started_at, started_at, "it ran: told so to a retry (issue 145)");
+        assert_eq!(cut_off.approval, approved_by, "who approved it is kept (issue 419)");
+        let never_ran = ended("ready");
+        assert_eq!(
+            (never_ran.status, never_ran.content.as_str()),
+            (ToolResultStatus::NotExecuted, "NotExecuted")
+        );
+        assert_eq!(never_ran.started_at, None, "it never ran");
+        assert!(!named(&step, "waiting").is_finished(), "it still waits");
+        assert_eq!(ended("finished").content, "", "a stored result stays");
     }
 }

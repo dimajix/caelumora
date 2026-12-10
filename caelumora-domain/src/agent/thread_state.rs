@@ -3,8 +3,8 @@
 //! to (issue 659).
 
 use crate::chain::Position;
+use crate::course::UnrunResults;
 use crate::message::TokenUsage;
-use crate::tool::{ToolCallResult, ToolCallStatus, ToolResultStatus};
 use crate::turn::TurnState;
 use serde::{Deserialize, Serialize};
 use tracing::warn;
@@ -48,20 +48,14 @@ impl AgentThreadState {
     ///
     /// A tool step is the exception: a tool may have run, and running it again would repeat its
     /// effect (issue 20). Every call is stored as running before it starts and with its result as
-    /// it ends, so a call still found running ran as the agent was cut off and is answered as
-    /// interrupted - it ran, with its start, and may have taken effect -, and every call that was
-    /// ready to run as not executed, at whatever step: at `ExecutingTools`, behind a call that
-    /// waits for a person at `WaitingForUser` (`ToolCalls::to_run`) - its answers, never stored,
-    /// are gone -, or in a turn cancelled, cut off before it ended, which then finds it answered
-    /// so rather than as ended by the cancel.
-    /// Each is answered with what `told` gives of the turn for how it is answered - what the model
-    /// is told of it, in the variant the turn was begun with -, so that the step builds the tool
-    /// message once every call has its result and the model decides again. Results stored stay.
-    /// Returns how many calls were answered so.
-    pub fn prepare_resume(
-        &mut self,
-        told: impl Fn(&TurnState, ToolResultStatus) -> String,
-    ) -> usize {
+    /// it ends, so the step answers a call still found running, or ready to run, without running
+    /// it (`ToolStep::resume`), at whatever step: at `ExecutingTools`, behind a call that waits for
+    /// a person at `WaitingForUser`, or in a turn cancelled, cut off before it ended, which then
+    /// finds it answered so rather than as ended by the cancel. Each is answered by what `unrun`
+    /// makes of the turn - what the model is told of it, in the variant the turn was begun with -,
+    /// so that the step builds the tool message once every call has its result and the model
+    /// decides again. Returns how many calls were answered so.
+    pub fn prepare_resume(&mut self, unrun: impl Fn(&TurnState) -> UnrunResults) -> usize {
         // A command turn is carried out between two stores and never stored under way (issue
         // 269); one found is dropped as its request would have been, unanswered - and so is
         // carrying it out (issue 299).
@@ -70,27 +64,8 @@ impl AgentThreadState {
             self.turn = None;
         }
         let Some(turn) = self.turn.as_mut() else { return 0 };
-        let not_executed = told(turn, ToolResultStatus::NotExecuted);
-        let cut_off = told(turn, ToolResultStatus::Interrupted);
-        let classification = turn.work.classification.clone();
-        let Some(step) = turn.tool_step_mut() else { return 0 };
-        let mut left_open = 0;
-        for call in &mut step.calls {
-            let (status, content) = match call.status {
-                ToolCallStatus::Ready { .. } => (ToolResultStatus::NotExecuted, &not_executed),
-                ToolCallStatus::Running { .. } => (ToolResultStatus::Interrupted, &cut_off),
-                _ => continue,
-            };
-            let result = ToolCallResult::of(
-                &call.tool_call,
-                status,
-                content.clone(),
-                classification.clone(),
-            );
-            call.finish(result);
-            left_open += 1;
-        }
-        left_open
+        let unrun = unrun(turn);
+        turn.tool_step_mut().map_or(0, |step| step.resume(&unrun))
     }
 
     /// Whether its turn goes on by itself once the channel runs again (issue 388): one whose end
@@ -106,109 +81,67 @@ impl AgentThreadState {
 mod tests {
     use super::*;
     use crate::actor::{ActorId, ActorState};
-    use crate::approval::{ApprovalDecision, ToolMatcher};
-    use crate::confidentiality::Classification;
     use crate::course::testing::in_tools;
     use crate::course::{Course, Ending, Landing, TurnKind};
-    use crate::tool::testing::{make_tool_call, make_tool_description};
-    use crate::tool::{ToolCall, ToolCallState};
+    use crate::tool::testing::{
+        make_finished_call, make_ready_call, make_running_call, make_tool_call, make_waiting_call,
+    };
+    use crate::tool::{ToolCallState, ToolCallStatus};
     use crate::turn::CommandRequest;
     use chrono::Utc;
 
+    /// Issues 20, 75: each turn answers the calls left open by what `unrun` makes of it - how each
+    /// call is answered is the step's (`ToolStep::resume`) -, at whatever step it stood.
     #[test]
-    fn a_resumed_turn_answers_unfinished_tool_calls_as_not_executed_or_interrupted_instead_of_running_them(
-    ) {
-        let tool_call =
-            ToolCall { id: None, arguments: serde_json::json!({}), ..make_tool_call("write_note") };
-        let ready = ToolCallState::approved(tool_call.clone());
-        let started_at = Utc::now();
-        let approval = vec![ApprovalDecision {
-            by: ActorId::None,
-            name: "Alice".to_string(),
-            by_rule: None,
-            at: started_at,
-        }];
-        let running = ToolCallState {
-            status: ToolCallStatus::Running { started_at, answers: None },
-            approval: approval.clone(),
-            ..ToolCallState::approved(tool_call.clone())
-        };
-        let done = ToolCallState::answered(
-            tool_call.clone(),
-            ToolCallResult::of(
-                &tool_call,
-                ToolResultStatus::Ok,
-                "done".to_string(),
-                Classification::CHANNEL_DEFAULT,
-            ),
-        );
-        let waiting = ToolCallState::pending(
-            tool_call.clone(),
-            false,
-            Some(ToolMatcher::proposed(
-                &make_tool_description(&tool_call.function_name),
-                &tool_call.arguments,
-            )),
-            None,
-        );
+    fn a_resumed_turn_answers_the_calls_left_open_at_whatever_step_it_stood() {
         let in_turn = |kind: TurnKind| AgentThreadState {
             turn: Some(TurnState { kind, ..Default::default() }),
             ..Default::default()
         };
-        let in_step =
-            || in_tools(vec![ready.clone(), running.clone(), done.clone(), waiting.clone()]);
         let calls = |state: &AgentThreadState| {
             let step = state.turn.as_ref().and_then(TurnState::tool_step);
             step.map(|step| step.calls.clone()).unwrap_or_default()
         };
-
-        let told = |_: &TurnState, status: ToolResultStatus| format!("{status:?}");
-        let mut executing = in_turn(in_step());
-        assert_eq!(executing.prepare_resume(told), 2, "two approved calls had no result");
-        let executing = calls(&executing);
-        let [unfinished, cut_off, finished, pending] = executing.as_slice() else {
-            panic!("four calls")
+        let unrun = |turn: &TurnState| {
+            let turn = turn.work.turn_id;
+            UnrunResults::new(Default::default(), move |why| format!("{why:?} in turn {turn}"))
         };
-        let unfinished = unfinished.result().expect("answered");
-        assert_eq!(unfinished.status, ToolResultStatus::NotExecuted, "it never ran");
-        assert_eq!(unfinished.content, "NotExecuted", "the model is told what it was given");
-        let cut_off = cut_off.result().expect("answered");
-        assert_eq!(cut_off.status, ToolResultStatus::Interrupted, "it may have taken effect");
-        assert_eq!(cut_off.content, "Interrupted", "the model is told what it was given");
-        assert_eq!(cut_off.started_at, Some(started_at), "it ran: told so to a retry (issue 145)");
-        assert_eq!(unfinished.started_at, None, "it never ran");
-        assert_eq!(cut_off.approval, approval, "who approved it is kept (issue 419)");
-        assert_eq!(
-            finished.result().map(|r| r.content.as_str()),
-            Some("done"),
-            "a stored result stays"
-        );
-        assert!(pending.approval_id().is_some(), "a call nobody approved is still waiting");
+
+        // In the tool step: the call ready and the one running, each as its turn words it.
+        let mut executing = in_turn(in_tools(vec![
+            make_ready_call("ready"),
+            make_running_call("running"),
+            make_finished_call("done"),
+            make_waiting_call("waiting"),
+        ]));
+        let turn = executing.turn.as_ref().map(|turn| turn.work.turn_id).expect("a turn");
+        assert_eq!(executing.prepare_resume(unrun), 2, "two calls had no result");
+        let told: Vec<_> = calls(&executing)
+            .iter()
+            .filter_map(|c| c.result())
+            .map(|r| r.content.clone())
+            .collect();
+        let expected = [format!("NotExecuted in turn {turn}"), format!("CutOff in turn {turn}")];
+        assert_eq!(told[..2], expected, "as its own turn says");
 
         // A turn waiting for a person keeps waiting; a call ready behind the one that waits has
         // lost its answers and never ran.
-        let mut waiting_turn = in_turn(in_tools(vec![waiting.clone(), ready.clone()]));
-        assert_eq!(waiting_turn.prepare_resume(told), 1, "the call behind the one that waits");
-        let [still_waiting, behind] = calls(&waiting_turn).try_into().expect("two calls");
-        assert!(still_waiting.approval_id().is_some(), "it still waits");
-        assert_eq!(behind.result().map(|r| r.status), Some(ToolResultStatus::NotExecuted));
+        let calls_behind = vec![make_waiting_call("waiting"), make_ready_call("ready")];
+        let mut waiting_turn = in_turn(in_tools(calls_behind));
+        assert_eq!(waiting_turn.prepare_resume(unrun), 1, "the call behind the one that waits");
         let standing = waiting_turn.turn.as_ref().map(TurnState::standing);
         assert_eq!(standing, Some(ActorState::WaitingForUser));
 
         // At whatever step: one cut off before its cancelled turn ended as well.
-        let mut cancelling = in_turn(in_step());
+        let mut cancelling = in_turn(in_tools(vec![make_ready_call("ready")]));
         cancelling.turn.as_mut().unwrap().end_as(Ending::Cancelled);
-        assert_eq!(cancelling.prepare_resume(told), 2, "as in the tool step");
-        assert_eq!(
-            calls(&cancelling)[0].result().map(|r| r.status),
-            Some(ToolResultStatus::NotExecuted)
-        );
+        assert_eq!(cancelling.prepare_resume(unrun), 1, "as in the tool step");
         let ending = cancelling.turn.as_ref().and_then(TurnState::ending);
         assert_eq!(ending, Some(Ending::Cancelled), "to be ended as it resumes");
 
         // A command turn is never resumed, nor carrying it out.
         let mut command = in_turn(TurnKind::Command { command: a_command() });
-        command.prepare_resume(told);
+        command.prepare_resume(unrun);
         assert!(command.turn.is_none());
     }
 

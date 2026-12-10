@@ -12,7 +12,7 @@ use crate::content::ContentId;
 use crate::context::{
     ContextRef, ContextResolver, FrameRef, KnowledgeRef, KnowledgeSource, PromptAt, PromptRef,
 };
-use crate::course::{AfterStep, ToolStep, TurnKind};
+use crate::course::{AfterStep, ToolStep, TurnKind, UnrunResults};
 use crate::digest;
 use crate::digest::Digest;
 use crate::external_agent::RemoteState;
@@ -23,7 +23,7 @@ use crate::prompt_catalogue::PromptCatalogue;
 use crate::question::QuestionRequest;
 use crate::store::state::{Part, State, StateKind};
 use crate::store::Journaled;
-use crate::tool::{ToolResultStatus, ToolSet};
+use crate::tool::ToolSet;
 use crate::transcript::{as_they_stand, parts_as_given, GivenSource, Transcript, TranscriptEntry};
 use crate::turn::GivenUpReason;
 use crate::turn::{CommandRequest, TurnState};
@@ -267,14 +267,10 @@ impl AgentChannelState {
     }
 
     /// Makes a loaded state fit to run from (issue 75): its part of every thread
-    /// (`AgentThreadState::prepare_resume`), each told what its model is given of a call left
-    /// without its result by `told` of its turn, for how the call is answered. Returns how many
-    /// calls were answered so.
-    pub fn prepare_resume(
-        &mut self,
-        told: impl Fn(&TurnState, ToolResultStatus) -> String,
-    ) -> usize {
-        self.threads.values_mut().map(|part| part.prepare_resume(&told)).sum()
+    /// (`AgentThreadState::prepare_resume`), each answering a call left without its result by what
+    /// `unrun` makes of its turn. Returns how many calls were answered so.
+    pub fn prepare_resume(&mut self, unrun: impl Fn(&TurnState) -> UnrunResults) -> usize {
+        self.threads.values_mut().map(|part| part.prepare_resume(&unrun)).sum()
     }
 
     /// Takes in what it perceived of what others said (issues 196, 206), the same for both kinds of
@@ -1116,17 +1112,17 @@ mod tests {
         state.threads.insert(one, executing());
         state.threads.insert(other, executing());
         // Each told as its own turn says, in the variant it was begun with.
-        let told = |turn: &TurnState, _| format!("not executed in turn {}", turn.work.turn_id);
-        assert_eq!(state.prepare_resume(told), 2, "a call answered in each thread");
+        let told = |turn: &TurnState| format!("not executed in turn {}", turn.work.turn_id);
+        let unrun = |turn: &TurnState| {
+            let text = told(turn);
+            UnrunResults::new(Default::default(), move |_| text.clone())
+        };
+        assert_eq!(state.prepare_resume(unrun), 2, "a call answered in each thread");
         for thread in [one, other] {
             let turn = state.turn(thread).expect("a turn");
             let calls = &turn.tool_step().expect("in its tool step").calls;
             let answered = calls[0].result().expect("answered");
-            assert_eq!(
-                answered.content,
-                told(turn, ToolResultStatus::NotExecuted),
-                "as its own turn says"
-            );
+            assert_eq!(answered.content, told(turn), "as its own turn says");
         }
     }
 

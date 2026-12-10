@@ -175,3 +175,12 @@ open.
   questions put to one are in the `testing` modules of `tool` and `question`
   (`make_waiting_call`, `make_named_call`, `make_questions`), used by the tests of the step, the
   course and the view.
+- **2026-12-10** — Step 2 done, without behaviour changes: `AgentThreadState::prepare_resume`
+  asks `ToolStep::resume` for what it does to the calls left open, handed what `unrun` makes of
+  each turn (`impl Fn(&TurnState) -> UnrunResults`, in place of the closure that gave a text per
+  status), as does `AgentChannelState::prepare_resume` for every thread. The agent hands the texts
+  of the turn's variant and, as before, its channel's classification (step 3). `unrun_result` is
+  private to the agents' texts: the test of a work's variant renders the text itself. From the
+  review: what is answered how is held by the step's test - with who approved and the start kept -,
+  the test of `prepare_resume` keeps what it adds itself: each turn answered by what `unrun` makes
+  of it, at whatever step, the count, and a command turn dropped.

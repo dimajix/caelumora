@@ -13,7 +13,7 @@ use crate::command::AgentCommand;
 use crate::message::{EmitOutProcessor, PerceiveInProcessor};
 use crate::prompt::ContextProvider;
 use crate::tool::Interruption;
-use crate::tool::{unrun_result, ToolExecutor, ToolProvider};
+use crate::tool::{unrun_results, ToolExecutor, ToolProvider};
 use crate::turn::{Turn, TurnSnapshot};
 use anyhow::{anyhow, Context, Result};
 use async_trait::async_trait;
@@ -28,10 +28,9 @@ use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::command::CommandDescription;
 use caelumora_domain::component::ComponentConfig;
-use caelumora_domain::course::Unrun;
 use caelumora_domain::history::Heard;
 use caelumora_domain::question::Answers;
-use caelumora_domain::tool::{ToolCall, ToolResultStatus, ToolSet};
+use caelumora_domain::tool::{ToolCall, ToolSet};
 use caelumora_domain::type_map::TypeKey;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::work::{TurnId, Work};
@@ -86,12 +85,9 @@ impl AgentActor {
         let prompts = Arc::clone(actor_runtime.prompts());
         let resume = |state: &mut AgentChannelState| {
             // In the variant each turn was begun with.
-            let left_open = state.prepare_resume(|turn, status| {
+            let left_open = state.prepare_resume(|turn| {
                 let texts = turn.work.context.frame.profile.texts(&prompts);
-                match status {
-                    ToolResultStatus::Interrupted => unrun_result(&texts, &Unrun::CutOff),
-                    _ => unrun_result(&texts, &Unrun::NotExecuted),
-                }
+                unrun_results(texts, turn.work.classification.clone())
             });
             if left_open > 0 {
                 warn!(

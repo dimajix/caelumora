@@ -119,7 +119,7 @@ impl Interruption {
 /// again (issues 75, 377) - never run then, the model decides -, or cut off while it ran (issue
 /// 20) - it may have taken effect and is never run again, the model checks before it calls it
 /// again.
-pub(crate) fn unrun_result(prompts: &PromptTexts, why: &Unrun<'_>) -> String {
+fn unrun_result(prompts: &PromptTexts, why: &Unrun<'_>) -> String {
     let text = |key| result_text(prompts, key, ());
     let message = match why {
         Unrun::Denied => text("denied"),

@@ -308,7 +308,7 @@ mod tests {
     use crate::prompt::tool_sets::TOOL_SETS_KIND;
     use crate::testing::agent_runtime;
     use crate::tool::calculator::CALCULATOR_KIND;
-    use crate::tool::{unrun_result, ToolProvider};
+    use crate::tool::ToolProvider;
     use caelumora_api::component::{ComponentError, ComponentFacets};
     use caelumora_api::model::{LanguageModelClient, ModelResult};
     use caelumora_domain::actor::ActorId;
@@ -318,7 +318,6 @@ mod tests {
     use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
     use caelumora_domain::config::AppConfig;
     use caelumora_domain::context::ModelProfile;
-    use caelumora_domain::course::Unrun;
     use caelumora_domain::message::{Message, MessageEvent};
     use caelumora_domain::prompt_catalogue::PromptVariant;
     use caelumora_domain::session::testing::bare_session;
@@ -492,17 +491,18 @@ mod tests {
             time.get_prompt(&situation).await.unwrap().text.starts_with("[Now]\n"),
             "the prompt part, too"
         );
+        let denied = |situation: &Situation<'_>| {
+            let key = format!("{NAMESPACE}.results.denied");
+            situation.texts().render(&key, ()).expect("a text of the agents")
+        };
         assert!(
-            unrun_result(&situation.texts(), &Unrun::Denied).contains("Declined."),
+            denied(&situation).contains("Declined."),
             "and what the work words itself, by its profile"
         );
         let elsewhere = Work::default();
         assert!(
-            unrun_result(
-                &Situation::new(&elsewhere, thread, &[], &*actor_runtime).texts(),
-                &Unrun::Denied
-            )
-            .contains("The user declined"),
+            denied(&Situation::new(&elsewhere, thread, &[], &*actor_runtime))
+                .contains("The user declined"),
             "work of another profile, as it"
         );
     }
