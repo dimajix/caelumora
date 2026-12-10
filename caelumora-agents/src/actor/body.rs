@@ -358,7 +358,7 @@ pub(super) fn retry_target(retry: &Envelope) -> Option<RetryTarget> {
 /// Where an agent last told it stands (`ActorEvent::StateChanged`, issue 243), as long as it was
 /// published standing nowhere else since (`AgentControl::publish`): nothing before its first move,
 /// and forgotten once it was published standing elsewhere while that was held back - which a
-/// reader of `Actor::state` may have seen, and the next telling corrects. For every agent's
+/// reader of `Turns::state` may have seen, and the next telling corrects. For every agent's
 /// machine.
 #[derive(Default)]
 pub(super) struct Told(Option<ActorState>);

@@ -5,11 +5,12 @@
 
 use anyhow::Result;
 use async_trait::async_trait;
-use caelumora_api::actor::Actor;
+use caelumora_api::actor::{Actor, Turns};
 use caelumora_api::transport::{EventReceiver, EventSender};
 use caelumora_domain::actor::{ActorId, ActorState, Envelope};
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::value::name::Name;
+use caelumora_domain::work::TurnId;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// An actor that does nothing: in the state it is put in until it is woken,
@@ -43,7 +44,7 @@ impl StandIn {
         Self::new(id, name, ActorState::Sleeping)
     }
 
-    /// Whether it was woken (`Actor::wakeup`) since it was built or put back
+    /// Whether it was woken (`Turns::wakeup`) since it was built or put back
     /// to sleep.
     pub(crate) fn woken(&self) -> bool {
         self.woken.load(Ordering::SeqCst)
@@ -54,7 +55,7 @@ impl StandIn {
         self.woken.store(false, Ordering::SeqCst);
     }
 
-    /// Whether its turn was ended (`Actor::cancel`).
+    /// Whether its turn was ended (`Turns::cancel`).
     pub(crate) fn cancelled(&self) -> bool {
         self.cancelled.load(Ordering::SeqCst)
     }
@@ -78,6 +79,17 @@ impl Actor for StandIn {
         Ok(())
     }
 
+    fn turns(&self) -> Option<&dyn Turns> {
+        Some(self)
+    }
+
+    fn stop(&self) {}
+
+    fn end(&self) {}
+}
+
+/// Where it stands, and what is done to its turns: kept, never carried out.
+impl Turns for StandIn {
     fn state(&self) -> ActorState {
         if self.woken() {
             ActorState::Idle
@@ -96,7 +108,19 @@ impl Actor for StandIn {
         self.state().in_turn()
     }
 
-    fn stop(&self) {}
+    fn interrupt_tool_call(&self, _: TurnId, _: &str, _: String) -> bool {
+        false
+    }
 
-    fn end(&self) {}
+    fn turn_under_way(&self, _: ThreadId) -> Option<TurnId> {
+        None
+    }
+
+    fn answering_in(&self) -> Option<ThreadId> {
+        None
+    }
+
+    fn retry_turn(&self, _: TurnId) -> bool {
+        false
+    }
 }

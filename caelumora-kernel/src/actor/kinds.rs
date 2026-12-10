@@ -131,7 +131,7 @@ mod tests {
     use caelumora_api::command::CommandProvider;
     use caelumora_api::component::ComponentImpl;
     use caelumora_api::transport::{EventReceiver, EventSender};
-    use caelumora_domain::actor::{ActorState, Envelope};
+    use caelumora_domain::actor::Envelope;
     use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::agent::{Agent, Personality};
     use caelumora_domain::channel::testing::bare_channel;
@@ -205,10 +205,6 @@ mod tests {
 
         async fn run(&self, _: Box<dyn EventReceiver>, _: Box<dyn EventSender>) -> Result<()> {
             Ok(())
-        }
-
-        fn state(&self) -> ActorState {
-            ActorState::Idle
         }
 
         fn commands(&self) -> Vec<CommandDescription> {

@@ -13,7 +13,7 @@ use caelumora_api::actor::{Actor, Answering};
 use caelumora_api::command::CommandError;
 use caelumora_api::transport::{EventReceiver, EventSender, TransportError};
 use caelumora_domain::actor::{
-    ActorDescription, ActorEvent, ActorId, ActorState, Envelope, RetryTarget, SpanId,
+    ActorDescription, ActorEvent, ActorId, Envelope, RetryTarget, SpanId,
 };
 use caelumora_domain::agent::{Agent, AgentId};
 use caelumora_domain::approval::{
@@ -1045,10 +1045,6 @@ impl Actor for UserActor {
             name: self.name(),
             introduction: self.user.profile().introduction.clone(),
         }
-    }
-
-    fn state(&self) -> ActorState {
-        ActorState::Idle
     }
 
     /// Ends the actor: its channel stops (issue 377). Its task ends, which

@@ -219,7 +219,7 @@ impl ChannelLoop {
     /// 602), for a procedure that holds the participant and the thread
     /// (`procedure::participant::let_go_from_thread`): `run` records their leave there in the name
     /// of `by`'s caller (`ParticipantLeft`), and their actor, if one runs, no longer takes part
-    /// there - its turn running there ends (`Actor::cancel`), the thread's moderator no longer asks
+    /// there - its turn running there ends (`Turns::cancel`), the thread's moderator no longer asks
     /// it, nothing of the thread is delivered to it but the leave -; it goes on in its other
     /// threads. One whose actor does not run leaves as one whose actor does (issue 659). Of an
     /// agent, its part and its branch of the thread go, as the agent takes its leave in. What `run`
@@ -250,7 +250,7 @@ impl ChannelLoop {
     /// Has the running actor of `participant` take part in `thread`, or no longer, as `change`
     /// says (issue 602), following its membership as the channel's state recorded it: in its
     /// threads, which its runtime shares, and with the thread's moderator; leaving, its turn
-    /// running there ends (`Actor::cancel`). For `run`, right after the state recorded it; nothing
+    /// running there ends (`Turns::cancel`). For `run`, right after the state recorded it; nothing
     /// for an actor that takes part so already, no longer runs, or a thread no longer open.
     pub(super) fn take_part(&self, participant: ActorId, thread: ThreadId, change: ThreadChange) {
         let Some(there) = self.thread(thread) else { return };
@@ -260,7 +260,9 @@ impl ChannelLoop {
             return;
         }
         if change == ThreadChange::Leaves {
-            running.actor.cancel(Some(thread));
+            if let Some(turns) = running.actor.turns() {
+                turns.cancel(Some(thread));
+            }
         }
         running.threads.rcu(|threads| {
             let mut threads = BTreeSet::clone(threads);

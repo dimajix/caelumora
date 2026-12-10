@@ -1820,8 +1820,8 @@ mod tests {
         assert_eq!(machine.standing(), ActorState::Idle);
     }
 
-    /// The signals a test leaves in `control` as the methods of `Actor` do, each decided by
-    /// `machine` as its shell takes it.
+    /// The signals a test leaves in `control` as the methods of `Actor` and `Turns` do, each
+    /// decided by `machine` as its shell takes it.
     fn signalled(machine: &mut AgentMachine<'_>, control: &AgentControl, signal: Signal) -> Moved {
         assert!(control.signal(signal), "it reaches something");
         let mut taken = control.take();

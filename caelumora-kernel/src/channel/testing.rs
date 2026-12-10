@@ -110,9 +110,6 @@ impl Actor for Forger {
         while rx.recv().await.is_some() {}
         Ok(())
     }
-    fn state(&self) -> ActorState {
-        ActorState::Idle
-    }
     fn stop(&self) {}
     fn end(&self) {}
 }
@@ -209,13 +206,14 @@ pub async fn channel_of_alice_and(
 
 /// Waits for `actor` to reach `wanted`.
 pub async fn settled(actor: &Arc<dyn Actor>, wanted: ActorState) {
+    let state = || actor.turns().expect("an agent's turns").state();
     time::timeout(Duration::from_secs(5), async {
-        while actor.state() != wanted {
+        while state() != wanted {
             time::sleep(Duration::from_millis(10)).await
         }
     })
     .await
-    .unwrap_or_else(|_| panic!("the agent does not reach {wanted:?}, it is {:?}", actor.state()));
+    .unwrap_or_else(|_| panic!("the agent does not reach {wanted:?}, it is {:?}", state()));
 }
 
 /// Runs `built` and has alice say "hello".

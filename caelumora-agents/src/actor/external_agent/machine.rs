@@ -942,7 +942,8 @@ impl Machine for ExternalMachine<'_> {
                 self.life = Life::Leaving;
                 self.break_off(Interruption::TurnEnded);
             }
-            // Never left: its actor keeps what an agent without turns of its own answers.
+            // A cancel of another thread ends nothing of it; the others are never left: its actor
+            // answers them itself (`Turns`).
             Signal::Cancel(_)
             | Signal::Retry(_)
             | Signal::InterruptCall { .. }
@@ -1071,7 +1072,8 @@ mod tests {
         moved.told.events().map(ActorEvent::kind).collect()
     }
 
-    /// The signal a test leaves in `control`, as the methods of `Actor` do, decided by `machine`.
+    /// The signal a test leaves in `control`, as the methods of `Actor` and `Turns` do, decided by
+    /// `machine`.
     fn signalled(
         machine: &mut ExternalMachine<'_>,
         control: &AgentControl,

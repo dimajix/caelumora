@@ -59,7 +59,7 @@ struct PublishedTurn {
 /// synchronous methods of its actor answer from - never a fact of its own.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Published {
-    /// Where it stands as a whole: what `Actor::state` tells.
+    /// Where it stands as a whole: what `Turns::state` tells.
     standing: ActorState,
     /// The thread of the turn it works on now (issue 595).
     answering_in: Option<ThreadId>,

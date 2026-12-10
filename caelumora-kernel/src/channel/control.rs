@@ -45,7 +45,7 @@ impl ChannelLoop {
             |actor: &&ChannelActor| thread.is_none_or(|thread| actor.takes_part_in(thread));
         let mut ended = Vec::new();
         for ChannelActor { actor, .. } in self.actors.load().values().filter(in_scope) {
-            if actor.cancel(thread) {
+            if actor.turns().is_some_and(|turns| turns.cancel(thread)) {
                 ended.push(actor.name().to_string());
             }
         }
@@ -72,7 +72,7 @@ impl ChannelLoop {
             .values()
             .filter(|a| thread.is_none_or(|thread| a.takes_part_in(thread)))
             .map(|a| &a.actor)
-            .filter(|a| a.state() == ActorState::Sleeping)
+            .filter(|a| a.turns().is_some_and(|turns| turns.state() == ActorState::Sleeping))
             .map(|a| a.name().to_string())
             .collect();
         self.wake(thread);
@@ -115,7 +115,7 @@ impl ChannelLoop {
         let actor = self
             .actor(actor)
             .ok_or(ChannelError::NotAParticipant { participant: actor, channel: self.id })?;
-        Ok(actor.cancel(None))
+        Ok(actor.turns().is_some_and(|turns| turns.cancel(None)))
     }
 
     /// Interrupts the tool call `call` of `actor`'s turn `turn` alone (issue
@@ -145,7 +145,7 @@ impl ChannelLoop {
         let by = self
             .actor(context.initiator_id)
             .map_or_else(|| "A user".to_string(), |initiator| initiator.name().to_string());
-        if !actor.interrupt_tool_call(turn, call, by) {
+        if !actor.turns().is_some_and(|turns| turns.interrupt_tool_call(turn, call, by)) {
             return Err(ChannelError::ToolCallNotRunning {
                 call: call.to_string(),
                 turn,
@@ -170,9 +170,11 @@ impl ChannelLoop {
             .get(&actor)
             .cloned()
             .ok_or(ChannelError::NotAParticipant { participant: actor, channel: self.id })?;
-        let was_asleep = actor.state() == ActorState::Sleeping;
+        let was_asleep = actor.turns().is_some_and(|turns| turns.state() == ActorState::Sleeping);
         threads.load().iter().for_each(|thread| self.end_quiet(*thread));
-        actor.wakeup();
+        if let Some(turns) = actor.turns() {
+            turns.wakeup();
+        }
         Ok(was_asleep)
     }
 
@@ -215,7 +217,9 @@ impl ChannelLoop {
         let in_scope =
             |actor: &&ChannelActor| thread.is_none_or(|thread| actor.takes_part_in(thread));
         for ChannelActor { actor, .. } in self.actors.load().values().filter(in_scope) {
-            actor.wakeup();
+            if let Some(turns) = actor.turns() {
+                turns.wakeup();
+            }
         }
     }
 

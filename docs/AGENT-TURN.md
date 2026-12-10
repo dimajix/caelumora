@@ -43,21 +43,21 @@ whose start could not be told never ran, and is answered as not executed. An ext
 machine (`ExternalMachine`) runs on the same shell (see
 [CHANNELS.md](CHANNELS.md#external-agents)).
 
-**Signals.** What the methods of `Actor` ask past the channel's events - `cancel`, `retry_turn`,
-`interrupt_tool_call`, `stop`, `end`, `wakeup` - they leave in the agent's control
-(`AgentControl`, issue 667) as a `Signal`, and return at once. They answer from what the machine
-published after its last move (`Published`, derived whole from its state), with the signals not
-taken yet: a cancel whether a turn under way is still to end, a retry whether the turn is under
-way and its answer not done, an interrupt whether the call runs or is still to run and was not
-interrupted already; `state()` tells an agent awake as soon as a wakeup is left, for the moderator
-deciding right after whom to ask. The answer is true of the agent as it stood after that move: a
-signal that comes while a move ends the turn finds it over - a retry is then refused as `Ended`.
-The shell takes the signals first, before what comes next and before what it takes in, also while
-a step runs, and the machine decides each on its state (`AgentMachine::on_signal`): a cancel or a
-retry decides how the turn ends - the first decision stands (`Ending::Cancelled`,
-`Ending::Retried`) -, and the next move that comes to the turn once no step of it runs carries
-that out; a stop or leaving ends the run; a call interrupted alone is broken off if it runs, or
-answered at once if it is still to run. A step a signal ends the shell breaks off, telling it how
+**Signals.** What `Actor::stop` and `end` and the control methods of its turns (`Turns`) - `cancel`,
+`retry_turn`, `interrupt_tool_call`, `wakeup` - ask past the channel's events they leave in the
+agent's control (`AgentControl`, issue 667) as a `Signal`, and return at once. They answer from what
+the machine published after its last move (`Published`, derived whole from its state), with the
+signals not taken yet: a cancel whether a turn under way is still to end, a retry whether the turn
+is under way and its answer not done, an interrupt whether the call runs or is still to run and was
+not interrupted already; `Turns::state` tells an agent awake as soon as a wakeup is left, for the
+moderator deciding right after whom to ask. The answer is true of the agent as it stood after that
+move: a signal that comes while a move ends the turn finds it over - a retry is then refused as
+`Ended`. The shell takes the signals first, before what comes next and before what it takes in, also
+while a step runs, and the machine decides each on its state (`AgentMachine::on_signal`): a cancel
+or a retry decides how the turn ends - the first decision stands (`Ending::Cancelled`,
+`Ending::Retried`) -, and the next move that comes to the turn once no step of it runs carries that
+out; a stop or leaving ends the run; a call interrupted alone is broken off if it runs, or answered
+at once if it is still to run. A step a signal ends the shell breaks off, telling it how
 (`Interruption`: the turn's end, the channel stopping, a user).
 
 ### Between turns

@@ -6,7 +6,7 @@ use anyhow::Result;
 use async_trait::async_trait;
 use caelumora_api::actor::{Actor, Answering};
 use caelumora_api::transport::{EventReceiver, EventSender};
-use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, EventContext};
+use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, EventContext};
 use caelumora_domain::channel::{Brief, BriefStage, ChannelId, Delegation, ThreadId};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::history::Heard;
@@ -338,10 +338,6 @@ impl Actor for DelegateActor {
     /// that the answer to it is not lost however long it did not run.
     async fn heard(&self) -> Option<Heard> {
         self.open().as_ref().and_then(Brief::given_at).map(Heard::at)
-    }
-
-    fn state(&self) -> ActorState {
-        ActorState::Idle
     }
 
     fn stop(&self) {

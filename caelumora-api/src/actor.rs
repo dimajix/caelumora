@@ -1,5 +1,6 @@
-//! What the kernel runs of a library's actor (see CHANNELS.md): the `Actor` trait, and the context
-//! an actor answers in (`Answering`).
+//! What the kernel runs of a library's actor (see CHANNELS.md): the `Actor` trait, the turns of
+//! one that answers in turns of its own (`Turns`), and the context an actor answers in
+//! (`Answering`).
 
 use crate::runtime::ActorRuntime;
 use crate::transport::{EventReceiver, EventSender};
@@ -52,8 +53,8 @@ where
 /// actors, which are no participants (see CHANNELS.md). The kernel's own are the user's, the
 /// approver's and a thread's delegate; an agent's is built by its kind (`AgentKinds`, issue 370).
 /// Public, so that a kind of agent can be built in a crate of its own; its control methods - `run`,
-/// `wakeup`, `cancel`, `interrupt_tool_call`, `retry_turn`, `stop` - check nothing and are called
-/// by the channel alone, as the consequence of an act that was checked (SECURITY.md).
+/// `stop`, `end`, and those of its turns (`Turns`) - check nothing and are called by the channel
+/// alone, as the consequence of an act that was checked (SECURITY.md).
 #[async_trait]
 pub trait Actor: Any + Debug + Send + Sync {
     fn id(&self) -> ActorId;
@@ -80,9 +81,10 @@ pub trait Actor: Any + Debug + Send + Sync {
         None
     }
 
-    /// Where the actor stands now, as a whole (issue 602): an agent's turn that runs at its step,
-    /// else waiting for a person while a turn of it waits for one, else idle or asleep.
-    fn state(&self) -> ActorState;
+    /// Its turns, if it answers in turns of its own (issue 643): an agent's, run here or outside.
+    fn turns(&self) -> Option<&dyn Turns> {
+        None
+    }
 
     /// The tools it has now, in their tool sets (issue 194), as it would
     /// offer them at the start of its next turn. None for an actor that has
@@ -107,51 +109,6 @@ pub trait Actor: Any + Debug + Send + Sync {
         Vec::new()
     }
 
-    /// Wakes the actor from `Sleeping`. Synchronous and infallible on
-    /// purpose: it is called from other tasks and must take effect at once.
-    fn wakeup(&self) {}
-
-    /// Ends the actor's turns under way in `thread` - in every thread if `None` (issue 602) - and
-    /// returns whether there was one (issue 611). Synchronous and infallible on purpose: a cancel
-    /// comes from another task and must reach a running model call without waiting for anything.
-    /// An actor without turns of its own keeps the default: it had none.
-    fn cancel(&self, _thread: Option<ThreadId>) -> bool {
-        false
-    }
-
-    /// Interrupts its tool call `call` of the turn `turn` alone (issue 276),
-    /// on behalf of `by`, called so, if that call runs or waits to run in
-    /// the turn under way, and returns whether it did: the call is answered
-    /// as interrupted and the turn goes on. Synchronous like `cancel`, and
-    /// like it the consequence of an act that was checked. An actor without
-    /// tool calls of its own keeps the default: it had no such call.
-    fn interrupt_tool_call(&self, _turn: TurnId, _call: &str, _by: String) -> bool {
-        false
-    }
-
-    /// Its turn under way in `thread` that can still be ended (issues 235, 602): the one that runs
-    /// there, or one set aside there because it waits for a person. None for an actor without
-    /// such turns - a user, an approver, an external agent, whose answers are its remote side's.
-    fn turn_under_way(&self, _thread: ThreadId) -> Option<TurnId> {
-        None
-    }
-
-    /// The thread of the turn it works on now, if it is in one (issue 595): where it answers - not
-    /// a thread with a turn set aside there. None for an actor without such turns.
-    fn answering_in(&self) -> Option<ThreadId> {
-        None
-    }
-
-    /// Gives its turn `turn` up because the answer is asked for again
-    /// (issue 235), if that is the turn under way, and returns whether it
-    /// was: nothing else is ended. Synchronous like `cancel`, and like it
-    /// the consequence of an act that was checked - the channel admitted the
-    /// request. An actor that cannot answer anew keeps the default: it was
-    /// in no such turn.
-    fn retry_turn(&self, _turn: TurnId) -> bool {
-        false
-    }
-
     /// Ends the actor's task because its channel stops (issue 377) - its
     /// session is stopped, or the process shuts down - to run again when
     /// the channel does: a turn under way is stored at the step it stands
@@ -159,8 +116,8 @@ pub trait Actor: Any + Debug + Send + Sync {
     /// recorded so (issue 161), and what goes on elsewhere on its behalf -
     /// an external agent's remote tasks - is kept. The act that stopped
     /// the session checked its permission; stopping is its consequence, and
-    /// like `cancel` and `wakeup` knows no caller.
-    /// Synchronous like `cancel`; every actor ends its own task, one with
+    /// like `Turns::cancel` and `Turns::wakeup` knows no caller.
+    /// Synchronous like `Turns::cancel`; every actor ends its own task, one with
     /// state once that state is stored consistent. The channel waits for
     /// that and aborts the task only if it does not end by itself in time
     /// (issue 187) - which is why there is no default that does nothing:
@@ -176,6 +133,43 @@ pub trait Actor: Any + Debug + Send + Sync {
     /// synchronous, its task ended by itself or aborted after the grace,
     /// and no default.
     fn end(&self);
+}
+
+/// The turns of an actor that answers in turns of its own (issue 643): where the actor stands in
+/// and between them, and what the channel may do to them. Like the actor's, its control methods -
+/// `wakeup`, `cancel`, `interrupt_tool_call`, `retry_turn` - check nothing and are called by the
+/// channel alone, as the consequence of an act that was checked (SECURITY.md); each is synchronous
+/// and infallible on purpose: it comes from another task and must take effect at once.
+pub trait Turns: Send + Sync {
+    /// Where the actor stands now, as a whole (issue 602): its turn that runs at its step, else
+    /// waiting for a person while a turn of it waits for one, else idle or asleep.
+    fn state(&self) -> ActorState;
+
+    /// Wakes the actor from `Sleeping`.
+    fn wakeup(&self);
+
+    /// Ends its turns under way in `thread` - in every thread if `None` (issue 602) - and returns
+    /// whether there was one (issue 611). Synchronous, since a cancel must reach a running model
+    /// call without waiting for anything.
+    fn cancel(&self, thread: Option<ThreadId>) -> bool;
+
+    /// Interrupts its tool call `call` of the turn `turn` alone (issue 276), on behalf of `by`,
+    /// called so, if that call runs or waits to run in the turn under way, and returns whether it
+    /// did: the call is answered as interrupted and the turn goes on.
+    fn interrupt_tool_call(&self, turn: TurnId, call: &str, by: String) -> bool;
+
+    /// Its turn under way in `thread` that can still be ended (issues 235, 602): the one that runs
+    /// there, or one set aside there because it waits for a person.
+    fn turn_under_way(&self, thread: ThreadId) -> Option<TurnId>;
+
+    /// The thread of the turn it works on now, if it is in one (issue 595): where it answers - not
+    /// a thread with a turn set aside there.
+    fn answering_in(&self) -> Option<ThreadId>;
+
+    /// Gives its turn `turn` up because the answer is asked for again (issue 235), if that is the
+    /// turn under way, and returns whether it was: nothing else is ended. The act it follows from
+    /// is the request the channel admitted.
+    fn retry_turn(&self, turn: TurnId) -> bool;
 }
 
 /// The context an actor speaks in when it answers: that of the request, continued in its name - for

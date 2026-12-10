@@ -717,7 +717,9 @@ impl ChannelLoop {
         };
         if let ActorEvent::RetryRequested { target: RetryTarget::Turn(turn), author } = &event.event
         {
-            let interrupted = self.actor(*author).is_some_and(|actor| actor.retry_turn(*turn));
+            let interrupted = self
+                .actor(*author)
+                .is_some_and(|actor| actor.turns().is_some_and(|turns| turns.retry_turn(*turn)));
             let thread = event.context.thread_id;
             if !interrupted && !self.given_up_last(*author, *turn, thread).await {
                 warn!(to = %author, "Dropped {}: turn {} is neither under way nor the last given up", event.describe(), turn);
@@ -1029,8 +1031,8 @@ impl ChannelLoop {
                     )
             });
             for (target_id, _) in asked {
-                if let Some(ChannelActor { actor, .. }) = actors.get(target_id) {
-                    actor.wakeup();
+                if let Some(turns) = actors.get(target_id).and_then(|asked| asked.actor.turns()) {
+                    turns.wakeup();
                 }
             }
         }
@@ -3054,9 +3056,6 @@ mod tests {
                     .send(Delivered::Heard(envelope.event.kind(), envelope.context.position));
             }
             Ok(())
-        }
-        fn state(&self) -> ActorState {
-            ActorState::Idle
         }
         fn stop(&self) {}
         fn end(&self) {}
